@@ -168,14 +168,12 @@ impl Executor {
                 };
                 // FAST PATH: write to local slot if resolved inside a call frame
                 let sid = id.0 as usize;
-                if sid < self.resolutions.len() {
-                    if let Some(VarRef::Local(slot)) = self.resolutions[sid] {
-                        if let Some(frame) = self.frames.last() {
+                if sid < self.resolutions.len()
+                    && let Some(VarRef::Local(slot)) = self.resolutions[sid]
+                        && let Some(frame) = self.frames.last() {
                             self.locals_slab[frame.base + slot as usize] = val;
                             return Ok(());
                         }
-                    }
-                }
                 // fallback: env (top-level or no frame)
                 self.env.define(name.clone(), val);
                 Ok(())
@@ -218,11 +216,10 @@ impl Executor {
                         Ok(()) => {}
 
                         Err(RuntimeControl::Continue) => {
-                            if let Some(last) = body.stmts.last() {
-                                if let Stmt::Expr { expr, .. } = last {
+                            if let Some(last) = body.stmts.last()
+                                && let Stmt::Expr { expr, .. } = last {
                                     let _ = self.eval_expr(expr)?;
                                 }
-                            }
                             continue;
                         }
 
@@ -342,14 +339,12 @@ impl Executor {
             Ident(name) => {
                 // 1) If the resolver mapped this expr to a local slot, read locals first.
                 let id = expr.id.0 as usize;
-                if id < self.resolutions.len() {
-                    if let Some(VarRef::Local(slot)) = self.resolutions[id] {
-                        if let Some(frame) = self.frames.last() {
+                if id < self.resolutions.len()
+                    && let Some(VarRef::Local(slot)) = self.resolutions[id]
+                        && let Some(frame) = self.frames.last() {
                             let val = &self.locals_slab[frame.base + slot as usize];
                             return Ok(val.clone()); // or your scalar fast-path
                         }
-                    }
-                }
 
                 // 2) Otherwise, fallback to env (globals/top-level)
                 self.env.get(name).ok_or(RuntimeControl::Error(format!(
@@ -383,11 +378,10 @@ impl Executor {
 
                 // FAST PATH: pre-resolved user function index (no string hash)
                 let call_id = expr.id.0 as usize;
-                if call_id < self.call_resolutions.len() {
-                    if let Some(fn_idx) = self.call_resolutions[call_id] {
+                if call_id < self.call_resolutions.len()
+                    && let Some(fn_idx) = self.call_resolutions[call_id] {
                         return self.execute_user_fn(fn_idx, &arg_vals);
                     }
-                }
 
                 // declared function with builtin function
                 if let ExprKind::Ident(name) = &callee.kind {
@@ -416,7 +410,7 @@ impl Executor {
                 }
 
                 Err(RuntimeControl::Error(
-                    format!("Unsupported function call: {:?}", callee.kind).into(),
+                    format!("Unsupported function call: {:?}", callee.kind),
                 ))
             }
 
@@ -514,15 +508,13 @@ impl Executor {
 
                 // FAST PATH: locals by slot (direct array index)
                 let id = expr.id.0 as usize;
-                if id < self.resolutions.len() {
-                    if let Some(VarRef::Local(slot)) = self.resolutions[id] {
-                        if let Some(frame) = self.frames.last() {
+                if id < self.resolutions.len()
+                    && let Some(VarRef::Local(slot)) = self.resolutions[id]
+                        && let Some(frame) = self.frames.last() {
                             self.locals_slab[frame.base + slot as usize] = val.clone();
                             return Ok(val);
                         }
                         // No frame: fall through to env assignment.
-                    }
-                }
 
                 // fallback: globals/env
                 if self.env.assign(name, val.clone()) {
@@ -576,13 +568,10 @@ impl Executor {
         arg_vals: &[Value],
     ) -> Result<Value, RuntimeControl> {
         let member = self.eval_expr(obj)?;
-        match member {
-            Value::Str(s) => {
-                if let Some(res) = self.eval_bultin_str_methods(&s, func_name, arg_vals) {
-                    return res;
-                }
+        if let Value::Str(s) = member {
+            if let Some(res) = self.eval_bultin_str_methods(&s, func_name, arg_vals) {
+                return res;
             }
-            _ => {}
         }
         Err(RuntimeControl::Error(format!(
             "No builtin method '{func_name}' for {:?}",

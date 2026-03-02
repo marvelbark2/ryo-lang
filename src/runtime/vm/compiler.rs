@@ -8,7 +8,7 @@ use super::error::VmCompileError;
 use super::opcode::OpCode;
 
 pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
-    let mut compiler = Compiler::new(f.params.iter().cloned().collect());
+    let mut compiler = Compiler::new(f.params.to_vec());
     compiler.compile_block(&f.body)?;
 
     if !ends_with_return(&compiler.chunk) {
@@ -21,7 +21,7 @@ pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
 }
 
 pub fn compile_fn_decl(f: &FnDecl) -> Result<Chunk, VmCompileError> {
-    let mut compiler = Compiler::new(f.params.iter().cloned().collect());
+    let mut compiler = Compiler::new(f.params.to_vec());
     compiler.compile_block(&f.body)?;
 
     if !ends_with_return(&compiler.chunk) {

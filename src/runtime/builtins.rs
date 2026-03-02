@@ -23,25 +23,25 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
             Some(Ok(Value::Null))
         }
         "text" => {
-            if let Some(Value::Str(s)) = args.get(0) {
+            if let Some(Value::Str(s)) = args.first() {
                 return Some(Ok(Value::response(Response::text(s.clone()))));
             }
             Some(Err("text() expects string".into()))
         }
         "json" => {
-            if let Some(v) = args.get(0) {
+            if let Some(v) = args.first() {
                 let body = to_json(v).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e));
                 return Some(Ok(Value::response(Response::json(body))));
             }
             Some(Err("json() expects value".into()))
         }
         "to_number" => {
-            if let Some(Value::Str(s)) = args.get(0) {
+            if let Some(Value::Str(s)) = args.first() {
                 match s.parse::<f64>() {
                     Ok(n) => return Some(Ok(Value::Number(n))),
                     Err(_) => return Some(Err("to_number() invalid number".into())),
                 }
-            } else if let Some(Value::Null) = args.get(0) {
+            } else if let Some(Value::Null) = args.first() {
                 return Some(Ok(Value::Null));
             }
             Some(Err("to_number() expects string".into()))
@@ -73,33 +73,33 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
                 1 => {
                     let end = match to_i64(&args[0]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     (0i64, end, 1i64)
                 }
                 2 => {
                     let start = match to_i64(&args[0]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     let end = match to_i64(&args[1]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     (start, end, 1i64)
                 }
                 3 => {
                     let start = match to_i64(&args[0]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     let end = match to_i64(&args[1]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     let step = match to_i64(&args[2]) {
                         Ok(v) => v,
-                        Err(e) => return Some(Err(e.into())),
+                        Err(e) => return Some(Err(e)),
                     };
                     if step == 0 {
                         return Some(Err("range() step must not be 0".into()));
@@ -141,8 +141,8 @@ fn to_json(v: &Value) -> Result<String, String> {
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => {
             // keep it simple for v0.1; Rust prints 1.0 as "1"
-            let s = n.to_string();
-            s
+            
+            n.to_string()
         }
         Value::Str(s) => format!("\"{}\"", escape_json(s)),
         Value::List(items) => {

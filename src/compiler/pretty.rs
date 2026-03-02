@@ -287,10 +287,11 @@ impl<'a> Formatter<'a> {
                     this.with_indent(|this| this.expr(value))?;
                     this.line("Arms")?;
                     this.with_indent(|this| {
-                        Ok(for (pat, body) in arms {
+                        let _: () = for (pat, body) in arms {
                             this.line(format!("Pattern({:?})", pat))?;
                             this.with_indent(|this| this.expr(body))?;
-                        })
+                        };
+                        Ok(())
                     })?;
                     Ok(())
                 })

@@ -29,6 +29,12 @@ pub struct Resolver {
     pub call_resolutions: HashMap<ExprId, usize>,
 }
 
+impl Default for Resolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Resolver {
     pub fn new() -> Self {
         Self {

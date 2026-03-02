@@ -728,7 +728,7 @@ impl Parser {
     }
 
     fn parse_str_expr(&mut self, start: Span, s: String) -> Result<Expr, ParseError> {
-        return Ok(self.mk_expr(start, ExprKind::Str(s)));
+        Ok(self.mk_expr(start, ExprKind::Str(s)))
     }
 
     fn parse_interp_str_expr(&mut self, start: Span, s: String) -> Result<Expr, ParseError> {
@@ -840,11 +840,10 @@ impl Parser {
         }
 
         // If splitting produced only a single literal, keep it as Str (optional nicety).
-        if parts.len() == 1 {
-            if let ExprKind::Str(_) = parts[0].kind {
+        if parts.len() == 1
+            && let ExprKind::Str(_) = parts[0].kind {
                 return Ok(self.mk_expr(start, parts.remove(0).kind));
             }
-        }
 
         Ok(self.mk_expr(start, ExprKind::InterpolatedStr(parts)))
     }
@@ -890,7 +889,7 @@ impl Parser {
             TokenKind::Str(s) => self.parse_str_expr(t.span, s),
             TokenKind::IStr(s) => self.parse_interp_str_expr(t.span, s),
             TokenKind::Ident(s) => Ok(self.mk_expr(t.span, ExprKind::Ident(s))),
-            TokenKind::KwMatch => return self.parse_match_expr(t.span),
+            TokenKind::KwMatch => self.parse_match_expr(t.span),
 
             TokenKind::Bang => {
                 let rhs = self.parse_expr(80)?; // higher than postfix(90)? lower is ok too, but keep it high

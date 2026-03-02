@@ -170,7 +170,7 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
         // DX: allow returning objects/arrays directly
         Value::Map(_) | Value::List(_) => {
             // reuse builtin json serialization
-            match crate::runtime::builtins::call_builtin("json", &vec![v]) {
+            match crate::runtime::builtins::call_builtin("json", &[v]) {
                 Some(Ok(Value::Response(r))) => json_body(StatusCode::OK, &r.body),
                 Some(Err(e)) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
                 _ => text_response(
