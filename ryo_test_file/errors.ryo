@@ -1,0 +1,40 @@
+// ─── Test: Error Handling ────────────────────────────────────
+
+server {
+
+  // Simple catch fallback
+  get "/divide" {
+    let x = 10
+    let y = 0
+    let result = (x / y) catch => null
+
+    if result == null {
+      return json({ error: "division failed" })
+    }
+    return json({ result: result })
+  }
+
+  // Catch block form
+  get "/catch-block" {
+    let value = (1 / 0) catch {
+      return 123
+    }
+    return json({ value: value })
+  }
+
+  // Null coalesce chaining
+  get "/defaults" {
+    let a = null
+    let b = null
+    let c = "found"
+    let result = a ?? b ?? c
+    return json({ result: result })
+  }
+
+  // Optional member + coalesce
+  get "/optional" {
+    let user = { name: "Ada" }
+    let nickname = user.nickname ?? "none"
+    return json({ nickname: nickname })
+  }
+}

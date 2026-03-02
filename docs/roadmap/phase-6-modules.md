@@ -2,7 +2,7 @@
 
 > **Status:** Not started  
 > **Priority:** P1-P2 (important for real projects)  
-> **Depends on:** Phase 2 (core language complete), Phase 5 (types — for importing types)
+> **Depends on:** Phase 2 (core language ✅ mostly complete), Phase 5 (types ❌ — not started)
 
 This phase enables multi-file projects, a standard library, and built-in capabilities that make Ryo self-sufficient for building real web apps without external dependencies.
 

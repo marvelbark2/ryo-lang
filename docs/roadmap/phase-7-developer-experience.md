@@ -1,8 +1,14 @@
 # Phase 7 — Developer Experience
 
-> **Status:** Not started  
+> **Status:** Partially started (test suite complete, error messages partial)  
 > **Priority:** P1-P3 (makes Ryo usable → loved)  
 > **Depends on:** All previous phases (DX wraps around the entire language)
+
+**Current status:**
+- ✅ 502+ Rust integration tests across 13 test files (`cargo test`)
+- ✅ Error types with span info (LexError, ParseError, ResolveError)
+- Partial: Resolver errors include source location; runtime errors are basic strings
+- ❌ Rich error display, hot reload, formatter, editor support, REPL, linter
 
 This phase is about making Ryo a joy to use — great error messages, fast feedback loops, formatting tools, editor integration, and interactive exploration. These features don't add language capabilities, but they determine whether developers adopt Ryo.
 

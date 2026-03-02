@@ -2,7 +2,7 @@
 
 > **Status:** Not started  
 > **Priority:** P1 (high value, build after Phase 3)  
-> **Depends on:** Phase 3 (req.body parsing, POST routes)
+> **Depends on:** Phase 3 (req.body parsing ❌ — must be implemented first, POST routes ✅)
 
 Types in Ryo are **not** for compiler type-checking. They're runtime **validation schemas** for HTTP request bodies. Declare a type, attach it to a route, and Ryo auto-validates incoming JSON and returns 400 on failure — zero boilerplate.
 

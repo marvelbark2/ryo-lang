@@ -13,8 +13,8 @@ use tokio::net::TcpListener;
 
 use crate::{
     compiler::ast::Program,
-    server::routes::Router,
     runtime::{self, exec::Executor, value::Value},
+    server::routes::Router,
 };
 
 pub async fn serve(
@@ -83,6 +83,7 @@ pub fn execute_route(
     };
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
+    let path_params = crate::server::query::extract_path_params(&route.path, &path);
 
     let funcs = runtime::functions::build_registry(&program);
 
@@ -98,6 +99,10 @@ pub fn execute_route(
             &path,
             query_map,
         );
+    }
+
+    for (k, v) in path_params {
+        exec.define_path_param(&k, &v);
     }
 
     exec.execute_fn(&route.handler)

@@ -12,7 +12,7 @@ pub enum TokenKind {
     Ident(String),
     Number(f64),
     Str(String),
-
+    IStr(String), // interpolated string, e.g. $"Hello {name}"
     // keywords
     KwServer,
     KwFn,
@@ -27,6 +27,7 @@ pub enum TokenKind {
     KwWhile,
     KwFor,
     KwIn,
+    KwMatch,
 
     KwGet,
     KwPost,
@@ -50,6 +51,7 @@ pub enum TokenKind {
     Comma,
     Colon,
     Semi,
+    Underscore,
 
     Dot,
     QDot, // ?.

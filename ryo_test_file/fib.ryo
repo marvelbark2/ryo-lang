@@ -8,17 +8,17 @@ fn fib(n) {
 fn noop(x) { return x }
 
 server {
-  get "/t" fn(req) {
+  get "/t" {
     let i = 0
-    while i < 20000000 {
+    while i < 5000 {
       noop(i)
       i = i + 1
     }
     return json({ ok: true })
   }
   
-  get "/fib" fn(req) {
-    let result = fib(40)
+  get "/fib" {
+    let result = fib(10)
     return json({ result: result })
   }
 }

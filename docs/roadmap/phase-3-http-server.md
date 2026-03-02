@@ -1,16 +1,34 @@
 # Phase 3 — Full HTTP Server
 
-> **Status:** Not started  
+> **Status:** Partially complete (7+ features done, key gaps remain)  
 > **Priority:** P0 (build next after Phase 2)  
 > **Depends on:** Phase 2 (Core Language) — needs string interpolation, for..in
 
 This phase turns Ryo into a real web server — all HTTP methods, request body parsing, path/query auto-extraction, status codes, and response helpers.
 
+**Current status:**
+- ✅ All 7 HTTP methods — `get`, `post`, `put`, `patch`, `delete`, `head`, `options` (parsed, routed, dispatched)
+- ✅ Path params `{id}` auto-extraction — uses `{id}` curly-brace syntax (NOT `:id`), parser auto-injects `let id = null`
+- ✅ Query params `?name` auto-extraction — parser strips query part, available via `req.query`
+- ✅ `req.method`, `req.path` — injected into request map when handler has `(req)` parameter
+- ✅ Route matching — exact match first, then pattern match with path params
+- ✅ Auto-response normalization — `Response` → HTTP, `Str` → text, `Map`/`List` → auto-JSON, `Null` → 204
+- ❌ `req.body` parsing — request body is never read from HTTP request
+- ❌ `req.headers` access — not injected into request map
+- ❌ Status codes on `text()` / `json()` — second argument silently ignored
+- ❌ `redirect()`, `file()`, `headers {}`, `static`, middleware — not started
+
 ---
 
-## 3.1 — `post / put / delete / patch` Route Handlers
+## 3.1 — `post / put / delete / patch / head / options` Route Handlers ✅
 
-### What's Missing
+### Status: ✅ DONE
+
+All 7 HTTP methods are fully parsed, routed, and dispatched. The parser recognizes `get`, `post`, `put`, `patch`, `delete`, `head`, `options` keywords. The Router matches on `HttpMethod`. Route handlers execute correctly for all methods.
+
+**Note:** While all methods are routed, the request body is NOT yet read from the HTTP request (see 3.2). Only query params and path params are available.
+
+### Original Problem
 
 The parser already recognizes method keywords (`KwPost`, `KwPut`, etc.) and `HttpMethod` variants exist in the AST, but the route handler execution only processes GET requests. POST/PUT/DELETE/PATCH handlers need body access.
 
@@ -202,11 +220,17 @@ server {
 
 ---
 
-## 3.3 — Path Params `:id` Auto-Extraction
+## 3.3 — Path Params `{id}` Auto-Extraction ✅
 
-### What's Missing
+### Status: ✅ DONE
 
-Route paths are matched exactly. `/users/:id` doesn't extract `id` — it requires the literal path `/users/:id`.
+Path parameters use `{id}` curly-brace syntax (NOT `:id`). The parser auto-injects `let id = null` at the start of route handler blocks for each path param. At runtime, `execute_route()` calls `extract_path_params()` to match segments and inject the actual values.
+
+**Important:** Never manually add `let id = null` in route handler code — the parser does this automatically. Adding it manually causes "Duplicate variable" resolver errors.
+
+### Original Problem
+
+Route paths are matched exactly. `/users/{id}` doesn't extract `id` — it requires the literal path `/users/{id}`.
 
 ### Target Syntax
 
@@ -321,9 +345,13 @@ server {
 
 ---
 
-## 3.4 — Query Params `?name` Auto-Extraction
+## 3.4 — Query Params `?name` Auto-Extraction ✅
 
-### What's Missing
+### Status: ✅ DONE
+
+Query params in route paths (e.g., `get "/hello?name"`) are parsed — the parser strips the query part from the path. Query params are accessible via `req.query` when the handler has a `(req)` parameter. The `parse_query()` function handles percent-decoding and `+` → space conversion.
+
+### Original Problem
 
 Query params are accessible via `req.query.name` but not as direct variables. The route path syntax `"/hello?name"` should auto-extract named query params.
 

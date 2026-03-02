@@ -199,19 +199,62 @@ impl Parser {
         let (mspan, method) = self.parse_http_method()?;
         let (pspan, path) = self.expect_string()?;
 
-        let handler = self.parse_route_handler_expr()?;
+        let params = self.parse_path_param(&path)?;
+        let handler = self.parse_route_handler_expr(params.clone())?;
         let span = Span::join(mspan, handler.span);
         Ok(RouteDecl {
             span: Span::join(span, pspan),
             method,
             path,
             handler,
+            path_params: params,
         })
     }
 
-    fn parse_route_handler_expr(&mut self) -> Result<FnExpr, ParseError> {
+    fn parse_path_param(&mut self, path: &str) -> Result<Vec<String>, ParseError> {
+        let mut params = Vec::new();
+        let mut chars = path.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '{' {
+                let mut param_name = String::new();
+                while let Some(&nc) = chars.peek() {
+                    if nc == '}' {
+                        chars.next(); // consume '}'
+                        break;
+                    } else {
+                        param_name.push(nc);
+                        chars.next();
+                    }
+                }
+                if param_name.is_empty() {
+                    return Err(ParseError {
+                        span: Span { start: 0, end: 0 }, // no real span info here
+                        message: "Empty path parameter name".into(),
+                    });
+                }
+                params.push(param_name);
+            }
+        }
+        Ok(params)
+    }
+
+    fn inject_path_params_into_body(&mut self, body: &mut Block, params: &[String]) {
+        // For each param, inject `let <name> = null` at the start of the block.
+        // The null init is overwritten at runtime by `define_path_param`.
+        for param in params.iter().rev() {
+            let stmt = Stmt::Let {
+                id: self.fresh_expr_id(),
+                span: body.span,
+                mutable: false,
+                name: param.clone(),
+                init: self.mk_expr(body.span, ExprKind::Null),
+            };
+            body.stmts.insert(0, stmt);
+        }
+    }
+    fn parse_route_handler_expr(&mut self, path_params: Vec<String>) -> Result<FnExpr, ParseError> {
         let start = self.peek().span;
-        let (params, body) = if self.check(&TokenKind::LParen) {
+        let (params, mut body) = if self.check(&TokenKind::LParen) {
             self.next(); // consume '('
             let mut params = Vec::new();
             if !self.check(&TokenKind::RParen) {
@@ -239,6 +282,7 @@ impl Parser {
             });
         };
 
+        self.inject_path_params_into_body(&mut body, &path_params);
         let span = Span::join(start, body.span);
         Ok(FnExpr {
             span,
@@ -287,6 +331,7 @@ impl Parser {
             TokenKind::KwIf => self.parse_if_stmt(),
             TokenKind::KwWhile => self.parse_while_stmt(),
             TokenKind::KwFor => self.parse_for_stmt(),
+            TokenKind::KwMatch => self.parse_match_stmt(),
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 Ok(Stmt::Block(block))
@@ -331,6 +376,36 @@ impl Parser {
             init,
         })
     }
+
+    fn parse_match_pattern(&mut self) -> Result<Pattern, ParseError> {
+        let t = self.next();
+        let pattern = match t.kind {
+            TokenKind::Underscore => Pattern::Wildcard,
+            TokenKind::KwNull => Pattern::Null,
+            TokenKind::KwTrue => Pattern::Bool(true),
+            TokenKind::KwFalse => Pattern::Bool(false),
+            TokenKind::Number(n) => Pattern::Number(n),
+            TokenKind::Str(s) => Pattern::Str(s),
+            TokenKind::Ident(s) => Pattern::Str(s),
+            TokenKind::IStr(s) => Pattern::IStr(s),
+            _ => {
+                return Err(ParseError {
+                    span: t.span,
+                    message: "Expected match pattern (literal or '_')".into(),
+                });
+            }
+        };
+        Ok(pattern)
+    }
+
+    fn parse_match_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.expect(&TokenKind::KwMatch, "Expected 'match'")?.span;
+        let match_expr = self.parse_match_expr(start)?;
+        Ok(Stmt::Expr {
+            span: match_expr.span,
+            expr: match_expr,
+        })
+    }
     fn parse_if_stmt(&mut self) -> Result<Stmt, ParseError> {
         // 'if'
         let if_tok = self.expect(&TokenKind::KwIf, "Expected 'if'")?;
@@ -347,18 +422,21 @@ impl Parser {
 
         let then_ = self.parse_block()?; // e.g. parses: { ... }
 
-        let else_ = if self.match_kind(&TokenKind::KwElse) && self.check(&TokenKind::KwIf) {
-            let nested_if = self.parse_if_stmt()?;
-            let span = match &nested_if {
-                Stmt::If { span, .. } => *span,
-                _ => unreachable!(),
-            };
-            Some(Block {
-                span,
-                stmts: vec![nested_if],
-            })
-        } else if self.match_kind(&TokenKind::KwElse) {
-            Some(self.parse_block()?) // also expects '{' internally
+        let else_ = if self.match_kind(&TokenKind::KwElse) {
+            if self.check(&TokenKind::KwIf) {
+                // else if → parse nested if as a single-statement block
+                let nested_if = self.parse_if_stmt()?;
+                let span = match &nested_if {
+                    Stmt::If { span, .. } => *span,
+                    _ => unreachable!(),
+                };
+                Some(Block {
+                    span,
+                    stmts: vec![nested_if],
+                })
+            } else {
+                Some(self.parse_block()?) // plain else { ... }
+            }
         } else {
             None
         };
@@ -620,6 +698,188 @@ impl Parser {
         Ok(left)
     }
 
+    fn parse_match_expr(&mut self, start: Span) -> Result<Expr, ParseError> {
+        let value = self.parse_expr(0)?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after match value")?;
+
+        let mut arms = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let pattern = self.parse_match_pattern()?;
+            self.expect(&TokenKind::Arrow, "Expected '=>' after match pattern")?;
+            let body = self.parse_expr(0)?;
+            arms.push((pattern, body));
+
+            if self.match_kind(&TokenKind::Comma) {
+                continue;
+            }
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close match")?
+            .span;
+        Ok(self.mk_expr(
+            Span::join(start, end),
+            ExprKind::Match {
+                value: Box::new(value),
+                arms,
+            },
+        ))
+    }
+
+    fn parse_str_expr(&mut self, start: Span, s: String) -> Result<Expr, ParseError> {
+        return Ok(self.mk_expr(start, ExprKind::Str(s)));
+    }
+
+    fn parse_interp_str_expr(&mut self, start: Span, s: String) -> Result<Expr, ParseError> {
+        // We'll split into parts: Str(...) and arbitrary Expr(...)
+        // Example: "Hi ${name}!" => [Str("Hi "), Ident("name"), Str("!")]
+        let mut parts: Vec<Expr> = Vec::new();
+
+        // We'll scan by byte offsets (safe because we're slicing by known ASCII markers).
+        let bytes = s.as_bytes();
+        let mut i: usize = 0;
+        let mut literal_start: usize = 0;
+
+        while i + 1 < bytes.len() {
+            // Handle escaped interpolation: "\${" should be treated as literal "${"
+            if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+                // Keep scanning; we will later include "${" as literal (without backslash).
+                // We just skip the backslash here by letting the literal include '$' '{'.
+                // Push the literal up to the backslash, then continue after it.
+                if i > literal_start {
+                    let lit = &s[literal_start..i];
+                    let sp = Span {
+                        start: start.start + literal_start,
+                        end: start.start + i,
+                    };
+                    parts.push(self.mk_expr(sp, ExprKind::Str(lit.to_string())));
+                }
+                // push "${" as literal (skip the backslash)
+                let sp = Span {
+                    start: start.start + (i + 1),
+                    end: start.start + (i + 2),
+                };
+                parts.push(self.mk_expr(sp, ExprKind::Str("{".to_string())));
+                i += 2;
+                literal_start = i;
+                continue;
+            }
+
+            // Start of interpolation: "${"
+            if bytes[i] == b'{' {
+                // Push literal chunk before "${"
+                if i > literal_start {
+                    let lit = &s[literal_start..i];
+                    let sp = Span {
+                        start: start.start + literal_start,
+                        end: start.start + i,
+                    };
+                    parts.push(self.mk_expr(sp, ExprKind::Str(lit.to_string())));
+                }
+
+                // Find closing "}"
+                let expr_start = i + 1;
+                let mut j = expr_start;
+                while j < bytes.len() && bytes[j] != b'}' {
+                    j += 1;
+                }
+                if j >= bytes.len() {
+                    return Err(ParseError {
+                        span: Span {
+                            start: start.start + i,
+                            end: start.end,
+                        },
+                        message: "Unclosed string interpolation: expected '}'".into(),
+                    });
+                }
+
+                let expr_src = s[expr_start..j].trim();
+                if expr_src.is_empty() {
+                    return Err(ParseError {
+                        span: Span {
+                            start: start.start + expr_start,
+                            end: start.start + j,
+                        },
+                        message: "Empty interpolation: '{}' is not allowed".into(),
+                    });
+                }
+
+                // Span covering just the inside of ${ ... }
+                let expr_span = Span {
+                    start: start.start + expr_start,
+                    end: start.start + j,
+                };
+
+                // Parse the embedded expression using a sub-parser.
+                // You need to implement/wire `parse_embedded_expr` to your lexer/parser.
+                //
+                // IMPORTANT: the embedded parser must consume the whole expr_src (or error),
+                // otherwise "Hello ${a b}" would silently parse 'a' and ignore 'b'.
+                let embedded = self.parse_embedded_expr(expr_span, expr_src)?;
+
+                parts.push(embedded);
+
+                // Continue after the closing '}'
+                i = j + 1;
+                literal_start = i;
+                continue;
+            }
+
+            i += 1;
+        }
+
+        // Push any trailing literal.
+        if s.len() > literal_start {
+            let lit = &s[literal_start..s.len()];
+            let sp = Span {
+                start: start.start + literal_start,
+                end: start.start + s.len(),
+            };
+            parts.push(self.mk_expr(sp, ExprKind::Str(lit.to_string())));
+        }
+
+        // If splitting produced only a single literal, keep it as Str (optional nicety).
+        if parts.len() == 1 {
+            if let ExprKind::Str(_) = parts[0].kind {
+                return Ok(self.mk_expr(start, parts.remove(0).kind));
+            }
+        }
+
+        Ok(self.mk_expr(start, ExprKind::InterpolatedStr(parts)))
+    }
+
+    fn parse_embedded_expr(&mut self, span: Span, src: &str) -> Result<Expr, ParseError> {
+        let maybe_token = crate::compiler::lexer::lex(src, 0);
+        match maybe_token {
+            Ok(tokens) => {
+                // Create a new parser instance for the embedded expression.}
+                let mut sub_parser = Parser::new(tokens);
+                let expr = sub_parser.parse_expr(0)?;
+
+                // Ensure the entire src was consumed by the embedded parser.
+                if !matches!(sub_parser.peek().kind, TokenKind::Eof) {
+                    return Err(ParseError {
+                        span: Span {
+                            start: span.start + sub_parser.peek().span.start,
+                            end: span.start + sub_parser.peek().span.end,
+                        },
+                        message: "Unexpected token in string interpolation".into(),
+                    });
+                }
+
+                Ok(expr)
+            }
+            Err(e) => Err(ParseError {
+                span,
+                message: format!(
+                    "Failed to parse expression in string interpolation: {:?}",
+                    e
+                ),
+            }),
+        }
+    }
+
     fn parse_prefix(&mut self) -> Result<Expr, ParseError> {
         let t: Token = self.next();
         match t.kind {
@@ -627,8 +887,11 @@ impl Parser {
             TokenKind::KwTrue => Ok(self.mk_expr(t.span, ExprKind::Bool(true))),
             TokenKind::KwFalse => Ok(self.mk_expr(t.span, ExprKind::Bool(false))),
             TokenKind::Number(n) => Ok(self.mk_expr(t.span, ExprKind::Number(n))),
-            TokenKind::Str(s) => Ok(self.mk_expr(t.span, ExprKind::Str(s))),
+            TokenKind::Str(s) => self.parse_str_expr(t.span, s),
+            TokenKind::IStr(s) => self.parse_interp_str_expr(t.span, s),
             TokenKind::Ident(s) => Ok(self.mk_expr(t.span, ExprKind::Ident(s))),
+            TokenKind::KwMatch => return self.parse_match_expr(t.span),
+
             TokenKind::Bang => {
                 let rhs = self.parse_expr(80)?; // higher than postfix(90)? lower is ok too, but keep it high
                 let span = Span::join(t.span, span_of(&rhs));

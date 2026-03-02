@@ -34,6 +34,10 @@ pub struct Executor {
     /// Indexed by `expr.id.0`; `None` means "not a local" or "not a known call".
     resolutions: Box<[Option<VarRef>]>,
     call_resolutions: Box<[Option<usize>]>,
+
+    /// Path params extracted from the URL (e.g. `/users/{id}` → `{"id": "42"}`).
+    /// Consumed lazily when the parser-injected `let id = null` statement executes.
+    path_params: HashMap<String, String>,
 }
 
 impl Executor {
@@ -68,9 +72,13 @@ impl Executor {
             frames: Vec::new(),
             resolutions: res_arr,
             call_resolutions: call_arr,
+            path_params: HashMap::new(),
         }
     }
 
+    pub fn define_path_param(&mut self, name: &str, value: &str) {
+        self.path_params.insert(name.to_string(), value.to_string());
+    }
     pub fn define_param(
         &mut self,
         name: &str,
@@ -150,7 +158,13 @@ impl Executor {
     fn execute_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeControl> {
         match stmt {
             Stmt::Let { id, name, init, .. } => {
-                let val = self.eval_expr(init)?;
+                // If this is a parser-injected path-param placeholder (`let id = null`),
+                // use the real extracted value instead of evaluating the null init.
+                let val = if let Some(pv) = self.path_params.remove(name.as_str()) {
+                    Value::Str(pv)
+                } else {
+                    self.eval_expr(init)?
+                };
                 // FAST PATH: write to local slot if resolved inside a call frame
                 let sid = id.0 as usize;
                 if sid < self.resolutions.len() {
@@ -249,21 +263,48 @@ impl Executor {
             }
         };
 
+        // Check if the resolver assigned this loop variable to a local slot.
+        // The variable Expr carries the declaration's ExprId, same pattern as Stmt::Let.
+        let var_slot: Option<u16> = {
+            let vid = variable.id.0 as usize;
+            if vid < self.resolutions.len() {
+                if let Some(VarRef::Local(slot)) = self.resolutions[vid] {
+                    Some(slot)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
         let iter_val = self.eval_expr(iterable)?;
         match iter_val {
             Value::List(items) => {
                 for item in items {
-                    self.env.begin_scope();
-                    self.env.define(name.clone(), item);
-                    let body_res = self.execute_block(body);
-                    // always end scope before handling control flow
-                    self.env.end_scope();
-
-                    match body_res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
+                    // FAST PATH: write directly to the local slot (same as Stmt::Let).
+                    // This is what eval_expr → Ident reads from, so the value must land here.
+                    if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
+                        self.locals_slab[frame.base + slot as usize] = item;
+                        let body_res = self.execute_block(body);
+                        match body_res {
+                            Ok(()) => {}
+                            Err(RuntimeControl::Continue) => continue,
+                            Err(RuntimeControl::Break) => break,
+                            Err(other) => return Err(other),
+                        }
+                    } else {
+                        // Fallback: env (top-level for-in, no active call frame).
+                        self.env.begin_scope();
+                        self.env.define(name.clone(), item);
+                        let body_res = self.execute_block(body);
+                        self.env.end_scope();
+                        match body_res {
+                            Ok(()) => {}
+                            Err(RuntimeControl::Continue) => continue,
+                            Err(RuntimeControl::Break) => break,
+                            Err(other) => return Err(other),
+                        }
                     }
                 }
                 Ok(())
@@ -282,6 +323,20 @@ impl Executor {
             Bool(b) => Ok(Value::Bool(*b)),
             Number(n) => Ok(Value::Number(*n)),
             Str(s) => Ok(Value::Str(s.clone())),
+
+            InterpolatedStr(exprs) => {
+                let mut result = String::new();
+                for e in exprs {
+                    match &e.kind {
+                        ExprKind::Str(s) => result.push_str(s),
+                        _ => {
+                            let val: Value = self.eval_expr(e)?;
+                            result.push_str(&val.stringify());
+                        }
+                    }
+                }
+                Ok(Value::Str(result))
+            }
 
             Ident(name) => {
                 // 1) If the resolver mapped this expr to a local slot, read locals first.
@@ -476,6 +531,35 @@ impl Executor {
                         "Undefined variable '{name}' in assignment"
                     )))
                 }
+            }
+
+            Match { value, arms } => {
+                let val = self.eval_expr(value)?;
+
+                let mut fallback_arm: Option<&Expr> = None;
+                for (pat, arm_expr) in arms {
+                    let pat_matches = match pat {
+                        Pattern::Wildcard => false,
+                        Pattern::Bool(x) => matches!(val, Value::Bool(v) if v == *x),
+                        Pattern::Number(n) => matches!(val, Value::Number(v) if v == *n),
+                        Pattern::Str(s) => matches!(val, Value::Str(ref v) if *v == *s),
+                        Pattern::Null => matches!(val, Value::Null),
+                        Pattern::IStr(s) => matches!(val, Value::Str(ref v) if *v == *s),
+                    };
+                    if pat_matches {
+                        return self.eval_expr(arm_expr);
+                    } else if matches!(pat, Pattern::Wildcard) {
+                        fallback_arm = Some(arm_expr);
+                    }
+                }
+
+                if let Some(fallback) = fallback_arm {
+                    return self.eval_expr(fallback);
+                }
+
+                Err(RuntimeControl::Error(
+                    "No match found and no fallback arm".into(),
+                ))
             }
         }
     }

@@ -16,6 +16,20 @@ pub fn lex_all(src: &str) -> Result<Vec<Token>, LexError> {
     Ok(out)
 }
 
+pub fn lex(src: &str, start: usize) -> Result<Vec<Token>, LexError> {
+    let mut lx = Lexer::lux(src, start);
+    let mut out = Vec::new();
+    loop {
+        let t = lx.next_token()?;
+        let is_eof = matches!(t.kind, TokenKind::Eof);
+        out.push(t);
+        if is_eof {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 pub struct Lexer<'a> {
     src: &'a str,
     bytes: &'a [u8],
@@ -29,6 +43,12 @@ impl<'a> Lexer<'a> {
             bytes: src.as_bytes(),
             i: 0,
         }
+    }
+
+    pub fn lux(src: &'a str, start: usize) -> Self {
+        let mut lexer = Self::new(src);
+        lexer.i = start;
+        lexer
     }
 
     fn peek(&self) -> Option<u8> {
@@ -183,6 +203,60 @@ impl<'a> Lexer<'a> {
             b'*' => TokenKind::Star,
             b'/' => TokenKind::Slash,
             b'%' => TokenKind::Percent,
+            b'$' => {
+                // Expect $"..." or $'...'
+                let quote = match self.peek() {
+                    Some(b'"') => b'"',
+                    Some(b'\'') => b'\'',
+                    _ => {
+                        // If you want '$' as its own token, return that instead of error.
+                        return Err(LexError {
+                            span: self.span_from(start),
+                            message: "Unexpected '$'".into(),
+                        });
+                    }
+                };
+
+                // consume the opening quote
+                self.i += 1;
+
+                let mut s = String::new();
+                while let Some(ch) = self.peek() {
+                    self.i += 1;
+
+                    if ch == quote {
+                        // end of interpolated string
+                        break;
+                    }
+
+                    if ch == b'\\' {
+                        // minimal escapes
+                        if let Some(esc) = self.peek() {
+                            self.i += 1;
+                            s.push(match esc {
+                                b'n' => '\n',
+                                b'r' => '\r',
+                                b't' => '\t',
+                                b'\\' => '\\',
+                                b'"' => '"',
+                                b'\'' => '\'',
+                                other => other as char,
+                            });
+                        } else {
+                            // trailing backslash at EOF
+                            return Err(LexError {
+                                span: self.span_from(start),
+                                message: ("Unterminated escape in interpolated string".into()),
+                            });
+                        }
+                        continue;
+                    }
+
+                    s.push(ch as char);
+                }
+
+                TokenKind::IStr(s)
+            }
 
             b'"' | b'\'' => {
                 let quote = c;
@@ -277,6 +351,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "while" => KwWhile,
         "for" => KwFor,
         "in" => KwIn,
+        "match" => KwMatch,
 
         "get" => KwGet,
         "post" => KwPost,
@@ -289,6 +364,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "true" => KwTrue,
         "false" => KwFalse,
         "null" => KwNull,
+        "_" => Underscore,
 
         _ => Ident(s.to_string()),
     }

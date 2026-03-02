@@ -27,6 +27,7 @@ pub struct RouteDecl {
     pub method: HttpMethod,
     pub path: String,
     pub handler: FnExpr,
+    pub path_params: Vec<String>, // NEW
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -115,6 +116,8 @@ pub enum ExprKind {
     Bool(bool),
     Number(f64),
     Str(String),
+    InterpolatedStr(Vec<Expr>),
+
     Ident(String),
     Index(Box<Expr>, Box<Expr>), // e.g. users[0]
 
@@ -131,6 +134,20 @@ pub enum ExprKind {
 
     Coalesce(Box<Expr>, Box<Expr>),
     Catch(Box<Expr>, CatchHandler),
+    Match {
+        value: Box<Expr>,
+        arms: Vec<(Pattern, Expr)>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum Pattern {
+    Wildcard,
+    Null,
+    Bool(bool),
+    Number(f64),
+    Str(String),
+    IStr(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

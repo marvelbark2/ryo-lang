@@ -14,6 +14,7 @@ fn sem_err(span: Span, code: SemanticErrorCode, message: impl Into<String>) -> S
     }
 }
 
+#[derive(Debug)]
 pub struct Resolver {
     // compile-time scope stack: name -> slot
     scopes: Vec<HashMap<String, u16>>,
@@ -169,7 +170,6 @@ impl AstPass for Resolver {
     }
 
     fn on_fn_end(&mut self, f: &mut FnExpr) -> Result<(), Self::Err> {
-        // ✅ write local_count into the function body
         f.local_count = self.next_slot;
 
         self.end_scope();

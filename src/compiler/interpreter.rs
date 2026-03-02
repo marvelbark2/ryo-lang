@@ -229,6 +229,13 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         match &e.kind {
             Null | Bool(_) | Number(_) | Str(_) => Ok(()),
 
+            InterpolatedStr(exprs) => {
+                for ex in exprs {
+                    self.walk_expr(ex)?;
+                }
+                Ok(())
+            }
+
             Ident(name) => self.pass.on_ident(e.id, e.span, name),
 
             Index(obj, index) => {
@@ -288,6 +295,15 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 // IMPORTANT: resolve the assignment target as a write
                 self.pass.on_assign_target(e.id, e.span, name)?;
                 self.walk_expr(value)?;
+                Ok(())
+            }
+
+            Match { value, arms } => {
+                self.walk_expr(value)?;
+                for (_, body) in arms {
+                    // patterns can only be literals or idents, so no need to recurse into them.
+                    self.walk_expr(body)?;
+                }
                 Ok(())
             }
         }

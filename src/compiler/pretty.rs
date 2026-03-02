@@ -174,6 +174,16 @@ impl<'a> Formatter<'a> {
                 })
             }
 
+            ExprKind::InterpolatedStr(exprs) => {
+                self.line("InterpolatedStr")?;
+                self.with_indent(|this| {
+                    for e in exprs {
+                        this.expr(e)?;
+                    }
+                    Ok(())
+                })
+            }
+
             ExprKind::List(items) => {
                 self.line("List")?;
                 self.with_indent(|this| {
@@ -269,6 +279,21 @@ impl<'a> Formatter<'a> {
             ExprKind::Assign(name, value) => {
                 self.line(format!("Assign({})", name))?;
                 self.with_indent(|this| this.expr(value))
+            }
+            ExprKind::Match { value, arms } => {
+                self.line("Match")?;
+                self.with_indent(|this| {
+                    this.line("Value")?;
+                    this.with_indent(|this| this.expr(value))?;
+                    this.line("Arms")?;
+                    this.with_indent(|this| {
+                        Ok(for (pat, body) in arms {
+                            this.line(format!("Pattern({:?})", pat))?;
+                            this.with_indent(|this| this.expr(body))?;
+                        })
+                    })?;
+                    Ok(())
+                })
             }
         }
     }

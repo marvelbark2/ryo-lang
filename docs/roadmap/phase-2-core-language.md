@@ -1,10 +1,20 @@
 # Phase 2 — Complete Core Language
 
-> **Status:** Not started  
+> **Status:** Mostly complete (5 of 8 features done)  
 > **Priority:** P0 (build next)  
 > **Depends on:** Phase 1 (Foundation) ✅
 
 This phase fills the gaps in control flow, error handling, and expressions to make Ryo a complete scripting language before adding HTTP/HTML features.
+
+**Current status:**
+- ✅ `else if` — fully working (parsed as nested `if` inside a Block)
+- ✅ `for..in` — fully working (`for x in list {}` with break/continue)
+- ✅ `match` — fully working (patterns: `_`, `null`, `true`, `false`, numbers, strings, bare identifiers as string patterns)
+- ✅ String interpolation — fully working (`"Hello ${expr}"` with sub-parser)
+- ❌ `catch |e|` with error access — not started
+- ❌ Implicit return — not started (functions return `Null` without explicit `return`)
+- ❌ Ternary `a ? b : c` — not started
+- ❌ Error object shape — not started
 
 ---
 
@@ -84,7 +94,7 @@ get "/classify?n" {
 
 ---
 
-## 2.2 — `for..in` Loop
+## 2.2 — `for..in` Loop ✅
 
 ### What's Missing
 
@@ -166,7 +176,7 @@ get "/sum-array" {
 
 ---
 
-## 2.3 — `match` Expression
+## 2.3 — `match` Expression ✅
 
 ### What's Missing
 
@@ -339,7 +349,7 @@ get "/safe-divide?a&b" {
 
 ---
 
-## 2.5 — String Interpolation `"${expr}"`
+## 2.5 — String Interpolation `"${expr}"` ✅
 
 ### What's Missing
 

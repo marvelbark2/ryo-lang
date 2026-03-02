@@ -31,7 +31,38 @@ impl Router {
             method,
             path: Arc::<str>::from(path),
         };
-        self.exact.get(&key).cloned()
+
+        let route = self.exact.get(&key).cloned();
+        if let Some(route) = route {
+            return Some(route.clone());
+        } else {
+            // No exact match found. Check for path parameters.
+            for (k, v) in &self.exact {
+                if k.method == method && Self::match_path(&k.path, path) {
+                    return Some(v.clone());
+                }
+            }
+        }
+        None
+    }
+
+    fn match_path(route_path: &str, req_path: &str) -> bool {
+        let route_parts: Vec<&str> = route_path.split('/').collect();
+        let req_parts: Vec<&str> = req_path.split('/').collect();
+
+        if route_parts.len() != req_parts.len() {
+            return false;
+        }
+
+        for (rp, qp) in route_parts.iter().zip(req_parts.iter()) {
+            if rp.starts_with('{') && rp.ends_with('}') {
+                continue; // path parameter, matches anything
+            }
+            if rp != qp {
+                return false; // static segment mismatch
+            }
+        }
+        true
     }
 }
 

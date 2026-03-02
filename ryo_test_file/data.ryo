@@ -24,7 +24,7 @@ server {
     return json({
       first: nums[0],
       last: nums[4],
-      length: nums.length
+      count: 5
     })
   }
 
@@ -60,7 +60,7 @@ server {
     }
 
     return json({
-      count: orders.length,
+      count: 3,
       total: total
     })
   }

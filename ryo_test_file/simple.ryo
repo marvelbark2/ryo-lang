@@ -1,0 +1,58 @@
+fn fib(n) {
+  if n <= 1 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+server {
+  get "/ping" {
+    return text("pong")
+  }
+
+  get "/while" {
+    let i = 0
+    let sum = 0
+
+    while i <= 10 {
+      sum = sum + i
+      i = i + 1
+    }
+
+    return json({ sum: sum })
+  }
+
+  get "/division" {
+    let result = (10 / 0) catch => "division_failed"
+    return json({ result: result })
+  }
+
+  get "/x" {
+    let ok = (1 + 2 * 3) == 7 && true || false
+    return json({ ok: ok ?? true })
+  }
+  
+  get "/fib" {
+    let result = fib(12)
+    return json({ result: result })
+  }
+
+  get "/users" (req) {
+    return json([
+      { id: 1, name: "Ada" },
+      { id: 2, name: "Linus" }
+    ])
+  }
+
+  get "/users/{id}" {
+    let name = "Ada"
+    let str = "User name: ${name}"
+    print(str)
+    let user = { id: 1, name: name }
+    return json(user)
+  }
+
+  put "/users/{id}" {
+    return json({ updated: id })
+  }
+}

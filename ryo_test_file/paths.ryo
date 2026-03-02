@@ -1,0 +1,7 @@
+server {
+  get "/users/{id}" {
+    id = id.to_int()
+    let user = { id: id, name: "Ada" }
+    return json(user)
+  }
+}

@@ -2,7 +2,8 @@
 
 > **Status:** Not started  
 > **Priority:** P0 (core feature — 35-40% of Ryo's value)  
-> **Depends on:** Phase 2 (string interpolation, for..in, if/else if), Phase 3 (route handlers)
+> **Depends on:** Phase 2 (string interpolation ✅, for..in ✅, if/else if ✅), Phase 3 (route handlers ✅)  
+> **Ready to start:** Yes — all dependencies are met
 
 This is the heart of Ryo's value proposition — first-class HTML blocks that render server-side, like PHP but with modern syntax. HTML blocks are **expressions** that return rendered strings.
 

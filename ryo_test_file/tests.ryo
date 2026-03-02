@@ -1,5 +1,5 @@
 server {
-  get "/t" fn(req) {
+  get "/t" (req) {
     let c = req.query.case ?? "ping"
 
     // Case: simplest
@@ -17,6 +17,18 @@ server {
       } else {
         return text("small")
       }
+    }
+
+    if c == "match" {
+      let n = 4011
+      let x = match n {
+        200 => "OK"
+        404 => "Not Found"
+        500 => "Server Error"
+        _   => "Unknown"
+      }
+
+      return text(x)
     }
 
     // Case: assignment + while sum 1..10 (expect 55)
@@ -40,8 +52,6 @@ server {
       while i < 10 {
         i = i + 1
 
-        // skip even
-        // TODO: Add condition with paren
         if (i % 2 == 0) {
           continue
         }

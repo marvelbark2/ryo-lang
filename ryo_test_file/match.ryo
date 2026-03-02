@@ -1,0 +1,17 @@
+server {
+  get "/users" (req) {
+    return json([
+      { id: 1, name: "Ada" },
+      { id: 2, name: "Linus" }
+    ])
+  }
+  get "/t" {
+    let n = 404
+    // DANGER: without return keyword, next section, should have last expr at buttom is returned eval(exp)
+    return match n {
+      0 => json({ ok: true }),
+      404 => json({ ok: false, error: "Not Found" }),
+      _ => json({ ok: false, error: "Unknown" })
+    }
+  }
+}

@@ -65,3 +65,18 @@ fn from_hex(c: u8) -> Option<u8> {
         _ => None,
     }
 }
+
+pub fn extract_path_params(route_path: &str, actual_path: &str) -> HashMap<String, String> {
+    let mut params = HashMap::new();
+    let route_parts: Vec<&str> = route_path.split('/').collect();
+    let actual_parts: Vec<&str> = actual_path.split('/').collect();
+
+    for (r, a) in route_parts.iter().zip(actual_parts.iter()) {
+        if r.starts_with('{') && r.ends_with('}') {
+            let key = &r[1..r.len() - 1];
+            params.insert(key.to_string(), a.to_string());
+        }
+    }
+
+    params
+}

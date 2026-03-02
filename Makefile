@@ -54,21 +54,34 @@ test-rust:                      ## Run Rust unit tests
 
 test-fib: build-debug           ## Test fib.ryo routes
 	@echo "── fib.ryo ──"
-	$(BIN_DBG) tests/fib.ryo test GET /t
+	$(BIN_DBG) ryo_test_file/fib.ryo test GET /t
+	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib
 
 test-loops: build-debug         ## Test loops.ryo routes
 	@echo "── loops.ryo ──"
-	$(BIN_DBG) tests/loops.ryo test GET /while
-	$(BIN_DBG) tests/loops.ryo test GET /for
+	$(BIN_DBG) ryo_test_file/loops.ryo test GET /while
+	$(BIN_DBG) ryo_test_file/loops.ryo test GET /for
 
 test-simple: build-debug        ## Test simple.ryo routes
 	@echo "── simple.ryo ──"
-	$(BIN_DBG) tests/simple.ryo test GET /ping
-	$(BIN_DBG) tests/simple.ryo test GET /while
-	$(BIN_DBG) tests/simple.ryo test GET /x
-	$(BIN_DBG) tests/simple.ryo test GET /users
+	$(BIN_DBG) ryo_test_file/simple.ryo test GET /ping
+	$(BIN_DBG) ryo_test_file/simple.ryo test GET /while
+	$(BIN_DBG) ryo_test_file/simple.ryo test GET /x
+	$(BIN_DBG) ryo_test_file/simple.ryo test GET /users
 
-test-ryo: test-fib test-loops test-simple  ## Run all .ryo test files
+test-core-ryo: build-debug      ## Test additional core .ryo files
+	@echo "── core .ryo files ──"
+	$(BIN_DBG) ryo_test_file/functions.ryo test GET /add
+	$(BIN_DBG) ryo_test_file/functions.ryo test GET /factorial
+	$(BIN_DBG) ryo_test_file/control_flow.ryo test GET /match
+	$(BIN_DBG) ryo_test_file/data.ryo test GET /nested
+	$(BIN_DBG) ryo_test_file/errors.ryo test GET /divide
+	$(BIN_DBG) ryo_test_file/paths.ryo test GET /users/42
+	$(BIN_DBG) ryo_test_file/variables.ryo test GET /logic
+	$(BIN_DBG) ryo_test_file/match.ryo test GET /t
+	$(BIN_DBG) ryo_test_file/html.ryo test GET /
+
+test-ryo: test-fib test-loops test-simple test-core-ryo  ## Run all .ryo test files
 	@echo ""
 	@echo "✓ All .ryo tests passed"
 

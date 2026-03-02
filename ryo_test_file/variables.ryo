@@ -8,8 +8,8 @@ server {
     return json({ sum: sum })
   }
 
-  get "/strings?name" {
-    let greeting = "Hello ${name ?? "world"}"
+  get "/strings" {
+    let greeting = $"Hello {"world"}"
     return json({ greeting: greeting })
   }
 

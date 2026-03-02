@@ -4,40 +4,43 @@ Implementation plan for the Ryo language. Ordered by priority.
 
 ---
 
-## Phase 1 — Foundation (Current)
+## Phase 1 — Foundation ✅
 
 Core language that can run basic programs.
 
-| Feature                      | Status | Notes             |
-| ---------------------------- | ------ | ----------------- |
-| Lexer / tokenizer            | ✅ Done |                   |
-| Parser → AST                 | ✅ Done |                   |
-| Interpreter                  | ✅ Done | Basic expressions |
-| `let` bindings               | ✅ Done |                   |
-| Reassignment                 | ✅ Done |                   |
-| Arithmetic `+ - * / %`       | ✅ Done |                   |
-| Comparison `== != > < >= <=` | ✅ Done |                   |
-| Logical `&& \|\| !`          | ✅ Done |                   |
-| `if / else`                  | ✅ Done |                   |
-| `while` loop                 | ✅ Done |                   |
-| `for` (C-style)              | ✅ Done |                   |
-| `break / continue`           | ✅ Done |                   |
-| `fn` declarations            | ✅ Done |                   |
-| `return`                     | ✅ Done |                   |
-| Recursion                    | ✅ Done |                   |
-| `??` null coalesce           | ✅ Done |                   |
-| `catch =>` (simple)          | ✅ Done |                   |
-| Objects `{ k: v }`           | ✅ Done |                   |
-| Arrays `[1, 2, 3]`           | ✅ Done |                   |
-| Dot access `obj.field`       | ✅ Done |                   |
-| `server { get }`             | ✅ Done |                   |
-| `json()` response            | ✅ Done |                   |
-| `text()` response            | ✅ Done |                   |
-| `req.query`                  | ✅ Done |                   |
+| Feature                      | Status | Notes                         |
+| ---------------------------- | ------ | ----------------------------- |
+| Lexer / tokenizer            | ✅ Done |                               |
+| Parser → AST                 | ✅ Done |                               |
+| Resolver (variable scoping)  | ✅ Done | ExprId → local slot           |
+| Interpreter / Executor       | ✅ Done | Tree-walking, O(1) vars       |
+| `let` bindings               | ✅ Done |                               |
+| `mut` bindings               | ✅ Done | Separate keyword: `mut x = 5` |
+| Reassignment                 | ✅ Done |                               |
+| Arithmetic `+ - * / %`       | ✅ Done | Division-by-zero protected    |
+| Comparison `== != > < >= <=` | ✅ Done |                               |
+| Logical `&& \|\| !`          | ✅ Done |                               |
+| Unary `-expr`, `!expr`       | ✅ Done |                               |
+| `if / else`                  | ✅ Done |                               |
+| `while` loop                 | ✅ Done | With `break`/`continue`       |
+| `break / continue`           | ✅ Done |                               |
+| `fn` declarations            | ✅ Done | Top-level only                |
+| `return`                     | ✅ Done |                               |
+| Recursion                    | ✅ Done |                               |
+| `??` null coalesce           | ✅ Done |                               |
+| `?.` optional chaining       | ✅ Done | Member access + method calls  |
+| `catch =>` (simple)          | ✅ Done | Arrow + block form            |
+| Objects `{ k: v }`           | ✅ Done | Identifier + string keys      |
+| Arrays `[1, 2, 3]`           | ✅ Done | With index access             |
+| Dot access `obj.field`       | ✅ Done | Nested access                 |
+| `server { get }`             | ✅ Done |                               |
+| `json()` response            | ✅ Done |                               |
+| `text()` response            | ✅ Done |                               |
+| `req.query`                  | ✅ Done |                               |
 
 ---
 
-## Phase 2 — Complete Core Language
+## Phase 2 — Complete Core Language (Mostly Done)
 
 > **Detailed guide:** [phase-2-core-language.md](roadmap/phase-2-core-language.md)
 
@@ -45,18 +48,18 @@ Fill the gaps in control flow and error handling.
 
 | Feature                                    | Status | Target |
 | ------------------------------------------ | ------ | ------ |
-| `else if`                                  | ❌ Todo | P0     |
-| `for..in` loop                             | ❌ Todo | P0     |
-| `match` expression                         | ❌ Todo | P0     |
+| `else if`                                  | ✅ Done | P0     |
+| `for..in` loop                             | ✅ Done | P0     |
+| `match` expression                         | ✅ Done | P0     |
 | `catch \|e\|` with error access            | ❌ Todo | P0     |
-| String interpolation `"${expr}"`           | ❌ Todo | P0     |
+| String interpolation `"${expr}"`           | ✅ Done | P0     |
 | Implicit return (last expr)                | ❌ Todo | P1     |
 | Ternary `a ? b : c`                        | ❌ Todo | P1     |
 | Error object shape (`e.message`, `e.code`) | ❌ Todo | P1     |
 
 ---
 
-## Phase 3 — Full HTTP Server
+## Phase 3 — Full HTTP Server (Partially Done)
 
 > **Detailed guide:** [phase-3-http-server.md](roadmap/phase-3-http-server.md)
 
@@ -64,15 +67,20 @@ Complete web server capabilities.
 
 | Feature                               | Status | Target |
 | ------------------------------------- | ------ | ------ |
-| `post / put / delete / patch` methods | ❌ Todo | P0     |
-| `req.body` parsing                    | ❌ Todo | P0     |
-| Path params `:id` auto-extraction     | ❌ Todo | P0     |
+| `post / put / delete / patch` methods | ✅ Done | P0     |
+| `head / options` methods              | ✅ Done | P0     |
+| Path params `{id}` auto-extraction    | ✅ Done | P0     |
 | Query params `?name` auto-extraction  | ❌ Todo | P0     |
+| `req.method`, `req.path`              | ✅ Done | P0     |
+| Route matching (exact + pattern)      | ✅ Done | P0     |
+| Auto-response normalization           | ✅ Done | P0     |
+| `req.body` parsing                    | ❌ Todo | P0     |
 | Status codes `json(data, 404)`        | ❌ Todo | P0     |
 | `redirect(url)`                       | ❌ Todo | P1     |
 | `file(path)` response                 | ❌ Todo | P1     |
 | Custom `headers { }` block            | ❌ Todo | P1     |
 | `static "/dir"` for static files      | ❌ Todo | P1     |
+| `req.headers` access                  | ❌ Todo | P1     |
 | Middleware `use`                      | ❌ Todo | P2     |
 
 ---
@@ -136,14 +144,15 @@ Multi-file projects and standard library.
 
 Tooling and ergonomics.
 
-| Feature                          | Status | Target |
-| -------------------------------- | ------ | ------ |
-| Error messages with line numbers | ❌ Todo | P1     |
-| Hot reload on file save          | ❌ Todo | P2     |
-| `ryo fmt` formatter              | ❌ Todo | P3     |
-| VS Code syntax highlighting      | ❌ Todo | P3     |
-| REPL                             | ❌ Todo | P3     |
-| Linter                           | ❌ Todo | P3     |
+| Feature                          | Status  | Target |
+| -------------------------------- | ------- | ------ |
+| Error messages with line numbers | Partial | P1     |
+| 502+ Rust integration tests      | ✅ Done  | P1     |
+| Hot reload on file save          | ❌ Todo  | P2     |
+| `ryo fmt` formatter              | ❌ Todo  | P3     |
+| VS Code syntax highlighting      | ❌ Todo  | P3     |
+| REPL                             | ❌ Todo  | P3     |
+| Linter                           | ❌ Todo  | P3     |
 
 ---
 
