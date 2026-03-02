@@ -1,0 +1,30 @@
+// ─── Middleware ───────────────────────────────────────────────
+// Shared middleware functions.
+
+fn auth() {
+  // Middleware that checks for Authorization header
+  // Returns early with 401 if missing
+  return fn(req) {
+    let token = req.headers.Authorization ?? null
+    if token == null {
+      return json({ error: "unauthorized" }, 401)
+    }
+    // Token is valid, continue to route handler
+  }
+}
+
+fn cors() {
+  return fn(req) {
+    headers {
+      Access-Control-Allow-Origin: "*"
+      Access-Control-Allow-Methods: "GET, POST, PUT, DELETE, PATCH"
+      Access-Control-Allow-Headers: "Content-Type, Authorization"
+    }
+  }
+}
+
+fn logger() {
+  return fn(req) {
+    log("${req.method} ${req.path}")
+  }
+}

@@ -1,0 +1,8 @@
+// ─── Minimal Server ──────────────────────────────────────────
+// The simplest possible Ryo web app.
+
+server {
+  get "/ping" {
+    return text("pong")
+  }
+}

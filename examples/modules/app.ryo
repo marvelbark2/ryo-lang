@@ -1,0 +1,48 @@
+// ─── Multi-File Project: Main Entry ──────────────────────────
+// Demonstrates imports and module organization.
+
+import { Layout, NavBar } from "./components"
+import { User, CreateUser } from "./types"
+import { auth } from "./middleware"
+
+server {
+  static "/public"
+
+  use auth()
+
+  get "/" {
+    return html {
+      <Layout title="Home">
+        <NavBar current="/" />
+        <h1>Welcome to MyApp</h1>
+        <p>A multi-file Ryo application.</p>
+      </Layout>
+    }
+  }
+
+  get "/users" {
+    let users = db.find("users")
+
+    return html {
+      <Layout title="Users">
+        <NavBar current="/users" />
+        <h1>Users (${users.length})</h1>
+        <ul>
+          for user in users {
+            <li>${user.name} — ${user.email}</li>
+          }
+        </ul>
+      </Layout>
+    }
+  }
+
+  get "/api/users" {
+    let users = db.find("users")
+    return json(users)
+  }
+
+  post "/api/users" body: CreateUser {
+    let saved = db.insert("users", body)
+    return json(saved, 201)
+  }
+}

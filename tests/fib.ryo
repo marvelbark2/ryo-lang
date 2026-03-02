@@ -1,0 +1,24 @@
+fn fib(n) { 
+  if n <= 1 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+fn noop(x) { return x }
+
+server {
+  get "/t" fn(req) {
+    let i = 0
+    while i < 20000000 {
+      noop(i)
+      i = i + 1
+    }
+    return json({ ok: true })
+  }
+  
+  get "/fib" fn(req) {
+    let result = fib(40)
+    return json({ result: result })
+  }
+}

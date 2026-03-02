@@ -1,0 +1,266 @@
+use std::collections::HashMap;
+
+use crate::compiler::ast::*;
+use crate::compiler::interpreter::{AstPass, run_pass};
+use crate::core::error::{SemanticError, SemanticErrorCode};
+use crate::core::span::Span;
+use crate::runtime::exec::VarRef;
+
+fn sem_err(span: Span, code: SemanticErrorCode, message: impl Into<String>) -> SemanticError {
+    SemanticError {
+        span,
+        code,
+        message: message.into(),
+    }
+}
+
+pub struct Resolver {
+    // compile-time scope stack: name -> slot
+    scopes: Vec<HashMap<String, u16>>,
+    // slot allocator for the *current function*
+    next_slot: u16,
+    // function name -> index in the FunctionRegistry Vec
+    fn_indices: HashMap<String, usize>,
+    in_function: bool,
+    // OUTPUT: node id -> where to read/write at runtime
+    pub resolutions: HashMap<ExprId, VarRef>,
+    // OUTPUT: call expr id -> function vec index (for O(1) dispatch)
+    pub call_resolutions: HashMap<ExprId, usize>,
+}
+
+impl Resolver {
+    pub fn new() -> Self {
+        Self {
+            scopes: Vec::new(),
+            in_function: false,
+            fn_indices: HashMap::new(),
+            next_slot: 0,
+            resolutions: HashMap::new(),
+            call_resolutions: HashMap::new(),
+        }
+    }
+
+    pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
+        run_pass(program, self)
+    }
+
+    fn begin_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn end_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn declare(&mut self, span: Span, name: &str) -> Result<(), SemanticError> {
+        if let Some(scope) = self.scopes.last_mut() {
+            if scope.contains_key(name) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::DuplicateVariable,
+                    format!("Variable '{name}' already declared in this scope"),
+                ));
+            }
+            scope.insert(name.to_string(), 0); // Placeholder slot, will be allocated later
+            Ok(())
+        } else {
+            // Shouldn't happen if we scope correctly.
+            Err(sem_err(
+                span,
+                SemanticErrorCode::InvalidServerShape,
+                "Internal error: declare() with no active scope",
+            ))
+        }
+    }
+
+    fn alloc_local(&mut self, span: Span, name: &str) -> Result<u16, SemanticError> {
+        let scope = self.scopes.last_mut().expect("no scope");
+        if scope.contains_key(name) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::DuplicateVariable,
+                format!("Duplicate variable '{name}'"),
+            ));
+        }
+        let slot = self.next_slot;
+        self.next_slot = self.next_slot.checked_add(1).ok_or_else(|| {
+            sem_err(
+                span,
+                SemanticErrorCode::TooManyLocals,
+                "Too many local variables in function",
+            )
+        })?;
+        scope.insert(name.to_string(), slot);
+        Ok(slot)
+    }
+
+    fn resolve_local(&self, name: &str) -> Option<u16> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(&slot) = scope.get(name) {
+                return Some(slot);
+            }
+        }
+        None
+    }
+}
+
+impl AstPass for Resolver {
+    type Err = SemanticError;
+
+    fn on_program_start(&mut self, p: &Program) -> Result<(), Self::Err> {
+        for (i, f) in p.functions.iter().enumerate() {
+            // Optional: prevent redefining builtins
+            if matches!(f.name.as_str(), "text" | "json") {
+                return Err(sem_err(
+                    f.span,
+                    SemanticErrorCode::InvalidServerShape,
+                    format!("Function name '{}' is reserved", f.name),
+                ));
+            }
+
+            if self.fn_indices.contains_key(&f.name) {
+                return Err(sem_err(
+                    f.span,
+                    SemanticErrorCode::DuplicateVariable,
+                    format!("Duplicate function '{}'", f.name),
+                ));
+            }
+
+            self.fn_indices.insert(f.name.clone(), i);
+        }
+        Ok(())
+    }
+
+    fn on_call_ident(&mut self, call_id: ExprId, _sp: Span, name: &str) -> Result<(), Self::Err> {
+        if let Some(&idx) = self.fn_indices.get(name) {
+            self.call_resolutions.insert(call_id, idx);
+        }
+        Ok(())
+    }
+
+    fn on_fn_decl_start(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        for p in &f.params {
+            self.alloc_local(f.span, p)?;
+        }
+        Ok(())
+    }
+
+    fn on_fn_decl_end(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
+        f.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_fn_start(&mut self, f: &mut FnExpr) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        // params get slots first: n => 0
+        for p in &f.params {
+            self.alloc_local(f.span, p)?;
+        }
+        Ok(())
+    }
+
+    fn on_fn_end(&mut self, f: &mut FnExpr) -> Result<(), Self::Err> {
+        // ✅ write local_count into the function body
+        f.local_count = self.next_slot;
+
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_block_start(&mut self, _b: &Block) -> Result<(), Self::Err> {
+        self.begin_scope();
+        Ok(())
+    }
+
+    fn on_block_end(&mut self, _b: &Block) -> Result<(), Self::Err> {
+        self.end_scope();
+        Ok(())
+    }
+
+    fn on_let_decl(
+        &mut self,
+        id: ExprId,
+        span: Span,
+        name: &str,
+        _mutable: bool,
+    ) -> Result<(), Self::Err> {
+        if self.in_function {
+            let slot = self.alloc_local(span, name)?;
+            self.resolutions.insert(id, VarRef::Local(slot));
+        } else {
+            // Top-level let: lives in the env, no slot needed.
+            self.declare(span, name)?;
+        }
+        Ok(())
+    }
+
+    fn on_return_stmt(&mut self, span: Span) -> Result<(), Self::Err> {
+        if !self.in_function {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::ReturnOutsideFunction,
+                "return is only allowed inside functions",
+            ));
+        }
+        Ok(())
+    }
+
+    fn on_assign_target(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
+        // builtins / function names can’t be assignment targets
+        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
+            return Err(sem_err(
+                sp,
+                SemanticErrorCode::InvalidAssignmentTarget,
+                format!("Cannot assign to '{name}'"),
+            ));
+        }
+
+        // If it’s a local, record the local slot
+        if let Some(slot) = self.resolve_local(name) {
+            self.resolutions.insert(id, VarRef::Local(slot));
+            return Ok(());
+        }
+
+        // If you support globals (top-level vars), you can allow it as Global.
+        // If you *don't* support globals yet, then treat as undefined.
+        //
+        // Since your current resolver errors on undefined vars, keep consistent:
+        Err(sem_err(
+            sp,
+            SemanticErrorCode::UndefinedVariable,
+            format!("Assignment to undefined variable '{name}'"),
+        ))
+
+        // If you DO want implicit globals, replace the Err(...) with:
+        // self.resolutions.insert(id, VarRef::Global);
+        // Ok(())
+    }
+
+    // (I’ll include on_ident next, because reads must match writes)
+    fn on_ident(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
+        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
+            return Ok(());
+        }
+
+        if let Some(slot) = self.resolve_local(name) {
+            self.resolutions.insert(id, VarRef::Local(slot));
+            return Ok(());
+        }
+
+        Err(sem_err(
+            sp,
+            SemanticErrorCode::UndefinedVariable,
+            format!("Use of undefined variable '{name}'"),
+        ))
+    }
+}

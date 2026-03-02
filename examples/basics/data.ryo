@@ -1,0 +1,52 @@
+// ─── Objects ─────────────────────────────────────────────────
+let user = {
+  name: "Ada",
+  age: 30,
+  admin: true
+}
+
+let name = user.name
+let field = user["age"]
+
+// Nested objects
+let config = {
+  server: {
+    host: "localhost",
+    port: 3000
+  },
+  database: {
+    url: "postgres://localhost/mydb"
+  }
+}
+
+let port = config.server.port
+
+// ─── Arrays ──────────────────────────────────────────────────
+let numbers = [1, 2, 3, 4, 5]
+let first = numbers[0]
+let len = numbers.length
+
+let users = [
+  { id: 1, name: "Ada", role: "admin" },
+  { id: 2, name: "Linus", role: "user" },
+  { id: 3, name: "Grace", role: "user" }
+]
+
+// ─── Iterating Data ──────────────────────────────────────────
+fn find_admins(users) {
+  let admins = []
+  for user in users {
+    if user.role == "admin" {
+      admins = admins + [user]
+    }
+  }
+  return admins
+}
+
+fn total_age(users) {
+  let sum = 0
+  for user in users {
+    sum = sum + user.age
+  }
+  return sum
+}

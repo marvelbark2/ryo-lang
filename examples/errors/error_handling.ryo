@@ -1,0 +1,65 @@
+// ─── Error Handling Examples ─────────────────────────────────
+// All the ways to handle errors and null in Ryo.
+
+server {
+
+  // ── Simple fallback ────────────────────────────────────────
+  get "/safe-divide?a&b" {
+    let x = to_number(a ?? "0")
+    let y = to_number(b ?? "1")
+    let result = (x / y) catch => null
+
+    if result == null {
+      return json({ error: "cannot divide ${a} by ${b}" }, 400)
+    }
+    return json({ result: result })
+  }
+
+  // ── Catch with error access ────────────────────────────────
+  get "/users/:id" {
+    let user = db.find("users", id) catch |e| {
+      if e.code == "NOT_FOUND" {
+        return json({ error: "user not found" }, 404)
+      }
+      return json({ error: "database error: ${e.message}" }, 500)
+    }
+    return json(user)
+  }
+
+  // ── Null coalesce chain ────────────────────────────────────
+  get "/config" {
+    let theme = user_pref.theme ?? team_default.theme ?? "light"
+    let lang = user_pref.lang ?? "en"
+    return json({ theme: theme, lang: lang })
+  }
+
+  // ── Multiple operations with error handling ────────────────
+  post "/orders" {
+    let user = db.find("users", body.user_id) catch |e| {
+      return json({ error: "user not found" }, 404)
+    }
+
+    let product = db.find("products", body.product_id) catch |e| {
+      return json({ error: "product not found" }, 404)
+    }
+
+    let order = db.insert("orders", {
+      user_id: user.id,
+      product_id: product.id,
+      quantity: body.quantity
+    }) catch |e| {
+      return json({ error: "failed to create order" }, 500)
+    }
+
+    return json(order, 201)
+  }
+
+  // ── Catch one-liner for logging ────────────────────────────
+  get "/data" {
+    let data = fetch("https://api.example.com/data") catch |e| => null
+    if data == null {
+      return json({ error: "external service unavailable" }, 503)
+    }
+    return json(data)
+  }
+}

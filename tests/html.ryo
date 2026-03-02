@@ -1,0 +1,96 @@
+// ─── Test: HTML Rendering ────────────────────────────────────
+
+fn PageLayout(title, children) {
+  return html {
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>${title}</title>
+    </head>
+    <body>
+      ${children}
+    </body>
+    </html>
+  }
+}
+
+fn UserRow(user) {
+  return html {
+    <tr>
+      <td>${user.name}</td>
+      <td>${user.email}</td>
+    </tr>
+  }
+}
+
+server {
+
+  // Simple HTML
+  get "/" {
+    return html {
+      <h1>Hello from Ryo</h1>
+    }
+  }
+
+  // Interpolation
+  get "/greet?name" {
+    return html {
+      <h1>Hello, ${name ?? "stranger"}!</h1>
+    }
+  }
+
+  // Conditional rendering
+  get "/profile?admin" {
+    let is_admin = admin == "true"
+
+    return html {
+      <PageLayout title="Profile">
+        <h1>Profile</h1>
+        if is_admin {
+          <p class="badge">You are an admin</p>
+        } else {
+          <p>Standard user</p>
+        }
+      </PageLayout>
+    }
+  }
+
+  // Loop rendering
+  get "/users" {
+    let users = [
+      { name: "Ada", email: "ada@example.com" },
+      { name: "Linus", email: "linus@example.com" },
+      { name: "Grace", email: "grace@example.com" }
+    ]
+
+    return html {
+      <PageLayout title="Users">
+        <h1>Users</h1>
+        <table>
+          <tr><th>Name</th><th>Email</th></tr>
+          for user in users {
+            <UserRow user={user} />
+          }
+        </table>
+      </PageLayout>
+    }
+  }
+
+  // Dynamic attributes
+  get "/links" {
+    let links = [
+      { url: "/", label: "Home", active: true },
+      { url: "/about", label: "About", active: false }
+    ]
+
+    return html {
+      <nav>
+        for link in links {
+          <a href={link.url} class={link.active ? "active" : ""}>
+            ${link.label}
+          </a>
+        }
+      </nav>
+    }
+  }
+}

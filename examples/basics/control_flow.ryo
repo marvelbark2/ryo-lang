@@ -1,0 +1,90 @@
+// ─── if / else if / else ─────────────────────────────────────
+fn classify(age) {
+  if age >= 18 {
+    return "adult"
+  } else if age >= 13 {
+    return "teen"
+  } else {
+    return "child"
+  }
+}
+
+// ─── while ───────────────────────────────────────────────────
+fn sum_to(n) {
+  let i = 0
+  let total = 0
+  while i <= n {
+    total = total + i
+    i = i + 1
+  }
+  return total
+}
+
+// ─── for..in ─────────────────────────────────────────────────
+fn sum_array(arr) {
+  let total = 0
+  for item in arr {
+    total = total + item
+  }
+  return total
+}
+
+fn find_user(users, target_name) {
+  for user in users {
+    if user.name == target_name {
+      return user
+    }
+  }
+  return null
+}
+
+// ─── for (C-style) ──────────────────────────────────────────
+fn count_down(from) {
+  for i = from; i > 0; i = i - 1 {
+    log(i)
+  }
+  log("Go!")
+}
+
+// ─── match ───────────────────────────────────────────────────
+fn http_status_text(code) {
+  match code {
+    200 => "OK"
+    201 => "Created"
+    400 => "Bad Request"
+    404 => "Not Found"
+    500 => "Internal Server Error"
+    _   => "Unknown"
+  }
+}
+
+fn handle_command(cmd) {
+  match cmd {
+    "start"   => log("Starting...")
+    "stop"    => log("Stopping...")
+    "restart" => {
+      log("Stopping...")
+      log("Starting...")
+    }
+    _ => log("Unknown command: ${cmd}")
+  }
+}
+
+// ─── break / continue ───────────────────────────────────────
+fn first_negative(numbers) {
+  for n in numbers {
+    if n < 0 {
+      return n
+    }
+  }
+  return null
+}
+
+fn sum_positives(numbers) {
+  let total = 0
+  for n in numbers {
+    if n < 0 { continue }
+    total = total + n
+  }
+  return total
+}

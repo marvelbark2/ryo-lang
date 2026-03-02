@@ -1,0 +1,19 @@
+fn print_names(users) {
+  for user in users {
+    print(user)
+  }
+}
+
+server {
+  get "/user" {
+    let users = [
+      { id: 1, name: "Ada" },
+      { id: 2, name: null }
+    ]
+    
+
+    print_names(users);
+    let user = users[0];
+    return json(user)
+  }
+}

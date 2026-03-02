@@ -1,0 +1,41 @@
+// ─── Test: Functions ─────────────────────────────────────────
+
+fn add(a, b) {
+  return a + b
+}
+
+fn factorial(n) {
+  if n <= 1 { return 1 }
+  return n * factorial(n - 1)
+}
+
+fn fib(n) {
+  if n <= 1 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+fn is_even(n) {
+  n % 2 == 0
+}
+
+server {
+  get "/add?a&b" {
+    let result = add(to_number(a ?? "0"), to_number(b ?? "0"))
+    return json({ result: result })
+  }
+
+  get "/factorial?n" {
+    let result = factorial(to_number(n ?? "5"))
+    return json({ result: result })
+  }
+
+  get "/fib?n" {
+    let result = fib(to_number(n ?? "10"))
+    return json({ result: result })
+  }
+
+  get "/is-even?n" {
+    let result = is_even(to_number(n ?? "0"))
+    return json({ result: result })
+  }
+}

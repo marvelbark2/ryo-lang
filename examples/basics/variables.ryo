@@ -1,0 +1,24 @@
+// ─── Variables ────────────────────────────────────────────────
+let name = "Ada"
+let age = 30
+let active = true
+let nothing = null
+
+// Reassignment
+name = "Linus"
+age = age + 1
+
+// ─── Strings ─────────────────────────────────────────────────
+let greeting = "Hello ${name}, you are ${age} years old"
+let fallback = name ?? "anonymous"
+
+// ─── Numbers ─────────────────────────────────────────────────
+let sum = 10 + 20
+let product = 6 * 7
+let remainder = 17 % 5
+let negative = -42
+
+// ─── Booleans ────────────────────────────────────────────────
+let is_adult = age >= 18
+let can_enter = is_adult && active
+let is_empty = !active

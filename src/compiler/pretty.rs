@@ -1,0 +1,321 @@
+use crate::compiler::ast::*;
+use std::fmt::{self};
+
+pub fn format_program(p: &Program) -> String {
+    let mut out = String::new();
+    let mut f = Formatter::new(&mut out);
+    f.program(p).unwrap();
+    out
+}
+
+struct Formatter<'a> {
+    out: &'a mut String,
+    indent: usize,
+}
+
+impl<'a> Formatter<'a> {
+    fn new(out: &'a mut String) -> Self {
+        Self { out, indent: 0 }
+    }
+
+    fn line(&mut self, s: impl AsRef<str>) -> fmt::Result {
+        for _ in 0..self.indent {
+            self.out.push_str("  ");
+        }
+        self.out.push_str(s.as_ref());
+        self.out.push('\n');
+        Ok(())
+    }
+
+    fn with_indent<F>(&mut self, f: F) -> fmt::Result
+    where
+        F: FnOnce(&mut Self) -> fmt::Result,
+    {
+        self.indent += 1;
+        let r = f(self);
+        self.indent -= 1;
+        r
+    }
+
+    fn program(&mut self, p: &Program) -> fmt::Result {
+        self.line("Program")?;
+        self.with_indent(|this| {
+            for f in &p.functions {
+                this.fn_decl(f)?;
+            }
+            this.server(&p.server)
+        })
+    }
+
+    fn fn_decl(&mut self, f: &FnDecl) -> fmt::Result {
+        self.line(format!("FnDecl {}({})", f.name, f.params.join(", ")))?;
+        self.with_indent(|this| this.block(&f.body))
+    }
+
+    fn server(&mut self, s: &ServerDecl) -> fmt::Result {
+        self.line("ServerDecl")?;
+        self.with_indent(|this| {
+            for r in &s.routes {
+                this.route(r)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn route(&mut self, r: &RouteDecl) -> fmt::Result {
+        self.line(format!("Route {} {}", fmt_method(r.method), r.path))?;
+        self.with_indent(|this| this.fn_expr(&r.handler))
+    }
+
+    fn fn_expr(&mut self, fexpr: &FnExpr) -> fmt::Result {
+        self.line(format!("Fn({})", fexpr.params.join(", ")))?;
+        self.with_indent(|this| this.block(&fexpr.body))
+    }
+
+    fn block(&mut self, b: &Block) -> fmt::Result {
+        self.line("Block")?;
+        self.with_indent(|this| {
+            for s in &b.stmts {
+                this.stmt(s)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn stmt(&mut self, s: &Stmt) -> fmt::Result {
+        match s {
+            Stmt::Let {
+                mutable,
+                name,
+                init,
+                ..
+            } => {
+                self.line(format!("{} {}", if *mutable { "Mut" } else { "Let" }, name))?;
+                self.with_indent(|this| this.expr(init))
+            }
+            Stmt::Return { value, .. } => {
+                self.line("Return")?;
+                self.with_indent(|this| this.expr(value))
+            }
+
+            Stmt::Break { .. } => self.line("Break"),
+            Stmt::Continue { .. } => self.line("Continue"),
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                self.line("If")?;
+                self.with_indent(|this| {
+                    this.line("Cond")?;
+                    this.with_indent(|this| this.expr(cond))?;
+                    this.line("Then")?;
+                    this.with_indent(|this| this.block(then_))?;
+                    if let Some(e) = else_ {
+                        this.line("Else")?;
+                        this.with_indent(|this| this.block(e))?;
+                    }
+                    Ok(())
+                })
+            }
+            Stmt::Expr { expr, .. } => {
+                self.line("ExprStmt")?;
+                self.with_indent(|this| this.expr(expr))
+            }
+            Stmt::While { cond, body, .. } => {
+                self.line("While")?;
+                self.with_indent(|this| {
+                    this.line("Cond")?;
+                    this.with_indent(|this| this.expr(cond))?;
+                    this.line("Body")?;
+                    this.with_indent(|this| this.block(body))
+                })
+            }
+            Stmt::Block(b) => {
+                self.line("Block")?;
+                self.with_indent(|this| {
+                    for s in &b.stmts {
+                        this.stmt(s)?;
+                    }
+                    Ok(())
+                })
+            }
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+                ..
+            } => {
+                self.line("ForIn")?;
+                self.with_indent(|this| this.expr(variable))?;
+                self.with_indent(|this| {
+                    this.line("Iterable")?;
+                    this.with_indent(|this| this.expr(iterable))?;
+                    this.line("Body")?;
+                    this.with_indent(|this| this.block(body))
+                })
+            }
+        }
+    }
+
+    fn expr(&mut self, e: &Expr) -> fmt::Result {
+        let kind = &e.kind;
+        match kind {
+            ExprKind::Null => self.line("Null"),
+            ExprKind::Bool(b) => self.line(format!("Bool({})", b)),
+            ExprKind::Number(n) => self.line(format!("Number({})", n)),
+            ExprKind::Str(s) => self.line(format!("String({:?})", s)),
+            ExprKind::Ident(s) => self.line(format!("Ident({})", s)),
+            ExprKind::Index(obj, index) => {
+                self.line("Index")?;
+                self.with_indent(|this| {
+                    this.line("Object")?;
+                    this.with_indent(|this| this.expr(obj))?;
+                    this.line("Index")?;
+                    this.with_indent(|this| this.expr(index))
+                })
+            }
+
+            ExprKind::List(items) => {
+                self.line("List")?;
+                self.with_indent(|this| {
+                    for it in items {
+                        this.expr(it)?;
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::Map(entries) => {
+                self.line("Map")?;
+                self.with_indent(|this| {
+                    for (k, v) in entries {
+                        this.line(format!("Key({})", fmt_key(k)))?;
+                        this.with_indent(|this| this.expr(v))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::Call(callee, args) => {
+                self.line("Call")?;
+                self.with_indent(|this| {
+                    this.line("Callee")?;
+                    this.with_indent(|this| this.expr(callee))?;
+                    this.line("Args")?;
+                    this.with_indent(|this| {
+                        for a in args {
+                            this.expr(a)?;
+                        }
+                        Ok(())
+                    })
+                })
+            }
+
+            ExprKind::Member(obj, name) => {
+                self.line(format!("Member(.{})", name))?;
+                self.with_indent(|this| this.expr(obj))
+            }
+
+            ExprKind::OptMember(obj, name) => {
+                self.line(format!("OptMember(?.{})", name))?;
+                self.with_indent(|this| this.expr(obj))
+            }
+
+            ExprKind::Unary(op, rhs) => {
+                self.line(format!("Unary({})", fmt_unop(*op)))?;
+                self.with_indent(|this| this.expr(rhs))
+            }
+
+            ExprKind::Binary(left, op, right) => {
+                self.line(format!("Binary({})", fmt_binop(*op)))?;
+                self.with_indent(|this| {
+                    this.line("Left")?;
+                    this.with_indent(|this| this.expr(left))?;
+                    this.line("Right")?;
+                    this.with_indent(|this| this.expr(right))?;
+                    Ok(())
+                })
+            }
+
+            ExprKind::Coalesce(left, right) => {
+                self.line("Coalesce(??)")?;
+                self.with_indent(|this| {
+                    this.line("Left")?;
+                    this.with_indent(|this| this.expr(left))?;
+                    this.line("Right")?;
+                    this.with_indent(|this| this.expr(right))?;
+                    Ok(())
+                })
+            }
+
+            ExprKind::Catch(expr, handler) => {
+                self.line("Catch")?;
+                self.with_indent(|this| {
+                    this.line("Expr")?;
+                    this.with_indent(|this| this.expr(expr))?;
+                    match handler {
+                        CatchHandler::Block(b) => {
+                            this.line("Handler(Block)")?;
+                            this.with_indent(|this| this.block(b))?;
+                        }
+                        CatchHandler::Arrow(e) => {
+                            this.line("Handler(=>)")?;
+                            this.with_indent(|this| this.expr(e))?;
+                        }
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::Assign(name, value) => {
+                self.line(format!("Assign({})", name))?;
+                self.with_indent(|this| this.expr(value))
+            }
+        }
+    }
+}
+
+fn fmt_method(m: HttpMethod) -> &'static str {
+    match m {
+        HttpMethod::Get => "GET",
+        HttpMethod::Post => "POST",
+        HttpMethod::Put => "PUT",
+        HttpMethod::Patch => "PATCH",
+        HttpMethod::Delete => "DELETE",
+        HttpMethod::Head => "HEAD",
+        HttpMethod::Options => "OPTIONS",
+    }
+}
+
+fn fmt_key(k: &MapKey) -> String {
+    match k {
+        MapKey::Ident(s) => s.clone(),
+        MapKey::Str(s) => format!("{:?}", s),
+    }
+}
+
+fn fmt_unop(op: UnOp) -> &'static str {
+    match op {
+        UnOp::Not => "!",
+        UnOp::Neg => "-",
+    }
+}
+
+fn fmt_binop(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+
+        BinOp::Eq => "==",
+        BinOp::Ne => "!=",
+        BinOp::Lt => "<",
+        BinOp::Lte => "<=",
+        BinOp::Gt => ">",
+        BinOp::Gte => ">=",
+
+        BinOp::And => "&&",
+        BinOp::Or => "||",
+    }
+}

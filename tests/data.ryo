@@ -1,0 +1,67 @@
+// ─── Test: Data Structures ───────────────────────────────────
+
+server {
+
+  // Objects
+  get "/object" {
+    let user = {
+      name: "Ada",
+      age: 30,
+      address: {
+        city: "London",
+        country: "UK"
+      }
+    }
+    return json({
+      name: user.name,
+      city: user.address.city
+    })
+  }
+
+  // Arrays
+  get "/array" {
+    let nums = [10, 20, 30, 40, 50]
+    return json({
+      first: nums[0],
+      last: nums[4],
+      length: nums.length
+    })
+  }
+
+  // Nested data
+  get "/nested" {
+    let data = {
+      users: [
+        { id: 1, name: "Ada", tags: ["admin", "dev"] },
+        { id: 2, name: "Linus", tags: ["dev"] }
+      ]
+    }
+
+    let first_user = data.users[0]
+    let first_tag = first_user.tags[0]
+
+    return json({
+      user: first_user.name,
+      tag: first_tag
+    })
+  }
+
+  // Iteration over arrays of objects
+  get "/summary" {
+    let orders = [
+      { product: "Widget", amount: 25 },
+      { product: "Gadget", amount: 50 },
+      { product: "Doohickey", amount: 15 }
+    ]
+
+    let total = 0
+    for order in orders {
+      total = total + order.amount
+    }
+
+    return json({
+      count: orders.length,
+      total: total
+    })
+  }
+}

@@ -1,0 +1,40 @@
+// ─── Named Functions ─────────────────────────────────────────
+fn greet(name) {
+  return "Hello ${name}"
+}
+
+fn add(a, b) {
+  return a + b
+}
+
+// ─── Implicit Return (last expression) ───────────────────────
+fn double(x) {
+  x * 2
+}
+
+fn is_even(n) {
+  n % 2 == 0
+}
+
+// ─── Recursive ───────────────────────────────────────────────
+fn factorial(n) {
+  if n <= 1 { return 1 }
+  n * factorial(n - 1)
+}
+
+fn fib(n) {
+  if n <= 1 { return n }
+  fib(n - 1) + fib(n - 2)
+}
+
+// ─── Higher-Order ────────────────────────────────────────────
+fn apply(f, x) {
+  return f(x)
+}
+
+fn make_adder(n) {
+  fn adder(x) {
+    return x + n
+  }
+  return adder
+}

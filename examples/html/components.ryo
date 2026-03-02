@@ -1,0 +1,111 @@
+// ─── Components ──────────────────────────────────────────────
+// Components are functions that return html { }.
+// PascalCase names = components. Lowercase = HTML tags.
+
+// ── Layout Component ─────────────────────────────────────────
+fn Layout(title, children) {
+  return html {
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>${title} — MyApp</title>
+      <link rel="stylesheet" href="/public/style.css" />
+    </head>
+    <body>
+      <NavBar />
+      <main class="container">
+        ${children}
+      </main>
+      <Footer />
+    </body>
+    </html>
+  }
+}
+
+// ── Navigation ───────────────────────────────────────────────
+fn NavBar() {
+  let links = [
+    { href: "/", label: "Home" },
+    { href: "/users", label: "Users" },
+    { href: "/about", label: "About" }
+  ]
+
+  return html {
+    <nav class="navbar">
+      for link in links {
+        <a href={link.href}>${link.label}</a>
+      }
+    </nav>
+  }
+}
+
+// ── Footer ───────────────────────────────────────────────────
+fn Footer() {
+  return html {
+    <footer>
+      <p>Built with Ryo</p>
+    </footer>
+  }
+}
+
+// ── User Card ────────────────────────────────────────────────
+fn UserCard(user) {
+  return html {
+    <div class="card">
+      <h3>${user.name}</h3>
+      <p>${user.email}</p>
+      if user.admin {
+        <span class="badge">Admin</span>
+      }
+      <a href="/users/${user.id}">View profile</a>
+    </div>
+  }
+}
+
+// ── Alert Box ────────────────────────────────────────────────
+fn Alert(message, type) {
+  let css = "alert alert-${type ?? "info"}"
+
+  return html {
+    <div class={css}>
+      ${message}
+    </div>
+  }
+}
+
+// ─── Server Using Components ─────────────────────────────────
+
+server {
+  static "/public"
+
+  get "/" {
+    return html {
+      <Layout title="Home">
+        <h1>Welcome</h1>
+        <p>This page uses components.</p>
+        <Alert message="Ryo is in early development!" type="warning" />
+      </Layout>
+    }
+  }
+
+  get "/users" {
+    let users = db.find("users")
+
+    return html {
+      <Layout title="Users">
+        <h1>All Users</h1>
+
+        if users.length == 0 {
+          <Alert message="No users found." type="info" />
+        } else {
+          <div class="grid">
+            for user in users {
+              <UserCard user={user} />
+            }
+          </div>
+        }
+      </Layout>
+    }
+  }
+}

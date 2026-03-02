@@ -1,0 +1,295 @@
+use crate::compiler::token::{Token, TokenKind};
+use crate::core::error::LexError;
+use crate::core::span::Span;
+
+pub fn lex_all(src: &str) -> Result<Vec<Token>, LexError> {
+    let mut lx = Lexer::new(src);
+    let mut out = Vec::new();
+    loop {
+        let t = lx.next_token()?;
+        let is_eof = matches!(t.kind, TokenKind::Eof);
+        out.push(t);
+        if is_eof {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+pub struct Lexer<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Lexer<'a> {
+    pub fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            i: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.i).copied()
+    }
+
+    fn peek2(&self) -> Option<u8> {
+        self.bytes.get(self.i + 1).copied()
+    }
+
+    fn bump(&mut self) -> Option<u8> {
+        let b = self.peek()?;
+        self.i += 1;
+        Some(b)
+    }
+
+    fn span_from(&self, start: usize) -> Span {
+        Span { start, end: self.i }
+    }
+
+    fn skip_ws_and_comments(&mut self) {
+        loop {
+            // whitespace
+            while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+                self.i += 1;
+            }
+            // line comment //
+            if self.peek() == Some(b'/') && self.peek2() == Some(b'/') {
+                self.i += 2;
+                while let Some(c) = self.peek() {
+                    self.i += 1;
+                    if c == b'\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            // block comment /* ... */
+            if self.peek() == Some(b'/') && self.peek2() == Some(b'*') {
+                self.i += 2;
+                while self.i + 1 < self.bytes.len() {
+                    if self.bytes[self.i] == b'*' && self.bytes[self.i + 1] == b'/' {
+                        self.i += 2;
+                        break;
+                    }
+                    self.i += 1;
+                }
+                continue;
+            }
+            break;
+        }
+    }
+
+    pub fn next_token(&mut self) -> Result<Token, LexError> {
+        self.skip_ws_and_comments();
+        let start = self.i;
+
+        let Some(c) = self.bump() else {
+            return Ok(Token {
+                kind: TokenKind::Eof,
+                span: Span { start, end: start },
+            });
+        };
+
+        let kind = match c {
+            b'{' => TokenKind::LBrace,
+            b'}' => TokenKind::RBrace,
+            b'(' => TokenKind::LParen,
+            b')' => TokenKind::RParen,
+            b'[' => TokenKind::LBracket,
+            b']' => TokenKind::RBracket,
+            b',' => TokenKind::Comma,
+            b':' => TokenKind::Colon,
+            b';' => TokenKind::Semi,
+            b'.' => TokenKind::Dot,
+
+            b'?' => {
+                if self.peek() == Some(b'.') {
+                    self.i += 1;
+                    TokenKind::QDot
+                } else if self.peek() == Some(b'?') {
+                    self.i += 1;
+                    TokenKind::QQ
+                } else {
+                    return Err(LexError {
+                        span: self.span_from(start),
+                        message: "Unexpected '?'".into(),
+                    });
+                }
+            }
+
+            b'=' => {
+                if self.peek() == Some(b'=') {
+                    self.i += 1;
+                    TokenKind::EqEq
+                } else if self.peek() == Some(b'>') {
+                    self.i += 1;
+                    TokenKind::Arrow
+                } else {
+                    TokenKind::Eq
+                }
+            }
+            b'!' => {
+                if self.peek() == Some(b'=') {
+                    self.i += 1;
+                    TokenKind::Neq
+                } else {
+                    TokenKind::Bang
+                }
+            }
+            b'<' => {
+                if self.peek() == Some(b'=') {
+                    self.i += 1;
+                    TokenKind::Lte
+                } else {
+                    TokenKind::Lt
+                }
+            }
+            b'>' => {
+                if self.peek() == Some(b'=') {
+                    self.i += 1;
+                    TokenKind::Gte
+                } else {
+                    TokenKind::Gt
+                }
+            }
+            b'&' => {
+                if self.peek() == Some(b'&') {
+                    self.i += 1;
+                    TokenKind::AndAnd
+                } else {
+                    return Err(LexError {
+                        span: self.span_from(start),
+                        message: "Expected '&'".into(),
+                    });
+                }
+            }
+            b'|' => {
+                if self.peek() == Some(b'|') {
+                    self.i += 1;
+                    TokenKind::OrOr
+                } else {
+                    return Err(LexError {
+                        span: self.span_from(start),
+                        message: "Expected '|'".into(),
+                    });
+                }
+            }
+
+            b'+' => TokenKind::Plus,
+            b'-' => TokenKind::Minus,
+            b'*' => TokenKind::Star,
+            b'/' => TokenKind::Slash,
+            b'%' => TokenKind::Percent,
+
+            b'"' | b'\'' => {
+                let quote = c;
+                let mut s = String::new();
+                while let Some(n) = self.peek() {
+                    self.i += 1;
+                    if n == quote {
+                        break;
+                    }
+                    if n == b'\\' {
+                        // minimal escapes
+                        if let Some(esc) = self.peek() {
+                            self.i += 1;
+                            s.push(match esc {
+                                b'n' => '\n',
+                                b'r' => '\r',
+                                b't' => '\t',
+                                b'\\' => '\\',
+                                b'"' => '"',
+                                b'\'' => '\'',
+                                other => other as char,
+                            });
+                        }
+                        continue;
+                    }
+                    s.push(n as char);
+                }
+                TokenKind::Str(s)
+            }
+
+            d if (d as char).is_ascii_digit() => {
+                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    self.i += 1;
+                }
+                if self.peek() == Some(b'.') && matches!(self.peek2(), Some(b'0'..=b'9')) {
+                    self.i += 1;
+                    while matches!(self.peek(), Some(b'0'..=b'9')) {
+                        self.i += 1;
+                    }
+                }
+                let text = &self.src[start..self.i];
+                let num = text.parse::<f64>().map_err(|_| LexError {
+                    span: self.span_from(start),
+                    message: format!("Bad number literal: {text}"),
+                })?;
+                TokenKind::Number(num)
+            }
+
+            a if is_ident_start(a) => {
+                while matches!(self.peek(), Some(ch) if is_ident_part(ch)) {
+                    self.i += 1;
+                }
+                let text = &self.src[start..self.i];
+                keyword_or_ident(text)
+            }
+
+            _ => {
+                return Err(LexError {
+                    span: self.span_from(start),
+                    message: format!("Unexpected char: {}", c as char),
+                });
+            }
+        };
+
+        Ok(Token {
+            kind,
+            span: self.span_from(start),
+        })
+    }
+}
+
+fn is_ident_start(c: u8) -> bool {
+    (c as char).is_ascii_alphabetic() || c == b'_'
+}
+fn is_ident_part(c: u8) -> bool {
+    is_ident_start(c) || (c as char).is_ascii_digit()
+}
+
+fn keyword_or_ident(s: &str) -> TokenKind {
+    use TokenKind::*;
+    match s {
+        "server" => KwServer,
+        "fn" => KwFn,
+        "return" => KwReturn,
+        "continue" => KwContinue,
+        "break" => KwBreak,
+        "let" => KwLet,
+        "mut" => KwMut,
+        "if" => KwIf,
+        "else" => KwElse,
+        "catch" => KwCatch,
+        "while" => KwWhile,
+        "for" => KwFor,
+        "in" => KwIn,
+
+        "get" => KwGet,
+        "post" => KwPost,
+        "put" => KwPut,
+        "patch" => KwPatch,
+        "delete" => KwDelete,
+        "head" => KwHead,
+        "options" => KwOptions,
+
+        "true" => KwTrue,
+        "false" => KwFalse,
+        "null" => KwNull,
+
+        _ => Ident(s.to_string()),
+    }
+}

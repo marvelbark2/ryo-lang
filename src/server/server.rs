@@ -1,0 +1,191 @@
+use std::{convert::Infallible, net::SocketAddr, sync::Arc};
+
+use bytes::Bytes;
+use http_body_util::Full;
+use hyper::{
+    Request, Response,
+    body::Incoming,
+    http::{Method, StatusCode},
+    service::service_fn,
+};
+use hyper_util::rt::TokioIo;
+use tokio::net::TcpListener;
+
+use crate::{
+    compiler::ast::Program,
+    server::routes::Router,
+    runtime::{self, exec::Executor, value::Value},
+};
+
+pub async fn serve(
+    program: Arc<Program>,
+    router: Arc<Router>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
+    addr: SocketAddr,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind(addr).await?;
+    println!("Listening on http://{}", addr);
+
+    loop {
+        let (stream, _) = listener.accept().await?;
+        let io = TokioIo::new(stream);
+
+        let program = program.clone();
+        let router = router.clone();
+        let resolver = resolver.clone();
+        tokio::task::spawn(async move {
+            let svc = service_fn(move |req: Request<Incoming>| {
+                let program = program.clone();
+                let router = router.clone();
+                let resolver = resolver.clone();
+                async move { Ok::<_, Infallible>(handle(program, router, resolver, req).await) }
+            });
+
+            // HTTP/1
+            if let Err(err) = hyper::server::conn::http1::Builder::new()
+                .serve_connection(io, svc)
+                .await
+            {
+                eprintln!("conn error: {err}");
+            }
+        });
+    }
+}
+
+pub fn string_to_method(s: &str) -> Option<Method> {
+    match s.to_uppercase().as_str() {
+        "GET" => Some(Method::GET),
+        "POST" => Some(Method::POST),
+        "PUT" => Some(Method::PUT),
+        "PATCH" => Some(Method::PATCH),
+        "DELETE" => Some(Method::DELETE),
+        "HEAD" => Some(Method::HEAD),
+        "OPTIONS" => Some(Method::OPTIONS),
+        _ => None,
+    }
+}
+pub fn execute_route(
+    program: Arc<Program>,
+    router: Arc<Router>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
+    path: String,
+    method_h: Method,
+    query: Option<String>,
+) -> Result<Value, String> {
+    let method = to_http_method(&method_h);
+    let Some(method) = method else {
+        return Err("Method not supported".into());
+    };
+
+    let route = router.find_exact(method, &path);
+    let Some(route) = route else {
+        return Err("Not Found".into());
+    };
+
+    let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
+
+    let funcs = runtime::functions::build_registry(&program);
+
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    if route.handler.params.len() == 1 {
+        exec.define_param(
+            &route.handler.params[0],
+            method_h.as_str(),
+            &path,
+            query_map,
+        );
+    }
+
+    exec.execute_fn(&route.handler)
+}
+
+async fn handle(
+    program: Arc<Program>,
+    router: Arc<Router>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
+    req: Request<Incoming>,
+) -> Response<Full<Bytes>> {
+    let method_h = req.method().clone();
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().map(|q| q.to_string());
+
+    match execute_route(program, router, resolver, path, method_h, query) {
+        Ok(v) => normalize_value_to_http(v),
+        Err(e) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Runtime error: {e}"),
+        ),
+    }
+}
+
+fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
+    use crate::compiler::ast::HttpMethod as H;
+    match *m {
+        Method::GET => Some(H::Get),
+        Method::POST => Some(H::Post),
+        Method::PUT => Some(H::Put),
+        Method::PATCH => Some(H::Patch),
+        Method::DELETE => Some(H::Delete),
+        Method::HEAD => Some(H::Head),
+        Method::OPTIONS => Some(H::Options),
+        _ => None,
+    }
+}
+
+fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
+    match v {
+        Value::Response(r) => {
+            if r.content_type == "application/json" {
+                json_body(StatusCode::OK, &r.body)
+            } else {
+                text_response(StatusCode::OK, &r.body)
+            }
+        }
+
+        Value::Null => Response::builder()
+            .status(StatusCode::NO_CONTENT) // 204
+            .body(Full::new(Bytes::new()))
+            .unwrap(),
+
+        // DX: allow returning a string directly
+        Value::Str(s) => text_response(StatusCode::OK, &s),
+
+        // DX: allow returning objects/arrays directly
+        Value::Map(_) | Value::List(_) => {
+            // reuse builtin json serialization
+            match crate::runtime::builtins::call_builtin("json", &vec![v]) {
+                Some(Ok(Value::Response(r))) => json_body(StatusCode::OK, &r.body),
+                Some(Err(e)) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+                _ => text_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to serialize JSON",
+                ),
+            }
+        }
+
+        other => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Handler returned unsupported value: {:?}", other),
+        ),
+    }
+}
+
+fn text_response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(status)
+        .header("content-type", "text/plain; charset=utf-8")
+        .body(Full::new(Bytes::from(body.to_string())))
+        .unwrap()
+}
+
+fn json_body(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(status)
+        .header("content-type", "application/json; charset=utf-8")
+        .body(Full::new(Bytes::from(body.to_string())))
+        .unwrap()
+}

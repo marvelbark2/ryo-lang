@@ -1,0 +1,34 @@
+// ─── Simple SSR Page ─────────────────────────────────────────
+// Basic HTML rendering with interpolation.
+
+server {
+  get "/" {
+    return html {
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Ryo App</title>
+      </head>
+      <body>
+        <h1>Welcome to Ryo</h1>
+        <p>Server-side HTML. No build step. No framework.</p>
+      </body>
+      </html>
+    }
+  }
+
+  get "/hello?name" {
+    let display = name ?? "stranger"
+
+    return html {
+      <!DOCTYPE html>
+      <html>
+      <body>
+        <h1>Hello, ${display}!</h1>
+        <p>This page was rendered on the server.</p>
+        <a href="/">Back home</a>
+      </body>
+      </html>
+    }
+  }
+}

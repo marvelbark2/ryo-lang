@@ -1,0 +1,14 @@
+[package]
+name = "ryo-lang"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+
+http-body-util = "0.1"
+bytes = "1"
+clap = { version = "4", features = ["derive"] }

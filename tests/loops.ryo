@@ -1,0 +1,41 @@
+fn while_loop() { 
+  let i = 0
+  let sum = 0
+
+  while i <= 10 {
+    sum = sum + i
+    i = i + 1
+  }
+
+  return sum
+}
+
+fn for_loop() {
+  let sum = 0
+
+  for mut i = 1; i <= 10; i = i + 1 {
+    sum = sum + i
+  }
+
+  mut i = 0
+  for ; i < 5; i = i + 1 {
+    if i == 2 {
+      continue
+    }
+    print(i)
+  }
+
+  return sum
+}
+
+server {
+  get "/while" fn(req) {
+    let sum = while_loop()
+    return json({ sum: sum })
+  }
+
+  get "/for" fn(req) {
+    let sum = for_loop()
+    return json({ sum: sum })
+  }
+}

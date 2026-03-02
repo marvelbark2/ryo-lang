@@ -1,0 +1,72 @@
+// ─── Routes & Params ─────────────────────────────────────────
+// Demonstrates path params, query params, and raw req access.
+
+server {
+
+  // ── Path Parameters ────────────────────────────────────────
+  // :name in the route becomes a local variable
+
+  get "/greet/:name" {
+    return text("Hello ${name}")
+  }
+
+  get "/users/:user_id/posts/:post_id" {
+    return json({
+      user_id: user_id,
+      post_id: post_id
+    })
+  }
+
+  // ── Query Parameters ───────────────────────────────────────
+  // ?key in the route becomes a local variable (null if missing)
+
+  get "/search?q" {
+    if q == null {
+      return json({ error: "q is required" }, 400)
+    }
+    return json({ query: q, results: [] })
+  }
+
+  get "/users?page&limit&sort" {
+    let p = to_number(page ?? "1")
+    let l = to_number(limit ?? "20")
+    return json({
+      page: p,
+      limit: l,
+      sort: sort ?? "created_at"
+    })
+  }
+
+  // ── Raw Request Access ─────────────────────────────────────
+  // Add (req) when you need headers, IP, method, etc.
+
+  get "/debug" (req) {
+    return json({
+      method: req.method,
+      path: req.path,
+      query: req.query,
+      headers: req.headers,
+      ip: req.ip
+    })
+  }
+
+  // ── Status Codes ───────────────────────────────────────────
+
+  get "/teapot" {
+    return json({ error: "I'm a teapot" }, 418)
+  }
+
+  get "/redirect-example" {
+    return redirect("/greet/world")
+  }
+
+  // ── Custom Headers ─────────────────────────────────────────
+
+  get "/cached" {
+    headers {
+      Cache-Control: "public, max-age=86400"
+      X-Served-By: "ryo"
+    }
+    return json({ data: "this is cached for 1 day" })
+  }
+}

@@ -1,0 +1,42 @@
+// ─── Test: Variables & Expressions ───────────────────────────
+
+server {
+  get "/vars" {
+    let a = 10
+    let b = 20
+    let sum = a + b
+    return json({ sum: sum })
+  }
+
+  get "/strings?name" {
+    let greeting = "Hello ${name ?? "world"}"
+    return json({ greeting: greeting })
+  }
+
+  get "/null-coalesce" {
+    let a = null
+    let b = "fallback"
+    let result = a ?? b
+    return json({ result: result })
+  }
+
+  get "/math" {
+    return json({
+      add: 2 + 3,
+      sub: 10 - 4,
+      mul: 6 * 7,
+      div: 10 / 3,
+      mod: 17 % 5
+    })
+  }
+
+  get "/logic" {
+    let t = true
+    let f = false
+    return json({
+      and: t && f,
+      or: t || f,
+      not: !t
+    })
+  }
+}

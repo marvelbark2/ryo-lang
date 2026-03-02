@@ -1,0 +1,92 @@
+use crate::core::span::Span;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TokenKind {
+    // literals
+    Ident(String),
+    Number(f64),
+    Str(String),
+
+    // keywords
+    KwServer,
+    KwFn,
+    KwReturn,
+    KwContinue,
+    KwBreak,
+    KwLet,
+    KwMut,
+    KwIf,
+    KwElse,
+    KwCatch,
+    KwWhile,
+    KwFor,
+    KwIn,
+
+    KwGet,
+    KwPost,
+    KwPut,
+    KwPatch,
+    KwDelete,
+    KwHead,
+    KwOptions,
+
+    KwTrue,
+    KwFalse,
+    KwNull,
+
+    // punctuation / operators
+    LBrace,
+    RBrace,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    Comma,
+    Colon,
+    Semi,
+
+    Dot,
+    QDot, // ?.
+    QQ,   // ??
+    Bang,
+    Minus,
+    Plus,
+    Star,
+    Slash,
+    Percent,
+
+    Eq,
+    EqEq,
+    Neq,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+
+    AndAnd,
+    OrOr,
+
+    Arrow, // =>
+    Eof,
+}
+
+impl TokenKind {
+    pub fn is_route_method(&self) -> bool {
+        matches!(
+            self,
+            TokenKind::KwGet
+                | TokenKind::KwPost
+                | TokenKind::KwPut
+                | TokenKind::KwPatch
+                | TokenKind::KwDelete
+                | TokenKind::KwHead
+                | TokenKind::KwOptions
+        )
+    }
+}

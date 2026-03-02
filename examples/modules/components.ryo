@@ -1,0 +1,51 @@
+// ─── Reusable Components ─────────────────────────────────────
+// Shared Layout, NavBar, and UI components.
+
+fn Layout(title, children) {
+  return html {
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>${title} — MyApp</title>
+      <link rel="stylesheet" href="/public/style.css" />
+    </head>
+    <body>
+      <main>
+        ${children}
+      </main>
+      <footer>
+        <p>Powered by Ryo</p>
+      </footer>
+    </body>
+    </html>
+  }
+}
+
+fn NavBar(current) {
+  let links = [
+    { href: "/",      label: "Home" },
+    { href: "/users", label: "Users" }
+  ]
+
+  return html {
+    <nav class="navbar">
+      for link in links {
+        if link.href == current {
+          <a href={link.href} class="active">${link.label}</a>
+        } else {
+          <a href={link.href}>${link.label}</a>
+        }
+      }
+    </nav>
+  }
+}
+
+fn EmptyState(message) {
+  return html {
+    <div class="empty">
+      <p>${message}</p>
+    </div>
+  }
+}
