@@ -1,4 +1,5 @@
 use crate::core::span::Span;
+use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
 
 use super::opcode::OpCode;
@@ -53,6 +54,18 @@ impl Chunk {
         match &mut self.code[at].opcode {
             OpCode::JumpIfFalse(t) | OpCode::JumpIfNotNull(t) | OpCode::Jump(t) => *t = target,
             _ => panic!("patch_jump called on non-jump opcode"),
+        }
+    }
+
+    /// Resolve `CallName(name, arity)` → `Call(fn_idx, arity)` for known user
+    /// functions.  This eliminates all string-based lookups in the hot loop.
+    pub fn link(&mut self, registry: &FunctionRegistry) {
+        for ins in &mut self.code {
+            if let OpCode::CallName(name, arity) = &ins.opcode {
+                if let Some(idx) = registry.get_index(name) {
+                    ins.opcode = OpCode::Call(idx, *arity);
+                }
+            }
         }
     }
 }

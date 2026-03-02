@@ -37,5 +37,7 @@ pub enum OpCode {
     JumpIfNotNull(usize),
     Jump(usize),
     CallName(String, usize),
+    /// Direct call by function-registry index — no string lookup at runtime.
+    Call(usize, usize),
     Return,
 }
