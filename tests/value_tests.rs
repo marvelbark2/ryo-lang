@@ -61,25 +61,25 @@ fn value_str_empty_stringify() {
 
 #[test]
 fn value_list_stringify() {
-    let list = Value::List(vec![
-        Value::Number(1.0),
-        Value::Number(2.0),
-        Value::Number(3.0),
+    let list = Value::list(vec![
+        Value::number(1.0),
+        Value::number(2.0),
+        Value::number(3.0),
     ]);
     assert_eq!(list.stringify(), "[1, 2, 3]");
 }
 
 #[test]
 fn value_list_empty_stringify() {
-    let list = Value::List(vec![]);
+    let list = Value::list(vec![]);
     assert_eq!(list.stringify(), "[]");
 }
 
 #[test]
 fn value_list_mixed_stringify() {
-    let list = Value::List(vec![
-        Value::Number(1.0),
-        Value::Str("two".into()),
+    let list = Value::list(vec![
+        Value::number(1.0),
+        Value::str("two"),
         Value::Bool(true),
         Value::Null,
     ]);
@@ -92,8 +92,8 @@ fn value_list_mixed_stringify() {
 
 #[test]
 fn value_nested_list_stringify() {
-    let inner = Value::List(vec![Value::Number(1.0), Value::Number(2.0)]);
-    let outer = Value::List(vec![inner, Value::Number(3.0)]);
+    let inner = Value::list(vec![Value::number(1.0), Value::number(2.0)]);
+    let outer = Value::list(vec![inner, Value::number(3.0)]);
     let s = outer.stringify();
     assert!(s.contains("[1, 2]"));
     assert!(s.contains("3"));
@@ -104,8 +104,8 @@ fn value_nested_list_stringify() {
 #[test]
 fn value_map_stringify() {
     let mut map = std::collections::HashMap::new();
-    map.insert("name".into(), Value::Str("Ada".into()));
-    let val = Value::Map(map);
+    map.insert("name".into(), Value::str("Ada"));
+    let val = Value::map(map);
     let s = val.stringify();
     assert!(s.contains("name"));
     assert!(s.contains("Ada"));
@@ -114,7 +114,7 @@ fn value_map_stringify() {
 #[test]
 fn value_empty_map_stringify() {
     let map = std::collections::HashMap::new();
-    let val = Value::Map(map);
+    let val = Value::map(map);
     assert_eq!(val.stringify(), "{}");
 }
 
@@ -122,24 +122,24 @@ fn value_empty_map_stringify() {
 
 #[test]
 fn value_response_stringify() {
-    let resp = Value::Response(Response::text("hello".into()));
+    let resp = Value::response(Response::text("hello"));
     assert_eq!(resp.stringify(), "<response>");
 }
 
 #[test]
 fn response_text() {
-    let r = Response::text("hello".into());
+    let r = Response::text("hello");
     assert_eq!(r.status, 200);
-    assert_eq!(r.body, "hello");
-    assert_eq!(r.content_type, "text/plain");
+    assert_eq!(r.body, "hello".into());
+    assert_eq!(r.content_type, "text/plain".into());
 }
 
 #[test]
 fn response_json() {
-    let r = Response::json("{\"ok\":true}".into());
+    let r = Response::json("{\"ok\":true}");
     assert_eq!(r.status, 200);
-    assert_eq!(r.body, "{\"ok\":true}");
-    assert_eq!(r.content_type, "application/json");
+    assert_eq!(r.body, "{\"ok\":true}".into());
+    assert_eq!(r.content_type, "application/json".into());
 }
 
 // ── Clone ──────────────────────────────────────────────────────────────────
@@ -160,7 +160,7 @@ fn value_null_clone() {
 
 #[test]
 fn value_list_clone() {
-    let list = Value::List(vec![Value::Number(1.0)]);
+    let list = Value::list(vec![Value::number(1.0)]);
     let cloned = list.clone();
     if let Value::List(items) = cloned {
         assert_eq!(items.len(), 1);
@@ -180,7 +180,7 @@ fn value_debug_format() {
 
 #[test]
 fn response_debug_format() {
-    let r = Response::text("hello".into());
+    let r = Response::text("hello");
     let dbg = format!("{:?}", r);
     assert!(dbg.contains("hello"));
 }

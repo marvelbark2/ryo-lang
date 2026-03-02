@@ -24,13 +24,13 @@ fn env_get_undefined() {
 #[test]
 fn env_define_multiple() {
     let mut env = Env::new();
-    env.define("a".into(), Value::Number(1.0));
-    env.define("b".into(), Value::Str("hello".into()));
+    env.define("a".into(), Value::number(1.0));
+    env.define("b".into(), Value::str("hello"));
     env.define("c".into(), Value::Bool(true));
     env.define("d".into(), Value::Null);
 
     assert!(matches!(env.get("a"), Some(Value::Number(n)) if n == 1.0));
-    assert!(matches!(env.get("b"), Some(Value::Str(s)) if s == "hello"));
+    assert!(matches!(env.get("b"), Some(Value::Str(s)) if s == "hello".into()));
     assert!(matches!(env.get("c"), Some(Value::Bool(true))));
     assert!(matches!(env.get("d"), Some(Value::Null)));
 }
@@ -168,7 +168,7 @@ fn env_store_list() {
     let mut env = Env::new();
     env.define(
         "arr".into(),
-        Value::List(vec![Value::Number(1.0), Value::Number(2.0)]),
+        Value::list(vec![Value::number(1.0), Value::number(2.0)]),
     );
     if let Some(Value::List(items)) = env.get("arr") {
         assert_eq!(items.len(), 2);
@@ -181,8 +181,8 @@ fn env_store_list() {
 fn env_store_map() {
     let mut env = Env::new();
     let mut map = std::collections::HashMap::new();
-    map.insert("key".into(), Value::Str("value".into()));
-    env.define("obj".into(), Value::Map(map));
+    map.insert("key".into(), Value::str("value"));
+    env.define("obj".into(), Value::map(map));
     if let Some(Value::Map(m)) = env.get("obj") {
         assert_eq!(m.get("key").unwrap().stringify(), "value");
     } else {

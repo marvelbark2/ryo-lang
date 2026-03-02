@@ -52,9 +52,9 @@ fn runtime_control_error_empty_message() {
 
 #[test]
 fn runtime_control_return_string() {
-    let ctrl = RuntimeControl::Return(Value::Str("hello".to_string()));
+    let ctrl = RuntimeControl::Return(Value::str("hello"));
     match ctrl {
-        RuntimeControl::Return(Value::Str(s)) => assert_eq!(s, "hello"),
+        RuntimeControl::Return(Value::Str(s)) => assert_eq!(s, "hello".into()),
         _ => panic!("Expected Return(Str)"),
     }
 }
@@ -67,7 +67,7 @@ fn runtime_control_return_bool() {
 
 #[test]
 fn runtime_control_return_list() {
-    let ctrl = RuntimeControl::Return(Value::List(vec![Value::Number(1.0), Value::Number(2.0)]));
+    let ctrl = RuntimeControl::Return(Value::list(vec![Value::number(1.0), Value::number(2.0)]));
     match ctrl {
         RuntimeControl::Return(Value::List(items)) => assert_eq!(items.len(), 2),
         _ => panic!("Expected Return(List)"),
@@ -77,9 +77,10 @@ fn runtime_control_return_list() {
 #[test]
 fn runtime_control_return_map() {
     use std::collections::HashMap;
+    use std::rc::Rc;
     let mut map = HashMap::new();
-    map.insert("key".to_string(), Value::Str("value".to_string()));
-    let ctrl = RuntimeControl::Return(Value::Map(map));
+    map.insert(Rc::from("key"), Value::str("value"));
+    let ctrl = RuntimeControl::Return(Value::map(map));
     match ctrl {
         RuntimeControl::Return(Value::Map(m)) => {
             assert_eq!(m.get("key").unwrap().stringify(), "value");

@@ -1,4 +1,4 @@
-use std::{convert::Infallible, net::SocketAddr, sync::Arc};
+use std::{convert::Infallible, net::SocketAddr, rc::Rc, sync::Arc};
 
 use bytes::Bytes;
 use http_body_util::Full;
@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 
 use crate::{
     compiler::ast::Program,
-    runtime::{self, exec::Executor, value::Value},
+    runtime::{self, value::Value, vm::Vm},
     server::routes::Router,
 };
 
@@ -67,7 +67,7 @@ pub fn string_to_method(s: &str) -> Option<Method> {
 pub fn execute_route(
     program: Arc<Program>,
     router: Arc<Router>,
-    resolver: Arc<crate::compiler::resolver::Resolver>,
+    _resolver: Arc<crate::compiler::resolver::Resolver>,
     path: String,
     method_h: Method,
     query: Option<String>,
@@ -87,25 +87,33 @@ pub fn execute_route(
 
     let funcs = runtime::functions::build_registry(&program);
 
-    let mut exec = Executor::new(
-        funcs,
-        resolver.resolutions.clone(),
-        resolver.call_resolutions.clone(),
-    );
-    if route.handler.params.len() == 1 {
-        exec.define_param(
-            &route.handler.params[0],
-            method_h.as_str(),
-            &path,
-            query_map,
-        );
+    let mut vm = Vm::with_functions(funcs.clone());
+    let vm_req_arg = if route.handler.params.len() == 1 {
+        let mut req = std::collections::HashMap::new();
+        req.insert(Rc::<str>::from("method"), Value::str(method_h.as_str()));
+        req.insert(Rc::<str>::from("path"), Value::str(path.as_str()));
+
+        let mut qmap = std::collections::HashMap::new();
+        for (k, v) in &query_map {
+            qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v.as_str()));
+        }
+        req.insert(Rc::<str>::from("query"), Value::map(qmap));
+        Some(Value::map(req))
+    } else {
+        None
+    };
+
+    for (k, v) in &path_params {
+        vm.define_path_param(k, v);
     }
 
-    for (k, v) in path_params {
-        exec.define_path_param(&k, &v);
-    }
+    let vm_result = if let Some(req_arg) = vm_req_arg {
+        vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
+    } else {
+        vm.execute_fn_expr(&route.handler)
+    };
 
-    exec.execute_fn(&route.handler)
+    vm_result.map_err(|e| e.to_string())
 }
 
 async fn handle(
@@ -144,7 +152,7 @@ fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
 fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
     match v {
         Value::Response(r) => {
-            if r.content_type == "application/json" {
+            if r.content_type.as_ref() == "application/json" {
                 json_body(StatusCode::OK, &r.body)
             } else {
                 text_response(StatusCode::OK, &r.body)

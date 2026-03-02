@@ -6,6 +6,7 @@ use super::value::Value;
 use crate::compiler::ast::*;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -87,17 +88,17 @@ impl Executor {
         query: HashMap<String, String>,
     ) {
         let mut req = HashMap::new();
-        req.insert("method".to_string(), Value::Str(method.to_string()));
-        req.insert("path".to_string(), Value::Str(path.to_string()));
+        req.insert(Rc::<str>::from("method"), Value::str(method));
+        req.insert(Rc::<str>::from("path"), Value::str(path));
 
         // req.query as a map of strings
         let mut qmap = HashMap::new();
         for (k, v) in query {
-            qmap.insert(k, Value::Str(v));
+            qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v));
         }
-        req.insert("query".to_string(), Value::Map(qmap));
+        req.insert(Rc::<str>::from("query"), Value::map(qmap));
 
-        self.env.define(name.to_string(), Value::Map(req));
+        self.env.define(name.to_string(), Value::map(req));
     }
 
     pub fn execute_fn(&mut self, f: &FnExpr) -> Result<Value, String> {
@@ -161,7 +162,7 @@ impl Executor {
                 // If this is a parser-injected path-param placeholder (`let id = null`),
                 // use the real extracted value instead of evaluating the null init.
                 let val = if let Some(pv) = self.path_params.remove(name.as_str()) {
-                    Value::Str(pv)
+                    Value::str(pv)
                 } else {
                     self.eval_expr(init)?
                 };
@@ -281,7 +282,7 @@ impl Executor {
         let iter_val = self.eval_expr(iterable)?;
         match iter_val {
             Value::List(items) => {
-                for item in items {
+                for item in items.iter().cloned() {
                     // FAST PATH: write directly to the local slot (same as Stmt::Let).
                     // This is what eval_expr → Ident reads from, so the value must land here.
                     if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
@@ -322,7 +323,7 @@ impl Executor {
             Null => Ok(Value::Null),
             Bool(b) => Ok(Value::Bool(*b)),
             Number(n) => Ok(Value::Number(*n)),
-            Str(s) => Ok(Value::Str(s.clone())),
+            Str(s) => Ok(Value::str(s.as_str())),
 
             InterpolatedStr(exprs) => {
                 let mut result = String::new();
@@ -335,7 +336,7 @@ impl Executor {
                         }
                     }
                 }
-                Ok(Value::Str(result))
+                Ok(Value::str(result))
             }
 
             Ident(name) => {
@@ -453,7 +454,7 @@ impl Executor {
                 for it in items {
                     out.push(self.eval_expr(it)?);
                 }
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
 
             Map(entries) => {
@@ -461,19 +462,19 @@ impl Executor {
                 let mut map = HashMap::new();
                 for (k, vexpr) in entries {
                     let key = match k {
-                        MapKey::Ident(s) => s.clone(),
-                        MapKey::Str(s) => s.clone(),
+                        MapKey::Ident(s) => Rc::<str>::from(s.as_str()),
+                        MapKey::Str(s) => Rc::<str>::from(s.as_str()),
                     };
                     let val = self.eval_expr(vexpr)?;
                     map.insert(key, val);
                 }
-                Ok(Value::Map(map))
+                Ok(Value::map(map))
             }
 
             Member(obj, name) => {
                 let base = self.eval_expr(obj)?;
                 match base {
-                    Value::Map(m) => Ok(m.get(name).cloned().unwrap_or(Value::Null)),
+                    Value::Map(m) => Ok(m.get(name.as_str()).cloned().unwrap_or(Value::Null)),
                     _ => Err(RuntimeControl::Error(format!(
                         "Member access .{} is only supported on maps (for now), got {:?}",
                         name, base
@@ -485,7 +486,7 @@ impl Executor {
                 let base = self.eval_expr(obj)?;
                 match base {
                     Value::Null => Ok(Value::Null),
-                    Value::Map(m) => Ok(m.get(name).cloned().unwrap_or(Value::Null)),
+                    Value::Map(m) => Ok(m.get(name.as_str()).cloned().unwrap_or(Value::Null)),
                     _ => Err(RuntimeControl::Error(format!(
                         "Optional member access ?.{name} is only supported on maps/null (for now)"
                     ))),
@@ -542,9 +543,13 @@ impl Executor {
                         Pattern::Wildcard => false,
                         Pattern::Bool(x) => matches!(val, Value::Bool(v) if v == *x),
                         Pattern::Number(n) => matches!(val, Value::Number(v) if v == *n),
-                        Pattern::Str(s) => matches!(val, Value::Str(ref v) if *v == *s),
+                        Pattern::Str(s) => {
+                            matches!(val, Value::Str(ref v) if v.as_ref() == s.as_str())
+                        }
                         Pattern::Null => matches!(val, Value::Null),
-                        Pattern::IStr(s) => matches!(val, Value::Str(ref v) if *v == *s),
+                        Pattern::IStr(s) => {
+                            matches!(val, Value::Str(ref v) if v.as_ref() == s.as_str())
+                        }
                     };
                     if pat_matches {
                         return self.eval_expr(arm_expr);
@@ -639,7 +644,7 @@ fn eval_binary(op: &BinOp, l: Value, r: Value) -> Result<Value, RuntimeControl> 
     match op {
         Add => match (l, r) {
             (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
-            (Value::Str(a), Value::Str(b)) => Ok(Value::Str(a + &b)),
+            (Value::Str(a), Value::Str(b)) => Ok(Value::str(format!("{}{}", a, b))),
             _ => Err(RuntimeControl::Error("Invalid + operands".into())),
         },
 

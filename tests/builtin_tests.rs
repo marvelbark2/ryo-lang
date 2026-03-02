@@ -78,8 +78,8 @@ fn builtin_text_string() {
         .unwrap()
         .unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "hello");
-        assert_eq!(r.content_type, "text/plain");
+        assert_eq!(r.body, "hello".into());
+        assert_eq!(r.content_type, "text/plain".into());
         assert_eq!(r.status, 200);
     } else {
         panic!("Expected Response");
@@ -92,7 +92,7 @@ fn builtin_text_empty_string() {
         .unwrap()
         .unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "");
+        assert_eq!(r.body, "".into());
     } else {
         panic!("Expected Response");
     }
@@ -118,8 +118,8 @@ fn builtin_json_number() {
         .unwrap()
         .unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "42");
-        assert_eq!(r.content_type, "application/json");
+        assert_eq!(r.body, "42".into());
+        assert_eq!(r.content_type, "application/json".into());
     } else {
         panic!("Expected Response");
     }
@@ -131,7 +131,7 @@ fn builtin_json_string() {
         .unwrap()
         .unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "\"hello\"");
+        assert_eq!(r.body, "\"hello\"".into());
     } else {
         panic!("Expected Response");
     }
@@ -141,7 +141,7 @@ fn builtin_json_string() {
 fn builtin_json_bool() {
     let result = call_builtin("json", &[Value::Bool(true)]).unwrap().unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "true");
+        assert_eq!(r.body, "true".into());
     } else {
         panic!("Expected Response");
     }
@@ -151,7 +151,7 @@ fn builtin_json_bool() {
 fn builtin_json_null() {
     let result = call_builtin("json", &[Value::Null]).unwrap().unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "null");
+        assert_eq!(r.body, "null".into());
     } else {
         panic!("Expected Response");
     }
@@ -159,10 +159,10 @@ fn builtin_json_null() {
 
 #[test]
 fn builtin_json_list() {
-    let list = Value::List(vec![Value::Number(1.0), Value::Number(2.0)]);
+    let list = Value::list(vec![Value::number(1.0), Value::number(2.0)]);
     let result = call_builtin("json", &[list]).unwrap().unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "[1,2]");
+        assert_eq!(r.body, "[1,2]".into());
     } else {
         panic!("Expected Response");
     }
@@ -170,11 +170,11 @@ fn builtin_json_list() {
 
 #[test]
 fn builtin_json_empty_list() {
-    let result = call_builtin("json", &[Value::List(vec![])])
+    let result = call_builtin("json", &[Value::list(vec![])])
         .unwrap()
         .unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "[]");
+        assert_eq!(r.body, "[]".into());
     } else {
         panic!("Expected Response");
     }
@@ -183,8 +183,8 @@ fn builtin_json_empty_list() {
 #[test]
 fn builtin_json_map() {
     let mut map = std::collections::HashMap::new();
-    map.insert("a".into(), Value::Number(1.0));
-    let result = call_builtin("json", &[Value::Map(map)]).unwrap().unwrap();
+    map.insert("a".into(), Value::number(1.0));
+    let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Value::Response(r) = result {
         assert!(r.body.contains("\"a\""));
         assert!(r.body.contains("1"));
@@ -196,9 +196,9 @@ fn builtin_json_map() {
 #[test]
 fn builtin_json_empty_map() {
     let map = std::collections::HashMap::new();
-    let result = call_builtin("json", &[Value::Map(map)]).unwrap().unwrap();
+    let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Value::Response(r) = result {
-        assert_eq!(r.body, "{}");
+        assert_eq!(r.body, "{}".into());
     } else {
         panic!("Expected Response");
     }
@@ -206,10 +206,10 @@ fn builtin_json_empty_map() {
 
 #[test]
 fn builtin_json_nested_structure() {
-    let inner = Value::List(vec![Value::Number(1.0)]);
+    let inner = Value::list(vec![Value::number(1.0)]);
     let mut map = std::collections::HashMap::new();
     map.insert("items".into(), inner);
-    let result = call_builtin("json", &[Value::Map(map)]).unwrap().unwrap();
+    let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Value::Response(r) = result {
         assert!(r.body.contains("[1]"));
     } else {

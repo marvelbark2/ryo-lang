@@ -196,8 +196,8 @@ fn execute_route_simple_text() {
     match val {
         Value::Response(r) => {
             assert_eq!(r.status, 200);
-            assert_eq!(r.content_type, "text/plain");
-            assert_eq!(r.body, "pong");
+            assert_eq!(r.content_type.as_ref(), "text/plain");
+            assert_eq!(r.body.as_ref(), "pong");
         }
         other => panic!("Expected Response, got {:?}", other),
     }
@@ -214,7 +214,7 @@ fn execute_route_json_response() {
     .unwrap();
     match val {
         Value::Response(r) => {
-            assert_eq!(r.content_type, "application/json");
+            assert_eq!(r.content_type.as_ref(), "application/json");
             assert!(r.body.contains("\"status\""));
             assert!(r.body.contains("\"ok\""));
         }
@@ -262,7 +262,7 @@ fn execute_route_with_query_params() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "hello Ada"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "hello Ada"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -282,7 +282,7 @@ fn execute_route_query_param_missing_uses_default() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "hello world"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "hello world"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -301,7 +301,7 @@ fn execute_route_with_path_params() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "user 42"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "user 42"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -356,11 +356,11 @@ fn execute_multiple_routes_selects_correct() {
     let val_b = exec_route(src, "GET", "/b", None).unwrap();
 
     match val_a {
-        Value::Response(r) => assert_eq!(r.body, "route a"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "route a"),
         other => panic!("Expected Response, got {:?}", other),
     }
     match val_b {
-        Value::Response(r) => assert_eq!(r.body, "route b"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "route b"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -378,11 +378,11 @@ fn execute_different_methods_same_path() {
     let post_val = exec_route(src, "POST", "/data", None).unwrap();
 
     match get_val {
-        Value::Response(r) => assert_eq!(r.body, "get data"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "get data"),
         other => panic!("Expected Response, got {:?}", other),
     }
     match post_val {
-        Value::Response(r) => assert_eq!(r.body, "post data"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "post data"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -544,7 +544,7 @@ fn executor_define_path_param() {
     let route = &program.server.routes[0];
     let result = exec.execute_fn(&route.handler).unwrap();
     match result {
-        Value::Response(r) => assert_eq!(r.body, "42"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "42"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -577,7 +577,7 @@ fn e2e_rest_api_like() {
     .unwrap();
     match val {
         Value::Response(r) => {
-            assert_eq!(r.content_type, "application/json");
+            assert_eq!(r.content_type.as_ref(), "application/json");
             assert!(r.body.contains("Ada"));
             assert!(r.body.contains("Bob"));
             assert!(r.body.contains("\"count\""));
@@ -629,7 +629,7 @@ fn e2e_match_in_route() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "two"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "two"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -650,7 +650,7 @@ fn e2e_coalesce_with_map() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "none"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "none"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -670,7 +670,7 @@ fn e2e_string_interpolation_in_response() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "Hello, world!"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "Hello, world!"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -702,7 +702,7 @@ fn e2e_for_in_accumulation() {
     )
     .unwrap();
     match val {
-        Value::Response(r) => assert_eq!(r.body, "A, B, C"),
+        Value::Response(r) => assert_eq!(r.body.as_ref(), "A, B, C"),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -830,11 +830,17 @@ fn all_http_methods_execute() {
             Value::Response(r) => {
                 assert_eq!(r.status, 200, "Expected 200 for method {}", http_method);
                 assert_eq!(
-                    r.content_type, "text/plain",
+                    r.content_type.as_ref(),
+                    "text/plain",
                     "Expected text/plain for method {}",
                     http_method
                 );
-                assert_eq!(r.body, "ok", "Expected body ok for method {}", http_method);
+                assert_eq!(
+                    r.body.as_ref(),
+                    "ok",
+                    "Expected body ok for method {}",
+                    http_method
+                );
             }
             other => panic!(
                 "Expected Response for method {}, got {:?}",

@@ -1,16 +1,21 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
+
+pub type RcStr = Rc<str>;
+pub type RcList = Rc<Vec<Value>>;
+pub type RcMap = Rc<HashMap<RcStr, Value>>;
+pub type RcResponse = Rc<Response>;
 
 #[derive(Debug, Clone)]
 pub enum Value {
     Null,
     Bool(bool),
     Number(f64),
-    Str(String),
 
-    List(Vec<Value>),
-    Map(HashMap<String, Value>),
+    Str(RcStr),
+    List(RcList),
+    Map(RcMap),
 
-    Response(Response),
+    Response(RcResponse),
 }
 
 impl Value {
@@ -19,11 +24,14 @@ impl Value {
             Value::Null => "null".into(),
             Value::Bool(b) => b.to_string(),
             Value::Number(n) => n.to_string(),
-            Value::Str(s) => s.clone(),
+
+            Value::Str(s) => s.to_string(),
+
             Value::List(list) => {
                 let items: Vec<String> = list.iter().map(|v| v.stringify()).collect();
                 format!("[{}]", items.join(", "))
             }
+
             Value::Map(map) => {
                 let items: Vec<String> = map
                     .iter()
@@ -31,32 +39,54 @@ impl Value {
                     .collect();
                 format!("{{{}}}", items.join(", "))
             }
+
             Value::Response(_) => "<response>".into(),
         }
+    }
+
+    // Helpers so your parser/executor can build Values ergonomically
+    pub fn str<S: AsRef<str>>(s: S) -> Self {
+        Value::Str(Rc::<str>::from(s.as_ref()))
+    }
+
+    pub fn list(v: Vec<Value>) -> Self {
+        Value::List(Rc::new(v))
+    }
+
+    pub fn map(m: HashMap<RcStr, Value>) -> Self {
+        Value::Map(Rc::new(m))
+    }
+
+    pub fn response(r: Response) -> Self {
+        Value::Response(Rc::new(r))
+    }
+
+    pub fn number(n: f64) -> Self {
+        Value::Number(n)
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct Response {
     pub status: u16,
-    pub body: String,
-    pub content_type: String,
+    pub body: RcStr,
+    pub content_type: RcStr,
 }
 
 impl Response {
-    pub fn text(body: String) -> Self {
+    pub fn text<S: AsRef<str>>(body: S) -> Self {
         Self {
             status: 200,
-            body,
-            content_type: "text/plain".into(),
+            body: Rc::<str>::from(body.as_ref()),
+            content_type: Rc::<str>::from("text/plain"),
         }
     }
 
-    pub fn json(body: String) -> Self {
+    pub fn json<S: AsRef<str>>(body: S) -> Self {
         Self {
             status: 200,
-            body,
-            content_type: "application/json".into(),
+            body: Rc::<str>::from(body.as_ref()),
+            content_type: Rc::<str>::from("application/json"),
         }
     }
 }

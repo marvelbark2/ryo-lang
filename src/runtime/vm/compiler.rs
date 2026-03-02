@@ -1,0 +1,516 @@
+use std::collections::HashMap;
+
+use crate::compiler::ast::{BinOp, Block, Expr, ExprKind, FnDecl, FnExpr, Pattern, Stmt, UnOp};
+use crate::runtime::value::Value;
+
+use super::chunk::Chunk;
+use super::error::VmCompileError;
+use super::opcode::OpCode;
+
+pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
+    let mut compiler = Compiler::new(f.params.iter().cloned().collect());
+    compiler.compile_block(&f.body)?;
+
+    if !ends_with_return(&compiler.chunk) {
+        compiler.chunk.write(OpCode::Null, Some(f.span));
+        compiler.chunk.write(OpCode::Return, Some(f.span));
+    }
+
+    compiler.chunk.local_count = compiler.next_local;
+    Ok(compiler.chunk)
+}
+
+pub fn compile_fn_decl(f: &FnDecl) -> Result<Chunk, VmCompileError> {
+    let mut compiler = Compiler::new(f.params.iter().cloned().collect());
+    compiler.compile_block(&f.body)?;
+
+    if !ends_with_return(&compiler.chunk) {
+        compiler.chunk.write(OpCode::Null, Some(f.span));
+        compiler.chunk.write(OpCode::Return, Some(f.span));
+    }
+
+    compiler.chunk.local_count = compiler.next_local;
+    Ok(compiler.chunk)
+}
+
+struct LoopContext {
+    cond_ip: usize,
+    break_jumps: Vec<usize>,
+    continue_jumps: Vec<usize>,
+}
+
+struct Compiler {
+    chunk: Chunk,
+    scopes: Vec<HashMap<String, u16>>,
+    next_local: usize,
+    loops: Vec<LoopContext>,
+}
+
+impl Compiler {
+    fn new(params: Vec<String>) -> Self {
+        let mut scope = HashMap::new();
+        for (i, p) in params.into_iter().enumerate() {
+            scope.insert(p, i as u16);
+        }
+
+        Self {
+            chunk: Chunk::new(),
+            scopes: vec![scope],
+            next_local: 0,
+            loops: Vec::new(),
+        }
+        .initialize_next_local_from_scope()
+    }
+
+    fn initialize_next_local_from_scope(mut self) -> Self {
+        self.next_local = self.scopes.first().map(|s| s.len()).unwrap_or(0);
+        self
+    }
+
+    fn compile_block(&mut self, block: &Block) -> Result<(), VmCompileError> {
+        self.scopes.push(HashMap::new());
+        for stmt in &block.stmts {
+            self.compile_stmt(stmt)?;
+        }
+        self.scopes.pop();
+        Ok(())
+    }
+
+    fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), VmCompileError> {
+        match stmt {
+            Stmt::Let {
+                name, init, span, ..
+            } => {
+                if matches!(init.kind, ExprKind::Null) {
+                    self.chunk
+                        .write(OpCode::PathParamOrNull(name.clone()), Some(init.span));
+                } else {
+                    self.compile_expr(init)?;
+                }
+
+                if let Some(slot) = self.declare_local(name) {
+                    self.chunk.write(OpCode::SetLocal(slot), Some(*span));
+                    self.chunk.write(OpCode::Pop, Some(*span));
+                } else {
+                    self.chunk
+                        .write(OpCode::DefineGlobal(name.clone()), Some(*span));
+                }
+                Ok(())
+            }
+            Stmt::Return { value, span } => {
+                self.compile_expr(value)?;
+                self.chunk.write(OpCode::Return, Some(*span));
+                Ok(())
+            }
+            Stmt::Expr { expr, span } => {
+                self.compile_expr(expr)?;
+                self.chunk.write(OpCode::Pop, Some(*span));
+                Ok(())
+            }
+            Stmt::Block(b) => self.compile_block(b),
+            Stmt::If {
+                cond,
+                then_,
+                else_,
+                span,
+            } => {
+                self.compile_expr(cond)?;
+                let j_false = self.chunk.write_jump_if_false(Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                self.compile_block(then_)?;
+
+                if let Some(else_block) = else_ {
+                    let j_end = self.chunk.write_jump(Some(*span));
+                    let else_start = self.chunk.code.len();
+                    self.chunk.patch_jump(j_false, else_start);
+                    self.chunk.write(OpCode::Pop, Some(*span));
+                    self.compile_block(else_block)?;
+                    let end = self.chunk.code.len();
+                    self.chunk.patch_jump(j_end, end);
+                } else {
+                    let j_end = self.chunk.write_jump(Some(*span));
+                    let false_start = self.chunk.code.len();
+                    self.chunk.patch_jump(j_false, false_start);
+                    self.chunk.write(OpCode::Pop, Some(*span));
+                    let end = self.chunk.code.len();
+                    self.chunk.patch_jump(j_end, end);
+                }
+                Ok(())
+            }
+            Stmt::While { cond, body, span } => {
+                let cond_ip = self.chunk.code.len();
+                self.compile_expr(cond)?;
+                let exit_jump = self.chunk.write_jump_if_false(Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                self.loops.push(LoopContext {
+                    cond_ip,
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                });
+
+                self.compile_block(body)?;
+                self.chunk.write(OpCode::Jump(cond_ip), Some(*span));
+
+                let loop_exit = self.chunk.code.len();
+                self.chunk.patch_jump(exit_jump, loop_exit);
+                self.chunk.write(OpCode::Pop, Some(*span));
+                let after_loop = self.chunk.code.len();
+
+                let ctx = self.loops.pop().expect("loop stack underflow");
+                for j in ctx.break_jumps {
+                    self.chunk.patch_jump(j, after_loop);
+                }
+                for j in ctx.continue_jumps {
+                    self.chunk.patch_jump(j, ctx.cond_ip);
+                }
+                Ok(())
+            }
+            Stmt::Break { span } => {
+                if self.loops.is_empty() {
+                    return Err(VmCompileError::new("'break' outside loop", Some(*span)));
+                }
+                let j = self.chunk.write_jump(Some(*span));
+                self.loops
+                    .last_mut()
+                    .expect("loop stack underflow")
+                    .break_jumps
+                    .push(j);
+                Ok(())
+            }
+            Stmt::Continue { span } => {
+                if self.loops.is_empty() {
+                    return Err(VmCompileError::new("'continue' outside loop", Some(*span)));
+                }
+                let j = self.chunk.write_jump(Some(*span));
+                self.loops
+                    .last_mut()
+                    .expect("loop stack underflow")
+                    .continue_jumps
+                    .push(j);
+                Ok(())
+            }
+            Stmt::ForIn {
+                span,
+                variable,
+                iterable,
+                body,
+            } => {
+                let var_name = match &variable.kind {
+                    ExprKind::Ident(name) => name.clone(),
+                    _ => {
+                        return Err(VmCompileError::new(
+                            "For-in loop variable must be an identifier",
+                            Some(*span),
+                        ));
+                    }
+                };
+
+                self.compile_expr(iterable)?;
+                let iter_slot = self.declare_temp_local();
+                self.chunk.write(OpCode::SetLocal(iter_slot), Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                let idx_slot = self.declare_temp_local();
+                let zero = self.chunk.add_constant(Value::Number(0.0));
+                self.chunk.write(OpCode::Constant(zero), Some(*span));
+                self.chunk.write(OpCode::SetLocal(idx_slot), Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                let loop_var_slot = self.declare_local(&var_name).ok_or_else(|| {
+                    VmCompileError::new("Invalid for-in local scope", Some(*span))
+                })?;
+
+                let cond_ip = self.chunk.code.len();
+                self.chunk.write(OpCode::GetLocal(idx_slot), Some(*span));
+                self.chunk.write(OpCode::GetLocal(iter_slot), Some(*span));
+                self.chunk.write(OpCode::Len, Some(*span));
+                self.chunk.write(OpCode::Lt, Some(*span));
+                let exit_jump = self.chunk.write_jump_if_false(Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                self.chunk.write(OpCode::GetLocal(iter_slot), Some(*span));
+                self.chunk.write(OpCode::GetLocal(idx_slot), Some(*span));
+                self.chunk.write(OpCode::Index, Some(*span));
+                self.chunk
+                    .write(OpCode::SetLocal(loop_var_slot), Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+
+                self.loops.push(LoopContext {
+                    cond_ip,
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                });
+
+                self.compile_block(body)?;
+
+                let continue_ip = self.chunk.code.len();
+                self.chunk.write(OpCode::GetLocal(idx_slot), Some(*span));
+                let one = self.chunk.add_constant(Value::Number(1.0));
+                self.chunk.write(OpCode::Constant(one), Some(*span));
+                self.chunk.write(OpCode::Add, Some(*span));
+                self.chunk.write(OpCode::SetLocal(idx_slot), Some(*span));
+                self.chunk.write(OpCode::Pop, Some(*span));
+                self.chunk.write(OpCode::Jump(cond_ip), Some(*span));
+
+                let loop_exit = self.chunk.code.len();
+                self.chunk.patch_jump(exit_jump, loop_exit);
+                self.chunk.write(OpCode::Pop, Some(*span));
+                let after_loop = self.chunk.code.len();
+
+                let ctx = self.loops.pop().expect("loop stack underflow");
+                for j in ctx.break_jumps {
+                    self.chunk.patch_jump(j, after_loop);
+                }
+                for j in ctx.continue_jumps {
+                    self.chunk.patch_jump(j, continue_ip);
+                }
+
+                Ok(())
+            }
+        }
+    }
+
+    fn compile_expr(&mut self, expr: &Expr) -> Result<(), VmCompileError> {
+        match &expr.kind {
+            ExprKind::Null => self.chunk.write(OpCode::Null, Some(expr.span)),
+            ExprKind::Bool(true) => self.chunk.write(OpCode::True, Some(expr.span)),
+            ExprKind::Bool(false) => self.chunk.write(OpCode::False, Some(expr.span)),
+            ExprKind::Number(n) => {
+                let idx = self.chunk.add_constant(Value::Number(*n));
+                self.chunk.write(OpCode::Constant(idx), Some(expr.span));
+            }
+            ExprKind::Str(s) => {
+                let idx = self.chunk.add_constant(Value::str(s.as_str()));
+                self.chunk.write(OpCode::Constant(idx), Some(expr.span));
+            }
+            ExprKind::InterpolatedStr(parts) => {
+                let empty = self.chunk.add_constant(Value::str(""));
+                self.chunk.write(OpCode::Constant(empty), Some(expr.span));
+                for p in parts {
+                    self.compile_expr(p)?;
+                    self.chunk.write(OpCode::ToString, Some(p.span));
+                    self.chunk.write(OpCode::Add, Some(expr.span));
+                }
+            }
+            ExprKind::Ident(name) => {
+                if let Some(slot) = self.resolve_local(name) {
+                    self.chunk.write(OpCode::GetLocal(slot), Some(expr.span));
+                } else {
+                    self.chunk
+                        .write(OpCode::GetGlobal(name.clone()), Some(expr.span));
+                }
+            }
+            ExprKind::Unary(op, rhs) => {
+                self.compile_expr(rhs)?;
+                let opcode = match op {
+                    UnOp::Not => OpCode::Not,
+                    UnOp::Neg => OpCode::Neg,
+                };
+                self.chunk.write(opcode, Some(expr.span));
+            }
+            ExprKind::Binary(left, op, right) => {
+                self.compile_expr(left)?;
+                self.compile_expr(right)?;
+                let opcode = match op {
+                    BinOp::Add => OpCode::Add,
+                    BinOp::Sub => OpCode::Sub,
+                    BinOp::Mul => OpCode::Mul,
+                    BinOp::Div => OpCode::Div,
+                    BinOp::Mod => OpCode::Mod,
+                    BinOp::Eq => OpCode::Eq,
+                    BinOp::Ne => OpCode::Ne,
+                    BinOp::Lt => OpCode::Lt,
+                    BinOp::Lte => OpCode::Lte,
+                    BinOp::Gt => OpCode::Gt,
+                    BinOp::Gte => OpCode::Gte,
+                    BinOp::And => OpCode::And,
+                    BinOp::Or => OpCode::Or,
+                };
+                self.chunk.write(opcode, Some(expr.span));
+            }
+            ExprKind::Assign(name, rhs) => {
+                self.compile_expr(rhs)?;
+                if let Some(slot) = self.resolve_local(name) {
+                    self.chunk.write(OpCode::SetLocal(slot), Some(expr.span));
+                } else {
+                    self.chunk
+                        .write(OpCode::SetGlobal(name.clone()), Some(expr.span));
+                }
+            }
+            ExprKind::Call(callee, args) => {
+                for arg in args {
+                    self.compile_expr(arg)?;
+                }
+                if let ExprKind::Ident(name) = &callee.kind {
+                    self.chunk
+                        .write(OpCode::CallName(name.clone(), args.len()), Some(expr.span));
+                } else {
+                    return Err(VmCompileError::new(
+                        "Only direct identifier calls are supported by VM compiler",
+                        Some(expr.span),
+                    ));
+                }
+            }
+            ExprKind::List(items) => {
+                for item in items {
+                    self.compile_expr(item)?;
+                }
+                self.chunk
+                    .write(OpCode::MakeList(items.len()), Some(expr.span));
+            }
+            ExprKind::Map(entries) => {
+                let mut keys = Vec::with_capacity(entries.len());
+                for (key, val_expr) in entries {
+                    keys.push(match key {
+                        crate::compiler::ast::MapKey::Ident(s) => s.clone(),
+                        crate::compiler::ast::MapKey::Str(s) => s.clone(),
+                    });
+                    self.compile_expr(val_expr)?;
+                }
+                self.chunk.write(OpCode::MakeMap(keys), Some(expr.span));
+            }
+            ExprKind::Member(obj, name) => {
+                self.compile_expr(obj)?;
+                self.chunk
+                    .write(OpCode::Member(name.clone()), Some(expr.span));
+            }
+            ExprKind::OptMember(obj, name) => {
+                self.compile_expr(obj)?;
+                self.chunk
+                    .write(OpCode::OptMember(name.clone()), Some(expr.span));
+            }
+            ExprKind::Index(obj, idx) => {
+                self.compile_expr(obj)?;
+                self.compile_expr(idx)?;
+                self.chunk.write(OpCode::Index, Some(expr.span));
+            }
+            ExprKind::Coalesce(left, right) => {
+                self.compile_expr(left)?;
+                let j_not_null = self.chunk.write_jump_if_not_null(Some(expr.span));
+                self.chunk.write(OpCode::Pop, Some(expr.span));
+                self.compile_expr(right)?;
+                let end = self.chunk.code.len();
+                self.chunk.patch_jump(j_not_null, end);
+            }
+            ExprKind::Match { value, arms } => {
+                self.compile_expr(value)?;
+                let match_slot = self.declare_temp_local();
+                self.chunk
+                    .write(OpCode::SetLocal(match_slot), Some(expr.span));
+                self.chunk.write(OpCode::Pop, Some(expr.span));
+
+                let mut end_jumps = Vec::new();
+                let mut wildcard_arm: Option<&Expr> = None;
+
+                for (pat, arm_expr) in arms {
+                    if matches!(pat, Pattern::Wildcard) {
+                        wildcard_arm = Some(arm_expr);
+                        continue;
+                    }
+
+                    self.chunk
+                        .write(OpCode::GetLocal(match_slot), Some(expr.span));
+                    self.compile_pattern_value(pat, expr.span)?;
+                    self.chunk.write(OpCode::Eq, Some(expr.span));
+                    let j_next = self.chunk.write_jump_if_false(Some(expr.span));
+                    self.chunk.write(OpCode::Pop, Some(expr.span));
+
+                    self.compile_expr(arm_expr)?;
+                    let j_end = self.chunk.write_jump(Some(expr.span));
+                    end_jumps.push(j_end);
+
+                    let next_ip = self.chunk.code.len();
+                    self.chunk.patch_jump(j_next, next_ip);
+                    self.chunk.write(OpCode::Pop, Some(expr.span));
+                }
+
+                if let Some(arm_expr) = wildcard_arm {
+                    self.compile_expr(arm_expr)?;
+                } else {
+                    return Err(VmCompileError::new(
+                        "No match found and no fallback arm",
+                        Some(expr.span),
+                    ));
+                }
+
+                let end = self.chunk.code.len();
+                for j in end_jumps {
+                    self.chunk.patch_jump(j, end);
+                }
+            }
+            _ => {
+                return Err(VmCompileError::new(
+                    "Expression is not supported by VM compiler yet",
+                    Some(expr.span),
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
+    fn declare_local(&mut self, name: &str) -> Option<u16> {
+        if self.scopes.len() == 1 {
+            return None;
+        }
+
+        let slot = self.next_local as u16;
+        self.next_local += 1;
+        self.scopes
+            .last_mut()
+            .expect("scope stack underflow")
+            .insert(name.to_string(), slot);
+        Some(slot)
+    }
+
+    fn declare_temp_local(&mut self) -> u16 {
+        let slot = self.next_local as u16;
+        self.next_local += 1;
+        slot
+    }
+
+    fn resolve_local(&self, name: &str) -> Option<u16> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(slot) = scope.get(name) {
+                return Some(*slot);
+            }
+        }
+        None
+    }
+
+    fn compile_pattern_value(
+        &mut self,
+        pat: &Pattern,
+        span: crate::core::span::Span,
+    ) -> Result<(), VmCompileError> {
+        match pat {
+            Pattern::Null => self.chunk.write(OpCode::Null, Some(span)),
+            Pattern::Bool(true) => self.chunk.write(OpCode::True, Some(span)),
+            Pattern::Bool(false) => self.chunk.write(OpCode::False, Some(span)),
+            Pattern::Number(n) => {
+                let idx = self.chunk.add_constant(Value::Number(*n));
+                self.chunk.write(OpCode::Constant(idx), Some(span));
+            }
+            Pattern::Str(s) | Pattern::IStr(s) => {
+                let idx = self.chunk.add_constant(Value::str(s.as_str()));
+                self.chunk.write(OpCode::Constant(idx), Some(span));
+            }
+            Pattern::Wildcard => {
+                return Err(VmCompileError::new(
+                    "Wildcard pattern should be handled separately",
+                    Some(span),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn ends_with_return(chunk: &Chunk) -> bool {
+    matches!(
+        chunk.code.last().map(|ins| &ins.opcode),
+        Some(OpCode::Return)
+    )
+}

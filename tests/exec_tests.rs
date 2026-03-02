@@ -31,8 +31,8 @@ fn run_route(src: &str) -> Result<Value, String> {
 /// Parse + resolve + execute a route that calls text() to return a string
 fn eval_text(src: &str) -> String {
     match run_route(src).expect("Route execution failed") {
-        Value::Response(r) => r.body,
-        Value::Str(s) => s,
+        Value::Response(r) => r.body.to_string(),
+        Value::Str(s) => s.to_string(),
         other => panic!("Expected Response or Str, got {:?}", other),
     }
 }
@@ -40,7 +40,7 @@ fn eval_text(src: &str) -> String {
 /// Parse + resolve + execute a route, expecting json() response
 fn eval_json(src: &str) -> String {
     match run_route(src).expect("Route execution failed") {
-        Value::Response(r) => r.body,
+        Value::Response(r) => r.body.to_string(),
         other => panic!("Expected Response, got {:?}", other),
     }
 }
@@ -120,7 +120,7 @@ fn exec_return_string() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "hello"),
+        Value::Str(s) => assert_eq!(s, "hello".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -169,7 +169,7 @@ fn exec_division_by_zero() {
 fn exec_string_concat() {
     let val = run_route(r#"server { get "/" { return "hello" + " " + "world" } }"#).unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "hello world"),
+        Value::Str(s) => assert_eq!(s, "hello world".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -618,7 +618,7 @@ fn exec_fn_no_params() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "hi"),
+        Value::Str(s) => assert_eq!(s, "hi".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -680,7 +680,7 @@ fn exec_fn_early_return() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "big"),
+        Value::Str(s) => assert_eq!(s, "big".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1026,7 +1026,7 @@ fn exec_match_string() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "welcome"),
+        Value::Str(s) => assert_eq!(s, "welcome".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1047,7 +1047,7 @@ fn exec_match_number() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "ok"),
+        Value::Str(s) => assert_eq!(s, "ok".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1067,7 +1067,7 @@ fn exec_match_bool() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "no"),
+        Value::Str(s) => assert_eq!(s, "no".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1122,7 +1122,7 @@ fn exec_match_null() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "was null"),
+        Value::Str(s) => assert_eq!(s, "was null".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1159,7 +1159,7 @@ fn exec_opt_member_on_null() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "default"),
+        Value::Str(s) => assert_eq!(s, "default".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1176,7 +1176,7 @@ fn exec_opt_member_on_map() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "Ada"),
+        Value::Str(s) => assert_eq!(s, "Ada".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1198,7 +1198,7 @@ fn exec_string_interpolation() {
     .unwrap();
     match val {
         Value::Str(s) => {
-            assert_eq!(s, "hello world")
+            assert_eq!(s, "hello world".into())
         }
         other => panic!("Expected Str, got {:?}", other),
     }
@@ -1216,7 +1216,7 @@ fn exec_string_interpolation_expr() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "x is 6"),
+        Value::Str(s) => assert_eq!(s, "x is 6".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1234,7 +1234,7 @@ fn exec_string_interpolation_multiple() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "hello world!"),
+        Value::Str(s) => assert_eq!(s, "hello world!".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1346,8 +1346,8 @@ fn exec_text_response() {
     .unwrap();
     match val {
         Value::Response(r) => {
-            assert_eq!(r.body, "hello world");
-            assert_eq!(r.content_type, "text/plain");
+            assert_eq!(r.body, "hello world".into());
+            assert_eq!(r.content_type, "text/plain".into());
         }
         other => panic!("Expected Response, got {:?}", other),
     }
@@ -1363,7 +1363,7 @@ fn exec_json_response() {
     .unwrap();
     match val {
         Value::Response(r) => {
-            assert_eq!(r.content_type, "application/json");
+            assert_eq!(r.content_type, "application/json".into());
             assert!(r.body.contains("\"x\""));
         }
         other => panic!("Expected Response, got {:?}", other),
@@ -1389,7 +1389,7 @@ fn exec_complex_fizzbuzz_style() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "fizzbuzz"),
+        Value::Str(s) => assert_eq!(s, "fizzbuzz".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1432,7 +1432,7 @@ fn exec_complex_nested_data() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "Ada"),
+        Value::Str(s) => assert_eq!(s, "Ada".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }
@@ -1452,7 +1452,7 @@ fn exec_complex_map_in_fn() {
     )
     .unwrap();
     match val {
-        Value::Str(s) => assert_eq!(s, "Ada"),
+        Value::Str(s) => assert_eq!(s, "Ada".into()),
         other => panic!("Expected Str, got {:?}", other),
     }
 }

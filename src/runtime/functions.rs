@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use crate::compiler::ast::{FnDecl, Program};
 
 /// Indexed function registry: O(1) lookup by either name (→ index) or index (→ FnDecl).
+#[derive(Debug, Clone)]
 pub struct FunctionRegistry {
     pub funcs: Vec<Arc<FnDecl>>,
     by_name: HashMap<String, usize>,

@@ -24,14 +24,14 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
         }
         "text" => {
             if let Some(Value::Str(s)) = args.get(0) {
-                return Some(Ok(Value::Response(Response::text(s.clone()))));
+                return Some(Ok(Value::response(Response::text(s.clone()))));
             }
             Some(Err("text() expects string".into()))
         }
         "json" => {
             if let Some(v) = args.get(0) {
                 let body = to_json(v).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e));
-                return Some(Ok(Value::Response(Response::json(body))));
+                return Some(Ok(Value::response(Response::json(body))));
             }
             Some(Err("json() expects value".into()))
         }
@@ -129,7 +129,7 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
                 }
             }
 
-            Some(Ok(Value::List(out)))
+            Some(Ok(Value::list(out)))
         }
         _ => None,
     }
