@@ -16,6 +16,7 @@ pub enum TokenKind {
     // keywords
     KwServer,
     KwFn,
+    KwMemo,
     KwReturn,
     KwContinue,
     KwBreak,

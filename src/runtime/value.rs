@@ -1,4 +1,8 @@
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
 
 pub type RcStr = Rc<str>;
 pub type RcList = Rc<Vec<Value>>;
@@ -63,6 +67,43 @@ impl Value {
 
     pub fn number(n: f64) -> Self {
         Value::Number(n)
+    }
+}
+
+// ---- Hash + Eq for memoization cache keys ----
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Value::Null, Value::Null) => true,
+            (Value::Bool(a), Value::Bool(b)) => a == b,
+            (Value::Number(a), Value::Number(b)) => a.to_bits() == b.to_bits(),
+            (Value::Str(a), Value::Str(b)) => a == b,
+            (Value::List(a), Value::List(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Value {}
+
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Value::Null => {}
+            Value::Bool(b) => b.hash(state),
+            Value::Number(n) => n.to_bits().hash(state),
+            Value::Str(s) => s.hash(state),
+            Value::List(list) => {
+                list.len().hash(state);
+                for v in list.iter() {
+                    v.hash(state);
+                }
+            }
+            Value::Map(_) => {} // maps not hashable — rare in memo keys
+            Value::Response(_) => {}
+        }
     }
 }
 

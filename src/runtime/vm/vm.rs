@@ -11,11 +11,64 @@ use super::compiler::{compile_fn_decl, compile_fn_expr};
 use super::error::VmError;
 use super::opcode::OpCode;
 
+#[cfg(feature = "vm-trace")]
+use std::io::Write;
+
 /// A single activation record on the call stack.
+///
+/// Uses a raw `*const Chunk` instead of `Rc<Chunk>` to eliminate atomic
+/// refcount increments/decrements on every call & return.  Safety: all
+/// pointed-to chunks live in `Vm::fn_cache` (or the caller-held
+/// `initial_chunk_rc`) for the entire duration of `Vm::run()`.
 struct CallFrame {
-    chunk: Rc<Chunk>,
+    chunk_ptr: *const Chunk,
     ip: usize,
     base: usize,
+    /// When this frame is a `memo` function call, stores `(fn_idx, args_key)`
+    /// so that `Return` can insert the result into the memo cache.
+    memo_key: Option<(usize, Vec<Value>)>,
+}
+
+#[cfg(feature = "vm-trace")]
+struct TraceState {
+    /// Per-function call counts (fn_index → count).
+    call_counts: HashMap<usize, u64>,
+    /// Unlinked (CallName) call counts.
+    call_name_counts: HashMap<String, u64>,
+    /// Total VM instructions executed.
+    total_instructions: u64,
+    /// Max call-frame depth reached.
+    max_depth: usize,
+    /// Optional file writer for per-call logging.
+    log_file: Option<std::io::BufWriter<std::fs::File>>,
+}
+
+#[cfg(feature = "vm-trace")]
+impl std::fmt::Debug for TraceState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TraceState")
+            .field("total_instructions", &self.total_instructions)
+            .field("max_depth", &self.max_depth)
+            .finish()
+    }
+}
+
+#[cfg(feature = "vm-trace")]
+impl Default for TraceState {
+    fn default() -> Self {
+        let log_file = std::env::var("RYO_TRACE_FILE").ok().map(|path| {
+            let file = std::fs::File::create(&path)
+                .unwrap_or_else(|e| panic!("Cannot create trace file '{path}': {e}"));
+            std::io::BufWriter::with_capacity(1 << 20, file) // 1 MB buffer
+        });
+        Self {
+            call_counts: HashMap::new(),
+            call_name_counts: HashMap::new(),
+            total_instructions: 0,
+            max_depth: 0,
+            log_file,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -26,6 +79,12 @@ pub struct Vm {
     /// O(1) function-index → compiled chunk lookup.
     fn_cache: Vec<Option<Rc<Chunk>>>,
     funcs: Option<Arc<FunctionRegistry>>,
+    /// Per-function memo flags (indexed by fn_index).  `true` = memoized.
+    memo_flags: Vec<bool>,
+    /// Per-function memoization cache: fn_index → (args → result).
+    memo_cache: Vec<HashMap<Vec<Value>, Value>>,
+    #[cfg(feature = "vm-trace")]
+    trace: TraceState,
 }
 
 impl Vm {
@@ -35,9 +94,14 @@ impl Vm {
 
     pub fn with_functions(funcs: Arc<FunctionRegistry>) -> Self {
         let cache_len = funcs.funcs.len();
+        let memo_flags: Vec<bool> = (0..cache_len).map(|i| funcs.is_memo(i)).collect();
+        let memo_cache: Vec<HashMap<Vec<Value>, Value>> =
+            (0..cache_len).map(|_| HashMap::new()).collect();
         Self {
             funcs: Some(funcs),
             fn_cache: vec![None; cache_len],
+            memo_flags,
+            memo_cache,
             ..Self::default()
         }
     }
@@ -103,8 +167,13 @@ impl Vm {
 
     /// Core execution loop — locals on the VM stack, call frames on a side stack.
     ///
-    /// `ip`, `base`, `chunk` are kept as local variables so the hot inner loop
-    /// never touches the `frames` Vec.  Only call/return need frame save/restore.
+    /// `ip`, `base`, `chunk_ptr` are kept as local variables so the hot inner
+    /// loop never touches the `frames` Vec.  Only call/return save/restore.
+    ///
+    /// # Safety contract
+    /// `chunk_ptr` always points into a `Chunk` owned by either `initial_chunk_rc`
+    /// or an entry in `self.fn_cache`, both of which stay alive for the entire
+    /// duration of this call.
     fn run(&mut self, initial_chunk: Rc<Chunk>, arg_count: usize) -> Result<Value, VmError> {
         let initial_base = self.stack.len() - arg_count;
         for _ in arg_count..initial_chunk.local_count {
@@ -114,38 +183,51 @@ impl Vm {
         // Pre-allocate stack capacity to avoid push/pop capacity checks.
         self.stack.reserve(4096);
 
+        // Keep the initial chunk alive via Rc; derive a raw pointer for the hot loop.
+        let initial_chunk_rc = initial_chunk; // moved — Rc keeps it alive
+        let mut chunk_ptr: *const Chunk = &*initial_chunk_rc;
+
         // Hot locals — LLVM will keep these in registers.
         let mut ip: usize = 0;
         let mut base: usize = initial_base;
-        let mut chunk: Rc<Chunk> = initial_chunk;
 
         // Side frame stack — only touched on call / return.
         let mut frames: Vec<CallFrame> = Vec::with_capacity(64);
 
-        loop {
-            // Fetch instruction — one pointer chase into the Rc<Chunk>.
-            let code = &chunk.code;
+        // Depth tracking (feature-gated, zero-cost otherwise).
+        #[cfg(feature = "vm-trace")]
+        let mut _depth: usize = 0;
+
+        let result = loop {
+            // SAFETY: chunk_ptr always points to a live Chunk (see contract above).
+            let chunk_ref = unsafe { &*chunk_ptr };
+            let code = &chunk_ref.code;
             if ip >= code.len() {
                 self.stack.truncate(base);
                 if frames.is_empty() {
-                    return Ok(Value::Null);
+                    break Ok(Value::Null);
                 }
                 self.stack.push(Value::Null);
-                let f = frames.last().unwrap();
+                let f = frames.pop().unwrap();
                 ip = f.ip;
                 base = f.base;
-                chunk = Rc::clone(&f.chunk);
-                frames.pop();
+                chunk_ptr = f.chunk_ptr;
                 continue;
             }
 
             let ins = unsafe { code.get_unchecked(ip) };
             let span = ins.span;
 
+            // ---- Per-instruction trace bookkeeping ----
+            #[cfg(feature = "vm-trace")]
+            {
+                self.trace.total_instructions += 1;
+            }
+
             match &ins.opcode {
                 OpCode::Constant(ci) => {
                     self.stack
-                        .push(unsafe { chunk.constants.get_unchecked(*ci) }.clone());
+                        .push(unsafe { chunk_ref.constants.get_unchecked(*ci) }.clone());
                 }
                 OpCode::Null => self.stack.push(Value::Null),
                 OpCode::True => self.stack.push(Value::Bool(true)),
@@ -535,6 +617,15 @@ impl Vm {
                 OpCode::CallName(name, arity) => {
                     let arg_start = self.stack.len() - *arity;
 
+                    // ---- Trace: count CallName ----
+                    #[cfg(feature = "vm-trace")]
+                    {
+                        *self.trace.call_name_counts.entry(name.clone()).or_insert(0) += 1;
+                        if let Some(ref mut f) = self.trace.log_file {
+                            let _ = writeln!(f, "CALL  {} (unlinked, arity={})", name, arity);
+                        }
+                    }
+
                     // Builtin check.
                     let builtin_result = {
                         let args_slice = &self.stack[arg_start..];
@@ -554,24 +645,71 @@ impl Vm {
                 OpCode::Call(fn_idx, arity) => {
                     let arg_start = self.stack.len() - *arity;
 
-                    let callee_chunk = Rc::clone(
-                        self.fn_cache[*fn_idx]
-                            .as_ref()
-                            .expect("fn_cache miss on linked Call"),
-                    );
+                    // ---- Memo cache check ----
+                    let is_memo = *fn_idx < self.memo_flags.len()
+                        && unsafe { *self.memo_flags.get_unchecked(*fn_idx) };
+
+                    if is_memo {
+                        let args_key: Vec<Value> = self.stack[arg_start..].to_vec();
+                        if let Some(cached) = self.memo_cache[*fn_idx].get(&args_key) {
+                            let result = cached.clone();
+                            self.stack.truncate(arg_start);
+                            self.stack.push(result);
+                            ip += 1;
+                            continue;
+                        }
+                    }
+
+                    // ---- Trace: count Call ----
+                    #[cfg(feature = "vm-trace")]
+                    {
+                        *self.trace.call_counts.entry(*fn_idx).or_insert(0) += 1;
+                        _depth += 1;
+                        if _depth > self.trace.max_depth {
+                            self.trace.max_depth = _depth;
+                        }
+                        if let Some(ref mut f) = self.trace.log_file {
+                            let fn_name = self
+                                .funcs
+                                .as_ref()
+                                .map(|r| r.get(*fn_idx).name.as_str())
+                                .unwrap_or("<unknown>");
+                            let _ = writeln!(
+                                f,
+                                "CALL  {} (idx={}, arity={}, depth={})",
+                                fn_name, fn_idx, arity, _depth
+                            );
+                        }
+                    }
+
+                    // Raw pointer — no Rc clone, no atomic ops.
+                    let callee_ptr: *const Chunk = self.fn_cache[*fn_idx]
+                        .as_ref()
+                        .expect("fn_cache miss on linked Call")
+                        .as_ref()
+                        as *const Chunk;
 
                     // Pad stack for extra locals beyond args.
-                    for _ in *arity..callee_chunk.local_count {
+                    let callee_locals = unsafe { (*callee_ptr).local_count };
+                    for _ in *arity..callee_locals {
                         self.stack.push(Value::Null);
                     }
 
-                    // Save caller, switch to callee.
-                    let old_chunk = std::mem::replace(&mut chunk, callee_chunk);
+                    // Build memo key for the frame (if memoized).
+                    let memo_key = if is_memo {
+                        Some((*fn_idx, self.stack[arg_start..arg_start + *arity].to_vec()))
+                    } else {
+                        None
+                    };
+
+                    // Save caller frame (raw pointer — zero refcount cost).
                     frames.push(CallFrame {
-                        chunk: old_chunk,
+                        chunk_ptr,
                         ip: ip + 1,
                         base,
+                        memo_key,
                     });
+                    chunk_ptr = callee_ptr;
                     ip = 0;
                     base = arg_start;
                     continue;
@@ -581,20 +719,98 @@ impl Vm {
                     let result = self.stack.pop().unwrap();
                     self.stack.truncate(base);
                     if frames.is_empty() {
-                        return Ok(result);
+                        break Ok(result);
                     }
-                    self.stack.push(result);
-                    // Restore caller frame — one Rc move (no clone needed).
+                    self.stack.push(result.clone());
+                    // Restore caller frame — raw pointer, zero cost.
                     let caller = frames.pop().unwrap();
+
+                    // ---- Memo: store result for memoized calls ----
+                    if let Some((fn_idx, args_key)) = caller.memo_key {
+                        self.memo_cache[fn_idx].insert(args_key, result);
+                    }
+
                     ip = caller.ip;
                     base = caller.base;
-                    chunk = caller.chunk;
+                    chunk_ptr = caller.chunk_ptr;
+
+                    #[cfg(feature = "vm-trace")]
+                    {
+                        _depth = _depth.saturating_sub(1);
+                        if let Some(ref mut f) = self.trace.log_file {
+                            let _ = writeln!(f, "RET   (depth={})", _depth);
+                        }
+                    }
                     continue;
                 }
             }
 
             ip += 1;
+        };
+
+        // ---- Print trace summary after execution ----
+        #[cfg(feature = "vm-trace")]
+        self.print_trace_summary();
+
+        result
+    }
+
+    /// Resolve a function index to its name (for trace output).
+    #[cfg(feature = "vm-trace")]
+    fn fn_name(&self, idx: usize) -> &str {
+        self.funcs
+            .as_ref()
+            .map(|r| r.get(idx).name.as_str())
+            .unwrap_or("<unknown>")
+    }
+
+    /// Print a summary of all traced call counts to stderr.
+    #[cfg(feature = "vm-trace")]
+    fn print_trace_summary(&mut self) {
+        let t = &mut self.trace;
+        // Flush the log file if present.
+        if let Some(ref mut f) = t.log_file {
+            let _ = f.flush();
         }
+
+        eprintln!("\n╔══════════════════════════════════════════╗");
+        eprintln!("║          VM TRACE SUMMARY                ║");
+        eprintln!("╠══════════════════════════════════════════╣");
+        eprintln!(
+            "║ Total instructions executed: {:>12} ║",
+            t.total_instructions
+        );
+        eprintln!("║ Max call depth:             {:>12} ║", t.max_depth);
+        eprintln!("╠══════════════════════════════════════════╣");
+        eprintln!("║ Function call counts:                    ║");
+
+        // Collect indexed calls with names.
+        let mut entries: Vec<(String, u64)> = t
+            .call_counts
+            .iter()
+            .map(|(idx, count)| {
+                let name = self
+                    .funcs
+                    .as_ref()
+                    .map(|r| r.get(*idx).name.clone())
+                    .unwrap_or_else(|| format!("fn#{idx}"));
+                (name, *count)
+            })
+            .collect();
+        // Add unlinked CallName counts.
+        for (name, count) in &t.call_name_counts {
+            entries.push((name.clone(), *count));
+        }
+        entries.sort_by(|a, b| b.1.cmp(&a.1));
+
+        for (name, count) in &entries {
+            eprintln!("║   {:<28} {:>9} ║", name, count);
+        }
+
+        let total_calls: u64 = entries.iter().map(|(_, c)| c).sum();
+        eprintln!("╠══════════════════════════════════════════╣");
+        eprintln!("║ Total function calls:       {:>12} ║", total_calls);
+        eprintln!("╚══════════════════════════════════════════╝\n");
     }
 }
 

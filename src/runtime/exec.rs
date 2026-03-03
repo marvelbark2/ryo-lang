@@ -36,6 +36,9 @@ pub struct Executor {
     resolutions: Box<[Option<VarRef>]>,
     call_resolutions: Box<[Option<usize>]>,
 
+    /// Per-function memoization cache: fn_index → (args → result).
+    memo_cache: Vec<HashMap<Vec<Value>, Value>>,
+
     /// Path params extracted from the URL (e.g. `/users/{id}` → `{"id": "42"}`).
     /// Consumed lazily when the parser-injected `let id = null` statement executes.
     path_params: HashMap<String, String>,
@@ -66,6 +69,9 @@ impl Executor {
             call_arr[id.0 as usize] = Some(*idx);
         }
 
+        // Build per-function memo cache (empty maps for memoized fns).
+        let memo_cache = (0..funcs.funcs.len()).map(|_| HashMap::new()).collect();
+
         Self {
             env: Env::new(),
             funcs,
@@ -73,6 +79,7 @@ impl Executor {
             frames: Vec::new(),
             resolutions: res_arr,
             call_resolutions: call_arr,
+            memo_cache,
             path_params: HashMap::new(),
         }
     }
@@ -116,6 +123,14 @@ impl Executor {
     }
 
     fn execute_user_fn(&mut self, fn_idx: usize, args: &[Value]) -> Result<Value, RuntimeControl> {
+        // ---- Memo cache check ----
+        let is_memo = self.funcs.is_memo(fn_idx);
+        if is_memo {
+            if let Some(cached) = self.memo_cache[fn_idx].get(args) {
+                return Ok(cached.clone());
+            }
+        }
+
         let f: *const FnDecl = self.funcs.get(fn_idx) as *const FnDecl;
         let (slot_count, param_count, body) = unsafe {
             let slot_count = ((*f).local_count as usize).max((*f).params.len());
@@ -142,11 +157,18 @@ impl Executor {
         self.frames.pop();
         self.locals_slab.truncate(base);
 
-        match result {
-            Ok(()) => Ok(Value::Null),
-            Err(RuntimeControl::Return(v)) => Ok(v),
-            Err(other) => Err(other),
+        let value = match result {
+            Ok(()) => Value::Null,
+            Err(RuntimeControl::Return(v)) => v,
+            Err(other) => return Err(other),
+        };
+
+        // ---- Memo: store result ----
+        if is_memo {
+            self.memo_cache[fn_idx].insert(args.to_vec(), value.clone());
         }
+
+        Ok(value)
     }
 
     fn execute_block(&mut self, block: &Block) -> Result<(), RuntimeControl> {
@@ -170,10 +192,11 @@ impl Executor {
                 let sid = id.0 as usize;
                 if sid < self.resolutions.len()
                     && let Some(VarRef::Local(slot)) = self.resolutions[sid]
-                        && let Some(frame) = self.frames.last() {
-                            self.locals_slab[frame.base + slot as usize] = val;
-                            return Ok(());
-                        }
+                    && let Some(frame) = self.frames.last()
+                {
+                    self.locals_slab[frame.base + slot as usize] = val;
+                    return Ok(());
+                }
                 // fallback: env (top-level or no frame)
                 self.env.define(name.clone(), val);
                 Ok(())
@@ -217,9 +240,10 @@ impl Executor {
 
                         Err(RuntimeControl::Continue) => {
                             if let Some(last) = body.stmts.last()
-                                && let Stmt::Expr { expr, .. } = last {
-                                    let _ = self.eval_expr(expr)?;
-                                }
+                                && let Stmt::Expr { expr, .. } = last
+                            {
+                                let _ = self.eval_expr(expr)?;
+                            }
                             continue;
                         }
 
@@ -341,10 +365,11 @@ impl Executor {
                 let id = expr.id.0 as usize;
                 if id < self.resolutions.len()
                     && let Some(VarRef::Local(slot)) = self.resolutions[id]
-                        && let Some(frame) = self.frames.last() {
-                            let val = &self.locals_slab[frame.base + slot as usize];
-                            return Ok(val.clone()); // or your scalar fast-path
-                        }
+                    && let Some(frame) = self.frames.last()
+                {
+                    let val = &self.locals_slab[frame.base + slot as usize];
+                    return Ok(val.clone()); // or your scalar fast-path
+                }
 
                 // 2) Otherwise, fallback to env (globals/top-level)
                 self.env.get(name).ok_or(RuntimeControl::Error(format!(
@@ -379,9 +404,10 @@ impl Executor {
                 // FAST PATH: pre-resolved user function index (no string hash)
                 let call_id = expr.id.0 as usize;
                 if call_id < self.call_resolutions.len()
-                    && let Some(fn_idx) = self.call_resolutions[call_id] {
-                        return self.execute_user_fn(fn_idx, &arg_vals);
-                    }
+                    && let Some(fn_idx) = self.call_resolutions[call_id]
+                {
+                    return self.execute_user_fn(fn_idx, &arg_vals);
+                }
 
                 // declared function with builtin function
                 if let ExprKind::Ident(name) = &callee.kind {
@@ -409,9 +435,10 @@ impl Executor {
                     return self.eval_bultin_methods(obj, func_name, &arg_vals);
                 }
 
-                Err(RuntimeControl::Error(
-                    format!("Unsupported function call: {:?}", callee.kind),
-                ))
+                Err(RuntimeControl::Error(format!(
+                    "Unsupported function call: {:?}",
+                    callee.kind
+                )))
             }
 
             Coalesce(left, right) => {
@@ -510,11 +537,12 @@ impl Executor {
                 let id = expr.id.0 as usize;
                 if id < self.resolutions.len()
                     && let Some(VarRef::Local(slot)) = self.resolutions[id]
-                        && let Some(frame) = self.frames.last() {
-                            self.locals_slab[frame.base + slot as usize] = val.clone();
-                            return Ok(val);
-                        }
-                        // No frame: fall through to env assignment.
+                    && let Some(frame) = self.frames.last()
+                {
+                    self.locals_slab[frame.base + slot as usize] = val.clone();
+                    return Ok(val);
+                }
+                // No frame: fall through to env assignment.
 
                 // fallback: globals/env
                 if self.env.assign(name, val.clone()) {

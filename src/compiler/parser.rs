@@ -103,8 +103,8 @@ impl Parser {
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
         let mut functions = Vec::new();
 
-        // Parse 0..N top-level named functions
-        while matches!(self.peek().kind, TokenKind::KwFn) {
+        // Parse 0..N top-level named functions (optionally preceded by `memo`)
+        while matches!(self.peek().kind, TokenKind::KwFn | TokenKind::KwMemo) {
             functions.push(self.parse_fn_decl()?);
             self.consume_opt_semi();
         }
@@ -117,6 +117,9 @@ impl Parser {
     }
 
     fn parse_fn_decl(&mut self) -> Result<FnDecl, ParseError> {
+        // Optional `memo` modifier before `fn`
+        let memo = self.match_kind(&TokenKind::KwMemo);
+
         let start = self.expect(&TokenKind::KwFn, "Expected 'fn'")?.span;
         let (_, name) = self.expect_ident()?;
 
@@ -144,6 +147,7 @@ impl Parser {
             params,
             body,
             local_count: 0,
+            memo,
         })
     }
 
@@ -841,9 +845,10 @@ impl Parser {
 
         // If splitting produced only a single literal, keep it as Str (optional nicety).
         if parts.len() == 1
-            && let ExprKind::Str(_) = parts[0].kind {
-                return Ok(self.mk_expr(start, parts.remove(0).kind));
-            }
+            && let ExprKind::Str(_) = parts[0].kind
+        {
+            return Ok(self.mk_expr(start, parts.remove(0).kind));
+        }
 
         Ok(self.mk_expr(start, ExprKind::InterpolatedStr(parts)))
     }

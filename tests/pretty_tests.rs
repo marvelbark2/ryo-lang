@@ -407,7 +407,7 @@ fn pretty_interpolated_string() {
         r#"
         server { get "/" {
             let name = "world"
-            return "hello ${name}"
+            return $"hello {name}"
         } }
     "#,
     );

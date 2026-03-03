@@ -13,6 +13,7 @@ pub struct FnDecl {
     pub params: Vec<String>,
     pub body: Block,
     pub local_count: u16,
+    pub memo: bool,
 }
 
 #[derive(Debug, Clone)]

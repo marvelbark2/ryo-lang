@@ -17,6 +17,11 @@ impl FunctionRegistry {
     pub fn get(&self, idx: usize) -> &FnDecl {
         &self.funcs[idx]
     }
+
+    /// Returns `true` if the function at `idx` was declared with `memo`.
+    pub fn is_memo(&self, idx: usize) -> bool {
+        self.funcs[idx].memo
+    }
 }
 
 pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {

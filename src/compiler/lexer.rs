@@ -340,6 +340,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
     match s {
         "server" => KwServer,
         "fn" => KwFn,
+        "memo" => KwMemo,
         "return" => KwReturn,
         "continue" => KwContinue,
         "break" => KwBreak,

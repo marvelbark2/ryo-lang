@@ -1,4 +1,11 @@
-fn fib(n) { 
+memo fn fib_memo(n) { 
+  if n <= 1 {
+    return n
+  }
+  return fib_memo(n - 1) + fib_memo(n - 2)
+}
+
+fn fib(n) {
   if n <= 1 {
     return n
   }
@@ -19,6 +26,11 @@ server {
   
   get "/fib" {
     let result = fib(40)
+    return json({ result: result })
+  }
+
+  get "/fib_memo" {
+    let result = fib_memo(40)
     return json({ result: result })
   }
 }
