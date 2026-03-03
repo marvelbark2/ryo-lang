@@ -25,12 +25,16 @@ server {
   }
   
   get "/fib" {
+    let now = clock()
     let result = fib(40)
-    return json({ result: result })
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
   }
 
   get "/fib_memo" {
+    let now = clock()
     let result = fib_memo(40)
-    return json({ result: result })
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
   }
 }
