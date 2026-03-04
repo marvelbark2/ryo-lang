@@ -48,15 +48,17 @@ The `server` block is the entry point. When you run a `.ryo` file, Ryo starts an
 
 Ryo is dynamically typed with optional type annotations for validation.
 
-| Type | Examples |
-|---|---|
-| `number` | `42`, `3.14`, `-1` |
-| `string` | `"hello"`, `"age: ${n}"` |
-| `bool` | `true`, `false` |
-| `null` | `null` |
-| `array` | `[1, 2, 3]` |
-| `object` | `{ name: "Ada", age: 30 }` |
-| `html` | `html { <h1>Hi</h1> }` |
+| Type     | Examples                        |
+| -------- | ------------------------------- |
+| `number` | `42`, `3.14`, `-1`              |
+| `string` | `"hello"`, `"age: ${n}"`        |
+| `bool`   | `true`, `false`                 |
+| `null`   | `null`                          |
+| `array`  | `[1, 2, 3]`                     |
+| `object` | `{ name: "Ada", age: 30 }`      |
+| `html`   | `html { <h1>Hi</h1> }`          |
+| `stream` | `stream { emit 1; emit 2 }`     |
+| `lambda` | `x => x * 2`, `(a, b) => a + b` |
 
 ---
 
@@ -114,6 +116,84 @@ match status {
   "banned"  => "Access denied"
   _         => "Unknown status"
 }
+
+// loop (infinite — break to exit)
+loop {
+  let input = read()
+  if input == "quit" { break }
+}
+```
+
+---
+
+## Streams & Pipes
+
+```ryo
+// Lazy generator with emit
+fn fibonacci() {
+  return stream {
+    let a = 0
+    let b = 1
+    loop {
+      emit a
+      let temp = a + b
+      a = b
+      b = temp
+    }
+  }
+}
+
+// stream fn sugar — shorthand for fn + return stream { }
+stream fn naturals() {
+  let i = 0
+  loop {
+    emit i
+    i = i + 1
+  }
+}
+
+// Pipe operator |> — left-to-right composition
+let first_10 = fibonacci() |> take(10)
+```
+
+---
+
+## Lambdas (Arrow Functions)
+
+```ryo
+// Single parameter — no parentheses needed
+let double = x => x * 2
+
+// Multiple parameters
+let add = (a, b) => a + b
+
+// Lambdas as arguments to pipeline builtins
+let squares = [1, 2, 3] |> map(x => x * x)       // [1, 4, 9]
+let evens = [1, 2, 3, 4] |> filter(x => x % 2 == 0)  // [2, 4]
+```
+
+---
+
+## Pipeline Builtins
+
+```ryo
+// map — transform each element
+[1, 2, 3] |> map(x => x * 2)                    // [2, 4, 6]
+
+// filter — keep elements matching a predicate
+[1, 2, 3, 4, 5] |> filter(x => x > 3)           // [4, 5]
+
+// reduce — fold into a single value
+[1, 2, 3] |> reduce((acc, x) => acc + x, 0)     // 6
+
+// sum — add all elements
+[10, 20, 30] |> sum()                            // 60
+
+// count — count elements
+[1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()  // 3
+
+// collect — materialize a lazy stream into an array
+naturals() |> filter(x => x % 2 == 0) |> take(5)   // [0, 2, 4, 6, 8]
 ```
 
 ---

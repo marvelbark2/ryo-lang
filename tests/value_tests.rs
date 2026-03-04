@@ -8,53 +8,53 @@ use ryo_lang::runtime::value::{Response, Value};
 
 #[test]
 fn value_null_stringify() {
-    assert_eq!(Value::Null.stringify(), "null");
+    assert_eq!(Value::null().stringify(), "null");
 }
 
 // ── Bool ───────────────────────────────────────────────────────────────────
 
 #[test]
 fn value_bool_true_stringify() {
-    assert_eq!(Value::Bool(true).stringify(), "true");
+    assert_eq!(Value::bool_(true).stringify(), "true");
 }
 
 #[test]
 fn value_bool_false_stringify() {
-    assert_eq!(Value::Bool(false).stringify(), "false");
+    assert_eq!(Value::bool_(false).stringify(), "false");
 }
 
 // ── Number ─────────────────────────────────────────────────────────────────
 
 #[test]
 fn value_number_integer_stringify() {
-    assert_eq!(Value::Number(42.0).stringify(), "42");
+    assert_eq!(Value::number(42.0).stringify(), "42");
 }
 
 #[test]
 fn value_number_float_stringify() {
-    assert_eq!(Value::Number(3.14).stringify(), "3.14");
+    assert_eq!(Value::number(3.14).stringify(), "3.14");
 }
 
 #[test]
 fn value_number_negative_stringify() {
-    assert_eq!(Value::Number(-1.0).stringify(), "-1");
+    assert_eq!(Value::number(-1.0).stringify(), "-1");
 }
 
 #[test]
 fn value_number_zero_stringify() {
-    assert_eq!(Value::Number(0.0).stringify(), "0");
+    assert_eq!(Value::number(0.0).stringify(), "0");
 }
 
 // ── String ─────────────────────────────────────────────────────────────────
 
 #[test]
 fn value_str_stringify() {
-    assert_eq!(Value::Str("hello".into()).stringify(), "hello");
+    assert_eq!(Value::str("hello").stringify(), "hello");
 }
 
 #[test]
 fn value_str_empty_stringify() {
-    assert_eq!(Value::Str("".into()).stringify(), "");
+    assert_eq!(Value::str("").stringify(), "");
 }
 
 // ── List ───────────────────────────────────────────────────────────────────
@@ -80,8 +80,8 @@ fn value_list_mixed_stringify() {
     let list = Value::list(vec![
         Value::number(1.0),
         Value::str("two"),
-        Value::Bool(true),
-        Value::Null,
+        Value::bool_(true),
+        Value::null(),
     ]);
     let s = list.stringify();
     assert!(s.contains("1"));
@@ -130,30 +130,30 @@ fn value_response_stringify() {
 fn response_text() {
     let r = Response::text("hello");
     assert_eq!(r.status, 200);
-    assert_eq!(r.body, "hello".into());
-    assert_eq!(r.content_type, "text/plain".into());
+    assert_eq!(r.body, "hello");
+    assert_eq!(r.content_type, "text/plain");
 }
 
 #[test]
 fn response_json() {
     let r = Response::json("{\"ok\":true}");
     assert_eq!(r.status, 200);
-    assert_eq!(r.body, "{\"ok\":true}".into());
-    assert_eq!(r.content_type, "application/json".into());
+    assert_eq!(r.body, "{\"ok\":true}");
+    assert_eq!(r.content_type, "application/json");
 }
 
 // ── Clone ──────────────────────────────────────────────────────────────────
 
 #[test]
 fn value_clone() {
-    let original = Value::Str("test".into());
+    let original = Value::str("test");
     let cloned = original.clone();
     assert_eq!(cloned.stringify(), "test");
 }
 
 #[test]
 fn value_null_clone() {
-    let v = Value::Null;
+    let v = Value::null();
     let c = v.clone();
     assert_eq!(c.stringify(), "null");
 }
@@ -162,7 +162,7 @@ fn value_null_clone() {
 fn value_list_clone() {
     let list = Value::list(vec![Value::number(1.0)]);
     let cloned = list.clone();
-    if let Value::List(items) = cloned {
+    if let Some(items) = cloned.as_list() {
         assert_eq!(items.len(), 1);
     } else {
         panic!("Expected list");
@@ -173,7 +173,7 @@ fn value_list_clone() {
 
 #[test]
 fn value_debug_format() {
-    let v = Value::Number(42.0);
+    let v = Value::number(42.0);
     let dbg = format!("{:?}", v);
     assert!(dbg.contains("42"));
 }

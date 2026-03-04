@@ -1,0 +1,105 @@
+// ─── Lazy Stream Pipeline Tests ───
+
+// Infinite naturals stream
+stream fn naturals() {
+  let i = 0
+  loop {
+    emit i
+    i = i + 1
+  }
+}
+
+// Fibonacci stream
+stream fn fibs() {
+  let a = 0
+  let b = 1
+  loop {
+    emit a
+    let temp = a + b
+    a = b
+    b = temp
+  }
+}
+
+fn small() {
+  return stream {
+    emit 10
+    emit 20
+    emit 30
+  }
+}
+
+
+
+server {
+  get "/naturals" {
+    let now = clock()
+    let result = naturals() |> take(5)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fibs" {
+    let now = clock()
+    let result = fibs() |> take(10)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fibs_map" {
+      let now = clock()
+      let result = fibs() |> map(x => x * 2) |> take(10)
+      let elapsed = clock() - now
+      return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/t" {
+    // ─── map + take ───
+    let squares = naturals() |> map(x => x * x) |> take(6)
+    print(squares) // [0, 1, 4, 9, 16, 25]
+
+    // ─── filter + take ───
+    let multiples = naturals() |> filter(x => x % 1000 == 0) |> take(5)
+    print(multiples) // [0, 1000, 2000, 3000, 4000]
+
+    // ─── map + filter + take (chained lazy) ───
+    let result = naturals()
+      |> map(x => x * 2)
+      |> filter(x => x > 100)
+      |> take(4)
+    print(result) // [102, 104, 106, 108]
+
+
+    let all = small() |> filter(x => x > 10) |> collect()
+    print(all) // [20, 30]
+
+    // ─── reduce ───
+    let total = [1, 2, 3, 4, 5] |> reduce((acc, x) => acc + x, 0)
+    print(total) // 15
+
+    // ─── sum ───
+    let s = small() |> map(x => x + 1) |> sum()
+    print(s) // 63
+
+    // ─── count ───
+    let c = [1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()
+    print(c) // 3
+
+    // ─── fibonacci filter ───
+    let big_fibs = fibs() |> filter(x => x > 100) |> take(5)
+    print(big_fibs) // [144, 233, 377, 610, 987]
+
+    // ─── closure capture in lambda ─── (Error)
+    let factor = 7
+    let scaled = [1, 2, 3] |> map(x => x * factor)
+    print(scaled) // [7, 14, 21]
+
+    // ─── large range lazy filter + take ───
+    let picks = range(0, 1000000)
+      |> filter(x => x % 100000 == 0)
+      |> take(3)
+    print(picks) // [0, 100000, 200000]
+
+    return json({ message: "Stream tests completed" })
+  }
+}

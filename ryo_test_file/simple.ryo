@@ -1,12 +1,12 @@
-fn fib(n) {
-  if n <= 1 {
-    return n
-  }
-  return fib(n - 1) + fib(n - 2)
+fn greeting(name: str) {
+  print($"Hello, {name}!")
 }
 
 server {
   get "/ping" {
+    let x = [1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()
+    print(x)
+    greeting("Ryo")
     return text("pong")
   }
 
@@ -23,18 +23,17 @@ server {
   }
 
   get "/division" {
-    let result = (10 / 0) catch => "division_failed"
+    let e = "";
+    let result = (10 / 0) catch { 
+      print("Caught division by zero error")
+      0
+    }
     return json({ result: result })
   }
 
   get "/x" {
     let ok = (1 + 2 * 3) == 7 && true || false
     return json({ ok: ok ?? true })
-  }
-  
-  get "/fib" {
-    let result = fib(12)
-    return json({ result: result })
   }
 
   get "/users" (req) {
@@ -46,8 +45,7 @@ server {
 
   get "/users/{id}" {
     let name = "Ada"
-    let str = "User name: ${name}"
-    print(str)
+    print(name.len())
     let user = { id: 1, name: name }
     return json(user)
   }

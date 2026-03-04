@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use crate::compiler::ast::{BinOp, Block, Expr, ExprKind, FnDecl, FnExpr, Pattern, Stmt, UnOp};
+use crate::compiler::ast::{
+    BinOp, Block, CatchHandler, Expr, ExprKind, FnDecl, FnExpr, Pattern, Stmt, UnOp,
+};
 use crate::runtime::value::Value;
 
 use super::chunk::Chunk;
@@ -8,7 +10,8 @@ use super::error::VmCompileError;
 use super::opcode::OpCode;
 
 pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
-    let mut compiler = Compiler::new(f.params.to_vec());
+    let param_names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
+    let mut compiler = Compiler::new(param_names);
     compiler.compile_block(&f.body)?;
 
     if !ends_with_return(&compiler.chunk) {
@@ -21,7 +24,8 @@ pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
 }
 
 pub fn compile_fn_decl(f: &FnDecl) -> Result<Chunk, VmCompileError> {
-    let mut compiler = Compiler::new(f.params.to_vec());
+    let param_names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
+    let mut compiler = Compiler::new(param_names);
     compiler.compile_block(&f.body)?;
 
     if !ends_with_return(&compiler.chunk) {
@@ -213,7 +217,7 @@ impl Compiler {
                 self.chunk.write(OpCode::Pop, Some(*span));
 
                 let idx_slot = self.declare_temp_local();
-                let zero = self.chunk.add_constant(Value::Number(0.0));
+                let zero = self.chunk.add_constant(Value::number(0.0));
                 self.chunk.write(OpCode::Constant(zero), Some(*span));
                 self.chunk.write(OpCode::SetLocal(idx_slot), Some(*span));
                 self.chunk.write(OpCode::Pop, Some(*span));
@@ -247,7 +251,7 @@ impl Compiler {
 
                 let continue_ip = self.chunk.code.len();
                 self.chunk.write(OpCode::GetLocal(idx_slot), Some(*span));
-                let one = self.chunk.add_constant(Value::Number(1.0));
+                let one = self.chunk.add_constant(Value::number(1.0));
                 self.chunk.write(OpCode::Constant(one), Some(*span));
                 self.chunk.write(OpCode::Add, Some(*span));
                 self.chunk.write(OpCode::SetLocal(idx_slot), Some(*span));
@@ -269,6 +273,37 @@ impl Compiler {
 
                 Ok(())
             }
+
+            Stmt::Emit { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'emit' yet",
+                Some(*span),
+            )),
+            Stmt::EmitFrom { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'emit from' yet",
+                Some(*span),
+            )),
+            Stmt::Loop { span, body } => {
+                let loop_start = self.chunk.code.len();
+
+                self.loops.push(LoopContext {
+                    cond_ip: loop_start,
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                });
+
+                self.compile_block(body)?;
+                self.chunk.write(OpCode::Jump(loop_start), Some(*span));
+
+                let after_loop = self.chunk.code.len();
+                let ctx = self.loops.pop().expect("loop stack underflow");
+                for j in ctx.break_jumps {
+                    self.chunk.patch_jump(j, after_loop);
+                }
+                for j in ctx.continue_jumps {
+                    self.chunk.patch_jump(j, loop_start);
+                }
+                Ok(())
+            }
         }
     }
 
@@ -278,7 +313,7 @@ impl Compiler {
             ExprKind::Bool(true) => self.chunk.write(OpCode::True, Some(expr.span)),
             ExprKind::Bool(false) => self.chunk.write(OpCode::False, Some(expr.span)),
             ExprKind::Number(n) => {
-                let idx = self.chunk.add_constant(Value::Number(*n));
+                let idx = self.chunk.add_constant(Value::number(*n));
                 self.chunk.write(OpCode::Constant(idx), Some(expr.span));
             }
             ExprKind::Str(s) => {
@@ -346,9 +381,19 @@ impl Compiler {
                 if let ExprKind::Ident(name) = &callee.kind {
                     self.chunk
                         .write(OpCode::CallName(name.clone(), args.len()), Some(expr.span));
+                } else if let ExprKind::Member(recv_expr, method) = &callee.kind {
+                    self.compile_expr(recv_expr)?;
+                    self.chunk.write(
+                        OpCode::CallNative(method.clone(), args.len()),
+                        Some(recv_expr.span),
+                    );
                 } else {
+                    println!(
+                        "Unsupported callee expression in VM compiler: {:?}",
+                        callee.kind
+                    );
                     return Err(VmCompileError::new(
-                        "Only direct identifier calls are supported by VM compiler",
+                        "Only direct identifier or member calls are supported by VM compiler",
                         Some(expr.span),
                     ));
                 }
@@ -440,9 +485,72 @@ impl Compiler {
                     self.chunk.patch_jump(j, end);
                 }
             }
-            _ => {
+
+            ExprKind::Catch(try_expr, handler) => {
+                // PushCatch(handler_ip) — register recovery point
+                let push_catch = self.chunk.write_push_catch(Some(expr.span));
+
+                // Compile the "try" expression
+                self.compile_expr(try_expr)?;
+
+                // No error → remove catch frame, skip handler
+                self.chunk.write(OpCode::PopCatch, Some(expr.span));
+                let jump_end = self.chunk.write_jump(Some(expr.span));
+
+                // Handler entry: error map { code, message } is on top of stack
+                let handler_ip = self.chunk.code.len();
+                self.chunk.patch_jump(push_catch, handler_ip);
+
+                match handler {
+                    CatchHandler::Arrow(param, fallback) => {
+                        if let Some(name) = param {
+                            // Bind the error map to a local so the fallback
+                            // can reference e.code / e.message
+                            let slot = self
+                                .declare_local(name)
+                                .unwrap_or_else(|| self.declare_temp_local());
+                            self.chunk.write(OpCode::SetLocal(slot), Some(expr.span));
+                            self.chunk.write(OpCode::Pop, Some(expr.span));
+                        } else {
+                            // No binding — discard the error value
+                            self.chunk.write(OpCode::Pop, Some(expr.span));
+                        }
+                        self.compile_expr(fallback)?;
+                    }
+                    CatchHandler::Block(param, block) => {
+                        if let Some(name) = param {
+                            let slot = self
+                                .declare_local(name)
+                                .unwrap_or_else(|| self.declare_temp_local());
+                            self.chunk.write(OpCode::SetLocal(slot), Some(expr.span));
+                            self.chunk.write(OpCode::Pop, Some(expr.span));
+                        } else {
+                            self.chunk.write(OpCode::Pop, Some(expr.span));
+                        }
+                        self.compile_block(block)?;
+                        // Block doesn't leave a value — push null
+                        self.chunk.write(OpCode::Null, Some(expr.span));
+                    }
+                }
+
+                let end_ip = self.chunk.code.len();
+                self.chunk.patch_jump(jump_end, end_ip);
+            }
+            ExprKind::Pipe(_, _) => {
                 return Err(VmCompileError::new(
-                    "Expression is not supported by VM compiler yet",
+                    "VM does not support pipe operator yet",
+                    Some(expr.span),
+                ));
+            }
+            ExprKind::Stream(_) => {
+                return Err(VmCompileError::new(
+                    "VM does not support stream expressions yet",
+                    Some(expr.span),
+                ));
+            }
+            ExprKind::Lambda(_, _) => {
+                return Err(VmCompileError::new(
+                    "VM does not support lambda expressions yet",
                     Some(expr.span),
                 ));
             }
@@ -490,7 +598,7 @@ impl Compiler {
             Pattern::Bool(true) => self.chunk.write(OpCode::True, Some(span)),
             Pattern::Bool(false) => self.chunk.write(OpCode::False, Some(span)),
             Pattern::Number(n) => {
-                let idx = self.chunk.add_constant(Value::Number(*n));
+                let idx = self.chunk.add_constant(Value::number(*n));
                 self.chunk.write(OpCode::Constant(idx), Some(span));
             }
             Pattern::Str(s) | Pattern::IStr(s) => {

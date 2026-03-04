@@ -1,0 +1,167 @@
+// ─── Stream + Emit Test ─────────────────────────────────────
+
+// Fibonacci stream: emits values lazily
+fn fib() {
+  return stream {
+    let a = 0
+    let b = 1
+    let count = 0
+    
+    while count < 10 {
+      emit a
+      
+      let temp = a
+      a = b
+      b = temp + b
+      count = count + 1
+    }
+  }
+}
+
+// Simple counting stream
+fn counter(max) {
+  return stream {
+    let i = 0
+    while i < max {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+// Filter: only even numbers from a source stream
+fn only_even(source) {
+  return stream {
+    for n in source {
+      if n % 2 == 0 {
+        emit n
+      }
+    }
+  }
+}
+
+// Test: Fibonacci with take via pipe
+fn test_fib_take() {
+  let first_5 = fib() |> take(5)
+  print("First 5 fib:", first_5)
+  return first_5
+}
+
+// Test: Counter stream
+fn test_counter() {
+  let nums = counter(5)
+  let result = []
+  for n in nums {
+    result.push(n)
+  }
+  print("Counter:", result)
+  return result
+}
+
+// Test: Pipeline - counter |> only_even |> take
+fn test_pipeline() {
+  let evens = counter(10) |> only_even |> take(3)
+  print("First 3 evens:", evens)
+  return evens
+}
+
+// Test: Retry delays stream
+fn retry_delays() {
+  return stream {
+    let delay = 100
+    let max = 5000
+    let count = 0
+    
+    while count < 20 {
+      emit delay
+      
+      let next = delay * 2
+      if next > max {
+        delay = max
+      } else {
+        delay = next
+      }
+      count = count + 1
+    }
+  }
+}
+
+fn test_retry() {
+  let delays = retry_delays() |> take(5)
+  print("Retry delays:", delays)
+  return delays
+}
+
+// Test: Direct take() call
+fn test_take_direct() {
+  let s = fib()
+  let result = take(s, 7)
+  print("Direct take 7 fib:", result)
+  return result
+}
+
+// Test: Loop in stream
+fn counting_up() {
+  return stream {
+    let i = 1
+    loop {
+      emit i
+      i = i + 1
+      if i > 100 {
+        break
+      }
+    }
+  }
+}
+
+fn test_loop_stream() {
+  let first_10 = counting_up() |> take(10)
+  print("Loop stream first 10:", first_10)
+  return first_10
+}
+
+/**
+fn hot_counter(n) {
+  return stream {
+    let i = 0
+    while i < n {
+      emit i
+      i = i + 1
+    }
+  }
+}
+*/
+
+fn test_yield_resume_overhead() {
+  let n = 50_000_000 // crank this if it’s too easy
+  let sum = 0
+
+  let counter_stream = counter(n)
+
+  for x in counter_stream {
+    sum = sum + x
+  }
+
+  // sanity so the compiler/runtime can’t “skip work”
+  return sum
+}
+
+
+server {
+  get "/test" {
+    test_fib_take()
+    test_counter()
+    test_pipeline()
+    test_retry()
+    test_take_direct()
+    test_loop_stream()
+    return "All stream tests passed"
+  }
+
+  get "/bench" {
+    let now = clock()
+    let result = test_yield_resume_overhead()
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+}

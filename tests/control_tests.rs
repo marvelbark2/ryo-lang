@@ -7,17 +7,20 @@ use ryo_lang::runtime::value::Value;
 
 #[test]
 fn runtime_control_return_value() {
-    let ctrl = RuntimeControl::Return(Value::Number(42.0));
+    let ctrl = RuntimeControl::Return(Value::number(42.0));
     match ctrl {
-        RuntimeControl::Return(Value::Number(n)) => assert_eq!(n, 42.0),
+        RuntimeControl::Return(v) => assert_eq!(v.as_number(), Some(42.0)),
         _ => panic!("Expected Return"),
     }
 }
 
 #[test]
 fn runtime_control_return_null() {
-    let ctrl = RuntimeControl::Return(Value::Null);
-    assert!(matches!(ctrl, RuntimeControl::Return(Value::Null)));
+    let ctrl = RuntimeControl::Return(Value::null());
+    match ctrl {
+        RuntimeControl::Return(v) => assert!(v.is_null()),
+        _ => panic!("Expected Return(Null)"),
+    }
 }
 
 #[test]
@@ -54,22 +57,25 @@ fn runtime_control_error_empty_message() {
 fn runtime_control_return_string() {
     let ctrl = RuntimeControl::Return(Value::str("hello"));
     match ctrl {
-        RuntimeControl::Return(Value::Str(s)) => assert_eq!(s, "hello".into()),
+        RuntimeControl::Return(v) => assert_eq!(v.as_str_val(), Some("hello")),
         _ => panic!("Expected Return(Str)"),
     }
 }
 
 #[test]
 fn runtime_control_return_bool() {
-    let ctrl = RuntimeControl::Return(Value::Bool(true));
-    assert!(matches!(ctrl, RuntimeControl::Return(Value::Bool(true))));
+    let ctrl = RuntimeControl::Return(Value::bool_(true));
+    match ctrl {
+        RuntimeControl::Return(v) => assert_eq!(v.as_bool(), Some(true)),
+        _ => panic!("Expected Return(Bool)"),
+    }
 }
 
 #[test]
 fn runtime_control_return_list() {
     let ctrl = RuntimeControl::Return(Value::list(vec![Value::number(1.0), Value::number(2.0)]));
     match ctrl {
-        RuntimeControl::Return(Value::List(items)) => assert_eq!(items.len(), 2),
+        RuntimeControl::Return(v) => assert!(v.as_list().map_or(false, |l| l.len() == 2)),
         _ => panic!("Expected Return(List)"),
     }
 }
@@ -82,7 +88,8 @@ fn runtime_control_return_map() {
     map.insert(Rc::from("key"), Value::str("value"));
     let ctrl = RuntimeControl::Return(Value::map(map));
     match ctrl {
-        RuntimeControl::Return(Value::Map(m)) => {
+        RuntimeControl::Return(v) => {
+            let m = v.as_map().expect("Expected Map");
             assert_eq!(m.get("key").unwrap().stringify(), "value");
         }
         _ => panic!("Expected Return(Map)"),

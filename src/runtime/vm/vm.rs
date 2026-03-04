@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::core::span::Span;
 use crate::runtime::builtins::call_builtin;
 use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
@@ -27,6 +28,15 @@ struct CallFrame {
     /// When this frame is a `memo` function call, stores `(fn_idx, args_key)`
     /// so that `Return` can insert the result into the memo cache.
     memo_key: Option<(usize, Vec<Value>)>,
+}
+
+/// Saved state for a `catch` expression — used to recover from runtime errors.
+struct CatchFrame {
+    handler_ip: usize,
+    stack_depth: usize,
+    base: usize,
+    chunk_ptr: *const Chunk,
+    frames_depth: usize,
 }
 
 #[cfg(feature = "vm-trace")]
@@ -177,7 +187,7 @@ impl Vm {
     fn run(&mut self, initial_chunk: Rc<Chunk>, arg_count: usize) -> Result<Value, VmError> {
         let initial_base = self.stack.len() - arg_count;
         for _ in arg_count..initial_chunk.local_count {
-            self.stack.push(Value::Null);
+            self.stack.push(Value::null());
         }
 
         // Pre-allocate stack capacity to avoid push/pop capacity checks.
@@ -194,6 +204,34 @@ impl Vm {
         // Side frame stack — only touched on call / return.
         let mut frames: Vec<CallFrame> = Vec::with_capacity(64);
 
+        // Catch-expression recovery stack.
+        let mut catch_stack: Vec<CatchFrame> = Vec::new();
+
+        /// Builds a `Value::map({ code: "RUNTIME_ERROR", message: <msg> })`.
+        fn make_error_value(msg: &str) -> Value {
+            let mut entries = HashMap::with_capacity(2);
+            entries.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
+            entries.insert(Rc::<str>::from("message"), Value::str(msg));
+            Value::map(entries)
+        }
+
+        // Macro: handle a runtime error — recover via catch_stack or break with Err.
+        macro_rules! vm_err {
+            ($msg:expr, $span:expr) => {{
+                let msg_val: String = $msg.into();
+                if let Some(cf) = catch_stack.pop() {
+                    self.stack.truncate(cf.stack_depth);
+                    self.stack.push(make_error_value(&msg_val));
+                    ip = cf.handler_ip;
+                    base = cf.base;
+                    chunk_ptr = cf.chunk_ptr;
+                    frames.truncate(cf.frames_depth);
+                    continue;
+                }
+                break Err(VmError::new(msg_val, $span));
+            }};
+        }
+
         // Depth tracking (feature-gated, zero-cost otherwise).
         #[cfg(feature = "vm-trace")]
         let mut _depth: usize = 0;
@@ -205,9 +243,9 @@ impl Vm {
             if ip >= code.len() {
                 self.stack.truncate(base);
                 if frames.is_empty() {
-                    break Ok(Value::Null);
+                    break Ok(Value::null());
                 }
-                self.stack.push(Value::Null);
+                self.stack.push(Value::null());
                 let f = frames.pop().unwrap();
                 ip = f.ip;
                 base = f.base;
@@ -223,15 +261,24 @@ impl Vm {
             {
                 self.trace.total_instructions += 1;
             }
+            #[cfg(feature = "vm-trace")]
+            println!(
+                "TRACE: Executing {:?} at ip={} (stack={:?})",
+                ins.opcode, ip, self.stack
+            );
 
             match &ins.opcode {
                 OpCode::Constant(ci) => {
                     self.stack
                         .push(unsafe { chunk_ref.constants.get_unchecked(*ci) }.clone());
                 }
-                OpCode::Null => self.stack.push(Value::Null),
-                OpCode::True => self.stack.push(Value::Bool(true)),
-                OpCode::False => self.stack.push(Value::Bool(false)),
+                OpCode::Null => self.stack.push(Value::null()),
+                OpCode::True => self.stack.push(Value::bool_(true)),
+                OpCode::False => self.stack.push(Value::bool_(false)),
+                OpCode::Dup => {
+                    let top = self.stack.last().unwrap().clone();
+                    self.stack.push(top);
+                }
                 OpCode::Pop => {
                     self.stack.pop();
                 }
@@ -245,22 +292,17 @@ impl Vm {
                     let top = self.stack.last().unwrap().clone();
                     unsafe { *self.stack.get_unchecked_mut(i) = top };
                 }
-                OpCode::GetGlobal(name) => {
-                    let value = self.globals.get(name).cloned().ok_or_else(|| {
-                        VmError::new(format!("Undefined variable '{name}'"), span)
-                    })?;
-                    self.stack.push(value);
-                }
+                OpCode::GetGlobal(name) => match self.globals.get(name).cloned() {
+                    Some(v) => self.stack.push(v),
+                    None => vm_err!(format!("Undefined variable '{name}'"), span),
+                },
                 OpCode::DefineGlobal(name) => {
                     let value = self.stack.pop().unwrap();
                     self.globals.insert(name.clone(), value);
                 }
                 OpCode::SetGlobal(name) => {
                     if !self.globals.contains_key(name) {
-                        return Err(VmError::new(
-                            format!("Undefined variable '{name}' in assignment"),
-                            span,
-                        ));
+                        vm_err!(format!("Undefined variable '{name}' in assignment"), span);
                     }
                     let value = self.stack.last().unwrap().clone();
                     self.globals.insert(name.clone(), value);
@@ -269,7 +311,7 @@ impl Vm {
                     let value = if let Some(path_val) = self.path_params.remove(name) {
                         Value::str(path_val)
                     } else {
-                        Value::Null
+                        Value::null()
                     };
                     self.stack.push(value);
                 }
@@ -289,65 +331,60 @@ impl Vm {
                 }
                 OpCode::Member(name) => {
                     let obj = self.stack.pop().unwrap();
-                    match obj {
-                        Value::Map(m) => {
-                            self.stack
-                                .push(m.get(name.as_str()).cloned().unwrap_or(Value::Null));
-                        }
-                        _ => {
-                            return Err(VmError::new(
-                                format!(
-                                    "Member access .{} is only supported on maps (for now), got {:?}",
-                                    name, obj
-                                ),
-                                span,
-                            ));
-                        }
+                    if let Some(m) = obj.as_map() {
+                        self.stack
+                            .push(m.get(name.as_str()).cloned().unwrap_or(Value::null()));
+                    } else if let Some(s) = obj.as_str_val() {
+                        self.execute_str_member(name, s, span)?;
+                    } else {
+                        vm_err!(
+                            format!(
+                                "Member access .{} is only supported on maps (for now), got {:?}",
+                                name, obj
+                            ),
+                            span
+                        );
                     }
                 }
                 OpCode::OptMember(name) => {
                     let obj = self.stack.pop().unwrap();
-                    match obj {
-                        Value::Null => self.stack.push(Value::Null),
-                        Value::Map(m) => {
-                            self.stack
-                                .push(m.get(name.as_str()).cloned().unwrap_or(Value::Null));
-                        }
-                        _ => {
-                            return Err(VmError::new(
-                                format!(
-                                    "Optional member access ?.{name} is only supported on maps/null (for now)"
-                                ),
-                                span,
-                            ));
-                        }
+                    if obj.is_null() {
+                        self.stack.push(Value::null());
+                    } else if let Some(m) = obj.as_map() {
+                        self.stack
+                            .push(m.get(name.as_str()).cloned().unwrap_or(Value::null()));
+                    } else {
+                        vm_err!(
+                            format!(
+                                "Optional member access ?.{name} is only supported on maps/null (for now)"
+                            ),
+                            span
+                        );
                     }
                 }
                 OpCode::Index => {
                     let idx_val = self.stack.pop().unwrap();
                     let base_val = self.stack.pop().unwrap();
-                    match (base_val, idx_val) {
-                        (Value::List(list), Value::Number(n)) => {
-                            let i = n as usize;
-                            if i < list.len() {
-                                self.stack.push(list[i].clone());
-                            } else {
-                                return Err(VmError::new("Index out of bounds", span));
-                            }
+                    if let (Some(list), Some(n)) = (base_val.as_list(), idx_val.as_number()) {
+                        let i = n as usize;
+                        if i < list.len() {
+                            self.stack.push(list[i].clone());
+                        } else {
+                            // Match tree-walk executor: out-of-bounds → Null
+                            self.stack.push(Value::null());
                         }
-                        _ => {
-                            return Err(VmError::new("Invalid index operation", span));
-                        }
+                    } else {
+                        vm_err!("Invalid index operation", span);
                     }
                 }
                 OpCode::Len => {
                     let val = self.stack.pop().unwrap();
-                    match val {
-                        Value::List(list) => self.stack.push(Value::Number(list.len() as f64)),
-                        Value::Str(s) => self.stack.push(Value::Number(s.chars().count() as f64)),
-                        _ => {
-                            return Err(VmError::new("len expects list or string", span));
-                        }
+                    if let Some(list) = val.as_list() {
+                        self.stack.push(Value::number(list.len() as f64));
+                    } else if let Some(s) = val.as_str_val() {
+                        self.stack.push(Value::number(s.chars().count() as f64));
+                    } else {
+                        vm_err!("len expects list or string", span);
                     }
                 }
                 OpCode::ToString => {
@@ -365,114 +402,87 @@ impl Vm {
                 OpCode::Add => {
                     let len = self.stack.len();
                     let ptr = self.stack.as_ptr();
-                    let num_result = unsafe {
-                        match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                            (Value::Number(a), Value::Number(b)) => Some(*a + *b),
-                            _ => None,
-                        }
-                    };
-                    if let Some(r) = num_result {
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() + rhs.as_number_unchecked() };
                         unsafe {
-                            *self.stack.get_unchecked_mut(len - 2) = Value::Number(r);
+                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
                             self.stack.set_len(len - 1);
                         }
                     } else {
                         // Slow path: handles Str concat
                         let r = self.stack.pop().unwrap();
                         let l = self.stack.pop().unwrap();
-                        match (l, r) {
-                            (Value::Str(a), Value::Str(b)) => {
-                                self.stack.push(Value::str(format!("{}{}", a, b)));
-                            }
-                            _ => return Err(VmError::new("Invalid + operands", span)),
+                        if let (Some(a), Some(b)) = (l.as_str_val(), r.as_str_val()) {
+                            self.stack.push(Value::str(format!("{}{}", a, b)));
+                        } else {
+                            vm_err!("Invalid + operands", span);
                         }
                     }
                 }
                 OpCode::Sub => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() - rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => {
-                                    return Err(VmError::new(
-                                        "Numeric operator expects numbers",
-                                        span,
-                                    ));
-                                }
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Number(a - b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Numeric operator expects numbers", span);
                     }
                 }
                 OpCode::Mul => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() * rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => {
-                                    return Err(VmError::new(
-                                        "Numeric operator expects numbers",
-                                        span,
-                                    ));
-                                }
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Number(a * b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Numeric operator expects numbers", span);
                     }
                 }
                 OpCode::Div => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
-                        unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => {
-                                    return Err(VmError::new(
-                                        "Numeric operator expects numbers",
-                                        span,
-                                    ));
-                                }
-                            }
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let a = unsafe { lhs.as_number_unchecked() };
+                        let b = unsafe { rhs.as_number_unchecked() };
+                        if b == 0.0 {
+                            vm_err!("Division by zero", span);
                         }
-                    };
-                    if b == 0.0 {
-                        return Err(VmError::new("Division by zero", span));
-                    }
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Number(a / b);
-                        self.stack.set_len(len - 1);
+                        unsafe {
+                            *self.stack.get_unchecked_mut(len - 2) = Value::number(a / b);
+                            self.stack.set_len(len - 1);
+                        }
+                    } else {
+                        vm_err!("Numeric operator expects numbers", span);
                     }
                 }
                 OpCode::Mod => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() % rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => {
-                                    return Err(VmError::new(
-                                        "Numeric operator expects numbers",
-                                        span,
-                                    ));
-                                }
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Number(a % b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Numeric operator expects numbers", span);
                     }
                 }
                 // ---- Comparison (inlined, unsafe stack access) ----
@@ -481,7 +491,7 @@ impl Vm {
                     let ptr = self.stack.as_ptr();
                     let result = unsafe { eq_val(&*ptr.add(len - 2), &*ptr.add(len - 1)) };
                     unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(result);
+                        *self.stack.get_unchecked_mut(len - 2) = Value::bool_(result);
                         self.stack.set_len(len - 1);
                     }
                 }
@@ -490,72 +500,68 @@ impl Vm {
                     let ptr = self.stack.as_ptr();
                     let result = unsafe { !eq_val(&*ptr.add(len - 2), &*ptr.add(len - 1)) };
                     unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(result);
+                        *self.stack.get_unchecked_mut(len - 2) = Value::bool_(result);
                         self.stack.set_len(len - 1);
                     }
                 }
                 OpCode::Lt => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() < rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => return Err(VmError::new("Comparison expects numbers", span)),
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::bool_(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(a < b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Comparison expects numbers", span);
                     }
                 }
                 OpCode::Lte => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() <= rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => return Err(VmError::new("Comparison expects numbers", span)),
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::bool_(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(a <= b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Comparison expects numbers", span);
                     }
                 }
                 OpCode::Gt => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() > rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => return Err(VmError::new("Comparison expects numbers", span)),
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::bool_(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(a > b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Comparison expects numbers", span);
                     }
                 }
                 OpCode::Gte => {
                     let len = self.stack.len();
-                    let (a, b) = {
-                        let ptr = self.stack.as_ptr();
+                    let ptr = self.stack.as_ptr();
+                    let lhs = unsafe { &*ptr.add(len - 2) };
+                    let rhs = unsafe { &*ptr.add(len - 1) };
+                    if lhs.is_number() && rhs.is_number() {
+                        let r = unsafe { lhs.as_number_unchecked() >= rhs.as_number_unchecked() };
                         unsafe {
-                            match (&*ptr.add(len - 2), &*ptr.add(len - 1)) {
-                                (Value::Number(a), Value::Number(b)) => (*a, *b),
-                                _ => return Err(VmError::new("Comparison expects numbers", span)),
-                            }
+                            *self.stack.get_unchecked_mut(len - 2) = Value::bool_(r);
+                            self.stack.set_len(len - 1);
                         }
-                    };
-                    unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(a >= b);
-                        self.stack.set_len(len - 1);
+                    } else {
+                        vm_err!("Comparison expects numbers", span);
                     }
                 }
                 OpCode::And => {
@@ -564,7 +570,7 @@ impl Vm {
                     let result =
                         unsafe { truthy(&*ptr.add(len - 2)) && truthy(&*ptr.add(len - 1)) };
                     unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(result);
+                        *self.stack.get_unchecked_mut(len - 2) = Value::bool_(result);
                         self.stack.set_len(len - 1);
                     }
                 }
@@ -574,27 +580,25 @@ impl Vm {
                     let result =
                         unsafe { truthy(&*ptr.add(len - 2)) || truthy(&*ptr.add(len - 1)) };
                     unsafe {
-                        *self.stack.get_unchecked_mut(len - 2) = Value::Bool(result);
+                        *self.stack.get_unchecked_mut(len - 2) = Value::bool_(result);
                         self.stack.set_len(len - 1);
                     }
                 }
                 OpCode::Not => {
                     let len = self.stack.len();
                     let result = unsafe { !truthy(&*self.stack.as_ptr().add(len - 1)) };
-                    unsafe { *self.stack.get_unchecked_mut(len - 1) = Value::Bool(result) };
+                    unsafe { *self.stack.get_unchecked_mut(len - 1) = Value::bool_(result) };
                 }
                 OpCode::Neg => {
                     let len = self.stack.len();
-                    let n = {
-                        let ptr = self.stack.as_ptr();
-                        unsafe {
-                            match &*ptr.add(len - 1) {
-                                Value::Number(n) => *n,
-                                _ => return Err(VmError::new("Unary '-' expects number", span)),
-                            }
-                        }
-                    };
-                    unsafe { *self.stack.get_unchecked_mut(len - 1) = Value::Number(-n) };
+                    let ptr = self.stack.as_ptr();
+                    let v = unsafe { &*ptr.add(len - 1) };
+                    if v.is_number() {
+                        let n = unsafe { v.as_number_unchecked() };
+                        unsafe { *self.stack.get_unchecked_mut(len - 1) = Value::number(-n) };
+                    } else {
+                        vm_err!("Unary '-' expects number", span);
+                    }
                 }
                 // ---- Control flow ----
                 OpCode::JumpIfFalse(target) => {
@@ -604,7 +608,7 @@ impl Vm {
                     }
                 }
                 OpCode::JumpIfNotNull(target) => {
-                    if !matches!(self.stack.last().unwrap(), Value::Null) {
+                    if !self.stack.last().unwrap().is_null() {
                         ip = *target;
                         continue;
                     }
@@ -632,14 +636,20 @@ impl Vm {
                         call_builtin(name, args_slice)
                     };
                     if let Some(result) = builtin_result {
-                        let val = result.map_err(|e| VmError::new(e, span))?;
-                        self.stack.truncate(arg_start);
-                        self.stack.push(val);
-                        ip += 1;
-                        continue;
+                        match result {
+                            Ok(val) => {
+                                self.stack.truncate(arg_start);
+                                self.stack.push(val);
+                                ip += 1;
+                                continue;
+                            }
+                            Err(e) => {
+                                vm_err!(e, span);
+                            }
+                        }
                     }
 
-                    return Err(VmError::new(format!("Undefined function '{name}'"), span));
+                    vm_err!(format!("Undefined function '{name}'"), span);
                 }
                 // ---- Function call (linked — direct index, zero string lookup) ----
                 OpCode::Call(fn_idx, arity) => {
@@ -683,16 +693,43 @@ impl Vm {
                     }
 
                     // Raw pointer — no Rc clone, no atomic ops.
-                    let callee_ptr: *const Chunk = self.fn_cache[*fn_idx]
-                        .as_ref()
-                        .expect("fn_cache miss on linked Call")
-                        .as_ref()
-                        as *const Chunk;
+                    let callee_rc = match self.fn_cache[*fn_idx].as_ref() {
+                        Some(rc) => rc,
+                        None => {
+                            let fn_name = self
+                                .funcs
+                                .as_ref()
+                                .map(|r| r.get(*fn_idx).name.as_str())
+                                .unwrap_or("<unknown>");
+                            return Err(VmError::new(
+                                format!(
+                                    "Function '{}' could not be compiled to bytecode (it may use unsupported features like stream/emit/pipe)",
+                                    fn_name
+                                ),
+                                Some(Span { start: 0, end: 0 }),
+                            ));
+                        }
+                    };
+                    let callee_ptr: *const Chunk = callee_rc.as_ref() as *const Chunk;
 
                     // Pad stack for extra locals beyond args.
                     let callee_locals = unsafe { (*callee_ptr).local_count };
                     for _ in *arity..callee_locals {
-                        self.stack.push(Value::Null);
+                        self.stack.push(Value::null());
+                    }
+
+                    // Runtime type check for typed parameters.
+                    if let Some(ref registry) = self.funcs {
+                        let fn_decl = registry.get(*fn_idx);
+                        let type_err = fn_decl.params.iter().enumerate().find_map(|(i, param)| {
+                            param.type_ann.as_ref().and_then(|type_ann| {
+                                let arg = &self.stack[arg_start + i];
+                                crate::runtime::value::check_type(arg, type_ann, &param.name).err()
+                            })
+                        });
+                        if let Some(e) = type_err {
+                            vm_err!(e, span);
+                        }
                     }
 
                     // Build memo key for the frame (if memoized).
@@ -713,6 +750,38 @@ impl Vm {
                     ip = 0;
                     base = arg_start;
                     continue;
+                }
+
+                OpCode::PopCatch => {
+                    // No error occurred — discard the catch frame.
+                    catch_stack.pop();
+                }
+                OpCode::PushCatch(handler_ip) => {
+                    // Save recovery state so vm_err! can jump to the handler.
+                    catch_stack.push(CatchFrame {
+                        handler_ip: *handler_ip,
+                        stack_depth: self.stack.len(),
+                        base,
+                        chunk_ptr,
+                        frames_depth: frames.len(),
+                    });
+                }
+
+                OpCode::CallNative(method_name, arity) => {
+                    // The receiver is pushed AFTER the args by the compiler.
+                    // Stack layout: [arg0, arg1, …, receiver]
+                    let receiver = self.stack.pop().unwrap();
+                    let arg_start = self.stack.len() - *arity;
+                    let args_slice: Vec<Value> = self.stack.drain(arg_start..).collect();
+
+                    match crate::runtime::value_methods::call_method(
+                        &receiver,
+                        method_name,
+                        &args_slice,
+                    ) {
+                        Ok(val) => self.stack.push(val),
+                        Err(e) => vm_err!(e, span),
+                    }
                 }
                 // ---- Return ----
                 OpCode::Return => {
@@ -753,6 +822,24 @@ impl Vm {
         self.print_trace_summary();
 
         result
+    }
+
+    fn execute_str_member(
+        &mut self,
+        member: &str,
+        s: &str,
+        span: Option<Span>,
+    ) -> Result<(), VmError> {
+        match member {
+            "len" => {
+                let len = s.chars().count() as f64;
+                self.stack.push(Value::number(len));
+                Ok(())
+            }
+            _ => {
+                return Err(VmError::new(format!("Undefined member '{}'", member), span));
+            }
+        }
     }
 
     /// Resolve a function index to its name (for trace output).
@@ -816,20 +903,13 @@ impl Vm {
 
 #[inline(always)]
 fn eq_val(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Number(x), Value::Number(y)) => x == y,
-        (Value::Str(x), Value::Str(y)) => x == y,
-        _ => false,
-    }
+    a == b
 }
 
 #[inline(always)]
 fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        _ => true,
+    if v.is_null() {
+        return false;
     }
+    v.as_bool().unwrap_or(true)
 }

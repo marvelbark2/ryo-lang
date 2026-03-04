@@ -151,7 +151,7 @@ impl AstPass for Resolver {
         self.begin_scope();
 
         for p in &f.params {
-            self.alloc_local(f.span, p)?;
+            self.alloc_local(f.span, &p.name)?;
         }
         Ok(())
     }
@@ -170,7 +170,7 @@ impl AstPass for Resolver {
 
         // params get slots first: n => 0
         for p in &f.params {
-            self.alloc_local(f.span, p)?;
+            self.alloc_local(f.span, &p.name)?;
         }
         Ok(())
     }
@@ -222,8 +222,9 @@ impl AstPass for Resolver {
     }
 
     fn on_assign_target(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
-        // builtins / function names can’t be assignment targets
-        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
+        // Reserved builtins / function names can't be assignment targets
+        if crate::runtime::builtins::is_reserved_builtin(name) || self.fn_indices.contains_key(name)
+        {
             return Err(sem_err(
                 sp,
                 SemanticErrorCode::InvalidAssignmentTarget,
@@ -233,6 +234,10 @@ impl AstPass for Resolver {
 
         // If it’s a local, record the local slot
         if let Some(slot) = self.resolve_local(name) {
+            if slot == u16::MAX {
+                // Lambda parameter — resolved at runtime via env
+                return Ok(());
+            }
             self.resolutions.insert(id, VarRef::Local(slot));
             return Ok(());
         }
@@ -254,12 +259,18 @@ impl AstPass for Resolver {
 
     // (I’ll include on_ident next, because reads must match writes)
     fn on_ident(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
-        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
+        // Local variables always take priority
+        if let Some(slot) = self.resolve_local(name) {
+            if slot == u16::MAX {
+                // Lambda parameter — resolved at runtime via env, no VarRef needed
+                return Ok(());
+            }
+            self.resolutions.insert(id, VarRef::Local(slot));
             return Ok(());
         }
 
-        if let Some(slot) = self.resolve_local(name) {
-            self.resolutions.insert(id, VarRef::Local(slot));
+        // Then check builtins and user-defined functions
+        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
             return Ok(());
         }
 
@@ -268,5 +279,22 @@ impl AstPass for Resolver {
             SemanticErrorCode::UndefinedVariable,
             format!("Use of undefined variable '{name}'"),
         ))
+    }
+
+    fn on_lambda_start(&mut self, _span: Span, params: &[String]) -> Result<(), Self::Err> {
+        self.begin_scope();
+        // Insert lambda params with sentinel slot u16::MAX
+        // so on_ident knows they exist but won't assign VarRef::Local
+        if let Some(scope) = self.scopes.last_mut() {
+            for p in params {
+                scope.insert(p.to_string(), u16::MAX);
+            }
+        }
+        Ok(())
+    }
+
+    fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+        self.end_scope();
+        Ok(())
     }
 }

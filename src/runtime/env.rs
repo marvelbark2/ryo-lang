@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::value::Value;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Env {
     scopes: Vec<HashMap<String, Value>>,
 }

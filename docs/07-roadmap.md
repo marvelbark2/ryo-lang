@@ -53,6 +53,19 @@ Fill the gaps in control flow and error handling.
 | `match` expression                         | ✅ Done | P0     |
 | `catch \|e\|` with error access            | ❌ Todo | P0     |
 | String interpolation `"${expr}"`           | ✅ Done | P0     |
+| `loop { }` infinite loop                   | ✅ Done | P0     |
+| `+=` compound assignment                   | ✅ Done | P0     |
+| `stream { emit }` lazy generators          | ✅ Done | P0     |
+| `emit` / `emit from`                       | ✅ Done | P0     |
+| `\|>` pipe operator                        | ✅ Done | P0     |
+| `take()` builtin for streams/arrays        | ✅ Done | P0     |
+| `list.push()` method                       | ✅ Done | P0     |
+| `stream fn` sugar                          | ✅ Done | P0     |
+| Lambda/arrow functions `x => expr`         | ✅ Done | P0     |
+| `map()` / `filter()` pipeline builtins     | ✅ Done | P0     |
+| `collect()` / `reduce()` builtins          | ✅ Done | P0     |
+| `sum()` / `count()` builtins               | ✅ Done | P0     |
+| Lazy stream pipelines                      | ✅ Done | P0     |
 | Implicit return (last expr)                | ❌ Todo | P1     |
 | Ternary `a ? b : c`                        | ❌ Todo | P1     |
 | Error object shape (`e.message`, `e.code`) | ❌ Todo | P1     |

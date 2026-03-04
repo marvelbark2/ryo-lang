@@ -74,14 +74,18 @@ impl Parser {
         }
     }
 
+    fn error(&self, msg: &str) -> ParseError {
+        ParseError {
+            span: self.peek().span,
+            message: msg.into(),
+        }
+    }
+
     fn expect_ident(&mut self) -> Result<(Span, String), ParseError> {
         let t = self.next();
         match t.kind {
             TokenKind::Ident(s) => Ok((t.span, s)),
-            _ => Err(ParseError {
-                span: t.span,
-                message: "Expected identifier".into(),
-            }),
+            _ => Err(self.error("Expected identifier")),
         }
     }
 
@@ -103,8 +107,11 @@ impl Parser {
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
         let mut functions = Vec::new();
 
-        // Parse 0..N top-level named functions (optionally preceded by `memo`)
-        while matches!(self.peek().kind, TokenKind::KwFn | TokenKind::KwMemo) {
+        // Parse 0..N top-level named functions (optionally preceded by `memo` or `stream`)
+        while matches!(
+            self.peek().kind,
+            TokenKind::KwFn | TokenKind::KwMemo | TokenKind::KwStream
+        ) {
             functions.push(self.parse_fn_decl()?);
             self.consume_opt_semi();
         }
@@ -116,9 +123,43 @@ impl Parser {
         Ok(Program { functions, server })
     }
 
+    /// Parse a single parameter: `name` or `name: type`
+    fn parse_param(&mut self) -> Result<Param, ParseError> {
+        let (_, name) = self.expect_ident()?;
+        let type_ann = if self.match_kind(&TokenKind::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+        Ok(Param { name, type_ann })
+    }
+
+    /// Parse a type annotation keyword: str | int | float | num | bool | list | map | any
+    fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, ParseError> {
+        let (_, ident) = self.expect_ident()?;
+        match ident.as_str() {
+            "str" => Ok(TypeAnnotation::Str),
+            "int" => Ok(TypeAnnotation::Int),
+            "float" => Ok(TypeAnnotation::Float),
+            "num" => Ok(TypeAnnotation::Num),
+            "bool" => Ok(TypeAnnotation::Bool),
+            "list" => Ok(TypeAnnotation::List),
+            "map" => Ok(TypeAnnotation::Map),
+            "any" => Ok(TypeAnnotation::Any),
+            other => Err(self.error(&format!(
+                "Unknown type '{}'. Expected: str, int, float, num, bool, list, map, any",
+                other
+            ))),
+        }
+    }
+
     fn parse_fn_decl(&mut self) -> Result<FnDecl, ParseError> {
         // Optional `memo` modifier before `fn`
         let memo = self.match_kind(&TokenKind::KwMemo);
+
+        // Optional `stream` modifier: `stream fn name(...) { emit ... }`
+        // desugars to `fn name(...) { return stream { <body> } }`
+        let is_stream_fn = self.match_kind(&TokenKind::KwStream);
 
         let start = self.expect(&TokenKind::KwFn, "Expected 'fn'")?.span;
         let (_, name) = self.expect_ident()?;
@@ -128,8 +169,7 @@ impl Parser {
         let mut params = Vec::new();
         if !self.check(&TokenKind::RParen) {
             loop {
-                let (_, p) = self.expect_ident()?;
-                params.push(p);
+                params.push(self.parse_param()?);
                 if self.match_kind(&TokenKind::Comma) {
                     continue;
                 }
@@ -140,6 +180,21 @@ impl Parser {
 
         let body = self.parse_block()?;
         let span = Span::join(start, body.span);
+
+        // Desugar `stream fn`: wrap the parsed body in `return stream { <body> }`
+        let body = if is_stream_fn {
+            let stream_expr = self.mk_expr(body.span, ExprKind::Stream(body.clone()));
+            let return_stmt = Stmt::Return {
+                span: body.span,
+                value: stream_expr,
+            };
+            Block {
+                span: body.span,
+                stmts: vec![return_stmt],
+            }
+        } else {
+            body
+        };
 
         Ok(FnDecl {
             span,
@@ -263,8 +318,7 @@ impl Parser {
             let mut params = Vec::new();
             if !self.check(&TokenKind::RParen) {
                 loop {
-                    let (_, p) = self.expect_ident()?;
-                    params.push(p);
+                    params.push(self.parse_param()?);
                     if self.match_kind(&TokenKind::Comma) {
                         continue;
                     }
@@ -336,6 +390,8 @@ impl Parser {
             TokenKind::KwWhile => self.parse_while_stmt(),
             TokenKind::KwFor => self.parse_for_stmt(),
             TokenKind::KwMatch => self.parse_match_stmt(),
+            TokenKind::KwLoop => self.parse_loop_stmt(),
+            TokenKind::KwEmit => self.parse_emit_stmt(),
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 Ok(Stmt::Block(block))
@@ -454,6 +510,34 @@ impl Parser {
             then_,
             else_,
         })
+    }
+
+    fn parse_loop_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.expect(&TokenKind::KwLoop, "Expected 'loop'")?.span;
+        let body = self.parse_block()?;
+        Ok(Stmt::Loop {
+            span: Span::join(start, body.span),
+            body,
+        })
+    }
+
+    fn parse_emit_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.next().span; // consume 'emit'
+        if self.match_kind(&TokenKind::KwFrom) {
+            let value = self.parse_expr(0)?;
+            self.consume_opt_semi();
+            Ok(Stmt::EmitFrom {
+                span: Span::join(start, self.prev().span),
+                value,
+            })
+        } else {
+            let value = self.parse_expr(0)?;
+            self.consume_opt_semi();
+            Ok(Stmt::Emit {
+                span: Span::join(start, self.prev().span),
+                value,
+            })
+        }
     }
 
     fn parse_for_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -576,16 +660,31 @@ impl Parser {
             if matches!(op, TokenKind::KwCatch) {
                 let start = span_of(&left);
                 self.next(); // consume 'catch'
+
+                // Optional error binding: catch(e) or catch
+                let err_param = if self.match_kind(&TokenKind::LParen) {
+                    let name = match self.next().kind {
+                        TokenKind::Ident(n) => n,
+                        _ => return Err(self.error("expected identifier in catch(e)")),
+                    };
+                    if !self.match_kind(&TokenKind::RParen) {
+                        return Err(self.error("expected ')' after catch parameter"));
+                    }
+                    Some(name)
+                } else {
+                    None
+                };
+
                 let handler = if self.match_kind(&TokenKind::Arrow) {
                     let e = self.parse_expr(rbp)?;
-                    CatchHandler::Arrow(Box::new(e))
+                    CatchHandler::Arrow(err_param, Box::new(e))
                 } else {
                     let b = self.parse_block()?;
-                    CatchHandler::Block(b)
+                    CatchHandler::Block(err_param, b)
                 };
                 let end = match &handler {
-                    CatchHandler::Block(b) => b.span,
-                    CatchHandler::Arrow(e) => span_of(e),
+                    CatchHandler::Block(_, b) => b.span,
+                    CatchHandler::Arrow(_, e) => span_of(e),
                 };
                 left = self.mk_expr(
                     Span::join(start, end),
@@ -678,6 +777,9 @@ impl Parser {
                     full_span,
                     ExprKind::Binary(Box::new(left), BinOp::Or, Box::new(right)),
                 ),
+                TokenKind::Pipe => {
+                    self.mk_expr(full_span, ExprKind::Pipe(Box::new(left), Box::new(right)))
+                }
                 TokenKind::Eq => {
                     if let ExprKind::Ident(name) = left.kind {
                         self.mk_expr(full_span, ExprKind::Assign(name, Box::new(right)))
@@ -688,6 +790,22 @@ impl Parser {
                                 .into(),
                         });
                     }
+                }
+                TokenKind::PlusEq => {
+                    let name = match &left.kind {
+                        ExprKind::Ident(name) => name.clone(),
+                        _ => {
+                            return Err(ParseError {
+                                span: op_tok.span,
+                                message: "Invalid += target; only simple variables allowed".into(),
+                            });
+                        }
+                    };
+                    let add_expr = self.mk_expr(
+                        full_span,
+                        ExprKind::Binary(Box::new(left), BinOp::Add, Box::new(right)),
+                    );
+                    self.mk_expr(full_span, ExprKind::Assign(name, Box::new(add_expr)))
                 }
 
                 other => {
@@ -893,8 +1011,22 @@ impl Parser {
             TokenKind::Number(n) => Ok(self.mk_expr(t.span, ExprKind::Number(n))),
             TokenKind::Str(s) => self.parse_str_expr(t.span, s),
             TokenKind::IStr(s) => self.parse_interp_str_expr(t.span, s),
-            TokenKind::Ident(s) => Ok(self.mk_expr(t.span, ExprKind::Ident(s))),
+            TokenKind::Ident(s) => {
+                // Check for single-param lambda: `x => expr`
+                if self.check(&TokenKind::Arrow) {
+                    self.next(); // consume '=>'
+                    let body = self.parse_expr(0)?;
+                    let span = Span::join(t.span, span_of(&body));
+                    return Ok(self.mk_expr(span, ExprKind::Lambda(vec![s], Box::new(body))));
+                }
+                Ok(self.mk_expr(t.span, ExprKind::Ident(s)))
+            }
             TokenKind::KwMatch => self.parse_match_expr(t.span),
+            TokenKind::KwStream => {
+                let body = self.parse_block()?;
+                let span = Span::join(t.span, body.span);
+                Ok(self.mk_expr(span, ExprKind::Stream(body)))
+            }
 
             TokenKind::Bang => {
                 let rhs = self.parse_expr(80)?; // higher than postfix(90)? lower is ok too, but keep it high
@@ -910,6 +1042,15 @@ impl Parser {
             }
 
             TokenKind::LParen => {
+                // Check if this is a multi-param lambda: `(x, y) => expr`
+                // Lookahead: save position, try to parse comma-separated idents, then `)`  `=>`
+                if self.is_lambda_params() {
+                    let params = self.parse_lambda_params()?;
+                    self.expect(&TokenKind::Arrow, "Expected '=>' after lambda params")?;
+                    let body = self.parse_expr(0)?;
+                    let span = Span::join(t.span, span_of(&body));
+                    return Ok(self.mk_expr(span, ExprKind::Lambda(params, Box::new(body))));
+                }
                 let e = self.parse_expr(0)?;
                 self.expect(&TokenKind::RParen, "Expected ')'")?;
                 Ok(e)
@@ -992,6 +1133,62 @@ impl Parser {
             _ => None,
         }
     }
+
+    /// Lookahead check: is the current position a lambda parameter list?
+    /// Pattern: `ident (, ident)* ) =>`
+    /// Called right after consuming `(`, so self.i points at the first token inside parens.
+    fn is_lambda_params(&self) -> bool {
+        let mut j = self.i;
+        let tokens = &self.tokens;
+        let len = tokens.len();
+
+        // Empty params: `() =>`
+        if j < len && matches!(tokens[j].kind, TokenKind::RParen) {
+            return j + 1 < len && matches!(tokens[j + 1].kind, TokenKind::Arrow);
+        }
+
+        loop {
+            // Expect ident
+            if j >= len || !matches!(tokens[j].kind, TokenKind::Ident(_)) {
+                return false;
+            }
+            j += 1;
+
+            // After ident: `)` or `,`
+            if j >= len {
+                return false;
+            }
+            match &tokens[j].kind {
+                TokenKind::RParen => {
+                    // Check for `=>`
+                    return j + 1 < len && matches!(tokens[j + 1].kind, TokenKind::Arrow);
+                }
+                TokenKind::Comma => {
+                    j += 1; // skip comma, expect another ident
+                    continue;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// Parse lambda parameter names. Called after `(` was consumed.
+    /// Consumes `ident, ident, ... )`.
+    fn parse_lambda_params(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut params = Vec::new();
+        if !self.check(&TokenKind::RParen) {
+            loop {
+                let (_, name) = self.expect_ident()?;
+                params.push(name);
+                if self.match_kind(&TokenKind::Comma) {
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RParen, "Expected ')' after lambda parameters")?;
+        Ok(params)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1029,10 +1226,14 @@ fn infix_bp(k: &TokenKind) -> Option<(u8, u8)> {
         // coalesce (weaker than ||/&&)
         TokenKind::QQ => Some((15, 16)),
 
+        // pipe (lazy pipeline, left-to-right)
+        TokenKind::Pipe => Some((12, 13)),
+
         // catch (weakest)
         TokenKind::KwCatch => Some((10, 11)),
 
         TokenKind::Eq => Some((5, 4)), // (left_bp, right_bp)
+        TokenKind::PlusEq => Some((5, 4)),
 
         _ => None,
     }

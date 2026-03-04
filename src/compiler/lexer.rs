@@ -190,15 +190,25 @@ impl<'a> Lexer<'a> {
                 if self.peek() == Some(b'|') {
                     self.i += 1;
                     TokenKind::OrOr
+                } else if self.peek() == Some(b'>') {
+                    self.i += 1;
+                    TokenKind::Pipe
                 } else {
                     return Err(LexError {
                         span: self.span_from(start),
-                        message: "Expected '|'".into(),
+                        message: "Expected '|' or '>'".into(),
                     });
                 }
             }
 
-            b'+' => TokenKind::Plus,
+            b'+' => {
+                if self.peek() == Some(b'=') {
+                    self.i += 1;
+                    TokenKind::PlusEq
+                } else {
+                    TokenKind::Plus
+                }
+            }
             b'-' => TokenKind::Minus,
             b'*' => TokenKind::Star,
             b'/' => TokenKind::Slash,
@@ -288,16 +298,19 @@ impl<'a> Lexer<'a> {
             }
 
             d if (d as char).is_ascii_digit() => {
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                while matches!(self.peek(), Some(b'0'..=b'9') | Some(b'_')) {
                     self.i += 1;
                 }
-                if self.peek() == Some(b'.') && matches!(self.peek2(), Some(b'0'..=b'9')) {
+                if self.peek() == Some(b'.')
+                    && matches!(self.peek2(), Some(b'0'..=b'9') | Some(b'_'))
+                {
                     self.i += 1;
-                    while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    while matches!(self.peek(), Some(b'0'..=b'9') | Some(b'_')) {
                         self.i += 1;
                     }
                 }
                 let text = &self.src[start..self.i];
+                let text = text.replace('_', "");
                 let num = text.parse::<f64>().map_err(|_| LexError {
                     span: self.span_from(start),
                     message: format!("Bad number literal: {text}"),
@@ -365,6 +378,11 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "true" => KwTrue,
         "false" => KwFalse,
         "null" => KwNull,
+        "stream" => KwStream,
+        "emit" => KwEmit,
+        "loop" => KwLoop,
+        "from" => KwFrom,
+        "defer" => KwDefer,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

@@ -13,7 +13,12 @@ use tokio::net::TcpListener;
 
 use crate::{
     compiler::ast::Program,
-    runtime::{self, value::Value, vm::Vm},
+    runtime::{
+        self,
+        exec::Executor,
+        value::{Value, ValueKind},
+        vm::Vm,
+    },
     server::routes::Router,
 };
 
@@ -67,7 +72,7 @@ pub fn string_to_method(s: &str) -> Option<Method> {
 pub fn execute_route(
     program: Arc<Program>,
     router: Arc<Router>,
-    _resolver: Arc<crate::compiler::resolver::Resolver>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
     path: String,
     method_h: Method,
     query: Option<String>,
@@ -87,33 +92,70 @@ pub fn execute_route(
 
     let funcs = runtime::functions::build_registry(&program);
 
-    let mut vm = Vm::with_functions(funcs.clone());
-    let vm_req_arg = if route.handler.params.len() == 1 {
+    // Try to *compile* the handler to bytecode first (no side effects).
+    // Only if compilation succeeds do we execute via the VM.
+    // This avoids double-execution when the VM would fail at runtime
+    // and the tree-walk executor would re-run the handler as a fallback.
+    // We also check that ALL functions in the registry compile — otherwise
+    // a VM-compiled handler that calls an uncompilable function (e.g. one
+    // using stream/emit) would hit a runtime error with no fallback.
+    let vm_compilable = crate::runtime::vm::compile_fn_expr(&route.handler).is_ok()
+        && funcs
+            .funcs
+            .iter()
+            .all(|f| crate::runtime::vm::compile_fn_decl(f).is_ok());
+
+    if vm_compilable {
+        let mut vm = Vm::with_functions(funcs);
+        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map);
+
+        for (k, v) in &path_params {
+            vm.define_path_param(k, v);
+        }
+
+        let vm_result = if let Some(req_arg) = vm_req_arg {
+            vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
+        } else {
+            vm.execute_fn_expr(&route.handler)
+        };
+
+        vm_result.map_err(|e| e.to_string())
+    } else {
+        // Fallback: tree-walk executor (supports streams, emit, pipe, etc.)
+        let mut exec = Executor::new(
+            funcs,
+            resolver.resolutions.clone(),
+            resolver.call_resolutions.clone(),
+        );
+
+        for (k, v) in &path_params {
+            exec.define_path_param(k, v);
+        }
+
+        exec.execute_fn(&route.handler).map_err(|e| e.to_string())
+    }
+}
+
+fn build_req_arg(
+    route: &crate::compiler::ast::RouteDecl,
+    method_h: &Method,
+    path: &str,
+    query_map: &std::collections::HashMap<String, String>,
+) -> Option<Value> {
+    if route.handler.params.len() == 1 {
         let mut req = std::collections::HashMap::new();
         req.insert(Rc::<str>::from("method"), Value::str(method_h.as_str()));
-        req.insert(Rc::<str>::from("path"), Value::str(path.as_str()));
+        req.insert(Rc::<str>::from("path"), Value::str(path));
 
         let mut qmap = std::collections::HashMap::new();
-        for (k, v) in &query_map {
+        for (k, v) in query_map {
             qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v.as_str()));
         }
         req.insert(Rc::<str>::from("query"), Value::map(qmap));
         Some(Value::map(req))
     } else {
         None
-    };
-
-    for (k, v) in &path_params {
-        vm.define_path_param(k, v);
     }
-
-    let vm_result = if let Some(req_arg) = vm_req_arg {
-        vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
-    } else {
-        vm.execute_fn_expr(&route.handler)
-    };
-
-    vm_result.map_err(|e| e.to_string())
 }
 
 async fn handle(
@@ -150,28 +192,38 @@ fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
 }
 
 fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
-    match v {
-        Value::Response(r) => {
-            if r.content_type.as_ref() == "application/json" {
+    let v_clone = v.clone();
+    match v_clone.kind() {
+        ValueKind::Response(r) => {
+            if r.content_type.as_str() == "application/json" {
                 json_body(StatusCode::OK, &r.body)
             } else {
                 text_response(StatusCode::OK, &r.body)
             }
         }
 
-        Value::Null => Response::builder()
+        ValueKind::Null => Response::builder()
             .status(StatusCode::NO_CONTENT) // 204
             .body(Full::new(Bytes::new()))
             .unwrap(),
 
         // DX: allow returning a string directly
-        Value::Str(s) => text_response(StatusCode::OK, &s),
+        ValueKind::Str(s) => text_response(StatusCode::OK, s),
 
         // DX: allow returning objects/arrays directly
-        Value::Map(_) | Value::List(_) => {
+        ValueKind::Map(_) | ValueKind::List(_) => {
             // reuse builtin json serialization
             match crate::runtime::builtins::call_builtin("json", &[v]) {
-                Some(Ok(Value::Response(r))) => json_body(StatusCode::OK, &r.body),
+                Some(Ok(resp)) => {
+                    if let Some(r) = resp.as_response() {
+                        json_body(StatusCode::OK, &r.body)
+                    } else {
+                        text_response(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Failed to serialize JSON",
+                        )
+                    }
+                }
                 Some(Err(e)) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
                 _ => text_response(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -179,10 +231,19 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
                 ),
             }
         }
-
-        other => text_response(
+        ValueKind::Bool(b) => text_response(StatusCode::OK, if b { "true" } else { "false" }),
+        ValueKind::Number(n) => text_response(StatusCode::OK, &n.to_string()),
+        ValueKind::Stream(_) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Handler returned unsupported value: {:?}", other),
+            "Cannot return a stream as HTTP response",
+        ),
+        ValueKind::Lambda(_) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot return a lambda as HTTP response",
+        ),
+        ValueKind::LazyStream(_) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot return a lazy stream as HTTP response",
         ),
     }
 }

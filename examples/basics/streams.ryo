@@ -1,0 +1,128 @@
+// ─── Streams & Lazy Pipelines ────────────────────────────────
+// Streams are lazy sequences. Values are only produced on demand.
+
+// ── Defining Streams ─────────────────────────────────────────
+
+// With return stream { }
+fn counter(max) {
+  return stream {
+    let i = 0
+    while i < max {
+      emit i
+      i += 1
+    }
+  }
+}
+
+// With stream fn sugar (preferred for generators)
+stream fn naturals() {
+  let i = 0
+  loop {
+    emit i
+    i = i + 1
+  }
+}
+
+stream fn fibonacci() {
+  let a = 0
+  let b = 1
+  loop {
+    emit a
+    let temp = a + b
+    a = b
+    b = temp
+  }
+}
+
+// ── emit from — spread another iterable ──────────────────────
+fn combined() {
+  return stream {
+    emit from [1, 2, 3]
+    emit from [4, 5, 6]
+  }
+}
+
+// ── Consuming Streams ────────────────────────────────────────
+
+// for..in — iterate one by one
+fn print_first_5() {
+  for n in counter(5) {
+    print(n)   // 0, 1, 2, 3, 4
+  }
+}
+
+// take — get first N values as array
+fn first_10_fib() {
+  return fibonacci() |> take(10)
+  // [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+}
+
+// ── Pipeline Builtins ────────────────────────────────────────
+
+// map — transform each element
+fn squares() {
+  return naturals() |> map(x => x * x) |> take(6)
+  // [0, 1, 4, 9, 16, 25]
+}
+
+// filter — keep matching elements (lazy)
+fn multiples_of_1000() {
+  return naturals() |> filter(x => x % 1000 == 0) |> take(5)
+  // [0, 1000, 2000, 3000, 4000]
+}
+
+// collect — materialize lazy pipeline into array
+fn small_evens() {
+  return counter(10) |> filter(x => x % 2 == 0) |> collect()
+  // [0, 2, 4, 6, 8]
+}
+
+// reduce — fold into a single value
+fn total() {
+  return [1, 2, 3, 4, 5] |> reduce((acc, x) => acc + x, 0)
+  // 15
+}
+
+// sum — shorthand for numeric addition
+fn array_sum() {
+  return [10, 20, 30] |> sum()
+  // 60
+}
+
+// count — count elements
+fn count_big() {
+  return [1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()
+  // 3
+}
+
+// ── Chained Lazy Pipelines ───────────────────────────────────
+// map and filter on streams are lazy — nothing computed
+// until a terminal (take, collect, sum, count, reduce).
+
+fn chained_pipeline() {
+  return naturals()
+    |> map(x => x * 2)
+    |> filter(x => x > 100)
+    |> take(4)
+  // [102, 104, 106, 108]
+}
+
+fn big_fibs() {
+  return fibonacci() |> filter(x => x > 100) |> take(5)
+  // [144, 233, 377, 610, 987]
+}
+
+// ── Closure Capture in Lambdas ───────────────────────────────
+fn scaled_list() {
+  let factor = 7
+  return [1, 2, 3] |> map(x => x * factor)
+  // [7, 14, 21]
+}
+
+// ── Large Range — Lazy Filter ────────────────────────────────
+fn big_range_lazy() {
+  return range(0, 1000000)
+    |> filter(x => x % 100000 == 0)
+    |> take(3)
+  // [0, 100000, 200000]
+}

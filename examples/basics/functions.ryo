@@ -38,3 +38,24 @@ fn make_adder(n) {
   }
   return adder
 }
+
+// ─── Lambdas (Arrow Functions) ───────────────────────────────
+// Single parameter — no parentheses needed
+let double_l = x => x * 2
+let negate = x => -x
+
+// Multiple parameters
+let add_l = (a, b) => a + b
+let multiply = (a, b) => a * b
+
+// Lambdas as arguments
+let squared = [1, 2, 3, 4] |> map(x => x * x)
+// [1, 4, 9, 16]
+
+let evens = [1, 2, 3, 4, 5, 6] |> filter(x => x % 2 == 0) |> collect()
+// [2, 4, 6]
+
+// Closure capture — lambdas see surrounding scope
+let factor = 10
+let scaled = [1, 2, 3] |> map(x => x * factor)
+// [10, 20, 30]

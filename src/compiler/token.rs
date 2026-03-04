@@ -42,6 +42,12 @@ pub enum TokenKind {
     KwFalse,
     KwNull,
 
+    KwStream,
+    KwEmit,
+    KwLoop,
+    KwFrom,
+    KwDefer,
+
     // punctuation / operators
     LBrace,
     RBrace,
@@ -75,7 +81,9 @@ pub enum TokenKind {
     AndAnd,
     OrOr,
 
-    Arrow, // =>
+    Arrow,  // =>
+    Pipe,   // |>
+    PlusEq, // +=
     Eof,
 }
 

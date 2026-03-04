@@ -21,9 +21,13 @@ impl VmError {
 impl Display for VmError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         if let Some(span) = self.span {
-            write!(f, "{} (at {}..{})", self.message, span.start, span.end)
+            write!(
+                f,
+                "[VM ERROR] {} (at {}..{})",
+                self.message, span.start, span.end
+            )
         } else {
-            write!(f, "{}", self.message)
+            write!(f, "[VM ERROR] {}", self.message)
         }
     }
 }

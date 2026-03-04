@@ -193,14 +193,10 @@ fn execute_route_simple_text() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => {
-            assert_eq!(r.status, 200);
-            assert_eq!(r.content_type.as_ref(), "text/plain");
-            assert_eq!(r.body.as_ref(), "pong");
-        }
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.status, 200);
+    assert_eq!(r.content_type, "text/plain");
+    assert_eq!(r.body, "pong");
 }
 
 #[test]
@@ -212,14 +208,10 @@ fn execute_route_json_response() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => {
-            assert_eq!(r.content_type.as_ref(), "application/json");
-            assert!(r.body.contains("\"status\""));
-            assert!(r.body.contains("\"ok\""));
-        }
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.content_type, "application/json");
+    assert!(r.body.contains("\"status\""));
+    assert!(r.body.contains("\"ok\""));
 }
 
 #[test]
@@ -261,10 +253,8 @@ fn execute_route_with_query_params() {
         Some("name=Ada"),
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "hello Ada"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello Ada");
 }
 
 #[test]
@@ -281,10 +271,8 @@ fn execute_route_query_param_missing_uses_default() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "hello world"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello world");
 }
 
 #[test]
@@ -300,10 +288,8 @@ fn execute_route_with_path_params() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "user 42"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "user 42");
 }
 
 #[test]
@@ -318,7 +304,7 @@ fn execute_route_with_fn() {
         None,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -336,7 +322,7 @@ fn execute_route_complex_computation() {
         None,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 55.0));
+    assert_eq!(val.as_number(), Some(55.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -355,14 +341,10 @@ fn execute_multiple_routes_selects_correct() {
     let val_a = exec_route(src, "GET", "/a", None).unwrap();
     let val_b = exec_route(src, "GET", "/b", None).unwrap();
 
-    match val_a {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "route a"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
-    match val_b {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "route b"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r_a = val_a.as_response().expect("Expected Response");
+    assert_eq!(r_a.body, "route a");
+    let r_b = val_b.as_response().expect("Expected Response");
+    assert_eq!(r_b.body, "route b");
 }
 
 #[test]
@@ -377,14 +359,10 @@ fn execute_different_methods_same_path() {
     let get_val = exec_route(src, "GET", "/data", None).unwrap();
     let post_val = exec_route(src, "POST", "/data", None).unwrap();
 
-    match get_val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "get data"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
-    match post_val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "post data"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r_get = get_val.as_response().expect("Expected Response");
+    assert_eq!(r_get.body, "get data");
+    let r_post = post_val.as_response().expect("Expected Response");
+    assert_eq!(r_post.body, "post data");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -493,7 +471,7 @@ fn fn_registry_get_by_index() {
     let f = registry.get(idx);
     assert_eq!(f.name, "hello");
     assert_eq!(f.params.len(), 1);
-    assert_eq!(f.params[0], "name");
+    assert_eq!(f.params[0].name, "name");
 }
 
 #[test]
@@ -543,10 +521,8 @@ fn executor_define_path_param() {
 
     let route = &program.server.routes[0];
     let result = exec.execute_fn(&route.handler).unwrap();
-    match result {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "42"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = result.as_response().expect("Expected Response");
+    assert_eq!(r.body, "42");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -575,15 +551,11 @@ fn e2e_rest_api_like() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => {
-            assert_eq!(r.content_type.as_ref(), "application/json");
-            assert!(r.body.contains("Ada"));
-            assert!(r.body.contains("Bob"));
-            assert!(r.body.contains("\"count\""));
-        }
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.content_type, "application/json");
+    assert!(r.body.contains("Ada"));
+    assert!(r.body.contains("Bob"));
+    assert!(r.body.contains("\"count\""));
 }
 
 #[test]
@@ -606,7 +578,7 @@ fn e2e_computation_heavy() {
         None,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 5050.0));
+    assert_eq!(val.as_number(), Some(5050.0));
 }
 
 #[test]
@@ -628,10 +600,8 @@ fn e2e_match_in_route() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "two"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "two");
 }
 
 #[test]
@@ -649,10 +619,8 @@ fn e2e_coalesce_with_map() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "none"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "none");
 }
 
 #[test]
@@ -669,10 +637,8 @@ fn e2e_string_interpolation_in_response() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "Hello, world!"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "Hello, world!");
 }
 
 #[test]
@@ -701,10 +667,8 @@ fn e2e_for_in_accumulation() {
         None,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "A, B, C"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "A, B, C");
 }
 
 #[test]
@@ -722,7 +686,7 @@ fn e2e_nested_function_calls() {
     )
     .unwrap();
     // inc(4) = 5, dbl(5) = 10
-    assert!(matches!(val, Value::Number(n) if n == 10.0));
+    assert_eq!(val.as_number(), Some(10.0));
 }
 
 #[test]
@@ -740,7 +704,7 @@ fn e2e_recursive_power() {
         None,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1024.0));
+    assert_eq!(val.as_number(), Some(1024.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -826,26 +790,164 @@ fn all_http_methods_execute() {
         let result = exec_route(&src, http_method, "/test", None)
             .expect(&format!("Failed to execute {} route", http_method));
 
-        match result {
-            Value::Response(r) => {
-                assert_eq!(r.status, 200, "Expected 200 for method {}", http_method);
-                assert_eq!(
-                    r.content_type.as_ref(),
-                    "text/plain",
-                    "Expected text/plain for method {}",
-                    http_method
-                );
-                assert_eq!(
-                    r.body.as_ref(),
-                    "ok",
-                    "Expected body ok for method {}",
-                    http_method
-                );
-            }
-            other => panic!(
+        let r = result.as_response().unwrap_or_else(|| {
+            panic!(
                 "Expected Response for method {}, got {:?}",
-                http_method, other
-            ),
-        }
+                http_method, result
+            )
+        });
+        assert_eq!(r.status, 200, "Expected 200 for method {}", http_method);
+        assert_eq!(
+            r.content_type, "text/plain",
+            "Expected text/plain for method {}",
+            http_method
+        );
+        assert_eq!(r.body, "ok", "Expected body ok for method {}", http_method);
     }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TYPED PARAMETER RUNTIME CHECKS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn typed_param_str_accepts_string() {
+    let val = exec_route(
+        r#"
+        fn greet(name: str) { return text("hello " + name) }
+        server { get "/" { return greet("Ada") } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello Ada");
+}
+
+#[test]
+fn typed_param_str_rejects_number() {
+    let result = exec_route(
+        r#"
+        fn greet(name: str) { return text(name) }
+        server { get "/" { return greet(42) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn typed_param_int_accepts_integer() {
+    let val = exec_route(
+        r#"
+        fn double(n: int) { return n * 2 }
+        server { get "/" { return json({ result: double(5) }) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("10"));
+}
+
+#[test]
+fn typed_param_int_rejects_float() {
+    let result = exec_route(
+        r#"
+        fn double(n: int) { return n * 2 }
+        server { get "/" { return double(3.5) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn typed_param_null_passes_any_type() {
+    let val = exec_route(
+        r#"
+        fn safe(name: str) { return text(name ?? "default") }
+        server { get "/" { return safe(null) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "default");
+}
+
+#[test]
+fn typed_param_untyped_accepts_anything() {
+    let val = exec_route(
+        r#"
+        fn identity(x) { return json({ result: x }) }
+        server { get "/" { return identity(42) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("42"));
+}
+
+#[test]
+fn typed_param_bool_check() {
+    let val = exec_route(
+        r#"
+        fn toggle(flag: bool) { return json({ flag: flag }) }
+        server { get "/" { return toggle(true) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("true"));
+}
+
+#[test]
+fn typed_param_list_check() {
+    let val = exec_route(
+        r#"
+        fn first(items: list) { return json({ first: items[0] }) }
+        server { get "/" { return first([10, 20, 30]) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("10"));
+}
+
+#[test]
+fn typed_param_map_check() {
+    let val = exec_route(
+        r#"
+        fn get_name(user: map) { return text(user.name) }
+        server { get "/" { return get_name({ name: "Ada" }) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "Ada");
 }

@@ -74,6 +74,13 @@ pub trait AstPass {
         // default: treat as a normal ident (read)
         Ok(())
     }
+
+    fn on_lambda_start(&mut self, _span: Span, _params: &[String]) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+        Ok(())
+    }
 }
 
 pub struct Interpreter<'a, P: AstPass> {
@@ -220,6 +227,12 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                     stmts: vec![],
                 })
             }
+
+            Stmt::Emit { value, .. } => self.walk_expr(value),
+
+            Stmt::EmitFrom { value, .. } => self.walk_expr(value),
+
+            Stmt::Loop { body, .. } => self.walk_block(body),
         }
     }
 
@@ -286,8 +299,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Catch(expr, handler) => {
                 self.walk_expr(expr)?;
                 match handler {
-                    CatchHandler::Block(b) => self.walk_block(b),
-                    CatchHandler::Arrow(ex) => self.walk_expr(ex),
+                    CatchHandler::Block(_, b) => self.walk_block(b),
+                    CatchHandler::Arrow(_, ex) => self.walk_expr(ex),
                 }
             }
 
@@ -295,6 +308,20 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 // IMPORTANT: resolve the assignment target as a write
                 self.pass.on_assign_target(e.id, e.span, name)?;
                 self.walk_expr(value)?;
+                Ok(())
+            }
+
+            Pipe(left, right) => {
+                self.walk_expr(left)?;
+                self.walk_expr(right)
+            }
+
+            Stream(body) => self.walk_block(body),
+
+            Lambda(params, body) => {
+                self.pass.on_lambda_start(e.span, params)?;
+                self.walk_expr(body)?;
+                self.pass.on_lambda_end(e.span)?;
                 Ok(())
             }
 

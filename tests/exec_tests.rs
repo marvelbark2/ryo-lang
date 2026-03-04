@@ -3,7 +3,7 @@ use ryo_lang::compiler::parser::Parser;
 use ryo_lang::compiler::resolver::Resolver;
 use ryo_lang::runtime::exec::Executor;
 use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::Value;
+use ryo_lang::runtime::value::{Value, ValueKind};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -30,18 +30,20 @@ fn run_route(src: &str) -> Result<Value, String> {
 
 /// Parse + resolve + execute a route that calls text() to return a string
 fn eval_text(src: &str) -> String {
-    match run_route(src).expect("Route execution failed") {
-        Value::Response(r) => r.body.to_string(),
-        Value::Str(s) => s.to_string(),
-        other => panic!("Expected Response or Str, got {:?}", other),
+    let val = run_route(src).expect("Route execution failed");
+    match val.kind() {
+        ValueKind::Response(r) => r.body.to_string(),
+        ValueKind::Str(s) => s.to_string(),
+        _ => panic!("Expected Response or Str, got {:?}", val),
     }
 }
 
 /// Parse + resolve + execute a route, expecting json() response
 fn eval_json(src: &str) -> String {
-    match run_route(src).expect("Route execution failed") {
-        Value::Response(r) => r.body.to_string(),
-        other => panic!("Expected Response, got {:?}", other),
+    let val = run_route(src).expect("Route execution failed");
+    match val.kind() {
+        ValueKind::Response(r) => r.body.to_string(),
+        _ => panic!("Expected Response, got {:?}", val),
     }
 }
 
@@ -83,10 +85,7 @@ fn exec_return_number() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Number(n) => assert_eq!(n, 42.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -97,7 +96,7 @@ fn exec_return_bool() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
@@ -108,7 +107,7 @@ fn exec_return_null() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Null));
+    assert!(val.is_null());
 }
 
 #[test]
@@ -119,10 +118,7 @@ fn exec_return_string() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "hello".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("hello"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -132,31 +128,31 @@ fn exec_return_string() {
 #[test]
 fn exec_add() {
     let val = run_route(r#"server { get "/" { return 1 + 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 3.0));
+    assert_eq!(val.as_number(), Some(3.0));
 }
 
 #[test]
 fn exec_sub() {
     let val = run_route(r#"server { get "/" { return 10 - 3 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 7.0));
+    assert_eq!(val.as_number(), Some(7.0));
 }
 
 #[test]
 fn exec_mul() {
     let val = run_route(r#"server { get "/" { return 4 * 5 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 20.0));
+    assert_eq!(val.as_number(), Some(20.0));
 }
 
 #[test]
 fn exec_div() {
     let val = run_route(r#"server { get "/" { return 10 / 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 5.0));
+    assert_eq!(val.as_number(), Some(5.0));
 }
 
 #[test]
 fn exec_mod() {
     let val = run_route(r#"server { get "/" { return 10 % 3 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -168,34 +164,31 @@ fn exec_division_by_zero() {
 #[test]
 fn exec_string_concat() {
     let val = run_route(r#"server { get "/" { return "hello" + " " + "world" } }"#).unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "hello world".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("hello world"));
 }
 
 #[test]
 fn exec_complex_arithmetic() {
     let val = run_route(r#"server { get "/" { return (2 + 3) * 4 - 1 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 19.0));
+    assert_eq!(val.as_number(), Some(19.0));
 }
 
 #[test]
 fn exec_operator_precedence_mul_before_add() {
     let val = run_route(r#"server { get "/" { return 1 + 2 * 3 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 7.0));
+    assert_eq!(val.as_number(), Some(7.0));
 }
 
 #[test]
 fn exec_negation() {
     let val = run_route(r#"server { get "/" { return -5 } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == -5.0));
+    assert_eq!(val.as_number(), Some(-5.0));
 }
 
 #[test]
 fn exec_double_negation() {
     let val = run_route(r#"server { get "/" { return -(-3) } }"#).unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 3.0));
+    assert_eq!(val.as_number(), Some(3.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -205,91 +198,91 @@ fn exec_double_negation() {
 #[test]
 fn exec_equality() {
     let val = run_route(r#"server { get "/" { return 1 == 1 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_inequality() {
     let val = run_route(r#"server { get "/" { return 1 != 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_less_than() {
     let val = run_route(r#"server { get "/" { return 1 < 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_greater_than() {
     let val = run_route(r#"server { get "/" { return 2 > 1 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_less_than_or_equal() {
     let val = run_route(r#"server { get "/" { return 2 <= 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_greater_than_or_equal() {
     let val = run_route(r#"server { get "/" { return 3 >= 2 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_logical_and_true() {
     let val = run_route(r#"server { get "/" { return true && true } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_logical_and_false() {
     let val = run_route(r#"server { get "/" { return true && false } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(false)));
+    assert_eq!(val.as_bool(), Some(false));
 }
 
 #[test]
 fn exec_logical_or_true() {
     let val = run_route(r#"server { get "/" { return false || true } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_logical_or_false() {
     let val = run_route(r#"server { get "/" { return false || false } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(false)));
+    assert_eq!(val.as_bool(), Some(false));
 }
 
 #[test]
 fn exec_not() {
     let val = run_route(r#"server { get "/" { return !true } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(false)));
+    assert_eq!(val.as_bool(), Some(false));
 }
 
 #[test]
 fn exec_not_false() {
     let val = run_route(r#"server { get "/" { return !false } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_string_equality() {
     let val = run_route(r#"server { get "/" { return "a" == "a" } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_null_equality() {
     let val = run_route(r#"server { get "/" { return null == null } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 #[test]
 fn exec_mixed_type_inequality() {
     let val = run_route(r#"server { get "/" { return null != 1 } }"#).unwrap();
-    assert!(matches!(val, Value::Bool(true)));
+    assert_eq!(val.as_bool(), Some(true));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -307,7 +300,7 @@ fn exec_let_and_return() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -322,7 +315,7 @@ fn exec_let_reassign() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 2.0));
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 #[test]
@@ -337,7 +330,7 @@ fn exec_multiple_lets() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 30.0));
+    assert_eq!(val.as_number(), Some(30.0));
 }
 
 #[test]
@@ -351,7 +344,7 @@ fn exec_let_with_expression() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 14.0));
+    assert_eq!(val.as_number(), Some(14.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -372,7 +365,7 @@ fn exec_if_true() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -389,7 +382,7 @@ fn exec_if_false() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 0.0));
+    assert_eq!(val.as_number(), Some(0.0));
 }
 
 #[test]
@@ -410,7 +403,7 @@ fn exec_if_else_true_branch() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -429,7 +422,7 @@ fn exec_if_else_false_branch() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 2.0));
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 #[test]
@@ -446,7 +439,7 @@ fn exec_if_else_does_not_evaluate_unreached_branch() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -465,7 +458,7 @@ fn exec_nested_if() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 99.0));
+    assert_eq!(val.as_number(), Some(99.0));
 }
 
 #[test]
@@ -483,7 +476,7 @@ fn exec_truthy_number() {
     )
     .unwrap();
     // non-zero number is truthy
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -500,7 +493,7 @@ fn exec_truthy_null_is_false() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 0.0));
+    assert_eq!(val.as_number(), Some(0.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -521,7 +514,7 @@ fn exec_while_loop() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 5.0));
+    assert_eq!(val.as_number(), Some(5.0));
 }
 
 #[test]
@@ -541,7 +534,7 @@ fn exec_while_break() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 3.0));
+    assert_eq!(val.as_number(), Some(3.0));
 }
 
 #[test]
@@ -558,7 +551,7 @@ fn exec_while_never_runs() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 0.0));
+    assert_eq!(val.as_number(), Some(0.0));
 }
 
 #[test]
@@ -577,7 +570,7 @@ fn exec_while_sum() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 55.0));
+    assert_eq!(val.as_number(), Some(55.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -593,7 +586,7 @@ fn exec_fn_call() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -605,7 +598,7 @@ fn exec_fn_multiple_params() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 7.0));
+    assert_eq!(val.as_number(), Some(7.0));
 }
 
 #[test]
@@ -617,10 +610,7 @@ fn exec_fn_no_params() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "hi".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("hi"));
 }
 
 #[test]
@@ -635,7 +625,7 @@ fn exec_fn_recursion_fibonacci() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 55.0));
+    assert_eq!(val.as_number(), Some(55.0));
 }
 
 #[test]
@@ -650,7 +640,7 @@ fn exec_fn_recursion_factorial() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 120.0));
+    assert_eq!(val.as_number(), Some(120.0));
 }
 
 #[test]
@@ -662,7 +652,7 @@ fn exec_fn_implicit_null_return() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Null));
+    assert!(val.is_null());
 }
 
 #[test]
@@ -679,10 +669,7 @@ fn exec_fn_early_return() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "big".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("big"));
 }
 
 #[test]
@@ -695,7 +682,7 @@ fn exec_fn_calling_another_fn() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 12.0));
+    assert_eq!(val.as_number(), Some(12.0));
 }
 
 #[test]
@@ -711,7 +698,7 @@ fn exec_fn_with_local_vars() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 12.0));
+    assert_eq!(val.as_number(), Some(12.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -729,7 +716,7 @@ fn exec_map_literal() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 3.0));
+    assert_eq!(val.as_number(), Some(3.0));
 }
 
 #[test]
@@ -743,7 +730,7 @@ fn exec_map_nested() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -757,7 +744,7 @@ fn exec_map_missing_key_is_null() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Null));
+    assert!(val.is_null());
 }
 
 #[test]
@@ -791,7 +778,7 @@ fn exec_list_literal() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 1.0));
+    assert_eq!(val.as_number(), Some(1.0));
 }
 
 #[test]
@@ -805,20 +792,22 @@ fn exec_list_index() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 30.0));
+    assert_eq!(val.as_number(), Some(30.0));
 }
 
 #[test]
 fn exec_list_out_of_bounds() {
-    let err = run_route_err(
+    // Out-of-bounds index returns Null (consistent with tree-walk and VM)
+    let val = run_route(
         r#"
         server { get "/" {
             let arr = [1, 2]
             return arr[5]
         } }
     "#,
-    );
-    assert!(err.contains("out of bounds") || err.contains("Index"));
+    )
+    .expect("Should return Ok(Null) for out-of-bounds");
+    assert!(val.is_null());
 }
 
 #[test]
@@ -832,7 +821,7 @@ fn exec_list_nested() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 3.0));
+    assert_eq!(val.as_number(), Some(3.0));
 }
 
 #[test]
@@ -846,7 +835,7 @@ fn exec_list_of_maps() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 2.0));
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -868,7 +857,7 @@ fn exec_for_in_list() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 15.0));
+    assert_eq!(val.as_number(), Some(15.0));
 }
 
 #[test]
@@ -889,7 +878,7 @@ fn exec_for_in_break() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 4.0));
+    assert_eq!(val.as_number(), Some(4.0));
 }
 
 #[test]
@@ -907,7 +896,7 @@ fn exec_for_in_empty_list() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 0.0));
+    assert_eq!(val.as_number(), Some(0.0));
 }
 
 #[test]
@@ -941,7 +930,7 @@ fn exec_coalesce_non_null() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -955,7 +944,7 @@ fn exec_coalesce_null() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 99.0));
+    assert_eq!(val.as_number(), Some(99.0));
 }
 
 #[test]
@@ -971,7 +960,7 @@ fn exec_coalesce_chain() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 7.0));
+    assert_eq!(val.as_number(), Some(7.0));
 }
 
 #[test]
@@ -985,7 +974,7 @@ fn exec_coalesce_short_circuits_rhs() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 5.0));
+    assert_eq!(val.as_number(), Some(5.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1003,7 +992,7 @@ fn exec_catch_arrow_no_error() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1025,10 +1014,7 @@ fn exec_match_string() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "welcome".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("welcome"));
 }
 
 #[test]
@@ -1046,10 +1032,7 @@ fn exec_match_number() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "ok".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("ok"));
 }
 
 #[test]
@@ -1066,10 +1049,7 @@ fn exec_match_bool() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "no".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("no"));
 }
 
 #[test]
@@ -1087,7 +1067,7 @@ fn exec_match_wildcard() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 99.0));
+    assert_eq!(val.as_number(), Some(99.0));
 }
 
 #[test]
@@ -1104,7 +1084,7 @@ fn exec_match_wildcard_is_checked_last_even_if_declared_first() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 2.0));
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 #[test]
@@ -1121,10 +1101,7 @@ fn exec_match_null() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "was null".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("was null"));
 }
 
 #[test]
@@ -1158,10 +1135,7 @@ fn exec_opt_member_on_null() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "default".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("default"));
 }
 
 #[test]
@@ -1175,10 +1149,7 @@ fn exec_opt_member_on_map() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "Ada".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("Ada"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1196,12 +1167,7 @@ fn exec_string_interpolation() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => {
-            assert_eq!(s, "hello world".into())
-        }
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("hello world"));
 }
 
 #[test]
@@ -1215,10 +1181,7 @@ fn exec_string_interpolation_expr() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "x is 6".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("x is 6"));
 }
 
 #[test]
@@ -1233,10 +1196,7 @@ fn exec_string_interpolation_multiple() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "hello world!".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("hello world!"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1254,7 +1214,7 @@ fn exec_string_len() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 5.0));
+    assert_eq!(val.as_number(), Some(5.0));
 }
 
 #[test]
@@ -1268,7 +1228,7 @@ fn exec_string_to_int() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 42.0));
+    assert_eq!(val.as_number(), Some(42.0));
 }
 
 #[test]
@@ -1282,10 +1242,8 @@ fn exec_string_to_float() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Number(n) => assert!((n - 3.14).abs() < 0.001),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    let n = val.as_number().expect("Expected Number");
+    assert!((n - 3.14).abs() < 0.001);
 }
 
 #[test]
@@ -1313,7 +1271,7 @@ fn exec_builtin_to_number() {
     "#,
     )
     .unwrap();
-    assert!(matches!(val, Value::Number(n) if n == 99.0));
+    assert_eq!(val.as_number(), Some(99.0));
 }
 
 #[test]
@@ -1333,7 +1291,7 @@ fn exec_builtin_range() {
     )
     .unwrap();
     // range(1,4) = [1,2,3]
-    assert!(matches!(val, Value::Number(n) if n == 6.0));
+    assert_eq!(val.as_number(), Some(6.0));
 }
 
 #[test]
@@ -1344,13 +1302,9 @@ fn exec_text_response() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => {
-            assert_eq!(r.body, "hello world".into());
-            assert_eq!(r.content_type, "text/plain".into());
-        }
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello world");
+    assert_eq!(r.content_type, "text/plain");
 }
 
 #[test]
@@ -1361,13 +1315,9 @@ fn exec_json_response() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Response(r) => {
-            assert_eq!(r.content_type, "application/json".into());
-            assert!(r.body.contains("\"x\""));
-        }
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.content_type, "application/json");
+    assert!(r.body.contains("\"x\""));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1388,10 +1338,7 @@ fn exec_complex_fizzbuzz_style() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "fizzbuzz".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("fizzbuzz"));
 }
 
 #[test]
@@ -1414,7 +1361,7 @@ fn exec_complex_counter_loop() {
     )
     .unwrap();
     // 0,2,4,6,8 = 5 even numbers in [0..10)
-    assert!(matches!(val, Value::Number(n) if n == 5.0));
+    assert_eq!(val.as_number(), Some(5.0));
 }
 
 #[test]
@@ -1431,10 +1378,7 @@ fn exec_complex_nested_data() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "Ada".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("Ada"));
 }
 
 #[test]
@@ -1451,10 +1395,7 @@ fn exec_complex_map_in_fn() {
     "#,
     )
     .unwrap();
-    match val {
-        Value::Str(s) => assert_eq!(s, "Ada".into()),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(val.as_str_val(), Some("Ada"));
 }
 
 #[test]
@@ -1469,7 +1410,7 @@ fn exec_complex_multiple_functions() {
     )
     .unwrap();
     // 5*5 + 5 = 30
-    assert!(matches!(val, Value::Number(n) if n == 30.0));
+    assert_eq!(val.as_number(), Some(30.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1556,4 +1497,52 @@ fn exec_comparison_type_mismatch() {
     "#,
     );
     assert!(err.contains("Comparison") || err.contains("number"));
+}
+
+// ── map.insert() ────────────────────────────────────────────────────────
+
+#[test]
+fn exec_map_insert_returns_new_map() {
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let m = { x: 1 }
+            let m2 = m.insert("y", 2)
+            return m2.y
+        } }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(2.0));
+}
+
+#[test]
+fn exec_map_insert_preserves_original() {
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let m = { x: 1 }
+            let m2 = m.insert("y", 2)
+            return m.y
+        } }
+    "#,
+    )
+    .unwrap();
+    // Original map should NOT have "y" — insert returns a new map
+    assert!(val.is_null());
+}
+
+#[test]
+fn exec_map_insert_overwrite() {
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let m = { x: 1 }
+            let m2 = m.insert("x", 99)
+            return m2.x
+        } }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(99.0));
 }

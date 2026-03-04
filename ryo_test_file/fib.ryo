@@ -12,21 +12,81 @@ fn fib(n) {
   return fib(n - 1) + fib(n - 2)
 }
 
-fn noop(x) { return x }
+fn _fib_recursive(a: int, b: int) {
+  return stream {
+    emit a
+    // Recursive step: call self with new state (b, a+b)
+    // 'emit from' flattens the result into the current stream
+    emit from _fib_recursive(b, a + b)
+  }
+}
 
-server {
-  get "/t" {
-    let i = 0
-    while i < 5000 {
-      noop(i)
-      i = i + 1
-    }
-    return json({ ok: true })
+// Same thing using `stream fn` sugar
+stream fn _fib_recursive_v2(a: int, b: int) {
+  emit a
+  emit from _fib_recursive_v2(b, a + b)
+}
+
+// Public API
+fn fib_stream() {
+  // Start the recursion with 0, 1
+  return _fib_recursive(1, 1)
+}
+
+fn fib_stream_v2() {
+  return _fib_recursive_v2(1, 1)
+}
+
+fn fib_fast(n: int) {
+  let a = 0
+  let b = 1
+  
+  // Ryo Range Loop: 0..n exclusive
+  for i in range(0, n) {
+    let temp = a
+    a = b
+    b = temp + b
   }
   
+  return a
+}
+
+fn fib_worker(n, cache) {
+  // if already computed → return cached value
+  if cache.len() > n {
+    return cache[n]
+  }
+
+  // compute recursively (cache is shared by reference)
+  let result = fib_worker(n - 1, cache) + fib_worker(n - 2, cache)
+
+  // store in cache in place
+  cache.set(n, result)
+  return result
+}
+
+fn fib_cached(n) {
+  let cache = []
+
+  // base cases
+  cache.set(0, 0)
+  cache.set(1, 1)
+
+  return fib_worker(n, cache)
+}
+
+
+server {
   get "/fib" {
     let now = clock()
-    let result = fib(40)
+    let result = fib(20)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_fast" {
+    let now = clock()
+    let result = fib_fast(40)
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
@@ -34,6 +94,27 @@ server {
   get "/fib_memo" {
     let now = clock()
     let result = fib_memo(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream" {
+    let now = clock()
+    let result = fib_stream() |> take(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream_v2" {
+    let now = clock()
+    let result = fib_stream_v2() |> take(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_cache" {
+    let now = clock()
+    let result = fib_cached(40)
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }

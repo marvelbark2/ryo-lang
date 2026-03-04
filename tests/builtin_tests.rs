@@ -54,7 +54,7 @@ fn is_not_builtin_custom() {
 #[test]
 fn builtin_clock() {
     let result = call_builtin("clock", &[]).unwrap().unwrap();
-    if let Value::Number(t) = result {
+    if let Some(t) = result.as_number() {
         assert!(t > 0.0, "clock() should return positive timestamp");
     } else {
         panic!("clock() should return Number");
@@ -65,21 +65,21 @@ fn builtin_clock() {
 fn builtin_clock_returns_increasing_values() {
     let v1 = call_builtin("clock", &[]).unwrap().unwrap();
     let v2 = call_builtin("clock", &[]).unwrap().unwrap();
-    if let (Value::Number(a), Value::Number(b)) = (v1, v2) {
-        assert!(b >= a, "Second clock() call should be >= first");
-    }
+    let a = v1.as_number().expect("Expected Number");
+    let b = v2.as_number().expect("Expected Number");
+    assert!(b >= a, "Second clock() call should be >= first");
 }
 
 // ── text() ─────────────────────────────────────────────────────────────────
 
 #[test]
 fn builtin_text_string() {
-    let result = call_builtin("text", &[Value::Str("hello".into())])
+    let result = call_builtin("text", &[Value::str("hello")])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "hello".into());
-        assert_eq!(r.content_type, "text/plain".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "hello");
+        assert_eq!(r.content_type, "text/plain");
         assert_eq!(r.status, 200);
     } else {
         panic!("Expected Response");
@@ -88,11 +88,9 @@ fn builtin_text_string() {
 
 #[test]
 fn builtin_text_empty_string() {
-    let result = call_builtin("text", &[Value::Str("".into())])
-        .unwrap()
-        .unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "".into());
+    let result = call_builtin("text", &[Value::str("")]).unwrap().unwrap();
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "");
     } else {
         panic!("Expected Response");
     }
@@ -106,7 +104,7 @@ fn builtin_text_no_args() {
 
 #[test]
 fn builtin_text_number_arg() {
-    let result = call_builtin("text", &[Value::Number(42.0)]).unwrap();
+    let result = call_builtin("text", &[Value::number(42.0)]).unwrap();
     assert!(result.is_err());
 }
 
@@ -114,12 +112,12 @@ fn builtin_text_number_arg() {
 
 #[test]
 fn builtin_json_number() {
-    let result = call_builtin("json", &[Value::Number(42.0)])
+    let result = call_builtin("json", &[Value::number(42.0)])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "42".into());
-        assert_eq!(r.content_type, "application/json".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "42");
+        assert_eq!(r.content_type, "application/json");
     } else {
         panic!("Expected Response");
     }
@@ -127,11 +125,11 @@ fn builtin_json_number() {
 
 #[test]
 fn builtin_json_string() {
-    let result = call_builtin("json", &[Value::Str("hello".into())])
+    let result = call_builtin("json", &[Value::str("hello")])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "\"hello\"".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "\"hello\"");
     } else {
         panic!("Expected Response");
     }
@@ -139,9 +137,11 @@ fn builtin_json_string() {
 
 #[test]
 fn builtin_json_bool() {
-    let result = call_builtin("json", &[Value::Bool(true)]).unwrap().unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "true".into());
+    let result = call_builtin("json", &[Value::bool_(true)])
+        .unwrap()
+        .unwrap();
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "true");
     } else {
         panic!("Expected Response");
     }
@@ -149,9 +149,9 @@ fn builtin_json_bool() {
 
 #[test]
 fn builtin_json_null() {
-    let result = call_builtin("json", &[Value::Null]).unwrap().unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "null".into());
+    let result = call_builtin("json", &[Value::null()]).unwrap().unwrap();
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "null");
     } else {
         panic!("Expected Response");
     }
@@ -161,8 +161,8 @@ fn builtin_json_null() {
 fn builtin_json_list() {
     let list = Value::list(vec![Value::number(1.0), Value::number(2.0)]);
     let result = call_builtin("json", &[list]).unwrap().unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "[1,2]".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "[1,2]");
     } else {
         panic!("Expected Response");
     }
@@ -173,8 +173,8 @@ fn builtin_json_empty_list() {
     let result = call_builtin("json", &[Value::list(vec![])])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "[]".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "[]");
     } else {
         panic!("Expected Response");
     }
@@ -185,7 +185,7 @@ fn builtin_json_map() {
     let mut map = std::collections::HashMap::new();
     map.insert("a".into(), Value::number(1.0));
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
-    if let Value::Response(r) = result {
+    if let Some(r) = result.as_response() {
         assert!(r.body.contains("\"a\""));
         assert!(r.body.contains("1"));
     } else {
@@ -197,8 +197,8 @@ fn builtin_json_map() {
 fn builtin_json_empty_map() {
     let map = std::collections::HashMap::new();
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
-    if let Value::Response(r) = result {
-        assert_eq!(r.body, "{}".into());
+    if let Some(r) = result.as_response() {
+        assert_eq!(r.body, "{}");
     } else {
         panic!("Expected Response");
     }
@@ -210,7 +210,7 @@ fn builtin_json_nested_structure() {
     let mut map = std::collections::HashMap::new();
     map.insert("items".into(), inner);
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
-    if let Value::Response(r) = result {
+    if let Some(r) = result.as_response() {
         assert!(r.body.contains("[1]"));
     } else {
         panic!("Expected Response");
@@ -225,10 +225,10 @@ fn builtin_json_no_args() {
 
 #[test]
 fn builtin_json_string_escaping() {
-    let result = call_builtin("json", &[Value::Str("he said \"hi\"".into())])
+    let result = call_builtin("json", &[Value::str("he said \"hi\"")])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
+    if let Some(r) = result.as_response() {
         assert!(r.body.contains("\\\""));
     } else {
         panic!("Expected Response");
@@ -237,10 +237,10 @@ fn builtin_json_string_escaping() {
 
 #[test]
 fn builtin_json_newline_escaping() {
-    let result = call_builtin("json", &[Value::Str("line1\nline2".into())])
+    let result = call_builtin("json", &[Value::str("line1\nline2")])
         .unwrap()
         .unwrap();
-    if let Value::Response(r) = result {
+    if let Some(r) = result.as_response() {
         assert!(r.body.contains("\\n"));
     } else {
         panic!("Expected Response");
@@ -251,43 +251,45 @@ fn builtin_json_newline_escaping() {
 
 #[test]
 fn builtin_to_number_valid() {
-    let result = call_builtin("to_number", &[Value::Str("42".into())])
+    let result = call_builtin("to_number", &[Value::str("42")])
         .unwrap()
         .unwrap();
-    assert!(matches!(result, Value::Number(n) if n == 42.0));
+    assert_eq!(result.as_number(), Some(42.0));
 }
 
 #[test]
 fn builtin_to_number_float() {
-    let result = call_builtin("to_number", &[Value::Str("3.14".into())])
+    let result = call_builtin("to_number", &[Value::str("3.14")])
         .unwrap()
         .unwrap();
-    assert!(matches!(result, Value::Number(n) if (n - 3.14).abs() < f64::EPSILON));
+    assert!((result.as_number().unwrap() - 3.14).abs() < f64::EPSILON);
 }
 
 #[test]
 fn builtin_to_number_negative() {
-    let result = call_builtin("to_number", &[Value::Str("-5".into())])
+    let result = call_builtin("to_number", &[Value::str("-5")])
         .unwrap()
         .unwrap();
-    assert!(matches!(result, Value::Number(n) if n == -5.0));
+    assert_eq!(result.as_number(), Some(-5.0));
 }
 
 #[test]
 fn builtin_to_number_invalid() {
-    let result = call_builtin("to_number", &[Value::Str("abc".into())]).unwrap();
+    let result = call_builtin("to_number", &[Value::str("abc")]).unwrap();
     assert!(result.is_err());
 }
 
 #[test]
 fn builtin_to_number_null() {
-    let result = call_builtin("to_number", &[Value::Null]).unwrap().unwrap();
-    assert!(matches!(result, Value::Null));
+    let result = call_builtin("to_number", &[Value::null()])
+        .unwrap()
+        .unwrap();
+    assert!(result.is_null());
 }
 
 #[test]
 fn builtin_to_number_bool_arg() {
-    let result = call_builtin("to_number", &[Value::Bool(true)]).unwrap();
+    let result = call_builtin("to_number", &[Value::bool_(true)]).unwrap();
     assert!(result.is_err());
 }
 
@@ -295,14 +297,14 @@ fn builtin_to_number_bool_arg() {
 
 #[test]
 fn builtin_range_single_arg() {
-    let result = call_builtin("range", &[Value::Number(5.0)])
+    let result = call_builtin("range", &[Value::number(5.0)])
         .unwrap()
         .unwrap();
-    if let Value::List(items) = result {
+    if let Some(items) = result.as_list() {
         assert_eq!(items.len(), 5);
         // 0, 1, 2, 3, 4
         for (i, item) in items.iter().enumerate() {
-            assert!(matches!(item, Value::Number(n) if *n == i as f64));
+            assert_eq!(item.as_number(), Some(i as f64));
         }
     } else {
         panic!("Expected List");
@@ -311,10 +313,10 @@ fn builtin_range_single_arg() {
 
 #[test]
 fn builtin_range_zero() {
-    let result = call_builtin("range", &[Value::Number(0.0)])
+    let result = call_builtin("range", &[Value::number(0.0)])
         .unwrap()
         .unwrap();
-    if let Value::List(items) = result {
+    if let Some(items) = result.as_list() {
         assert_eq!(items.len(), 0);
     } else {
         panic!("Expected List");
@@ -323,14 +325,14 @@ fn builtin_range_zero() {
 
 #[test]
 fn builtin_range_two_args() {
-    let result = call_builtin("range", &[Value::Number(2.0), Value::Number(7.0)])
+    let result = call_builtin("range", &[Value::number(2.0), Value::number(7.0)])
         .unwrap()
         .unwrap();
-    if let Value::List(items) = result {
+    if let Some(items) = result.as_list() {
         assert_eq!(items.len(), 5);
         // 2, 3, 4, 5, 6
-        assert!(matches!(&items[0], Value::Number(n) if *n == 2.0));
-        assert!(matches!(&items[4], Value::Number(n) if *n == 6.0));
+        assert_eq!(items[0].as_number(), Some(2.0));
+        assert_eq!(items[4].as_number(), Some(6.0));
     } else {
         panic!("Expected List");
     }
@@ -340,15 +342,15 @@ fn builtin_range_two_args() {
 fn builtin_range_three_args() {
     let result = call_builtin(
         "range",
-        &[Value::Number(0.0), Value::Number(10.0), Value::Number(2.0)],
+        &[Value::number(0.0), Value::number(10.0), Value::number(2.0)],
     )
     .unwrap()
     .unwrap();
-    if let Value::List(items) = result {
+    if let Some(items) = result.as_list() {
         assert_eq!(items.len(), 5);
         // 0, 2, 4, 6, 8
-        assert!(matches!(&items[0], Value::Number(n) if *n == 0.0));
-        assert!(matches!(&items[4], Value::Number(n) if *n == 8.0));
+        assert_eq!(items[0].as_number(), Some(0.0));
+        assert_eq!(items[4].as_number(), Some(8.0));
     } else {
         panic!("Expected List");
     }
@@ -358,15 +360,15 @@ fn builtin_range_three_args() {
 fn builtin_range_negative_step() {
     let result = call_builtin(
         "range",
-        &[Value::Number(10.0), Value::Number(0.0), Value::Number(-2.0)],
+        &[Value::number(10.0), Value::number(0.0), Value::number(-2.0)],
     )
     .unwrap()
     .unwrap();
-    if let Value::List(items) = result {
+    if let Some(items) = result.as_list() {
         assert_eq!(items.len(), 5);
         // 10, 8, 6, 4, 2
-        assert!(matches!(&items[0], Value::Number(n) if *n == 10.0));
-        assert!(matches!(&items[4], Value::Number(n) if *n == 2.0));
+        assert_eq!(items[0].as_number(), Some(10.0));
+        assert_eq!(items[4].as_number(), Some(2.0));
     } else {
         panic!("Expected List");
     }
@@ -376,7 +378,7 @@ fn builtin_range_negative_step() {
 fn builtin_range_step_zero_error() {
     let result = call_builtin(
         "range",
-        &[Value::Number(0.0), Value::Number(5.0), Value::Number(0.0)],
+        &[Value::number(0.0), Value::number(5.0), Value::number(0.0)],
     )
     .unwrap();
     assert!(result.is_err());
@@ -393,10 +395,10 @@ fn builtin_range_too_many_args() {
     let result = call_builtin(
         "range",
         &[
-            Value::Number(0.0),
-            Value::Number(5.0),
-            Value::Number(1.0),
-            Value::Number(1.0),
+            Value::number(0.0),
+            Value::number(5.0),
+            Value::number(1.0),
+            Value::number(1.0),
         ],
     )
     .unwrap();
@@ -405,13 +407,13 @@ fn builtin_range_too_many_args() {
 
 #[test]
 fn builtin_range_non_number() {
-    let result = call_builtin("range", &[Value::Str("5".into())]).unwrap();
+    let result = call_builtin("range", &[Value::str("5")]).unwrap();
     assert!(result.is_err());
 }
 
 #[test]
 fn builtin_range_float_error() {
-    let result = call_builtin("range", &[Value::Number(3.5)]).unwrap();
+    let result = call_builtin("range", &[Value::number(3.5)]).unwrap();
     assert!(result.is_err());
 }
 
@@ -420,40 +422,36 @@ fn builtin_range_float_error() {
 #[test]
 fn builtin_print_no_args() {
     let result = call_builtin("print", &[]).unwrap().unwrap();
-    assert!(matches!(result, Value::Null));
+    assert!(result.is_null());
 }
 
 #[test]
 fn builtin_print_one_arg() {
-    let result = call_builtin("print", &[Value::Str("hello".into())])
+    let result = call_builtin("print", &[Value::str("hello")])
         .unwrap()
         .unwrap();
-    assert!(matches!(result, Value::Null));
+    assert!(result.is_null());
 }
 
 #[test]
 fn builtin_print_multiple_args() {
     let result = call_builtin(
         "print",
-        &[
-            Value::Number(1.0),
-            Value::Str("two".into()),
-            Value::Bool(true),
-        ],
+        &[Value::number(1.0), Value::str("two"), Value::bool_(true)],
     )
     .unwrap()
     .unwrap();
-    assert!(matches!(result, Value::Null));
+    assert!(result.is_null());
 }
 
 // ── dprint() ───────────────────────────────────────────────────────────────
 
 #[test]
 fn builtin_dprint() {
-    let result = call_builtin("dprint", &[Value::Number(42.0)])
+    let result = call_builtin("dprint", &[Value::number(42.0)])
         .unwrap()
         .unwrap();
-    assert!(matches!(result, Value::Null));
+    assert!(result.is_null());
 }
 
 // ── Unknown builtin ────────────────────────────────────────────────────────

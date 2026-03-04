@@ -20,13 +20,13 @@ That's a complete, running web server with SSR. One file. No dependencies.
 
 ## Why Ryo?
 
-| Pain point | How Ryo solves it |
-|---|---|
-| Express needs 40 lines before your first route | Your first route IS line 1 |
-| PHP mixes `<?php ?>` tags into HTML | Clean `html { }` blocks with native logic |
-| React SSR needs Node, Webpack, hydration | Server-side HTML. No build step. |
-| Request validation is 30% of your code | `type` declarations auto-validate `req.body` |
-| Error handling is verbose try/catch | Inline `catch =>` and `catch \|e\|` |
+| Pain point                                     | How Ryo solves it                            |
+| ---------------------------------------------- | -------------------------------------------- |
+| Express needs 40 lines before your first route | Your first route IS line 1                   |
+| PHP mixes `<?php ?>` tags into HTML            | Clean `html { }` blocks with native logic    |
+| React SSR needs Node, Webpack, hydration       | Server-side HTML. No build step.             |
+| Request validation is 30% of your code         | `type` declarations auto-validate `req.body` |
+| Error handling is verbose try/catch            | Inline `catch =>` and `catch \|e\|`          |
 
 ---
 
@@ -42,6 +42,10 @@ That's a complete, running web server with SSR. One file. No dependencies.
 - **Null safety** — `??` null coalesce operator
 - **Pattern matching** — `match value { "a" => ... _ => ... }`
 - **Modules** — `import { auth } from "./middleware"`
+- **Lambdas** — `x => x * 2` and `(a, b) => a + b` — lightweight arrow functions
+- **Lazy streams** — `stream { emit }` and `stream fn` sugar for generators
+- **Pipeline builtins** — `map`, `filter`, `collect`, `reduce`, `sum`, `count` with `|>` chaining
+- **Lazy pipelines** — `naturals() |> map(x => x * x) |> filter(x => x > 100) |> take(5)` — lazy all the way
 
 ---
 
@@ -59,15 +63,15 @@ cargo build --release
 
 ## Documentation
 
-| Document | Description |
-|---|---|
-| [Language Overview](docs/01-overview.md) | Core concepts and philosophy |
-| [Syntax Reference](docs/02-syntax.md) | Complete syntax guide |
-| [HTTP & Server](docs/03-server.md) | Routes, params, responses |
-| [HTML & SSR](docs/04-html.md) | Server-side rendering |
-| [Error Handling](docs/05-errors.md) | catch, ??, error objects |
-| [Types & Validation](docs/06-types.md) | Type system and auto-validation |
-| [Roadmap](docs/07-roadmap.md) | What's done, what's next |
+| Document                                 | Description                     |
+| ---------------------------------------- | ------------------------------- |
+| [Language Overview](docs/01-overview.md) | Core concepts and philosophy    |
+| [Syntax Reference](docs/02-syntax.md)    | Complete syntax guide           |
+| [HTTP & Server](docs/03-server.md)       | Routes, params, responses       |
+| [HTML & SSR](docs/04-html.md)            | Server-side rendering           |
+| [Error Handling](docs/05-errors.md)      | catch, ??, error objects        |
+| [Types & Validation](docs/06-types.md)   | Type system and auto-validation |
+| [Roadmap](docs/07-roadmap.md)            | What's done, what's next        |
 
 ---
 
@@ -75,7 +79,7 @@ cargo build --release
 
 ```
 examples/
-├── basics/          # Variables, functions, control flow
+├── basics/          # Variables, functions, control flow, streams
 ├── server/          # HTTP routes, params, responses
 ├── html/            # SSR, components, layouts
 ├── errors/          # Error handling patterns
@@ -92,7 +96,7 @@ The formal EBNF grammar is at [`spec/grammar/ryo.ebnf`](spec/grammar/ryo.ebnf).
 
 ## Status
 
-**Early development (≈10%).** The lexer, parser, and interpreter handle basic expressions, functions, control flow, and simple HTTP serving. Grammar and design are being finalized before building out the full feature set.
+**Active development.** The lexer, parser, resolver, and tree-walk executor handle expressions, functions, control flow, streams, lazy pipelines, lambdas, pipeline builtins (`map`, `filter`, `collect`, `reduce`, `sum`, `count`), and HTTP serving. 566 tests passing. Grammar and design are being finalized before building out the full feature set.
 
 ---
 

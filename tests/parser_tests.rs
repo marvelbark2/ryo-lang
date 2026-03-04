@@ -63,7 +63,10 @@ fn parse_multiple_routes() {
 #[test]
 fn parse_route_with_handler_params() {
     let prog = parse_ok(r#"server { get "/ping" (req) { return text("pong") } }"#);
-    assert_eq!(prog.server.routes[0].handler.params, vec!["req"]);
+    assert_eq!(
+        prog.server.routes[0].handler.params,
+        vec![Param::untyped("req".into())]
+    );
 }
 
 #[test]
@@ -134,7 +137,10 @@ fn parse_single_function() {
     );
     assert_eq!(prog.functions.len(), 1);
     assert_eq!(prog.functions[0].name, "greet");
-    assert_eq!(prog.functions[0].params, vec!["name"]);
+    assert_eq!(
+        prog.functions[0].params,
+        vec![Param::untyped("name".into())]
+    );
 }
 
 #[test]
@@ -873,4 +879,119 @@ fn parse_method_call_on_member() {
     "#,
     );
     assert!(prog.server.routes.len() == 1);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TYPED PARAMETERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn parse_fn_typed_params() {
+    let prog = parse_ok(
+        r#"
+        fn greet(name: str, age: int) { return name }
+        server { get "/" { return greet("Ada", 30) } }
+    "#,
+    );
+    assert_eq!(
+        prog.functions[0].params,
+        vec![
+            Param::typed("name".into(), TypeAnnotation::Str),
+            Param::typed("age".into(), TypeAnnotation::Int),
+        ]
+    );
+}
+
+#[test]
+fn parse_fn_mixed_typed_untyped_params() {
+    let prog = parse_ok(
+        r#"
+        fn mixed(a: str, b, c: bool) { return a }
+        server { get "/" { return mixed("ok", 1, true) } }
+    "#,
+    );
+    assert_eq!(
+        prog.functions[0].params,
+        vec![
+            Param::typed("a".into(), TypeAnnotation::Str),
+            Param::untyped("b".into()),
+            Param::typed("c".into(), TypeAnnotation::Bool),
+        ]
+    );
+}
+
+#[test]
+fn parse_fn_all_type_annotations() {
+    let prog = parse_ok(
+        r#"
+        fn all(a: str, b: int, c: float, d: num, e: bool, f: list, g: map, h: any) { return a }
+        server { get "/" { return null } }
+    "#,
+    );
+    let params = &prog.functions[0].params;
+    assert_eq!(params.len(), 8);
+    assert_eq!(params[0].type_ann, Some(TypeAnnotation::Str));
+    assert_eq!(params[1].type_ann, Some(TypeAnnotation::Int));
+    assert_eq!(params[2].type_ann, Some(TypeAnnotation::Float));
+    assert_eq!(params[3].type_ann, Some(TypeAnnotation::Num));
+    assert_eq!(params[4].type_ann, Some(TypeAnnotation::Bool));
+    assert_eq!(params[5].type_ann, Some(TypeAnnotation::List));
+    assert_eq!(params[6].type_ann, Some(TypeAnnotation::Map));
+    assert_eq!(params[7].type_ann, Some(TypeAnnotation::Any));
+}
+
+#[test]
+fn parse_route_handler_typed_params() {
+    let prog = parse_ok(r#"server { get "/ping" (req: map) { return text("pong") } }"#);
+    assert_eq!(
+        prog.server.routes[0].handler.params,
+        vec![Param::typed("req".into(), TypeAnnotation::Map)]
+    );
+}
+
+#[test]
+fn parse_fn_unknown_type_fails() {
+    let result = parse(
+        r#"
+        fn bad(x: unknown) { return x }
+        server { get "/" { return null } }
+    "#,
+    );
+    assert!(result.is_err());
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STREAM FN SUGAR
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn parse_stream_fn_desugars_to_return_stream() {
+    // `stream fn` should desugar into `fn` whose body is `return stream { <original body> }`
+    let prog = parse_ok(
+        r#"
+        stream fn nums() {
+            emit 1
+            emit 2
+        }
+        server { get "/" { return null } }
+    "#,
+    );
+    assert_eq!(prog.functions.len(), 1);
+    let f = &prog.functions[0];
+    assert_eq!(f.name, "nums");
+
+    // The outer body should contain a single Return statement
+    assert_eq!(f.body.stmts.len(), 1);
+    match &f.body.stmts[0] {
+        Stmt::Return { value, .. } => match &value.kind {
+            ExprKind::Stream(inner_block) => {
+                // The inner stream block should have the 2 emit statements
+                assert_eq!(inner_block.stmts.len(), 2);
+                assert!(matches!(&inner_block.stmts[0], Stmt::Emit { .. }));
+                assert!(matches!(&inner_block.stmts[1], Stmt::Emit { .. }));
+            }
+            other => panic!("Expected Stream expr, got {:?}", other),
+        },
+        other => panic!("Expected Return stmt, got {:?}", other),
+    }
 }

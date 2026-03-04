@@ -58,6 +58,18 @@ a || b      // or
 !a          // not
 ```
 
+### Compound Assignment
+```ryo
+x += 1                     // equivalent to x = x + 1
+```
+
+### Pipe
+```ryo
+a |> f                     // pipe — equivalent to f(a)
+a |> f(x)                  // pipe with args — equivalent to f(a, x)
+a |> f(x) |> g             // chaining — equivalent to g(f(a, x))
+```
+
 ### Null & Error
 ```ryo
 a ?? b                     // null coalesce — b if a is null
@@ -76,11 +88,11 @@ let label = active ? "on" : "off"
 
 ```ryo
 let plain = "hello world"
-let interpolated = "Hello ${name}, you are ${age} years old"
+let interpolated = $"Hello {name}, you are {age} years old"
 let escaped = "she said \"hi\""
 ```
 
-All strings support `${expr}` interpolation. Expressions inside `${}` are evaluated and converted to strings.
+All strings prefixed with `$` support interpolation. You can embed any expression inside `{}`.
 
 ---
 
@@ -129,7 +141,7 @@ let first_name = data.users[0].name
 ```ryo
 // Named function
 fn greet(name) {
-  return "Hello ${name}"
+  return $"Hello {name}"
 }
 
 // Implicit return (last expression)
@@ -147,6 +159,48 @@ fn fib(n) {
   if n <= 1 { return n }
   fib(n - 1) + fib(n - 2)
 }
+```
+
+---
+
+## Lambdas (Arrow Functions)
+
+Lambdas are lightweight anonymous functions using `=>` syntax.
+
+### Single Parameter
+
+```ryo
+let double = x => x * 2
+let negate = x => -x
+let greet = name => "Hello " + name
+```
+
+No parentheses needed for a single parameter.
+
+### Multiple Parameters
+
+```ryo
+let add = (a, b) => a + b
+let clamp = (x, lo, hi) => if x < lo { lo } else if x > hi { hi } else { x }
+```
+
+### As Arguments
+
+Lambdas shine as arguments to pipeline builtins:
+
+```ryo
+[1, 2, 3] |> map(x => x * 2)                      // [2, 4, 6]
+[1, 2, 3, 4] |> filter(x => x > 2)                 // [3, 4]
+[1, 2, 3] |> reduce((acc, x) => acc + x, 0)        // 6
+```
+
+### Closure Capture
+
+Lambdas capture variables from their surrounding scope:
+
+```ryo
+let factor = 10
+let scaled = [1, 2, 3] |> map(x => x * factor)     // [10, 20, 30]
 ```
 
 ---
@@ -172,6 +226,17 @@ while i < 10 {
   i = i + 1
 }
 ```
+
+### loop (infinite)
+```ryo
+loop {
+  let input = read()
+  if input == "quit" { break }
+  process(input)
+}
+```
+
+`loop { }` runs forever until a `break` is hit. Equivalent to `while true { }`.
 
 ### for..in
 ```ryo
@@ -222,13 +287,13 @@ let result = parse(input) catch => null
 
 ### With error access (one-liner)
 ```ryo
-let result = parse(input) catch |e| => "Parse failed: ${e.message}"
+let result = parse(input) catch |e| => $"Parse failed: {e.message}"
 ```
 
 ### With error access (block)
 ```ryo
 let result = parse(input) catch |e| {
-  log("Error: ${e.message}")
+  log($"Error: {e.message}")
   return json({ error: e.message, code: e.code }, 400)
 }
 ```
@@ -237,6 +302,340 @@ let result = parse(input) catch |e| {
 ```ryo
 let name = req.query.name ?? "anonymous"
 let port = config.port ?? 3000
+```
+
+---
+
+## Streams & Generators
+
+Streams are **lazy sequences** that produce values on demand using `emit`. Think of them like Python generators or Kotlin sequences.
+
+### Defining a Stream
+
+```ryo
+fn counter(max) {
+  return stream {
+    let i = 0
+    while i < max {
+      emit i
+      i += 1
+    }
+  }
+}
+```
+
+A `stream { }` block captures its surrounding scope and produces values lazily. Values are only generated when the stream is consumed.
+
+> **Important:** When returning a stream from a function, use explicit `return stream { ... }`.
+
+### stream fn — Shorthand Syntax
+
+`stream fn` is sugar for a function that returns a stream block. Instead of wrapping the body in `return stream { ... }`, the body IS the stream:
+
+```ryo
+// With stream fn sugar:
+stream fn counter(max) {
+  let i = 0
+  while i < max {
+    emit i
+    i += 1
+  }
+}
+
+// Equivalent to:
+fn counter(max) {
+  return stream {
+    let i = 0
+    while i < max {
+      emit i
+      i += 1
+    }
+  }
+}
+```
+
+`stream fn` makes stream definitions cleaner — especially for infinite generators:
+
+```ryo
+stream fn naturals() {
+  let i = 0
+  loop {
+    emit i
+    i = i + 1
+  }
+}
+
+stream fn fibonacci() {
+  let a = 0
+  let b = 1
+  loop {
+    emit a
+    let temp = a + b
+    a = b
+    b = temp
+  }
+}
+```
+
+### emit
+
+`emit` yields a single value from a stream (like `yield` in Python):
+
+```ryo
+stream fn fibonacci() {
+  let a = 0
+  let b = 1
+  loop {
+    emit a
+    let temp = a + b
+    a = b
+    b = temp
+  }
+}
+```
+
+### emit from
+
+`emit from` spreads all values from another iterable (array or stream) into the current stream:
+
+```ryo
+fn combined() {
+  return stream {
+    emit from [1, 2, 3]
+    emit from [4, 5, 6]
+  }
+}
+// Produces: [1, 2, 3, 4, 5, 6]
+```
+
+### Consuming Streams
+
+#### for..in
+```ryo
+let nums = counter(5)
+for n in nums {
+  log(n)      // 0, 1, 2, 3, 4
+}
+```
+
+#### take()
+```ryo
+// Get first N values from an infinite stream
+let first_10 = fibonacci() |> take(10)
+// [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+```
+
+`take(n)` collects at most `n` values from a stream into an array. Works on both streams and arrays.
+
+#### collect()
+```ryo
+// Materialize a lazy stream into an array
+let result = counter(5) |> filter(x => x > 2) |> collect()
+// [3, 4]
+```
+
+### Stream Examples
+
+```ryo
+// Infinite stream of even numbers
+stream fn evens() {
+  let n = 0
+  loop {
+    emit n
+    n += 2
+  }
+}
+
+// Stream with filtering
+fn only_even(max) {
+  return stream {
+    for i in range(0, max) {
+      if i % 2 == 0 {
+        emit i
+      }
+    }
+  }
+}
+
+// Retry delays (practical example)
+stream fn retry_delays(max_retries) {
+  let delay = 100
+  let i = 0
+  while i < max_retries {
+    emit delay
+    delay = delay * 2
+    i += 1
+  }
+}
+```
+
+---
+
+## Pipeline Builtins
+
+Pipeline builtins work with the `|>` pipe operator, lambdas, and both arrays and streams. On streams, `map` and `filter` build **lazy pipelines** — no values are computed until a terminal operation (`take`, `collect`, `sum`, `count`, `reduce`) forces evaluation.
+
+### map
+
+Transform each element. Eager on arrays, lazy on streams:
+
+```ryo
+// Eager — returns a new array immediately
+[1, 2, 3] |> map(x => x * 2)                 // [2, 4, 6]
+
+// Lazy — nothing computed until take/collect
+naturals() |> map(x => x * x) |> take(5)     // [0, 1, 4, 9, 16]
+```
+
+### filter
+
+Keep elements matching a predicate. Always lazy (creates a lazy pipeline):
+
+```ryo
+[1, 2, 3, 4, 5] |> filter(x => x > 3) |> collect()   // [4, 5]
+
+// Chain with infinite streams
+naturals() |> filter(x => x % 1000 == 0) |> take(4)   // [0, 1000, 2000, 3000]
+```
+
+### collect
+
+Materialize a lazy pipeline into an array:
+
+```ryo
+let evens = counter(10) |> filter(x => x % 2 == 0) |> collect()
+// [0, 2, 4, 6, 8]
+```
+
+### reduce
+
+Fold all elements into a single value with an accumulator:
+
+```ryo
+[1, 2, 3, 4, 5] |> reduce((acc, x) => acc + x, 0)    // 15
+
+// Product
+[2, 3, 4] |> reduce((acc, x) => acc * x, 1)           // 24
+```
+
+### sum
+
+Add all numeric elements:
+
+```ryo
+[10, 20, 30] |> sum()                                 // 60
+
+// With map
+[1, 2, 3] |> map(x => x * 10) |> sum()                // 60
+```
+
+### count
+
+Count the number of elements:
+
+```ryo
+[1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()     // 3
+```
+
+### Chaining Pipelines
+
+Operations can be chained freely:
+
+```ryo
+// Infinite stream → map → filter → take
+let result = naturals()
+  |> map(x => x * 2)
+  |> filter(x => x > 100)
+  |> take(4)
+// [102, 104, 106, 108]
+
+// Fibonacci → filter → take
+let big_fibs = fibonacci() |> filter(x => x > 100) |> take(5)
+// [144, 233, 377, 610, 987]
+```
+
+---
+
+## Pipe Operator
+
+The `|>` operator passes the left-hand value as the first argument to the right-hand function. Inspired by Elixir and F#.
+
+### Basic Usage
+
+```ryo
+// Without pipe
+let result = take(fibonacci(), 10)
+
+// With pipe — reads left to right
+let result = fibonacci() |> take(10)
+```
+
+### Chaining
+
+```ryo
+let data = get_users()
+  |> filter_active()
+  |> sort_by_name()
+  |> take(10)
+```
+
+### How It Works
+
+| Expression         | Desugars To  |
+| ------------------ | ------------ |
+| `a \|> f`          | `f(a)`       |
+| `a \|> f(x)`       | `f(a, x)`    |
+| `a \|> f(x) \|> g` | `g(f(a, x))` |
+
+### With Streams
+
+The pipe operator pairs naturally with streams, lambdas, and pipeline builtins:
+
+```ryo
+stream fn counter() {
+  let i = 0
+  loop {
+    emit i
+    i += 1
+  }
+}
+
+// Get first 5 values
+let first_five = counter() |> take(5)
+// [0, 1, 2, 3, 4]
+
+// Full lazy pipeline
+let result = counter()
+  |> map(x => x * x)
+  |> filter(x => x > 10)
+  |> take(3)
+// [16, 25, 36]
+```
+
+---
+
+## Array Methods
+
+### push
+
+Appends a value to an array (mutates in place, returns the array):
+
+```ryo
+let items = [1, 2, 3]
+items.push(4)    // items is now [1, 2, 3, 4]
+```
+
+### Pipeline Operations on Arrays
+
+Arrays support all pipeline builtins directly:
+
+```ryo
+let nums = [1, 2, 3, 4, 5]
+let doubled = nums |> map(x => x * 2)                    // [2, 4, 6, 8, 10]
+let big = nums |> filter(x => x > 3)  |> collect()       // [4, 5]
+let total = nums |> reduce((acc, x) => acc + x, 0)       // 15
+let s = nums |> sum()                                     // 15
+let c = nums |> filter(x => x > 3) |> count()            // 2
 ```
 
 ---
@@ -270,7 +669,8 @@ import { auth, cors } from "./middleware"
 ## Keywords
 
 ```
-fn  let  return  if  else  while  for  in  match  break  continue
+fn  let  return  if  else  while  loop  for  in  match  break  continue
 type  import  from  server  get  post  put  delete  patch
 use  static  headers  html  true  false  null  catch
+stream  emit  defer  map  filter  collect  reduce  sum  count  take
 ```

@@ -6,11 +6,60 @@ pub struct Program {
     pub server: ServerDecl,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeAnnotation {
+    Str,
+    Int,
+    Float,
+    Num,
+    Bool,
+    List,
+    Map,
+    Any,
+}
+
+impl std::fmt::Display for TypeAnnotation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TypeAnnotation::Str => write!(f, "str"),
+            TypeAnnotation::Int => write!(f, "int"),
+            TypeAnnotation::Float => write!(f, "float"),
+            TypeAnnotation::Num => write!(f, "num"),
+            TypeAnnotation::Bool => write!(f, "bool"),
+            TypeAnnotation::List => write!(f, "list"),
+            TypeAnnotation::Map => write!(f, "map"),
+            TypeAnnotation::Any => write!(f, "any"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Param {
+    pub name: String,
+    pub type_ann: Option<TypeAnnotation>,
+}
+
+impl Param {
+    pub fn untyped(name: String) -> Self {
+        Self {
+            name,
+            type_ann: None,
+        }
+    }
+
+    pub fn typed(name: String, type_ann: TypeAnnotation) -> Self {
+        Self {
+            name,
+            type_ann: Some(type_ann),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FnDecl {
     pub span: Span,
     pub name: String,
-    pub params: Vec<String>,
+    pub params: Vec<Param>,
     pub body: Block,
     pub local_count: u16,
     pub memo: bool,
@@ -45,7 +94,7 @@ pub enum HttpMethod {
 #[derive(Debug, Clone)]
 pub struct FnExpr {
     pub span: Span,
-    pub params: Vec<String>,
+    pub params: Vec<Param>,
     pub body: Block,
     pub local_count: u16,
 }
@@ -84,6 +133,18 @@ pub enum Stmt {
         span: Span,
         variable: Expr,      // loop variable name
         iterable: Box<Expr>, // expression that produces an array
+        body: Block,
+    },
+    Emit {
+        span: Span,
+        value: Expr,
+    },
+    EmitFrom {
+        span: Span,
+        value: Expr,
+    },
+    Loop {
+        span: Span,
         body: Block,
     },
     Expr {
@@ -135,6 +196,9 @@ pub enum ExprKind {
 
     Coalesce(Box<Expr>, Box<Expr>),
     Catch(Box<Expr>, CatchHandler),
+    Pipe(Box<Expr>, Box<Expr>),     // expr |> expr (lazy pipeline)
+    Stream(Block),                  // stream { ... emit ... }
+    Lambda(Vec<String>, Box<Expr>), // x => expr  or  (x, y) => expr
     Match {
         value: Box<Expr>,
         arms: Vec<(Pattern, Expr)>,
@@ -176,8 +240,8 @@ pub enum BinOp {
 
 #[derive(Debug, Clone)]
 pub enum CatchHandler {
-    Block(Block),
-    Arrow(Box<Expr>),
+    Block(Option<String>, Block),
+    Arrow(Option<String>, Box<Expr>),
 }
 
 #[derive(Debug, Clone)]

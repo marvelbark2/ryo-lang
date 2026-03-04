@@ -1,4 +1,4 @@
-use super::value::{Response, Value};
+use super::value::{Response, Value, ValueKind};
 
 pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
@@ -6,25 +6,25 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap();
-            Some(Ok(Value::Number(now.as_secs_f64())))
+            Some(Ok(Value::number(now.as_secs_f64())))
         }
         "print" => {
             for arg in args {
                 print!("{} ", arg.stringify());
             }
             println!();
-            Some(Ok(Value::Null))
+            Some(Ok(Value::null()))
         }
         "dprint" => {
             for arg in args {
                 print!("{:?} ", arg);
             }
             println!();
-            Some(Ok(Value::Null))
+            Some(Ok(Value::null()))
         }
         "text" => {
-            if let Some(Value::Str(s)) = args.first() {
-                return Some(Ok(Value::response(Response::text(s.clone()))));
+            if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
+                return Some(Ok(Value::response(Response::text(s))));
             }
             Some(Err("text() expects string".into()))
         }
@@ -36,36 +36,33 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
             Some(Err("json() expects value".into()))
         }
         "to_number" => {
-            if let Some(Value::Str(s)) = args.first() {
+            if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
                 match s.parse::<f64>() {
-                    Ok(n) => return Some(Ok(Value::Number(n))),
+                    Ok(n) => return Some(Ok(Value::number(n))),
                     Err(_) => return Some(Err("to_number() invalid number".into())),
                 }
-            } else if let Some(Value::Null) = args.first() {
-                return Some(Ok(Value::Null));
+            } else if args.first().map_or(false, |v| v.is_null()) {
+                return Some(Ok(Value::null()));
             }
             Some(Err("to_number() expects string".into()))
         }
         "range" => {
-            // range(end) | range(start, end) | range(start, end, step)
             if args.is_empty() || args.len() > 3 {
                 return Some(Err("range() expects 1, 2, or 3 arguments".into()));
             }
 
-            // helper to extract an integer from Value::Number (no floats like 1.5)
             let to_i64 = |v: &Value| -> Result<i64, String> {
-                match v {
-                    Value::Number(n) => {
+                match v.as_number() {
+                    Some(n) => {
                         if !n.is_finite() {
                             return Err("range() expects finite numbers".into());
                         }
-                        // Require integer-like numbers (e.g., 10.0 ok, 10.5 not)
                         if n.fract() != 0.0 {
                             return Err("range() expects integer arguments".into());
                         }
-                        Ok(*n as i64)
+                        Ok(n as i64)
                     }
-                    _ => Err("range() expects number arguments".into()),
+                    None => Err("range() expects number arguments".into()),
                 }
             };
 
@@ -109,23 +106,19 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
                 _ => unreachable!(),
             };
 
-            // Make empty ranges legal (like Python/Rust). No error needed.
-            // range(0) => []
-            // range(10, 0) => []
-            // range(0, 10, -1) => []
             let mut out = Vec::new();
 
             if step > 0 {
                 let mut i = start;
                 while i < end {
-                    out.push(Value::Number(i as f64));
+                    out.push(Value::number(i as f64));
                     i += step;
                 }
             } else {
                 let mut i = start;
                 while i > end {
-                    out.push(Value::Number(i as f64));
-                    i += step; // step is negative
+                    out.push(Value::number(i as f64));
+                    i += step;
                 }
             }
 
@@ -136,16 +129,12 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
 }
 
 fn to_json(v: &Value) -> Result<String, String> {
-    Ok(match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => {
-            // keep it simple for v0.1; Rust prints 1.0 as "1"
-            
-            n.to_string()
-        }
-        Value::Str(s) => format!("\"{}\"", escape_json(s)),
-        Value::List(items) => {
+    Ok(match v.kind() {
+        ValueKind::Null => "null".into(),
+        ValueKind::Bool(b) => b.to_string(),
+        ValueKind::Number(n) => n.to_string(),
+        ValueKind::Str(s) => format!("\"{}\"", escape_json(s)),
+        ValueKind::List(items) => {
             let mut out = String::from("[");
             for (i, it) in items.iter().enumerate() {
                 if i > 0 {
@@ -156,7 +145,7 @@ fn to_json(v: &Value) -> Result<String, String> {
             out.push(']');
             out
         }
-        Value::Map(map) => {
+        ValueKind::Map(map) => {
             let mut out = String::from("{");
             let mut first = true;
             for (k, val) in map.iter() {
@@ -169,7 +158,10 @@ fn to_json(v: &Value) -> Result<String, String> {
             out.push('}');
             out
         }
-        Value::Response(_) => return Err("json() cannot serialize Response".into()),
+        ValueKind::Response(_) => return Err("json() cannot serialize Response".into()),
+        ValueKind::Stream(_) => return Err("json() cannot serialize Stream".into()),
+        ValueKind::Lambda(_) => return Err("json() cannot serialize Lambda".into()),
+        ValueKind::LazyStream(_) => return Err("json() cannot serialize LazyStream".into()),
     })
 }
 
@@ -190,6 +182,29 @@ fn escape_json(s: &str) -> String {
 }
 
 pub fn is_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "text"
+            | "json"
+            | "clock"
+            | "print"
+            | "dprint"
+            | "range"
+            | "to_number"
+            | "take"
+            | "map"
+            | "filter"
+            | "collect"
+            | "reduce"
+            | "sum"
+            | "count"
+    )
+}
+
+/// Builtins that must never be used as variable names (assignment targets).
+/// Pipeline builtins like `sum`, `count`, `map`, `filter` are not included
+/// because they share names with common user variables.
+pub fn is_reserved_builtin(name: &str) -> bool {
     matches!(
         name,
         "text" | "json" | "clock" | "print" | "dprint" | "range" | "to_number"

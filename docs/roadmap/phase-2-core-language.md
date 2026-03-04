@@ -1,6 +1,6 @@
 # Phase 2 — Complete Core Language
 
-> **Status:** Mostly complete (5 of 8 features done)  
+> **Status:** Mostly complete (12 of 15 features done)  
 > **Priority:** P0 (build next)  
 > **Depends on:** Phase 1 (Foundation) ✅
 
@@ -11,6 +11,10 @@ This phase fills the gaps in control flow, error handling, and expressions to ma
 - ✅ `for..in` — fully working (`for x in list {}` with break/continue)
 - ✅ `match` — fully working (patterns: `_`, `null`, `true`, `false`, numbers, strings, bare identifiers as string patterns)
 - ✅ String interpolation — fully working (`"Hello ${expr}"` with sub-parser)
+- ✅ `stream fn` sugar — `stream fn name() { emit ... }` desugars to `fn name() { return stream { ... } }`
+- ✅ Lambda/arrow functions — `x => expr` and `(x, y) => expr` with closure capture
+- ✅ Pipeline builtins — `map`, `filter`, `collect`, `reduce`, `sum`, `count` 
+- ✅ Lazy stream pipelines — `map`/`filter` on streams build lazy chains, materialized by terminal ops
 - ❌ `catch |e|` with error access — not started
 - ❌ Implicit return — not started (functions return `Null` without explicit `return`)
 - ❌ Ternary `a ? b : c` — not started
@@ -530,10 +534,115 @@ get "/ternary?x" {
 2.5  string interpolation — needed by almost everything after
 2.2  for..in              — needed for html loops
 2.3  match                — clean dispatch
+2.8  stream fn sugar      — parser sugar, no runtime change
+2.9  lambdas              — arrow functions with closure capture
+2.10 pipeline builtins    — map/filter/collect/reduce/sum/count
+2.11 lazy pipelines       — LazyStreamDef for deferred evaluation
 2.4  catch |e|            — extend existing catch
 2.6  implicit return      — small runtime change
 2.7  ternary              — simple expression
 ```
+
+---
+
+## 2.8 — `stream fn` Sugar ✅
+
+### What It Does
+
+`stream fn` is a parser-level shorthand. Instead of wrapping the body in `return stream { ... }`, the entire body IS the stream:
+
+```ryo
+// ✅ With sugar
+stream fn naturals() {
+  let i = 0
+  loop { emit i; i = i + 1 }
+}
+
+// Equivalent to:
+fn naturals() {
+  return stream {
+    let i = 0
+    loop { emit i; i = i + 1 }
+  }
+}
+```
+
+### Implementation
+
+**Parser only** — when `stream` is followed by `fn`, parse the function normally, then wrap the body stmts in a `Return(StreamExpr(body_stmts))`. No AST or runtime changes needed.
+
+---
+
+## 2.9 — Lambda / Arrow Functions ✅
+
+### Syntax
+
+```ryo
+// Single parameter — no parens needed
+let double = x => x * 2
+
+// Multiple parameters — parens required
+let add = (a, b) => a + b
+
+// As arguments to pipeline builtins
+[1, 2, 3] |> map(x => x * 2)
+[1, 2, 3] |> reduce((acc, x) => acc + x, 0)
+```
+
+### Implementation
+
+**AST** — new `ExprKind::Lambda(Vec<String>, Box<Expr>)` variant.
+
+**Parser** — in `parse_prefix`, detect `IDENT => ...` for single-param and `(params) => ...` for multi-param using lookahead (`is_lambda_params()`).
+
+**Resolver** — `on_lambda_start(span, params)` pushes a scope with sentinel `u16::MAX` slots for params. `on_lambda_end(span)` pops. Locals checked before builtins to allow variable shadowing.
+
+**Runtime** — `Heap::Lambda(LambdaDef)` stores params, body expr, env snapshot, and locals snapshot. `call_lambda` restores captures and evaluates body.
+
+---
+
+## 2.10 — Pipeline Builtins ✅
+
+### Built-in Functions
+
+| Function  | Signature                  | Behavior                                                  |
+| --------- | -------------------------- | --------------------------------------------------------- |
+| `map`     | `map(source, fn)`          | Transform each element. Eager on arrays, lazy on streams. |
+| `filter`  | `filter(source, fn)`       | Keep matching elements. Always lazy (builds pipeline).    |
+| `collect` | `collect(source)`          | Materialize lazy pipeline into array.                     |
+| `reduce`  | `reduce(source, fn, init)` | Fold into single value with accumulator.                  |
+| `sum`     | `sum(source)`              | Add all numeric elements.                                 |
+| `count`   | `count(source)`            | Count elements.                                           |
+
+All work with `|>` pipe operator: `source |> map(x => x * 2) |> filter(x => x > 10) |> take(5)`.
+
+### Implementation
+
+Added to `is_builtin()` in `builtins.rs`. `is_reserved_builtin()` only includes core builtins (print, json, etc.) — pipeline names like `sum`/`count` can still be used as variable names (locals take priority over builtins in resolver).
+
+---
+
+## 2.11 — Lazy Stream Pipelines ✅
+
+### What It Does
+
+When `map` or `filter` is called on a stream, it does NOT immediately iterate. Instead, it builds a `LazyStreamDef` — a chain of `LazyOp::Map(lambda)` / `LazyOp::Filter(lambda)` operations. Evaluation is deferred until a **terminal operation** forces it:
+
+- `take(n)` — collect first N values
+- `collect()` — materialize all values
+- `sum()` / `count()` / `reduce()` — aggregate
+
+```ryo
+// Nothing computed until take(4) forces evaluation:
+naturals() |> map(x => x * 2) |> filter(x => x > 100) |> take(4)
+// [102, 104, 106, 108]
+```
+
+### Implementation
+
+**Value system** — `LazyOp` enum (`Map(LambdaDef)`, `Filter(LambdaDef)`), `LazyStreamDef` struct (source `Value` + ops `Vec<LazyOp>`), `Heap::LazyStream(LazyStreamDef)` variant.
+
+**Executor** — `materialize_pipeline()` drives the source stream/array, applies ops per-item, and feeds a terminal. `apply_ops_to_items()` runs map/filter chains. `collect_stream_with_ops()` handles stream sources with lazy op chains.
 
 ---
 

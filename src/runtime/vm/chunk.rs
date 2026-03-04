@@ -52,9 +52,18 @@ impl Chunk {
 
     pub fn patch_jump(&mut self, at: usize, target: usize) {
         match &mut self.code[at].opcode {
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfNotNull(t) | OpCode::Jump(t) => *t = target,
+            OpCode::JumpIfFalse(t)
+            | OpCode::JumpIfNotNull(t)
+            | OpCode::Jump(t)
+            | OpCode::PushCatch(t) => *t = target,
             _ => panic!("patch_jump called on non-jump opcode"),
         }
+    }
+
+    pub fn write_push_catch(&mut self, span: Option<Span>) -> usize {
+        let at = self.code.len();
+        self.write(OpCode::PushCatch(usize::MAX), span);
+        at
     }
 
     /// Resolve `CallName(name, arity)` → `Call(fn_idx, arity)` for known user

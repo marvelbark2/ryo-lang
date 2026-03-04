@@ -1,7 +1,6 @@
 use ryo_lang::compiler::lexer::lex_all;
 use ryo_lang::compiler::parser::Parser;
 use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::Value;
 use ryo_lang::runtime::vm::{Vm, compile_fn_expr};
 
 fn parse_first_route_handler(src: &str) -> ryo_lang::compiler::ast::FnExpr {
@@ -35,10 +34,7 @@ fn vm_exec_arithmetic_return() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 7.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(7.0));
 }
 
 #[test]
@@ -53,10 +49,7 @@ fn vm_exec_string_concat_return() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Str(s) => assert_eq!(s.as_ref(), "ryo-lang"),
-        other => panic!("Expected Str, got {:?}", other),
-    }
+    assert_eq!(out.as_str_val(), Some("ryo-lang"));
 }
 
 #[test]
@@ -71,10 +64,7 @@ fn vm_exec_for_in_supported() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 6.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(6.0));
 }
 
 #[test]
@@ -89,10 +79,7 @@ fn vm_exec_let_and_assign() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 3.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(3.0));
 }
 
 #[test]
@@ -107,10 +94,7 @@ fn vm_exec_if_else_branching() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 10.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(10.0));
 }
 
 #[test]
@@ -137,10 +121,7 @@ fn vm_exec_while_loop_continue_break() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 23.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(23.0));
 }
 
 #[test]
@@ -155,10 +136,8 @@ fn vm_exec_builtin_call_text() {
     let mut vm = Vm::new();
     let out = vm.execute(&chunk).expect("VM execute failed");
 
-    match out {
-        Value::Response(r) => assert_eq!(r.body.as_ref(), "hello"),
-        other => panic!("Expected Response, got {:?}", other),
-    }
+    let r = out.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello");
 }
 
 #[test]
@@ -181,8 +160,5 @@ fn vm_exec_user_function_call() {
         .execute_fn_expr(&route.handler)
         .expect("VM execute failed");
 
-    match out {
-        Value::Number(n) => assert_eq!(n, 42.0),
-        other => panic!("Expected Number, got {:?}", other),
-    }
+    assert_eq!(out.as_number(), Some(42.0));
 }

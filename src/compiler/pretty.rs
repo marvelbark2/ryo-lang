@@ -48,7 +48,16 @@ impl<'a> Formatter<'a> {
     }
 
     fn fn_decl(&mut self, f: &FnDecl) -> fmt::Result {
-        self.line(format!("FnDecl {}({})", f.name, f.params.join(", ")))?;
+        let params_str = f
+            .params
+            .iter()
+            .map(|p| match &p.type_ann {
+                Some(t) => format!("{}: {}", p.name, t),
+                None => p.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.line(format!("FnDecl {}({})", f.name, params_str))?;
         self.with_indent(|this| this.block(&f.body))
     }
 
@@ -68,7 +77,16 @@ impl<'a> Formatter<'a> {
     }
 
     fn fn_expr(&mut self, fexpr: &FnExpr) -> fmt::Result {
-        self.line(format!("Fn({})", fexpr.params.join(", ")))?;
+        let params_str = fexpr
+            .params
+            .iter()
+            .map(|p| match &p.type_ann {
+                Some(t) => format!("{}: {}", p.name, t),
+                None => p.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.line(format!("Fn({})", params_str))?;
         self.with_indent(|this| this.block(&fexpr.body))
     }
 
@@ -152,6 +170,18 @@ impl<'a> Formatter<'a> {
                     this.line("Body")?;
                     this.with_indent(|this| this.block(body))
                 })
+            }
+            Stmt::Emit { value, .. } => {
+                self.line("Emit")?;
+                self.with_indent(|this| this.expr(value))
+            }
+            Stmt::EmitFrom { value, .. } => {
+                self.line("EmitFrom")?;
+                self.with_indent(|this| this.expr(value))
+            }
+            Stmt::Loop { body, .. } => {
+                self.line("Loop")?;
+                self.with_indent(|this| this.block(body))
             }
         }
     }
@@ -263,12 +293,20 @@ impl<'a> Formatter<'a> {
                     this.line("Expr")?;
                     this.with_indent(|this| this.expr(expr))?;
                     match handler {
-                        CatchHandler::Block(b) => {
-                            this.line("Handler(Block)")?;
+                        CatchHandler::Block(param, b) => {
+                            if let Some(name) = param {
+                                this.line(format!("Handler(Block, {name})"))?;
+                            } else {
+                                this.line("Handler(Block)")?;
+                            }
                             this.with_indent(|this| this.block(b))?;
                         }
-                        CatchHandler::Arrow(e) => {
-                            this.line("Handler(=>)")?;
+                        CatchHandler::Arrow(param, e) => {
+                            if let Some(name) = param {
+                                this.line(format!("Handler(=>, {name})"))?;
+                            } else {
+                                this.line("Handler(=>)")?;
+                            }
                             this.with_indent(|this| this.expr(e))?;
                         }
                     }
@@ -279,6 +317,24 @@ impl<'a> Formatter<'a> {
             ExprKind::Assign(name, value) => {
                 self.line(format!("Assign({})", name))?;
                 self.with_indent(|this| this.expr(value))
+            }
+            ExprKind::Pipe(left, right) => {
+                self.line("Pipe(|>)")?;
+                self.with_indent(|this| {
+                    this.line("Left")?;
+                    this.with_indent(|this| this.expr(left))?;
+                    this.line("Right")?;
+                    this.with_indent(|this| this.expr(right))?;
+                    Ok(())
+                })
+            }
+            ExprKind::Stream(body) => {
+                self.line("Stream")?;
+                self.with_indent(|this| this.block(body))
+            }
+            ExprKind::Lambda(params, body) => {
+                self.line(format!("Lambda({})", params.join(", ")))?;
+                self.with_indent(|this| this.expr(body))
             }
             ExprKind::Match { value, arms } => {
                 self.line("Match")?;

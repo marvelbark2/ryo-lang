@@ -1,0 +1,121 @@
+// loadtest.ryo
+// A tiny load-testing app for Ryo routes.
+// Routes are designed to measure different bottlenecks:
+// - pure fast response
+// - JSON encoding / object creation
+// - query parsing / null-coalesce
+// - CPU work (loop)
+// - (optional) recursion stress like fib
+
+// --- Helpers ---
+
+fn now_ms() {
+  // clock() exists as a builtin in your examples (returns number). :contentReference[oaicite:2]{index=2}
+  // We'll treat it as seconds-ish and convert to ms for readability.
+  return clock() * 1000
+}
+
+fn busy_loop(n) {
+  // Simple CPU burn: arithmetic + modulo
+  let x = 0
+  let i = 0
+  while i < n {
+    x = (x + i) % 1000003
+    i = i + 1
+  }
+  x
+}
+
+// Optional: recursion stress (use carefully in load tests)
+fn fib(n) {
+  if n <= 1 { return n }
+  fib(n - 1) + fib(n - 2)
+}
+
+// --- Server ---
+
+server {
+  // 1) Fastest possible: fixed text
+  get "/ping" {
+    return text("pong")
+  }
+
+  // 2) Small JSON payload (serialization + object building)
+  get "/json" {
+    return json({
+      ok: true,
+      service: "ryo-loadtest",
+      at_ms: now_ms()
+    })
+  }
+
+  // 3) Echo query params (exercises query extraction + ??)
+  // Declared query params become locals: "/echo?name&n" :contentReference[oaicite:3]{index=3}
+  get "/echo" (req) {
+    let name = req.query.name
+    let n = req.query.n
+    let who = name ?? "world"
+    let times = to_number(n ?? "1") catch => 1
+
+    return json({
+      hello: $"Hello {who}",
+      n: times
+    })
+  }
+
+  // 4) CPU route: burns CPU for `loops` iterations
+  // Example: /cpu?loops=500000
+  get "/cpu" (req) {
+    let loops_n = 500000
+    let start = now_ms()
+    let checksum = busy_loop(loops_n)
+    let took = now_ms() - start
+
+    return json({
+      loops: loops_n,
+      checksum: checksum,
+      took_ms: took
+    })
+  }
+
+  // 5) “Medium” payload (bigger JSON, more allocations)
+  // Example: /payload?size=200 (TODO, push method for arrays)
+  /**
+  get "/payload" (req) {
+    let sz = to_number(req.query.size ?? "50") catch => 50
+
+    let items = []
+    let i = 0
+    while i < sz {
+      items = push(items, {
+        id: i,
+        label: $"item-{i}",
+        ok: i % 2 == 0
+      })
+      i = i + 1
+    }
+
+    return json({
+      size: sz,
+      items: items
+    })
+  }
+  */
+  
+
+  // Example: /fib?n=25
+  get "/fib" (req) {
+    let k = to_number(req.query.n ?? "20") catch => 20
+    let start = clock()
+    let r = fib(k)
+    let took = (clock() - start) * 1000
+
+    return json({
+      n: k,
+      result: r,
+      took_ms: took
+    })
+  }
+
+  // in your Rust handler example you return 404 when no route matches. :contentReference[oaicite:4]{index=4}
+}

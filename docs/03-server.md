@@ -28,25 +28,25 @@ Running this file starts an HTTP server (default port `:3000`).
 server {
   get    "/users"     { }     // list
   post   "/users"     { }     // create
-  get    "/users/:id" { }     // read
-  put    "/users/:id" { }     // replace
-  patch  "/users/:id" { }     // update
-  delete "/users/:id" { }     // delete
+  get    "/users/{id}" { }     // read
+  put    "/users/{id}" { }     // replace
+  patch  "/users/{id}" { }     // update
+  delete "/users/{id}" { }     // delete
 }
 ```
 
 ### Path Parameters
 
-Declared with `:name` in the route — automatically available as local variables:
+Declared with `{name}` in the route — automatically available as local variables:
 
 ```ryo
-get "/users/:id" {
+get "/users/{id}" {
   // id is available here — extracted from the URL
   let user = db.find("users", id)
   return json(user)
 }
 
-get "/posts/:post_id/comments/:comment_id" {
+get "/posts/{post_id}/comments/{comment_id}" {
   // post_id and comment_id are both available
   let comment = db.find("comments", comment_id)
   return json(comment)
@@ -90,15 +90,15 @@ get "/advanced" (req) {
 
 #### `req` object shape
 
-| Field | Type | Description |
-|---|---|---|
-| `req.method` | string | `"GET"`, `"POST"`, etc. |
-| `req.path` | string | `/users/123` |
-| `req.query` | object | `{ name: "Ada", page: "1" }` |
-| `req.params` | object | `{ id: "123" }` |
+| Field         | Type   | Description                       |
+| ------------- | ------ | --------------------------------- |
+| `req.method`  | string | `"GET"`, `"POST"`, etc.           |
+| `req.path`    | string | `/users/123`                      |
+| `req.query`   | object | `{ name: "Ada", page: "1" }`      |
+| `req.params`  | object | `{ id: "123" }`                   |
 | `req.headers` | object | `{ Authorization: "Bearer ..." }` |
-| `req.body` | any | Parsed request body |
-| `req.ip` | string | Client IP address |
+| `req.body`    | any    | Parsed request body               |
+| `req.ip`      | string | Client IP address                 |
 
 ---
 
