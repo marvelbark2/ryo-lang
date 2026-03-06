@@ -3,10 +3,10 @@
 
 // ── Components ───────────────────────────────────────────────
 
-fn Layout(title, children) {
+fn Layout(x, children) {
   return html {
     <html>
-    <head><title>${title}</title></head>
+    <head><title>Texam</title></head>
     <body>
       <nav><a href="/">Home</a> <a href="/users">Users</a> <a href="/about">About</a></nav>
       <hr>
@@ -38,7 +38,7 @@ server {
   get "/" {
     let app_name = "Ryo"
     return html {
-      <Layout title={app_name}>
+      <Layout x={app_name}>
         <h1>${app_name}</h1>
         <p>Server-side HTML rendering with zero build step.</p>
       </Layout>
@@ -63,7 +63,7 @@ server {
     let logged_in = true
     let is_admin = false
     return html {
-      <Layout title="Status">
+      <Layout x="Status">
         {
           if logged_in {
             <p>Welcome back!</p>
@@ -90,7 +90,7 @@ server {
       { name: "Grace", role: "user" }
     ]
     return html {
-      <Layout title="Users">
+      <Layout x="Users">
         <h1>Users</h1>
         <ul>
           {
@@ -138,7 +138,7 @@ server {
   // ── Nested Components ──────────────────────────────────────
   get "/about" {
     return html {
-      <Layout title="About">
+      <Layout x="About">
         <Card title="What is Ryo?">
           <p>A language for building web servers.</p>
           <p>HTML is a first-class value.</p>

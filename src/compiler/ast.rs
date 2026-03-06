@@ -155,6 +155,23 @@ pub struct ServerDecl {
     pub span: Span,
     pub state: Vec<StateVar>,
     pub routes: Vec<RouteDecl>,
+    pub statics: Vec<StaticDir>,
+    pub middlewares: Vec<MiddlewareDecl>,
+}
+
+/// A `static "/public"` directive inside `server { }`.
+/// Serves files from the given directory path.
+#[derive(Debug, Clone)]
+pub struct StaticDir {
+    pub span: Span,
+    pub path: String,
+}
+
+/// A `use fn(req, next) { ... }` or `use middleware_name` directive.
+#[derive(Debug, Clone)]
+pub struct MiddlewareDecl {
+    pub span: Span,
+    pub handler: FnExpr,
 }
 
 /// A variable declared inside `server { state { name = expr } }`.

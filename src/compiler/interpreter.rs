@@ -151,6 +151,9 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         for r in &mut s.routes {
             self.walk_route(r)?;
         }
+        for mw in &mut s.middlewares {
+            self.walk_fn(&mut mw.handler)?;
+        }
         self.pass.on_server_end(s)?;
         Ok(())
     }

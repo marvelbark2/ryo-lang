@@ -54,6 +54,8 @@ pub enum TokenKind {
     KwHtml,
     KwState,
     KwThrow,
+    KwUse,
+    KwStatic,
 
     // punctuation / operators
     LBrace,
@@ -128,6 +130,8 @@ impl TokenKind {
             TokenKind::KwEvent => Some("event"),
             TokenKind::KwFrom => Some("from"),
             TokenKind::KwHtml => Some("html"),
+            TokenKind::KwUse => Some("use"),
+            TokenKind::KwStatic => Some("static"),
             _ => None,
         }
     }

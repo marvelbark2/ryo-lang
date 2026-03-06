@@ -40,6 +40,8 @@ struct ServerContext {
     call_resolutions: Arc<[Option<usize>]>,
     has_state: bool,
     vm_compilable: bool,
+    static_dirs: Vec<String>,
+    middlewares: Vec<crate::compiler::ast::FnExpr>,
 }
 
 pub async fn serve(
@@ -54,9 +56,24 @@ pub async fn serve(
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     let has_state = !program.server.state.is_empty();
+    let has_middlewares = !program.server.middlewares.is_empty();
     let vm_compilable = !has_state
+        && !has_middlewares
         && program.module_bindings.is_empty()
         && crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs);
+
+    let static_dirs: Vec<String> = program
+        .server
+        .statics
+        .iter()
+        .map(|s| s.path.clone())
+        .collect();
+    let middlewares: Vec<crate::compiler::ast::FnExpr> = program
+        .server
+        .middlewares
+        .iter()
+        .map(|m| m.handler.clone())
+        .collect();
 
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
@@ -66,6 +83,8 @@ pub async fn serve(
         call_resolutions: flat_call.clone(),
         has_state,
         vm_compilable,
+        static_dirs,
+        middlewares,
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -254,14 +273,21 @@ async fn handle_fast(
     let path = req.uri().path().to_string();
     let query = req.uri().query().map(|q| q.to_string());
 
+    // Static file serving: check if the path starts with any static dir prefix
+    if !ctx.static_dirs.is_empty() {
+        if let Some(resp) = try_serve_static(&ctx.static_dirs, &path) {
+            return resp;
+        }
+    }
+
     match execute_route_fast(ctx, path, method_h, query) {
         Ok((v, pending_events)) => {
-            // Dispatch queued events concurrently via the EventBus
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
             normalize_value_to_http(v)
         }
+        Err(e) if e == "Not Found" => text_response(StatusCode::NOT_FOUND, "Not Found"),
         Err(e) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("Runtime error: {e}"),
@@ -288,6 +314,55 @@ fn execute_route_fast(
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
     let path_params = crate::server::query::extract_path_params(&route.path, &path);
+
+    // Run middlewares (tree-walk only, skip VM fast path when middlewares present)
+    if !ctx.middlewares.is_empty() {
+        let mut exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+        exec.define_module_bindings(&ctx.program.module_bindings);
+        if ctx.has_state {
+            let state = get_or_init_state_fast(ctx)?;
+            exec.inject_state(&state);
+        }
+        exec.set_async_events(true);
+
+        let req_val = build_req_value(&method_h, &path, &query_map);
+
+        // Execute each middleware with (req). If it returns non-null, short-circuit.
+        for mw in &ctx.middlewares {
+            let mw_result = exec
+                .execute_fn_with_args(mw, &[req_val.clone()])
+                .map_err(|e| e.to_string())?;
+            if !mw_result.is_null() {
+                let pending = exec.take_pending_events();
+                return Ok((mw_result, pending));
+            }
+        }
+
+        // Middlewares passed — execute route handler
+        for (k, v) in &path_params {
+            exec.define_path_param(k, v);
+        }
+
+        let req_arg: Option<Value> = if route.handler.params.len() == 1 {
+            Some(req_val)
+        } else {
+            None
+        };
+
+        let result = if let Some(req_arg) = req_arg {
+            exec.execute_fn_with_args(&route.handler, &[req_arg])
+        } else {
+            exec.execute_fn(&route.handler)
+        }
+        .map_err(|e| e.to_string())?;
+
+        let pending = exec.take_pending_events();
+        return Ok((result, pending));
+    }
 
     if ctx.vm_compilable {
         let mut vm = Vm::with_functions(ctx.funcs.clone());
@@ -352,6 +427,93 @@ fn get_or_init_state_fast(ctx: &ServerContext) -> Result<HashMap<String, Value>,
         *cell.borrow_mut() = Some(state.clone());
         Ok(state)
     })
+}
+
+/// Try to serve a static file if the request path matches any static dir.
+/// `static "/public"` means requests to `/public/foo.js` serve `./public/foo.js`.
+fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<Full<Bytes>>> {
+    for dir in static_dirs {
+        let prefix = if dir.starts_with('/') {
+            dir.as_str()
+        } else {
+            return None;
+        };
+        if req_path.starts_with(prefix)
+            && (req_path.len() == prefix.len()
+                || req_path.as_bytes().get(prefix.len()) == Some(&b'/'))
+        {
+            // Map URL path to filesystem path (strip leading /)
+            let fs_path = &req_path[1..]; // "/public/foo.js" → "public/foo.js"
+
+            // Prevent path traversal
+            if fs_path.contains("..") {
+                return Some(text_response(StatusCode::FORBIDDEN, "Forbidden"));
+            }
+
+            let path = std::path::Path::new(fs_path);
+            if path.is_file() {
+                match std::fs::read(path) {
+                    Ok(contents) => {
+                        let mime = guess_content_type(fs_path);
+                        let resp = Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", mime)
+                            .body(Full::new(Bytes::from(contents)))
+                            .unwrap();
+                        return Some(resp);
+                    }
+                    Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
+                }
+            }
+            // Path matches prefix but file not found — don't match other dirs
+            return Some(text_response(StatusCode::NOT_FOUND, "Not Found"));
+        }
+    }
+    None
+}
+
+fn guess_content_type(path: &str) -> &'static str {
+    if let Some(ext) = path.rsplit('.').next() {
+        match ext {
+            "html" | "htm" => "text/html; charset=utf-8",
+            "css" => "text/css; charset=utf-8",
+            "js" | "mjs" => "application/javascript; charset=utf-8",
+            "json" => "application/json; charset=utf-8",
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "svg" => "image/svg+xml",
+            "ico" => "image/x-icon",
+            "woff" => "font/woff",
+            "woff2" => "font/woff2",
+            "ttf" => "font/ttf",
+            "txt" => "text/plain; charset=utf-8",
+            "xml" => "application/xml; charset=utf-8",
+            "pdf" => "application/pdf",
+            "wasm" => "application/wasm",
+            _ => "application/octet-stream",
+        }
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Build a request Value map (used by middlewares and route handlers).
+fn build_req_value(
+    method_h: &Method,
+    path: &str,
+    query_map: &std::collections::HashMap<String, String>,
+) -> Value {
+    let mut req = std::collections::HashMap::new();
+    req.insert(Rc::<str>::from("method"), Value::str(method_h.as_str()));
+    req.insert(Rc::<str>::from("path"), Value::str(path));
+
+    let mut qmap = std::collections::HashMap::new();
+    for (k, v) in query_map {
+        qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v.as_str()));
+    }
+    req.insert(Rc::<str>::from("query"), Value::map(qmap));
+    Value::map(req)
 }
 
 fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {

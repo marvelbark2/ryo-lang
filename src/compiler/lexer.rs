@@ -393,6 +393,8 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "html" => KwHtml,
         "state" => KwState,
         "throw" => KwThrow,
+        "use" => KwUse,
+        "static" => KwStatic,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

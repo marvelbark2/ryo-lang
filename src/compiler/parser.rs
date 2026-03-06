@@ -178,6 +178,8 @@ impl Parser {
                 span: Span { start: 0, end: 0 },
                 state: Vec::new(),
                 routes: Vec::new(),
+                statics: Vec::new(),
+                middlewares: Vec::new(),
             }
         };
 
@@ -577,9 +579,17 @@ impl Parser {
         }
 
         let mut routes = Vec::new();
+        let mut statics = Vec::new();
+        let mut middlewares = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             if self.peek().kind.is_route_method() {
                 routes.push(self.parse_route_decl()?);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwStatic) {
+                statics.push(self.parse_static_dir()?);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwUse) {
+                middlewares.push(self.parse_middleware_decl()?);
                 self.consume_opt_semi();
             } else if self.match_kind(&TokenKind::Semi) {
                 continue;
@@ -598,6 +608,8 @@ impl Parser {
             span: Span::join(start, end),
             state,
             routes,
+            statics,
+            middlewares,
         })
     }
 
@@ -678,6 +690,53 @@ impl Parser {
             body.stmts.insert(0, stmt);
         }
     }
+
+    /// Parse `static "/public"` inside server block.
+    fn parse_static_dir(&mut self) -> Result<StaticDir, ParseError> {
+        let start = self.expect(&TokenKind::KwStatic, "Expected 'static'")?.span;
+        let (end, path) = self.expect_string()?;
+        Ok(StaticDir {
+            span: Span::join(start, end),
+            path,
+        })
+    }
+
+    /// Parse `use fn(req, next) { ... }` or `use (req, next) { ... }` inside server block.
+    fn parse_middleware_decl(&mut self) -> Result<MiddlewareDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwUse, "Expected 'use'")?.span;
+        let handler = self.parse_middleware_fn()?;
+        let span = Span::join(start, handler.span);
+        Ok(MiddlewareDecl { span, handler })
+    }
+
+    fn parse_middleware_fn(&mut self) -> Result<FnExpr, ParseError> {
+        let start = self.peek().span;
+        // Accept both `fn(req, next) { ... }` and `(req, next) { ... }`
+        if self.check(&TokenKind::KwFn) {
+            self.next(); // consume 'fn'
+        }
+        self.expect(&TokenKind::LParen, "Expected '(' for middleware params")?;
+        let mut params = Vec::new();
+        if !self.check(&TokenKind::RParen) {
+            loop {
+                params.push(self.parse_param()?);
+                if self.match_kind(&TokenKind::Comma) {
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RParen, "Expected ')' after middleware params")?;
+        let body = self.parse_block()?;
+        let span = Span::join(start, body.span);
+        Ok(FnExpr {
+            span,
+            params,
+            body,
+            local_count: 0,
+        })
+    }
+
     fn parse_route_handler_expr(&mut self, path_params: Vec<String>) -> Result<FnExpr, ParseError> {
         let start = self.peek().span;
         let (params, mut body) = if self.check(&TokenKind::LParen) {

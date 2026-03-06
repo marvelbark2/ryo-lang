@@ -195,9 +195,18 @@ impl Executor {
     }
 
     pub fn execute_fn(&mut self, f: &FnExpr) -> Result<Value, String> {
+        self.execute_fn_with_args(f, &[])
+    }
+
+    pub fn execute_fn_with_args(&mut self, f: &FnExpr, args: &[Value]) -> Result<Value, String> {
         self.env.begin_scope();
+        // Bind params to args
+        for (i, param) in f.params.iter().enumerate() {
+            let val = args.get(i).cloned().unwrap_or(Value::null());
+            self.env.define(param.name.clone(), val);
+        }
         self.defer_stack.push(Vec::new());
-        let result = self.execute_block(&f.body);
+        let result = self.execute_block_val(&f.body);
 
         // Run deferred blocks in LIFO order.
         let defers = self.defer_stack.pop().unwrap_or_default();
@@ -208,7 +217,7 @@ impl Executor {
         self.env.end_scope();
 
         match result {
-            Ok(_) => Ok(Value::null()),
+            Ok(v) => Ok(v),
             Err(RuntimeControl::Return(v)) => Ok(v),
             Err(RuntimeControl::Error(e)) => Err(e),
             Err(RuntimeControl::Throw(v)) => Err(format!("Uncaught throw: {}", v.stringify())),
@@ -238,6 +247,15 @@ impl Executor {
 
         let base = self.locals_slab.len();
 
+        eprintln!(
+            "[DEBUG USERFN] fn_idx={}, base={}, slot_count={}, param_count={}, args={:?}",
+            fn_idx,
+            base,
+            slot_count,
+            param_count,
+            args.iter().map(|v| v.stringify()).collect::<Vec<_>>()
+        );
+
         // Extend slab with Null — safe, cheap when capacity is sufficient.
         self.locals_slab.resize(base + slot_count, Value::null());
 
@@ -262,7 +280,7 @@ impl Executor {
         self.defer_stack.push(Vec::new());
 
         // SAFETY: body points into Arc<FunctionRegistry> which outlives this call.
-        let result = unsafe { self.execute_block(&*body) };
+        let result = unsafe { self.execute_block_val(&*body) };
 
         // Run deferred blocks in LIFO order, regardless of how the function exited.
         let defers = self.defer_stack.pop().unwrap_or_default();
@@ -275,7 +293,7 @@ impl Executor {
         self.locals_slab.truncate(base);
 
         let value = match result {
-            Ok(()) => Value::null(),
+            Ok(v) => v,
             Err(RuntimeControl::Return(v)) => v,
             Err(other) => return Err(other),
         };
@@ -293,6 +311,29 @@ impl Executor {
             self.execute_stmt(stmt)?;
         }
         Ok(())
+    }
+
+    /// Like execute_block, but returns the value of the last Stmt::Expr.
+    /// Used for function bodies so `fn foo() { 42 }` implicitly returns 42.
+    fn execute_block_val(&mut self, block: &Block) -> Result<Value, RuntimeControl> {
+        let stmts = &block.stmts;
+        if stmts.is_empty() {
+            return Ok(Value::null());
+        }
+
+        let (init, last) = (&stmts[..stmts.len() - 1], &stmts[stmts.len() - 1]);
+
+        for s in init {
+            self.execute_stmt(s)?;
+        }
+
+        match last {
+            Stmt::Expr { expr, .. } => self.eval_expr(expr),
+            other => {
+                self.execute_stmt(other)?;
+                Ok(Value::null())
+            }
+        }
     }
 
     fn execute_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeControl> {
@@ -1298,6 +1339,15 @@ impl Executor {
                 {
                     let idx = frame.base + slot as usize;
                     let val = &self.locals_slab[idx];
+                    eprintln!(
+                        "[DEBUG IDENT] name={}, expr_id={}, slot={}, frame_base={}, idx={}, val={}",
+                        name,
+                        id,
+                        slot,
+                        frame.base,
+                        idx,
+                        val.stringify()
+                    );
                     return Ok(val.clone()); // or your scalar fast-path
                 }
 
@@ -2091,8 +2141,21 @@ impl Executor {
                 // Always pass children as the last argument
                 arg_vals.push(children_val);
 
+                eprintln!(
+                    "[DEBUG COMPONENT] name={}, arg_vals={:?}, frames={}, slab_len={}",
+                    name,
+                    arg_vals.iter().map(|v| v.stringify()).collect::<Vec<_>>(),
+                    self.frames.len(),
+                    self.locals_slab.len()
+                );
+
                 // Call the component function
                 let result = if let Some(fn_idx) = self.funcs.get_index(name) {
+                    eprintln!(
+                        "[DEBUG COMPONENT] fn_idx={}, local_count={}",
+                        fn_idx,
+                        self.funcs.get(fn_idx).local_count
+                    );
                     self.execute_user_fn(fn_idx, &arg_vals)?
                 } else {
                     return Err(RuntimeControl::Error(format!("Unknown component '{name}'")));

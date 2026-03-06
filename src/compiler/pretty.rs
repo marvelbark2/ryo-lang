@@ -114,6 +114,13 @@ impl<'a> Formatter<'a> {
     fn server(&mut self, s: &ServerDecl) -> fmt::Result {
         self.line("ServerDecl")?;
         self.with_indent(|this| {
+            for sd in &s.statics {
+                this.line(format!("Static \"{}\"", sd.path))?;
+            }
+            for mw in &s.middlewares {
+                this.line("Use")?;
+                this.with_indent(|this| this.fn_expr(&mw.handler))?;
+            }
             for r in &s.routes {
                 this.route(r)?;
             }
