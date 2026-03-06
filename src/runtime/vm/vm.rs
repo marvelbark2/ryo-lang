@@ -93,6 +93,9 @@ pub struct Vm {
     memo_flags: Vec<bool>,
     /// Per-function memoization cache: fn_index → (args → result).
     memo_cache: Vec<HashMap<Vec<Value>, Value>>,
+    /// Cache for route-handler chunks (keyed by FnExpr span start+end).
+    /// Compiled once on first request, reused on subsequent requests.
+    route_cache: HashMap<(usize, usize), Rc<Chunk>>,
     #[cfg(feature = "vm-trace")]
     trace: TraceState,
 }
@@ -124,15 +127,39 @@ impl Vm {
         self.path_params.insert(name.to_string(), value.to_string());
     }
 
-    pub fn execute_fn_expr(&mut self, f: &crate::compiler::ast::FnExpr) -> Result<Value, VmError> {
+    /// Reset per-request state while keeping compiled fn_cache and route_cache intact.
+    /// This avoids recompilation on subsequent requests when the Vm is reused.
+    pub fn reset_for_request(&mut self) {
+        self.stack.clear();
+        self.globals.clear();
+        self.path_params.clear();
+        // fn_cache, route_cache, memo_flags, memo_cache are kept.
+    }
+
+    /// Look up or compile+cache a route handler chunk.
+    fn get_or_compile_route(
+        &mut self,
+        f: &crate::compiler::ast::FnExpr,
+    ) -> Result<Rc<Chunk>, VmError> {
+        let key = (f.span.start, f.span.end);
+        if let Some(cached) = self.route_cache.get(&key) {
+            return Ok(cached.clone());
+        }
         let mut chunk = compile_fn_expr(f).map_err(|e| VmError::new(e.message, e.span))?;
         if let Some(funcs) = &self.funcs {
             chunk.link(funcs);
         }
         chunk.optimize();
+        let rc = Rc::new(chunk);
+        self.route_cache.insert(key, rc.clone());
+        Ok(rc)
+    }
+
+    pub fn execute_fn_expr(&mut self, f: &crate::compiler::ast::FnExpr) -> Result<Value, VmError> {
+        let chunk = self.get_or_compile_route(f)?;
         self.ensure_fn_cache();
         self.stack.clear();
-        self.run(Rc::new(chunk), 0)
+        self.run(chunk, 0)
     }
 
     pub fn execute_fn_expr_with_args(
@@ -140,17 +167,13 @@ impl Vm {
         f: &crate::compiler::ast::FnExpr,
         args: &[Value],
     ) -> Result<Value, VmError> {
-        let mut chunk = compile_fn_expr(f).map_err(|e| VmError::new(e.message, e.span))?;
-        if let Some(funcs) = &self.funcs {
-            chunk.link(funcs);
-        }
-        chunk.optimize();
+        let chunk = self.get_or_compile_route(f)?;
         self.ensure_fn_cache();
         self.stack.clear();
         for a in args {
             self.stack.push(a.clone());
         }
-        self.run(Rc::new(chunk), args.len())
+        self.run(chunk, args.len())
     }
 
     pub fn execute(&mut self, chunk: &Chunk) -> Result<Value, VmError> {

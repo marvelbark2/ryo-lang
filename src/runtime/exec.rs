@@ -247,15 +247,6 @@ impl Executor {
 
         let base = self.locals_slab.len();
 
-        eprintln!(
-            "[DEBUG USERFN] fn_idx={}, base={}, slot_count={}, param_count={}, args={:?}",
-            fn_idx,
-            base,
-            slot_count,
-            param_count,
-            args.iter().map(|v| v.stringify()).collect::<Vec<_>>()
-        );
-
         // Extend slab with Null — safe, cheap when capacity is sufficient.
         self.locals_slab.resize(base + slot_count, Value::null());
 
@@ -1339,16 +1330,7 @@ impl Executor {
                 {
                     let idx = frame.base + slot as usize;
                     let val = &self.locals_slab[idx];
-                    eprintln!(
-                        "[DEBUG IDENT] name={}, expr_id={}, slot={}, frame_base={}, idx={}, val={}",
-                        name,
-                        id,
-                        slot,
-                        frame.base,
-                        idx,
-                        val.stringify()
-                    );
-                    return Ok(val.clone()); // or your scalar fast-path
+                    return Ok(val.clone());
                 }
 
                 // 2) Otherwise, fallback to env (globals/top-level)
@@ -2141,21 +2123,8 @@ impl Executor {
                 // Always pass children as the last argument
                 arg_vals.push(children_val);
 
-                eprintln!(
-                    "[DEBUG COMPONENT] name={}, arg_vals={:?}, frames={}, slab_len={}",
-                    name,
-                    arg_vals.iter().map(|v| v.stringify()).collect::<Vec<_>>(),
-                    self.frames.len(),
-                    self.locals_slab.len()
-                );
-
                 // Call the component function
                 let result = if let Some(fn_idx) = self.funcs.get_index(name) {
-                    eprintln!(
-                        "[DEBUG COMPONENT] fn_idx={}, local_count={}",
-                        fn_idx,
-                        self.funcs.get(fn_idx).local_count
-                    );
                     self.execute_user_fn(fn_idx, &arg_vals)?
                 } else {
                     return Err(RuntimeControl::Error(format!("Unknown component '{name}'")));

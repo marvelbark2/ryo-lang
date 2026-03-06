@@ -29,6 +29,9 @@ use crate::{
 // each worker thread lazily evaluates state expressions on first use.
 thread_local! {
     static SERVER_STATE: RefCell<Option<HashMap<String, Value>>> = RefCell::new(None);
+    /// Thread-local VM reuse: keeps compiled fn_cache and route_cache alive
+    /// across requests, eliminating per-request AST→bytecode compilation.
+    static VM_CACHE: RefCell<Option<Vm>> = RefCell::new(None);
 }
 
 /// Pre-computed, immutable state shared across all requests (zero per-request alloc).
@@ -365,18 +368,23 @@ fn execute_route_fast(
     }
 
     if ctx.vm_compilable {
-        let mut vm = Vm::with_functions(ctx.funcs.clone());
         let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map);
 
-        for (k, v) in &path_params {
-            vm.define_path_param(k, v);
-        }
+        let vm_result = VM_CACHE.with(|cell| {
+            let mut opt = cell.borrow_mut();
+            let vm = opt.get_or_insert_with(|| Vm::with_functions(ctx.funcs.clone()));
+            vm.reset_for_request();
 
-        let vm_result = if let Some(req_arg) = vm_req_arg {
-            vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
-        } else {
-            vm.execute_fn_expr(&route.handler)
-        };
+            for (k, v) in &path_params {
+                vm.define_path_param(k, v);
+            }
+
+            if let Some(req_arg) = vm_req_arg {
+                vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
+            } else {
+                vm.execute_fn_expr(&route.handler)
+            }
+        });
 
         vm_result
             .map(|v| (v, Vec::new()))
