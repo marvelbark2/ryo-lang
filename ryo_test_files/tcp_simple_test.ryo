@@ -1,0 +1,27 @@
+// Simple TCP test: connect, send, read one response, close
+import { connect } from "std/net/tcp"
+
+server {
+  get "/t" {
+    let sock = connect("localhost", 9000) catch (err) {
+      print($"Error connecting to TCP server: {err.message}")
+    }
+    print($"Socket: {sock}")
+    if sock == null {
+      print("Connection failed")
+    } else {
+      print("Connected!")
+      sock.send("STATUS\n")
+      print("Sent data, reading response...")
+      
+      // Read one chunk via the socket's resource handle
+      let chunks = sock.incoming() |> take(1)
+      let response = chunks[0] ?? "No response"
+
+      sock.close()
+      return text(response)    
+    }
+
+    return text("TCP test done")
+  }
+}

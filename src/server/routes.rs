@@ -1,44 +1,39 @@
-use std::{
-    collections::HashMap,
-    hash::{Hash, Hasher},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 use crate::compiler::ast::{HttpMethod, Program, RouteDecl};
 
 #[derive(Clone)]
 pub struct Router {
-    exact: HashMap<RouteKey, Arc<RouteDecl>>,
+    // Two-level map: method → (path → route).
+    // The inner HashMap<Arc<str>, _> supports .get(&str) via Arc<str>: Borrow<str>,
+    // so lookups are zero-alloc.
+    exact: HashMap<HttpMethod, HashMap<Arc<str>, Arc<RouteDecl>>>,
 }
 
 impl Router {
     pub fn compile(program: &Program) -> Self {
-        let mut exact = HashMap::new();
+        let mut exact: HashMap<HttpMethod, HashMap<Arc<str>, Arc<RouteDecl>>> = HashMap::new();
 
         for r in &program.server.routes {
-            let key = RouteKey {
-                method: r.method,
-                path: Arc::<str>::from(r.path.as_str()),
-            };
-            exact.insert(key, Arc::new(r.clone()));
+            exact
+                .entry(r.method)
+                .or_default()
+                .insert(Arc::<str>::from(r.path.as_str()), Arc::new(r.clone()));
         }
 
         Self { exact }
     }
 
     pub fn find_exact(&self, method: HttpMethod, path: &str) -> Option<Arc<RouteDecl>> {
-        let key = RouteKey {
-            method,
-            path: Arc::<str>::from(path),
-        };
+        if let Some(by_path) = self.exact.get(&method) {
+            // Zero-alloc lookup: Arc<str> implements Borrow<str>
+            if let Some(route) = by_path.get(path) {
+                return Some(route.clone());
+            }
 
-        let route = self.exact.get(&key).cloned();
-        if let Some(route) = route {
-            return Some(route.clone());
-        } else {
-            // No exact match found. Check for path parameters.
-            for (k, v) in &self.exact {
-                if k.method == method && Self::match_path(&k.path, path) {
+            // No exact match — check for path parameters (linear scan).
+            for (k, v) in by_path {
+                if Self::match_path(k, path) {
                     return Some(v.clone());
                 }
             }
@@ -63,27 +58,5 @@ impl Router {
             }
         }
         true
-    }
-}
-
-#[derive(Clone)]
-struct RouteKey {
-    method: HttpMethod,
-    path: Arc<str>,
-}
-
-// We need Hash/Eq for RouteKey to use as HashMap key.
-impl PartialEq for RouteKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.method == other.method && self.path.as_ref() == other.path.as_ref()
-    }
-}
-impl Eq for RouteKey {}
-
-impl Hash for RouteKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        // method is an enum; we can hash its discriminant by casting
-        (self.method as u8).hash(state);
-        self.path.as_ref().hash(state);
     }
 }

@@ -40,11 +40,61 @@ impl<'a> Formatter<'a> {
     fn program(&mut self, p: &Program) -> fmt::Result {
         self.line("Program")?;
         self.with_indent(|this| {
+            for imp in &p.imports {
+                match &imp.kind {
+                    ImportKind::Named(names) => {
+                        this.line(format!(
+                            "Import {{ {} }} from \"{}\"",
+                            names.join(", "),
+                            imp.path
+                        ))?;
+                    }
+                    ImportKind::Module(alias) => {
+                        this.line(format!("Import {} from \"{}\"", alias, imp.path))?;
+                    }
+                }
+            }
+            for s in &p.structs {
+                this.struct_decl(s)?;
+            }
             for f in &p.functions {
                 this.fn_decl(f)?;
             }
+            for m in &p.methods {
+                this.method_decl(m)?;
+            }
             this.server(&p.server)
         })
+    }
+
+    fn struct_decl(&mut self, s: &StructDecl) -> fmt::Result {
+        let fields_str = s
+            .fields
+            .iter()
+            .map(|f| match &f.type_ann {
+                Some(t) => format!("{}: {}", f.name, t),
+                None => f.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.line(format!("StructDecl {} {{ {} }}", s.name, fields_str))
+    }
+
+    fn method_decl(&mut self, m: &MethodDecl) -> fmt::Result {
+        let params_str = m
+            .params
+            .iter()
+            .map(|p| match &p.type_ann {
+                Some(t) => format!("{}: {}", p.name, t),
+                None => p.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.line(format!(
+            "MethodDecl ({}: {}) {}({})",
+            m.receiver_name, m.receiver_type, m.name, params_str
+        ))?;
+        self.with_indent(|this| this.block(&m.body))
     }
 
     fn fn_decl(&mut self, f: &FnDecl) -> fmt::Result {
@@ -182,6 +232,18 @@ impl<'a> Formatter<'a> {
             Stmt::Loop { body, .. } => {
                 self.line("Loop")?;
                 self.with_indent(|this| this.block(body))
+            }
+            Stmt::EmitEvent { .. } => {
+                self.line("EmitEvent")?;
+                Ok(())
+            }
+            Stmt::Defer { body, .. } => {
+                self.line("Defer")?;
+                self.with_indent(|this| this.block(body))
+            }
+            Stmt::Throw { value, .. } => {
+                self.line("Throw")?;
+                self.with_indent(|this| this.expr(value))
             }
         }
     }
@@ -352,6 +414,41 @@ impl<'a> Formatter<'a> {
                     Ok(())
                 })
             }
+
+            ExprKind::StructInit(name, fields) => {
+                self.line(format!("StructInit {}", name))?;
+                self.with_indent(|this| {
+                    for (fname, val) in fields {
+                        this.line(format!("{}:", fname))?;
+                        this.with_indent(|this| this.expr(val))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::FieldAssign(obj, field, value) => {
+                self.line(format!("FieldAssign .{}", field))?;
+                self.with_indent(|this| {
+                    this.line("Object")?;
+                    this.with_indent(|this| this.expr(obj))?;
+                    this.line("Value")?;
+                    this.with_indent(|this| this.expr(value))
+                })
+            }
+
+            ExprKind::IndexAssign(obj, idx, value) => {
+                self.line("IndexAssign")?;
+                self.with_indent(|this| {
+                    this.line("Object")?;
+                    this.with_indent(|this| this.expr(obj))?;
+                    this.line("Index")?;
+                    this.with_indent(|this| this.expr(idx))?;
+                    this.line("Value")?;
+                    this.with_indent(|this| this.expr(value))
+                })
+            }
+
+            ExprKind::Html(_nodes) => self.line("Html { ... }"),
         }
     }
 }

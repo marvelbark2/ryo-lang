@@ -1,13 +1,20 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::compiler::ast::{
-    BinOp, Block, CatchHandler, Expr, ExprKind, FnDecl, FnExpr, Pattern, Stmt, UnOp,
+    BinOp, Block, CatchHandler, Expr, ExprKind, FnDecl, FnExpr, Pattern, RouteDecl, Stmt, UnOp,
 };
+use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
 
 use super::chunk::Chunk;
 use super::error::VmCompileError;
 use super::opcode::OpCode;
+
+/// Helper: check if the last emitted opcode is a Return.
+fn ends_with_return(chunk: &Chunk) -> bool {
+    matches!(chunk.code.last(), Some(OpCode::Return))
+}
 
 pub fn compile_fn_expr(f: &FnExpr) -> Result<Chunk, VmCompileError> {
     let param_names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
@@ -35,6 +42,12 @@ pub fn compile_fn_decl(f: &FnDecl) -> Result<Chunk, VmCompileError> {
 
     compiler.chunk.local_count = compiler.next_local;
     Ok(compiler.chunk)
+}
+
+/// Check if all routes + all functions are VM-compilable (done once at startup).
+pub fn compile_fn_expr_all_routes(routes: &[RouteDecl], funcs: &Arc<FunctionRegistry>) -> bool {
+    routes.iter().all(|r| compile_fn_expr(&r.handler).is_ok())
+        && funcs.funcs.iter().all(|f| compile_fn_decl(f).is_ok())
 }
 
 struct LoopContext {
@@ -86,8 +99,9 @@ impl Compiler {
                 name, init, span, ..
             } => {
                 if matches!(init.kind, ExprKind::Null) {
+                    let si = self.chunk.intern_string(name);
                     self.chunk
-                        .write(OpCode::PathParamOrNull(name.clone()), Some(init.span));
+                        .write(OpCode::PathParamOrNull(si), Some(init.span));
                 } else {
                     self.compile_expr(init)?;
                 }
@@ -96,8 +110,8 @@ impl Compiler {
                     self.chunk.write(OpCode::SetLocal(slot), Some(*span));
                     self.chunk.write(OpCode::Pop, Some(*span));
                 } else {
-                    self.chunk
-                        .write(OpCode::DefineGlobal(name.clone()), Some(*span));
+                    let si = self.chunk.intern_string(name);
+                    self.chunk.write(OpCode::DefineGlobal(si), Some(*span));
                 }
                 Ok(())
             }
@@ -155,7 +169,7 @@ impl Compiler {
                 });
 
                 self.compile_block(body)?;
-                self.chunk.write(OpCode::Jump(cond_ip), Some(*span));
+                self.chunk.write(OpCode::Jump(cond_ip as u32), Some(*span));
 
                 let loop_exit = self.chunk.code.len();
                 self.chunk.patch_jump(exit_jump, loop_exit);
@@ -256,7 +270,7 @@ impl Compiler {
                 self.chunk.write(OpCode::Add, Some(*span));
                 self.chunk.write(OpCode::SetLocal(idx_slot), Some(*span));
                 self.chunk.write(OpCode::Pop, Some(*span));
-                self.chunk.write(OpCode::Jump(cond_ip), Some(*span));
+                self.chunk.write(OpCode::Jump(cond_ip as u32), Some(*span));
 
                 let loop_exit = self.chunk.code.len();
                 self.chunk.patch_jump(exit_jump, loop_exit);
@@ -292,7 +306,8 @@ impl Compiler {
                 });
 
                 self.compile_block(body)?;
-                self.chunk.write(OpCode::Jump(loop_start), Some(*span));
+                self.chunk
+                    .write(OpCode::Jump(loop_start as u32), Some(*span));
 
                 let after_loop = self.chunk.code.len();
                 let ctx = self.loops.pop().expect("loop stack underflow");
@@ -304,6 +319,21 @@ impl Compiler {
                 }
                 Ok(())
             }
+
+            Stmt::EmitEvent { span, .. } => Err(VmCompileError::new(
+                "EmitEvent not supported in VM — use tree-walk executor",
+                Some(*span),
+            )),
+
+            Stmt::Defer { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'defer' yet",
+                Some(*span),
+            )),
+
+            Stmt::Throw { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'throw' yet",
+                Some(*span),
+            )),
         }
     }
 
@@ -333,8 +363,8 @@ impl Compiler {
                 if let Some(slot) = self.resolve_local(name) {
                     self.chunk.write(OpCode::GetLocal(slot), Some(expr.span));
                 } else {
-                    self.chunk
-                        .write(OpCode::GetGlobal(name.clone()), Some(expr.span));
+                    let si = self.chunk.intern_string(name);
+                    self.chunk.write(OpCode::GetGlobal(si), Some(expr.span));
                 }
             }
             ExprKind::Unary(op, rhs) => {
@@ -370,8 +400,8 @@ impl Compiler {
                 if let Some(slot) = self.resolve_local(name) {
                     self.chunk.write(OpCode::SetLocal(slot), Some(expr.span));
                 } else {
-                    self.chunk
-                        .write(OpCode::SetGlobal(name.clone()), Some(expr.span));
+                    let si = self.chunk.intern_string(name);
+                    self.chunk.write(OpCode::SetGlobal(si), Some(expr.span));
                 }
             }
             ExprKind::Call(callee, args) => {
@@ -379,12 +409,14 @@ impl Compiler {
                     self.compile_expr(arg)?;
                 }
                 if let ExprKind::Ident(name) = &callee.kind {
+                    let si = self.chunk.intern_string(name);
                     self.chunk
-                        .write(OpCode::CallName(name.clone(), args.len()), Some(expr.span));
+                        .write(OpCode::CallName(si, args.len() as u8), Some(expr.span));
                 } else if let ExprKind::Member(recv_expr, method) = &callee.kind {
                     self.compile_expr(recv_expr)?;
+                    let si = self.chunk.intern_string(method);
                     self.chunk.write(
-                        OpCode::CallNative(method.clone(), args.len()),
+                        OpCode::CallNative(si, args.len() as u8),
                         Some(recv_expr.span),
                     );
                 } else {
@@ -403,7 +435,7 @@ impl Compiler {
                     self.compile_expr(item)?;
                 }
                 self.chunk
-                    .write(OpCode::MakeList(items.len()), Some(expr.span));
+                    .write(OpCode::MakeList(items.len() as u16), Some(expr.span));
             }
             ExprKind::Map(entries) => {
                 let mut keys = Vec::with_capacity(entries.len());
@@ -414,17 +446,18 @@ impl Compiler {
                     });
                     self.compile_expr(val_expr)?;
                 }
-                self.chunk.write(OpCode::MakeMap(keys), Some(expr.span));
+                let ki = self.chunk.add_map_keys(keys);
+                self.chunk.write(OpCode::MakeMap(ki), Some(expr.span));
             }
             ExprKind::Member(obj, name) => {
                 self.compile_expr(obj)?;
-                self.chunk
-                    .write(OpCode::Member(name.clone()), Some(expr.span));
+                let si = self.chunk.intern_string(name);
+                self.chunk.write(OpCode::Member(si), Some(expr.span));
             }
             ExprKind::OptMember(obj, name) => {
                 self.compile_expr(obj)?;
-                self.chunk
-                    .write(OpCode::OptMember(name.clone()), Some(expr.span));
+                let si = self.chunk.intern_string(name);
+                self.chunk.write(OpCode::OptMember(si), Some(expr.span));
             }
             ExprKind::Index(obj, idx) => {
                 self.compile_expr(obj)?;
@@ -554,6 +587,30 @@ impl Compiler {
                     Some(expr.span),
                 ));
             }
+            ExprKind::StructInit(_, _) => {
+                return Err(VmCompileError::new(
+                    "VM does not support struct init yet",
+                    Some(expr.span),
+                ));
+            }
+            ExprKind::FieldAssign(_, _, _) => {
+                return Err(VmCompileError::new(
+                    "VM does not support field assignment yet",
+                    Some(expr.span),
+                ));
+            }
+            ExprKind::IndexAssign(_, _, _) => {
+                return Err(VmCompileError::new(
+                    "VM does not support index assignment yet",
+                    Some(expr.span),
+                ));
+            }
+            ExprKind::Html(_) => {
+                return Err(VmCompileError::new(
+                    "VM does not support html yet",
+                    Some(expr.span),
+                ));
+            }
         }
 
         Ok(())
@@ -616,9 +673,4 @@ impl Compiler {
     }
 }
 
-fn ends_with_return(chunk: &Chunk) -> bool {
-    matches!(
-        chunk.code.last().map(|ins| &ins.opcode),
-        Some(OpCode::Return)
-    )
-}
+// ends_with_return is now defined at the top of the file.

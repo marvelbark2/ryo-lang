@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::compiler::ast::*;
 use crate::compiler::interpreter::{AstPass, run_pass};
@@ -22,6 +23,14 @@ pub struct Resolver {
     next_slot: u16,
     // function name -> index in the FunctionRegistry Vec
     fn_indices: HashMap<String, usize>,
+    // known struct names
+    struct_names: HashSet<String>,
+    // known event names
+    event_names: HashSet<String>,
+    // known module aliases (import math from "std/math" → "math")
+    module_aliases: HashSet<String>,
+    // known server state variable names
+    state_vars: HashSet<String>,
     in_function: bool,
     // OUTPUT: node id -> where to read/write at runtime
     pub resolutions: HashMap<ExprId, VarRef>,
@@ -41,6 +50,10 @@ impl Resolver {
             scopes: Vec::new(),
             in_function: false,
             fn_indices: HashMap::new(),
+            struct_names: HashSet::new(),
+            event_names: HashSet::new(),
+            module_aliases: HashSet::new(),
+            state_vars: HashSet::new(),
             next_slot: 0,
             resolutions: HashMap::new(),
             call_resolutions: HashMap::new(),
@@ -49,6 +62,30 @@ impl Resolver {
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
         run_pass(program, self)
+    }
+
+    /// Pre-compute flat indexed arrays from the resolver HashMaps.
+    /// Returns `(resolutions, call_resolutions)` as `Arc` slices for zero-copy sharing.
+    pub fn build_flat_arrays(&self) -> (Arc<[Option<VarRef>]>, Arc<[Option<usize>]>) {
+        let max_id = self
+            .resolutions
+            .keys()
+            .chain(self.call_resolutions.keys())
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+
+        let mut res_arr = vec![None; max_id + 1];
+        for (id, vr) in &self.resolutions {
+            res_arr[id.0 as usize] = Some(*vr);
+        }
+
+        let mut call_arr = vec![None; max_id + 1];
+        for (id, idx) in &self.call_resolutions {
+            call_arr[id.0 as usize] = Some(*idx);
+        }
+
+        (Arc::from(res_arr), Arc::from(call_arr))
     }
 
     fn begin_scope(&mut self) {
@@ -115,6 +152,22 @@ impl AstPass for Resolver {
     type Err = SemanticError;
 
     fn on_program_start(&mut self, p: &Program) -> Result<(), Self::Err> {
+        // Register struct names
+        for s in &p.structs {
+            self.struct_names.insert(s.name.clone());
+        }
+
+        // Register event names (also as struct names for StructInit resolution)
+        for e in &p.events {
+            self.event_names.insert(e.name.clone());
+            self.struct_names.insert(e.name.clone());
+        }
+
+        // Register module aliases (import math from "std/math" → "math")
+        for (alias, _) in &p.module_bindings {
+            self.module_aliases.insert(alias.clone());
+        }
+
         for (i, f) in p.functions.iter().enumerate() {
             // Optional: prevent redefining builtins
             if matches!(f.name.as_str(), "text" | "json") {
@@ -158,6 +211,48 @@ impl AstPass for Resolver {
 
     fn on_fn_decl_end(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
         f.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_method_decl_start(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        // Receiver gets slot 0
+        self.alloc_local(m.span, &m.receiver_name)?;
+
+        // Then method params
+        for p in &m.params {
+            self.alloc_local(m.span, &p.name)?;
+        }
+        Ok(())
+    }
+
+    fn on_method_decl_end(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
+        m.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_event_handler_start(&mut self, span: Span, param: &str) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        // Handler param gets slot 0
+        self.alloc_local(span, param)?;
+        Ok(())
+    }
+
+    fn on_event_handler_end(
+        &mut self,
+        _span: Span,
+        local_count: &mut u16,
+    ) -> Result<(), Self::Err> {
+        *local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
         Ok(())
@@ -269,8 +364,12 @@ impl AstPass for Resolver {
             return Ok(());
         }
 
-        // Then check builtins and user-defined functions
-        if crate::runtime::builtins::is_builtin(name) || self.fn_indices.contains_key(name) {
+        // Then check builtins, user-defined functions, module aliases, and state vars
+        if crate::runtime::builtins::is_builtin(name)
+            || self.fn_indices.contains_key(name)
+            || self.module_aliases.contains(name)
+            || self.state_vars.contains(name)
+        {
             return Ok(());
         }
 
@@ -279,6 +378,11 @@ impl AstPass for Resolver {
             SemanticErrorCode::UndefinedVariable,
             format!("Use of undefined variable '{name}'"),
         ))
+    }
+
+    fn on_state_var(&mut self, name: &str) -> Result<(), Self::Err> {
+        self.state_vars.insert(name.to_string());
+        Ok(())
     }
 
     fn on_lambda_start(&mut self, _span: Span, params: &[String]) -> Result<(), Self::Err> {

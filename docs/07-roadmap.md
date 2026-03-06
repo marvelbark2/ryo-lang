@@ -65,7 +65,15 @@ Fill the gaps in control flow and error handling.
 | `map()` / `filter()` pipeline builtins     | ✅ Done | P0     |
 | `collect()` / `reduce()` builtins          | ✅ Done | P0     |
 | `sum()` / `count()` builtins               | ✅ Done | P0     |
+| `each()` pipeline builtin                  | ✅ Done | P0     |
 | Lazy stream pipelines                      | ✅ Done | P0     |
+| `struct` declarations                      | ✅ Done | P0     |
+| `impl` methods on structs                  | ✅ Done | P0     |
+| `event` declarations + handlers            | ✅ Done | P0     |
+| `emit Event { }` dispatch                  | ✅ Done | P0     |
+| Event guards (`where` clause)              | ✅ Done | P0     |
+| Event pipeline handlers                    | ✅ Done | P0     |
+| EventBus (concurrent async dispatch)       | ✅ Done | P0     |
 | Implicit return (last expr)                | ❌ Todo | P1     |
 | Ternary `a ? b : c`                        | ❌ Todo | P1     |
 | Error object shape (`e.message`, `e.code`) | ❌ Todo | P1     |
@@ -106,15 +114,15 @@ Server-side HTML rendering.
 
 | Feature                                    | Status | Target |
 | ------------------------------------------ | ------ | ------ |
-| `html { }` block (parser enters HTML mode) | ❌ Todo | P0     |
-| `${expr}` interpolation in HTML            | ❌ Todo | P0     |
-| Auto-escaping (XSS protection)             | ❌ Todo | P0     |
-| `if / else` inside html blocks             | ❌ Todo | P0     |
-| `for..in` inside html blocks               | ❌ Todo | P0     |
-| Dynamic attributes `href={expr}`           | ❌ Todo | P1     |
-| Components (fn → html)                     | ❌ Todo | P1     |
-| Children / slots                           | ❌ Todo | P1     |
-| `raw()` for trusted HTML                   | ❌ Todo | P2     |
+| `html { }` block (parser enters HTML mode) | ✅ Done | P0     |
+| `${expr}` interpolation in HTML            | ✅ Done | P0     |
+| Auto-escaping (XSS protection)             | ✅ Done | P0     |
+| `if / else` inside html blocks             | ✅ Done | P0     |
+| `for..in` inside html blocks               | ✅ Done | P0     |
+| Dynamic attributes `href={expr}`           | ✅ Done | P1     |
+| Components (fn → html)                     | ✅ Done | P1     |
+| Children / slots                           | ✅ Done | P1     |
+| `raw()` for trusted HTML                   | ✅ Done | P2     |
 
 ---
 
@@ -160,7 +168,7 @@ Tooling and ergonomics.
 | Feature                          | Status  | Target |
 | -------------------------------- | ------- | ------ |
 | Error messages with line numbers | Partial | P1     |
-| 502+ Rust integration tests      | ✅ Done  | P1     |
+| 621+ Rust integration tests      | ✅ Done  | P1     |
 | Hot reload on file save          | ❌ Todo  | P2     |
 | `ryo fmt` formatter              | ❌ Todo  | P3     |
 | VS Code syntax highlighting      | ❌ Todo  | P3     |

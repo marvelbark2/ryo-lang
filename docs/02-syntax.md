@@ -537,6 +537,20 @@ Count the number of elements:
 [1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()     // 3
 ```
 
+### each
+
+Run a side-effect for every element. Returns `null` — used for actions like logging:
+
+```ryo
+[1, 2, 3] |> each(x => print(x))                      // prints 1, 2, 3
+
+// Often at the end of a pipeline
+counter(10)
+  |> filter(x => x % 2 == 0)
+  |> map(x => x * 10)
+  |> each(x => print($"value: {x}"))
+```
+
 ### Chaining Pipelines
 
 Operations can be chained freely:
@@ -636,7 +650,129 @@ let big = nums |> filter(x => x > 3)  |> collect()       // [4, 5]
 let total = nums |> reduce((acc, x) => acc + x, 0)       // 15
 let s = nums |> sum()                                     // 15
 let c = nums |> filter(x => x > 3) |> count()            // 2
+nums |> each(x => print(x))                               // prints each element
 ```
+
+---
+
+## Structs
+
+Structs are named data types with fixed fields:
+
+```ryo
+struct User {
+  name: str
+  email: str
+  age: num
+}
+```
+
+### Creating Instances
+
+```ryo
+let u = User { name: "Ada", email: "ada@example.com", age: 30 }
+print(u.name)          // "Ada"
+print(u.age)           // 30
+```
+
+### Methods
+
+Define methods on structs with `impl`:
+ 
+Note: Deprecate `self` parameter in favor of implicit context.
+```ryo
+impl User {
+  fn greet(self) {
+    return $"Hello, {self.name}"
+  }
+
+  fn is_adult(self) {
+    return self.age >= 18
+  }
+}
+
+let u = User { name: "Ada", email: "ada@example.com", age: 30 }
+print(u.greet())       // "Hello, Ada"
+print(u.is_adult())    // true
+```
+
+---
+
+## Events
+
+Events are domain-level notifications with typed fields and attached handlers. When an event is emitted, all matching handlers run automatically.
+
+### Declaring an Event
+
+```ryo
+event Payment {
+  id: str
+  user_id: str
+  amount: num
+  currency: str
+  method: str?          // optional field
+
+  handlers {
+    // Handler with parameter
+    (p) {
+      print($"Payment received: {p.id}")
+    }
+
+    // Guarded handler — only runs when condition is true
+    (p) where p.amount >= 1000 {
+      print($"Large payment alert: {p.amount} {p.currency}")
+    }
+
+    // Pipeline handler — event data flows through pipe operators
+    (p)
+      |> filter(x => x.amount > 0)
+      |> map(x => { id: x.id, cents: x.amount * 100 })
+      |> each(x => print($"Revenue: +{x.cents} cents"))
+  }
+}
+```
+
+### Emitting Events
+
+Use `emit EventName { fields }` to fire an event:
+
+```ryo
+emit Payment {
+  id: "pay_001",
+  user_id: "u_42",
+  amount: 2000,
+  currency: "EUR",
+  method: "card"
+}
+```
+
+### Handler Types
+
+| Handler Type | Syntax                              | Description                                         |
+| ------------ | ----------------------------------- | --------------------------------------------------- |
+| Block        | `(p) { ... }`                       | Run arbitrary code with event data                  |
+| Guarded      | `(p) where expr { ... }`            | Only runs when guard is truthy                      |
+| Pipeline     | `(p) \|> filter(...) \|> each(...)` | Event data wrapped in list, piped through operators |
+
+### Events in Server Routes
+
+Inside a `server` block, emitted events run **concurrently in the background** via an EventBus. The HTTP response returns immediately — handlers execute asynchronously:
+
+```ryo
+server {
+  post "/payments" (req) {
+    emit Payment {
+      id: req.body.id,
+      user_id: req.body.user_id,
+      amount: to_number(req.body.amount),
+      currency: req.body.currency ?? "EUR"
+    }
+    return json({ ok: true }, 201)
+  }
+}
+```
+
+Outside of a server block, events run **synchronously inline**.
 
 ---
 
@@ -670,7 +806,8 @@ import { auth, cors } from "./middleware"
 
 ```
 fn  let  return  if  else  while  loop  for  in  match  break  continue
-type  import  from  server  get  post  put  delete  patch
+type  struct  impl  event  where  handlers
+import  from  server  get  post  put  delete  patch
 use  static  headers  html  true  false  null  catch
-stream  emit  defer  map  filter  collect  reduce  sum  count  take
+stream  emit  defer  map  filter  collect  reduce  sum  count  take  each
 ```

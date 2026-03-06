@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::fmt;
@@ -44,11 +45,36 @@ const PTR_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 pub enum Heap {
     Str(String),
     List(RefCell<Vec<Value>>),
-    Map(HashMap<RcStr, Value>),
+    Map(RefCell<HashMap<RcStr, Value>>),
     Response(Response),
     Stream(StreamDef),
     Lambda(LambdaDef),
     LazyStream(LazyStreamDef),
+    StructInstance(StructInstance),
+    Module(ModuleDef),
+    Html(String),
+    Resource(ResourceDef),
+}
+
+/// A struct instance: type name + mutable fields.
+#[derive(Debug, Clone)]
+pub struct StructInstance {
+    pub type_name: String,
+    pub fields: RefCell<HashMap<RcStr, Value>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResourceDef {
+    pub type_name: String,                         // "Socket", "File", etc.
+    pub fields: RefCell<HashMap<RcStr, Value>>,    // host, port, connected...
+    pub handle: Rc<RefCell<Option<Box<dyn Any>>>>, // the actual OS resource
+}
+
+/// A loaded module's exported functions: name → fn_index in the FunctionRegistry.
+#[derive(Debug, Clone)]
+pub struct ModuleDef {
+    pub name: String,
+    pub members: HashMap<String, usize>,
 }
 
 /// A lazy stream definition: captures the AST block and the environment snapshot.
@@ -89,6 +115,7 @@ impl fmt::Debug for LambdaDef {
 pub enum LazyOp {
     Map(LambdaDef),
     Filter(LambdaDef),
+    Each(LambdaDef),
 }
 
 /// A lazy stream pipeline: a source value + a chain of map/filter operations.
@@ -139,7 +166,7 @@ impl Value {
 
     #[inline]
     pub fn map(m: HashMap<RcStr, Value>) -> Self {
-        Self::from_heap(Heap::Map(m))
+        Self::from_heap(Heap::Map(RefCell::new(m)))
     }
 
     #[inline]
@@ -160,6 +187,26 @@ impl Value {
     #[inline]
     pub fn lazy_stream(def: LazyStreamDef) -> Self {
         Self::from_heap(Heap::LazyStream(def))
+    }
+
+    #[inline]
+    pub fn struct_instance(inst: StructInstance) -> Self {
+        Self::from_heap(Heap::StructInstance(inst))
+    }
+
+    #[inline]
+    pub fn module(def: ModuleDef) -> Self {
+        Self::from_heap(Heap::Module(def))
+    }
+
+    #[inline]
+    pub fn html<S: AsRef<str>>(s: S) -> Self {
+        Self::from_heap(Heap::Html(s.as_ref().to_owned()))
+    }
+
+    #[inline]
+    pub fn resource(def: ResourceDef) -> Self {
+        Self::from_heap(Heap::Resource(def))
     }
 
     #[inline]
@@ -262,12 +309,23 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_map(&self) -> Option<&HashMap<RcStr, Value>> {
+    pub fn as_map(&self) -> Option<Ref<'_, HashMap<RcStr, Value>>> {
         if !self.is_heap() {
             return None;
         }
         match self.heap_ref() {
-            Heap::Map(m) => Some(m),
+            Heap::Map(cell) => Some(cell.borrow()),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn as_map_mut(&self) -> Option<RefMut<'_, HashMap<RcStr, Value>>> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Map(cell) => Some(cell.borrow_mut()),
             _ => None,
         }
     }
@@ -315,6 +373,50 @@ impl Value {
             _ => None,
         }
     }
+
+    #[inline]
+    pub fn as_struct_instance(&self) -> Option<&StructInstance> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::StructInstance(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn as_module(&self) -> Option<&ModuleDef> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Module(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn as_html(&self) -> Option<&str> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Html(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn as_resource(&self) -> Option<&ResourceDef> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Resource(r) => Some(r),
+            _ => None,
+        }
+    }
 }
 
 // ValueKind for ergonomic pattern matching
@@ -325,11 +427,15 @@ pub enum ValueKind<'a> {
     Number(f64),
     Str(&'a str),
     List(Ref<'a, Vec<Value>>),
-    Map(&'a HashMap<RcStr, Value>),
+    Map(Ref<'a, HashMap<RcStr, Value>>),
     Response(&'a Response),
     Stream(&'a StreamDef),
     Lambda(&'a LambdaDef),
     LazyStream(&'a LazyStreamDef),
+    StructInstance(&'a StructInstance),
+    Module(&'a ModuleDef),
+    Html(&'a str),
+    Resource(&'a ResourceDef),
 }
 
 impl Value {
@@ -345,11 +451,15 @@ impl Value {
             _ => match self.heap_ref() {
                 Heap::Str(s) => ValueKind::Str(s.as_str()),
                 Heap::List(l) => ValueKind::List(l.borrow()),
-                Heap::Map(m) => ValueKind::Map(m),
+                Heap::Map(m) => ValueKind::Map(m.borrow()),
                 Heap::Response(r) => ValueKind::Response(r),
                 Heap::Stream(s) => ValueKind::Stream(s),
                 Heap::Lambda(l) => ValueKind::Lambda(l),
                 Heap::LazyStream(ls) => ValueKind::LazyStream(ls),
+                Heap::StructInstance(si) => ValueKind::StructInstance(si),
+                Heap::Module(m) => ValueKind::Module(m),
+                Heap::Html(s) => ValueKind::Html(s.as_str()),
+                Heap::Resource(r) => ValueKind::Resource(r),
             },
         }
     }
@@ -379,6 +489,18 @@ impl Value {
             ValueKind::Stream(_) => "<stream>".into(),
             ValueKind::Lambda(_) => "<lambda>".into(),
             ValueKind::LazyStream(_) => "<lazy_stream>".into(),
+            ValueKind::StructInstance(s) => {
+                let fields: Vec<String> = s
+                    .fields
+                    .borrow()
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", k, v.stringify()))
+                    .collect();
+                format!("{} {{{}}}", s.type_name, fields.join(", "))
+            }
+            ValueKind::Module(m) => format!("<module {}>", m.name),
+            ValueKind::Html(s) => s.to_string(),
+            ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
         }
     }
 
@@ -394,6 +516,15 @@ impl Value {
             ValueKind::Stream(_) => "stream",
             ValueKind::Lambda(_) => "lambda",
             ValueKind::LazyStream(_) => "lazy_stream",
+            ValueKind::StructInstance(s) => {
+                // Return a static str for the base type; callers can use as_struct_instance
+                // for the specific type name.
+                let _ = s;
+                "struct"
+            }
+            ValueKind::Module(_) => "module",
+            ValueKind::Html(_) => "html",
+            ValueKind::Resource(_) => "resource",
         }
     }
 }
@@ -442,6 +573,12 @@ impl fmt::Debug for Value {
             ValueKind::Stream(_) => write!(f, "Stream(<...>)"),
             ValueKind::Lambda(_) => write!(f, "Lambda(<...>)"),
             ValueKind::LazyStream(_) => write!(f, "LazyStream(<...>)"),
+            ValueKind::StructInstance(s) => {
+                write!(f, "{}({:?})", s.type_name, s.fields)
+            }
+            ValueKind::Module(m) => write!(f, "Module({})", m.name),
+            ValueKind::Html(s) => write!(f, "Html({s:?})"),
+            ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
         }
     }
 }
@@ -461,6 +598,12 @@ impl PartialEq for Value {
             (ValueKind::List(a), ValueKind::List(b)) => *a == *b,
             (ValueKind::Lambda(_), ValueKind::Lambda(_)) => false,
             (ValueKind::LazyStream(_), ValueKind::LazyStream(_)) => false,
+            (ValueKind::StructInstance(a), ValueKind::StructInstance(b)) => {
+                a.type_name == b.type_name && *a.fields.borrow() == *b.fields.borrow()
+            }
+            (ValueKind::Html(a), ValueKind::Html(b)) => a == b,
+            (ValueKind::Module(a), ValueKind::Module(b)) => a.name == b.name,
+            (ValueKind::Resource(a), ValueKind::Resource(b)) => a.type_name == b.type_name,
             _ => false,
         }
     }
@@ -496,6 +639,22 @@ impl Hash for Value {
             ValueKind::Stream(_) => 7u8.hash(state),
             ValueKind::Lambda(_) => 8u8.hash(state),
             ValueKind::LazyStream(_) => 9u8.hash(state),
+            ValueKind::StructInstance(s) => {
+                10u8.hash(state);
+                s.type_name.hash(state);
+            }
+            ValueKind::Resource(r) => {
+                11u8.hash(state);
+                r.type_name.hash(state);
+            }
+            ValueKind::Html(s) => {
+                12u8.hash(state);
+                s.hash(state);
+            }
+            ValueKind::Module(m) => {
+                13u8.hash(state);
+                m.name.hash(state);
+            }
         }
     }
 }
@@ -562,6 +721,13 @@ pub fn check_type(
         TypeAnnotation::Num => val.as_number().is_some(),
         TypeAnnotation::List => val.as_list().is_some(),
         TypeAnnotation::Map => val.as_map().is_some(),
+        TypeAnnotation::Struct(expected_name) => {
+            if let Some(inst) = val.as_struct_instance() {
+                inst.type_name == *expected_name
+            } else {
+                false
+            }
+        }
     };
 
     if ok {

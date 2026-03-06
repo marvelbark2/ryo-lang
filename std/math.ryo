@@ -1,0 +1,90 @@
+// ─── std/math ────────────────────────────────────────────────
+// Mathematics standard library for Ryo.
+// Uses native intrinsics (__math_*) for operations that
+// require hardware floating-point; pure Ryo for the rest.
+// ─────────────────────────────────────────────────────────────
+
+// ── Constants ────────────────────────────────────────────────
+
+fn PI()  { return 3.141592653589793 }
+fn E()   { return 2.718281828459045 }
+fn TAU() { return 6.283185307179586 }
+fn INF() { return 1.0 / 0.0 }
+
+// ── Power / Root / Exponential ───────────────────────────────
+
+fn sqrt(n)       { return __math_sqrt(n) }
+fn pow(base, exp){ return __math_pow(base, exp) }
+fn exp(n)        { return __math_exp(n) }
+fn log(n)        { return __math_log(n) }
+fn log10(n)      { return __math_log10(n) }
+fn log2(n)       { return __math_log2(n) }
+
+// ── Trigonometry ─────────────────────────────────────────────
+
+fn sin(n)        { return __math_sin(n) }
+fn cos(n)        { return __math_cos(n) }
+fn tan(n)        { return __math_tan(n) }
+fn asin(n)       { return __math_asin(n) }
+fn acos(n)       { return __math_acos(n) }
+fn atan(n)       { return __math_atan(n) }
+fn atan2(y, x)   { return __math_atan2(y, x) }
+
+// ── Rounding (delegate to value methods) ─────────────────────
+
+fn floor(n) { return n.floor() }
+fn ceil(n)  { return n.ceil() }
+fn round(n) { return n.round() }
+fn abs(n)   { return n.abs() }
+
+// ── Comparison (pure Ryo) ────────────────────────────────────
+
+fn min(a, b) {
+  if a < b { return a }
+  return b
+}
+
+fn max(a, b) {
+  if a > b { return a }
+  return b
+}
+
+fn clamp(val, lo, hi) {
+  return max(lo, min(hi, val))
+}
+
+// ── Random ───────────────────────────────────────────────────
+
+fn random() { return __math_random() }
+
+fn random_int(min_val, max_val) {
+  let r = __math_random()
+  let range = max_val - min_val + 1
+  return (r * range).floor() + min_val
+}
+
+// ── Checks ───────────────────────────────────────────────────
+
+fn is_nan(n)    { return __math_is_nan(n) }
+fn is_finite(n) { return __math_is_finite(n) }
+
+// ── Conversions ──────────────────────────────────────────────
+
+fn to_radians(degrees) { return degrees * PI() / 180 }
+fn to_degrees(radians) { return radians * 180 / PI() }
+
+// ── Helpers ──────────────────────────────────────────────────
+
+fn hypot(a, b) {
+  return __math_sqrt(a * a + b * b)
+}
+
+fn lerp(a, b, t) {
+  return a + (b - a) * t
+}
+
+fn sign(n) {
+  if n > 0 { return 1 }
+  if n < 0 { return -1 }
+  return 0
+}

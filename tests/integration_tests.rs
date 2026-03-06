@@ -42,6 +42,7 @@ fn exec_route(src: &str, method: &str, path: &str, query: Option<&str>) -> Resul
         method_h,
         query.map(|q| q.to_string()),
     )
+    .map(|(v, _pending)| v)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

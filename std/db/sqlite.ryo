@@ -1,0 +1,153 @@
+// ─── 1. The Statement Class ────────────────────────
+struct Statement {
+  stmt: any,
+  sql: str,
+  finalized: bool
+}
+
+fn (self: Statement) check() {
+  if self.finalized {
+    print("Error: Cannot use a finalized statement")
+  }
+}
+
+// Run: INSERT / UPDATE / DELETE
+fn (self: Statement) run(params) {
+  if params == null { params = [] }
+  self.check()
+  return __sqlite_run(self.stmt, params)
+}
+
+// Get: SELECT single row
+fn (self: Statement) get(params) {
+  if params == null { params = [] }
+  self.check()
+  return __sqlite_get(self.stmt, params)
+}
+
+// All: SELECT all rows (List)
+fn (self: Statement) all(params) {
+  if params == null { params = [] }
+  self.check()
+  return __sqlite_all(self.stmt, params)
+}
+
+// Iterate: SELECT stream (Cursor)
+// Usage: for row in stmt.iterate(args) { ... }
+fn (self: Statement) iterate(params) {
+  if params == null { params = [] }
+  self.check()
+
+  return stream {
+    // 1. Open Cursor
+    let cursor = __sqlite_cursor(self.stmt, params)
+
+    loop {
+      // 2. Fetch Next
+      let row = __sqlite_step(cursor)
+      
+      // 3. Stop on EOF
+      if row == null { 
+        break 
+      }
+      
+      // 4. Yield
+      emit row
+    }
+
+    // 5. Cleanup (Since we don't have defer yet)
+    __sqlite_cursor_close(cursor)
+  }
+}
+
+// Finalize: Free memory
+fn (self: Statement) finalize() {
+  if !self.finalized {
+    __sqlite_finalize(self.stmt)
+    self.finalized = true
+  }
+}
+
+
+// ─── 2. The Database Class ─────────────────────────
+struct Database {
+  handle: any,
+  path: str,
+  open: bool
+}
+
+// Prepare Statement
+fn (self: Database) prepare(sql) {
+  if !self.open { 
+    print("Error: Database is closed") 
+    return null
+  }
+  
+  let raw_stmt = __sqlite_prepare(self.handle, sql)
+  
+  return Statement {
+    stmt: raw_stmt,
+    sql: sql,
+    finalized: false
+  }
+}
+
+// Exec: Helper for simple queries
+fn (self: Database) exec(sql, args) {
+  if args == null { args = [] }
+  
+  let stmt = self.prepare(sql)
+  let result = stmt.run(args)
+  stmt.finalize()
+  
+  return result
+}
+
+// Query: Helper for SELECTs
+fn (self: Database) query(sql, params) {
+  let stmt = self.prepare(sql)
+  let rows = stmt.all(params)
+  stmt.finalize()
+  return rows
+}
+
+// Close DB
+fn (self: Database) close() {
+  if self.open {
+    __sqlite_close(self.handle)
+    self.open = false
+  }
+}
+
+// Transaction Wrapper
+fn (self: Database) transaction(block) {
+  self.exec("BEGIN", [])
+  
+  // Try to run the block
+  let result = block() catch(e) {
+    self.exec("ROLLBACK", [])
+    print($"Transaction failed: {e.message}")
+    return null
+  }
+  
+  self.exec("COMMIT", [])
+  return result
+}
+
+
+// ─── Public Factory ────────────────────────────────
+
+fn open(path) {
+  let handle = __sqlite_open(path)
+  
+  if handle == null {
+    print($"Error: Could not open database {path}")
+    return null
+  }
+
+  return Database {
+    handle: handle,
+    path: path,
+    open: true
+  }
+}

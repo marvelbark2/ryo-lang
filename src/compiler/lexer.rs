@@ -133,10 +133,7 @@ impl<'a> Lexer<'a> {
                     self.i += 1;
                     TokenKind::QQ
                 } else {
-                    return Err(LexError {
-                        span: self.span_from(start),
-                        message: "Unexpected '?'".into(),
-                    });
+                    TokenKind::Question
                 }
             }
 
@@ -214,12 +211,18 @@ impl<'a> Lexer<'a> {
             b'/' => TokenKind::Slash,
             b'%' => TokenKind::Percent,
             b'$' => {
-                // Expect $"..." or $'...'
+                // Expect $"..." or $'...' or ${expr}
                 let quote = match self.peek() {
                     Some(b'"') => b'"',
                     Some(b'\'') => b'\'',
+                    Some(b'{') => {
+                        // ${expr} interpolation (used in html blocks)
+                        return Ok(Token {
+                            kind: TokenKind::Dollar,
+                            span: self.span_from(start),
+                        });
+                    }
                     _ => {
-                        // If you want '$' as its own token, return that instead of error.
                         return Err(LexError {
                             span: self.span_from(start),
                             message: "Unexpected '$'".into(),
@@ -381,8 +384,15 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "stream" => KwStream,
         "emit" => KwEmit,
         "loop" => KwLoop,
+        "import" => KwImport,
         "from" => KwFrom,
         "defer" => KwDefer,
+        "struct" => KwStruct,
+        "event" => KwEvent,
+        "where" => KwWhere,
+        "html" => KwHtml,
+        "state" => KwState,
+        "throw" => KwThrow,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

@@ -1,0 +1,175 @@
+/**
+ * Ryo time module — inspired by Go's time package.
+ *
+ * Duration constants (nanoseconds):
+ *   time.nanosecond, time.microsecond, time.millisecond, time.second, time.minute, time.hour
+ *
+ * Constructors:
+ *   time.now()           → local DateTime
+ *   time.utc()           → UTC DateTime
+ *   time.date(y,m,d,h,min,s) → DateTime
+ *   time.parse(s, fmt)   → DateTime from string
+ *   time.from_epoch(ms)  → DateTime from epoch ms
+ *
+ * Functions:
+ *   time.since(t)        → nanoseconds elapsed since t
+ *   time.sleep(duration) → blocks for duration ns
+ *
+ * Methods on DateTime:
+ *   t.to_iso()        t.format(fmt)
+ *   t.unix()          t.unix_milli()      t.unix_nano()
+ *   t.add(duration)   t.sub(other)
+ *   t.before(other)   t.after(other)      t.equal(other)
+ *   t.weekday()       t.year_day()        t.is_zero()
+ */
+
+// ── DateTime struct ──────────────────────────────────────────
+
+struct DataTime {
+    year: int,
+    month: int,
+    day: int,
+    hour: int,
+    minute: int,
+    second: int,
+    nanosecond: int
+}
+
+// ── Constructors ─────────────────────────────────────────────
+
+fn now() {
+    let raw = __time_current_now()
+    return DataTime {
+        year: raw.year,
+        month: raw.month,
+        day: raw.day,
+        hour: raw.hour,
+        minute: raw.minute,
+        second: raw.second,
+        nanosecond: raw.nanosecond
+    }
+}
+
+fn utc() {
+    let raw = __time_current_now_utc()
+    return DataTime {
+        year: raw.year,
+        month: raw.month,
+        day: raw.day,
+        hour: raw.hour,
+        minute: raw.minute,
+        second: raw.second,
+        nanosecond: raw.nanosecond
+    }
+}
+
+fn date(year, month, day, hour, min, sec) {
+    return DataTime {
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        minute: min,
+        second: sec,
+        nanosecond: 0
+    }
+}
+
+fn parse(str, format) {
+    let raw = __time_parse(str, format)
+    return DataTime {
+        year: raw.year,
+        month: raw.month,
+        day: raw.day,
+        hour: raw.hour,
+        minute: raw.minute,
+        second: raw.second,
+        nanosecond: raw.nanosecond
+    }
+}
+
+fn from_epoch(ms) {
+    let raw = __time_from_epoch(ms)
+    return DataTime {
+        year: raw.year,
+        month: raw.month,
+        day: raw.day,
+        hour: raw.hour,
+        minute: raw.minute,
+        second: raw.second,
+        nanosecond: raw.nanosecond
+    }
+}
+
+// ── Module-level functions ───────────────────────────────────
+
+fn since(t) {
+    return __time_diff_in_ns(now(), t)
+}
+
+fn sleep(duration) {
+    return __time_sleep(duration)
+}
+
+// ── Methods on DateTime ──────────────────────────────────────
+
+fn (self: DateTime) to_iso() {
+    return __time_to_iso(self)
+}
+
+fn (self: DateTime) format(format_str) {
+    return __time_format(self, format_str)
+}
+
+fn (self: DateTime) unix() {
+    return __time_unix(self)
+}
+
+fn (self: DateTime) unix_milli() {
+    return __time_unix_milli(self)
+}
+
+fn (self: DateTime) unix_nano() {
+    return __time_unix_nano(self)
+}
+
+fn (self: DateTime) add(duration) {
+    let raw = __time_add(self, duration)
+    return DataTime {
+        year: raw.year,
+        month: raw.month,
+        day: raw.day,
+        hour: raw.hour,
+        minute: raw.minute,
+        second: raw.second,
+        nanosecond: raw.nanosecond
+    }
+}
+
+fn (self: DateTime) sub(other) {
+    return __time_diff_in_ns(self, other)
+}
+
+fn (self: DateTime) before(other) {
+    return __time_diff_in_ns(self, other) < 0
+}
+
+fn (self: DateTime) after(other) {
+    return __time_diff_in_ns(self, other) > 0
+}
+
+fn (self: DateTime) equal(other) {
+    return __time_diff_in_ns(self, other) == 0
+}
+
+fn (self: DateTime) weekday() {
+    return __time_weekday(self)
+}
+
+fn (self: DateTime) year_day() {
+    return __time_year_day(self)
+}
+
+fn (self: DateTime) is_zero() {
+    return self.year == 0 && self.month == 0 && self.day == 0 && self.hour == 0 && self.minute == 0 && self.second == 0 && self.nanosecond == 0
+}

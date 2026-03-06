@@ -1,0 +1,62 @@
+struct Socket {
+  socket: any,
+  connected: bool
+}
+
+// ─── Methods ───────────────────────────────────────
+
+// 1. Send Data (Writer)
+fn (self: Socket) write(data: str) {
+  if !self.connected { return false }
+  
+  // Write returns number of bytes written, or -1 on error
+  let bytes = __socket_write(self.socket, data)
+  return bytes > 0
+}
+
+// Alias for convenience
+fn (self: Socket) send(data: str) {
+  return self.write(data)
+}
+
+// 2. Read Data (The Stream Generator!)
+// This turns the socket into an Async Iterator
+fn (self: Socket) incoming() {
+  defer {
+    self.close() // Ensure socket is closed when done
+  }
+  loop {
+   if !self.connected { break }
+
+      // Read chunk (e.g., 1024 bytes)
+      // This blocks the stream (suspends execution) until data arrives
+    let chunk = __socket_read(self.socket, 1024)
+    if chunk == null {
+        // Connection closed by server or error
+      self.connected = false
+      break 
+    }
+
+    // Yield the chunk to the user
+    emit chunk
+  }
+}
+
+// 3. Close Connection
+fn (self: Socket) close() {
+  if self.connected {
+    __socket_close(self.socket)
+    self.connected = false
+  }
+}
+
+// ─── Public API ────────────────────────────────────
+
+// Factory Function: Connect to a server
+fn connect(host, port) {
+  let socket = __socket_connect(host, port)
+  if socket == null {
+    throw { message: "Connection failed", code: "CONNECTION_ERROR" }
+  }
+  return Socket { socket: socket, connected: socket != null }
+}

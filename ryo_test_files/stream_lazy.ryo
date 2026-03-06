@@ -95,10 +95,10 @@ server {
     print(scaled) // [7, 14, 21]
 
     // ─── large range lazy filter + take ───
-    let picks = range(0, 1000000)
+    range(0, 1000000)
       |> filter(x => x % 100000 == 0)
       |> take(3)
-    print(picks) // [0, 100000, 200000]
+      |> each(x => print($"Processing {x}..."))
 
     return json({ message: "Stream tests completed" })
   }

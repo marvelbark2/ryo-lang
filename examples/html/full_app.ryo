@@ -1,15 +1,10 @@
-// ─── SSR User Management App ─────────────────────────────────
-// Full server-rendered CRUD app with forms.
-// Like PHP — but cleaner.
+// ─── SSR Dashboard App ───────────────────────────────────────
+// A complete server-rendered app showing layouts, components,
+// loops, conditionals, dynamic attrs, and composition.
 
-type User {
-  name: string
-  email: string
-}
-
+// ── Layout ───────────────────────────────────────────────────
 fn Layout(title, children) {
   return html {
-    <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
@@ -18,120 +13,156 @@ fn Layout(title, children) {
         body { font-family: system-ui; max-width: 800px; margin: 0 auto; padding: 20px; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 8px; border: 1px solid #ddd; text-align: left; }
-        .btn { padding: 6px 12px; border: none; cursor: pointer; border-radius: 4px; }
-        .btn-primary { background: #0070f3; color: white; }
-        .btn-danger { background: #e00; color: white; }
-        input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 100%; }
-        label { display: block; margin: 12px 0 4px; }
+        .card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; margin: 8px 0; }
+        .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #eee; }
+        .badge-admin { background: #0070f3; color: white; }
+        .badge-user { background: #eee; }
+        nav a { margin-right: 12px; }
+        .stats { display: flex; gap: 16px; }
+        .stat { text-align: center; }
+        .stat h2 { margin: 0; font-size: 32px; }
       </style>
     </head>
     <body>
-      <nav>
-        <a href="/users">Users</a> |
-        <a href="/users/new">New User</a>
-      </nav>
-      <hr />
+      <Nav></Nav>
+      <hr>
       ${children}
+      <Footer></Footer>
     </body>
     </html>
   }
 }
 
-server {
+// ── Reusable Components ──────────────────────────────────────
 
-  // ── List Users ─────────────────────────────────────────────
-  get "/users" {
-    let users = db.find("users")
-
-    return html {
-      <Layout title="Users">
-        <h1>Users</h1>
-
-        if users.length > 0 {
-          <table>
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Actions</th>
-            </tr>
-            for user in users {
-              <tr>
-                <td>${user.name}</td>
-                <td>${user.email}</td>
-                <td>
-                  <a href="/users/${user.id}/edit">Edit</a>
-                  <form method="POST" action="/users/${user.id}/delete" style="display:inline">
-                    <button type="submit" class="btn btn-danger">Delete</button>
-                  </form>
-                </td>
-              </tr>
-            }
-          </table>
-        } else {
-          <p>No users yet. <a href="/users/new">Create one</a>.</p>
-        }
-      </Layout>
-    }
-  }
-
-  // ── New User Form ──────────────────────────────────────────
-  get "/users/new" {
-    return html {
-      <Layout title="New User">
-        <h1>Create User</h1>
-        <form method="POST" action="/users">
-          <label>Name</label>
-          <input type="text" name="name" required />
-          <label>Email</label>
-          <input type="email" name="email" required />
-          <br /><br />
-          <button type="submit" class="btn btn-primary">Create</button>
-        </form>
-      </Layout>
-    }
-  }
-
-  // ── Create User ────────────────────────────────────────────
-  post "/users" body: User {
-    db.insert("users", body)
-    return redirect("/users")
-  }
-
-  // ── Edit User Form ─────────────────────────────────────────
-  get "/users/:id/edit" {
-    let user = db.find("users", id) catch |e| {
-      return redirect("/users")
-    }
-
-    return html {
-      <Layout title="Edit User">
-        <h1>Edit ${user.name}</h1>
-        <form method="POST" action="/users/${id}">
-          <label>Name</label>
-          <input type="text" name="name" value={user.name} required />
-          <label>Email</label>
-          <input type="email" name="email" value={user.email} required />
-          <br /><br />
-          <button type="submit" class="btn btn-primary">Save</button>
-          <a href="/users">Cancel</a>
-        </form>
-      </Layout>
-    }
-  }
-
-  // ── Update User ────────────────────────────────────────────
-  post "/users/:id" body: User {
-    db.update("users", id, body) catch |e| {
-      return redirect("/users")
-    }
-    return redirect("/users")
-  }
-
-  // ── Delete User ────────────────────────────────────────────
-  post "/users/:id/delete" {
-    db.delete("users", id) catch |e| {
-      return redirect("/users")
-    }
-    return redirect("/users")
+fn Nav(children) {
+  return html {
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/team">Team</a>
+      <a href="/settings">Settings</a>
+    </nav>
   }
 }
+
+fn Footer(children) {
+  return html {
+    <footer>
+      <hr>
+      <p>Built with Ryo</p>
+    </footer>
+  }
+}
+
+fn StatCard(label, value, children) {
+  return html {
+    <div class="stat">
+      <h2>${value}</h2>
+      <p>${label}</p>
+    </div>
+  }
+}
+
+fn UserRow(name, email, role, active, children) {
+  return html {
+    <tr>
+      <td>${name}</td>
+      <td>${email}</td>
+      <td>
+        {
+          if role == "admin" {
+            <span class="badge badge-admin">${role}</span>
+          } else {
+            <span class="badge badge-user">${role}</span>
+          }
+        }
+      </td>
+      <td>
+        {
+          if active {
+            <span>Active</span>
+          } else {
+            <span>Inactive</span>
+          }
+        }
+      </td>
+    </tr>
+  }
+}
+
+// ─── Server ──────────────────────────────────────────────────
+
+server {
+
+  // ── Dashboard ──────────────────────────────────────────────
+  get "/" {
+    let total_users = 3
+    let active_users = 2
+    let total_requests = 1547
+
+    return html {
+      <Layout title="Dashboard">
+        <h1>Dashboard</h1>
+        <div class="stats">
+          <StatCard label="Total Users" value={total_users}></StatCard>
+          <StatCard label="Active" value={active_users}></StatCard>
+          <StatCard label="Requests" value={total_requests}></StatCard>
+        </div>
+      </Layout>
+    }
+  }
+
+  // ── Team Page ──────────────────────────────────────────────
+  get "/team" {
+    let members = [
+      { name: "Ada Lovelace", email: "ada@example.com", role: "admin", active: true },
+      { name: "Linus Torvalds", email: "linus@kernel.org", role: "user", active: true },
+      { name: "Grace Hopper", email: "grace@navy.mil", role: "user", active: false }
+    ]
+
+    return html {
+      <Layout title="Team">
+        <h1>Team</h1>
+        <table>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Status</th>
+          </tr>
+          {
+            for m in members {
+              <UserRow
+                name={m.name}
+                email={m.email}
+                role={m.role}
+                active={m.active}>
+              </UserRow>
+            }
+          }
+        </table>
+      </Layout>
+    }
+  }
+
+  // ── Settings Page ──────────────────────────────────────────
+  get "/settings" {
+    let dark_mode = false
+    let notifications = true
+
+    return html {
+      <Layout title="Settings">
+        <h1>Settings</h1>
+        <div class="card">
+          <h3>Preferences</h3>
+          <p>Dark mode: ${dark_mode}</p>
+          <p>Notifications: ${notifications}</p>
+          <input type="checkbox" checked={dark_mode} /> Dark Mode
+          <br>
+          <input type="checkbox" checked={notifications} /> Notifications
+        </div>
+      </Layout>
+    }
+  }
+}
+

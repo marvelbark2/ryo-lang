@@ -1,3 +1,4 @@
+import time from "std/time"
 memo fn fib_memo(n) { 
   if n <= 1 {
     return n
@@ -78,9 +79,9 @@ fn fib_cached(n) {
 
 server {
   get "/fib" {
-    let now = clock()
-    let result = fib(20)
-    let elapsed = clock() - now
+    let now = time.now()
+    let result = fib(30)
+    let elapsed = time.since(now)
     return json({ result: result, elapsed: elapsed })
   }
 

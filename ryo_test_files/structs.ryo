@@ -1,0 +1,92 @@
+// ── Struct declaration ──
+struct Point {
+  x: num,
+  y: num
+}
+
+fn (self: Point) sqrt(x) {
+  let g = x
+  let i = 0
+
+  while i < 10 {
+    g = (g + x / g) / 2
+    i = i + 1
+  }
+
+  return g
+}
+// ── Method declarations ──
+fn (self: Point) display() {
+  let result = $"Point(x: {self.x}, y: {self.y})"
+  print(result)
+}
+
+fn (self: Point) translate(dx: num, dy: num) {
+  self.x = self.x + dx
+  self.y = self.y + dy
+}
+
+fn (self: Point) distance_to(other: Point) {
+  let dx = self.x - other.x
+  let dy = self.y - other.y
+  
+  return self.sqrt(dx * dx + dy * dy)
+}
+
+
+// ── Another struct ──
+struct User {
+  name: str,
+  age: num
+}
+
+fn (self: User) greet() {
+  let greeting = $"Hello, my name is {self.name} and I am {self.age} years old."
+  print(greeting)
+}
+
+
+// ── Server entry ──
+server {
+
+  get "/t" {
+    // ── Create struct instances ──
+    let p1 = Point { x: 3, y: 4 }
+    let p2 = Point { x: 0, y: 0 }
+
+    print("Initial points:")
+
+
+    // ── Method calls ──
+    p1.display()
+
+    // ── Mutation via method ──
+    p1.translate(1, 2)
+    print("After translate(1,2):")
+    p1.display()
+
+    // ── Field assignment ──
+    p1.x = 10
+    print("After p1.x = 10:")
+    p1.display()
+
+    // ── Distance ──
+    let d = p1.distance_to(p2)
+    print($"Distance to origin: ${d}")
+
+    // ── JSON serialization ──
+    let j = json(p1)
+    print($"JSON: ${j}")
+
+    // ── User struct test ──
+    let u = User { name: "Alice", age: 30 }
+    u.greet()
+
+    return json({
+      point: p1,
+      distance_to_origin: d,
+      user: u
+     })
+  }
+
+}

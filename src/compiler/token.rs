@@ -45,8 +45,15 @@ pub enum TokenKind {
     KwStream,
     KwEmit,
     KwLoop,
+    KwImport,
     KwFrom,
     KwDefer,
+    KwStruct,
+    KwEvent,
+    KwWhere,
+    KwHtml,
+    KwState,
+    KwThrow,
 
     // punctuation / operators
     LBrace,
@@ -81,9 +88,11 @@ pub enum TokenKind {
     AndAnd,
     OrOr,
 
-    Arrow,  // =>
-    Pipe,   // |>
-    PlusEq, // +=
+    Arrow,    // =>
+    Pipe,     // |>
+    PlusEq,   // +=
+    Question, // ?
+    Dollar,   // $ (used for ${expr} in html blocks)
     Eof,
 }
 
@@ -99,5 +108,27 @@ impl TokenKind {
                 | TokenKind::KwHead
                 | TokenKind::KwOptions
         )
+    }
+
+    /// Return the string representation if this keyword can also serve as
+    /// a plain identifier (contextual keyword).  HTTP verbs, `state`,
+    /// `event`, `from`, and `html` are only special inside specific
+    /// syntactic positions (server blocks, imports, etc.), so they should
+    /// be usable as method / variable / field names elsewhere.
+    pub fn as_contextual_ident(&self) -> Option<&'static str> {
+        match self {
+            TokenKind::KwGet => Some("get"),
+            TokenKind::KwPost => Some("post"),
+            TokenKind::KwPut => Some("put"),
+            TokenKind::KwPatch => Some("patch"),
+            TokenKind::KwDelete => Some("delete"),
+            TokenKind::KwHead => Some("head"),
+            TokenKind::KwOptions => Some("options"),
+            TokenKind::KwState => Some("state"),
+            TokenKind::KwEvent => Some("event"),
+            TokenKind::KwFrom => Some("from"),
+            TokenKind::KwHtml => Some("html"),
+            _ => None,
+        }
     }
 }

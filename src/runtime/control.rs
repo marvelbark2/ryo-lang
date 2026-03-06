@@ -6,5 +6,6 @@ pub enum RuntimeControl {
     Break,
     Continue,
     Error(String),
+    Throw(Value),
     Emit(Value),
 }

@@ -27,6 +27,13 @@ pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Val
         }
     }
 
+    // ── Mutating map methods (in-place) ─────────────────────────────────
+    if is_mutating_map_method(method) {
+        if let Some(mut map) = receiver.as_map_mut() {
+            return call_map_method_mut(&mut map, method, args);
+        }
+    }
+
     // ── String methods ──────────────────────────────────────────────────
     if let Some(s) = receiver.as_str_val() {
         return call_str_method(s, method, args);
@@ -39,7 +46,7 @@ pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Val
 
     // ── Map methods ─────────────────────────────────────────────────────
     if let Some(map) = receiver.as_map() {
-        return call_map_method(map, method, args);
+        return call_map_method(&map, method, args);
     }
 
     // ── Number methods ──────────────────────────────────────────────────
@@ -52,6 +59,26 @@ pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Val
 
 fn is_mutating_list_method(method: &str) -> bool {
     matches!(method, "push" | "set")
+}
+
+fn is_mutating_map_method(method: &str) -> bool {
+    matches!(method, "insert")
+}
+
+fn call_map_method_mut(
+    map: &mut HashMap<Rc<str>, Value>,
+    method: &str,
+    args: &[Value],
+) -> Result<Value, String> {
+    match method {
+        "insert" => {
+            arity(method, 2, args)?;
+            let key = require_str("insert", &args[0])?;
+            map.insert(Rc::from(key), args[1].clone());
+            Ok(Value::null())
+        }
+        _ => Err(format!("No mutating method '{method}' on Map")),
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -376,14 +403,6 @@ fn call_map_method(
                 .map(|(k, v)| Value::list(vec![Value::str(k.as_ref()), v.clone()]))
                 .collect();
             Ok(Value::list(entries))
-        }
-
-        "insert" => {
-            arity(method, 2, args)?;
-            let key = require_str("insert", &args[0])?;
-            let mut new_map = map.clone();
-            new_map.insert(Rc::from(key), args[1].clone());
-            Ok(Value::map(new_map))
         }
 
         _ => Err(format!("No method '{method}' on Map")),

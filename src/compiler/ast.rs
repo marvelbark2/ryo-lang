@@ -1,12 +1,95 @@
 use crate::core::span::Span;
 
+/// Import style:
+/// - `Named`: `import { sqrt, PI } from "std/math"` — cherry-pick specific names
+/// - `Module`: `import math from "std/math"` — bind entire module to an alias
 #[derive(Debug, Clone)]
-pub struct Program {
-    pub functions: Vec<FnDecl>, // NEW
-    pub server: ServerDecl,
+pub enum ImportKind {
+    Named(Vec<String>),
+    Module(String), // alias name, e.g. "math"
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+pub struct ImportDecl {
+    pub span: Span,
+    pub kind: ImportKind,
+    pub path: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub imports: Vec<ImportDecl>,
+    pub functions: Vec<FnDecl>,
+    pub structs: Vec<StructDecl>,
+    pub methods: Vec<MethodDecl>,
+    pub events: Vec<EventDecl>,
+    pub server: ServerDecl,
+    /// Module-level imports: (alias, vec of fn_names exported by the module)
+    pub module_bindings: Vec<(String, Vec<String>)>,
+}
+
+// ── Event-driven ──────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct EventDecl {
+    pub span: Span,
+    pub name: String,
+    pub fields: Vec<EventField>,
+    pub handlers: Vec<EventHandler>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EventField {
+    pub name: String,
+    pub type_ann: Option<TypeAnnotation>,
+    pub optional: bool,
+}
+
+/// A single handler inside an event declaration.
+#[derive(Debug, Clone)]
+pub enum EventHandler {
+    /// `(param) { body }` or `(param) where guard { body }`
+    Block {
+        span: Span,
+        param: String,
+        guard: Option<Expr>,
+        body: Block,
+        local_count: u16,
+    },
+    /// `(param) |> filter(...) |> map(...) |> each(...)`
+    Pipeline {
+        span: Span,
+        param: String,
+        pipeline: Expr,
+        local_count: u16,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct StructDecl {
+    pub span: Span,
+    pub name: String,
+    pub fields: Vec<StructField>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructField {
+    pub name: String,
+    pub type_ann: Option<TypeAnnotation>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MethodDecl {
+    pub span: Span,
+    pub receiver_name: String,
+    pub receiver_type: String,
+    pub name: String,
+    pub params: Vec<Param>,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeAnnotation {
     Str,
     Int,
@@ -16,6 +99,7 @@ pub enum TypeAnnotation {
     List,
     Map,
     Any,
+    Struct(String),
 }
 
 impl std::fmt::Display for TypeAnnotation {
@@ -29,6 +113,7 @@ impl std::fmt::Display for TypeAnnotation {
             TypeAnnotation::List => write!(f, "list"),
             TypeAnnotation::Map => write!(f, "map"),
             TypeAnnotation::Any => write!(f, "any"),
+            TypeAnnotation::Struct(name) => write!(f, "{}", name),
         }
     }
 }
@@ -68,7 +153,16 @@ pub struct FnDecl {
 #[derive(Debug, Clone)]
 pub struct ServerDecl {
     pub span: Span,
+    pub state: Vec<StateVar>,
     pub routes: Vec<RouteDecl>,
+}
+
+/// A variable declared inside `server { state { name = expr } }`.
+/// Evaluated once at server startup, available in all route handlers.
+#[derive(Debug, Clone)]
+pub struct StateVar {
+    pub name: String,
+    pub init: Expr,
 }
 
 #[derive(Debug, Clone)]
@@ -80,7 +174,7 @@ pub struct RouteDecl {
     pub path_params: Vec<String>, // NEW
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HttpMethod {
     Get,
     Post,
@@ -143,6 +237,12 @@ pub enum Stmt {
         span: Span,
         value: Expr,
     },
+    /// `emit EventName { field: expr, ... }` — dispatches to event handlers.
+    EmitEvent {
+        span: Span,
+        event_name: String,
+        fields: Vec<(String, Expr)>,
+    },
     Loop {
         span: Span,
         body: Block,
@@ -159,6 +259,14 @@ pub enum Stmt {
     },
     Continue {
         span: Span,
+    },
+    Defer {
+        span: Span,
+        body: Block,
+    },
+    Throw {
+        span: Span,
+        value: Expr,
     },
 }
 
@@ -203,6 +311,13 @@ pub enum ExprKind {
         value: Box<Expr>,
         arms: Vec<(Pattern, Expr)>,
     },
+
+    StructInit(String, Vec<(String, Expr)>), // Point { x: 1, y: 2 }
+    FieldAssign(Box<Expr>, String, Box<Expr>), // obj.field = value
+    IndexAssign(Box<Expr>, Box<Expr>, Box<Expr>), // list[idx] = value
+
+    /// `html { <tag>...</tag> }` — server-side HTML block
+    Html(Vec<HtmlNode>),
 }
 
 #[derive(Clone, Debug)]
@@ -248,4 +363,48 @@ pub enum CatchHandler {
 pub enum MapKey {
     Ident(String),
     Str(String),
+}
+
+// ── HTML AST ──────────────────────────────────────────────────
+
+/// A single node inside an `html { ... }` block.
+#[derive(Debug, Clone)]
+pub enum HtmlNode {
+    /// Raw text: `Hello world`
+    Text(String),
+    /// `${expr}` — interpolation (auto-escaped, unless wrapped in `raw()`)
+    Interpolation(Expr),
+    /// `<tag attr="val" attr={expr}>children</tag>` or `<tag />`
+    Element {
+        tag: String,
+        attrs: Vec<HtmlAttr>,
+        children: Vec<HtmlNode>,
+    },
+    /// `<Component attr="val">children</Component>` — PascalCase → component call
+    Component {
+        name: String,
+        attrs: Vec<HtmlAttr>,
+        children: Vec<HtmlNode>,
+    },
+    /// `if cond { nodes } else { nodes }` inside html blocks
+    If {
+        cond: Expr,
+        then_: Vec<HtmlNode>,
+        else_: Vec<HtmlNode>,
+    },
+    /// `for var in expr { nodes }` inside html blocks
+    ForIn {
+        variable: String,
+        iterable: Expr,
+        body: Vec<HtmlNode>,
+    },
+}
+
+/// An attribute on an HTML element or component.
+#[derive(Debug, Clone)]
+pub enum HtmlAttr {
+    /// `name="literal"` — static attribute
+    Static { name: String, value: String },
+    /// `name={expr}` — dynamic attribute
+    Dynamic { name: String, value: Expr },
 }

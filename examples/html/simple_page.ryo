@@ -4,7 +4,6 @@
 server {
   get "/" {
     return html {
-      <!DOCTYPE html>
       <html>
       <head>
         <title>Ryo App</title>
@@ -17,16 +16,28 @@ server {
     }
   }
 
-  get "/hello?name" {
-    let display = name ?? "stranger"
-
+  get "/hello/{name}" {
     return html {
-      <!DOCTYPE html>
       <html>
       <body>
-        <h1>Hello, ${display}!</h1>
+        <h1>${$"Hello, {name}!"}</h1>
         <p>This page was rendered on the server.</p>
         <a href="/">Back home</a>
+      </body>
+      </html>
+    }
+  }
+
+  get "/escape" {
+    let safe = "Clean text"
+    let evil = "<script>alert('xss')</script>"
+    return html {
+      <html>
+      <body>
+        <h1>Auto-Escaping Demo</h1>
+        <p>${safe}</p>
+        <p>${evil}</p>
+        <p>${raw("<em>This is trusted HTML</em>")}</p>
       </body>
       </html>
     }

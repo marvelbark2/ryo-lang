@@ -2,7 +2,7 @@ use super::builtins::call_builtin;
 use super::control::RuntimeControl;
 use super::env::Env;
 use super::functions::FunctionRegistry;
-use super::value::{LambdaDef, LazyOp, LazyStreamDef, StreamDef, Value};
+use super::value::{LambdaDef, LazyOp, LazyStreamDef, ModuleDef, StreamDef, StructInstance, Value};
 use crate::compiler::ast::*;
 
 use std::collections::HashMap;
@@ -22,6 +22,24 @@ pub enum VarRef {
     // Global,
 }
 
+/// Serializable event data for async dispatch (Send-safe).
+#[derive(Clone, Debug)]
+pub enum SendValue {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Str(String),
+    Map(Vec<(String, SendValue)>),
+    List(Vec<SendValue>),
+}
+
+/// A pending event queued for async background dispatch.
+#[derive(Clone, Debug)]
+pub struct PendingEvent {
+    pub event_name: String,
+    pub fields: Vec<(String, SendValue)>,
+}
+
 pub struct Executor {
     env: Env,
     funcs: Arc<FunctionRegistry>,
@@ -33,8 +51,8 @@ pub struct Executor {
 
     /// Direct-indexed resolution tables (ExprId -> info).
     /// Indexed by `expr.id.0`; `None` means "not a local" or "not a known call".
-    resolutions: Box<[Option<VarRef>]>,
-    call_resolutions: Box<[Option<usize>]>,
+    resolutions: Arc<[Option<VarRef>]>,
+    call_resolutions: Arc<[Option<usize>]>,
 
     /// Per-function memoization cache: fn_index → (args → result).
     memo_cache: Vec<HashMap<Vec<Value>, Value>>,
@@ -45,6 +63,16 @@ pub struct Executor {
 
     /// Pipeline ops for lazy stream materialization (used by execute_stream_stmt_piped).
     pipeline_ops: Vec<LazyOp>,
+
+    /// If true, events are queued for async dispatch instead of running inline.
+    async_events: bool,
+
+    /// Events queued for async background dispatch (only when async_events == true).
+    pending_events: Vec<PendingEvent>,
+
+    /// Stack of deferred blocks per call frame.
+    /// Each function call pushes a new Vec; on exit, blocks run in LIFO order.
+    defer_stack: Vec<Vec<*const Block>>,
 }
 
 impl Executor {
@@ -62,16 +90,25 @@ impl Executor {
             .max()
             .unwrap_or(0) as usize;
 
-        let mut res_arr = vec![None; max_id + 1].into_boxed_slice();
+        let mut res_arr = vec![None; max_id + 1];
         for (id, vr) in &resolutions {
             res_arr[id.0 as usize] = Some(*vr);
         }
 
-        let mut call_arr = vec![None; max_id + 1].into_boxed_slice();
+        let mut call_arr = vec![None; max_id + 1];
         for (id, idx) in &call_resolutions {
             call_arr[id.0 as usize] = Some(*idx);
         }
 
+        Self::new_fast(funcs, Arc::from(res_arr), Arc::from(call_arr))
+    }
+
+    /// Fast constructor using pre-computed flat resolution arrays (zero HashMap work).
+    pub fn new_fast(
+        funcs: Arc<FunctionRegistry>,
+        resolutions: Arc<[Option<VarRef>]>,
+        call_resolutions: Arc<[Option<usize>]>,
+    ) -> Self {
         // Build per-function memo cache (empty maps for memoized fns).
         let memo_cache = (0..funcs.funcs.len()).map(|_| HashMap::new()).collect();
 
@@ -80,16 +117,43 @@ impl Executor {
             funcs,
             locals_slab: Vec::with_capacity(64),
             frames: Vec::new(),
-            resolutions: res_arr,
-            call_resolutions: call_arr,
+            resolutions,
+            call_resolutions,
             memo_cache,
             path_params: HashMap::new(),
             pipeline_ops: Vec::new(),
+            async_events: false,
+            pending_events: Vec::new(),
+            defer_stack: Vec::with_capacity(4),
         }
     }
 
     pub fn define_path_param(&mut self, name: &str, value: &str) {
         self.path_params.insert(name.to_string(), value.to_string());
+    }
+
+    /// Inject pre-evaluated server state variables into the executor's environment.
+    pub fn inject_state(&mut self, state: &HashMap<String, Value>) {
+        for (name, value) in state {
+            self.env.define(name.clone(), value.clone());
+        }
+    }
+
+    /// Evaluate server state init expressions and return the resulting name→value map.
+    pub fn evaluate_state(
+        &mut self,
+        vars: &[crate::compiler::ast::StateVar],
+    ) -> Result<HashMap<String, Value>, String> {
+        let mut state = HashMap::new();
+        for sv in vars {
+            let val = self.eval_expr(&sv.init).map_err(|e| match e {
+                RuntimeControl::Error(msg) => msg,
+                other => format!("State init error: {:?}", other),
+            })?;
+            self.env.define(sv.name.clone(), val.clone());
+            state.insert(sv.name.clone(), val);
+        }
+        Ok(state)
     }
     pub fn define_param(
         &mut self,
@@ -112,15 +176,42 @@ impl Executor {
         self.env.define(name.to_string(), Value::map(req));
     }
 
+    /// Initialize module bindings from `import math from "std/math"`.
+    /// Creates a `Value::Module` for each module binding and defines it in the env.
+    pub fn define_module_bindings(&mut self, bindings: &[(String, Vec<String>)]) {
+        for (alias, fn_names) in bindings {
+            let mut members = HashMap::new();
+            for fn_name in fn_names {
+                if let Some(idx) = self.funcs.get_index(fn_name) {
+                    members.insert(fn_name.clone(), idx);
+                }
+            }
+            let module = Value::module(ModuleDef {
+                name: alias.clone(),
+                members,
+            });
+            self.env.define(alias.clone(), module);
+        }
+    }
+
     pub fn execute_fn(&mut self, f: &FnExpr) -> Result<Value, String> {
         self.env.begin_scope();
+        self.defer_stack.push(Vec::new());
         let result = self.execute_block(&f.body);
+
+        // Run deferred blocks in LIFO order.
+        let defers = self.defer_stack.pop().unwrap_or_default();
+        for blk_ptr in defers.into_iter().rev() {
+            let _ = unsafe { self.execute_block(&*blk_ptr) };
+        }
+
         self.env.end_scope();
 
         match result {
             Ok(_) => Ok(Value::null()),
             Err(RuntimeControl::Return(v)) => Ok(v),
             Err(RuntimeControl::Error(e)) => Err(e),
+            Err(RuntimeControl::Throw(v)) => Err(format!("Uncaught throw: {}", v.stringify())),
             Err(RuntimeControl::Break) => Err("Cannot use 'break' inside function".into()),
             Err(RuntimeControl::Continue) => Err("Cannot use 'continue' inside function".into()),
             Err(RuntimeControl::Emit(_)) => Err("Cannot use 'emit' outside of stream block".into()),
@@ -168,9 +259,17 @@ impl Executor {
         }
 
         self.frames.push(CallFrame { base });
+        self.defer_stack.push(Vec::new());
 
         // SAFETY: body points into Arc<FunctionRegistry> which outlives this call.
         let result = unsafe { self.execute_block(&*body) };
+
+        // Run deferred blocks in LIFO order, regardless of how the function exited.
+        let defers = self.defer_stack.pop().unwrap_or_default();
+        for blk_ptr in defers.into_iter().rev() {
+            // SAFETY: block pointers come from Arc<FunctionRegistry>, still alive.
+            let _ = unsafe { self.execute_block(&*blk_ptr) };
+        }
 
         self.frames.pop();
         self.locals_slab.truncate(base);
@@ -227,6 +326,18 @@ impl Executor {
 
             Stmt::Break { .. } => Err(RuntimeControl::Break),
             Stmt::Continue { .. } => Err(RuntimeControl::Continue),
+
+            Stmt::Defer { body, .. } => {
+                if let Some(frame_defers) = self.defer_stack.last_mut() {
+                    frame_defers.push(body as *const Block);
+                }
+                Ok(())
+            }
+
+            Stmt::Throw { value, .. } => {
+                let val = self.eval_expr(value)?;
+                Err(RuntimeControl::Throw(val))
+            }
 
             Stmt::If {
                 cond, then_, else_, ..
@@ -332,6 +443,35 @@ impl Executor {
                 body,
                 ..
             } => self.execute_for_in(variable, iterable, body),
+
+            Stmt::EmitEvent {
+                event_name, fields, ..
+            } => {
+                // Evaluate all field expressions
+                let mut field_values: HashMap<Rc<str>, Value> = HashMap::new();
+                for (name, expr) in fields {
+                    let val = self.eval_expr(expr)?;
+                    field_values.insert(Rc::from(name.as_str()), val);
+                }
+                let event_data = Value::map(field_values);
+
+                if self.async_events {
+                    // Queue for async background dispatch
+                    let sv = value_to_send(&event_data);
+                    let fields_vec = match sv {
+                        SendValue::Map(m) => m,
+                        _ => Vec::new(),
+                    };
+                    self.pending_events.push(PendingEvent {
+                        event_name: event_name.clone(),
+                        fields: fields_vec,
+                    });
+                } else {
+                    // Synchronous inline dispatch
+                    self.dispatch_event(event_name, &event_data)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -436,6 +576,136 @@ impl Executor {
         }
     }
 
+    // ── Event dispatch ────────────────────────────────────────
+
+    /// Enable async event mode: events are queued instead of running inline.
+    pub fn set_async_events(&mut self, enabled: bool) {
+        self.async_events = enabled;
+    }
+
+    /// Take all pending events (drain), for the caller to dispatch in the background.
+    pub fn take_pending_events(&mut self) -> Vec<PendingEvent> {
+        std::mem::take(&mut self.pending_events)
+    }
+
+    /// Synchronously dispatch a single event to all matching handlers.
+    fn dispatch_event(
+        &mut self,
+        event_name: &str,
+        event_data: &Value,
+    ) -> Result<(), RuntimeControl> {
+        let handlers = match self.funcs.get_event_handlers(event_name) {
+            Some(h) => h.clone(), // clone to release borrow on self.funcs
+            None => {
+                eprintln!("[event] no handlers registered for '{event_name}'");
+                return Ok(());
+            }
+        };
+
+        for handler in &handlers {
+            match handler {
+                EventHandler::Block {
+                    guard,
+                    body,
+                    local_count,
+                    ..
+                } => {
+                    let base = self.locals_slab.len();
+                    let slots = (*local_count as usize).max(1);
+                    self.locals_slab.resize(base + slots, Value::null());
+                    self.locals_slab[base] = event_data.clone(); // param at slot 0
+                    self.frames.push(CallFrame { base });
+
+                    // Evaluate guard condition (if present)
+                    let should_run = if let Some(guard_expr) = guard {
+                        match self.eval_expr(guard_expr) {
+                            Ok(v) => truthy(&v),
+                            Err(RuntimeControl::Error(e)) => {
+                                eprintln!("[event:{event_name}] guard error: {e}");
+                                false
+                            }
+                            _ => false,
+                        }
+                    } else {
+                        true
+                    };
+
+                    if should_run {
+                        match self.execute_block(body) {
+                            Ok(()) | Err(RuntimeControl::Return(_)) => {}
+                            Err(RuntimeControl::Error(e)) => {
+                                eprintln!("[event:{event_name}] handler error: {e}");
+                            }
+                            _ => {} // ignore break/continue from handlers
+                        }
+                    }
+
+                    self.frames.pop();
+                    self.locals_slab.truncate(base);
+                }
+                EventHandler::Pipeline {
+                    pipeline,
+                    local_count,
+                    ..
+                } => {
+                    // Pipeline handlers: wrap event data in a list so pipe operators
+                    // (filter, map, each) can iterate over it.
+                    let base = self.locals_slab.len();
+                    let slots = (*local_count as usize).max(1);
+                    self.locals_slab.resize(base + slots, Value::null());
+                    self.locals_slab[base] = Value::list(vec![event_data.clone()]);
+                    self.frames.push(CallFrame { base });
+
+                    match self.eval_expr(pipeline) {
+                        Ok(_) => {}
+                        Err(RuntimeControl::Error(e)) => {
+                            eprintln!("[event:{event_name}] pipeline error: {e}");
+                        }
+                        _ => {}
+                    }
+
+                    self.frames.pop();
+                    self.locals_slab.truncate(base);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_event_thread(
+        &mut self,
+        fields: Vec<(String, SendValue)>,
+        event_name: &str,
+    ) -> Result<(), String> {
+        let event_data = send_fields_to_value(&fields);
+        self.dispatch_event(event_name, &event_data)
+            .map_err(|e| match e {
+                RuntimeControl::Error(msg) => msg,
+                _ => format!("Unexpected control flow in event handler for '{event_name}'"),
+            })
+    }
+    /// Run event handlers for a single event, using Send-safe data.
+    /// Called from background threads — creates its own scope.
+    pub fn dispatch_events(&mut self, pending_events: &[PendingEvent]) -> Result<(), String> {
+        for ev in pending_events {
+            self.handle_event_thread(ev.fields.clone(), &ev.event_name)?;
+        }
+        Ok(())
+    }
+
+    /// Public entry-point for the EventBus: dispatch a single event from Send-safe data.
+    /// Converts `SendValue` fields back to `Value` and runs all matching handlers.
+    pub fn dispatch_event_from_send(&mut self, event_name: &str, fields: &[(String, SendValue)]) {
+        let event_data = send_fields_to_value(fields);
+        if let Err(e) = self.dispatch_event(event_name, &event_data) {
+            let msg = match e {
+                RuntimeControl::Error(msg) => msg,
+                _ => format!("Unexpected control flow in handler for '{event_name}'"),
+            };
+            eprintln!("[event-bus] {event_name}: {msg}");
+        }
+    }
+
     /// Collect all items from a stream by executing its body block.
     /// `emit` statements produce items; `break` or block completion ends the stream.
     /// If `limit` is Some(n), stop after collecting n items.
@@ -481,6 +751,7 @@ impl Executor {
             Err(RuntimeControl::Break) => Ok(items),
             Err(RuntimeControl::Return(_)) => Ok(items),
             Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
+            Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
             Err(RuntimeControl::Emit(_)) => Ok(items), // shouldn't happen
             Err(RuntimeControl::Continue) => Ok(items),
         }
@@ -572,6 +843,9 @@ impl Executor {
                             continue 'outer;
                         }
                     }
+                    LazyOp::Each(lambda) => {
+                        self.call_lambda(lambda, &[current.clone()])?;
+                    }
                 }
             }
             result.push(current);
@@ -627,6 +901,7 @@ impl Executor {
             | Err(RuntimeControl::Emit(_))
             | Err(RuntimeControl::Continue) => Ok(items),
             Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
+            Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
         }
     }
 
@@ -674,6 +949,9 @@ impl Executor {
                                 pass = false;
                                 break;
                             }
+                        }
+                        LazyOp::Each(lambda) => {
+                            self.call_lambda(lambda, &[current.clone()])?;
                         }
                     }
                 }
@@ -1018,7 +1296,8 @@ impl Executor {
                     && let Some(VarRef::Local(slot)) = self.resolutions[id]
                     && let Some(frame) = self.frames.last()
                 {
-                    let val = &self.locals_slab[frame.base + slot as usize];
+                    let idx = frame.base + slot as usize;
+                    let val = &self.locals_slab[idx];
                     return Ok(val.clone()); // or your scalar fast-path
                 }
 
@@ -1099,14 +1378,14 @@ impl Executor {
                 // Member calls (e.g. obj.method()) also hit this because we don't resolve them at all — only direct idents.
 
                 if let ExprKind::Member(obj, func_name) = &callee.kind {
-                    return self.eval_bultin_methods(obj, func_name, &arg_vals);
+                    let receiver = self.eval_expr(obj)?;
+                    return self.dispatch_method_call(&receiver, func_name, &arg_vals);
                 } else if let ExprKind::OptMember(obj, func_name) = &callee.kind {
-                    // Optional chaining on builtins is not supported yet, but we can still try to call the method if the object is non-null.
-                    let member = self.eval_expr(obj)?;
-                    if member.is_null() {
+                    let receiver = self.eval_expr(obj)?;
+                    if receiver.is_null() {
                         return Ok(Value::null());
                     }
-                    return self.eval_bultin_methods(obj, func_name, &arg_vals);
+                    return self.dispatch_method_call(&receiver, func_name, &arg_vals);
                 }
 
                 Err(RuntimeControl::Error(format!(
@@ -1126,41 +1405,14 @@ impl Executor {
 
             Catch(inner, handler) => match self.eval_expr(inner) {
                 Ok(v) => Ok(v),
-                Err(RuntimeControl::Error(err)) => match handler {
-                    CatchHandler::Block(param, b) => {
-                        self.env.begin_scope();
-                        if let Some(name) = param {
-                            // Build error map with code and message
-                            let mut error_map = HashMap::new();
-                            error_map.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
-                            error_map
-                                .insert(Rc::<str>::from("message"), Value::str(err.to_string()));
-                            self.env.define(name.clone(), Value::map(error_map));
-                        }
-                        let r = self.execute_block(b);
-                        self.env.end_scope();
-                        match r {
-                            Ok(_) => Ok(Value::null()),
-                            Err(RuntimeControl::Return(v)) => Ok(v),
-                            Err(e) => Err(e),
-                        }
-                    }
-                    CatchHandler::Arrow(param, e) => {
-                        if let Some(name) = param {
-                            self.env.begin_scope();
-                            let mut error_map = HashMap::new();
-                            error_map.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
-                            error_map
-                                .insert(Rc::<str>::from("message"), Value::str(err.to_string()));
-                            self.env.define(name.clone(), Value::map(error_map));
-                            let result = self.eval_expr(e);
-                            self.env.end_scope();
-                            result
-                        } else {
-                            self.eval_expr(e)
-                        }
-                    }
-                },
+                Err(RuntimeControl::Error(err)) => {
+                    let mut error_map = HashMap::new();
+                    error_map.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
+                    error_map.insert(Rc::<str>::from("message"), Value::str(err.to_string()));
+                    let error_val = Value::map(error_map);
+                    self.run_catch_handler(handler, error_val)
+                }
+                Err(RuntimeControl::Throw(val)) => self.run_catch_handler(handler, val),
                 Err(other) => Err(other),
             },
 
@@ -1190,9 +1442,20 @@ impl Executor {
                 let base = self.eval_expr(obj)?;
                 if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if let Some(inst) = base.as_struct_instance() {
+                    let fields = inst.fields.borrow();
+                    Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if let Some(res) = base.as_resource() {
+                    let fields = res.fields.borrow();
+                    Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if base.as_module().is_some() {
+                    Err(RuntimeControl::Error(format!(
+                        "Module member access must be a call: use {}.{}() instead of {}.{}",
+                        "mod", name, "mod", name
+                    )))
                 } else {
                     Err(RuntimeControl::Error(format!(
-                        "(exec): Member access .{} is only supported on maps (for now), got {:?}",
+                        "(exec): Member access .{} is only supported on maps and structs, got {:?}",
                         name, base
                     )))
                 }
@@ -1204,9 +1467,15 @@ impl Executor {
                     Ok(Value::null())
                 } else if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if let Some(inst) = base.as_struct_instance() {
+                    let fields = inst.fields.borrow();
+                    Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if let Some(res) = base.as_resource() {
+                    let fields = res.fields.borrow();
+                    Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else {
                     Err(RuntimeControl::Error(format!(
-                        "Optional member access ?.{name} is only supported on maps/null (for now)"
+                        "Optional member access ?.{name} is only supported on maps/structs/null"
                     )))
                 }
             }
@@ -1310,6 +1579,99 @@ impl Executor {
                     locals_snapshot: locals_snap,
                 };
                 Ok(Value::lambda(def))
+            }
+
+            StructInit(name, field_exprs) => {
+                let struct_fields = self
+                    .funcs
+                    .get_struct_fields(name)
+                    .ok_or_else(|| RuntimeControl::Error(format!("Unknown struct '{}'", name)))?
+                    .clone();
+
+                let mut fields = HashMap::new();
+                for (field_name, fexpr) in field_exprs {
+                    let val = self.eval_expr(fexpr)?;
+                    fields.insert(Rc::<str>::from(field_name.as_str()), val);
+                }
+
+                // Validate all required fields are present
+                for sf in &struct_fields {
+                    if !fields.contains_key(sf.as_str()) {
+                        return Err(RuntimeControl::Error(format!(
+                            "Missing field '{}' in struct '{}' initialization",
+                            sf, name
+                        )));
+                    }
+                }
+
+                Ok(Value::struct_instance(StructInstance {
+                    type_name: name.clone(),
+                    fields: std::cell::RefCell::new(fields),
+                }))
+            }
+
+            FieldAssign(obj, field, rhs) => {
+                let base = self.eval_expr(obj)?;
+                let val = self.eval_expr(rhs)?;
+                if let Some(inst) = base.as_struct_instance() {
+                    inst.fields
+                        .borrow_mut()
+                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                    Ok(val)
+                } else if let Some(res) = base.as_resource() {
+                    res.fields
+                        .borrow_mut()
+                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                    Ok(val)
+                } else if base.as_map().is_some() {
+                    base.as_map_mut()
+                        .unwrap()
+                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                    Ok(val)
+                } else {
+                    Err(RuntimeControl::Error(format!(
+                        "Field assignment .{} is only supported on struct instances, resources, and maps",
+                        field
+                    )))
+                }
+            }
+
+            IndexAssign(obj, idx, rhs) => {
+                let base = self.eval_expr(obj)?;
+                let index = self.eval_expr(idx)?;
+                let val = self.eval_expr(rhs)?;
+                if let Some(mut list) = base.as_list_mut() {
+                    let n = index.as_number().ok_or_else(|| {
+                        RuntimeControl::Error("List index must be a number".into())
+                    })?;
+                    let i = n as usize;
+                    if i < list.len() {
+                        list[i] = val.clone();
+                        Ok(val)
+                    } else {
+                        Err(RuntimeControl::Error(format!(
+                            "Index {} out of bounds for list of length {}",
+                            i,
+                            list.len()
+                        )))
+                    }
+                } else if let Some(mut map) = base.as_map_mut() {
+                    let key = index
+                        .as_str_val()
+                        .ok_or_else(|| RuntimeControl::Error("Map key must be a string".into()))?;
+                    map.insert(Rc::from(key), val.clone());
+                    Ok(val)
+                } else {
+                    Err(RuntimeControl::Error(
+                        "Index assignment is only supported on lists and maps".into(),
+                    ))
+                }
+            }
+
+            Html(nodes) => {
+                let mut buf = String::new();
+                self.render_html_nodes(nodes, &mut buf)?;
+                Ok(Value::html(buf))
             }
 
             Pipe(left, right) => {
@@ -1483,6 +1845,10 @@ impl Executor {
                         ops: vec![LazyOp::Filter(lambda)],
                     })))
                 } else {
+                    println!(
+                        "filter() error: source is not list/stream/lazy_stream, got {:?}",
+                        source
+                    );
                     Err(RuntimeControl::Error(
                         "filter() first argument must be a list, stream, or lazy stream".into(),
                     ))
@@ -1576,19 +1942,307 @@ impl Executor {
                 Ok(Some(Value::number(items.len() as f64)))
             }
 
+            "each" if args.len() == 2 => {
+                let source = &args[0];
+                let lambda = args[1]
+                    .as_lambda()
+                    .ok_or_else(|| {
+                        RuntimeControl::Error("each() second argument must be a lambda".into())
+                    })?
+                    .clone();
+
+                let items = if source.as_lazy_stream().is_some() {
+                    self.materialize_pipeline(source, &[], None)?
+                } else if source.as_stream().is_some() {
+                    self.collect_stream_items(source, None)?
+                } else if let Some(list) = source.as_list() {
+                    list.clone()
+                } else {
+                    return Err(RuntimeControl::Error(
+                        "each() first argument must be a list, stream, or lazy stream".into(),
+                    ));
+                };
+
+                for item in items {
+                    self.call_lambda(&lambda, &[item])?;
+                }
+                Ok(Some(Value::null()))
+            }
+
             _ => Ok(None),
         }
     }
 
-    fn eval_bultin_methods(
+    fn dispatch_method_call(
         &mut self,
-        obj: &Expr,
-        func_name: &str,
-        arg_vals: &[Value],
+        receiver: &Value,
+        method_name: &str,
+        args: &[Value],
     ) -> Result<Value, RuntimeControl> {
-        let receiver = self.eval_expr(obj)?;
-        crate::runtime::value_methods::call_method(&receiver, func_name, arg_vals)
+        // Module member call: math.sqrt(16) → look up fn index and call it
+        if let Some(module) = receiver.as_module() {
+            if let Some(&fn_idx) = module.members.get(method_name) {
+                return self.execute_user_fn(fn_idx, args);
+            }
+            return Err(RuntimeControl::Error(format!(
+                "'{}' not found in module '{}'",
+                method_name, module.name
+            )));
+        }
+
+        // Struct method dispatch
+        if let Some(inst) = receiver.as_struct_instance() {
+            if let Some(fn_idx) = self.funcs.get_method(&inst.type_name, method_name) {
+                let mut all_args = vec![receiver.clone()];
+                all_args.extend_from_slice(args);
+                return self.execute_user_fn(fn_idx, &all_args);
+            }
+        }
+
+        // Resource method dispatch: look up methods by resource type_name
+        if let Some(res) = receiver.as_resource() {
+            if let Some(fn_idx) = self.funcs.get_method(&res.type_name, method_name) {
+                let mut all_args = vec![receiver.clone()];
+                all_args.extend_from_slice(args);
+                return self.execute_user_fn(fn_idx, &all_args);
+            }
+        }
+
+        // Fallback: builtin methods (string, list, map, number methods)
+        crate::runtime::value_methods::call_method(receiver, method_name, args)
             .map_err(RuntimeControl::Error)
+    }
+
+    // ── HTML rendering ─────────────────────────────────────────
+
+    fn render_html_nodes(
+        &mut self,
+        nodes: &[HtmlNode],
+        buf: &mut String,
+    ) -> Result<(), RuntimeControl> {
+        for node in nodes {
+            self.render_html_node(node, buf)?;
+        }
+        Ok(())
+    }
+
+    fn render_html_node(
+        &mut self,
+        node: &HtmlNode,
+        buf: &mut String,
+    ) -> Result<(), RuntimeControl> {
+        match node {
+            HtmlNode::Text(text) => {
+                buf.push_str(text);
+            }
+            HtmlNode::Interpolation(expr) => {
+                let val = self.eval_expr(expr)?;
+                // If the value is already Html, insert raw (trusted content)
+                if let Some(html) = val.as_html() {
+                    buf.push_str(html);
+                } else {
+                    // Auto-escape for XSS protection
+                    buf.push_str(&html_escape(&val.stringify()));
+                }
+            }
+            HtmlNode::Element {
+                tag,
+                attrs,
+                children,
+            } => {
+                buf.push('<');
+                buf.push_str(tag);
+                self.render_html_attrs(attrs, buf)?;
+                buf.push('>');
+                if !is_void_element(tag) {
+                    self.render_html_nodes(children, buf)?;
+                    buf.push_str("</");
+                    buf.push_str(tag);
+                    buf.push('>');
+                }
+            }
+            HtmlNode::Component {
+                name,
+                attrs,
+                children,
+            } => {
+                // Render children first (they become the `children` argument)
+                let mut children_buf = String::new();
+                self.render_html_nodes(children, &mut children_buf)?;
+                let children_val = if children_buf.is_empty() {
+                    Value::null()
+                } else {
+                    Value::html(children_buf)
+                };
+
+                // Build args: named attrs become positional args in declaration order
+                // + `children` as the last arg if non-null
+                let mut arg_vals = Vec::new();
+                for attr in attrs {
+                    match attr {
+                        HtmlAttr::Static { value, .. } => {
+                            arg_vals.push(Value::str(value.as_str()));
+                        }
+                        HtmlAttr::Dynamic { value, .. } => {
+                            arg_vals.push(self.eval_expr(value)?);
+                        }
+                    }
+                }
+                // Always pass children as the last argument
+                arg_vals.push(children_val);
+
+                // Call the component function
+                let result = if let Some(fn_idx) = self.funcs.get_index(name) {
+                    self.execute_user_fn(fn_idx, &arg_vals)?
+                } else {
+                    return Err(RuntimeControl::Error(format!("Unknown component '{name}'")));
+                };
+
+                // The component should return an html value
+                if let Some(html) = result.as_html() {
+                    buf.push_str(html);
+                } else {
+                    buf.push_str(&html_escape(&result.stringify()));
+                }
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                let val = self.eval_expr(cond)?;
+                if truthy(&val) {
+                    self.render_html_nodes(then_, buf)?;
+                } else {
+                    self.render_html_nodes(else_, buf)?;
+                }
+            }
+            HtmlNode::ForIn {
+                variable,
+                iterable,
+                body,
+            } => {
+                let iter_val = self.eval_expr(iterable)?;
+                let items = if let Some(list) = iter_val.as_list() {
+                    list.clone()
+                } else {
+                    return Err(RuntimeControl::Error(
+                        "for..in in html block requires a list".into(),
+                    ));
+                };
+                for item in &items {
+                    self.env.begin_scope();
+                    self.env.define(variable.clone(), item.clone());
+                    self.render_html_nodes(body, buf)?;
+                    self.env.end_scope();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn render_html_attrs(
+        &mut self,
+        attrs: &[HtmlAttr],
+        buf: &mut String,
+    ) -> Result<(), RuntimeControl> {
+        for attr in attrs {
+            match attr {
+                HtmlAttr::Static { name, value } => {
+                    if value.is_empty() {
+                        // Boolean attribute
+                        buf.push(' ');
+                        buf.push_str(name);
+                    } else {
+                        buf.push(' ');
+                        buf.push_str(name);
+                        buf.push_str("=\"");
+                        buf.push_str(&html_escape_attr(value));
+                        buf.push('"');
+                    }
+                }
+                HtmlAttr::Dynamic { name, value } => {
+                    let val = self.eval_expr(value)?;
+                    // Boolean attributes: if value is false/null, omit entirely
+                    if val.is_null() || val.as_bool() == Some(false) {
+                        continue;
+                    }
+                    // If true, render as boolean attribute
+                    if val.as_bool() == Some(true) {
+                        buf.push(' ');
+                        buf.push_str(name);
+                        continue;
+                    }
+                    buf.push(' ');
+                    buf.push_str(name);
+                    buf.push_str("=\"");
+                    buf.push_str(&html_escape_attr(&val.stringify()));
+                    buf.push('"');
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn run_catch_handler(
+        &mut self,
+        handler: &CatchHandler,
+        error_val: Value,
+    ) -> Result<Value, RuntimeControl> {
+        match handler {
+            CatchHandler::Block(param, b) => {
+                self.env.begin_scope();
+                if let Some(name) = param {
+                    self.env.define(name.clone(), error_val);
+                }
+                // Execute all statements except the last.
+                // The last Stmt::Expr becomes the default value for the catch expression.
+                // `return` propagates as a real function return.
+                let stmts = &b.stmts;
+                let (init, last) = if stmts.is_empty() {
+                    (&stmts[..], None)
+                } else {
+                    (&stmts[..stmts.len() - 1], Some(&stmts[stmts.len() - 1]))
+                };
+
+                for s in init {
+                    if let Err(ctrl) = self.execute_stmt(s) {
+                        self.env.end_scope();
+                        return Err(ctrl); // Return/Break/Throw all propagate
+                    }
+                }
+
+                let result = match last {
+                    // Last statement is a bare expression → its value is the catch result
+                    Some(Stmt::Expr { expr, .. }) => match self.eval_expr(expr) {
+                        Ok(v) => Ok(v),
+                        Err(ctrl) => {
+                            self.env.end_scope();
+                            return Err(ctrl);
+                        }
+                    },
+                    // Last statement is something else (let, if, return, etc.)
+                    Some(other) => {
+                        if let Err(ctrl) = self.execute_stmt(other) {
+                            self.env.end_scope();
+                            return Err(ctrl); // return propagates!
+                        }
+                        Ok(Value::null())
+                    }
+                    None => Ok(Value::null()),
+                };
+
+                self.env.end_scope();
+                result
+            }
+            CatchHandler::Arrow(param, e) => {
+                if let Some(name) = param {
+                    self.env.begin_scope();
+                    self.env.define(name.clone(), error_val);
+                    let result = self.eval_expr(e);
+                    self.env.end_scope();
+                    result
+                } else {
+                    self.eval_expr(e)
+                }
+            }
+        }
     }
 }
 
@@ -1653,4 +2307,104 @@ fn truthy(v: &Value) -> bool {
         return false;
     }
     v.as_bool().unwrap_or(true)
+}
+
+// ── Send-safe value conversion ────────────────────────────────
+
+/// Convert a runtime Value to a Send-safe SendValue for cross-thread transfer.
+pub fn value_to_send(v: &Value) -> SendValue {
+    if v.is_null() {
+        SendValue::Null
+    } else if let Some(b) = v.as_bool() {
+        SendValue::Bool(b)
+    } else if let Some(n) = v.as_number() {
+        SendValue::Number(n)
+    } else if let Some(s) = v.as_str_val() {
+        SendValue::Str(s.to_string())
+    } else if let Some(m) = v.as_map() {
+        let pairs = m
+            .iter()
+            .map(|(k, val)| (k.to_string(), value_to_send(val)))
+            .collect();
+        SendValue::Map(pairs)
+    } else if let Some(list) = v.as_list() {
+        let items = list.iter().map(|val| value_to_send(val)).collect();
+        SendValue::List(items)
+    } else {
+        // Fallback: stringify
+        SendValue::Str(v.stringify())
+    }
+}
+
+/// Convert a Send-safe SendValue back to a runtime Value.
+pub fn send_to_value(sv: &SendValue) -> Value {
+    match sv {
+        SendValue::Null => Value::null(),
+        SendValue::Bool(b) => Value::bool_(*b),
+        SendValue::Number(n) => Value::number(*n),
+        SendValue::Str(s) => Value::str(s.as_str()),
+        SendValue::Map(pairs) => {
+            let mut map = HashMap::new();
+            for (k, v) in pairs {
+                map.insert(Rc::<str>::from(k.as_str()), send_to_value(v));
+            }
+            Value::map(map)
+        }
+        SendValue::List(items) => {
+            let list: Vec<Value> = items.iter().map(send_to_value).collect();
+            Value::list(list)
+        }
+    }
+}
+
+/// Convert Send-safe field pairs to a Value::map for event handler dispatch.
+fn send_fields_to_value(fields: &[(String, SendValue)]) -> Value {
+    let mut map = HashMap::new();
+    for (k, v) in fields {
+        map.insert(Rc::<str>::from(k.as_str()), send_to_value(v));
+    }
+    Value::map(map)
+}
+
+// ── HTML escaping ──────────────────────────────────────────────
+
+/// Escape HTML special characters in text content (XSS protection).
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escape HTML special characters in attribute values.
+fn html_escape_attr(s: &str) -> String {
+    html_escape(s)
+}
+
+fn is_void_element(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
 }

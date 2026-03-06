@@ -467,3 +467,224 @@ fn builtin_empty_name_returns_none() {
     let result = call_builtin("", &[]);
     assert!(result.is_none());
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SQLITE BUILTINS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn sqlite_is_builtin() {
+    assert!(is_builtin("__sqlite_open"));
+    assert!(is_builtin("__sqlite_close"));
+    assert!(is_builtin("__sqlite_prepare"));
+    assert!(is_builtin("__sqlite_finalize"));
+    assert!(is_builtin("__sqlite_run"));
+    assert!(is_builtin("__sqlite_get"));
+    assert!(is_builtin("__sqlite_all"));
+}
+
+#[test]
+fn sqlite_open_close() {
+    let db = call_builtin("__sqlite_open", &[Value::str(":memory:")])
+        .unwrap()
+        .unwrap();
+    let res = db.as_resource().expect("should be a Resource");
+    assert_eq!(res.type_name, "Database");
+
+    let closed = call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
+    assert!(closed.is_null());
+}
+
+#[test]
+fn sqlite_prepare_and_finalize() {
+    let db = call_builtin("__sqlite_open", &[Value::str(":memory:")])
+        .unwrap()
+        .unwrap();
+
+    // Create table first
+    let create_stmt = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("CREATE TABLE t (id INTEGER)")],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(create_stmt.as_resource().unwrap().type_name, "Statement");
+
+    call_builtin("__sqlite_run", &[create_stmt.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+
+    let finalized = call_builtin("__sqlite_finalize", &[create_stmt])
+        .unwrap()
+        .unwrap();
+    assert!(finalized.is_null());
+
+    call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
+}
+
+#[test]
+fn sqlite_run_insert_and_get() {
+    let db = call_builtin("__sqlite_open", &[Value::str(":memory:")])
+        .unwrap()
+        .unwrap();
+
+    // Create table
+    let cs = call_builtin(
+        "__sqlite_prepare",
+        &[
+            db.clone(),
+            Value::str("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)"),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin("__sqlite_run", &[cs.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+    call_builtin("__sqlite_finalize", &[cs]).unwrap().unwrap();
+
+    // Insert
+    let ins = call_builtin(
+        "__sqlite_prepare",
+        &[
+            db.clone(),
+            Value::str("INSERT INTO users (name, age) VALUES (?, ?)"),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    let r = call_builtin(
+        "__sqlite_run",
+        &[
+            ins.clone(),
+            Value::list(vec![Value::str("Alice"), Value::number(30.0)]),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    let m = r.as_map().unwrap();
+    assert_eq!(
+        m.get(&std::rc::Rc::from("changes")).unwrap().as_number(),
+        Some(1.0)
+    );
+    call_builtin("__sqlite_finalize", &[ins]).unwrap().unwrap();
+
+    // Get one row
+    let sel = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("SELECT * FROM users WHERE name = ?")],
+    )
+    .unwrap()
+    .unwrap();
+    let row = call_builtin(
+        "__sqlite_get",
+        &[sel.clone(), Value::list(vec![Value::str("Alice")])],
+    )
+    .unwrap()
+    .unwrap();
+    let row_map = row.as_map().unwrap();
+    assert_eq!(
+        row_map
+            .get(&std::rc::Rc::from("name"))
+            .unwrap()
+            .as_str_val()
+            .unwrap()
+            .as_ref() as &str,
+        "Alice"
+    );
+    assert_eq!(
+        row_map.get(&std::rc::Rc::from("age")).unwrap().as_number(),
+        Some(30.0)
+    );
+    call_builtin("__sqlite_finalize", &[sel]).unwrap().unwrap();
+
+    call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
+}
+
+#[test]
+fn sqlite_all_returns_list() {
+    let db = call_builtin("__sqlite_open", &[Value::str(":memory:")])
+        .unwrap()
+        .unwrap();
+
+    let cs = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("CREATE TABLE items (name TEXT)")],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin("__sqlite_run", &[cs.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+    call_builtin("__sqlite_finalize", &[cs]).unwrap().unwrap();
+
+    let ins = call_builtin(
+        "__sqlite_prepare",
+        &[
+            db.clone(),
+            Value::str("INSERT INTO items (name) VALUES (?)"),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin(
+        "__sqlite_run",
+        &[ins.clone(), Value::list(vec![Value::str("a")])],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin(
+        "__sqlite_run",
+        &[ins.clone(), Value::list(vec![Value::str("b")])],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin("__sqlite_finalize", &[ins]).unwrap().unwrap();
+
+    let sel = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("SELECT * FROM items")],
+    )
+    .unwrap()
+    .unwrap();
+    let all = call_builtin("__sqlite_all", &[sel.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+    let list = all.as_list().unwrap();
+    assert_eq!(list.len(), 2);
+    call_builtin("__sqlite_finalize", &[sel]).unwrap().unwrap();
+
+    call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
+}
+
+#[test]
+fn sqlite_get_returns_null_when_no_rows() {
+    let db = call_builtin("__sqlite_open", &[Value::str(":memory:")])
+        .unwrap()
+        .unwrap();
+
+    let cs = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("CREATE TABLE empty_t (id INTEGER)")],
+    )
+    .unwrap()
+    .unwrap();
+    call_builtin("__sqlite_run", &[cs.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+    call_builtin("__sqlite_finalize", &[cs]).unwrap().unwrap();
+
+    let sel = call_builtin(
+        "__sqlite_prepare",
+        &[db.clone(), Value::str("SELECT * FROM empty_t")],
+    )
+    .unwrap()
+    .unwrap();
+    let row = call_builtin("__sqlite_get", &[sel.clone(), Value::list(vec![])])
+        .unwrap()
+        .unwrap();
+    assert!(row.is_null());
+    call_builtin("__sqlite_finalize", &[sel]).unwrap().unwrap();
+
+    call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
+}

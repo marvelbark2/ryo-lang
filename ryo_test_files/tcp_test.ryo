@@ -1,0 +1,57 @@
+import { connect } from "std/net"
+
+// ─── 1. The Service Client (Reusable) ────────────────────────
+// Connects to the backend service.
+// Returns a Promise/Stream of the answer.
+
+fn get_agent_status() {
+  // Connect to local agent on port 9000
+  let agent = connect("localhost", 9000)
+
+  if agent == null {
+    return "ERROR: Could not connect to agent"
+  }
+  
+  // Send Command
+  agent.send("STATUS\n")
+  
+  // Wait for ONE response (The Stream approach)
+  // .first() is a helper that takes 1 item and closes stream
+  let reply = agent.incoming.first()
+  
+  // Clean up happens automatically because stream closed
+  return reply ?? "ERROR: No Reply"
+}
+
+// ─── 2. The Web Server (Public API) ─────────────────────────
+server {
+  // ─── Route: Get Status ────────────────────────────────────
+  get "/status" {
+    // 1. Talk to TCP Backend
+    let raw_status = get_agent_status()
+    
+    // 2. Parse the raw string "OK: CPU 20%"
+    // Simple string manipulation
+    let parts = raw_status.split(": ")
+    
+    if parts.len() < 2 {
+      return json({ error: "Invalid agent response" }, 500)
+    }
+    
+    // 3. Return nice JSON to user
+    return json({
+      service: "Monitoring Agent",
+      state: parts[0],  // "OK"
+      metric: parts[1]  // "CPU 20%"
+    })
+  }
+
+  // ─── Route: Reboot Agent (Action) ─────────────────────────
+  post "/agent/reboot" {
+    let agent = connect("localhost", 9000)
+    agent.send("REBOOT\n")
+    
+    // We don't wait for reply here, just fire and forget
+    return json({ message: "Reboot command sent" })
+  }
+}

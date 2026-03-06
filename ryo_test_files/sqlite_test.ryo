@@ -1,0 +1,22 @@
+import { open } from "std/db/sqlite"
+
+memo fn open_db(path) {
+  let db = open(path)
+  db.exec("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)", [])
+  return db
+}
+
+server {
+  get "/t" {
+    let db = open_db(":memory:")    
+    print("Table created.")
+    // Insert a user
+    db.exec("INSERT INTO users (name) VALUES (?)", ["Alice"])
+    print("Inserted user Alice.")
+    
+    // Query users
+    let rows = db.query("SELECT id, name FROM users", [])
+    print($"Users: {rows}")
+    return text("SQLite test done")
+  }
+}

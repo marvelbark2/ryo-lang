@@ -16,6 +16,9 @@ pub trait AstPass {
     fn on_server_end(&mut self, _s: &ServerDecl) -> Result<(), Self::Err> {
         Ok(())
     }
+    fn on_state_var(&mut self, _name: &str) -> Result<(), Self::Err> {
+        Ok(())
+    }
 
     fn on_route_start(&mut self, _r: &RouteDecl) -> Result<(), Self::Err> {
         Ok(())
@@ -28,6 +31,33 @@ pub trait AstPass {
         Ok(())
     }
     fn on_fn_decl_end(&mut self, _f: &mut FnDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_struct_decl(&mut self, _s: &StructDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_event_decl(&mut self, _e: &EventDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_event_handler_start(&mut self, _span: Span, _param: &str) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_event_handler_end(
+        &mut self,
+        _span: Span,
+        _local_count: &mut u16,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_method_decl_start(&mut self, _m: &mut MethodDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_method_decl_end(&mut self, _m: &mut MethodDecl) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -94,8 +124,17 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
     pub fn walk_program(&mut self, p: &mut Program) -> Result<(), P::Err> {
         self.pass.on_program_start(p)?;
+        for s in &p.structs {
+            self.pass.on_struct_decl(s)?;
+        }
+        for e in &mut p.events {
+            self.walk_event_decl(e)?;
+        }
         for f in &mut p.functions {
             self.walk_fn_decl(f)?;
+        }
+        for m in &mut p.methods {
+            self.walk_method_decl(m)?;
         }
         self.walk_server(&mut p.server)?;
         self.pass.on_program_end(p)?;
@@ -104,6 +143,11 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
     fn walk_server(&mut self, s: &mut ServerDecl) -> Result<(), P::Err> {
         self.pass.on_server_start(s)?;
+        // Walk state variable init expressions, then register each name
+        for sv in &s.state {
+            self.walk_expr(&sv.init)?;
+            self.pass.on_state_var(&sv.name)?;
+        }
         for r in &mut s.routes {
             self.walk_route(r)?;
         }
@@ -122,6 +166,46 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         self.pass.on_fn_decl_start(f)?;
         self.walk_block(&f.body)?;
         self.pass.on_fn_decl_end(f)?;
+        Ok(())
+    }
+
+    fn walk_method_decl(&mut self, m: &mut MethodDecl) -> Result<(), P::Err> {
+        self.pass.on_method_decl_start(m)?;
+        self.walk_block(&m.body)?;
+        self.pass.on_method_decl_end(m)?;
+        Ok(())
+    }
+
+    fn walk_event_decl(&mut self, e: &mut EventDecl) -> Result<(), P::Err> {
+        self.pass.on_event_decl(e)?;
+        for handler in &mut e.handlers {
+            match handler {
+                EventHandler::Block {
+                    span,
+                    param,
+                    guard,
+                    body,
+                    local_count,
+                } => {
+                    self.pass.on_event_handler_start(*span, param)?;
+                    if let Some(g) = guard {
+                        self.walk_expr(g)?;
+                    }
+                    self.walk_block(body)?;
+                    self.pass.on_event_handler_end(*span, local_count)?;
+                }
+                EventHandler::Pipeline {
+                    span,
+                    param,
+                    pipeline,
+                    local_count,
+                } => {
+                    self.pass.on_event_handler_start(*span, param)?;
+                    self.walk_expr(pipeline)?;
+                    self.pass.on_event_handler_end(*span, local_count)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -232,7 +316,18 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
             Stmt::EmitFrom { value, .. } => self.walk_expr(value),
 
+            Stmt::EmitEvent { fields, .. } => {
+                for (_, val) in fields {
+                    self.walk_expr(val)?;
+                }
+                Ok(())
+            }
+
             Stmt::Loop { body, .. } => self.walk_block(body),
+
+            Stmt::Defer { body, .. } => self.walk_block(body),
+
+            Stmt::Throw { value, .. } => self.walk_expr(value),
         }
     }
 
@@ -299,8 +394,24 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Catch(expr, handler) => {
                 self.walk_expr(expr)?;
                 match handler {
-                    CatchHandler::Block(_, b) => self.walk_block(b),
-                    CatchHandler::Arrow(_, ex) => self.walk_expr(ex),
+                    CatchHandler::Block(param, b) => {
+                        if let Some(name) = param {
+                            self.pass.on_lambda_start(e.span, &[name.clone()])?;
+                            self.walk_block(b)?;
+                            self.pass.on_lambda_end(e.span)
+                        } else {
+                            self.walk_block(b)
+                        }
+                    }
+                    CatchHandler::Arrow(param, ex) => {
+                        if let Some(name) = param {
+                            self.pass.on_lambda_start(e.span, &[name.clone()])?;
+                            self.walk_expr(ex)?;
+                            self.pass.on_lambda_end(e.span)
+                        } else {
+                            self.walk_expr(ex)
+                        }
+                    }
                 }
             }
 
@@ -332,6 +443,81 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                     self.walk_expr(body)?;
                 }
                 Ok(())
+            }
+
+            StructInit(_name, fields) => {
+                for (_, val) in fields {
+                    self.walk_expr(val)?;
+                }
+                Ok(())
+            }
+
+            FieldAssign(obj, _field, value) => {
+                self.walk_expr(obj)?;
+                self.walk_expr(value)?;
+                Ok(())
+            }
+
+            IndexAssign(obj, idx, value) => {
+                self.walk_expr(obj)?;
+                self.walk_expr(idx)?;
+                self.walk_expr(value)?;
+                Ok(())
+            }
+
+            Html(nodes) => self.walk_html_nodes(nodes),
+        }
+    }
+
+    fn walk_html_nodes(&mut self, nodes: &[HtmlNode]) -> Result<(), P::Err> {
+        for node in nodes {
+            self.walk_html_node(node)?;
+        }
+        Ok(())
+    }
+
+    fn walk_html_node(&mut self, node: &HtmlNode) -> Result<(), P::Err> {
+        match node {
+            HtmlNode::Text(_) => Ok(()),
+            HtmlNode::Interpolation(expr) => self.walk_expr(expr),
+            HtmlNode::Element {
+                attrs, children, ..
+            }
+            | HtmlNode::Component {
+                attrs, children, ..
+            } => {
+                for attr in attrs {
+                    if let HtmlAttr::Dynamic { value, .. } = attr {
+                        self.walk_expr(value)?;
+                    }
+                }
+                self.walk_html_nodes(children)
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                self.walk_expr(cond)?;
+                self.walk_html_nodes(then_)?;
+                self.walk_html_nodes(else_)
+            }
+            HtmlNode::ForIn {
+                variable,
+                iterable,
+                body,
+            } => {
+                self.walk_expr(iterable)?;
+                // The loop variable needs a scope — use a synthetic block
+                let span = iterable.span;
+                self.pass.on_block_start(&Block {
+                    span,
+                    stmts: vec![],
+                })?;
+                // Declare the loop variable
+                let var_id = ExprId(0); // dummy id, resolver uses name
+                self.pass.on_let_decl(var_id, span, variable, false)?;
+                self.walk_html_nodes(body)?;
+                self.pass.on_block_end(&Block {
+                    span,
+                    stmts: vec![],
+                })
             }
         }
     }

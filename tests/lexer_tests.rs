@@ -472,9 +472,9 @@ fn lex_single_pipe_error() {
 }
 
 #[test]
-fn lex_single_question_mark_error() {
-    let result = lex_all("? ");
-    assert!(result.is_err());
+fn lex_single_question_mark_token() {
+    let tokens = lex_all("?").unwrap();
+    assert_eq!(tokens[0].kind, TokenKind::Question);
 }
 
 // ── Multiple tokens ────────────────────────────────────────────────────────

@@ -1507,8 +1507,8 @@ fn exec_map_insert_returns_new_map() {
         r#"
         server { get "/" {
             let m = { x: 1 }
-            let m2 = m.insert("y", 2)
-            return m2.y
+            m.insert("y", 2)
+            return m.y
         } }
     "#,
     )
@@ -1517,19 +1517,19 @@ fn exec_map_insert_returns_new_map() {
 }
 
 #[test]
-fn exec_map_insert_preserves_original() {
+fn exec_map_insert_mutates_in_place() {
     let val = run_route(
         r#"
         server { get "/" {
             let m = { x: 1 }
-            let m2 = m.insert("y", 2)
+            m.insert("y", 2)
             return m.y
         } }
     "#,
     )
     .unwrap();
-    // Original map should NOT have "y" — insert returns a new map
-    assert!(val.is_null());
+    // insert now mutates in place
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 #[test]
@@ -1538,11 +1538,230 @@ fn exec_map_insert_overwrite() {
         r#"
         server { get "/" {
             let m = { x: 1 }
-            let m2 = m.insert("x", 99)
-            return m2.x
+            m.insert("x", 99)
+            return m.x
         } }
     "#,
     )
     .unwrap();
     assert_eq!(val.as_number(), Some(99.0));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DEFER TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn exec_defer_basic_runs_after_body() {
+    // Defer mutates a list after the main body; returned ref should see it.
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let log = [1]
+            defer { log.push(3) }
+            log.push(2)
+            return log
+        } }
+    "#,
+    )
+    .unwrap();
+    let list = val.as_list().expect("expected list");
+    let nums: Vec<f64> = list.iter().filter_map(|v| v.as_number()).collect();
+    assert_eq!(nums, vec![1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn exec_defer_lifo_order() {
+    // Multiple defers execute in LIFO (reverse) order.
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let log = []
+            defer { log.push("first-defer") }
+            defer { log.push("second-defer") }
+            log.push("body")
+            return log
+        } }
+    "#,
+    )
+    .unwrap();
+    let list = val.as_list().expect("expected list");
+    let strs: Vec<String> = list
+        .iter()
+        .filter_map(|v| v.as_str_val().map(|s| s.to_string()))
+        .collect();
+    // body runs first, then second-defer (LIFO), then first-defer
+    assert_eq!(strs, vec!["body", "second-defer", "first-defer"]);
+}
+
+#[test]
+fn exec_defer_in_called_function() {
+    // Defer inside a called function runs when that function exits.
+    let val = run_route(
+        r#"
+        fn helper(log) {
+            defer { log.push("deferred") }
+            log.push("inside")
+            return log
+        }
+        server { get "/" {
+            let log = ["start"]
+            let result = helper(log)
+            return result
+        } }
+    "#,
+    )
+    .unwrap();
+    let list = val.as_list().expect("expected list");
+    let strs: Vec<String> = list
+        .iter()
+        .filter_map(|v| v.as_str_val().map(|s| s.to_string()))
+        .collect();
+    assert_eq!(strs, vec!["start", "inside", "deferred"]);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THROW / CATCH TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn exec_throw_catch_block() {
+    // throw a map, catch it in a block handler — last expression is the default value
+    let result = eval_text(
+        r#"
+        fn risky() {
+            throw {code: "NOT_FOUND", message: "item not found"}
+        }
+        server { get "/" {
+            let msg = risky() catch(e) {
+                e.message
+            }
+            return text(msg)
+        } }
+    "#,
+    );
+    assert_eq!(result, "item not found");
+}
+
+#[test]
+fn exec_catch_block_return_exits_function() {
+    // return inside catch block should exit the enclosing function, not assign
+    let result = eval_text(
+        r#"
+        fn risky() {
+            throw {code: "ERR", message: "boom"}
+        }
+        server { get "/" {
+            let val = risky() catch(e) {
+                return text("early exit")
+            }
+            return text("should not reach here")
+        } }
+    "#,
+    );
+    assert_eq!(result, "early exit");
+}
+
+#[test]
+fn exec_catch_block_last_expr_is_default() {
+    // When catch block doesn't return, last expression becomes the value
+    let result = eval_text(
+        r#"
+        fn fail() {
+            throw {code: "X", message: "err"}
+        }
+        server { get "/" {
+            let x = fail() catch(e) {
+                let msg = e.message
+                $"caught: {msg}"
+            }
+            return text(x)
+        } }
+    "#,
+    );
+    assert_eq!(result, "caught: err");
+}
+
+#[test]
+fn exec_catch_block_empty_returns_null() {
+    // Empty catch block → value is null
+    let result = eval_text(
+        r#"
+        fn fail() {
+            throw {code: "X", message: "err"}
+        }
+        server { get "/" {
+            let x = fail() catch(e) { }
+            if x == null {
+                return text("was null")
+            }
+            return text("not null")
+        } }
+    "#,
+    );
+    assert_eq!(result, "was null");
+}
+
+#[test]
+fn exec_throw_catch_arrow() {
+    // throw caught with arrow handler
+    let result = eval_text(
+        r#"
+        fn fail() {
+            throw {code: "BAD_INPUT", message: "invalid"}
+        }
+        server { get "/" {
+            let fallback = fail() catch(e) => e.code
+            return text(fallback)
+        } }
+    "#,
+    );
+    assert_eq!(result, "BAD_INPUT");
+}
+
+#[test]
+fn exec_throw_uncaught_becomes_error() {
+    // uncaught throw propagates as an error string
+    let err = run_route_err(
+        r#"
+        server { get "/" {
+            throw {code: "FATAL", message: "boom"}
+        } }
+    "#,
+    );
+    assert!(err.contains("boom"));
+}
+
+#[test]
+fn exec_throw_preserves_custom_fields() {
+    // thrown value is passed directly to catch — custom fields preserved
+    let result = eval_text(
+        r#"
+        fn bad() {
+            throw {code: "VALIDATION", message: "bad email", field: "email"}
+        }
+        server { get "/" {
+            let info = bad() catch(e) => e.field
+            return text(info)
+        } }
+    "#,
+    );
+    assert_eq!(result, "email");
+}
+
+#[test]
+fn exec_throw_catch_no_param() {
+    // catch without parameter — just recover
+    let result = eval_text(
+        r#"
+        fn explode() {
+            throw {code: "ERR", message: "oops"}
+        }
+        server { get "/" {
+            let val = explode() catch => "recovered"
+            return text(val)
+        } }
+    "#,
+    );
+    assert_eq!(result, "recovered");
 }

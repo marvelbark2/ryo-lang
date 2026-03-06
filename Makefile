@@ -54,8 +54,8 @@ test-rust:                      ## Run Rust unit tests
 
 test-fib: build-debug           ## Test fib.ryo routes
 	@echo "── fib.ryo ──"
-	$(BIN_DBG) ryo_test_file/fib.ryo test GET /t
-	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib
+	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib_cache
+	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib_fast
 
 test-loops: build-debug         ## Test loops.ryo routes
 	@echo "── loops.ryo ──"

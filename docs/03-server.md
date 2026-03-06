@@ -215,6 +215,69 @@ get "/api/users" (req) {
 
 ---
 
+## Events & EventBus
+
+Events let you decouple business logic from request handling. When you `emit` an event inside a server route, the response returns immediately — handlers run **concurrently in the background** via a built-in EventBus.
+
+### How It Works
+
+1. The server starts a single **EventBus** at boot time.
+2. When a route emits an event, the event data is serialized and sent to the bus.
+3. The bus spawns a **concurrent task per event** — each handler runs on its own thread with a fresh executor.
+4. The HTTP response is returned without waiting for handlers.
+
+### Example: Payment Processing
+
+```ryo
+event Payment {
+  id: str
+  user_id: str
+  amount: num
+  currency: str
+
+  handlers {
+    // Send receipt
+    (p) {
+      print($"receipt: payment={p.id} {p.amount} {p.currency}")
+    }
+
+    // Fraud check — only for large amounts
+    (p) where p.amount >= 1000 {
+      print($"fraud check: big payment {p.amount} {p.currency}")
+    }
+
+    // Analytics pipeline
+    (p)
+      |> filter(x => x.amount > 0)
+      |> map(x => { id: x.id, cents: x.amount * 100 })
+      |> each(x => print($"revenue +{x.cents} cents"))
+  }
+}
+
+server {
+  post "/payments" (req) {
+    emit Payment {
+      id: req.body.id ?? "unknown",
+      user_id: req.body.user_id ?? "unknown",
+      amount: to_number(req.body.amount ?? "0") catch => 0,
+      currency: req.body.currency ?? "EUR"
+    }
+
+    // Response returns immediately — handlers fire in background
+    return json({ ok: true }, 201)
+  }
+}
+```
+
+### Sync vs Async
+
+| Context              | Behavior                                                       |
+| -------------------- | -------------------------------------------------------------- |
+| Inside `server { }`  | Async — events queued and dispatched concurrently via EventBus |
+| Outside `server { }` | Sync — handlers run inline, blocking until complete            |
+
+---
+
 ## Middleware
 
 Apply shared logic to all routes:

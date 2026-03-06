@@ -1,6 +1,7 @@
 pub mod builtins;
 pub mod control;
 pub mod env;
+pub mod event_bus;
 pub mod exec;
 pub mod functions;
 pub mod value;

@@ -1,0 +1,75 @@
+// ======================================
+// Domain event + business workflows
+// ======================================
+
+event Payment {
+  id: str
+  user_id: str
+  amount: num
+  currency: str
+  method: str?
+
+  handlers {
+
+    // 1️⃣ Receipt / notification
+    (p) {
+     // sleep(3000) // simulate async work like sending an email
+      print($"receipt: payment={p.id} {p.amount} {p.currency}")
+    }
+
+    // 2️⃣ Fraud rule
+    (p) where p.amount >= 1000 {
+      print($"fraud check: big payment {p.amount} {p.currency}")
+    }
+
+    // 3️⃣ Analytics pipeline
+    (p)
+      |> filter(x => x.amount > 0)
+      |> map(p => {
+           id: p.id,
+           cents: p.amount * 100,
+           currency: p.currency
+         })
+      |> each(x => print($"revenue +{x.cents} cents ({x.currency})"))
+  }
+}
+
+
+// ======================================
+// HTTP entrypoints
+// ======================================
+
+server {
+
+  // Payment API endpoint
+  post "/payments" (req) {
+
+    let body = req.body
+
+    emit Payment {
+      id: body.id ?? "unknown",
+      user_id: body.user_id ?? "unknown",
+      amount: to_number(body.amount ?? "0") catch => 0,
+      currency: body.currency ?? "EUR",
+      method: body.method ?? null
+    }
+
+    return json({ ok: true }, 201)
+  }
+
+
+  // Local demo route
+  get "/t" {
+
+    emit Payment {
+      id: "pay_demo_001",
+      user_id: "u_42",
+      amount: 2000,
+      currency: "EUR",
+      method: "card"
+    }
+
+    return text("payment emitted")
+  }
+
+}

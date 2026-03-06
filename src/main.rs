@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, sync::Arc};
 
-use ryo_lang::compiler::{ast, lexer, parser, pretty, resolver};
+use ryo_lang::compiler::{ast, lexer, loader, parser, pretty, resolver};
 use ryo_lang::core::{diagnostic, error};
 use ryo_lang::server::{routes, server as http_server};
 
@@ -61,7 +61,7 @@ fn execute_path(program: ast::Program, resolver: resolver::Resolver, method: Str
     });
 
     match http_server::execute_route(program, router, resolver, path, method_h, None) {
-        Ok(v) => println!("Response: {:?}", v),
+        Ok((v, _pending)) => println!("Response: {:?}", v),
         Err(e) => eprintln!("Error: {e}"),
     }
 }
@@ -88,6 +88,17 @@ fn get_program_from_file(
         }
     };
 
+    // Resolve imports before semantic resolution
+    let abs_path = std::path::Path::new(path)
+        .canonicalize()
+        .unwrap_or_else(|_| std::path::PathBuf::from(path));
+    let mut module_loader = loader::ModuleLoader::new();
+    module_loader.set_next_expr_id(p.next_expr_id());
+    if let Err(e) = module_loader.resolve_imports(&mut program, &abs_path) {
+        eprintln!("Import error: {e}");
+        std::process::exit(1);
+    }
+
     let mut res = resolver::Resolver::new();
 
     res.resolve(&mut program)?;
@@ -95,7 +106,11 @@ fn get_program_from_file(
     Ok((program, res))
 }
 
-#[tokio::main(flavor = "multi_thread")]
+// Single-threaded async runtime — Value is !Send (uses Rc), so all request
+// handling must stay on one OS thread. Async I/O still provides full
+// concurrency (like Node.js). The blocking thread-pool remains multi-threaded
+// for spawn_blocking (e.g. EventBus handlers).
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     let cli = Cli::parse();
 
@@ -127,4 +142,3 @@ async fn main() {
         }
     }
 }
-

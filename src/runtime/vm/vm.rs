@@ -129,6 +129,7 @@ impl Vm {
         if let Some(funcs) = &self.funcs {
             chunk.link(funcs);
         }
+        chunk.optimize();
         self.ensure_fn_cache();
         self.stack.clear();
         self.run(Rc::new(chunk), 0)
@@ -143,6 +144,7 @@ impl Vm {
         if let Some(funcs) = &self.funcs {
             chunk.link(funcs);
         }
+        chunk.optimize();
         self.ensure_fn_cache();
         self.stack.clear();
         for a in args {
@@ -153,7 +155,9 @@ impl Vm {
 
     pub fn execute(&mut self, chunk: &Chunk) -> Result<Value, VmError> {
         self.stack.clear();
-        self.run(Rc::new(chunk.clone()), 0)
+        let mut optimized = chunk.clone();
+        optimized.optimize();
+        self.run(Rc::new(optimized), 0)
     }
 
     /// Eagerly compile and link all registered functions into fn_cache.
@@ -169,6 +173,7 @@ impl Vm {
             if self.fn_cache[idx].is_none() {
                 if let Ok(mut compiled) = compile_fn_decl(funcs.get(idx)) {
                     compiled.link(&funcs);
+                    compiled.optimize();
                     self.fn_cache[idx] = Some(Rc::new(compiled));
                 }
             }
@@ -215,9 +220,16 @@ impl Vm {
             Value::map(entries)
         }
 
-        // Macro: handle a runtime error — recover via catch_stack or break with Err.
+        // ── Macros ──────────────────────────────────────────────────────
+        //
+        // vm_err!  — recover via catch_stack or break with Err.
+        //            Span lazily loaded from the spans array (off hot path).
+        //
+        // do_return! — shared by Return / ReturnLocal / ReturnConstant /
+        //              TailCall / fall-through.
+
         macro_rules! vm_err {
-            ($msg:expr, $span:expr) => {{
+            ($msg:expr) => {{
                 let msg_val: String = $msg.into();
                 if let Some(cf) = catch_stack.pop() {
                     self.stack.truncate(cf.stack_depth);
@@ -228,7 +240,143 @@ impl Vm {
                     frames.truncate(cf.frames_depth);
                     continue;
                 }
-                break Err(VmError::new(msg_val, $span));
+                let err_chunk = unsafe { &*chunk_ptr };
+                let err_span = err_chunk.spans.get(ip).copied().flatten();
+                break Err(VmError::new(msg_val, err_span));
+            }};
+        }
+
+        macro_rules! do_return {
+            ($result:expr) => {{
+                let __rv = $result;
+                self.stack.truncate(base);
+                if frames.is_empty() {
+                    break Ok(__rv);
+                }
+                self.stack.push(__rv.clone());
+                let caller = frames.pop().unwrap();
+                if let Some((fn_idx, args_key)) = caller.memo_key {
+                    self.memo_cache[fn_idx].insert(args_key, __rv);
+                }
+                ip = caller.ip;
+                base = caller.base;
+                chunk_ptr = caller.chunk_ptr;
+                #[cfg(feature = "vm-trace")]
+                {
+                    _depth = _depth.saturating_sub(1);
+                    if let Some(ref mut f) = self.trace.log_file {
+                        let _ = writeln!(f, "RET   (depth={})", _depth);
+                    }
+                }
+                continue;
+            }};
+        }
+
+        // Helper: perform a Call.  Shared by `Call` and `TailCall` (which
+        // currently uses the same frame-push logic — true frame reuse is a
+        // future optimisation).
+        macro_rules! do_call {
+            ($fn_idx:expr, $arity:expr) => {{
+                let fn_idx = $fn_idx as usize;
+                let arity = $arity as usize;
+                let arg_start = self.stack.len() - arity;
+
+                // ── Memo cache hit → skip call entirely ─────────────
+                let is_memo = fn_idx < self.memo_flags.len()
+                    && unsafe { *self.memo_flags.get_unchecked(fn_idx) };
+
+                if is_memo {
+                    let args_key: Vec<Value> = self.stack[arg_start..].to_vec();
+                    if let Some(cached) = self.memo_cache[fn_idx].get(&args_key) {
+                        let result = cached.clone();
+                        self.stack.truncate(arg_start);
+                        self.stack.push(result);
+                        ip += 1;
+                        continue;
+                    }
+                }
+
+                // ── Trace ───────────────────────────────────────────
+                #[cfg(feature = "vm-trace")]
+                {
+                    *self.trace.call_counts.entry(fn_idx).or_insert(0) += 1;
+                    _depth += 1;
+                    if _depth > self.trace.max_depth {
+                        self.trace.max_depth = _depth;
+                    }
+                    if let Some(ref mut f) = self.trace.log_file {
+                        let fn_name = self
+                            .funcs
+                            .as_ref()
+                            .map(|r| r.get(fn_idx).name.as_str())
+                            .unwrap_or("<unknown>");
+                        let _ = writeln!(
+                            f,
+                            "CALL  {} (idx={}, arity={}, depth={})",
+                            fn_name, fn_idx, arity, _depth
+                        );
+                    }
+                }
+
+                // Raw pointer — no Rc clone, no atomic ops.
+                let callee_rc = match self.fn_cache[fn_idx].as_ref() {
+                    Some(rc) => rc,
+                    None => {
+                        let fn_name = self
+                            .funcs
+                            .as_ref()
+                            .map(|r| r.get(fn_idx).name.as_str())
+                            .unwrap_or("<unknown>");
+                        return Err(VmError::new(
+                            format!(
+                                "Function '{}' could not be compiled to bytecode \
+                                 (it may use unsupported features like stream/emit/pipe)",
+                                fn_name
+                            ),
+                            Some(Span { start: 0, end: 0 }),
+                        ));
+                    }
+                };
+                let callee_ptr: *const Chunk = callee_rc.as_ref() as *const Chunk;
+
+                // Pad extra locals beyond args.
+                let callee_locals = unsafe { (*callee_ptr).local_count };
+                for _ in arity..callee_locals {
+                    self.stack.push(Value::null());
+                }
+
+                // Runtime type check (only when annotations exist).
+                if let Some(ref registry) = self.funcs {
+                    let fn_decl = registry.get(fn_idx);
+                    let type_err = fn_decl.params.iter().enumerate().find_map(|(i, param)| {
+                        param.type_ann.as_ref().and_then(|type_ann| {
+                            let arg = &self.stack[arg_start + i];
+                            crate::runtime::value::check_type(arg, type_ann, &param.name).err()
+                        })
+                    });
+                    if let Some(e) = type_err {
+                        vm_err!(e);
+                    }
+                }
+
+                // Build memo key.
+                let memo_key = if is_memo {
+                    Some((fn_idx, self.stack[arg_start..arg_start + arity].to_vec()))
+                } else {
+                    None
+                };
+
+                // Save caller frame.
+                frames.push(CallFrame {
+                    chunk_ptr,
+                    ip: ip + 1,
+                    base,
+                    memo_key,
+                });
+                chunk_ptr = callee_ptr;
+                ip = 0;
+                base = arg_start;
+                continue;
             }};
         }
 
@@ -237,26 +385,17 @@ impl Vm {
         let mut _depth: usize = 0;
 
         let result = loop {
-            // SAFETY: chunk_ptr always points to a live Chunk (see contract above).
+            // SAFETY: chunk_ptr always points to a live Chunk (see contract).
             let chunk_ref = unsafe { &*chunk_ptr };
             let code = &chunk_ref.code;
             if ip >= code.len() {
-                self.stack.truncate(base);
-                if frames.is_empty() {
-                    break Ok(Value::null());
-                }
-                self.stack.push(Value::null());
-                let f = frames.pop().unwrap();
-                ip = f.ip;
-                base = f.base;
-                chunk_ptr = f.chunk_ptr;
-                continue;
+                do_return!(Value::null());
             }
 
-            let ins = unsafe { code.get_unchecked(ip) };
-            let span = ins.span;
+            // Copy the opcode — ≈ 8 bytes, no reference, no borrow on chunk_ref.
+            let op = unsafe { *code.get_unchecked(ip) };
 
-            // ---- Per-instruction trace bookkeeping ----
+            // Per-instruction trace bookkeeping.
             #[cfg(feature = "vm-trace")]
             {
                 self.trace.total_instructions += 1;
@@ -264,17 +403,18 @@ impl Vm {
             #[cfg(feature = "vm-trace")]
             println!(
                 "TRACE: Executing {:?} at ip={} (stack={:?})",
-                ins.opcode, ip, self.stack
+                op, ip, self.stack
             );
 
-            match &ins.opcode {
+            match op {
                 OpCode::Constant(ci) => {
                     self.stack
-                        .push(unsafe { chunk_ref.constants.get_unchecked(*ci) }.clone());
+                        .push(unsafe { chunk_ref.constants.get_unchecked(ci as usize) }.clone());
                 }
                 OpCode::Null => self.stack.push(Value::null()),
                 OpCode::True => self.stack.push(Value::bool_(true)),
                 OpCode::False => self.stack.push(Value::bool_(false)),
+                OpCode::Nop => {}
                 OpCode::Dup => {
                     let top = self.stack.last().unwrap().clone();
                     self.stack.push(top);
@@ -283,32 +423,38 @@ impl Vm {
                     self.stack.pop();
                 }
                 OpCode::GetLocal(slot) => {
-                    let i = base + *slot as usize;
+                    let i = base + slot as usize;
                     self.stack
                         .push(unsafe { self.stack.get_unchecked(i) }.clone());
                 }
                 OpCode::SetLocal(slot) => {
-                    let i = base + *slot as usize;
+                    let i = base + slot as usize;
                     let top = self.stack.last().unwrap().clone();
                     unsafe { *self.stack.get_unchecked_mut(i) = top };
                 }
-                OpCode::GetGlobal(name) => match self.globals.get(name).cloned() {
-                    Some(v) => self.stack.push(v),
-                    None => vm_err!(format!("Undefined variable '{name}'"), span),
-                },
-                OpCode::DefineGlobal(name) => {
-                    let value = self.stack.pop().unwrap();
-                    self.globals.insert(name.clone(), value);
+                OpCode::GetGlobal(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
+                    match self.globals.get(name).cloned() {
+                        Some(v) => self.stack.push(v),
+                        None => vm_err!(format!("Undefined variable '{name}'")),
+                    }
                 }
-                OpCode::SetGlobal(name) => {
-                    if !self.globals.contains_key(name) {
-                        vm_err!(format!("Undefined variable '{name}' in assignment"), span);
+                OpCode::DefineGlobal(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.clone();
+                    let value = self.stack.pop().unwrap();
+                    self.globals.insert(name, value);
+                }
+                OpCode::SetGlobal(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) };
+                    if !self.globals.contains_key(name.as_str()) {
+                        vm_err!(format!("Undefined variable '{}' in assignment", name));
                     }
                     let value = self.stack.last().unwrap().clone();
                     self.globals.insert(name.clone(), value);
                 }
-                OpCode::PathParamOrNull(name) => {
-                    let value = if let Some(path_val) = self.path_params.remove(name) {
+                OpCode::PathParamOrNull(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) };
+                    let value = if let Some(path_val) = self.path_params.remove(name.as_str()) {
                         Value::str(path_val)
                     } else {
                         Value::null()
@@ -316,11 +462,12 @@ impl Vm {
                     self.stack.push(value);
                 }
                 OpCode::MakeList(len) => {
-                    let start = self.stack.len() - *len;
+                    let start = self.stack.len() - len as usize;
                     let items: Vec<Value> = self.stack.drain(start..).collect();
                     self.stack.push(Value::list(items));
                 }
-                OpCode::MakeMap(keys) => {
+                OpCode::MakeMap(ki) => {
+                    let keys = unsafe { chunk_ref.map_key_sets.get_unchecked(ki as usize) };
                     let start = self.stack.len() - keys.len();
                     let vals: Vec<Value> = self.stack.drain(start..).collect();
                     let mut entries = HashMap::with_capacity(keys.len());
@@ -329,37 +476,34 @@ impl Vm {
                     }
                     self.stack.push(Value::map(entries));
                 }
-                OpCode::Member(name) => {
+                OpCode::Member(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
                     let obj = self.stack.pop().unwrap();
                     if let Some(m) = obj.as_map() {
                         self.stack
-                            .push(m.get(name.as_str()).cloned().unwrap_or(Value::null()));
+                            .push(m.get(name).cloned().unwrap_or(Value::null()));
                     } else if let Some(s) = obj.as_str_val() {
+                        let span = chunk_ref.spans.get(ip).copied().flatten();
                         self.execute_str_member(name, s, span)?;
                     } else {
-                        vm_err!(
-                            format!(
-                                "Member access .{} is only supported on maps (for now), got {:?}",
-                                name, obj
-                            ),
-                            span
-                        );
+                        vm_err!(format!(
+                            "Member access .{} is only supported on maps (for now), got {:?}",
+                            name, obj
+                        ));
                     }
                 }
-                OpCode::OptMember(name) => {
+                OpCode::OptMember(si) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
                     let obj = self.stack.pop().unwrap();
                     if obj.is_null() {
                         self.stack.push(Value::null());
                     } else if let Some(m) = obj.as_map() {
                         self.stack
-                            .push(m.get(name.as_str()).cloned().unwrap_or(Value::null()));
+                            .push(m.get(name).cloned().unwrap_or(Value::null()));
                     } else {
-                        vm_err!(
-                            format!(
-                                "Optional member access ?.{name} is only supported on maps/null (for now)"
-                            ),
-                            span
-                        );
+                        vm_err!(format!(
+                            "Optional member access ?.{name} is only supported on maps/null (for now)"
+                        ));
                     }
                 }
                 OpCode::Index => {
@@ -370,11 +514,10 @@ impl Vm {
                         if i < list.len() {
                             self.stack.push(list[i].clone());
                         } else {
-                            // Match tree-walk executor: out-of-bounds → Null
                             self.stack.push(Value::null());
                         }
                     } else {
-                        vm_err!("Invalid index operation", span);
+                        vm_err!("Invalid index operation");
                     }
                 }
                 OpCode::Len => {
@@ -384,21 +527,14 @@ impl Vm {
                     } else if let Some(s) = val.as_str_val() {
                         self.stack.push(Value::number(s.chars().count() as f64));
                     } else {
-                        vm_err!("len expects list or string", span);
+                        vm_err!("len expects list or string");
                     }
                 }
                 OpCode::ToString => {
                     let value = self.stack.pop().unwrap();
                     self.stack.push(Value::str(value.stringify()));
                 }
-                // ---- Arithmetic (inlined, unsafe stack access) ----
-                //
-                // For binary ops consuming 2 values and producing 1, we:
-                //   1. Read operands via raw pointer (no borrow on self.stack)
-                //   2. Extract Copy data (f64 / bool)
-                //   3. Overwrite slot [len-2] via get_unchecked_mut (drops old Value)
-                //   4. Shrink via set_len (skips drop on [len-1] — safe for Number/Bool)
-                //
+                // ── Arithmetic (inlined, unsafe stack access) ───────
                 OpCode::Add => {
                     let len = self.stack.len();
                     let ptr = self.stack.as_ptr();
@@ -411,13 +547,12 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        // Slow path: handles Str concat
                         let r = self.stack.pop().unwrap();
                         let l = self.stack.pop().unwrap();
                         if let (Some(a), Some(b)) = (l.as_str_val(), r.as_str_val()) {
                             self.stack.push(Value::str(format!("{}{}", a, b)));
                         } else {
-                            vm_err!("Invalid + operands", span);
+                            vm_err!("Invalid + operands");
                         }
                     }
                 }
@@ -433,7 +568,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Numeric operator expects numbers", span);
+                        vm_err!("Numeric operator expects numbers");
                     }
                 }
                 OpCode::Mul => {
@@ -448,7 +583,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Numeric operator expects numbers", span);
+                        vm_err!("Numeric operator expects numbers");
                     }
                 }
                 OpCode::Div => {
@@ -460,14 +595,14 @@ impl Vm {
                         let a = unsafe { lhs.as_number_unchecked() };
                         let b = unsafe { rhs.as_number_unchecked() };
                         if b == 0.0 {
-                            vm_err!("Division by zero", span);
+                            vm_err!("Division by zero");
                         }
                         unsafe {
                             *self.stack.get_unchecked_mut(len - 2) = Value::number(a / b);
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Numeric operator expects numbers", span);
+                        vm_err!("Numeric operator expects numbers");
                     }
                 }
                 OpCode::Mod => {
@@ -482,10 +617,10 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Numeric operator expects numbers", span);
+                        vm_err!("Numeric operator expects numbers");
                     }
                 }
-                // ---- Comparison (inlined, unsafe stack access) ----
+                // ── Comparison ──────────────────────────────────────
                 OpCode::Eq => {
                     let len = self.stack.len();
                     let ptr = self.stack.as_ptr();
@@ -516,7 +651,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Comparison expects numbers", span);
+                        vm_err!("Comparison expects numbers");
                     }
                 }
                 OpCode::Lte => {
@@ -531,7 +666,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Comparison expects numbers", span);
+                        vm_err!("Comparison expects numbers");
                     }
                 }
                 OpCode::Gt => {
@@ -546,7 +681,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Comparison expects numbers", span);
+                        vm_err!("Comparison expects numbers");
                     }
                 }
                 OpCode::Gte => {
@@ -561,7 +696,7 @@ impl Vm {
                             self.stack.set_len(len - 1);
                         }
                     } else {
-                        vm_err!("Comparison expects numbers", span);
+                        vm_err!("Comparison expects numbers");
                     }
                 }
                 OpCode::And => {
@@ -597,40 +732,45 @@ impl Vm {
                         let n = unsafe { v.as_number_unchecked() };
                         unsafe { *self.stack.get_unchecked_mut(len - 1) = Value::number(-n) };
                     } else {
-                        vm_err!("Unary '-' expects number", span);
+                        vm_err!("Unary '-' expects number");
                     }
                 }
-                // ---- Control flow ----
+                // ── Control flow ────────────────────────────────────
                 OpCode::JumpIfFalse(target) => {
                     if !truthy(self.stack.last().unwrap()) {
-                        ip = *target;
+                        ip = target as usize;
                         continue;
                     }
                 }
                 OpCode::JumpIfNotNull(target) => {
                     if !self.stack.last().unwrap().is_null() {
-                        ip = *target;
+                        ip = target as usize;
                         continue;
                     }
                 }
                 OpCode::Jump(target) => {
-                    ip = *target;
+                    ip = target as usize;
                     continue;
                 }
-                // ---- Function call (unlinked — string-based fallback) ----
-                OpCode::CallName(name, arity) => {
-                    let arg_start = self.stack.len() - *arity;
+                // ── Function call (unlinked — string-based fallback) ─
+                OpCode::CallName(si, arity) => {
+                    let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
+                    let arity = arity as usize;
+                    let arg_start = self.stack.len() - arity;
 
-                    // ---- Trace: count CallName ----
+                    // Trace.
                     #[cfg(feature = "vm-trace")]
                     {
-                        *self.trace.call_name_counts.entry(name.clone()).or_insert(0) += 1;
+                        *self
+                            .trace
+                            .call_name_counts
+                            .entry(name.to_string())
+                            .or_insert(0) += 1;
                         if let Some(ref mut f) = self.trace.log_file {
                             let _ = writeln!(f, "CALL  {} (unlinked, arity={})", name, arity);
                         }
                     }
 
-                    // Builtin check.
                     let builtin_result = {
                         let args_slice = &self.stack[arg_start..];
                         call_builtin(name, args_slice)
@@ -644,122 +784,24 @@ impl Vm {
                                 continue;
                             }
                             Err(e) => {
-                                vm_err!(e, span);
+                                vm_err!(e);
                             }
                         }
                     }
 
-                    vm_err!(format!("Undefined function '{name}'"), span);
+                    vm_err!(format!("Undefined function '{name}'"));
                 }
-                // ---- Function call (linked — direct index, zero string lookup) ----
-                OpCode::Call(fn_idx, arity) => {
-                    let arg_start = self.stack.len() - *arity;
-
-                    // ---- Memo cache check ----
-                    let is_memo = *fn_idx < self.memo_flags.len()
-                        && unsafe { *self.memo_flags.get_unchecked(*fn_idx) };
-
-                    if is_memo {
-                        let args_key: Vec<Value> = self.stack[arg_start..].to_vec();
-                        if let Some(cached) = self.memo_cache[*fn_idx].get(&args_key) {
-                            let result = cached.clone();
-                            self.stack.truncate(arg_start);
-                            self.stack.push(result);
-                            ip += 1;
-                            continue;
-                        }
-                    }
-
-                    // ---- Trace: count Call ----
-                    #[cfg(feature = "vm-trace")]
-                    {
-                        *self.trace.call_counts.entry(*fn_idx).or_insert(0) += 1;
-                        _depth += 1;
-                        if _depth > self.trace.max_depth {
-                            self.trace.max_depth = _depth;
-                        }
-                        if let Some(ref mut f) = self.trace.log_file {
-                            let fn_name = self
-                                .funcs
-                                .as_ref()
-                                .map(|r| r.get(*fn_idx).name.as_str())
-                                .unwrap_or("<unknown>");
-                            let _ = writeln!(
-                                f,
-                                "CALL  {} (idx={}, arity={}, depth={})",
-                                fn_name, fn_idx, arity, _depth
-                            );
-                        }
-                    }
-
-                    // Raw pointer — no Rc clone, no atomic ops.
-                    let callee_rc = match self.fn_cache[*fn_idx].as_ref() {
-                        Some(rc) => rc,
-                        None => {
-                            let fn_name = self
-                                .funcs
-                                .as_ref()
-                                .map(|r| r.get(*fn_idx).name.as_str())
-                                .unwrap_or("<unknown>");
-                            return Err(VmError::new(
-                                format!(
-                                    "Function '{}' could not be compiled to bytecode (it may use unsupported features like stream/emit/pipe)",
-                                    fn_name
-                                ),
-                                Some(Span { start: 0, end: 0 }),
-                            ));
-                        }
-                    };
-                    let callee_ptr: *const Chunk = callee_rc.as_ref() as *const Chunk;
-
-                    // Pad stack for extra locals beyond args.
-                    let callee_locals = unsafe { (*callee_ptr).local_count };
-                    for _ in *arity..callee_locals {
-                        self.stack.push(Value::null());
-                    }
-
-                    // Runtime type check for typed parameters.
-                    if let Some(ref registry) = self.funcs {
-                        let fn_decl = registry.get(*fn_idx);
-                        let type_err = fn_decl.params.iter().enumerate().find_map(|(i, param)| {
-                            param.type_ann.as_ref().and_then(|type_ann| {
-                                let arg = &self.stack[arg_start + i];
-                                crate::runtime::value::check_type(arg, type_ann, &param.name).err()
-                            })
-                        });
-                        if let Some(e) = type_err {
-                            vm_err!(e, span);
-                        }
-                    }
-
-                    // Build memo key for the frame (if memoized).
-                    let memo_key = if is_memo {
-                        Some((*fn_idx, self.stack[arg_start..arg_start + *arity].to_vec()))
-                    } else {
-                        None
-                    };
-
-                    // Save caller frame (raw pointer — zero refcount cost).
-                    frames.push(CallFrame {
-                        chunk_ptr,
-                        ip: ip + 1,
-                        base,
-                        memo_key,
-                    });
-                    chunk_ptr = callee_ptr;
-                    ip = 0;
-                    base = arg_start;
-                    continue;
+                // ── Function call (linked — direct index) ───────────
+                OpCode::Call(fn_idx, arity) | OpCode::TailCall(fn_idx, arity) => {
+                    do_call!(fn_idx, arity);
                 }
 
                 OpCode::PopCatch => {
-                    // No error occurred — discard the catch frame.
                     catch_stack.pop();
                 }
                 OpCode::PushCatch(handler_ip) => {
-                    // Save recovery state so vm_err! can jump to the handler.
                     catch_stack.push(CatchFrame {
-                        handler_ip: *handler_ip,
+                        handler_ip: handler_ip as usize,
                         stack_depth: self.stack.len(),
                         base,
                         chunk_ptr,
@@ -767,11 +809,12 @@ impl Vm {
                     });
                 }
 
-                OpCode::CallNative(method_name, arity) => {
-                    // The receiver is pushed AFTER the args by the compiler.
-                    // Stack layout: [arg0, arg1, …, receiver]
+                OpCode::CallNative(si, arity) => {
+                    let method_name =
+                        unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
                     let receiver = self.stack.pop().unwrap();
-                    let arg_start = self.stack.len() - *arity;
+                    let arity = arity as usize;
+                    let arg_start = self.stack.len() - arity;
                     let args_slice: Vec<Value> = self.stack.drain(arg_start..).collect();
 
                     match crate::runtime::value_methods::call_method(
@@ -780,37 +823,80 @@ impl Vm {
                         &args_slice,
                     ) {
                         Ok(val) => self.stack.push(val),
-                        Err(e) => vm_err!(e, span),
+                        Err(e) => vm_err!(e),
                     }
                 }
-                // ---- Return ----
+                // ── Return ──────────────────────────────────────────
                 OpCode::Return => {
                     let result = self.stack.pop().unwrap();
-                    self.stack.truncate(base);
-                    if frames.is_empty() {
-                        break Ok(result);
-                    }
-                    self.stack.push(result.clone());
-                    // Restore caller frame — raw pointer, zero cost.
-                    let caller = frames.pop().unwrap();
+                    do_return!(result);
+                }
 
-                    // ---- Memo: store result for memoized calls ----
-                    if let Some((fn_idx, args_key)) = caller.memo_key {
-                        self.memo_cache[fn_idx].insert(args_key, result);
+                // ═══════════════════════════════════════════════════
+                // Superinstructions — fused sequences that halve
+                // dispatch count on hot arithmetic/branch patterns.
+                // ═══════════════════════════════════════════════════
+                OpCode::GetLocalConstantLte(slot, ci) => {
+                    let local = unsafe { self.stack.get_unchecked(base + slot as usize) };
+                    let constant = unsafe { chunk_ref.constants.get_unchecked(ci as usize) };
+                    if local.is_number() && constant.is_number() {
+                        let r = unsafe {
+                            local.as_number_unchecked() <= constant.as_number_unchecked()
+                        };
+                        self.stack.push(Value::bool_(r));
+                    } else {
+                        vm_err!("Comparison expects numbers");
                     }
-
-                    ip = caller.ip;
-                    base = caller.base;
-                    chunk_ptr = caller.chunk_ptr;
-
-                    #[cfg(feature = "vm-trace")]
-                    {
-                        _depth = _depth.saturating_sub(1);
-                        if let Some(ref mut f) = self.trace.log_file {
-                            let _ = writeln!(f, "RET   (depth={})", _depth);
-                        }
+                }
+                OpCode::GetLocalConstantLt(slot, ci) => {
+                    let local = unsafe { self.stack.get_unchecked(base + slot as usize) };
+                    let constant = unsafe { chunk_ref.constants.get_unchecked(ci as usize) };
+                    if local.is_number() && constant.is_number() {
+                        let r =
+                            unsafe { local.as_number_unchecked() < constant.as_number_unchecked() };
+                        self.stack.push(Value::bool_(r));
+                    } else {
+                        vm_err!("Comparison expects numbers");
                     }
-                    continue;
+                }
+                OpCode::GetLocalConstantSub(slot, ci) => {
+                    let local = unsafe { self.stack.get_unchecked(base + slot as usize) };
+                    let constant = unsafe { chunk_ref.constants.get_unchecked(ci as usize) };
+                    if local.is_number() && constant.is_number() {
+                        let r =
+                            unsafe { local.as_number_unchecked() - constant.as_number_unchecked() };
+                        self.stack.push(Value::number(r));
+                    } else {
+                        vm_err!("Numeric operator expects numbers");
+                    }
+                }
+                OpCode::GetLocalConstantAdd(slot, ci) => {
+                    let local = unsafe { self.stack.get_unchecked(base + slot as usize) };
+                    let constant = unsafe { chunk_ref.constants.get_unchecked(ci as usize) };
+                    if local.is_number() && constant.is_number() {
+                        let r =
+                            unsafe { local.as_number_unchecked() + constant.as_number_unchecked() };
+                        self.stack.push(Value::number(r));
+                    } else if let (Some(a), Some(b)) = (local.as_str_val(), constant.as_str_val()) {
+                        self.stack.push(Value::str(format!("{}{}", a, b)));
+                    } else {
+                        vm_err!("Invalid + operands");
+                    }
+                }
+                OpCode::JumpIfFalsePop(target) => {
+                    let val = self.stack.pop().unwrap();
+                    if !truthy(&val) {
+                        ip = target as usize;
+                        continue;
+                    }
+                }
+                OpCode::ReturnLocal(slot) => {
+                    let result = unsafe { self.stack.get_unchecked(base + slot as usize) }.clone();
+                    do_return!(result);
+                }
+                OpCode::ReturnConstant(ci) => {
+                    let result = unsafe { chunk_ref.constants.get_unchecked(ci as usize) }.clone();
+                    do_return!(result);
                 }
             }
 

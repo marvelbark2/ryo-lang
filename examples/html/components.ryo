@@ -5,26 +5,24 @@
 // ── Layout Component ─────────────────────────────────────────
 fn Layout(title, children) {
   return html {
-    <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>${title} — MyApp</title>
-      <link rel="stylesheet" href="/public/style.css" />
+      <title>${title}</title>
     </head>
     <body>
-      <NavBar />
+      <NavBar></NavBar>
       <main class="container">
         ${children}
       </main>
-      <Footer />
+      <Footer></Footer>
     </body>
     </html>
   }
 }
 
 // ── Navigation ───────────────────────────────────────────────
-fn NavBar() {
+fn NavBar(children) {
   let links = [
     { href: "/", label: "Home" },
     { href: "/users", label: "Users" },
@@ -33,15 +31,17 @@ fn NavBar() {
 
   return html {
     <nav class="navbar">
-      for link in links {
-        <a href={link.href}>${link.label}</a>
+      {
+        for link in links {
+          <a href={link.href}>${link.label}</a>
+        }
       }
     </nav>
   }
 }
 
 // ── Footer ───────────────────────────────────────────────────
-fn Footer() {
+fn Footer(children) {
   return html {
     <footer>
       <p>Built with Ryo</p>
@@ -50,25 +50,24 @@ fn Footer() {
 }
 
 // ── User Card ────────────────────────────────────────────────
-fn UserCard(user) {
+fn UserCard(name, email, is_admin, children) {
   return html {
     <div class="card">
-      <h3>${user.name}</h3>
-      <p>${user.email}</p>
-      if user.admin {
-        <span class="badge">Admin</span>
+      <h3>${name}</h3>
+      <p>${email}</p>
+      {
+        if is_admin {
+          <span class="badge">Admin</span>
+        }
       }
-      <a href="/users/${user.id}">View profile</a>
     </div>
   }
 }
 
 // ── Alert Box ────────────────────────────────────────────────
-fn Alert(message, type) {
-  let css = "alert alert-${type ?? "info"}"
-
+fn Alert(message, children) {
   return html {
-    <div class={css}>
+    <div class="alert">
       ${message}
     </div>
   }
@@ -77,34 +76,43 @@ fn Alert(message, type) {
 // ─── Server Using Components ─────────────────────────────────
 
 server {
-  static "/public"
 
   get "/" {
     return html {
       <Layout title="Home">
         <h1>Welcome</h1>
         <p>This page uses components.</p>
-        <Alert message="Ryo is in early development!" type="warning" />
+        <Alert message="Ryo is in early development!"></Alert>
       </Layout>
     }
   }
 
   get "/users" {
-    let users = db.find("users")
+    let users = [
+      { name: "Ada", email: "ada@example.com", admin: true },
+      { name: "Linus", email: "linus@kernel.org", admin: false },
+      { name: "Grace", email: "grace@navy.mil", admin: false }
+    ]
 
     return html {
       <Layout title="Users">
         <h1>All Users</h1>
-
-        if users.length == 0 {
-          <Alert message="No users found." type="info" />
-        } else {
-          <div class="grid">
+        <div class="grid">
+          {
             for user in users {
-              <UserCard user={user} />
+              <UserCard name={user.name} email={user.email} is_admin={user.admin}></UserCard>
             }
-          </div>
-        }
+          }
+        </div>
+      </Layout>
+    }
+  }
+
+  get "/about" {
+    return html {
+      <Layout title="About">
+        <h1>About</h1>
+        <p>A component-based SSR example.</p>
       </Layout>
     }
   }

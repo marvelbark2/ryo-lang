@@ -2,12 +2,29 @@ fn greeting(name: str) {
   print($"Hello, {name}!")
 }
 
+fn Greeting(name, children) {
+  let msg = $"Hello {name}"
+  return html { <p>${msg}</p> }
+}
+
 server {
+  get "/" {
+    let name = "Ryo"
+    return html { <Greeting name={name}></Greeting> }
+  }
   get "/ping" {
-    let x = [1, 2, 3, 4, 5] |> filter(x => x > 2) |> count()
-    print(x)
-    greeting("Ryo")
+    let add = (a, b) => a + b
+    let arr = [1, 2, 3]
+    let mapped = arr |> reduce(add, 0)
+
+    print($"Mapped result: {mapped}")
     return text("pong")
+  }
+
+  get "/defer" {
+    defer { print("This runs at the end of the request") }
+    print("This runs first")
+    return text("defer test")
   }
 
   get "/while" {

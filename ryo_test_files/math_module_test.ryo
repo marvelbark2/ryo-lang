@@ -1,0 +1,27 @@
+// Test module-level import: import math from "std/math"
+import math from "std/math"
+
+server {
+  get "/t" {
+    // Constants via module
+    print($"math.PI() = {math.PI()}")
+    print($"math.E() = {math.E()}")
+
+    // Functions via module
+    print($"math.sqrt(25) = {math.sqrt(25)}")
+    print($"math.pow(2, 8) = {math.pow(2, 8)}")
+    print($"math.sin(0) = {math.sin(0)}")
+    print($"math.cos(0) = {math.cos(0)}")
+    print($"math.min(5, 3) = {math.min(5, 3)}")
+    print($"math.max(5, 3) = {math.max(5, 3)}")
+    print($"math.clamp(20, 0, 10) = {math.clamp(20, 0, 10)}")
+    print($"math.floor(3.9) = {math.floor(3.9)}")
+    print($"math.ceil(3.1) = {math.ceil(3.1)}")
+    print($"math.abs(-99) = {math.abs(-99)}")
+    print($"math.hypot(3, 4) = {math.hypot(3, 4)}")
+    print($"math.lerp(0, 100, 0.25) = {math.lerp(0, 100, 0.25)}")
+    print($"math.sign(-5) = {math.sign(-5)}")
+
+    return text("module import tests done")
+  }
+}
