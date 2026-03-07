@@ -124,6 +124,7 @@ impl<'a> Lexer<'a> {
             b':' => TokenKind::Colon,
             b';' => TokenKind::Semi,
             b'.' => TokenKind::Dot,
+            b'@' => TokenKind::At,
 
             b'?' => {
                 if self.peek() == Some(b'.') {

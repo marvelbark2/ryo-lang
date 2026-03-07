@@ -421,6 +421,7 @@ pub enum HtmlNode {
     /// `<Component attr="val">children</Component>` — PascalCase → component call
     Component {
         name: String,
+        deferred: bool,
         attrs: Vec<HtmlAttr>,
         children: Vec<HtmlNode>,
     },
@@ -431,11 +432,15 @@ pub enum HtmlNode {
         else_: Vec<HtmlNode>,
     },
     /// `for var in expr { nodes }` inside html blocks
+    /// When `streamed` is true (`@for` syntax), each iteration flushes
+    /// its rendered HTML as a separate chunk — enabling row-by-row streaming
+    /// for large datasets (e.g. SQLite cursors).
     ForIn {
         var_id: ExprId,
         variable: String,
         iterable: Expr,
         body: Vec<HtmlNode>,
+        streamed: bool,
     },
 }
 

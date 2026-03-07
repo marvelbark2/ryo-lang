@@ -178,6 +178,42 @@ fn parse_type_decl_and_typed_route_body() {
     assert_eq!(prog.server.routes[0].body_type.as_deref(), Some("CreateUser"));
 }
 
+#[test]
+fn parse_deferred_html_component() {
+    let prog = parse_ok(
+        r#"
+        fn Comments(post_id) {
+            return html { <section>${post_id}</section> }
+        }
+
+        server {
+            get "/" {
+                return html { <@Comments post_id={42} /> }
+            }
+        }
+    "#,
+    );
+
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    let expr = match &stmts[0] {
+        Stmt::Return { value, .. } => value,
+        other => panic!("expected return statement, got {:?}", other),
+    };
+
+    let nodes = match &expr.kind {
+        ExprKind::Html(nodes) => nodes,
+        other => panic!("expected html expression, got {:?}", other),
+    };
+
+    match &nodes[0] {
+        HtmlNode::Component { name, deferred, .. } => {
+            assert_eq!(name, "Comments");
+            assert!(*deferred);
+        }
+        other => panic!("expected component node, got {:?}", other),
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // FUNCTION DECLARATIONS
 // ═══════════════════════════════════════════════════════════════════════════

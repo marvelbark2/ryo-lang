@@ -40,6 +40,36 @@ pub struct PendingEvent {
     pub fields: Vec<(String, SendValue)>,
 }
 
+/// Deferred work queued for out-of-order streaming.
+/// Instead of executing inline (which blocks sibling content), we insert
+/// a placeholder and replay the work after the page shell is flushed.
+enum DeferredWork {
+    /// A deferred component invocation (`<@Component />`).
+    Component {
+        /// Unique placeholder id (maps to `<div id="ryo-d-N">`).
+        id: usize,
+        /// Index into the FunctionRegistry.
+        fn_idx: usize,
+        /// Pre-evaluated arguments (including children).
+        args: Vec<Value>,
+    },
+    /// A deferred `@for` loop — rows stream after the shell.
+    ForIn {
+        /// Unique placeholder id (maps to `<div id="ryo-for-N">`).
+        id: usize,
+        /// Resolved local slot for the loop variable.
+        var_slot: Option<u16>,
+        /// Loop variable name (fallback when slot is None).
+        variable: String,
+        /// Pre-evaluated iterable value (stream, lazy stream, or list).
+        iterable: Value,
+        /// Cloned body nodes to render per row.
+        body: Vec<HtmlNode>,
+        /// Frame base of the enclosing html function.
+        outer_frame_base: Option<usize>,
+    },
+}
+
 pub struct Executor {
     env: Env,
     funcs: Arc<FunctionRegistry>,
@@ -70,9 +100,34 @@ pub struct Executor {
     /// Events queued for async background dispatch (only when async_events == true).
     pending_events: Vec<PendingEvent>,
 
+    /// Enables chunk recording for top-level html renders so deferred components
+    /// can be streamed as separate HTTP chunks.
+    record_html_chunks: bool,
+
+    /// Current nesting depth of html renders. Only depth 1 records deferred
+    /// component chunk boundaries; nested component html stays blocking for now.
+    html_render_depth: usize,
+
+    /// Recorded top-level html chunks in render order.
+    html_chunks: Vec<String>,
+
+    /// Optional sender for real-time chunk streaming. When present, chunks are
+    /// sent through the channel as they are produced during rendering, enabling
+    /// true incremental HTML streaming (first paint before deferred components finish).
+    html_chunk_sender: Option<tokio::sync::mpsc::Sender<String>>,
+
+    /// True once at least one deferred chunk has been emitted (to vec or channel).
+    html_has_chunks: bool,
+
     /// Stack of deferred blocks per call frame.
     /// Each function call pushes a new Vec; on exit, blocks run in LIFO order.
     defer_stack: Vec<Vec<*const Block>>,
+
+    /// Queue of deferred work (components, @for loops) for out-of-order streaming.
+    /// Populated during render, drained after the page shell is flushed.
+    deferred_queue: Vec<DeferredWork>,
+    /// Monotonic counter for placeholder IDs.
+    deferred_id_counter: usize,
 }
 
 impl Executor {
@@ -124,8 +179,175 @@ impl Executor {
             pipeline_ops: Vec::new(),
             async_events: false,
             pending_events: Vec::new(),
+            record_html_chunks: false,
+            html_render_depth: 0,
+            html_chunks: Vec::new(),
+            html_chunk_sender: None,
+            html_has_chunks: false,
             defer_stack: Vec::with_capacity(4),
+            deferred_queue: Vec::new(),
+            deferred_id_counter: 0,
         }
+    }
+
+    pub fn enable_html_chunk_recording(&mut self) {
+        self.record_html_chunks = true;
+        self.html_render_depth = 0;
+        self.html_chunks.clear();
+        self.html_has_chunks = false;
+        self.deferred_queue.clear();
+        self.deferred_id_counter = 0;
+    }
+
+    pub fn take_html_chunks(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.html_chunks)
+    }
+
+    /// Attach a channel sender for real-time incremental HTML streaming.
+    /// Chunks are sent through the channel instead of being collected in html_chunks.
+    pub fn set_html_chunk_sender(&mut self, tx: tokio::sync::mpsc::Sender<String>) {
+        self.html_chunk_sender = Some(tx);
+    }
+
+    /// Returns true if any deferred chunks were emitted during rendering.
+    pub fn html_has_chunks(&self) -> bool {
+        self.html_has_chunks
+    }
+
+    /// Emit a chunk: send through channel if streaming, otherwise collect in vec.
+    fn flush_html_chunk(&mut self, chunk: String) {
+        self.html_has_chunks = true;
+        if let Some(tx) = &self.html_chunk_sender {
+            let _ = tx.blocking_send(chunk);
+        } else {
+            self.html_chunks.push(chunk);
+        }
+    }
+
+    /// Execute queued deferred work and stream each result as an
+    /// out-of-order `<template>/<script>` pair that swaps/appends to the placeholder.
+    fn process_deferred_queue(&mut self) -> Result<(), RuntimeControl> {
+        let queue = std::mem::take(&mut self.deferred_queue);
+        for work in queue {
+            match work {
+                DeferredWork::Component { id, fn_idx, args } => {
+                    // Set depth so inner html{} blocks don't think they're outermost
+                    // and flush spurious extra chunks.
+                    self.html_render_depth = 1;
+                    let result = self.execute_user_fn(fn_idx, &args)?;
+                    self.html_render_depth = 0;
+                    let rendered = if let Some(html) = result.as_html() {
+                        html.to_string()
+                    } else {
+                        html_escape(&result.stringify())
+                    };
+                    let swap = format!(
+                        "<template id=\"ryo-t-{id}\">{html}</template>\
+                         <script>!function(){{var t=document.getElementById('ryo-t-{id}'),\
+                         p=document.getElementById('ryo-d-{id}');\
+                         if(p&&t){{p.replaceWith(t.content);t.remove()}}}}()</script>",
+                        id = id,
+                        html = rendered,
+                    );
+                    self.flush_html_chunk(swap);
+                }
+                DeferredWork::ForIn {
+                    id,
+                    var_slot,
+                    variable,
+                    iterable,
+                    body,
+                    outer_frame_base,
+                } => {
+                    self.html_render_depth = 1;
+                    self.process_deferred_for_in(
+                        id,
+                        var_slot,
+                        &variable,
+                        &iterable,
+                        &body,
+                        outer_frame_base,
+                    )?;
+                    self.html_render_depth = 0;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Process a single deferred `@for`: lazily iterate the source and stream
+    /// each rendered row as a `<template>/<script>` append chunk.
+    fn process_deferred_for_in(
+        &mut self,
+        id: usize,
+        var_slot: Option<u16>,
+        variable: &str,
+        iterable: &Value,
+        body: &[HtmlNode],
+        outer_frame_base: Option<usize>,
+    ) -> Result<(), RuntimeControl> {
+        let variable = variable.to_string();
+        let body = body.to_vec();
+        let mut produced = 0usize;
+
+        let mut render_item = |executor: &mut Self, item: Value| -> Result<(), RuntimeControl> {
+            // Pop the stream producer frame so row rendering resolves
+            // variables against the outer html function's frame.
+            let stream_frame = executor.frames.pop();
+
+            let mut row_buf = String::new();
+            let render_result = if let (Some(slot), Some(base)) = (var_slot, outer_frame_base) {
+                executor.locals_slab[base + slot as usize] = item;
+                executor.render_html_nodes(&body, &mut row_buf)
+            } else {
+                executor.env.begin_scope();
+                executor.env.define(variable.clone(), item);
+                let result = executor.render_html_nodes(&body, &mut row_buf);
+                executor.env.end_scope();
+                result
+            };
+
+            if let Some(frame) = stream_frame {
+                executor.frames.push(frame);
+            }
+            render_result?;
+
+            if !row_buf.is_empty() {
+                // Append the row to the placeholder using template + script.
+                // `document.currentScript.previousElementSibling` finds the
+                // adjacent <template> without needing a unique per-row id.
+                let swap = format!(
+                    "<template>{html}</template>\
+                         <script>!function(){{var s=document.currentScript,\
+                         t=s.previousElementSibling,\
+                         p=document.getElementById('ryo-for-{id}');\
+                         if(p&&t&&t.content){{while(t.content.firstChild)\
+                         p.appendChild(t.content.firstChild);t.remove()}}\
+                         ;s.remove()}}()</script>",
+                    id = id,
+                    html = row_buf,
+                );
+                executor.flush_html_chunk(swap);
+            }
+            Ok(())
+        };
+
+        // For list-backed sources, iterate eagerly; for streams, iterate lazily.
+        if iterable.as_list().is_some() {
+            let items = iterable.as_list().unwrap().clone();
+            for item in items {
+                render_item(self, item)?;
+            }
+        } else {
+            self.for_each_iterable_item_with_ops(
+                iterable,
+                &[],
+                None,
+                &mut produced,
+                &mut render_item,
+            )?;
+        }
+        Ok(())
     }
 
     pub fn define_path_param(&mut self, name: &str, value: &str) {
@@ -952,6 +1174,251 @@ impl Executor {
         }
     }
 
+    fn process_stream_item_with_ops<F>(
+        &mut self,
+        value: Value,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        on_item: &mut F,
+    ) -> Result<(), RuntimeControl>
+    where
+        F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl>,
+    {
+        let mut current = value;
+        for op in ops {
+            match op {
+                LazyOp::Map(lambda) => {
+                    current = self.call_lambda(lambda, &[current])?;
+                }
+                LazyOp::Filter(lambda) => {
+                    let test = self.call_lambda(lambda, &[current.clone()])?;
+                    if !truthy(&test) {
+                        return Ok(());
+                    }
+                }
+                LazyOp::Each(lambda) => {
+                    self.call_lambda(lambda, &[current.clone()])?;
+                }
+            }
+        }
+
+        on_item(self, current)?;
+        *produced += 1;
+        if let Some(max) = limit
+            && *produced >= max
+        {
+            return Err(RuntimeControl::Break);
+        }
+        Ok(())
+    }
+
+    fn for_each_iterable_item_with_ops<F>(
+        &mut self,
+        source: &Value,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        on_item: &mut F,
+    ) -> Result<(), RuntimeControl>
+    where
+        F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl>,
+    {
+        if let Some(lazy) = source.as_lazy_stream() {
+            let mut all_ops = lazy.ops.clone();
+            all_ops.extend_from_slice(ops);
+            return self.for_each_iterable_item_with_ops(
+                &lazy.source,
+                &all_ops,
+                limit,
+                produced,
+                on_item,
+            );
+        }
+
+        if let Some(items) = source.as_list() {
+            let items = items.clone();
+            for item in items {
+                self.process_stream_item_with_ops(item, ops, limit, produced, on_item)?;
+            }
+            return Ok(());
+        }
+
+        let stream_def = source
+            .as_stream()
+            .ok_or_else(|| RuntimeControl::Error("Expected stream value".into()))?;
+
+        let body = stream_def.body.clone();
+        let saved_env = stream_def.env_snapshot.clone();
+        let captured_locals = stream_def.locals_snapshot.clone();
+
+        let prev_env = std::mem::replace(&mut self.env, saved_env);
+        let base = self.locals_slab.len();
+        let prev_frames = self.frames.clone();
+        self.locals_slab.extend(captured_locals);
+        self.frames.push(CallFrame { base });
+
+        self.env.begin_scope();
+        let exec_result =
+            self.execute_stream_block_with_consumer(&body, ops, limit, produced, on_item);
+        self.env.end_scope();
+
+        self.frames = prev_frames;
+        self.locals_slab.truncate(base);
+        self.env = prev_env;
+
+        match exec_result {
+            Ok(())
+            | Err(RuntimeControl::Break)
+            | Err(RuntimeControl::Return(_))
+            | Err(RuntimeControl::Emit(_))
+            | Err(RuntimeControl::Continue) => Ok(()),
+            Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
+            Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
+        }
+    }
+
+    fn execute_stream_block_with_consumer<F>(
+        &mut self,
+        block: &Block,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        on_item: &mut F,
+    ) -> Result<(), RuntimeControl>
+    where
+        F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl>,
+    {
+        for stmt in &block.stmts {
+            self.execute_stream_stmt_with_consumer(stmt, ops, limit, produced, on_item)?;
+            if let Some(max) = limit
+                && *produced >= max
+            {
+                return Err(RuntimeControl::Break);
+            }
+        }
+        Ok(())
+    }
+
+    fn execute_stream_stmt_with_consumer<F>(
+        &mut self,
+        stmt: &Stmt,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        on_item: &mut F,
+    ) -> Result<(), RuntimeControl>
+    where
+        F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl>,
+    {
+        match stmt {
+            Stmt::Emit { value, .. } => {
+                let value = self.eval_expr(value)?;
+                self.process_stream_item_with_ops(value, ops, limit, produced, on_item)
+            }
+            Stmt::EmitFrom { value, .. } => {
+                let source = self.eval_expr(value)?;
+                self.for_each_iterable_item_with_ops(&source, ops, limit, produced, on_item)
+            }
+            Stmt::While { cond, body, .. } => {
+                loop {
+                    let c = self.eval_expr(cond)?;
+                    if !truthy(&c) {
+                        break;
+                    }
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_with_consumer(body, ops, limit, produced, on_item);
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                    if let Some(max) = limit
+                        && *produced >= max
+                    {
+                        return Err(RuntimeControl::Break);
+                    }
+                }
+                Ok(())
+            }
+            Stmt::Loop { body, .. } => {
+                loop {
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_with_consumer(body, ops, limit, produced, on_item);
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                    if let Some(max) = limit
+                        && *produced >= max
+                    {
+                        return Err(RuntimeControl::Break);
+                    }
+                }
+                Ok(())
+            }
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                let c = self.eval_expr(cond)?;
+                if truthy(&c) {
+                    self.execute_stream_block_with_consumer(then_, ops, limit, produced, on_item)
+                } else if let Some(e) = else_ {
+                    self.execute_stream_block_with_consumer(e, ops, limit, produced, on_item)
+                } else {
+                    Ok(())
+                }
+            }
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+                ..
+            } => {
+                let name = match &variable.kind {
+                    ExprKind::Ident(name) => name.clone(),
+                    _ => {
+                        return Err(RuntimeControl::Error(
+                            "For-in loop variable must be an identifier".into(),
+                        ));
+                    }
+                };
+                let iter_val = self.eval_expr(iterable)?;
+                if let Some(list_items) = iter_val.as_list() {
+                    let list_items = list_items.clone();
+                    for item in list_items.iter().cloned() {
+                        self.env.begin_scope();
+                        self.env.define(name.clone(), item);
+                        let body_res = self.execute_stream_block_with_consumer(
+                            body, ops, limit, produced, on_item,
+                        );
+                        self.env.end_scope();
+                        match body_res {
+                            Ok(()) => {}
+                            Err(RuntimeControl::Continue) => continue,
+                            Err(RuntimeControl::Break) => break,
+                            Err(other) => return Err(other),
+                        }
+                        if let Some(max) = limit
+                            && *produced >= max
+                        {
+                            return Err(RuntimeControl::Break);
+                        }
+                    }
+                }
+                Ok(())
+            }
+            other => self.execute_stmt(other),
+        }
+    }
+
     /// Like execute_stream_block but applies self.pipeline_ops to each emitted item.
     fn execute_stream_block_piped(
         &mut self,
@@ -1720,7 +2187,22 @@ impl Executor {
 
             Html(nodes) => {
                 let mut buf = String::new();
+                let is_outermost = self.record_html_chunks && self.html_render_depth == 0;
+                self.html_render_depth += 1;
                 self.render_html_nodes(nodes, &mut buf)?;
+                self.html_render_depth -= 1;
+
+                // At the outermost level, process any queued deferred components.
+                if is_outermost && !self.deferred_queue.is_empty() {
+                    // Flush the page shell (contains placeholders) as the first chunk.
+                    if !buf.is_empty() {
+                        self.flush_html_chunk(std::mem::take(&mut buf));
+                    }
+                    self.process_deferred_queue()?;
+                } else if is_outermost && self.html_has_chunks && !buf.is_empty() {
+                    self.flush_html_chunk(buf.clone());
+                }
+
                 Ok(Value::html(buf))
             }
 
@@ -2113,12 +2595,37 @@ impl Executor {
             }
             HtmlNode::Component {
                 name,
+                deferred,
                 attrs,
                 children,
             } => {
                 // Render children first (they become the `children` argument)
+                // Save chunk state so deferred children inside wrappers don't
+                // leak to the stream or the parent's chunk list.
+                let saved_state = if self.record_html_chunks {
+                    let saved_chunks = std::mem::take(&mut self.html_chunks);
+                    let saved_has = self.html_has_chunks;
+                    let saved_sender = self.html_chunk_sender.take();
+                    self.html_has_chunks = false;
+                    Some((saved_chunks, saved_has, saved_sender))
+                } else {
+                    None
+                };
                 let mut children_buf = String::new();
                 self.render_html_nodes(children, &mut children_buf)?;
+
+                if let Some((saved_chunks, saved_has, saved_sender)) = saved_state {
+                    let child_chunks = std::mem::take(&mut self.html_chunks);
+                    self.html_chunks = saved_chunks;
+                    self.html_has_chunks = saved_has;
+                    self.html_chunk_sender = saved_sender;
+                    if !child_chunks.is_empty() {
+                        let mut combined_children = child_chunks.concat();
+                        combined_children.push_str(&children_buf);
+                        children_buf = combined_children;
+                    }
+                }
+
                 let children_val = if children_buf.is_empty() {
                     Value::null()
                 } else {
@@ -2141,18 +2648,44 @@ impl Executor {
                 // Always pass children as the last argument
                 arg_vals.push(children_val);
 
-                // Call the component function
-                let result = if let Some(fn_idx) = self.funcs.get_index(name) {
-                    self.execute_user_fn(fn_idx, &arg_vals)?
-                } else {
-                    return Err(RuntimeControl::Error(format!("Unknown component '{name}'")));
-                };
+                // For deferred components at depth 1: instead of executing
+                // inline (which blocks everything below), insert a placeholder
+                // and queue the invocation.  After the page shell is fully
+                // rendered we execute the queue and stream each result with a
+                // <template>/<script> pair that swaps the placeholder content
+                // — true out-of-order streaming.
+                let is_streaming_boundary =
+                    *deferred && self.record_html_chunks && self.html_render_depth == 1;
 
-                // The component should return an html value
-                if let Some(html) = result.as_html() {
-                    buf.push_str(html);
+                if is_streaming_boundary {
+                    let fn_idx = self.funcs.get_index(name).ok_or_else(|| {
+                        RuntimeControl::Error(format!("Unknown component '{name}'"))
+                    })?;
+                    let id = self.deferred_id_counter;
+                    self.deferred_id_counter += 1;
+                    // Placeholder — `display:contents` so it doesn't affect layout
+                    buf.push_str("<div id=\"ryo-d-");
+                    buf.push_str(&id.to_string());
+                    buf.push_str("\" style=\"display:contents\"></div>");
+                    self.deferred_queue.push(DeferredWork::Component {
+                        id,
+                        fn_idx,
+                        args: arg_vals,
+                    });
                 } else {
-                    buf.push_str(&html_escape(&result.stringify()));
+                    // Non-deferred (or nested) — execute immediately
+                    let result = if let Some(fn_idx) = self.funcs.get_index(name) {
+                        self.execute_user_fn(fn_idx, &arg_vals)?
+                    } else {
+                        return Err(RuntimeControl::Error(format!("Unknown component '{name}'")));
+                    };
+
+                    let rendered = if let Some(html) = result.as_html() {
+                        html.to_string()
+                    } else {
+                        html_escape(&result.stringify())
+                    };
+                    buf.push_str(&rendered);
                 }
             }
             HtmlNode::If { cond, then_, else_ } => {
@@ -2168,17 +2701,9 @@ impl Executor {
                 variable,
                 iterable,
                 body,
+                streamed,
                 ..
             } => {
-                let iter_val = self.eval_expr(iterable)?;
-                let items = if let Some(list) = iter_val.as_list() {
-                    list.clone()
-                } else {
-                    return Err(RuntimeControl::Error(
-                        "for..in in html block requires a list".into(),
-                    ));
-                };
-
                 let var_slot: Option<u16> = {
                     let vid = var_id.0 as usize;
                     if vid < self.resolutions.len() {
@@ -2190,6 +2715,53 @@ impl Executor {
                     } else {
                         None
                     }
+                };
+
+                // Determine if this is a streaming boundary: @for at depth 1
+                // with chunk recording enabled.
+                let is_streaming_boundary =
+                    *streamed && self.record_html_chunks && self.html_render_depth == 1;
+
+                // At a streaming boundary, defer the @for to run after the
+                // shell is flushed.  This ensures the page structure (Layout,
+                // FeatureSection, table header) renders instantly while the
+                // stream rows are sent progressively.
+                if is_streaming_boundary {
+                    let outer_frame_base = self.frames.last().map(|f| f.base);
+                    let iter_val = self.eval_expr(iterable)?;
+
+                    let id = self.deferred_id_counter;
+                    self.deferred_id_counter += 1;
+                    // Placeholder — `display:contents` keeps layout neutral.
+                    buf.push_str("<div id=\"ryo-for-");
+                    buf.push_str(&id.to_string());
+                    buf.push_str("\" style=\"display:contents\"></div>");
+
+                    self.deferred_queue.push(DeferredWork::ForIn {
+                        id,
+                        var_slot,
+                        variable: variable.clone(),
+                        iterable: iter_val,
+                        body: body.clone(),
+                        outer_frame_base,
+                    });
+                    return Ok(());
+                }
+
+                // Non-streaming path: resolve items eagerly and render inline.
+                let iter_val = self.eval_expr(iterable)?;
+                let items = if let Some(list) = iter_val.as_list() {
+                    list.clone()
+                } else if iter_val.as_stream().is_some() || iter_val.as_lazy_stream().is_some() {
+                    if iter_val.as_lazy_stream().is_some() {
+                        self.materialize_pipeline(&iter_val, &[], None)?
+                    } else {
+                        self.collect_stream_items(&iter_val, None)?
+                    }
+                } else {
+                    return Err(RuntimeControl::Error(
+                        "for..in in html block requires a list or stream".into(),
+                    ));
                 };
 
                 for item in &items {

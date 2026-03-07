@@ -1846,7 +1846,10 @@ impl Parser {
         let node = if self.check(&TokenKind::KwIf) {
             self.parse_html_if()?
         } else if self.check(&TokenKind::KwFor) {
-            self.parse_html_for()?
+            self.parse_html_for(false)?
+        } else if self.check(&TokenKind::At) && self.peek_next_is_for() {
+            self.next(); // consume @
+            self.parse_html_for(true)?
         } else {
             // `{ expr }` — expression interpolation (alternative to `${expr}`)
             let expr = self.parse_expr(0)?;
@@ -1874,9 +1877,13 @@ impl Parser {
     /// Parse an HTML element or component: `<tag attrs>children</tag>` or `<tag />`
     fn parse_html_element(&mut self) -> Result<HtmlNode, ParseError> {
         self.expect(&TokenKind::Lt, "Expected '<'")?;
+        let deferred = self.match_kind(&TokenKind::At);
         let (_, tag_name) = self.parse_html_tag_name()?;
 
         let is_component = tag_name.chars().next().map_or(false, |c| c.is_uppercase());
+        if deferred && !is_component {
+            return Err(self.error("'@' is only valid on PascalCase components"));
+        }
 
         // Parse attributes
         let attrs = self.parse_html_attrs()?;
@@ -1888,6 +1895,7 @@ impl Parser {
             return if is_component {
                 Ok(HtmlNode::Component {
                     name: tag_name,
+                    deferred,
                     attrs,
                     children: vec![],
                 })
@@ -1917,10 +1925,18 @@ impl Parser {
         // Expect closing tag: `</tag>`
         self.expect(&TokenKind::Lt, "Expected '</' closing tag")?;
         self.expect(&TokenKind::Slash, "Expected '/' in closing tag")?;
+        let close_deferred = self.match_kind(&TokenKind::At);
         let (_, close_name) = self.parse_html_tag_name()?;
         if close_name != tag_name {
             return Err(self.error(&format!(
                 "Mismatched closing tag: expected </{tag_name}>, found </{close_name}>"
+            )));
+        }
+        if close_deferred != deferred {
+            return Err(self.error(&format!(
+                "Mismatched deferred component marker on <{}{}>",
+                if deferred { "@" } else { "" },
+                tag_name
             )));
         }
         self.expect(&TokenKind::Gt, "Expected '>' to close tag")?;
@@ -1928,6 +1944,7 @@ impl Parser {
         if is_component {
             Ok(HtmlNode::Component {
                 name: tag_name,
+                deferred,
                 attrs,
                 children,
             })
@@ -2080,8 +2097,10 @@ impl Parser {
         Ok(HtmlNode::If { cond, then_, else_ })
     }
 
-    /// Parse `for var in expr { nodes }` inside an html block
-    fn parse_html_for(&mut self) -> Result<HtmlNode, ParseError> {
+    /// Parse `for var in expr { nodes }` inside an html block.
+    /// When `streamed` is true (`@for` syntax), each iteration flushes its
+    /// rendered HTML as a separate chunk for incremental streaming.
+    fn parse_html_for(&mut self, streamed: bool) -> Result<HtmlNode, ParseError> {
         self.expect(&TokenKind::KwFor, "Expected 'for'")?;
         let var_id = self.fresh_expr_id();
         let (_, variable) = self.expect_ident()?;
@@ -2098,7 +2117,19 @@ impl Parser {
             variable,
             iterable,
             body,
+            streamed,
         })
+    }
+
+    /// Check if the token after current `@` is `for`.
+    fn peek_next_is_for(&self) -> bool {
+        matches!(
+            self.tokens.get(self.i + 1),
+            Some(Token {
+                kind: TokenKind::KwFor,
+                ..
+            })
+        )
     }
 
     /// Parse raw text content between HTML tags.

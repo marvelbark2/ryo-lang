@@ -452,11 +452,10 @@ fn lex_span_tracking() {
 // ── Error cases ────────────────────────────────────────────────────────────
 
 #[test]
-fn lex_unexpected_char_error() {
-    let result = lex_all("@");
-    assert!(result.is_err());
-    let err = result.unwrap_err();
-    assert!(err.message.contains("Unexpected char"));
+fn lex_at_token() {
+    let tokens = lex_all("@").unwrap();
+    assert_eq!(tokens[0].kind, TokenKind::At);
+    assert_eq!(tokens[1].kind, TokenKind::Eof);
 }
 
 #[test]

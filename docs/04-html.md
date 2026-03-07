@@ -172,6 +172,28 @@ get "/page" {
 }
 ```
 
+### Deferred Component Syntax
+
+Ryo also accepts `<@Component />` and `</@Component>` syntax for deferred server components:
+
+```ryo
+fn Comments(post_id) {
+  return html {
+    <section>Comments for ${post_id}</section>
+  }
+}
+
+get "/posts/{id}" {
+  return html {
+    <article>
+      <@Comments post_id={id} />
+    </article>
+  }
+}
+```
+
+Current status: when served over HTTP, deferred components stream as later HTML chunks in the same response. The plain executor still materializes one final `html` value in memory, so direct evaluation APIs do not expose chunk timing.
+
 ### Children
 
 Components receive nested content as `children`:

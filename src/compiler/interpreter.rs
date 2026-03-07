@@ -513,6 +513,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 variable,
                 iterable,
                 body,
+                ..
             } => {
                 self.walk_expr(iterable)?;
                 // The loop variable needs a scope — use a synthetic block

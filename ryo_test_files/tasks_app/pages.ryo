@@ -1,6 +1,8 @@
-import { Layout, StatCard, PriorityBadge, TaskRow } from "./components"
-import { all_tasks, task_stats, tasks_by_status } from "./db"
-import { id_stream, priority_labels } from "./streams"
+import components from "./components"
+import db from "./db"
+import streams from "./streams"
+import math from "std/math"
+import time from "std/time"
 
 fn render_dashboard(db) {
   let stats = task_stats(db)
@@ -174,6 +176,53 @@ fn render_task_detail(task) {
   }
 }
 
+fn StreamIdsCard(ids) {
+  return html {
+    <div class="card">
+      <h3>ID Stream (take 10 from 1..20)</h3>
+      <p>${ids}</p>
+    </div>
+  }
+}
+
+fn StreamEvensCard(evens) {
+  return html {
+    <div class="card">
+      <h3>Even Numbers (filter + take 5)</h3>
+      <p>${evens}</p>
+    </div>
+  }
+}
+
+fn StreamPriorityLabelsCard(labels) {
+  return html {
+    <div class="card">
+      <h3>Priority Labels (stream of objects)</h3>
+      <ul>
+        {
+          for p in labels {
+            <li>Level ${p.level}: ${p.label}</li>
+          }
+        }
+      </ul>
+    </div>
+  }
+}
+
+fn SlowStreamCard(label, delay_ms) {
+  let started = clock()
+  sleep(delay_ms)
+  let elapsed = (clock() - started) * 1000
+
+  return html {
+    <div class="card">
+      <h3>${label}</h3>
+      <p>This deferred component slept for about  ${elapsed} ms before rendering.</p>
+      <p><span>Delay requested: </span> ${delay_ms} <span>ms</span></p>
+    </div>
+  }
+}
+
 fn render_stream_demo() {
   let ids = id_stream(20) |> take(10)
   let labels = priority_labels() |> take(3)
@@ -182,29 +231,17 @@ fn render_stream_demo() {
     |> take(5)
 
   return html {
-    <Layout title="Streams">
-      <h1>Stream Demo</h1>
-
-      <div class="card">
-        <h3>ID Stream (take 10 from 1..20)</h3>
-        <p>${ids}</p>
-      </div>
-
-      <div class="card">
-        <h3>Even Numbers (filter + take 5)</h3>
-        <p>${evens}</p>
-      </div>
-
-      <div class="card">
-        <h3>Priority Labels (stream of objects)</h3>
-        <ul>
-          {
-            for p in labels {
-              <li>Level ${p.level}: ${p.label}</li>
-            }
-          }
-        </ul>
-      </div>
+   <Layout title="Streams Demo">
+    <h1>Stream Demo</h1>
+    <div class="card">
+      <p>This route keeps the outer shell inline so the deferred cards below can be emitted as separate response frames.</p>
+      <p>The slow card uses blocking sleep(), so it is useful for testing deferred component work, not true async suspense.</p>
+    </div>
+    <@SlowStreamCard label="Slow Deferred Card" delay_ms={1200} />
+    <@SlowStreamCard label="Super Slow Deferred Card" delay_ms={5200} />
+    <StreamIdsCard ids={ids} />
+    <StreamEvensCard evens={evens} />
+    <StreamPriorityLabelsCard labels={labels} />
     </Layout>
   }
 }
@@ -267,13 +304,256 @@ fn render_about() {
           <li>Streams (lazy generators, filter, take, map)</li>
           <li>Events (TaskCreated, TaskCompleted with handlers)</li>
           <li>Server-side HTML with components and children</li>
+          <li>Deferred streamed components with deferred component syntax</li>
           <li>Path parameters and query parameters</li>
           <li>Error handling (catch, null coalescing ??)</li>
           <li>Match expressions</li>
           <li>String interpolation</li>
           <li>JSON API endpoints</li>
+          <li>Math stdlib (PI, sqrt, sin, cos, pow, clamp, lerp, random)</li>
+          <li>Time stdlib (now, utc, unix timestamps)</li>
+          <li>String methods (len, split, join, trim, to_upper, replace, slice)</li>
+          <li>List methods (first, last, reverse, flat, push, join)</li>
+          <li>Map methods (keys, values, entries, has, len)</li>
+          <li>Number methods (abs, floor, ceil, round)</li>
+          <li>Pipelines (range, reduce, sum, count, map, filter, take)</li>
+          <li>@for streaming (per-row HTML chunk flushing)</li>
+          <li>Structs with receiver methods</li>
         </ul>
       </div>
+    </Layout>
+  }
+}
+
+fn render_stdlib_demo() {
+  let pi_val = PI()
+  let e_val = E()
+  let sqrt_val = sqrt(144)
+  let pow_val = pow(2, 10)
+  let sin_val = sin(PI() / 2)
+  let cos_val = cos(0)
+  let abs_val = abs(-42)
+  let floor_val = floor(3.7)
+  let ceil_val = ceil(3.2)
+  let round_val = round(3.14159)
+  let clamp_val = clamp(150, 0, 100)
+  let lerp_val = lerp(0, 100, 0.75)
+  let hypot_val = hypot(3, 4)
+  let sign_pos = sign(42)
+  let sign_neg = sign(-7)
+  let rand_val = random_int(1, 100)
+
+  let t = now()
+  let t_utc = utc()
+  let ts = t.unix()
+  let iso = t.to_iso()
+
+  return html {
+    <Layout title="Stdlib Demo">
+      <h1>Standard Library Demo</h1>
+
+      <FeatureSection title="Math Constants">
+        <div class="demo-grid">
+          <CodeBlock label="PI()" result={pi_val}></CodeBlock>
+          <CodeBlock label="E()" result={e_val}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Math Functions">
+        <div class="demo-grid">
+          <CodeBlock label="sqrt(144)" result={sqrt_val}></CodeBlock>
+          <CodeBlock label="pow(2, 10)" result={pow_val}></CodeBlock>
+          <CodeBlock label="sin(PI() / 2)" result={sin_val}></CodeBlock>
+          <CodeBlock label="cos(0)" result={cos_val}></CodeBlock>
+          <CodeBlock label="abs(-42)" result={abs_val}></CodeBlock>
+          <CodeBlock label="floor(3.7)" result={floor_val}></CodeBlock>
+          <CodeBlock label="ceil(3.2)" result={ceil_val}></CodeBlock>
+          <CodeBlock label="round(3.14159)" result={round_val}></CodeBlock>
+          <CodeBlock label="hypot(3, 4)" result={hypot_val}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Clamping and Interpolation">
+        <div class="demo-grid">
+          <CodeBlock label="clamp(150, 0, 100)" result={clamp_val}></CodeBlock>
+          <CodeBlock label="lerp(0, 100, 0.75)" result={lerp_val}></CodeBlock>
+          <CodeBlock label="sign(42)" result={sign_pos}></CodeBlock>
+          <CodeBlock label="sign(-7)" result={sign_neg}></CodeBlock>
+          <CodeBlock label="random_int(1, 100)" result={rand_val}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Time">
+        <div class="demo-grid">
+          <CodeBlock label="now().to_iso()" result={iso}></CodeBlock>
+          <CodeBlock label="now().unix()" result={ts}></CodeBlock>
+        </div>
+      </FeatureSection>
+    </Layout>
+  }
+}
+
+fn render_types_demo() {
+  let greeting = "Hello, Ryo World!"
+  let str_len = greeting.len()
+  let str_upper = greeting.to_upper()
+  let str_lower = greeting.to_lower()
+  let str_trim = "  padded  ".trim()
+  let str_contains = greeting.contains("Ryo")
+  let str_starts = greeting.starts_with("Hello")
+  let str_ends = greeting.ends_with("World!")
+  let str_replace = greeting.replace("Ryo", "Rust")
+  let str_split = "a,b,c,d".split(",")
+  let str_slice = greeting.slice(7, 10)
+
+  let nums = [10, 20, 30, 40, 50]
+  let list_len = nums.len()
+  let list_first = nums.first()
+  let list_last = nums.last()
+  let list_rev = nums.reverse()
+  let list_has = nums.contains(30)
+  let list_slice = nums.slice(1, 3)
+  let list_joined = ["Ryo", "is", "fast"].join(" ")
+
+  let nested = [[1, 2], [3, 4], [5]]
+  let flat = nested.flat()
+
+  let config = {
+    host: "localhost",
+    port: 8080,
+    debug: true
+  }
+  let map_keys = config.keys()
+  let map_vals = config.values()
+  let map_len = config.len()
+  let map_has = config.has("port")
+
+  let n = -7.8
+  let n_abs = n.abs()
+  let n_floor = n.floor()
+  let n_ceil = n.ceil()
+  let n_round = n.round()
+
+  return html {
+    <Layout title="Types Demo">
+      <h1>Types and Methods Demo</h1>
+
+      <FeatureSection title="String Methods">
+        <p>Source: <code>${greeting}</code></p>
+        <div class="demo-grid">
+          <CodeBlock label=".len()" result={str_len}></CodeBlock>
+          <CodeBlock label=".to_upper()" result={str_upper}></CodeBlock>
+          <CodeBlock label=".to_lower()" result={str_lower}></CodeBlock>
+          <CodeBlock label=".trim() on padded" result={str_trim}></CodeBlock>
+          <CodeBlock label=".contains(Ryo)" result={str_contains}></CodeBlock>
+          <CodeBlock label=".starts_with(Hello)" result={str_starts}></CodeBlock>
+          <CodeBlock label=".ends_with(World!)" result={str_ends}></CodeBlock>
+          <CodeBlock label=".replace(Ryo, Rust)" result={str_replace}></CodeBlock>
+          <CodeBlock label=".split(,)" result={str_split}></CodeBlock>
+          <CodeBlock label=".slice(7, 10)" result={str_slice}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="List Methods">
+        <p>Source: <code>[10, 20, 30, 40, 50]</code></p>
+        <div class="demo-grid">
+          <CodeBlock label=".len()" result={list_len}></CodeBlock>
+          <CodeBlock label=".first()" result={list_first}></CodeBlock>
+          <CodeBlock label=".last()" result={list_last}></CodeBlock>
+          <CodeBlock label=".contains(30)" result={list_has}></CodeBlock>
+          <CodeBlock label=".reverse()" result={list_rev}></CodeBlock>
+          <CodeBlock label=".slice(1, 3)" result={list_slice}></CodeBlock>
+          <CodeBlock label=".join(\" \")" result={list_joined}></CodeBlock>
+          <CodeBlock label="[[1,2],[3,4],[5]].flat()" result={flat}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Map Methods">
+        <p>Source: <code>map with host, port, debug</code></p>
+        <div class="demo-grid">
+          <CodeBlock label=".keys()" result={map_keys}></CodeBlock>
+          <CodeBlock label=".values()" result={map_vals}></CodeBlock>
+          <CodeBlock label=".len()" result={map_len}></CodeBlock>
+          <CodeBlock label=".has(port)" result={map_has}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Number Methods">
+        <p>Source: <code>-7.8</code></p>
+        <div class="demo-grid">
+          <CodeBlock label=".abs()" result={n_abs}></CodeBlock>
+          <CodeBlock label=".floor()" result={n_floor}></CodeBlock>
+          <CodeBlock label=".ceil()" result={n_ceil}></CodeBlock>
+          <CodeBlock label=".round()" result={n_round}></CodeBlock>
+        </div>
+      </FeatureSection>
+    </Layout>
+  }
+}
+
+fn render_pipeline_demo() {
+  let sum_1_to_10 = range(1, 11) |> sum()
+  let count_range = range(1, 101) |> count()
+  let evens_sum = range(1, 21)
+    |> filter(n => n % 2 == 0)
+    |> sum()
+  let squares = range(1, 6)
+    |> map(n => n * n)
+    |> collect()
+  let first_5_fib = fibonacci(1000)
+    |> take(5)
+    |> collect()
+  let countdown_list = countdown(5) |> collect()
+  let repeated = repeat_value("ryo", 3) |> collect()
+
+  let top_3_evens = id_stream(50)
+    |> filter(n => n % 2 == 0)
+    |> take(3)
+    |> collect()
+
+  let fib_data = fibonacci(100)
+    |> take(10)
+    |> collect()
+
+  return html {
+    <Layout title="Pipelines Demo">
+      <h1>Pipelines and Streams Demo</h1>
+
+      <FeatureSection title="Range and Aggregation">
+        <div class="demo-grid">
+          <CodeBlock label="range(1, 11) |> sum()" result={sum_1_to_10}></CodeBlock>
+          <CodeBlock label="range(1, 101) |> count()" result={count_range}></CodeBlock>
+          <CodeBlock label="range(1,21) |> filter(even) |> sum()" result={evens_sum}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Map and Collect">
+        <div class="demo-grid">
+          <CodeBlock label="range(1,6) |> map(n*n) |> collect()" result={squares}></CodeBlock>
+          <CodeBlock label="fibonacci(1000) |> take(5) |> collect()" result={first_5_fib}></CodeBlock>
+          <CodeBlock label="countdown(5) |> collect()" result={countdown_list}></CodeBlock>
+          <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={repeated}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="Stream Pipelines">
+        <div class="demo-grid">
+          <CodeBlock label="id_stream(50) |> filter(even) |> take(3)" result={top_3_evens}></CodeBlock>
+        </div>
+      </FeatureSection>
+
+      <FeatureSection title="@for Streaming Table">
+        <p>This table uses a deliberately slow stream so you can actually see <code>@for</code> stream rows one by one.</p>
+        <p>The shell above this section should appear first, then a new row should arrive about every 700ms.</p>
+        <table>
+          <tr><th>Index</th><th>Fibonacci Value</th></tr>
+          {
+            @for val in slow_fibonacci(20, 700) {
+              <tr><td>${val}</td><td>${val}</td></tr>
+            }
+          }
+        </table>
+      </FeatureSection>
     </Layout>
   }
 }

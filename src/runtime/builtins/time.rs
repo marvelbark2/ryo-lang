@@ -149,7 +149,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Some(v) => v as u64,
                 None => return Some(Err("__time_sleep: arg must be nanoseconds".into())),
             };
-            std::thread::sleep(std::time::Duration::from_nanos(ns));
+            std::thread::sleep(std::time::Duration::from_millis(ns));
             Some(Ok(Value::null()))
         }
 

@@ -71,6 +71,7 @@ pub enum TokenKind {
     Underscore,
 
     Dot,
+    At,
     QDot, // ?.
     QQ,   // ??
     Bang,

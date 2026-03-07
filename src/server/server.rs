@@ -3,11 +3,11 @@ use std::{
 };
 
 use bytes::Bytes;
-use http_body_util::BodyExt;
-use http_body_util::Full;
+use futures_util::stream;
+use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
 use hyper::{
     Request, Response,
-    body::Incoming,
+    body::{Frame, Incoming},
     header::CONTENT_TYPE,
     http::{Method, StatusCode},
     service::service_fn,
@@ -44,6 +44,7 @@ struct ServerContext {
     resolutions: Arc<[Option<crate::runtime::exec::VarRef>]>,
     call_resolutions: Arc<[Option<usize>]>,
     has_state: bool,
+    has_deferred_html: bool,
     vm_compilable: bool,
     static_dirs: Vec<String>,
     middlewares: Vec<crate::compiler::ast::FnExpr>,
@@ -62,8 +63,10 @@ pub async fn serve(
 
     let has_state = !program.server.state.is_empty();
     let has_middlewares = !program.server.middlewares.is_empty();
+    let has_deferred_html = program_uses_deferred_html(&program);
     let vm_compilable = !has_state
         && !has_middlewares
+        && !has_deferred_html
         && program.module_bindings.is_empty()
         && crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs);
 
@@ -87,6 +90,7 @@ pub async fn serve(
         resolutions: flat_res.clone(),
         call_resolutions: flat_call.clone(),
         has_state,
+        has_deferred_html,
         vm_compilable,
         static_dirs,
         middlewares,
@@ -178,9 +182,11 @@ pub fn execute_route_with_body(
 
     let funcs = runtime::functions::build_registry(&program);
     let has_state = !program.server.state.is_empty();
+    let has_deferred_html = program_uses_deferred_html(&program);
 
     // If the program has no state and no module bindings, try the fast VM path
     let vm_compilable = !has_state
+        && !has_deferred_html
         && program.module_bindings.is_empty()
         && crate::runtime::vm::compile_fn_expr(&route.handler).is_ok()
         && funcs
@@ -282,6 +288,8 @@ fn get_or_init_state(
     })
 }
 
+type HttpBody = BoxBody<Bytes, Infallible>;
+
 fn build_req_arg(
     route: &crate::compiler::ast::RouteDecl,
     method_h: &Method,
@@ -306,11 +314,293 @@ fn build_req_arg(
     }
 }
 
+// ── Send-safe response for cross-thread transfer ──────────────
+
+/// A Send-safe HTTP response representation that can cross thread boundaries.
+/// Used by the streaming execution path where `Value` (which is `!Send`) must
+/// be converted before leaving `spawn_blocking`.
+struct ImmediateResponse {
+    status: u16,
+    content_type: &'static str,
+    body: String,
+}
+
+impl ImmediateResponse {
+    fn error(msg: String) -> Self {
+        ImmediateResponse {
+            status: 500,
+            content_type: "text/plain; charset=utf-8",
+            body: msg,
+        }
+    }
+
+    fn into_response(self) -> Response<HttpBody> {
+        let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::OK);
+        Response::builder()
+            .status(status)
+            .header("content-type", self.content_type)
+            .body(full_body(Bytes::from(self.body)))
+            .unwrap()
+    }
+}
+
+/// Convert a `Value` (on the current thread) to a Send-safe `ImmediateResponse`.
+/// This is called inside `spawn_blocking` where the Value lives.
+fn value_to_immediate(v: Value) -> ImmediateResponse {
+    let kind = v.kind();
+    match kind {
+        ValueKind::Response(r) => {
+            let ct = if r.content_type.as_str() == "application/json" {
+                "application/json; charset=utf-8"
+            } else {
+                "text/plain; charset=utf-8"
+            };
+            ImmediateResponse {
+                status: r.status,
+                content_type: ct,
+                body: r.body.clone(),
+            }
+        }
+        ValueKind::Null => ImmediateResponse {
+            status: 204,
+            content_type: "text/plain; charset=utf-8",
+            body: String::new(),
+        },
+        ValueKind::Str(s) => ImmediateResponse {
+            status: 200,
+            content_type: "text/plain; charset=utf-8",
+            body: s.to_string(),
+        },
+        ValueKind::Html(h) => ImmediateResponse {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: h.to_string(),
+        },
+        ValueKind::Bool(b) => ImmediateResponse {
+            status: 200,
+            content_type: "text/plain; charset=utf-8",
+            body: if b { "true" } else { "false" }.into(),
+        },
+        ValueKind::Number(n) => ImmediateResponse {
+            status: 200,
+            content_type: "text/plain; charset=utf-8",
+            body: n.to_string(),
+        },
+        ValueKind::Map(_) | ValueKind::List(_) | ValueKind::StructInstance(_) => {
+            drop(kind);
+            match crate::runtime::builtins::call_builtin("json", &[v]) {
+                Some(Ok(resp)) => {
+                    if let Some(r) = resp.as_response() {
+                        ImmediateResponse {
+                            status: 200,
+                            content_type: "application/json; charset=utf-8",
+                            body: r.body.clone(),
+                        }
+                    } else {
+                        ImmediateResponse::error("JSON serialization failed".into())
+                    }
+                }
+                _ => ImmediateResponse::error("JSON serialization failed".into()),
+            }
+        }
+        _ => ImmediateResponse {
+            status: 500,
+            content_type: "text/plain; charset=utf-8",
+            body: "Cannot serialize response".into(),
+        },
+    }
+}
+
+// ── Streaming (suspense-style) execution path ───────────────
+
+/// Executes a route in `spawn_blocking` with a channel-backed chunk sender.
+/// The response starts streaming immediately — the browser receives the shell HTML
+/// before slow `<@Component />`s finish rendering (true incremental streaming).
+async fn handle_streaming(
+    ctx: &Arc<ServerContext>,
+    event_bus: EventBus,
+    path: String,
+    method_h: Method,
+    query: Option<String>,
+    body_value: Value,
+) -> Response<HttpBody> {
+    use crate::runtime::exec::{send_to_value, value_to_send};
+
+    // Convert !Send body to Send-safe form for the blocking thread
+    let send_body = value_to_send(&body_value);
+    drop(body_value); // free !Send value before crossing threads
+
+    let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel::<ImmediateResponse>();
+
+    let ctx = Arc::clone(ctx);
+    let event_bus = event_bus.clone();
+
+    tokio::task::spawn_blocking(move || {
+        // Reconstruct !Send Value on this thread
+        let body = send_to_value(&send_body);
+
+        let method = to_http_method(&method_h);
+        let Some(method) = method else {
+            let _ = result_tx.send(ImmediateResponse::error("Method not supported".into()));
+            return;
+        };
+
+        let route = ctx.router.find_exact(method, &path);
+        let Some(route) = route else {
+            let _ = result_tx.send(ImmediateResponse {
+                status: 404,
+                content_type: "text/plain; charset=utf-8",
+                body: "Not Found".into(),
+            });
+            return;
+        };
+
+        let query_map = crate::server::query::parse_query(&query.unwrap_or_default());
+        let path_params = crate::server::query::extract_path_params(&route.path, &path);
+        let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
+            Ok(v) => v,
+            Err(resp_val) => {
+                let _ = result_tx.send(value_to_immediate(resp_val));
+                return;
+            }
+        };
+
+        let mut exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+
+        exec.define_module_bindings(&ctx.program.module_bindings);
+
+        if ctx.has_state {
+            match get_or_init_state_fast(&ctx) {
+                Ok(state) => exec.inject_state(&state),
+                Err(e) => {
+                    let _ = result_tx.send(ImmediateResponse::error(e));
+                    return;
+                }
+            }
+        }
+
+        exec.set_async_events(true);
+        exec.enable_html_chunk_recording();
+        exec.set_html_chunk_sender(chunk_tx);
+
+        for (k, v) in &path_params {
+            exec.define_path_param(k, v);
+        }
+        for name in &route.query_params {
+            if let Some(value) = query_map.get(name) {
+                exec.define_query_param(name, value);
+            }
+        }
+        exec.define_body(body.clone());
+
+        // Run middlewares if present
+        if !ctx.middlewares.is_empty() {
+            let req_val = build_req_value(&method_h, &path, &query_map, &body);
+
+            for mw in &ctx.middlewares {
+                match exec.execute_fn_with_args(mw, &[req_val.clone()]) {
+                    Ok(mw_result) if !mw_result.is_null() => {
+                        // Middleware short-circuited the request
+                        let pending = exec.take_pending_events();
+                        if !pending.is_empty() {
+                            event_bus.emit_all(pending);
+                        }
+                        let _ = result_tx.send(value_to_immediate(mw_result));
+                        return;
+                    }
+                    Ok(_) => {} // middleware passed
+                    Err(e) => {
+                        let _ = result_tx.send(ImmediateResponse::error(e.to_string()));
+                        return;
+                    }
+                }
+            }
+        }
+
+        let result = if route.handler.params.len() == 1 {
+            let req_val = build_req_value(&method_h, &path, &query_map, &body);
+            exec.execute_fn_with_args(&route.handler, &[req_val])
+        } else {
+            exec.execute_fn(&route.handler)
+        };
+
+        let pending = exec.take_pending_events();
+        let has_chunks = exec.html_has_chunks();
+
+        // Drop executor (and its chunk_tx) so the stream closes after our last send
+        drop(exec);
+
+        if !pending.is_empty() {
+            event_bus.emit_all(pending);
+        }
+
+        match result {
+            Ok(v) => {
+                if has_chunks {
+                    // HTML was already streamed through the channel; no more to send.
+                    // result_tx is dropped without sending — the select! handler
+                    // already committed to the streaming branch.
+                } else {
+                    let _ = result_tx.send(value_to_immediate(v));
+                }
+            }
+            Err(e) => {
+                let _ = result_tx.send(ImmediateResponse::error(e.to_string()));
+            }
+        }
+    });
+
+    // Wait for the first chunk (streaming) or the final result (non-streaming).
+    // biased ensures chunk_rx is checked first to avoid races where both resolve.
+    // Wait for the first chunk or channel close.
+    // If a chunk arrives: we're streaming (deferred components exist) — build StreamBody.
+    // If channel closes with no data: route didn't use deferred components — use result_rx.
+    let first_chunk = chunk_rx.recv().await;
+
+    match first_chunk {
+        Some(chunk) => {
+            // Deferred components produced chunks — stream them incrementally.
+            let body_stream = futures_util::stream::unfold(
+                (Some(chunk), chunk_rx),
+                |(buffered, mut rx)| async move {
+                    if let Some(c) = buffered {
+                        Some((Ok::<_, Infallible>(Frame::data(Bytes::from(c))), (None, rx)))
+                    } else {
+                        rx.recv()
+                            .await
+                            .map(|c| (Ok::<_, Infallible>(Frame::data(Bytes::from(c))), (None, rx)))
+                    }
+                },
+            );
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "text/html; charset=utf-8")
+                .body(StreamBody::new(body_stream).boxed())
+                .unwrap()
+        }
+        None => {
+            // Channel closed without data — route returned non-HTML or
+            // HTML without deferred components. Await the immediate result.
+            match result_rx.await {
+                Ok(imm) => imm.into_response(),
+                Err(_) => {
+                    text_response(StatusCode::INTERNAL_SERVER_ERROR, "Route execution failed")
+                }
+            }
+        }
+    }
+}
+
 async fn handle_fast(
-    ctx: &ServerContext,
+    ctx: &Arc<ServerContext>,
     event_bus: EventBus,
     req: Request<Incoming>,
-) -> Response<Full<Bytes>> {
+) -> Response<HttpBody> {
     let (parts, body) = req.into_parts();
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
@@ -335,12 +625,19 @@ async fn handle_fast(
         }
     }
 
+    // When deferred HTML is present, use the streaming execution path.
+    // This runs the route handler in spawn_blocking and streams HTML chunks
+    // through a channel so the browser gets the shell before slow components finish.
+    if ctx.has_deferred_html {
+        return handle_streaming(ctx, event_bus, path, method_h, query, body_value).await;
+    }
+
     match execute_route_fast(ctx, path, method_h, query, body_value) {
-        Ok((v, pending_events)) => {
+        Ok((v, pending_events, html_chunks)) => {
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
-            normalize_value_to_http(v)
+            normalize_value_to_http(v, html_chunks)
         }
         Err(e) if e == "Not Found" => text_response(StatusCode::NOT_FOUND, "Not Found"),
         Err(e) => text_response(
@@ -357,7 +654,7 @@ fn execute_route_fast(
     method_h: Method,
     query: Option<String>,
     body: Value,
-) -> Result<(Value, Vec<PendingEvent>), String> {
+) -> Result<(Value, Vec<PendingEvent>, Vec<String>), String> {
     let method = to_http_method(&method_h);
     let Some(method) = method else {
         return Err("Method not supported".into());
@@ -372,7 +669,7 @@ fn execute_route_fast(
     let path_params = crate::server::query::extract_path_params(&route.path, &path);
     let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
         Ok(value) => value,
-        Err(response) => return Ok((response, Vec::new())),
+        Err(response) => return Ok((response, Vec::new(), Vec::new())),
     };
 
     // Run middlewares (tree-walk only, skip VM fast path when middlewares present)
@@ -398,7 +695,7 @@ fn execute_route_fast(
                 .map_err(|e| e.to_string())?;
             if !mw_result.is_null() {
                 let pending = exec.take_pending_events();
-                return Ok((mw_result, pending));
+                return Ok((mw_result, pending, exec.take_html_chunks()));
             }
         }
 
@@ -419,6 +716,8 @@ fn execute_route_fast(
             None
         };
 
+        exec.enable_html_chunk_recording();
+
         let result = if let Some(req_arg) = req_arg {
             exec.execute_fn_with_args(&route.handler, &[req_arg])
         } else {
@@ -427,7 +726,7 @@ fn execute_route_fast(
         .map_err(|e| e.to_string())?;
 
         let pending = exec.take_pending_events();
-        return Ok((result, pending));
+        return Ok((result, pending, exec.take_html_chunks()));
     }
 
     if ctx.vm_compilable {
@@ -456,7 +755,7 @@ fn execute_route_fast(
         });
 
         vm_result
-            .map(|v| (v, Vec::new()))
+            .map(|v| (v, Vec::new(), Vec::new()))
             .map_err(|e| e.to_string())
     } else {
         let mut exec = Executor::new_fast(
@@ -474,6 +773,7 @@ fn execute_route_fast(
         exec.define_body(body.clone());
 
         exec.set_async_events(true);
+        exec.enable_html_chunk_recording();
 
         for (k, v) in &path_params {
             exec.define_path_param(k, v);
@@ -492,7 +792,7 @@ fn execute_route_fast(
         }
         .map_err(|e| e.to_string())?;
         let pending = exec.take_pending_events();
-        Ok((result, pending))
+        Ok((result, pending, exec.take_html_chunks()))
     }
 }
 
@@ -520,7 +820,7 @@ fn get_or_init_state_fast(ctx: &ServerContext) -> Result<HashMap<String, Value>,
 
 /// Try to serve a static file if the request path matches any static dir.
 /// `static "/public"` means requests to `/public/foo.js` serve `./public/foo.js`.
-fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<Full<Bytes>>> {
+fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<HttpBody>> {
     for dir in static_dirs {
         let prefix = if dir.starts_with('/') {
             dir.as_str()
@@ -548,7 +848,7 @@ fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<F
                         let resp = Response::builder()
                             .status(StatusCode::OK)
                             .header("content-type", mime)
-                            .body(Full::new(Bytes::from(contents)))
+                            .body(full_body(Bytes::from(contents)))
                             .unwrap();
                         return Some(resp);
                     }
@@ -910,6 +1210,154 @@ fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, 
     }
 }
 
+fn program_uses_deferred_html(program: &Program) -> bool {
+    program
+        .functions
+        .iter()
+        .any(|function| block_uses_deferred_html(&function.body))
+        || program
+            .server
+            .middlewares
+            .iter()
+            .any(|middleware| block_uses_deferred_html(&middleware.handler.body))
+        || program
+            .server
+            .routes
+            .iter()
+            .any(|route| block_uses_deferred_html(&route.handler.body))
+}
+
+fn block_uses_deferred_html(block: &crate::compiler::ast::Block) -> bool {
+    block.stmts.iter().any(stmt_uses_deferred_html)
+}
+
+fn stmt_uses_deferred_html(stmt: &crate::compiler::ast::Stmt) -> bool {
+    use crate::compiler::ast::Stmt;
+
+    match stmt {
+        Stmt::Let { init, .. }
+        | Stmt::Return { value: init, .. }
+        | Stmt::Emit { value: init, .. }
+        | Stmt::EmitFrom { value: init, .. }
+        | Stmt::Expr { expr: init, .. }
+        | Stmt::Throw { value: init, .. } => expr_uses_deferred_html(init),
+        Stmt::If {
+            cond, then_, else_, ..
+        } => {
+            expr_uses_deferred_html(cond)
+                || block_uses_deferred_html(then_)
+                || else_.as_ref().is_some_and(block_uses_deferred_html)
+        }
+        Stmt::While { cond, body, .. } => {
+            expr_uses_deferred_html(cond) || block_uses_deferred_html(body)
+        }
+        Stmt::ForIn { iterable, body, .. } => {
+            expr_uses_deferred_html(iterable) || block_uses_deferred_html(body)
+        }
+        Stmt::EmitEvent { fields, .. } => {
+            fields.iter().any(|(_, expr)| expr_uses_deferred_html(expr))
+        }
+        Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
+            block_uses_deferred_html(body)
+        }
+        Stmt::Break { .. } | Stmt::Continue { .. } => false,
+    }
+}
+
+fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
+    use crate::compiler::ast::{CatchHandler, ExprKind};
+
+    match &expr.kind {
+        ExprKind::Null
+        | ExprKind::Bool(_)
+        | ExprKind::Number(_)
+        | ExprKind::Str(_)
+        | ExprKind::Ident(_) => false,
+        ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
+            parts.iter().any(expr_uses_deferred_html)
+        }
+        ExprKind::Map(entries) => entries
+            .iter()
+            .any(|(_, value)| expr_uses_deferred_html(value)),
+        ExprKind::Member(target, _)
+        | ExprKind::OptMember(target, _)
+        | ExprKind::Unary(_, target) => expr_uses_deferred_html(target),
+        ExprKind::Stream(block) => block_uses_deferred_html(block),
+        ExprKind::Index(left, right)
+        | ExprKind::Binary(left, _, right)
+        | ExprKind::Coalesce(left, right)
+        | ExprKind::Pipe(left, right)
+        | ExprKind::FieldAssign(left, _, right) => {
+            expr_uses_deferred_html(left) || expr_uses_deferred_html(right)
+        }
+        ExprKind::Call(callee, args) => {
+            expr_uses_deferred_html(callee) || args.iter().any(expr_uses_deferred_html)
+        }
+        ExprKind::Assign(_, value) => expr_uses_deferred_html(value),
+        ExprKind::IndexAssign(target, index, value) => {
+            expr_uses_deferred_html(target)
+                || expr_uses_deferred_html(index)
+                || expr_uses_deferred_html(value)
+        }
+        ExprKind::Catch(target, handler) => {
+            expr_uses_deferred_html(target)
+                || match handler {
+                    CatchHandler::Block(_, block) => block_uses_deferred_html(block),
+                    CatchHandler::Arrow(_, fallback) => expr_uses_deferred_html(fallback),
+                }
+        }
+        ExprKind::Lambda(_, body) => expr_uses_deferred_html(body),
+        ExprKind::Match { value, arms } => {
+            expr_uses_deferred_html(value)
+                || arms.iter().any(|(_, arm)| expr_uses_deferred_html(arm))
+        }
+        ExprKind::StructInit(_, fields) => fields
+            .iter()
+            .any(|(_, value)| expr_uses_deferred_html(value)),
+        ExprKind::Html(nodes) => html_nodes_use_deferred(nodes),
+    }
+}
+
+fn html_nodes_use_deferred(nodes: &[crate::compiler::ast::HtmlNode]) -> bool {
+    use crate::compiler::ast::HtmlNode;
+
+    nodes.iter().any(|node| match node {
+        HtmlNode::Text(_) => false,
+        HtmlNode::Interpolation(expr) => expr_uses_deferred_html(expr),
+        HtmlNode::Element {
+            attrs, children, ..
+        } => attrs.iter().any(html_attr_uses_deferred) || html_nodes_use_deferred(children),
+        HtmlNode::Component {
+            deferred,
+            attrs,
+            children,
+            ..
+        } => {
+            *deferred
+                || attrs.iter().any(html_attr_uses_deferred)
+                || html_nodes_use_deferred(children)
+        }
+        HtmlNode::If { cond, then_, else_ } => {
+            expr_uses_deferred_html(cond)
+                || html_nodes_use_deferred(then_)
+                || html_nodes_use_deferred(else_)
+        }
+        HtmlNode::ForIn {
+            streamed,
+            iterable,
+            body,
+            ..
+        } => *streamed || expr_uses_deferred_html(iterable) || html_nodes_use_deferred(body),
+    })
+}
+
+fn html_attr_uses_deferred(attr: &crate::compiler::ast::HtmlAttr) -> bool {
+    match attr {
+        crate::compiler::ast::HtmlAttr::Static { .. } => false,
+        crate::compiler::ast::HtmlAttr::Dynamic { value, .. } => expr_uses_deferred_html(value),
+    }
+}
+
 fn normalize_content_type(content_type: Option<&str>) -> Option<&str> {
     content_type
         .map(str::trim)
@@ -945,7 +1393,8 @@ fn json_to_value(json: &serde_json::Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_request_body;
+    use super::{html_body, parse_request_body};
+    use http_body_util::BodyExt;
 
     #[test]
     fn parse_request_body_uses_json_content_type() {
@@ -993,6 +1442,34 @@ mod tests {
             .expect_err("expected invalid json to error");
         assert_eq!(err, "Request body must be valid JSON");
     }
+
+    #[test]
+    fn html_body_streams_deferred_chunks_as_frames() {
+        let expected = vec![
+            "<div><h1>Head</h1>".to_string(),
+            "<section>Comments</section>".to_string(),
+            "<footer>Tail</footer></div>".to_string(),
+        ];
+
+        let mut body = html_body("ignored", expected.clone());
+        let rt = tokio::runtime::Runtime::new().expect("runtime should initialize");
+        let frames = rt.block_on(async {
+            let mut chunks = Vec::new();
+            while let Some(frame) = body.frame().await {
+                let frame = frame.expect("body frame should be valid");
+                if let Some(data) = frame.data_ref() {
+                    chunks.push(
+                        std::str::from_utf8(data)
+                            .expect("chunk should be valid utf-8")
+                            .to_string(),
+                    );
+                }
+            }
+            chunks
+        });
+
+        assert_eq!(frames, expected);
+    }
 }
 
 fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
@@ -1009,7 +1486,7 @@ fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
     }
 }
 
-fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
+fn normalize_value_to_http(v: Value, html_chunks: Vec<String>) -> Response<HttpBody> {
     // Inspect kind first, then drop the borrow before arms that need ownership.
     let kind = v.kind();
     match kind {
@@ -1024,7 +1501,7 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
 
         ValueKind::Null => Response::builder()
             .status(StatusCode::NO_CONTENT) // 204
-            .body(Full::new(Bytes::new()))
+            .body(full_body(Bytes::new()))
             .unwrap(),
 
         ValueKind::Str(s) => text_response(StatusCode::OK, s),
@@ -1032,7 +1509,7 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
         ValueKind::Bool(b) => text_response(StatusCode::OK, if b { "true" } else { "false" }),
         ValueKind::Number(n) => text_response(StatusCode::OK, &n.to_string()),
 
-        ValueKind::Html(body) => html_response(StatusCode::OK, body),
+        ValueKind::Html(body) => html_response(StatusCode::OK, body, html_chunks),
 
         // Arms that need ownership of v: drop the borrow first.
         ValueKind::Map(_) | ValueKind::List(_) | ValueKind::StructInstance(_) => {
@@ -1063,7 +1540,7 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
     }
 }
 
-fn serialize_json_response(v: Value) -> Response<Full<Bytes>> {
+fn serialize_json_response(v: Value) -> Response<HttpBody> {
     match crate::runtime::builtins::call_builtin("json", &[v]) {
         Some(Ok(resp)) => {
             if let Some(r) = resp.as_response() {
@@ -1083,26 +1560,42 @@ fn serialize_json_response(v: Value) -> Response<Full<Bytes>> {
     }
 }
 
-fn text_response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "text/plain; charset=utf-8")
-        .body(Full::new(Bytes::from(body.to_string())))
+        .body(full_body(Bytes::from(body.to_string())))
         .unwrap()
 }
 
-fn json_body(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "application/json; charset=utf-8")
-        .body(Full::new(Bytes::from(body.to_string())))
+        .body(full_body(Bytes::from(body.to_string())))
         .unwrap()
 }
 
-fn html_response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "text/html; charset=utf-8")
-        .body(Full::new(Bytes::from(body.to_string())))
+        .body(html_body(body, html_chunks))
         .unwrap()
+}
+
+fn full_body(body: Bytes) -> HttpBody {
+    Full::new(body).boxed()
+}
+
+fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
+    if html_chunks.is_empty() {
+        return full_body(Bytes::from(body.to_string()));
+    }
+
+    let frames = html_chunks
+        .into_iter()
+        .filter(|chunk| !chunk.is_empty())
+        .map(|chunk| Ok::<_, Infallible>(Frame::data(Bytes::from(chunk))));
+    StreamBody::new(stream::iter(frames)).boxed()
 }

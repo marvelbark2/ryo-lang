@@ -36,9 +36,32 @@ fn eval_html(src: &str) -> String {
         .to_string()
 }
 
-/// Execute route and expect an error
-fn run_route_err(src: &str) -> String {
-    run_route(src).unwrap_err()
+fn eval_html_with_chunks(src: &str) -> (String, Vec<String>) {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let route = program.server.routes.first().expect("No routes");
+
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    exec.enable_html_chunk_recording();
+
+    let val = exec
+        .execute_fn(&route.handler)
+        .expect("Route execution failed");
+    let html = val
+        .as_html()
+        .unwrap_or_else(|| panic!("Expected Html value, got {:?}", val))
+        .to_string();
+    let chunks = exec.take_html_chunks();
+    (html, chunks)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -114,6 +137,347 @@ fn html_empty_element() {
     "#,
     );
     assert_eq!(result, "<div></div>");
+}
+
+#[test]
+fn html_deferred_component_renders_like_normal_component_for_now() {
+    let result = eval_html(
+        r#"
+        fn Comments(post_id) {
+            return html { <section>Comments for ${post_id}</section> }
+        }
+
+        server { get "/" { return html { <div><@Comments post_id={42} /></div> } } }
+    "#,
+    );
+    assert_eq!(result, "<div><section>Comments for42</section></div>");
+}
+
+#[test]
+fn html_deferred_component_with_children_renders_for_now() {
+    let result = eval_html(
+        r#"
+        fn Sidebar(title, children) {
+            return html { <aside><h2>${title}</h2>${children}</aside> }
+        }
+
+        server {
+            get "/" {
+                return html {
+                    <@Sidebar title="Related">
+                        <p>Post A</p>
+                    </@Sidebar>
+                }
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "<aside><h2>Related</h2><p>Post A</p></aside>");
+}
+
+#[test]
+fn html_deferred_component_records_shell_and_component_chunks() {
+    let source = r#"
+            fn Comments() {
+                return html { <section>Comments</section> }
+            }
+
+            server {
+                get "/" {
+                    return html {
+                        <div><h1>Head</h1><@Comments /><footer>Tail</footer></div>
+                    }
+                }
+            }
+        "#;
+
+    let html = eval_html(source);
+    let (_tail_html, chunks) = eval_html_with_chunks(source);
+
+    assert_eq!(
+        html,
+        "<div><h1>Head</h1><section>Comments</section><footer>Tail</footer></div>"
+    );
+    // Out-of-order streaming: shell with placeholder first, then swap chunk.
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(
+        chunks[0],
+        "<div><h1>Head</h1><div id=\"ryo-d-0\" style=\"display:contents\"></div><footer>Tail</footer></div>"
+    );
+    assert!(chunks[1].contains("<template id=\"ryo-t-0\">"));
+    assert!(chunks[1].contains("<section>Comments</section>"));
+    assert!(chunks[1].contains("ryo-d-0"));
+}
+
+#[test]
+fn html_deferred_component_inside_wrapper_children_stays_structurally_correct() {
+    let source = r#"
+        fn Shell(children) {
+            return html { <main><h1>Wrapped</h1>${children}</main> }
+        }
+
+        fn Comments() {
+            return html { <section>Comments</section> }
+        }
+
+        server {
+            get "/" {
+                return html {
+                    <Shell>
+                        <@Comments />
+                    </Shell>
+                }
+            }
+        }
+    "#;
+
+    let html = eval_html(source);
+    let (_tail_html, chunks) = eval_html_with_chunks(source);
+
+    assert_eq!(
+        html,
+        "<main><h1>Wrapped</h1><section>Comments</section></main>"
+    );
+    // Out-of-order streaming: even nested deferred components get queued.
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(
+        chunks[0],
+        "<main><h1>Wrapped</h1><div id=\"ryo-d-0\" style=\"display:contents\"></div></main>"
+    );
+    assert!(chunks[1].contains("<section>Comments</section>"));
+}
+
+#[test]
+fn html_deferred_marker_rejects_plain_html_tags() {
+    let tokens = lex_all(
+        r#"
+        server {
+            get "/" {
+                return html { <@div>oops</@div> }
+            }
+        }
+    "#,
+    )
+    .expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let err = parser.parse_program().expect_err("expected parse failure");
+    assert!(
+        err.message
+            .contains("'@' is only valid on PascalCase components")
+    );
+}
+
+#[test]
+fn html_deferred_chunks_stream_through_channel_incrementally() {
+    // Verifies that deferred component chunks are sent through a channel
+    // as they are produced — enabling true incremental HTML streaming.
+    let source = r#"
+        fn FastCard() {
+            return html { <div>fast</div> }
+        }
+
+        fn SlowCard() {
+            sleep(100)
+            return html { <div>slow</div> }
+        }
+
+        server {
+            get "/" {
+                return html {
+                    <h1>Shell</h1>
+                    <@FastCard />
+                    <@SlowCard />
+                    <footer>end</footer>
+                }
+            }
+        }
+    "#;
+
+    let tokens = lex_all(source).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let route = program.server.routes.first().expect("No routes");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
+
+    let funcs_c = funcs.clone();
+    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+        let max_id = resolver
+            .resolutions
+            .keys()
+            .chain(resolver.call_resolutions.keys())
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, vr) in &resolver.resolutions {
+            arr[id.0 as usize] = Some(*vr);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let call_c: std::sync::Arc<[Option<usize>]> = {
+        let max_id = resolver
+            .call_resolutions
+            .keys()
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, idx) in &resolver.call_resolutions {
+            arr[id.0 as usize] = Some(*idx);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let handler = route.handler.clone();
+
+    // Run executor with chunk sender in a blocking thread
+    std::thread::spawn(move || {
+        let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
+        exec.enable_html_chunk_recording();
+        exec.set_html_chunk_sender(chunk_tx);
+
+        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+        tx.send(()).unwrap();
+    });
+
+    // Collect chunks from the channel
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let chunks: Vec<String> = rt.block_on(async {
+        let mut out = Vec::new();
+        while let Some(chunk) = chunk_rx.recv().await {
+            out.push(chunk);
+        }
+        out
+    });
+
+    // Wait for executor to finish
+    rx.recv().unwrap();
+
+    // Out-of-order streaming: shell (with placeholders + footer) first,
+    // then one swap chunk per deferred component.
+    assert_eq!(chunks.len(), 3);
+    assert!(
+        chunks[0].contains("<h1>Shell</h1>"),
+        "shell chunk should contain the heading"
+    );
+    assert!(
+        chunks[0].contains("<footer>end</footer>"),
+        "shell chunk should contain the footer (no longer blocked)"
+    );
+    assert!(chunks[1].contains("<div>fast</div>"));
+    assert!(chunks[2].contains("<div>slow</div>"));
+}
+
+#[test]
+fn html_deferred_channel_shell_arrives_before_slow_component() {
+    // Proves the key streaming property: the shell chunk is sent BEFORE
+    // the slow component finishes, enabling faster first paint.
+    let source = r#"
+        fn SlowCard() {
+            sleep(200)
+            return html { <p>slow</p> }
+        }
+
+        server {
+            get "/" {
+                return html {
+                    <h1>Shell</h1>
+                    <@SlowCard />
+                }
+            }
+        }
+    "#;
+
+    let tokens = lex_all(source).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let route = program.server.routes.first().expect("No routes");
+
+    let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
+
+    let funcs_c = funcs.clone();
+    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+        let max_id = resolver
+            .resolutions
+            .keys()
+            .chain(resolver.call_resolutions.keys())
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, vr) in &resolver.resolutions {
+            arr[id.0 as usize] = Some(*vr);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let call_c: std::sync::Arc<[Option<usize>]> = {
+        let max_id = resolver
+            .call_resolutions
+            .keys()
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, idx) in &resolver.call_resolutions {
+            arr[id.0 as usize] = Some(*idx);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let handler = route.handler.clone();
+
+    let start = std::time::Instant::now();
+
+    std::thread::spawn(move || {
+        let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
+        exec.enable_html_chunk_recording();
+        exec.set_html_chunk_sender(chunk_tx);
+        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+    });
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // First chunk (shell with placeholder) should arrive almost immediately
+        let first = chunk_rx.recv().await.expect("expected shell chunk");
+        let shell_time = start.elapsed();
+
+        assert!(
+            first.contains("<h1>Shell</h1>"),
+            "shell chunk should contain the heading"
+        );
+        assert!(
+            first.contains("ryo-d-0"),
+            "shell chunk should contain the placeholder"
+        );
+        // Shell should arrive well before 200ms (the slow component's sleep)
+        assert!(
+            shell_time.as_millis() < 100,
+            "Shell chunk took {}ms — should be instant",
+            shell_time.as_millis()
+        );
+
+        // Second chunk (swap script for slow component) arrives after the sleep
+        let second = chunk_rx.recv().await.expect("expected slow swap chunk");
+        let slow_time = start.elapsed();
+
+        assert!(
+            second.contains("<p>slow</p>"),
+            "swap chunk should contain slow component HTML"
+        );
+        assert!(
+            slow_time.as_millis() >= 150,
+            "Slow chunk arrived in {}ms — expected ≥ 150ms",
+            slow_time.as_millis()
+        );
+    });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -889,4 +1253,242 @@ fn html_full_file_home_route() {
         result.contains("<title>Ryo</title>"),
         "title should be 'Ryo' but got: {result}"
     );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STREAMED FOR..IN (@for) TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn html_streamed_for_produces_chunks_per_iteration() {
+    // `@for` defers to after the shell; each row arrives as a swap chunk
+    let (_html, chunks) = eval_html_with_chunks(
+        r#"
+        server { get "/" {
+            let items = [1, 2, 3]
+            return html {
+                <h1>Table</h1>
+                { @for item in items {
+                    <tr><td>${item}</td></tr>
+                } }
+                <footer>end</footer>
+            }
+        } }
+    "#,
+    );
+
+    let full = chunks.concat();
+    // Full HTML should contain all rows
+    assert!(full.contains("<tr><td>1</td></tr>"));
+    assert!(full.contains("<tr><td>2</td></tr>"));
+    assert!(full.contains("<tr><td>3</td></tr>"));
+
+    // Chunks: shell (with placeholder + footer), row1-swap, row2-swap, row3-swap
+    assert_eq!(chunks.len(), 4, "Expected 4 chunks, got: {:?}", chunks);
+    // Shell includes the placeholder and everything after the @for
+    assert!(chunks[0].contains("<h1>Table</h1>"));
+    assert!(chunks[0].contains("ryo-for-0"));
+    assert!(chunks[0].contains("<footer>end</footer>"));
+    // Each row is a template/script swap chunk
+    assert!(chunks[1].contains("<tr><td>1</td></tr>"));
+    assert!(chunks[1].contains("<template>"));
+    assert!(chunks[2].contains("<tr><td>2</td></tr>"));
+    assert!(chunks[3].contains("<tr><td>3</td></tr>"));
+}
+
+#[test]
+fn html_streamed_for_works_with_streams() {
+    // `@for` defers stream iteration to after the shell
+    let (_html, chunks) = eval_html_with_chunks(
+        r#"
+        server { get "/" {
+            let nums = stream { emit 10; emit 20; emit 30 }
+            return html {
+                <h1>Stream</h1>
+                { @for n in nums {
+                    <p>${n}</p>
+                } }
+            }
+        } }
+    "#,
+    );
+
+    let full = chunks.concat();
+    assert!(full.contains("<p>10</p>"));
+    assert!(full.contains("<p>20</p>"));
+    assert!(full.contains("<p>30</p>"));
+
+    // Chunks: shell (with placeholder), row1-swap, row2-swap, row3-swap
+    assert_eq!(chunks.len(), 4, "Expected 4 chunks, got: {:?}", chunks);
+    assert!(chunks[0].contains("<h1>Stream</h1>"));
+    assert!(chunks[0].contains("ryo-for-0"));
+    assert!(chunks[1].contains("<p>10</p>"));
+    assert!(chunks[2].contains("<p>20</p>"));
+    assert!(chunks[3].contains("<p>30</p>"));
+}
+
+#[test]
+fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
+    let source = r#"
+        server { get "/" {
+            let nums = stream {
+                sleep(200)
+                emit 10
+                sleep(200)
+                emit 20
+            }
+            return html {
+                <h1>Stream</h1>
+                { @for n in nums {
+                    <p>${n}</p>
+                } }
+                <footer>end</footer>
+            }
+        } }
+    "#;
+
+    let tokens = lex_all(source).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let route = program.server.routes.first().expect("No routes");
+
+    let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
+
+    let funcs_c = funcs.clone();
+    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+        let max_id = resolver
+            .resolutions
+            .keys()
+            .chain(resolver.call_resolutions.keys())
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, vr) in &resolver.resolutions {
+            arr[id.0 as usize] = Some(*vr);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let call_c: std::sync::Arc<[Option<usize>]> = {
+        let max_id = resolver
+            .call_resolutions
+            .keys()
+            .map(|k| k.0)
+            .max()
+            .unwrap_or(0) as usize;
+        let mut arr = vec![None; max_id + 1];
+        for (id, idx) in &resolver.call_resolutions {
+            arr[id.0 as usize] = Some(*idx);
+        }
+        std::sync::Arc::from(arr)
+    };
+    let handler = route.handler.clone();
+
+    let start = std::time::Instant::now();
+
+    std::thread::spawn(move || {
+        let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
+        exec.enable_html_chunk_recording();
+        exec.set_html_chunk_sender(chunk_tx);
+        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+    });
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let first = chunk_rx.recv().await.expect("expected shell chunk");
+        let shell_time = start.elapsed();
+
+        // Shell includes everything: h1, placeholder, footer
+        assert!(first.contains("<h1>Stream</h1>"), "shell should contain h1");
+        assert!(
+            first.contains("ryo-for-0"),
+            "shell should contain placeholder"
+        );
+        assert!(
+            first.contains("<footer>end</footer>"),
+            "shell should contain footer"
+        );
+        assert!(
+            shell_time.as_millis() < 100,
+            "Shell chunk took {}ms — should be sent before the first emit",
+            shell_time.as_millis()
+        );
+
+        let second = chunk_rx.recv().await.expect("expected first row chunk");
+        let first_row_time = start.elapsed();
+
+        assert!(
+            second.contains("<p>10</p>"),
+            "first row should contain p>10"
+        );
+        assert!(second.contains("<template>"), "row should be a swap chunk");
+        assert!(
+            first_row_time.as_millis() >= 150,
+            "First row arrived in {}ms — expected stream work after shell flush",
+            first_row_time.as_millis()
+        );
+    });
+}
+
+#[test]
+fn html_regular_for_still_works_without_streaming() {
+    // Regular `for` (no @) should NOT produce chunks — backwards compat
+    let (html, chunks) = eval_html_with_chunks(
+        r#"
+        server { get "/" {
+            let items = [1, 2, 3]
+            return html {
+                <ul>
+                    { for item in items {
+                        <li>${item}</li>
+                    } }
+                </ul>
+            }
+        } }
+    "#,
+    );
+
+    assert!(html.contains("<li>1</li>"));
+    assert!(html.contains("<li>2</li>"));
+    assert!(html.contains("<li>3</li>"));
+
+    // No chunks — regular for doesn't create streaming boundaries
+    assert!(
+        chunks.is_empty(),
+        "Regular for should not produce chunks, got: {:?}",
+        chunks
+    );
+}
+
+#[test]
+fn html_streamed_for_empty_list_no_extra_chunks() {
+    // Empty list with @for still defers; 0 rows → just the shell chunk
+    let (_html, chunks) = eval_html_with_chunks(
+        r#"
+        server { get "/" {
+            let items = []
+            return html {
+                <h1>Empty</h1>
+                { @for item in items {
+                    <tr>${item}</tr>
+                } }
+                <p>done</p>
+            }
+        } }
+    "#,
+    );
+
+    let full = chunks.concat();
+    assert!(full.contains("<h1>Empty</h1>"));
+    assert!(full.contains("<p>done</p>"));
+
+    // One chunk: the full shell with placeholder (no row swap chunks)
+    assert_eq!(chunks.len(), 1, "Expected 1 chunk, got: {:?}", chunks);
+    assert!(chunks[0].contains("<h1>Empty</h1>"));
+    assert!(chunks[0].contains("ryo-for-0"));
+    assert!(chunks[0].contains("<p>done</p>"));
 }

@@ -15,3 +15,47 @@ fn priority_labels() {
     emit { level: 3, label: "High" }
   }
 }
+
+stream fn fibonacci(limit) {
+  let a = 0
+  let b = 1
+  while a <= limit {
+    emit a
+    let tmp = a + b
+    a = b
+    b = tmp
+  }
+}
+
+stream fn slow_fibonacci(limit, delay_ms) {
+  let a = 0
+  let b = 1
+  while a <= limit {
+    sleep(delay_ms)
+    emit a
+    let tmp = a + b
+    a = b
+    b = tmp
+  }
+}
+
+fn countdown(iter) {
+  return stream {
+    let i = iter
+    while i >= 0 {
+      emit i
+      i = i - 1
+    }
+  }
+}
+
+fn repeat_value(val, n) {
+  return stream {
+    let i = 0
+    while i < n {
+      emit val
+      i = i + 1
+      sleep(1_500)
+    }
+  }
+}

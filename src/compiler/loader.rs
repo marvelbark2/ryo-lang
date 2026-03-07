@@ -530,6 +530,7 @@ fn collect_html_dependencies(
                 name,
                 attrs,
                 children,
+                ..
             } => {
                 register_dependency(name, module, closure, pending_functions, pending_events);
                 collect_html_attrs_dependencies(

@@ -25,7 +25,7 @@
 
 // ── DateTime struct ──────────────────────────────────────────
 
-struct DataTime {
+struct DateTime {
     year: int,
     month: int,
     day: int,
@@ -39,7 +39,7 @@ struct DataTime {
 
 fn now() {
     let raw = __time_current_now()
-    return DataTime {
+    return DateTime {
         year: raw.year,
         month: raw.month,
         day: raw.day,
@@ -52,7 +52,7 @@ fn now() {
 
 fn utc() {
     let raw = __time_current_now_utc()
-    return DataTime {
+    return DateTime {
         year: raw.year,
         month: raw.month,
         day: raw.day,
@@ -64,7 +64,7 @@ fn utc() {
 }
 
 fn date(year, month, day, hour, min, sec) {
-    return DataTime {
+    return DateTime {
         year: year,
         month: month,
         day: day,
@@ -77,7 +77,7 @@ fn date(year, month, day, hour, min, sec) {
 
 fn parse(str, format) {
     let raw = __time_parse(str, format)
-    return DataTime {
+    return DateTime {
         year: raw.year,
         month: raw.month,
         day: raw.day,
@@ -90,7 +90,7 @@ fn parse(str, format) {
 
 fn from_epoch(ms) {
     let raw = __time_from_epoch(ms)
-    return DataTime {
+    return DateTime {
         year: raw.year,
         month: raw.month,
         day: raw.day,
@@ -135,7 +135,7 @@ fn (self: DateTime) unix_nano() {
 
 fn (self: DateTime) add(duration) {
     let raw = __time_add(self, duration)
-    return DataTime {
+    return DateTime {
         year: raw.year,
         month: raw.month,
         day: raw.day,
