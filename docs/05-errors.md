@@ -63,21 +63,21 @@ let color = user.color ?? team.color ?? "blue"
 
 When an error is caught with `|e|`, the error object has:
 
-| Field | Type | Description |
-|---|---|---|
+| Field       | Type   | Description                |
+| ----------- | ------ | -------------------------- |
 | `e.message` | string | Human-readable description |
-| `e.code` | string | Machine-readable code |
+| `e.code`    | string | Machine-readable code      |
 
 ### Common Error Codes
 
-| Code | When |
-|---|---|
-| `"DIV_ZERO"` | Division by zero |
-| `"NOT_FOUND"` | Database record not found |
-| `"TYPE_ERROR"` | Wrong type in operation |
-| `"PARSE_ERROR"` | Failed to parse input |
-| `"VALIDATION_ERROR"` | Body validation failed |
-| `"NETWORK_ERROR"` | HTTP/fetch call failed |
+| Code                 | When                      |
+| -------------------- | ------------------------- |
+| `"DIV_ZERO"`         | Division by zero          |
+| `"NOT_FOUND"`        | Database record not found |
+| `"TYPE_ERROR"`       | Wrong type in operation   |
+| `"PARSE_ERROR"`      | Failed to parse input     |
+| `"VALIDATION_ERROR"` | Body validation failed    |
+| `"NETWORK_ERROR"`    | HTTP/fetch call failed    |
 
 ---
 
@@ -109,16 +109,18 @@ get "/divide?a&b" {
 ### Chained Operations
 
 ```ryo
-post "/orders" body: Order {
-  let user = db.find("users", body.user_id) catch |e| {
+post "/orders" {
+  let order = body
+
+  let user = db.find("users", order.user_id) catch |e| {
     return json({ error: "user not found" }, 404)
   }
 
-  let order = db.insert("orders", body) catch |e| {
+  let created = db.insert("orders", order) catch |e| {
     return json({ error: "failed to create order" }, 500)
   }
 
-  return json(order, 201)
+  return json(created, 201)
 }
 ```
 

@@ -10,7 +10,7 @@ use ryo_lang::runtime::exec::Executor;
 use ryo_lang::runtime::functions::build_registry;
 use ryo_lang::runtime::value::Value;
 use ryo_lang::server::routes::Router;
-use ryo_lang::server::server::{execute_route, string_to_method};
+use ryo_lang::server::server::{execute_route_with_body, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // FULL PIPELINE HELPERS
@@ -28,19 +28,30 @@ fn compile(src: &str) -> (Program, Resolver) {
 
 /// Execute a specific route via the full server pipeline (execute_route)
 fn exec_route(src: &str, method: &str, path: &str, query: Option<&str>) -> Result<Value, String> {
+    exec_route_with_body_value(src, method, path, query, None)
+}
+
+fn exec_route_with_body_value(
+    src: &str,
+    method: &str,
+    path: &str,
+    query: Option<&str>,
+    body: Option<Value>,
+) -> Result<Value, String> {
     let (program, resolver) = compile(src);
     let program = Arc::new(program);
     let router = Arc::new(Router::compile(&program));
     let resolver = Arc::new(resolver);
     let method_h = string_to_method(method).expect("Invalid method");
 
-    execute_route(
+    execute_route_with_body(
         program,
         router,
         resolver,
         path.to_string(),
         method_h,
         query.map(|q| q.to_string()),
+        body,
     )
     .map(|(v, _pending)| v)
 }
@@ -291,6 +302,70 @@ fn execute_route_with_path_params() {
     .unwrap();
     let r = val.as_response().expect("Expected Response");
     assert_eq!(r.body, "user 42");
+}
+
+#[test]
+fn execute_route_with_injected_query_params() {
+    let val = exec_route(
+        r#"
+        server { get "/search?q&limit" {
+            return json({ q: q ?? "", limit: limit ?? "10" })
+        } }
+    "#,
+        "GET",
+        "/search",
+        Some("q=ryo&limit=5"),
+    )
+    .unwrap();
+    let body = val.as_response().expect("Expected Response").body.clone();
+    assert!(body.contains("\"q\":\"ryo\""));
+    assert!(body.contains("\"limit\":\"5\""));
+}
+
+#[test]
+fn execute_route_with_body_alias_and_req_body() {
+    let mut payload = std::collections::HashMap::new();
+    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
+    let val = exec_route_with_body_value(
+        r#"
+        server {
+            post "/users" (req) {
+                return json({ direct: body.name, req: req.body.name })
+            }
+        }
+    "#,
+        "POST",
+        "/users",
+        None,
+        Some(Value::map(payload)),
+    )
+    .unwrap();
+    let body = val.as_response().expect("Expected Response").body.clone();
+    assert!(body.contains("\"direct\":\"Ada\""));
+    assert!(body.contains("\"req\":\"Ada\""));
+}
+
+#[test]
+fn execute_route_with_state_namespace() {
+    let val = exec_route(
+        r#"
+        server {
+            state {
+                greeting = "hello"
+            }
+
+            get "/greet" {
+                return text(state.greeting + " world")
+            }
+        }
+    "#,
+        "GET",
+        "/greet",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.body, "hello world");
 }
 
 #[test]
@@ -951,4 +1026,117 @@ fn typed_param_map_check() {
     .unwrap();
     let r = val.as_response().expect("Expected Response");
     assert_eq!(r.body, "Ada");
+}
+
+#[test]
+fn execute_route_typed_body_coerces_scalar_fields() {
+    let mut payload = std::collections::HashMap::new();
+    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
+    payload.insert(std::rc::Rc::<str>::from("age"), Value::str("42"));
+    payload.insert(std::rc::Rc::<str>::from("active"), Value::str("true"));
+
+    let val = exec_route_with_body_value(
+        r#"
+        type CreateUser {
+            name: string,
+            age: int,
+            active: boolean?
+        }
+
+        server {
+            post "/users" body: CreateUser {
+                return json(body)
+            }
+        }
+    "#,
+        "POST",
+        "/users",
+        None,
+        Some(Value::map(payload)),
+    )
+    .unwrap();
+
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("\"name\":\"Ada\""));
+    assert!(r.body.contains("\"age\":42"));
+    assert!(r.body.contains("\"active\":true"));
+}
+
+#[test]
+fn execute_route_typed_body_validates_nested_types_and_arrays() {
+    let mut address = std::collections::HashMap::new();
+    address.insert(std::rc::Rc::<str>::from("zip"), Value::str("75001"));
+
+    let mut payload = std::collections::HashMap::new();
+    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
+    payload.insert(std::rc::Rc::<str>::from("address"), Value::map(address));
+    payload.insert(
+        std::rc::Rc::<str>::from("scores"),
+        Value::list(vec![Value::str("1"), Value::str("2.5")]),
+    );
+
+    let val = exec_route_with_body_value(
+        r#"
+        type Address {
+            zip: int
+        }
+
+        type CreateUser {
+            name: string,
+            address: Address,
+            scores: [number]
+        }
+
+        server {
+            post "/users" body: CreateUser {
+                return json(body)
+            }
+        }
+    "#,
+        "POST",
+        "/users",
+        None,
+        Some(Value::map(payload)),
+    )
+    .unwrap();
+
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("\"zip\":75001"));
+    assert!(r.body.contains("\"scores\":[1,2.5]"));
+}
+
+#[test]
+fn execute_route_typed_body_returns_400_on_validation_failure() {
+    let mut payload = std::collections::HashMap::new();
+    payload.insert(std::rc::Rc::<str>::from("age"), Value::str("oops"));
+
+    let val = exec_route_with_body_value(
+        r#"
+        type CreateUser {
+            name: string,
+            age: int
+        }
+
+        server {
+            post "/users" body: CreateUser {
+                return json(body)
+            }
+        }
+    "#,
+        "POST",
+        "/users",
+        None,
+        Some(Value::map(payload)),
+    )
+    .unwrap();
+
+    let r = val.as_response().expect("Expected Response");
+    assert_eq!(r.status, 400);
+    assert_eq!(r.content_type, "application/json");
+    assert!(r.body.contains("validation_failed"));
+    assert!(r.body.contains("\"field\":\"name\""));
+    assert!(r.body.contains("required field missing"));
+    assert!(r.body.contains("\"field\":\"age\""));
 }

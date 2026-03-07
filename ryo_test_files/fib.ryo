@@ -79,9 +79,9 @@ fn fib_cached(n) {
 
 server {
   get "/fib" {
-    let now = time.now()
-    let result = fib(30)
-    let elapsed = time.since(now)
+    let now = clock()
+    let result = fib(40)
+    let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
 

@@ -1,0 +1,125 @@
+* body {
+  font-family: sans-serif;
+  line-height: 1.5;
+  margin: 0;
+  padding: 0;
+}
+
+nav {
+  background-color: #333;
+  padding: 1em;
+}
+nav a {
+  color: white;
+  margin-right: 1em;
+  text-decoration: none;
+}
+nav a:hover {
+  text-decoration: underline;
+}
+
+h1 {
+  color: #333;
+}
+
+.card {
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  padding: 1em;
+  margin-bottom: 1em;
+}
+.card h2, .card h3 {
+  margin-top: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.4em 0.8em;
+  border-radius: 12px;
+  color: white;
+  font-size: 0.75em;
+  font-weight: 600;
+  background-color: #007bff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  letter-spacing: 0.5px;
+}
+
+.btn-primary {
+  background-color: #007bff;
+  color: white;
+  padding: 0.5em 1em;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background-color: #0056b3;
+}
+
+input[type="text"], input[type="password"], textarea {
+  width: 100%;
+  padding: 0.5em;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 1em;
+}
+
+.section {
+  margin: 2em 0;
+  padding: 1.5em 0;
+}
+
+p {
+  margin: 0.5em 0;
+  color: #555;
+}
+
+a {
+  color: #007bff;
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-muted {
+  color: #999;
+  font-size: 0.9em;
+}
+
+ul {
+  list-style-type: disc;
+  padding-left: 1.5em;
+}
+
+ul li {
+  margin: 0.5em 0;
+}
+
+ul li::marker {
+  color: #007bff;
+}
+
+ul > li {
+  margin-left: 1em;
+}
+
+footer {
+  background-color: #f8f9fa;
+  padding: 1em;
+  text-align: center;
+  color: #666;
+  font-size: 0.9em;
+}

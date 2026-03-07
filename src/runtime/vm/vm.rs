@@ -85,7 +85,7 @@ impl Default for TraceState {
 pub struct Vm {
     stack: Vec<Value>,
     globals: HashMap<String, Value>,
-    path_params: HashMap<String, String>,
+    injected_bindings: HashMap<String, Value>,
     /// O(1) function-index → compiled chunk lookup.
     fn_cache: Vec<Option<Rc<Chunk>>>,
     funcs: Option<Arc<FunctionRegistry>>,
@@ -124,7 +124,13 @@ impl Vm {
     }
 
     pub fn define_path_param(&mut self, name: &str, value: &str) {
-        self.path_params.insert(name.to_string(), value.to_string());
+        self.injected_bindings
+            .insert(name.to_string(), Value::str(value));
+    }
+
+    pub fn define_query_param(&mut self, name: &str, value: &str) {
+        self.injected_bindings
+            .insert(name.to_string(), Value::str(value));
     }
 
     /// Reset per-request state while keeping compiled fn_cache and route_cache intact.
@@ -132,7 +138,7 @@ impl Vm {
     pub fn reset_for_request(&mut self) {
         self.stack.clear();
         self.globals.clear();
-        self.path_params.clear();
+        self.injected_bindings.clear();
         // fn_cache, route_cache, memo_flags, memo_cache are kept.
     }
 
@@ -207,8 +213,6 @@ impl Vm {
     ///
     /// `ip`, `base`, `chunk_ptr` are kept as local variables so the hot inner
     /// loop never touches the `frames` Vec.  Only call/return save/restore.
-    ///
-    /// # Safety contract
     /// `chunk_ptr` always points into a `Chunk` owned by either `initial_chunk_rc`
     /// or an entry in `self.fn_cache`, both of which stay alive for the entire
     /// duration of this call.
@@ -477,8 +481,9 @@ impl Vm {
                 }
                 OpCode::PathParamOrNull(si) => {
                     let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) };
-                    let value = if let Some(path_val) = self.path_params.remove(name.as_str()) {
-                        Value::str(path_val)
+                    let value = if let Some(injected) = self.injected_bindings.remove(name.as_str())
+                    {
+                        injected
                     } else {
                         Value::null()
                     };

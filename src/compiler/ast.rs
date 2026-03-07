@@ -20,6 +20,7 @@ pub struct ImportDecl {
 pub struct Program {
     pub imports: Vec<ImportDecl>,
     pub functions: Vec<FnDecl>,
+    pub types: Vec<TypeDecl>,
     pub structs: Vec<StructDecl>,
     pub methods: Vec<MethodDecl>,
     pub events: Vec<EventDecl>,
@@ -66,6 +67,20 @@ pub enum EventHandler {
 }
 
 #[derive(Debug, Clone)]
+pub struct TypeDecl {
+    pub span: Span,
+    pub name: String,
+    pub fields: Vec<TypeField>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeField {
+    pub name: String,
+    pub type_ann: TypeAnnotation,
+    pub optional: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct StructDecl {
     pub span: Span,
     pub name: String,
@@ -96,9 +111,11 @@ pub enum TypeAnnotation {
     Float,
     Num,
     Bool,
+    Array(Box<TypeAnnotation>),
     List,
     Map,
     Any,
+    Type(String),
     Struct(String),
 }
 
@@ -110,9 +127,11 @@ impl std::fmt::Display for TypeAnnotation {
             TypeAnnotation::Float => write!(f, "float"),
             TypeAnnotation::Num => write!(f, "num"),
             TypeAnnotation::Bool => write!(f, "bool"),
+            TypeAnnotation::Array(inner) => write!(f, "[{}]", inner),
             TypeAnnotation::List => write!(f, "list"),
             TypeAnnotation::Map => write!(f, "map"),
             TypeAnnotation::Any => write!(f, "any"),
+            TypeAnnotation::Type(name) => write!(f, "{}", name),
             TypeAnnotation::Struct(name) => write!(f, "{}", name),
         }
     }
@@ -187,8 +206,10 @@ pub struct RouteDecl {
     pub span: Span,
     pub method: HttpMethod,
     pub path: String,
+    pub body_type: Option<String>,
     pub handler: FnExpr,
-    pub path_params: Vec<String>, // NEW
+    pub path_params: Vec<String>,
+    pub query_params: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -411,6 +432,7 @@ pub enum HtmlNode {
     },
     /// `for var in expr { nodes }` inside html blocks
     ForIn {
+        var_id: ExprId,
         variable: String,
         iterable: Expr,
         body: Vec<HtmlNode>,

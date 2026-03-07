@@ -3,6 +3,13 @@ use std::path::{Path, PathBuf};
 
 use crate::compiler::{ast::*, lexer, parser};
 
+#[derive(Default)]
+struct NamedImportClosure {
+    functions: HashSet<String>,
+    structs: HashSet<String>,
+    events: HashSet<String>,
+}
+
 /// Loads and caches imported modules, merging their declarations into the main program.
 pub struct ModuleLoader {
     loaded: HashMap<PathBuf, Program>,
@@ -63,28 +70,32 @@ impl ModuleLoader {
 
             match &import.kind {
                 ImportKind::Named(names) => {
-                    // Named import: extract only the requested names
-                    let mut imported_struct_names = Vec::new();
+                    // Named imports keep the public entrypoints, but they also need
+                    // any top-level helpers referenced by those imported declarations.
+                    let closure = collect_named_import_closure(module, names, &import.path)?;
 
-                    for name in names {
-                        let mut found = false;
+                    let imported_struct_names: Vec<String> =
+                        closure.structs.iter().cloned().collect();
 
-                        if let Some(f) = module.functions.iter().find(|f| f.name == *name) {
+                    for f in &module.functions {
+                        if closure.functions.contains(&f.name)
+                            && !program.functions.iter().any(|pf| pf.name == f.name)
+                        {
                             program.functions.push(f.clone());
-                            found = true;
                         }
-                        if let Some(s) = module.structs.iter().find(|s| s.name == *name) {
+                    }
+                    for s in &module.structs {
+                        if closure.structs.contains(&s.name)
+                            && !program.structs.iter().any(|ps| ps.name == s.name)
+                        {
                             program.structs.push(s.clone());
-                            imported_struct_names.push(s.name.clone());
-                            found = true;
                         }
-                        if let Some(e) = module.events.iter().find(|e| e.name == *name) {
+                    }
+                    for e in &module.events {
+                        if closure.events.contains(&e.name)
+                            && !program.events.iter().any(|pe| pe.name == e.name)
+                        {
                             program.events.push(e.clone());
-                            found = true;
-                        }
-
-                        if !found {
-                            return Err(format!("'{}' not found in \"{}\"", name, import.path));
                         }
                     }
 
@@ -152,6 +163,465 @@ impl ModuleLoader {
         // Restore imports on the program (for debugging/printing)
         program.imports = imports;
         Ok(())
+    }
+}
+
+fn collect_named_import_closure(
+    module: &Program,
+    names: &[String],
+    import_path: &str,
+) -> Result<NamedImportClosure, String> {
+    let mut closure = NamedImportClosure::default();
+    let mut pending_functions = Vec::new();
+    let mut pending_events = Vec::new();
+
+    for name in names {
+        let mut found = false;
+
+        if module.functions.iter().any(|f| f.name == *name) {
+            if closure.functions.insert(name.clone()) {
+                pending_functions.push(name.clone());
+            }
+            found = true;
+        }
+        if module.structs.iter().any(|s| s.name == *name) {
+            closure.structs.insert(name.clone());
+            found = true;
+        }
+        if module.events.iter().any(|e| e.name == *name) {
+            if closure.events.insert(name.clone()) {
+                pending_events.push(name.clone());
+            }
+            found = true;
+        }
+
+        if !found {
+            return Err(format!("'{}' not found in \"{}\"", name, import_path));
+        }
+    }
+
+    while let Some(name) = pending_functions.pop() {
+        if let Some(function) = module.functions.iter().find(|f| f.name == name) {
+            collect_fn_dependencies(
+                function,
+                module,
+                &mut closure,
+                &mut pending_functions,
+                &mut pending_events,
+            );
+        }
+    }
+
+    while let Some(name) = pending_events.pop() {
+        if let Some(event) = module.events.iter().find(|e| e.name == name) {
+            collect_event_dependencies(
+                event,
+                module,
+                &mut closure,
+                &mut pending_functions,
+                &mut pending_events,
+            );
+        }
+    }
+
+    Ok(closure)
+}
+
+fn collect_fn_dependencies(
+    function: &FnDecl,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    for param in &function.params {
+        collect_type_annotation_dependency(
+            param.type_ann.as_ref(),
+            module,
+            closure,
+            pending_functions,
+            pending_events,
+        );
+    }
+    collect_block_dependencies(
+        &function.body,
+        module,
+        closure,
+        pending_functions,
+        pending_events,
+    );
+}
+
+fn collect_event_dependencies(
+    event: &EventDecl,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    for field in &event.fields {
+        collect_type_annotation_dependency(
+            field.type_ann.as_ref(),
+            module,
+            closure,
+            pending_functions,
+            pending_events,
+        );
+    }
+
+    for handler in &event.handlers {
+        match handler {
+            EventHandler::Block { guard, body, .. } => {
+                if let Some(guard) = guard {
+                    collect_expr_dependencies(
+                        guard,
+                        module,
+                        closure,
+                        pending_functions,
+                        pending_events,
+                    );
+                }
+                collect_block_dependencies(
+                    body,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+            EventHandler::Pipeline { pipeline, .. } => {
+                collect_expr_dependencies(
+                    pipeline,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+    }
+}
+
+fn collect_block_dependencies(
+    block: &Block,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    for stmt in &block.stmts {
+        collect_stmt_dependencies(stmt, module, closure, pending_functions, pending_events);
+    }
+}
+
+fn collect_stmt_dependencies(
+    stmt: &Stmt,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    match stmt {
+        Stmt::Let { init, .. }
+        | Stmt::Return { value: init, .. }
+        | Stmt::While { cond: init, .. }
+        | Stmt::Emit { value: init, .. }
+        | Stmt::EmitFrom { value: init, .. }
+        | Stmt::Expr { expr: init, .. }
+        | Stmt::Throw { value: init, .. } => {
+            collect_expr_dependencies(init, module, closure, pending_functions, pending_events);
+        }
+        Stmt::If {
+            cond, then_, else_, ..
+        } => {
+            collect_expr_dependencies(cond, module, closure, pending_functions, pending_events);
+            collect_block_dependencies(then_, module, closure, pending_functions, pending_events);
+            if let Some(else_block) = else_ {
+                collect_block_dependencies(
+                    else_block,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+        Stmt::ForIn { iterable, body, .. } => {
+            collect_expr_dependencies(iterable, module, closure, pending_functions, pending_events);
+            collect_block_dependencies(body, module, closure, pending_functions, pending_events);
+        }
+        Stmt::EmitEvent {
+            event_name, fields, ..
+        } => {
+            register_dependency(
+                event_name,
+                module,
+                closure,
+                pending_functions,
+                pending_events,
+            );
+            for (_, value) in fields {
+                collect_expr_dependencies(
+                    value,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+        Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
+            collect_block_dependencies(body, module, closure, pending_functions, pending_events);
+        }
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn collect_expr_dependencies(
+    expr: &Expr,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    match &expr.kind {
+        ExprKind::Null
+        | ExprKind::Bool(_)
+        | ExprKind::Number(_)
+        | ExprKind::Str(_)
+        | ExprKind::Ident(_) => {}
+        ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
+            for part in parts {
+                collect_expr_dependencies(part, module, closure, pending_functions, pending_events);
+            }
+        }
+        ExprKind::Index(left, right)
+        | ExprKind::Binary(left, _, right)
+        | ExprKind::Coalesce(left, right)
+        | ExprKind::Pipe(left, right)
+        | ExprKind::FieldAssign(left, _, right) => {
+            collect_expr_dependencies(left, module, closure, pending_functions, pending_events);
+            collect_expr_dependencies(right, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::Map(entries) => {
+            for (_, value) in entries {
+                collect_expr_dependencies(
+                    value,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+        ExprKind::Call(callee, args) => {
+            if let ExprKind::Ident(name) = &callee.kind {
+                register_dependency(name, module, closure, pending_functions, pending_events);
+            }
+            collect_expr_dependencies(callee, module, closure, pending_functions, pending_events);
+            for arg in args {
+                collect_expr_dependencies(arg, module, closure, pending_functions, pending_events);
+            }
+        }
+        ExprKind::Member(target, _)
+        | ExprKind::OptMember(target, _)
+        | ExprKind::Unary(_, target) => {
+            collect_expr_dependencies(target, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::Assign(_, value) => {
+            collect_expr_dependencies(value, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::IndexAssign(target, index, value) => {
+            collect_expr_dependencies(target, module, closure, pending_functions, pending_events);
+            collect_expr_dependencies(index, module, closure, pending_functions, pending_events);
+            collect_expr_dependencies(value, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::Catch(target, handler) => {
+            collect_expr_dependencies(target, module, closure, pending_functions, pending_events);
+            match handler {
+                CatchHandler::Block(_, block) => {
+                    collect_block_dependencies(
+                        block,
+                        module,
+                        closure,
+                        pending_functions,
+                        pending_events,
+                    );
+                }
+                CatchHandler::Arrow(_, fallback) => {
+                    collect_expr_dependencies(
+                        fallback,
+                        module,
+                        closure,
+                        pending_functions,
+                        pending_events,
+                    );
+                }
+            }
+        }
+        ExprKind::Stream(block) => {
+            collect_block_dependencies(block, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::Lambda(_, body) => {
+            collect_expr_dependencies(body, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::Match { value, arms } => {
+            collect_expr_dependencies(value, module, closure, pending_functions, pending_events);
+            for (_, arm_expr) in arms {
+                collect_expr_dependencies(
+                    arm_expr,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+        ExprKind::StructInit(name, fields) => {
+            register_dependency(name, module, closure, pending_functions, pending_events);
+            for (_, value) in fields {
+                collect_expr_dependencies(
+                    value,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+        }
+        ExprKind::Html(nodes) => {
+            collect_html_dependencies(nodes, module, closure, pending_functions, pending_events);
+        }
+    }
+}
+
+fn collect_html_dependencies(
+    nodes: &[HtmlNode],
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    for node in nodes {
+        match node {
+            HtmlNode::Text(_) => {}
+            HtmlNode::Interpolation(expr) => {
+                collect_expr_dependencies(expr, module, closure, pending_functions, pending_events);
+            }
+            HtmlNode::Element {
+                attrs, children, ..
+            } => {
+                collect_html_attrs_dependencies(
+                    attrs,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+                collect_html_dependencies(
+                    children,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+            HtmlNode::Component {
+                name,
+                attrs,
+                children,
+            } => {
+                register_dependency(name, module, closure, pending_functions, pending_events);
+                collect_html_attrs_dependencies(
+                    attrs,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+                collect_html_dependencies(
+                    children,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                collect_expr_dependencies(cond, module, closure, pending_functions, pending_events);
+                collect_html_dependencies(
+                    then_,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+                collect_html_dependencies(
+                    else_,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+            HtmlNode::ForIn { iterable, body, .. } => {
+                collect_expr_dependencies(
+                    iterable,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+                collect_html_dependencies(body, module, closure, pending_functions, pending_events);
+            }
+        }
+    }
+}
+
+fn collect_html_attrs_dependencies(
+    attrs: &[HtmlAttr],
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    for attr in attrs {
+        if let HtmlAttr::Dynamic { value, .. } = attr {
+            collect_expr_dependencies(value, module, closure, pending_functions, pending_events);
+        }
+    }
+}
+
+fn collect_type_annotation_dependency(
+    type_ann: Option<&TypeAnnotation>,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    if let Some(TypeAnnotation::Struct(name)) = type_ann {
+        register_dependency(name, module, closure, pending_functions, pending_events);
+    }
+}
+
+fn register_dependency(
+    name: &str,
+    module: &Program,
+    closure: &mut NamedImportClosure,
+    pending_functions: &mut Vec<String>,
+    pending_events: &mut Vec<String>,
+) {
+    if module.functions.iter().any(|f| f.name == name) && closure.functions.insert(name.to_string())
+    {
+        pending_functions.push(name.to_string());
+    }
+
+    if module.structs.iter().any(|s| s.name == name) {
+        closure.structs.insert(name.to_string());
+    }
+
+    if module.events.iter().any(|e| e.name == name) && closure.events.insert(name.to_string()) {
+        pending_events.push(name.to_string());
     }
 }
 
@@ -240,4 +710,104 @@ fn load_and_parse(path: &Path, next_expr_id: &mut u32) -> Result<Program, String
     *next_expr_id = p.next_expr_id();
 
     Ok(program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compiler::resolver::Resolver;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn named_imports_include_nested_function_and_component_dependencies() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ryo-loader-test-{unique}"));
+        fs::create_dir_all(&root).expect("create temp test dir");
+
+        let main_path = root.join("app.ryo");
+        let pages_path = root.join("pages.ryo");
+        let streams_path = root.join("streams.ryo");
+        let components_path = root.join("components.ryo");
+
+        fs::write(
+            &streams_path,
+            r#"
+                        fn priority_labels() {
+                            return ["Low", "High"]
+                        }
+                        "#,
+        )
+        .expect("write streams module");
+
+        fs::write(
+            &components_path,
+            r#"
+                        fn Layout(children) {
+                            return html { <div>${children}</div> }
+                        }
+                        "#,
+        )
+        .expect("write components module");
+
+        fs::write(
+            &pages_path,
+            r#"
+                        import { Layout } from "./components"
+                        import { priority_labels } from "./streams"
+
+                        fn render_dashboard() {
+                            let labels = priority_labels()
+                            return html {
+                                <Layout>
+                                    <p>${labels}</p>
+                                </Layout>
+                            }
+                        }
+                        "#,
+        )
+        .expect("write pages module");
+
+        fs::write(
+            &main_path,
+            r#"
+                        import { render_dashboard } from "./pages"
+
+                        server {
+                            get "/" {
+                                return render_dashboard()
+                            }
+                        }
+                        "#,
+        )
+        .expect("write main module");
+
+        let mut program = load_and_parse(&main_path, &mut 0).expect("parse main module");
+        let mut loader = ModuleLoader::new();
+        loader
+            .resolve_imports(&mut program, &main_path)
+            .expect("resolve imports");
+
+        assert!(
+            program
+                .functions
+                .iter()
+                .any(|f| f.name == "render_dashboard")
+        );
+        assert!(
+            program
+                .functions
+                .iter()
+                .any(|f| f.name == "priority_labels")
+        );
+        assert!(program.functions.iter().any(|f| f.name == "Layout"));
+
+        let mut resolver = Resolver::new();
+        resolver.resolve(&mut program).expect("resolve program");
+
+        let _ = fs::remove_dir_all(root);
+    }
 }

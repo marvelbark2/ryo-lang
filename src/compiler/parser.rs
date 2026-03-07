@@ -8,6 +8,7 @@ pub struct Parser {
     tokens: Vec<Token>,
     i: usize,
     next_expr_id: u32,
+    type_names: HashSet<String>,
     struct_names: HashSet<String>,
     event_names: HashSet<String>,
 }
@@ -18,6 +19,7 @@ impl Parser {
             tokens,
             i: 0,
             next_expr_id: 0,
+            type_names: HashSet::new(),
             struct_names: HashSet::new(),
             event_names: HashSet::new(),
         }
@@ -126,6 +128,7 @@ impl Parser {
     }
 
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
+        self.prescan_type_names();
         // Pre-scan for struct names (enables forward references in type annotations)
         self.prescan_struct_names();
         // Pre-scan for event names (so `emit EventName { ... }` parses correctly)
@@ -138,6 +141,7 @@ impl Parser {
             self.consume_opt_semi();
         }
 
+        let mut types = Vec::new();
         let mut structs = Vec::new();
         let mut functions = Vec::new();
         let mut methods = Vec::new();
@@ -145,6 +149,10 @@ impl Parser {
 
         loop {
             match &self.peek().kind {
+                TokenKind::KwType => {
+                    types.push(self.parse_type_decl()?);
+                    self.consume_opt_semi();
+                }
                 TokenKind::KwStruct => {
                     structs.push(self.parse_struct_decl()?);
                     self.consume_opt_semi();
@@ -187,6 +195,7 @@ impl Parser {
         Ok(Program {
             imports,
             functions,
+            types,
             structs,
             methods,
             events,
@@ -228,6 +237,20 @@ impl Parser {
         })
     }
 
+    fn prescan_type_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwType) {
+                if let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+                {
+                    self.type_names.insert(name.clone());
+                }
+            }
+        }
+    }
+
     /// Pre-scan tokens for struct names so they can be used in type annotations
     /// and struct init expressions before the struct is actually parsed.
     fn prescan_struct_names(&mut self) {
@@ -242,6 +265,37 @@ impl Parser {
                 }
             }
         }
+    }
+
+    /// Parse `type Name { field: type, field2: [type], field3: type?, ... }`
+    fn parse_type_decl(&mut self) -> Result<TypeDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwType, "Expected 'type'")?.span;
+        let (_, name) = self.expect_ident()?;
+
+        self.expect(&TokenKind::LBrace, "Expected '{' after type name")?;
+
+        let mut fields = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, field_name) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after type field name")?;
+            let type_ann = self.parse_type_annotation()?;
+            let optional = self.match_kind(&TokenKind::Question);
+            fields.push(TypeField {
+                name: field_name,
+                type_ann,
+                optional,
+            });
+            let _ = self.match_kind(&TokenKind::Comma);
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close type")?
+            .span;
+        Ok(TypeDecl {
+            span: Span::join(start, end),
+            name,
+            fields,
+        })
     }
 
     /// Pre-scan tokens for event names so `emit EventName { ... }` and
@@ -262,7 +316,7 @@ impl Parser {
         }
     }
 
-    /// Parse `event Name { field1: type, ... handlers { handler1, handler2, ... } }`
+    /// Parse `event Name { field1: type, ... on (e) { ... } on (e) where ... { ... } }`
     fn parse_event_decl(&mut self) -> Result<EventDecl, ParseError> {
         let start = self.expect(&TokenKind::KwEvent, "Expected 'event'")?.span;
         let (_, name) = self.expect_ident()?;
@@ -271,11 +325,12 @@ impl Parser {
         let mut fields = Vec::new();
         let mut handlers = Vec::new();
 
-        // Parse fields until we hit `handlers` or `}`
+        // Parse fields until we hit `on (...)` or `}`
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            // Check if next token is ident "handlers"
             if let TokenKind::Ident(ref s) = self.peek().kind {
-                if s == "handlers" {
+                if s == "on"
+                    && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LParen)
+                {
                     break;
                 }
             }
@@ -293,15 +348,20 @@ impl Parser {
             let _ = self.match_kind(&TokenKind::Comma);
         }
 
-        // Parse handlers block if present
-        if let TokenKind::Ident(ref s) = self.peek().kind {
-            if s == "handlers" {
-                self.next(); // consume "handlers"
-                self.expect(&TokenKind::LBrace, "Expected '{' after 'handlers'")?;
-                while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            match &self.peek().kind {
+                TokenKind::Ident(s) if s == "on" => {
                     handlers.push(self.parse_event_handler()?);
+                    self.consume_opt_semi();
+                    let _ = self.match_kind(&TokenKind::Comma);
                 }
-                self.expect(&TokenKind::RBrace, "Expected '}' to close handlers")?;
+                _ => {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "Expected event field or 'on' handler inside event declaration"
+                            .into(),
+                    });
+                }
             }
         }
 
@@ -318,9 +378,20 @@ impl Parser {
     }
 
     /// Parse a single event handler:
-    /// - Block: `(param) { body }` or `(param) where guard { body }`
-    /// - Pipeline: `(param) |> stage |> stage ...`
+    /// - Block: `on (param) { body }` or `on (param) where guard { body }`
+    /// - Pipeline: `on (param) |> stage |> stage ...`
     fn parse_event_handler(&mut self) -> Result<EventHandler, ParseError> {
+        match &self.peek().kind {
+            TokenKind::Ident(s) if s == "on" => {
+                self.next();
+            }
+            _ => {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected 'on' for event handler".into(),
+                });
+            }
+        }
         let start = self
             .expect(&TokenKind::LParen, "Expected '(' for event handler")?
             .span;
@@ -482,24 +553,33 @@ impl Parser {
         Ok(Param { name, type_ann })
     }
 
-    /// Parse a type annotation keyword: str | int | float | num | bool | list | map | any | StructName
+    /// Parse a type annotation keyword: str | string | int | float | num | number |
+    /// bool | boolean | [type] | list | map | any | TypeName | StructName
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, ParseError> {
+        if self.match_kind(&TokenKind::LBracket) {
+            let inner = self.parse_type_annotation()?;
+            self.expect(&TokenKind::RBracket, "Expected ']' to close array type")?;
+            return Ok(TypeAnnotation::Array(Box::new(inner)));
+        }
+
         let (_, ident) = self.expect_ident()?;
         match ident.as_str() {
-            "str" => Ok(TypeAnnotation::Str),
+            "str" | "string" => Ok(TypeAnnotation::Str),
             "int" => Ok(TypeAnnotation::Int),
             "float" => Ok(TypeAnnotation::Float),
-            "num" => Ok(TypeAnnotation::Num),
-            "bool" => Ok(TypeAnnotation::Bool),
+            "num" | "number" => Ok(TypeAnnotation::Num),
+            "bool" | "boolean" => Ok(TypeAnnotation::Bool),
             "list" => Ok(TypeAnnotation::List),
-            "map" => Ok(TypeAnnotation::Map),
+            "map" | "object" => Ok(TypeAnnotation::Map),
             "any" => Ok(TypeAnnotation::Any),
             other => {
-                if self.struct_names.contains(other) {
+                if self.type_names.contains(other) {
+                    Ok(TypeAnnotation::Type(other.to_string()))
+                } else if self.struct_names.contains(other) {
                     Ok(TypeAnnotation::Struct(other.to_string()))
                 } else {
                     Err(self.error(&format!(
-                        "Unknown type '{}'. Expected: str, int, float, num, bool, list, map, any, or a struct type",
+                        "Unknown type '{}'. Expected: str, string, int, float, num, number, bool, boolean, list, map, any, [type], or a declared type",
                         other
                     )))
                 }
@@ -635,18 +715,60 @@ impl Parser {
 
     fn parse_route_decl(&mut self) -> Result<RouteDecl, ParseError> {
         let (mspan, method) = self.parse_http_method()?;
-        let (pspan, path) = self.expect_string()?;
+        let (pspan, route_pattern) = self.expect_string()?;
 
+        let (path, query_params) = self.parse_route_pattern(&route_pattern)?;
         let params = self.parse_path_param(&path)?;
-        let handler = self.parse_route_handler_expr(params.clone())?;
+        let body_type = self.parse_route_body_type()?;
+        let handler = self.parse_route_handler_expr(params.clone(), query_params.clone())?;
         let span = Span::join(mspan, handler.span);
         Ok(RouteDecl {
             span: Span::join(span, pspan),
             method,
             path,
+            body_type,
             handler,
             path_params: params,
+            query_params,
         })
+    }
+
+    fn parse_route_body_type(&mut self) -> Result<Option<String>, ParseError> {
+        let is_body_marker = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body")
+            && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
+        if !is_body_marker {
+            return Ok(None);
+        }
+
+        self.next();
+        self.expect(&TokenKind::Colon, "Expected ':' after 'body'")?;
+        let (_, type_name) = self.expect_ident()?;
+        if !self.type_names.contains(&type_name) {
+            return Err(self.error(&format!(
+                "Unknown body type '{}'. Expected a declared type",
+                type_name
+            )));
+        }
+        Ok(Some(type_name))
+    }
+
+    fn parse_route_pattern(&self, pattern: &str) -> Result<(String, Vec<String>), ParseError> {
+        let Some((path, query)) = pattern.split_once('?') else {
+            return Ok((pattern.to_string(), Vec::new()));
+        };
+
+        let mut query_params = Vec::new();
+        for raw_name in query.split('&') {
+            let name = raw_name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            if !query_params.iter().any(|existing| existing == name) {
+                query_params.push(name.to_string());
+            }
+        }
+
+        Ok((path.to_string(), query_params))
     }
 
     fn parse_path_param(&mut self, path: &str) -> Result<Vec<String>, ParseError> {
@@ -679,6 +801,19 @@ impl Parser {
     fn inject_path_params_into_body(&mut self, body: &mut Block, params: &[String]) {
         // For each param, inject `let <name> = null` at the start of the block.
         // The null init is overwritten at runtime by `define_path_param`.
+        for param in params.iter().rev() {
+            let stmt = Stmt::Let {
+                id: self.fresh_expr_id(),
+                span: body.span,
+                mutable: false,
+                name: param.clone(),
+                init: self.mk_expr(body.span, ExprKind::Null),
+            };
+            body.stmts.insert(0, stmt);
+        }
+    }
+
+    fn inject_query_params_into_body(&mut self, body: &mut Block, params: &[String]) {
         for param in params.iter().rev() {
             let stmt = Stmt::Let {
                 id: self.fresh_expr_id(),
@@ -737,7 +872,11 @@ impl Parser {
         })
     }
 
-    fn parse_route_handler_expr(&mut self, path_params: Vec<String>) -> Result<FnExpr, ParseError> {
+    fn parse_route_handler_expr(
+        &mut self,
+        path_params: Vec<String>,
+        query_params: Vec<String>,
+    ) -> Result<FnExpr, ParseError> {
         let start = self.peek().span;
         let (params, mut body) = if self.check(&TokenKind::LParen) {
             self.next(); // consume '('
@@ -766,6 +905,11 @@ impl Parser {
             });
         };
 
+        let query_params: Vec<String> = query_params
+            .into_iter()
+            .filter(|name| !path_params.iter().any(|path_param| path_param == name))
+            .collect();
+        self.inject_query_params_into_body(&mut body, &query_params);
         self.inject_path_params_into_body(&mut body, &path_params);
         let span = Span::join(start, body.span);
         Ok(FnExpr {
@@ -1007,6 +1151,7 @@ impl Parser {
                     });
                 }
             }
+
             // Fallback: stream emit
             let value = self.parse_expr(0)?;
             self.consume_opt_semi();
@@ -1522,6 +1667,7 @@ impl Parser {
                 }
                 Ok(self.mk_expr(t.span, ExprKind::Ident(s)))
             }
+            TokenKind::KwState => Ok(self.mk_expr(t.span, ExprKind::Ident("state".into()))),
             TokenKind::KwMatch => self.parse_match_expr(t.span),
             TokenKind::KwStream => {
                 let body = self.parse_block()?;
@@ -1833,6 +1979,7 @@ impl Parser {
             TokenKind::KwDelete => Ok("delete".to_string()),
             TokenKind::KwFn => Ok("fn".to_string()),
             TokenKind::KwHtml => Ok("html".to_string()),
+            TokenKind::KwType => Ok("type".to_string()),
             _ => Err(ParseError {
                 span: t.span,
                 message: format!("Expected tag name, found {:?}", t.kind),
@@ -1936,6 +2083,7 @@ impl Parser {
     /// Parse `for var in expr { nodes }` inside an html block
     fn parse_html_for(&mut self) -> Result<HtmlNode, ParseError> {
         self.expect(&TokenKind::KwFor, "Expected 'for'")?;
+        let var_id = self.fresh_expr_id();
         let (_, variable) = self.expect_ident()?;
         self.expect(&TokenKind::KwIn, "Expected 'in' in for loop")?;
         let iterable = self.parse_expr(0)?;
@@ -1946,6 +2094,7 @@ impl Parser {
             "Expected '}' to close for block in html",
         )?;
         Ok(HtmlNode::ForIn {
+            var_id,
             variable,
             iterable,
             body,

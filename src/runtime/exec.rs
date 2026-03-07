@@ -59,7 +59,7 @@ pub struct Executor {
 
     /// Path params extracted from the URL (e.g. `/users/{id}` → `{"id": "42"}`).
     /// Consumed lazily when the parser-injected `let id = null` statement executes.
-    path_params: HashMap<String, String>,
+    injected_bindings: HashMap<String, Value>,
 
     /// Pipeline ops for lazy stream materialization (used by execute_stream_stmt_piped).
     pipeline_ops: Vec<LazyOp>,
@@ -120,7 +120,7 @@ impl Executor {
             resolutions,
             call_resolutions,
             memo_cache,
-            path_params: HashMap::new(),
+            injected_bindings: HashMap::new(),
             pipeline_ops: Vec::new(),
             async_events: false,
             pending_events: Vec::new(),
@@ -129,14 +129,27 @@ impl Executor {
     }
 
     pub fn define_path_param(&mut self, name: &str, value: &str) {
-        self.path_params.insert(name.to_string(), value.to_string());
+        self.injected_bindings
+            .insert(name.to_string(), Value::str(value));
+    }
+
+    pub fn define_query_param(&mut self, name: &str, value: &str) {
+        self.injected_bindings
+            .insert(name.to_string(), Value::str(value));
+    }
+
+    pub fn define_body(&mut self, value: Value) {
+        self.env.define("body".to_string(), value);
     }
 
     /// Inject pre-evaluated server state variables into the executor's environment.
     pub fn inject_state(&mut self, state: &HashMap<String, Value>) {
+        let mut state_map = HashMap::new();
         for (name, value) in state {
             self.env.define(name.clone(), value.clone());
+            state_map.insert(Rc::<str>::from(name.as_str()), value.clone());
         }
+        self.env.define("state".to_string(), Value::map(state_map));
     }
 
     /// Evaluate server state init expressions and return the resulting name→value map.
@@ -161,6 +174,7 @@ impl Executor {
         method: &str,
         path: &str,
         query: HashMap<String, String>,
+        body: Value,
     ) {
         let mut req = HashMap::new();
         req.insert(Rc::<str>::from("method"), Value::str(method));
@@ -172,6 +186,7 @@ impl Executor {
             qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v));
         }
         req.insert(Rc::<str>::from("query"), Value::map(qmap));
+        req.insert(Rc::<str>::from("body"), body);
 
         self.env.define(name.to_string(), Value::map(req));
     }
@@ -332,8 +347,8 @@ impl Executor {
             Stmt::Let { id, name, init, .. } => {
                 // If this is a parser-injected path-param placeholder (`let id = null`),
                 // use the real extracted value instead of evaluating the null init.
-                let val = if let Some(pv) = self.path_params.remove(name.as_str()) {
-                    Value::str(pv)
+                let val = if let Some(injected) = self.injected_bindings.remove(name.as_str()) {
+                    injected
                 } else {
                     self.eval_expr(init)?
                 };
@@ -1472,6 +1487,7 @@ impl Executor {
 
             Member(obj, name) => {
                 let base = self.eval_expr(obj)?;
+                let target_hint = member_target_hint(obj);
                 if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(inst) = base.as_struct_instance() {
@@ -1482,19 +1498,20 @@ impl Executor {
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if base.as_module().is_some() {
                     Err(RuntimeControl::Error(format!(
-                        "Module member access must be a call: use {}.{}() instead of {}.{}",
-                        "mod", name, "mod", name
+                        "Module member access{} must be a call: use <module>.{}() instead of <module>.{}",
+                        target_hint, name, name
                     )))
                 } else {
                     Err(RuntimeControl::Error(format!(
-                        "(exec): Member access .{} is only supported on maps and structs, got {:?}",
-                        name, base
+                        "(exec): Member access{} .{} is only supported on maps and structs, got {:?}",
+                        target_hint, name, base
                     )))
                 }
             }
 
             OptMember(obj, name) => {
                 let base = self.eval_expr(obj)?;
+                let target_hint = member_target_hint(obj);
                 if base.is_null() {
                     Ok(Value::null())
                 } else if let Some(m) = base.as_map() {
@@ -1507,7 +1524,8 @@ impl Executor {
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else {
                     Err(RuntimeControl::Error(format!(
-                        "Optional member access ?.{name} is only supported on maps/structs/null"
+                        "Optional member access{} ?.{name} is only supported on maps/structs/null",
+                        target_hint
                     )))
                 }
             }
@@ -2146,9 +2164,11 @@ impl Executor {
                 }
             }
             HtmlNode::ForIn {
+                var_id,
                 variable,
                 iterable,
                 body,
+                ..
             } => {
                 let iter_val = self.eval_expr(iterable)?;
                 let items = if let Some(list) = iter_val.as_list() {
@@ -2158,11 +2178,30 @@ impl Executor {
                         "for..in in html block requires a list".into(),
                     ));
                 };
+
+                let var_slot: Option<u16> = {
+                    let vid = var_id.0 as usize;
+                    if vid < self.resolutions.len() {
+                        if let Some(VarRef::Local(slot)) = self.resolutions[vid] {
+                            Some(slot)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+
                 for item in &items {
-                    self.env.begin_scope();
-                    self.env.define(variable.clone(), item.clone());
-                    self.render_html_nodes(body, buf)?;
-                    self.env.end_scope();
+                    if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
+                        self.locals_slab[frame.base + slot as usize] = item.clone();
+                        self.render_html_nodes(body, buf)?;
+                    } else {
+                        self.env.begin_scope();
+                        self.env.define(variable.clone(), item.clone());
+                        self.render_html_nodes(body, buf)?;
+                        self.env.end_scope();
+                    }
                 }
             }
         }
@@ -2339,6 +2378,13 @@ fn truthy(v: &Value) -> bool {
         return false;
     }
     v.as_bool().unwrap_or(true)
+}
+
+fn member_target_hint(expr: &Expr) -> String {
+    match &expr.kind {
+        ExprKind::Ident(name) => format!(" on variable '{}'", name),
+        _ => String::new(),
+    }
 }
 
 // ── Send-safe value conversion ────────────────────────────────

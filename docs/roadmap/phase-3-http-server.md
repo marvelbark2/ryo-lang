@@ -1,19 +1,19 @@
 # Phase 3 — Full HTTP Server
 
-> **Status:** Partially complete (7+ features done, key gaps remain)  
+> **Status:** Mostly complete (request parsing and route injection are live; some response helpers and headers features remain)  
 > **Priority:** P0 (build next after Phase 2)  
 > **Depends on:** Phase 2 (Core Language) — needs string interpolation, for..in
 
-This phase turns Ryo into a real web server — all HTTP methods, request body parsing, path/query auto-extraction, status codes, and response helpers.
+This phase turns Ryo into a real web server — all HTTP methods, content-type aware request body parsing, path/query auto-extraction, status codes, and response helpers.
 
 **Current status:**
 - ✅ All 7 HTTP methods — `get`, `post`, `put`, `patch`, `delete`, `head`, `options` (parsed, routed, dispatched)
 - ✅ Path params `{id}` auto-extraction — uses `{id}` curly-brace syntax (NOT `:id`), parser auto-injects `let id = null`
-- ✅ Query params `?name` auto-extraction — parser strips query part, available via `req.query`
+- ✅ Query params `?name` auto-extraction — parser strips query part, injects named query locals, and also exposes them through `req.query`
 - ✅ `req.method`, `req.path` — injected into request map when handler has `(req)` parameter
 - ✅ Route matching — exact match first, then pattern match with path params
 - ✅ Auto-response normalization — `Response` → HTTP, `Str` → text, `Map`/`List` → auto-JSON, `Null` → 204
-- ❌ `req.body` parsing — request body is never read from HTTP request
+- ✅ `req.body` parsing — request body is read from HTTP request, and `body` is also injected as a route-local alias
 - ❌ `req.headers` access — not injected into request map
 - ❌ Status codes on `text()` / `json()` — second argument silently ignored
 - ❌ `redirect()`, `file()`, `headers {}`, `static`, middleware — not started
@@ -26,7 +26,7 @@ This phase turns Ryo into a real web server — all HTTP methods, request body p
 
 All 7 HTTP methods are fully parsed, routed, and dispatched. The parser recognizes `get`, `post`, `put`, `patch`, `delete`, `head`, `options` keywords. The Router matches on `HttpMethod`. Route handlers execute correctly for all methods.
 
-**Note:** While all methods are routed, the request body is NOT yet read from the HTTP request (see 3.2). Only query params and path params are available.
+**Note:** Methods with a body now parse that body based on `Content-Type`. Query params and path params are also available as injected locals.
 
 ### Original Problem
 
@@ -41,15 +41,15 @@ server {
     return json(user, 201)
   }
 
-  put "/users/:id" {
+  put "/users/{id}" {
     return json({ updated: id })
   }
 
-  delete "/users/:id" {
+  delete "/users/{id}" {
     return json({ deleted: id })
   }
 
-  patch "/users/:id" {
+  patch "/users/{id}" {
     return json({ patched: id })
   }
 }
@@ -126,11 +126,14 @@ make test-route FILE=tests/methods.ryo METHOD=POST PATH=/echo
 
 ---
 
-## 3.2 — `req.body` Parsing
+## 3.2 — `req.body` Parsing ✅
 
-### What's Missing
+### Status: ✅ DONE
 
-Route handlers that take `(req)` only get `req.method`, `req.path`, and `req.query`. The request body is not available.
+Route handlers now receive parsed request bodies in two equivalent forms:
+
+- `body` — injected route-local alias
+- `req.body` — available when the handler declares `(req)`
 
 ### Target Syntax
 
@@ -140,69 +143,19 @@ post "/users" (req) {
   return json({ name: data.name })
 }
 
-post "/raw" (req) {
-  let raw = req.body_raw        // raw string
-  return text(raw)
+post "/users" {
+  return json({ direct: body.name })
 }
 ```
 
-### Implementation
+### Current Behavior
 
-**Executor** — extend `define_param` to accept an optional body string and parse it to a `Value`:
+Parsing depends on the request `Content-Type`:
 
-```rust
-// runtime/exec.rs
-pub fn define_param(
-    &mut self,
-    name: &str,
-    method: &str,
-    path: &str,
-    query: HashMap<String, String>,
-    body: Option<String>,         // NEW
-) {
-    let mut req = HashMap::new();
-    req.insert("method".into(), Value::Str(method.to_string()));
-    req.insert("path".into(), Value::Str(path.to_string()));
-
-    // req.query
-    let mut qmap = HashMap::new();
-    for (k, v) in query {
-        qmap.insert(k, Value::Str(v));
-    }
-    req.insert("query".into(), Value::Map(qmap));
-
-    // NEW: req.body — auto-parse JSON, fallback to string
-    if let Some(raw) = &body {
-        req.insert("body_raw".into(), Value::Str(raw.clone()));
-        match parse_json_value(raw) {
-            Ok(val) => req.insert("body".into(), val),
-            Err(_) => req.insert("body".into(), Value::Str(raw.clone())),
-        };
-    } else {
-        req.insert("body".into(), Value::Null);
-        req.insert("body_raw".into(), Value::Str(String::new()));
-    }
-
-    self.env.define(name.to_string(), Value::Map(req));
-}
-```
-
-**JSON parser** — add a simple `parse_json_value()` to `runtime/builtins.rs` (or a new `json_parse.rs`) that converts a JSON string to `Value`:
-
-```rust
-fn parse_json_value(s: &str) -> Result<Value, String> {
-    let s = s.trim();
-    if s == "null" { return Ok(Value::Null) }
-    if s == "true" { return Ok(Value::Bool(true)) }
-    if s == "false" { return Ok(Value::Bool(false)) }
-    if s.starts_with('"') { return parse_json_string(s) }
-    if s.starts_with('{') { return parse_json_object(s) }
-    if s.starts_with('[') { return parse_json_array(s) }
-    s.parse::<f64>().map(Value::Number).map_err(|e| e.to_string())
-}
-```
-
-> **Alternative:** Use `serde_json` as a dependency (simpler, production-quality). Parse to `serde_json::Value`, then convert to `runtime::value::Value`.
+- `application/json` → parse JSON into maps, lists, strings, numbers, bools, and null
+- `application/x-www-form-urlencoded` → decode form fields into a map
+- any other UTF-8 body → expose the raw text as a string
+- empty body → `null`
 
 ### Test File
 
@@ -212,8 +165,8 @@ server {
     return json(req.body)
   }
 
-  post "/name" (req) {
-    return text(req.body.name)
+  post "/form" {
+    return text(body.name ?? "")
   }
 }
 ```
@@ -235,12 +188,12 @@ Route paths are matched exactly. `/users/{id}` doesn't extract `id` — it requi
 ### Target Syntax
 
 ```ryo
-get "/users/:id" {
+get "/users/{id}" {
   // `id` is auto-available as a local variable
   return json({ user_id: id })
 }
 
-get "/posts/:post_id/comments/:comment_id" {
+get "/posts/{post_id}/comments/{comment_id}" {
   return json({ post: post_id, comment: comment_id })
 }
 ```
@@ -328,19 +281,14 @@ for (name, value) in params {
 
 ```ryo
 server {
-  get "/users/:id" {
+  get "/users/{id}" {
     return json({ user_id: id })
   }
 
-  get "/posts/:pid/comments/:cid" {
+  get "/posts/{pid}/comments/{cid}" {
     return json({ post: pid, comment: cid })
   }
 }
-```
-
-```sh
-# GET /users/42 → { "user_id": "42" }
-# GET /posts/1/comments/5 → { "post": "1", "comment": "5" }
 ```
 
 ---
@@ -349,11 +297,11 @@ server {
 
 ### Status: ✅ DONE
 
-Query params in route paths (e.g., `get "/hello?name"`) are parsed — the parser strips the query part from the path. Query params are accessible via `req.query` when the handler has a `(req)` parameter. The `parse_query()` function handles percent-decoding and `+` → space conversion.
+Query params in route paths (e.g., `get "/hello?name"`) are parsed and injected as local variables. They are also available via `req.query` when the handler has `(req)`. The parser strips the query declaration from the route path, and `parse_query()` handles percent-decoding and `+` → space conversion.
 
 ### Original Problem
 
-Query params are accessible via `req.query.name` but not as direct variables. The route path syntax `"/hello?name"` should auto-extract named query params.
+The route path syntax `"/hello?name"` needs to expose named query params directly while keeping the raw parsed query map available.
 
 ### Target Syntax
 

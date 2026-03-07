@@ -1,0 +1,167 @@
+import { open } from "std/db/sqlite"
+
+import { task_count, task_stats, all_tasks, find_task, create_task, complete_task } from "./db"
+import { render_dashboard, render_tasks, render_missing_title, render_task_created, render_invalid_task, render_missing_task, render_task_completed, render_task_detail, render_stream_demo, render_error_demo, render_about } from "./pages"
+
+event TaskCreated {
+  title: str
+  priority: num,
+
+  on (e) {
+    print($"[event] Task created: '{e.title}' priority={e.priority}")
+  }
+
+  on (e) where e.priority >= 3 {
+    print($"[alert] High-priority task: '{e.title}'")
+  }
+
+  on (e)
+    |> filter(x => x.priority > 0)
+    |> map(x => { title: x.title, p: x.priority })
+    |> each(x => print($"[analytics] new task '{x.title}' p={x.p}"))
+}
+
+event TaskCompleted {
+  id: num
+  title: str
+
+  on (e) {
+    print($"[event] Task #{e.id} completed: '{e.title}'")
+  }
+}
+
+memo fn get_db() {
+  let db = open(":memory:")
+
+  db.exec("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT DEFAULT 'pending', priority INTEGER DEFAULT 1)", [])
+
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Build landing page", "done", 2])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Fix login bug", "pending", 3])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Write documentation", "pending", 1])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Deploy to production", "in_progress", 3])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Add unit tests", "pending", 2])
+
+  return db
+}
+server {
+  state {
+    db = get_db()
+  }
+
+  static "/ryo_test_files/tasks_app/public"
+
+  get "/" {
+    return render_dashboard(state.db)
+  }
+
+  get "/tasks?status" {
+    let filter = status ?? "all"
+    return render_tasks(state.db, filter)
+  }
+
+  post "/tasks/create" {
+    print(body)
+    let task_title = body.title ?? ""
+    let priority_str = body.priority ?? "1"
+    let priority = (to_number(priority_str)) catch => 1
+
+    if task_title == "" {
+      return render_missing_title()
+    }
+
+    create_task(state.db, task_title, priority)
+
+    emit TaskCreated {
+      title: task_title,
+      priority: priority
+    }
+
+    return render_task_created(task_title, priority)
+  }
+
+  get "/tasks/{id}/complete" {
+    let task_id = (to_number(id)) catch => 0
+
+    if task_id == 0 {
+      return render_invalid_task()
+    }
+
+    let task = find_task(state.db, task_id)
+    if task == null {
+      return render_missing_task(task_id)
+    }
+
+    let updated = complete_task(state.db, task_id)
+
+    emit TaskCompleted {
+      id: task_id,
+      title: task.title
+    }
+
+    return render_task_completed(updated)
+  }
+
+  get "/tasks/{id}" {
+    let task_id = (to_number(id)) catch => 0
+    let task = find_task(state.db, task_id)
+
+    if task == null {
+      return render_missing_task(task_id)
+    }
+
+    return render_task_detail(task)
+  }
+
+  get "/stream-demo" {
+    return render_stream_demo()
+  }
+
+  get "/error-demo" {
+    return render_error_demo()
+  }
+
+  get "/api/tasks" {
+    return json(all_tasks(state.db))
+  }
+
+  get "/api/tasks/{id}" {
+    let task_id = (to_number(id)) catch => 0
+    let task = find_task(state.db, task_id)
+
+    if task == null {
+      return json({ error: "not found" })
+    }
+    return json(task)
+  }
+
+  get "/api/stats" {
+    let stats = task_stats(state.db)
+    return json({ total: stats.total, done: stats.done, pending: stats.pending })
+  }
+
+  post "/api/tasks" {
+    let title = body.title ?? ""
+    let priority = (to_number(body.priority ?? "1")) catch => 1
+
+    if title == "" {
+      return json({ error: "title required" })
+    }
+
+    create_task(state.db, title, priority)
+
+    emit TaskCreated {
+      title: title,
+      priority: priority
+    }
+
+    return json({ ok: true, title: title, priority: priority })
+  }
+
+  get "/about" {
+    return render_about()
+  }
+
+  get "/t" {
+    return json({ ok: true, tasks: task_count(state.db) })
+  }
+}

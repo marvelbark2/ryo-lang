@@ -3,10 +3,12 @@ use std::{
 };
 
 use bytes::Bytes;
+use http_body_util::BodyExt;
 use http_body_util::Full;
 use hyper::{
     Request, Response,
     body::Incoming,
+    header::CONTENT_TYPE,
     http::{Method, StatusCode},
     service::service_fn,
 };
@@ -144,6 +146,18 @@ pub fn execute_route(
     method_h: Method,
     query: Option<String>,
 ) -> Result<(Value, Vec<PendingEvent>), String> {
+    execute_route_with_body(program, router, resolver, path, method_h, query, None)
+}
+
+pub fn execute_route_with_body(
+    program: Arc<Program>,
+    router: Arc<Router>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
+    path: String,
+    method_h: Method,
+    query: Option<String>,
+    body: Option<Value>,
+) -> Result<(Value, Vec<PendingEvent>), String> {
     let method = to_http_method(&method_h);
     let Some(method) = method else {
         return Err("Method not supported".into());
@@ -156,6 +170,11 @@ pub fn execute_route(
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
     let path_params = crate::server::query::extract_path_params(&route.path, &path);
+    let body_value =
+        match prepare_route_body(program.as_ref(), &route, body.unwrap_or_else(Value::null)) {
+            Ok(value) => value,
+            Err(response) => return Ok((response, Vec::new())),
+        };
 
     let funcs = runtime::functions::build_registry(&program);
     let has_state = !program.server.state.is_empty();
@@ -171,11 +190,17 @@ pub fn execute_route(
 
     if vm_compilable {
         let mut vm = Vm::with_functions(funcs);
-        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map);
+        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map, &body_value);
 
         for (k, v) in &path_params {
             vm.define_path_param(k, v);
         }
+        for name in &route.query_params {
+            if let Some(value) = query_map.get(name) {
+                vm.define_query_param(name, value);
+            }
+        }
+        vm.define_global("body", body_value.clone());
 
         let vm_result = if let Some(req_arg) = vm_req_arg {
             vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
@@ -203,6 +228,7 @@ pub fn execute_route(
             let state = get_or_init_state(&program, &resolver)?;
             exec.inject_state(&state);
         }
+        exec.define_body(body_value.clone());
 
         // Enable async events so emit queues rather than blocking
         exec.set_async_events(true);
@@ -210,8 +236,19 @@ pub fn execute_route(
         for (k, v) in &path_params {
             exec.define_path_param(k, v);
         }
+        for name in &route.query_params {
+            if let Some(value) = query_map.get(name) {
+                exec.define_query_param(name, value);
+            }
+        }
 
-        let result = exec.execute_fn(&route.handler).map_err(|e| e.to_string())?;
+        let result = if route.handler.params.len() == 1 {
+            let req_val = build_req_value(&method_h, &path, &query_map, &body_value);
+            exec.execute_fn_with_args(&route.handler, &[req_val])
+        } else {
+            exec.execute_fn(&route.handler)
+        }
+        .map_err(|e| e.to_string())?;
         let pending = exec.take_pending_events();
         Ok((result, pending))
     }
@@ -250,6 +287,7 @@ fn build_req_arg(
     method_h: &Method,
     path: &str,
     query_map: &std::collections::HashMap<String, String>,
+    body: &Value,
 ) -> Option<Value> {
     if route.handler.params.len() == 1 {
         let mut req = std::collections::HashMap::new();
@@ -261,6 +299,7 @@ fn build_req_arg(
             qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v.as_str()));
         }
         req.insert(Rc::<str>::from("query"), Value::map(qmap));
+        req.insert(Rc::<str>::from("body"), body.clone());
         Some(Value::map(req))
     } else {
         None
@@ -272,9 +311,22 @@ async fn handle_fast(
     event_bus: EventBus,
     req: Request<Incoming>,
 ) -> Response<Full<Bytes>> {
-    let method_h = req.method().clone();
-    let path = req.uri().path().to_string();
-    let query = req.uri().query().map(|q| q.to_string());
+    let (parts, body) = req.into_parts();
+    let method_h = parts.method.clone();
+    let path = parts.uri.path().to_string();
+    let query = parts.uri.query().map(|q| q.to_string());
+    let content_type = parts
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    let body_bytes = match body.collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => return text_response(StatusCode::BAD_REQUEST, "Invalid request body"),
+    };
+    let body_value = match parse_request_body(&body_bytes, content_type) {
+        Ok(value) => value,
+        Err(err) => return text_response(StatusCode::BAD_REQUEST, &err),
+    };
 
     // Static file serving: check if the path starts with any static dir prefix
     if !ctx.static_dirs.is_empty() {
@@ -283,7 +335,7 @@ async fn handle_fast(
         }
     }
 
-    match execute_route_fast(ctx, path, method_h, query) {
+    match execute_route_fast(ctx, path, method_h, query, body_value) {
         Ok((v, pending_events)) => {
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
@@ -304,6 +356,7 @@ fn execute_route_fast(
     path: String,
     method_h: Method,
     query: Option<String>,
+    body: Value,
 ) -> Result<(Value, Vec<PendingEvent>), String> {
     let method = to_http_method(&method_h);
     let Some(method) = method else {
@@ -317,6 +370,10 @@ fn execute_route_fast(
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
     let path_params = crate::server::query::extract_path_params(&route.path, &path);
+    let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
+        Ok(value) => value,
+        Err(response) => return Ok((response, Vec::new())),
+    };
 
     // Run middlewares (tree-walk only, skip VM fast path when middlewares present)
     if !ctx.middlewares.is_empty() {
@@ -332,7 +389,7 @@ fn execute_route_fast(
         }
         exec.set_async_events(true);
 
-        let req_val = build_req_value(&method_h, &path, &query_map);
+        let req_val = build_req_value(&method_h, &path, &query_map, &body);
 
         // Execute each middleware with (req). If it returns non-null, short-circuit.
         for mw in &ctx.middlewares {
@@ -349,6 +406,12 @@ fn execute_route_fast(
         for (k, v) in &path_params {
             exec.define_path_param(k, v);
         }
+        for name in &route.query_params {
+            if let Some(value) = query_map.get(name) {
+                exec.define_query_param(name, value);
+            }
+        }
+        exec.define_body(body.clone());
 
         let req_arg: Option<Value> = if route.handler.params.len() == 1 {
             Some(req_val)
@@ -368,7 +431,7 @@ fn execute_route_fast(
     }
 
     if ctx.vm_compilable {
-        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map);
+        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map, &body);
 
         let vm_result = VM_CACHE.with(|cell| {
             let mut opt = cell.borrow_mut();
@@ -378,6 +441,12 @@ fn execute_route_fast(
             for (k, v) in &path_params {
                 vm.define_path_param(k, v);
             }
+            for name in &route.query_params {
+                if let Some(value) = query_map.get(name) {
+                    vm.define_query_param(name, value);
+                }
+            }
+            vm.define_global("body", body.clone());
 
             if let Some(req_arg) = vm_req_arg {
                 vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
@@ -402,14 +471,26 @@ fn execute_route_fast(
             let state = get_or_init_state_fast(ctx)?;
             exec.inject_state(&state);
         }
+        exec.define_body(body.clone());
 
         exec.set_async_events(true);
 
         for (k, v) in &path_params {
             exec.define_path_param(k, v);
         }
+        for name in &route.query_params {
+            if let Some(value) = query_map.get(name) {
+                exec.define_query_param(name, value);
+            }
+        }
 
-        let result = exec.execute_fn(&route.handler).map_err(|e| e.to_string())?;
+        let result = if route.handler.params.len() == 1 {
+            let req_val = build_req_value(&method_h, &path, &query_map, &body);
+            exec.execute_fn_with_args(&route.handler, &[req_val])
+        } else {
+            exec.execute_fn(&route.handler)
+        }
+        .map_err(|e| e.to_string())?;
         let pending = exec.take_pending_events();
         Ok((result, pending))
     }
@@ -459,6 +540,7 @@ fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<F
             }
 
             let path = std::path::Path::new(fs_path);
+
             if path.is_file() {
                 match std::fs::read(path) {
                     Ok(contents) => {
@@ -511,6 +593,7 @@ fn build_req_value(
     method_h: &Method,
     path: &str,
     query_map: &std::collections::HashMap<String, String>,
+    body: &Value,
 ) -> Value {
     let mut req = std::collections::HashMap::new();
     req.insert(Rc::<str>::from("method"), Value::str(method_h.as_str()));
@@ -521,7 +604,395 @@ fn build_req_value(
         qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v.as_str()));
     }
     req.insert(Rc::<str>::from("query"), Value::map(qmap));
+    req.insert(Rc::<str>::from("body"), body.clone());
     Value::map(req)
+}
+
+fn prepare_route_body(
+    program: &Program,
+    route: &crate::compiler::ast::RouteDecl,
+    body: Value,
+) -> Result<Value, Value> {
+    let Some(type_name) = route.body_type.as_deref() else {
+        return Ok(body);
+    };
+
+    let Some(type_decl) = program.types.iter().find(|decl| decl.name == type_name) else {
+        return Err(internal_validation_error_response(type_name));
+    };
+
+    let mut details = Vec::new();
+    let coerced = coerce_value_against_type_decl(&body, type_decl, program, "", &mut details);
+    if details.is_empty() {
+        Ok(coerced.unwrap_or(body))
+    } else {
+        Err(validation_error_response(details))
+    }
+}
+
+fn coerce_value_against_type_decl(
+    value: &Value,
+    type_decl: &crate::compiler::ast::TypeDecl,
+    program: &Program,
+    path_prefix: &str,
+    details: &mut Vec<serde_json::Value>,
+) -> Option<Value> {
+    let Some(map) = value.as_map() else {
+        push_validation_error(
+            details,
+            display_field_path(path_prefix),
+            "expected object",
+            &type_decl.name,
+        );
+        return None;
+    };
+
+    let mut sanitized = std::collections::HashMap::new();
+    for (key, value) in map.iter() {
+        sanitized.insert(key.clone(), value.clone());
+    }
+
+    for field in &type_decl.fields {
+        let field_path = join_field_path(path_prefix, &field.name);
+        let key = Rc::<str>::from(field.name.as_str());
+        match map.get(field.name.as_str()) {
+            Some(field_value) if field_value.is_null() => {
+                if field.optional {
+                    sanitized.insert(key, Value::null());
+                } else {
+                    push_validation_error(
+                        details,
+                        &field_path,
+                        "required field missing",
+                        &field.type_ann.to_string(),
+                    );
+                }
+            }
+            Some(field_value) => {
+                if let Some(coerced) = coerce_value_against_type_annotation(
+                    field_value,
+                    &field.type_ann,
+                    program,
+                    &field_path,
+                    details,
+                ) {
+                    sanitized.insert(key, coerced);
+                }
+            }
+            None => {
+                if !field.optional {
+                    push_validation_error(
+                        details,
+                        &field_path,
+                        "required field missing",
+                        &field.type_ann.to_string(),
+                    );
+                }
+            }
+        }
+    }
+
+    Some(Value::map(sanitized))
+}
+
+fn coerce_value_against_type_annotation(
+    value: &Value,
+    type_ann: &crate::compiler::ast::TypeAnnotation,
+    program: &Program,
+    path: &str,
+    details: &mut Vec<serde_json::Value>,
+) -> Option<Value> {
+    use crate::compiler::ast::TypeAnnotation;
+
+    match type_ann {
+        TypeAnnotation::Any => Some(value.clone()),
+        TypeAnnotation::Str => {
+            if let Some(text) = value.as_str_val() {
+                Some(Value::str(text))
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+        TypeAnnotation::Bool => {
+            if let Some(boolean) = value.as_bool() {
+                Some(Value::bool_(boolean))
+            } else if let Some(text) = value.as_str_val() {
+                match text.trim().to_ascii_lowercase().as_str() {
+                    "true" => Some(Value::bool_(true)),
+                    "false" => Some(Value::bool_(false)),
+                    _ => {
+                        push_type_mismatch(details, path, type_ann, value);
+                        None
+                    }
+                }
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+        TypeAnnotation::Int => coerce_numeric_value(value, path, details, type_ann, true),
+        TypeAnnotation::Float | TypeAnnotation::Num => {
+            coerce_numeric_value(value, path, details, type_ann, false)
+        }
+        TypeAnnotation::Array(inner) => {
+            let Some(list) = value.as_list() else {
+                push_type_mismatch(details, path, type_ann, value);
+                return None;
+            };
+            let mut out = Vec::with_capacity(list.len());
+            for (index, item) in list.iter().enumerate() {
+                let item_path = format!("{}[{}]", path, index);
+                if let Some(coerced) =
+                    coerce_value_against_type_annotation(item, inner, program, &item_path, details)
+                {
+                    out.push(coerced);
+                }
+            }
+            Some(Value::list(out))
+        }
+        TypeAnnotation::List => {
+            if let Some(list) = value.as_list() {
+                Some(Value::list(list.iter().cloned().collect()))
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+        TypeAnnotation::Map => {
+            if let Some(map) = value.as_map() {
+                let mut cloned = std::collections::HashMap::new();
+                for (key, value) in map.iter() {
+                    cloned.insert(key.clone(), value.clone());
+                }
+                Some(Value::map(cloned))
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+        TypeAnnotation::Type(type_name) => {
+            let Some(type_decl) = program.types.iter().find(|decl| decl.name == *type_name) else {
+                push_validation_error(details, path, "unknown declared type", type_name);
+                return None;
+            };
+            coerce_value_against_type_decl(value, type_decl, program, path, details)
+        }
+        TypeAnnotation::Struct(expected_name) => {
+            if let Some(instance) = value.as_struct_instance() {
+                if instance.type_name == *expected_name {
+                    Some(value.clone())
+                } else {
+                    push_type_mismatch(details, path, type_ann, value);
+                    None
+                }
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+    }
+}
+
+fn coerce_numeric_value(
+    value: &Value,
+    path: &str,
+    details: &mut Vec<serde_json::Value>,
+    expected: &crate::compiler::ast::TypeAnnotation,
+    require_integral: bool,
+) -> Option<Value> {
+    if let Some(number) = value.as_number() {
+        if !require_integral || number.fract() == 0.0 {
+            return Some(Value::number(number));
+        }
+    } else if let Some(text) = value.as_str_val() {
+        if require_integral {
+            if let Ok(parsed) = text.trim().parse::<i64>() {
+                return Some(Value::number(parsed as f64));
+            }
+        } else if let Ok(parsed) = text.trim().parse::<f64>() {
+            return Some(Value::number(parsed));
+        }
+    }
+
+    push_type_mismatch(details, path, expected, value);
+    None
+}
+
+fn push_type_mismatch(
+    details: &mut Vec<serde_json::Value>,
+    path: &str,
+    expected: &crate::compiler::ast::TypeAnnotation,
+    value: &Value,
+) {
+    push_validation_error(
+        details,
+        path,
+        &format!("expected {}, got {}", expected, value.type_name()),
+        &expected.to_string(),
+    );
+}
+
+fn push_validation_error(
+    details: &mut Vec<serde_json::Value>,
+    field: &str,
+    message: &str,
+    expected: &str,
+) {
+    details.push(serde_json::json!({
+        "field": field,
+        "message": message,
+        "expected": expected,
+    }));
+}
+
+fn join_field_path(prefix: &str, field: &str) -> String {
+    if prefix.is_empty() {
+        field.to_string()
+    } else {
+        format!("{}.{}", prefix, field)
+    }
+}
+
+fn display_field_path(path: &str) -> &str {
+    if path.is_empty() { "body" } else { path }
+}
+
+fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
+    let body = serde_json::json!({
+        "error": "validation_failed",
+        "details": details,
+    })
+    .to_string();
+
+    Value::response(crate::runtime::value::Response {
+        status: 400,
+        body,
+        content_type: "application/json".into(),
+    })
+}
+
+fn internal_validation_error_response(type_name: &str) -> Value {
+    let body = serde_json::json!({
+        "error": "invalid_route_body_type",
+        "type": type_name,
+    })
+    .to_string();
+
+    Value::response(crate::runtime::value::Response {
+        status: 500,
+        body,
+        content_type: "application/json".into(),
+    })
+}
+
+fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, String> {
+    if body.is_empty() {
+        return Ok(Value::null());
+    }
+
+    match normalize_content_type(content_type) {
+        Some("application/json") => serde_json::from_slice::<serde_json::Value>(body)
+            .map(|json| json_to_value(&json))
+            .map_err(|_| "Request body must be valid JSON".into()),
+        Some("application/x-www-form-urlencoded") => parse_form_body(body),
+        Some(_) => match std::str::from_utf8(body) {
+            Ok(text) => Ok(Value::str(text)),
+            Err(_) => Err("Request body must be valid UTF-8".into()),
+        },
+        None => match serde_json::from_slice::<serde_json::Value>(body) {
+            Ok(json) => Ok(json_to_value(&json)),
+            Err(_) => match std::str::from_utf8(body) {
+                Ok(text) => Ok(Value::str(text)),
+                Err(_) => Err("Request body must be valid UTF-8 or JSON".into()),
+            },
+        },
+    }
+}
+
+fn normalize_content_type(content_type: Option<&str>) -> Option<&str> {
+    content_type
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.split(';').next().unwrap_or(value).trim())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_form_body(body: &[u8]) -> Result<Value, String> {
+    let mut map = std::collections::HashMap::new();
+    for (key, value) in url::form_urlencoded::parse(body) {
+        map.insert(Rc::<str>::from(key.as_ref()), Value::str(value.as_ref()));
+    }
+    Ok(Value::map(map))
+}
+
+fn json_to_value(json: &serde_json::Value) -> Value {
+    match json {
+        serde_json::Value::Null => Value::null(),
+        serde_json::Value::Bool(value) => Value::bool_(*value),
+        serde_json::Value::Number(value) => Value::number(value.as_f64().unwrap_or(0.0)),
+        serde_json::Value::String(value) => Value::str(value),
+        serde_json::Value::Array(values) => Value::list(values.iter().map(json_to_value).collect()),
+        serde_json::Value::Object(entries) => {
+            let mut map = std::collections::HashMap::new();
+            for (key, value) in entries {
+                map.insert(Rc::<str>::from(key.as_str()), json_to_value(value));
+            }
+            Value::map(map)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_request_body;
+
+    #[test]
+    fn parse_request_body_uses_json_content_type() {
+        let body = parse_request_body(br#"{"title":"Ada","priority":2}"#, Some("application/json"))
+            .expect("expected valid json body");
+        let map = body.as_map().expect("expected map body");
+        assert_eq!(
+            map.get("title").and_then(|value| value.as_str_val()),
+            Some("Ada")
+        );
+        assert_eq!(
+            map.get("priority").and_then(|value| value.as_number()),
+            Some(2.0)
+        );
+    }
+
+    #[test]
+    fn parse_request_body_uses_form_content_type() {
+        let body = parse_request_body(
+            b"title=Write+docs&priority=3",
+            Some("application/x-www-form-urlencoded; charset=utf-8"),
+        )
+        .expect("expected valid form body");
+        let map = body.as_map().expect("expected map body");
+        assert_eq!(
+            map.get("title").and_then(|value| value.as_str_val()),
+            Some("Write docs")
+        );
+        assert_eq!(
+            map.get("priority").and_then(|value| value.as_str_val()),
+            Some("3")
+        );
+    }
+
+    #[test]
+    fn parse_request_body_without_content_type_preserves_json_fallback() {
+        let body = parse_request_body(br#"{"ok":true}"#, None).expect("expected valid body");
+        let map = body.as_map().expect("expected map body");
+        assert_eq!(map.get("ok").and_then(|value| value.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn parse_request_body_invalid_json_with_json_content_type_errors() {
+        let err = parse_request_body(b"not-json", Some("application/json"))
+            .expect_err("expected invalid json to error");
+        assert_eq!(err, "Request body must be valid JSON");
+    }
 }
 
 fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
@@ -543,10 +1014,11 @@ fn normalize_value_to_http(v: Value) -> Response<Full<Bytes>> {
     let kind = v.kind();
     match kind {
         ValueKind::Response(r) => {
+            let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::OK);
             if r.content_type.as_str() == "application/json" {
-                json_body(StatusCode::OK, &r.body)
+                json_body(status, &r.body)
             } else {
-                text_response(StatusCode::OK, &r.body)
+                text_response(status, &r.body)
             }
         }
 

@@ -18,6 +18,24 @@ server {
 
 Running this file starts an HTTP server (default port `:3000`).
 
+### Server State
+
+Use a `state` block for values shared across requests:
+
+```ryo
+server {
+  state {
+    db = get_db()
+  }
+
+  get "/stats" {
+    return json({ total: state.db.count() })
+  }
+}
+```
+
+Use `state.<name>` as the canonical form inside route handlers.
+
 ---
 
 ## Routes
@@ -55,7 +73,7 @@ get "/posts/{post_id}/comments/{comment_id}" {
 
 ### Query Parameters
 
-Declared with `?name` in the route:
+Declared with `?name` in the route. Declared query params are injected as locals, and the full parsed query map is also available through `req.query` when the handler takes `(req)`:
 
 ```ryo
 get "/search?q" {
@@ -72,6 +90,13 @@ get "/users?page&limit&sort" {
   let l = limit ?? "20"
   return json(db.paginate("users", p, l, sort))
 }
+
+get "/users?page&limit" (req) {
+  return json({
+    page_local: page ?? "1",
+    page_via_req: req.query.page ?? "1"
+  })
+}
 ```
 
 ### Raw Request Access
@@ -79,28 +104,50 @@ get "/users?page&limit&sort" {
 When you need full access to the request object, add `(req)`:
 
 ```ryo
-get "/advanced" (req) {
-  let token = req.headers.Authorization
-  let ip = req.ip
+post "/advanced?debug" (req) {
   let method = req.method
   let path = req.path
-  return json({ token: token, ip: ip })
+  let debug = req.query.debug ?? "false"
+  return json({ method: method, path: path, debug: debug, body: req.body })
 }
 ```
 
 #### `req` object shape
 
-| Field         | Type   | Description                       |
-| ------------- | ------ | --------------------------------- |
-| `req.method`  | string | `"GET"`, `"POST"`, etc.           |
-| `req.path`    | string | `/users/123`                      |
-| `req.query`   | object | `{ name: "Ada", page: "1" }`      |
-| `req.params`  | object | `{ id: "123" }`                   |
-| `req.headers` | object | `{ Authorization: "Bearer ..." }` |
-| `req.body`    | any    | Parsed request body               |
-| `req.ip`      | string | Client IP address                 |
+| Field        | Type   | Description                                 |
+| ------------ | ------ | ------------------------------------------- |
+| `req.method` | string | `"GET"`, `"POST"`, etc.                     |
+| `req.path`   | string | `/users/123`                                |
+| `req.query`  | object | Parsed query map, e.g. `{ page: "1" }`      |
+| `req.body`   | any    | Parsed request body based on `Content-Type` |
 
 ---
+
+## Request Body Parsing
+
+Route handlers automatically receive the parsed request body through the injected `body` value. If the handler takes `(req)`, the same value is also available at `req.body`.
+
+```ryo
+post "/tasks" {
+  let title = body.title ?? ""
+  return json({ title: title })
+}
+
+post "/tasks" (req) {
+  return json({ direct: body.title, via_req: req.body.title })
+}
+```
+
+Parsing depends on the request `Content-Type`:
+
+| Content-Type                        | Result                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `application/json`                  | JSON is parsed into objects, arrays, strings, numbers, bools, and null |
+| `application/x-www-form-urlencoded` | Form fields are decoded into an object map                             |
+| any other UTF-8 body                | The raw text body is exposed as a string                               |
+| empty body                          | `null`                                                                 |
+
+For browser forms, this means `method="POST"` forms can use `body.field_name` directly.
 
 ## Responses
 
@@ -153,9 +200,9 @@ return file("images/logo.png")
 
 ---
 
-## Body Validation
+## Typed Body Validation
 
-Combine `type` declarations with `body:` on routes for **automatic validation**:
+Routes can attach a declared type to the incoming request body with `body: TypeName`. Validation happens before the handler runs. On success, `body` and `req.body` contain the validated value.
 
 ```ryo
 type CreateUser {
@@ -166,32 +213,35 @@ type CreateUser {
 
 server {
   post "/users" body: CreateUser {
-    // If body doesn't match CreateUser → auto 400 response
-    // body is the validated, parsed object
     let saved = db.insert("users", body)
     return json(saved, 201)
   }
 }
 ```
 
-If the request body is missing a required field or has wrong types, Ryo automatically returns:
+Validation supports:
+
+- required and optional fields
+- nested declared types
+- array fields like `[string]` and `[number]`
+- coercion of string inputs to `int`, `number`, and `bool`, which is especially useful for form bodies
+
+When validation fails, Ryo returns a JSON `400` response automatically:
 
 ```json
 {
   "error": "validation_failed",
   "details": [
-    { "field": "email", "message": "required field missing" }
+    { "field": "email", "message": "required field missing", "expected": "string" }
   ]
 }
 ```
 
-**The developer writes zero validation code.**
-
 ---
 
-## Custom Headers
+## Custom Headers (Planned)
 
-Use a `headers` block inside a route handler:
+Custom response headers and request-header access are planned, but not implemented yet. The target syntax is:
 
 ```ryo
 get "/data" {
@@ -235,23 +285,18 @@ event Payment {
   amount: num
   currency: str
 
-  handlers {
-    // Send receipt
-    (p) {
-      print($"receipt: payment={p.id} {p.amount} {p.currency}")
-    }
-
-    // Fraud check — only for large amounts
-    (p) where p.amount >= 1000 {
-      print($"fraud check: big payment {p.amount} {p.currency}")
-    }
-
-    // Analytics pipeline
-    (p)
-      |> filter(x => x.amount > 0)
-      |> map(x => { id: x.id, cents: x.amount * 100 })
-      |> each(x => print($"revenue +{x.cents} cents"))
+  on (p) {
+    print($"receipt: payment={p.id} {p.amount} {p.currency}")
   }
+
+  on (p) where p.amount >= 1000 {
+    print($"fraud check: big payment {p.amount} {p.currency}")
+  }
+
+  on (p)
+    |> filter(x => x.amount > 0)
+    |> map(x => { id: x.id, cents: x.amount * 100 })
+    |> each(x => print($"revenue +{x.cents} cents"))
 }
 
 server {

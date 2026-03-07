@@ -1,0 +1,576 @@
+// ─── Full-Stack Task Tracker ─────────────────────────────────
+// Integration test: SQLite + Streams + Events + HTML + Errors
+// Exercises every major Ryo feature in one application.
+
+import { open } from "std/db/sqlite"
+
+// ─── Database ────────────────────────────────────────────────
+// memo fn ensures the DB is created once and reused across requests.
+
+memo fn get_db() {
+  let db = open(":memory:")
+
+  db.exec("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT DEFAULT 'pending', priority INTEGER DEFAULT 1)", [])
+
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Build landing page", "done", 2])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Fix login bug", "pending", 3])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Write documentation", "pending", 1])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Deploy to production", "in_progress", 3])
+  db.exec("INSERT INTO tasks (title, status, priority) VALUES (?, ?, ?)", ["Add unit tests", "pending", 2])
+
+  return db
+}
+
+
+// ─── Events ──────────────────────────────────────────────────
+
+event TaskCreated {
+  title: str
+  priority: num
+
+  on (e) {
+    print($"[event] Task created: '{e.title}' priority={e.priority}")
+  }
+
+  on (e) where e.priority >= 3 {
+    print($"[alert] High-priority task: '{e.title}'")
+  }
+
+  on (e)
+    |> filter(x => x.priority > 0)
+    |> map(x => { title: x.title, p: x.priority })
+    |> each(x => print($"[analytics] new task '{x.title}' p={x.p}"))
+}
+
+event TaskCompleted {
+  id: num
+  title: str
+
+  on (e) {
+    print($"[event] Task #{e.id} completed: '{e.title}'")
+  }
+}
+
+
+// ─── Streams ─────────────────────────────────────────────────
+
+fn id_stream(max) {
+  return stream {
+    let i = 1
+    while i <= max {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+fn priority_labels() {
+  return stream {
+    emit { level: 1, label: "Low" }
+    emit { level: 2, label: "Medium" }
+    emit { level: 3, label: "High" }
+  }
+}
+
+
+// ─── HTML Components ─────────────────────────────────────────
+
+fn Layout(title, children) {
+  return html {
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>${title} - Task Tracker</title>
+      <link rel="stylesheet" href="/ryo_test_files/public/full_app.css" />
+    </head>
+    <body>
+      <nav>
+        <div class="inner">
+          <a href="/" class="brand">TaskTracker</a>
+          <a href="/">Dashboard</a>
+          <a href="/tasks">Tasks</a>
+          <a href="/stream-demo">Streams</a>
+          <a href="/error-demo">Errors</a>
+          <a href="/about">About</a>
+        </div>
+      </nav>
+      <div class="container">
+        ${children}
+      </div>
+      <footer>
+        <p>Built with Ryo -- SQLite + Streams + Events + SSR</p>
+      </footer>
+    </body>
+    </html>
+  }
+}
+
+fn StatCard(label, value, children) {
+  return html {
+    <div class="stat">
+      <h2>${value}</h2>
+      <p>${label}</p>
+    </div>
+  }
+}
+
+fn PriorityBadge(level, children) {
+  let txt = match level {
+    1 => "Low",
+    2 => "Medium",
+    3 => "High",
+    _ => "?"
+  }
+  let cls = $"pri-{level}"
+  return html { <span class={cls}>${txt}</span> }
+}
+
+fn TaskRow(task, children) {
+  let status_cls = $"badge badge-{task.status}"
+  return html {
+    <tr>
+      <td><a class="action" href={$"/tasks/{task.id}"}>${task.id}</a></td>
+      <td>${task.title}</td>
+      <td><span class={status_cls}>${task.status}</span></td>
+      <td><PriorityBadge level={task.priority}></PriorityBadge></td>
+      <td>
+        {
+          if task.status != "done" {
+            <a class="action" href={$"/tasks/{task.id}/complete"}>Complete</a>
+          } else {
+            <span>--</span>
+          }
+        }
+      </td>
+    </tr>
+  }
+}
+
+
+// ─── Server ──────────────────────────────────────────────────
+
+server {
+  static "/ryo_test_files/public"
+
+  // ── Dashboard ──────────────────────────────────────────────
+  get "/" {
+    let db = get_db()
+    let all = db.query("SELECT * FROM tasks", [])
+    let total = all.len()
+
+    let done = 0
+    let pending = 0
+    let wip = 0
+    for t in all {
+      if t.status == "done" { done = done + 1 }
+      if t.status == "pending" { pending = pending + 1 }
+      if t.status == "in_progress" { wip = wip + 1 }
+    }
+
+    let labels = priority_labels() |> take(3)
+
+    return html {
+      <Layout title="Dashboard">
+        <h1>Dashboard</h1>
+
+        <div class="stats">
+          <StatCard label="Total" value={total}></StatCard>
+          <StatCard label="Pending" value={pending}></StatCard>
+          <StatCard label="In Progress" value={wip}></StatCard>
+          <StatCard label="Done" value={done}></StatCard>
+        </div>
+
+        <div class="card">
+          <h3>All Tasks</h3>
+          <table>
+            <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+            {
+              for task in all {
+                <TaskRow task={task}></TaskRow>
+              }
+            }
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Priority Legend</h3>
+          <ul>
+            {
+              for lbl in labels {
+                <li><PriorityBadge level={lbl.level}></PriorityBadge> -- Level ${lbl.level}</li>
+              }
+            }
+          </ul>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── Task list with query-param filtering ───────────────────
+  get "/tasks" (req) {
+    let db = get_db()
+    let filter = req.query.status ?? "all"
+
+    let tasks = []
+    if filter == "pending" {
+      tasks = db.query("SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC", ["pending"])
+    }
+    if filter == "done" {
+      tasks = db.query("SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC", ["done"])
+    }
+    if filter == "in_progress" {
+      tasks = db.query("SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC", ["in_progress"])
+    }
+    if filter == "all" {
+      tasks = db.query("SELECT * FROM tasks ORDER BY priority DESC", [])
+    }
+
+    return html {
+      <Layout title="Tasks">
+        <h1>Tasks</h1>
+
+        <div class="card">
+          <p>Filter:</p>
+          <p>
+            <a href="/tasks">All</a>
+            <a href="/tasks?status=pending">Pending</a>
+            <a href="/tasks?status=in_progress">In Progress</a>
+            <a href="/tasks?status=done">Done</a>
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Add Task</h3>
+          <form method="GET" action="/tasks/create">
+            <input type="text" name="title" placeholder="Task title..." />
+            <select name="priority">
+              <option value="1">Low</option>
+              <option value="2">Medium</option>
+              <option value="3">High</option>
+            </select>
+            <button type="submit">Add</button>
+          </form>
+        </div>
+
+        {
+          if tasks.len() == 0 {
+            <div class="empty"><p>No tasks found for filter: ${filter}</p></div>
+          } else {
+            <table>
+              <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+              {
+                for task in tasks {
+                  <TaskRow task={task}></TaskRow>
+                }
+              }
+            </table>
+          }
+        }
+      </Layout>
+    }
+  }
+
+
+  // ── Create task via query params + emit event ──────────────
+  get "/tasks/create" (req) {
+    let db = get_db()
+    let title = req.query.title ?? ""
+    let priority_str = req.query.priority ?? "1"
+    let priority = (to_number(priority_str)) catch => 1
+
+    if title == "" {
+      return html {
+        <Layout title="Error">
+          <div class="error">
+            <h3>Missing Title</h3>
+            <p>Task title is required.</p>
+            <p><a class="action" href="/tasks">Back to tasks</a></p>
+          </div>
+        </Layout>
+      }
+    }
+
+    db.exec("INSERT INTO tasks (title, priority) VALUES (?, ?)", [title, priority])
+
+    emit TaskCreated {
+      title: title,
+      priority: priority
+    }
+
+    return html {
+      <Layout title="Created">
+        <div class="card">
+          <h3>Task Created</h3>
+          <p>Title: ${title}</p>
+          <p>Priority: <PriorityBadge level={priority}></PriorityBadge></p>
+          <p><a class="action" href="/tasks">Back to tasks</a></p>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── Complete a task + emit event ───────────────────────────
+  get "/tasks/{id}/complete" {
+    let db = get_db()
+    let task_id = (to_number(id)) catch => 0
+
+    if task_id == 0 {
+      return html {
+        <Layout title="Error">
+          <div class="error"><p>Invalid task ID.</p><p><a class="action" href="/tasks">Back</a></p></div>
+        </Layout>
+      }
+    }
+
+    let rows = db.query("SELECT * FROM tasks WHERE id = ?", [task_id])
+
+    if rows.len() == 0 {
+      return html {
+        <Layout title="Not Found">
+          <div class="error"><p>Task ${task_id} not found.</p><p><a class="action" href="/tasks">Back</a></p></div>
+        </Layout>
+      }
+    }
+
+    db.exec("UPDATE tasks SET status = 'done' WHERE id = ?", [task_id])
+
+    let t = rows[0]
+
+    emit TaskCompleted {
+      id: task_id,
+      title: t.title
+    }
+
+    return html {
+      <Layout title="Completed">
+        <div class="card">
+          <h3>Task Completed</h3>
+          <p>${t.title} has been marked as done.</p>
+          <p><a class="action" href="/tasks">Back to tasks</a></p>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── Task detail (path param) ───────────────────────────────
+  get "/tasks/{id}" {
+    let db = get_db()
+    let task_id = (to_number(id)) catch => 0
+
+    let rows = db.query("SELECT * FROM tasks WHERE id = ?", [task_id])
+
+    if rows.len() == 0 {
+      return html {
+        <Layout title="Not Found">
+          <div class="error"><p>Task ${task_id} not found.</p><p><a class="action" href="/tasks">Back</a></p></div>
+        </Layout>
+      }
+    }
+
+    let task = rows[0]
+    let status_cls = $"badge badge-{task.status}"
+    let pri_text = match task.priority {
+      1 => "Low",
+      2 => "Medium",
+      3 => "High",
+      _ => "Unknown"
+    }
+
+    return html {
+      <Layout title={$"Task {task.id}"}>
+        <h1>Task ${task.id}</h1>
+        <div class="card">
+          <h3>${task.title}</h3>
+          <p>Status: <span class={status_cls}>${task.status}</span></p>
+          <p>Priority: ${pri_text}</p>
+          {
+            if task.status != "done" {
+              <p><a class="action" href={$"/tasks/{task.id}/complete"}>Mark Complete</a></p>
+            } else {
+              <p>This task is already done.</p>
+            }
+          }
+        </div>
+        <p><a class="action" href="/tasks">Back to tasks</a></p>
+      </Layout>
+    }
+  }
+
+
+  // ── Stream demo page ───────────────────────────────────────
+  get "/stream-demo" {
+    let ids = id_stream(20) |> take(10)
+
+    let labels = priority_labels() |> take(3)
+
+    let evens = id_stream(20)
+      |> filter(n => n % 2 == 0)
+      |> take(5)
+
+    return html {
+      <Layout title="Streams">
+        <h1>Stream Demo</h1>
+
+        <div class="card">
+          <h3>ID Stream (take 10 from 1..20)</h3>
+          <p>${ids}</p>
+        </div>
+
+        <div class="card">
+          <h3>Even Numbers (filter + take 5)</h3>
+          <p>${evens}</p>
+        </div>
+
+        <div class="card">
+          <h3>Priority Labels (stream of objects)</h3>
+          <ul>
+            {
+              for p in labels {
+                <li>Level ${p.level}: ${p.label}</li>
+              }
+            }
+          </ul>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── Error handling demo ────────────────────────────────────
+  get "/error-demo" {
+    let bad_div = (10 / 0) catch => null
+
+    let a = null
+    let b = null
+    let c = "fallback-value"
+    let chain = a ?? b ?? c
+
+    let parsed_ok = (to_number("42")) catch => -1
+    let parsed_bad = (to_number("not_a_number")) catch => -1
+
+    let status_code = 404
+    let msg = match status_code {
+      200 => "OK",
+      404 => "Not Found",
+      500 => "Server Error",
+      _ => "Unknown"
+    }
+
+    return html {
+      <Layout title="Errors">
+        <h1>Error Handling Demo</h1>
+
+        <div class="card">
+          <h3>Division by Zero</h3>
+          <p>10 / 0 with catch: ${bad_div}</p>
+        </div>
+
+        <div class="card">
+          <h3>Null Coalescing</h3>
+          <p>null ?? null ?? "fallback-value": ${chain}</p>
+        </div>
+
+        <div class="card">
+          <h3>to_number with catch</h3>
+          <p>to_number("42"): ${parsed_ok}</p>
+          <p>to_number("not_a_number"): ${parsed_bad}</p>
+        </div>
+
+        <div class="card">
+          <h3>Match Expression</h3>
+          <p>Status ${status_code}: ${msg}</p>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── JSON API ───────────────────────────────────────────────
+
+  get "/api/tasks" {
+    let db = get_db()
+    let tasks = db.query("SELECT * FROM tasks ORDER BY priority DESC", [])
+    return json(tasks)
+  }
+
+  get "/api/tasks/{id}" {
+    let db = get_db()
+    let task_id = (to_number(id)) catch => 0
+    let rows = db.query("SELECT * FROM tasks WHERE id = ?", [task_id])
+
+    if rows.len() == 0 {
+      return json({ error: "not found" })
+    }
+    return json(rows[0])
+  }
+
+  get "/api/stats" {
+    let db = get_db()
+    let all = db.query("SELECT * FROM tasks", [])
+    let total = all.len()
+    let done = 0
+    let pending = 0
+    for t in all {
+      if t.status == "done" { done = done + 1 }
+      if t.status == "pending" { pending = pending + 1 }
+    }
+    return json({ total: total, done: done, pending: pending })
+  }
+
+  // POST endpoint (event emitting via API)
+  post "/api/tasks" (req) {
+    let db = get_db()
+    let body = req.body
+    let title = body.title ?? ""
+    let priority = to_number(body.priority ?? "1") catch => 1
+
+    if title == "" {
+      return json({ error: "title required" })
+    }
+
+    db.exec("INSERT INTO tasks (title, priority) VALUES (?, ?)", [title, priority])
+
+    emit TaskCreated {
+      title: title,
+      priority: priority
+    }
+
+    return json({ ok: true, title: title, priority: priority })
+  }
+
+
+  // ── About page ─────────────────────────────────────────────
+  get "/about" {
+    return html {
+      <Layout title="About">
+        <h1>About Task Tracker</h1>
+        <div class="card">
+          <p>A full-stack Ryo integration test covering:</p>
+          <ul>
+            <li>SQLite (in-memory) with memo fn for persistence</li>
+            <li>Streams (lazy generators, filter, take, map)</li>
+            <li>Events (TaskCreated, TaskCompleted with handlers)</li>
+            <li>Server-side HTML with components and children</li>
+            <li>Path parameters and query parameters</li>
+            <li>Error handling (catch, null coalescing ??)</li>
+            <li>Match expressions</li>
+            <li>String interpolation</li>
+            <li>JSON API endpoints</li>
+          </ul>
+        </div>
+      </Layout>
+    }
+  }
+
+
+  // ── Healthcheck ────────────────────────────────────────────
+  get "/t" {
+    let db = get_db()
+    let count = db.query("SELECT count(*) as cnt FROM tasks", [])
+    return json({ ok: true, tasks: count[0].cnt })
+  }
+
+}

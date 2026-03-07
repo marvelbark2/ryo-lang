@@ -38,6 +38,10 @@ pub trait AstPass {
         Ok(())
     }
 
+    fn on_type_decl(&mut self, _t: &TypeDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     fn on_event_decl(&mut self, _e: &EventDecl) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -124,6 +128,9 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
     pub fn walk_program(&mut self, p: &mut Program) -> Result<(), P::Err> {
         self.pass.on_program_start(p)?;
+        for t in &p.types {
+            self.pass.on_type_decl(t)?;
+        }
         for s in &p.structs {
             self.pass.on_struct_decl(s)?;
         }
@@ -502,6 +509,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.walk_html_nodes(else_)
             }
             HtmlNode::ForIn {
+                var_id,
                 variable,
                 iterable,
                 body,
@@ -513,9 +521,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                     span,
                     stmts: vec![],
                 })?;
-                // Declare the loop variable
-                let var_id = ExprId(0); // dummy id, resolver uses name
-                self.pass.on_let_decl(var_id, span, variable, false)?;
+                // Declare the loop variable with its unique ExprId
+                self.pass.on_let_decl(*var_id, span, variable, false)?;
                 self.walk_html_nodes(body)?;
                 self.pass.on_block_end(&Block {
                     span,

@@ -712,23 +712,18 @@ event Payment {
   currency: str
   method: str?          // optional field
 
-  handlers {
-    // Handler with parameter
-    (p) {
-      print($"Payment received: {p.id}")
-    }
-
-    // Guarded handler — only runs when condition is true
-    (p) where p.amount >= 1000 {
-      print($"Large payment alert: {p.amount} {p.currency}")
-    }
-
-    // Pipeline handler — event data flows through pipe operators
-    (p)
-      |> filter(x => x.amount > 0)
-      |> map(x => { id: x.id, cents: x.amount * 100 })
-      |> each(x => print($"Revenue: +{x.cents} cents"))
+  on (p) {
+    print($"Payment received: {p.id}")
   }
+
+  on (p) where p.amount >= 1000 {
+    print($"Large payment alert: {p.amount} {p.currency}")
+  }
+
+  on (p)
+    |> filter(x => x.amount > 0)
+    |> map(x => { id: x.id, cents: x.amount * 100 })
+    |> each(x => print($"Revenue: +{x.cents} cents"))
 }
 ```
 
@@ -748,11 +743,11 @@ emit Payment {
 
 ### Handler Types
 
-| Handler Type | Syntax                              | Description                                         |
-| ------------ | ----------------------------------- | --------------------------------------------------- |
-| Block        | `(p) { ... }`                       | Run arbitrary code with event data                  |
-| Guarded      | `(p) where expr { ... }`            | Only runs when guard is truthy                      |
-| Pipeline     | `(p) \|> filter(...) \|> each(...)` | Event data wrapped in list, piped through operators |
+| Handler Type | Syntax                                 | Description                                         |
+| ------------ | -------------------------------------- | --------------------------------------------------- |
+| Block        | `on (p) { ... }`                       | Run arbitrary code with event data                  |
+| Guarded      | `on (p) where expr { ... }`            | Only runs when guard is truthy                      |
+| Pipeline     | `on (p) \|> filter(...) \|> each(...)` | Event data wrapped in list, piped through operators |
 
 ### Events in Server Routes
 
@@ -776,6 +771,41 @@ Outside of a server block, events run **synchronously inline**.
 
 ---
 
+## Route Handler Locals
+
+Inside `server` routes, Ryo injects several values automatically:
+
+```ryo
+server {
+  state {
+    db = open_store()
+  }
+
+  get "/users/{id}?tab" (req) {
+    let section = tab ?? "overview"
+    return json({
+      id: id,
+      tab: section,
+      db_name: state.db.name,
+      query_tab: req.query.tab,
+      raw_body: req.body
+    })
+  }
+
+  post "/users" {
+    return json({ name: body.name ?? "anonymous" })
+  }
+}
+```
+
+- Path params like `{id}` become local variables.
+- Declared query params like `?tab` become local variables and default to `null` when absent.
+- `state.<name>` exposes server state explicitly.
+- `body` is the parsed request body for all route handlers.
+- `req.body` and `req.query` are available when the handler declares `(req)`.
+
+---
+
 ## Type Declarations
 
 ```ryo
@@ -788,7 +818,15 @@ type User {
 }
 ```
 
-Types are used for **automatic validation** on route bodies. See [HTTP & Server](03-server.md).
+Type declarations are available now and can be attached to route bodies with `body: TypeName` for automatic validation. See [HTTP & Server](03-server.md).
+
+```ryo
+server {
+  post "/users" body: User {
+    return json(body)
+  }
+}
+```
 
 ---
 

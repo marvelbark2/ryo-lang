@@ -132,13 +132,13 @@ These work on **lists**, **streams**, and **lazy streams**. They can be chained 
 
 These are not functions but built-in language constructs:
 
-| Construct                             | Description                                               |
-| ------------------------------------- | --------------------------------------------------------- |
-| `emit EventName { ... }`              | Emits a domain event, triggering all registered handlers. |
-| `event Name { ... handlers { ... } }` | Declares a domain event type with inline handlers.        |
-| `server { ... }`                      | Declares an HTTP server with route handlers.              |
-| `html { ... }`                        | First-class HTML template literal with auto-escaping.     |
-| `stream { ... }`                      | Creates a lazy stream value.                              |
-| `struct Name { ... }`                 | Declares a struct type with named fields.                 |
-| `match value { ... }`                 | Pattern matching expression.                              |
-| `memo fn name(...) { ... }`           | Memoized function declaration.                            |
+| Construct                           | Description                                               |
+| ----------------------------------- | --------------------------------------------------------- |
+| `emit EventName { ... }`            | Emits a domain event, triggering all registered handlers. |
+| `event Name { ... on (e) { ... } }` | Declares a domain event type with inline handlers.        |
+| `server { ... }`                    | Declares an HTTP server with route handlers.              |
+| `html { ... }`                      | First-class HTML template literal with auto-escaping.     |
+| `stream { ... }`                    | Creates a lazy stream value.                              |
+| `struct Name { ... }`               | Declares a struct type with named fields.                 |
+| `match value { ... }`               | Pattern matching expression.                              |
+| `memo fn name(...) { ... }`         | Memoized function declaration.                            |

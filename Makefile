@@ -6,6 +6,7 @@ CARGO    := cargo
 BIN      := ./target/release/ryo-lang
 BIN_DBG  := ./target/debug/ryo-lang
 PORT     := 8080
+DIR_TESTS := ryo_test_files
 
 # ─── Build ────────────────────────────────────────────────────
 
@@ -54,32 +55,32 @@ test-rust:                      ## Run Rust unit tests
 
 test-fib: build-debug           ## Test fib.ryo routes
 	@echo "── fib.ryo ──"
-	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib_cache
-	$(BIN_DBG) ryo_test_file/fib.ryo test GET /fib_fast
+	$(BIN_DBG) $(DIR_TESTS)/fib.ryo test GET /fib_cache
+	$(BIN_DBG) $(DIR_TESTS)/fib.ryo test GET /fib_fast
 
 test-loops: build-debug         ## Test loops.ryo routes
 	@echo "── loops.ryo ──"
-	$(BIN_DBG) ryo_test_file/loops.ryo test GET /while
-	$(BIN_DBG) ryo_test_file/loops.ryo test GET /for
+	$(BIN_DBG) $(DIR_TESTS)/loops.ryo test GET /while
+	$(BIN_DBG) $(DIR_TESTS)/loops.ryo test GET /for
 
 test-simple: build-debug        ## Test simple.ryo routes
 	@echo "── simple.ryo ──"
-	$(BIN_DBG) ryo_test_file/simple.ryo test GET /ping
-	$(BIN_DBG) ryo_test_file/simple.ryo test GET /while
-	$(BIN_DBG) ryo_test_file/simple.ryo test GET /x
-	$(BIN_DBG) ryo_test_file/simple.ryo test GET /users
+	$(BIN_DBG) $(DIR_TESTS)/simple.ryo test GET /ping
+	$(BIN_DBG) $(DIR_TESTS)/simple.ryo test GET /while
+	$(BIN_DBG) $(DIR_TESTS)/simple.ryo test GET /x
+	$(BIN_DBG) $(DIR_TESTS)/simple.ryo test GET /users
 
 test-core-ryo: build-debug      ## Test additional core .ryo files
 	@echo "── core .ryo files ──"
-	$(BIN_DBG) ryo_test_file/functions.ryo test GET /add
-	$(BIN_DBG) ryo_test_file/functions.ryo test GET /factorial
-	$(BIN_DBG) ryo_test_file/control_flow.ryo test GET /match
-	$(BIN_DBG) ryo_test_file/data.ryo test GET /nested
-	$(BIN_DBG) ryo_test_file/errors.ryo test GET /divide
-	$(BIN_DBG) ryo_test_file/paths.ryo test GET /users/42
-	$(BIN_DBG) ryo_test_file/variables.ryo test GET /logic
-	$(BIN_DBG) ryo_test_file/match.ryo test GET /t
-	$(BIN_DBG) ryo_test_file/html.ryo test GET /
+	$(BIN_DBG) $(DIR_TESTS)/functions.ryo test GET /add
+	$(BIN_DBG) $(DIR_TESTS)/functions.ryo test GET /factorial
+	$(BIN_DBG) $(DIR_TESTS)/control_flow.ryo test GET /match
+	$(BIN_DBG) $(DIR_TESTS)/data.ryo test GET /nested
+	$(BIN_DBG) $(DIR_TESTS)/errors.ryo test GET /divide
+	$(BIN_DBG) $(DIR_TESTS)/paths.ryo test GET /users/42
+	$(BIN_DBG) $(DIR_TESTS)/variables.ryo test GET /logic
+	$(BIN_DBG) $(DIR_TESTS)/match.ryo test GET /t
+	$(BIN_DBG) $(DIR_TESTS)/html.ryo test GET /
 
 test-ryo: test-fib test-loops test-simple test-core-ryo  ## Run all .ryo test files
 	@echo ""

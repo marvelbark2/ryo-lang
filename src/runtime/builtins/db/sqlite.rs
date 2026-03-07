@@ -13,10 +13,22 @@ struct DbHandle {
 }
 
 /// The handle stored inside a Statement resource.
+/// Holds a native `sqlite3_stmt*` compiled once at prepare time.
 /// Shares the Database's `Rc` so the connection stays alive.
 struct StmtHandle {
     db_handle: Rc<RefCell<Option<Box<dyn Any>>>>,
+    raw_stmt: *mut ffi::sqlite3_stmt,
+    columns: Vec<String>,
     sql: String,
+}
+
+impl Drop for StmtHandle {
+    fn drop(&mut self) {
+        if !self.raw_stmt.is_null() {
+            unsafe { ffi::sqlite3_finalize(self.raw_stmt) };
+            self.raw_stmt = std::ptr::null_mut();
+        }
+    }
 }
 
 pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
@@ -37,63 +49,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
 }
 
 // ── Helpers ────────────────────────────────────────────────────
-
-/// Run a closure with a mutable reference to the `DbHandle` behind a shared handle Rc.
-fn with_db_rc<F, T>(handle_rc: &Rc<RefCell<Option<Box<dyn Any>>>>, f: F) -> Result<T, String>
-where
-    F: FnOnce(&mut DbHandle) -> Result<T, String>,
-{
-    let mut handle = handle_rc.borrow_mut();
-    let any = handle
-        .as_mut()
-        .ok_or_else(|| "Database connection is closed".to_string())?;
-    let db = any
-        .downcast_mut::<DbHandle>()
-        .ok_or_else(|| "Resource is not a Database".to_string())?;
-    f(db)
-}
-
-/// Extract params from a Ryo list Value into boxed rusqlite params.
-fn convert_list_params(list_val: &Value) -> Result<Vec<Box<dyn rusqlite::ToSql>>, String> {
-    let list = list_val
-        .as_list()
-        .ok_or_else(|| "Expected a list for params".to_string())?;
-    Ok(list
-        .iter()
-        .map(|v| {
-            let b: Box<dyn rusqlite::ToSql> = if let Some(n) = v.as_number() {
-                if n.fract() == 0.0 && n.is_finite() {
-                    Box::new(n as i64)
-                } else {
-                    Box::new(n)
-                }
-            } else if let Some(s) = v.as_str_val() {
-                Box::new(s.to_string())
-            } else if let Some(b) = v.as_bool() {
-                Box::new(b)
-            } else {
-                Box::new(rusqlite::types::Null)
-            };
-            b
-        })
-        .collect())
-}
-
-/// Convert a rusqlite row into a Ryo map using dynamic column info.
-fn row_to_map(row: &rusqlite::Row, columns: &[String]) -> rusqlite::Result<HashMap<RcStr, Value>> {
-    let mut map = HashMap::new();
-    for (i, col) in columns.iter().enumerate() {
-        let val: Value = match row.get_ref(i)? {
-            rusqlite::types::ValueRef::Null => Value::null(),
-            rusqlite::types::ValueRef::Integer(n) => Value::number(n as f64),
-            rusqlite::types::ValueRef::Real(f) => Value::number(f),
-            rusqlite::types::ValueRef::Text(s) => Value::str(std::str::from_utf8(s).unwrap_or("")),
-            rusqlite::types::ValueRef::Blob(b) => Value::str(String::from_utf8_lossy(b).as_ref()),
-        };
-        map.insert(Rc::from(col.as_str()), val);
-    }
-    Ok(map)
-}
+// (see `bind_params` and `read_column` below, shared by statements and cursors)
 
 // ── Builtins ───────────────────────────────────────────────────
 
@@ -130,6 +86,7 @@ fn sqlite_close(args: &[Value]) -> Option<Result<Value, String>> {
 }
 
 /// `__sqlite_prepare(db, sql)` → Resource("Statement")
+/// Compiles the SQL into a native `sqlite3_stmt*` once, reused on every run/get/all.
 fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
     if args.len() < 2 {
         return Some(Err("__sqlite_prepare() expects (db, sql)".into()));
@@ -151,30 +108,66 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
         }
     };
 
-    // Validate the SQL is parseable by preparing it (then drop the temporary statement).
-    let validate_result = with_db_rc(&db_res.handle, |db| {
-        db.conn
-            .prepare(&sql)
-            .map_err(|e| format!("SQLite prepare error: {}", e))?;
-        Ok(())
-    });
-    if let Err(e) = validate_result {
-        return Some(Err(e));
-    }
-
-    let mut fields = HashMap::new();
-    fields.insert(Rc::from("sql"), Value::str(&sql));
-
-    let stmt_handle = StmtHandle {
-        db_handle: Rc::clone(&db_res.handle),
-        sql,
+    // Borrow the DB to get the raw sqlite3* handle and compile the statement natively.
+    let db_borrow = db_res.handle.borrow();
+    let any_db = match db_borrow.as_ref() {
+        Some(a) => a,
+        None => return Some(Err("Database connection is closed".into())),
+    };
+    let db = match any_db.downcast_ref::<DbHandle>() {
+        Some(d) => d,
+        None => return Some(Err("Resource is not a Database".into())),
     };
 
-    Some(Ok(Value::resource(ResourceDef {
-        type_name: "Statement".into(),
-        fields: RefCell::new(fields),
-        handle: Rc::new(RefCell::new(Some(Box::new(stmt_handle)))),
-    })))
+    unsafe {
+        let raw_db = db.conn.handle();
+        let c_sql = match CString::new(sql.as_str()) {
+            Ok(c) => c,
+            Err(_) => return Some(Err("SQL string contains interior NUL byte".into())),
+        };
+        let mut raw_stmt: *mut ffi::sqlite3_stmt = std::ptr::null_mut();
+        let rc = ffi::sqlite3_prepare_v2(
+            raw_db,
+            c_sql.as_ptr(),
+            sql.len() as i32,
+            &mut raw_stmt,
+            std::ptr::null_mut(),
+        );
+        if rc != ffi::SQLITE_OK || raw_stmt.is_null() {
+            return Some(Err(format!("sqlite3_prepare_v2 failed: code {}", rc)));
+        }
+
+        // Cache column names (useful for SELECT statements).
+        let ncols = ffi::sqlite3_column_count(raw_stmt);
+        let mut columns = Vec::with_capacity(ncols as usize);
+        for i in 0..ncols {
+            let name_ptr = ffi::sqlite3_column_name(raw_stmt, i);
+            let name = if name_ptr.is_null() {
+                format!("col{}", i)
+            } else {
+                std::ffi::CStr::from_ptr(name_ptr)
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            columns.push(name);
+        }
+
+        drop(db_borrow); // release DB borrow before storing Rc in handle
+
+        let mut fields = HashMap::new();
+        fields.insert(Rc::from("sql"), Value::str(&sql));
+
+        Some(Ok(Value::resource(ResourceDef {
+            type_name: "Statement".into(),
+            fields: RefCell::new(fields),
+            handle: Rc::new(RefCell::new(Some(Box::new(StmtHandle {
+                db_handle: Rc::clone(&db_res.handle),
+                raw_stmt,
+                columns,
+                sql,
+            })))),
+        })))
+    }
 }
 
 /// `__sqlite_finalize(stmt)` → null
@@ -191,26 +184,6 @@ fn sqlite_finalize(args: &[Value]) -> Option<Result<Value, String>> {
     Some(Ok(Value::null()))
 }
 
-/// Helper: extract the StmtHandle from a Statement resource, execute `f` with the DB.
-fn with_stmt<F, T>(res: &ResourceDef, f: F) -> Result<T, String>
-where
-    F: FnOnce(&mut DbHandle, &str) -> Result<T, String>,
-{
-    let handle = res.handle.borrow();
-    let any = handle
-        .as_ref()
-        .ok_or_else(|| "Statement has been finalized".to_string())?;
-    let stmt_h = any
-        .downcast_ref::<StmtHandle>()
-        .ok_or_else(|| "Resource is not a Statement".to_string())?;
-
-    let sql = stmt_h.sql.clone();
-    let db_rc = Rc::clone(&stmt_h.db_handle);
-    drop(handle); // release borrow before borrowing the db handle
-
-    with_db_rc(&db_rc, |db| f(db, &sql))
-}
-
 /// `__sqlite_run(stmt, params_list)` → { changes, last_id }
 fn sqlite_run(args: &[Value]) -> Option<Result<Value, String>> {
     if args.len() < 2 {
@@ -224,28 +197,54 @@ fn sqlite_run(args: &[Value]) -> Option<Result<Value, String>> {
             ));
         }
     };
-    let params = match convert_list_params(&args[1]) {
-        Ok(p) => p,
-        Err(e) => return Some(Err(format!("__sqlite_run(): {}", e))),
+    let param_list = match args[1].as_list() {
+        Some(l) => l.clone(),
+        None => return Some(Err("__sqlite_run() second arg must be a list".into())),
     };
 
-    Some(with_stmt(res, |db, sql| {
-        let mut stmt = db
-            .conn
-            .prepare_cached(sql)
-            .map_err(|e| format!("SQLite prepare error: {}", e))?;
+    let stmt_borrow = res.handle.borrow();
+    let any = match stmt_borrow.as_ref() {
+        Some(a) => a,
+        None => return Some(Err("Statement has been finalized".into())),
+    };
+    let stmt_h = match any.downcast_ref::<StmtHandle>() {
+        Some(h) => h,
+        None => return Some(Err("Resource is not a Statement".into())),
+    };
 
-        println!("Executing SQL: {} with params: {:?}", sql, params.len());
-        let changes = stmt
-            .execute(rusqlite::params_from_iter(params))
-            .map_err(|e| format!("SQLite execute error: {}", e))?;
-        let last_id = db.conn.last_insert_rowid();
+    // Get raw DB handle for sqlite3_changes / sqlite3_last_insert_rowid.
+    let db_borrow = stmt_h.db_handle.borrow();
+    let any_db = match db_borrow.as_ref() {
+        Some(a) => a,
+        None => return Some(Err("Database connection is closed".into())),
+    };
+    let db = match any_db.downcast_ref::<DbHandle>() {
+        Some(d) => d,
+        None => return Some(Err("Resource is not a Database".into())),
+    };
+
+    unsafe {
+        let raw_db = db.conn.handle();
+        ffi::sqlite3_reset(stmt_h.raw_stmt);
+        ffi::sqlite3_clear_bindings(stmt_h.raw_stmt);
+
+        if let Err(e) = bind_params(stmt_h.raw_stmt, &param_list) {
+            return Some(Err(e));
+        }
+
+        let rc = ffi::sqlite3_step(stmt_h.raw_stmt);
+        if rc != ffi::SQLITE_DONE && rc != ffi::SQLITE_ROW {
+            return Some(Err(format!("SQLite execute error: code {}", rc)));
+        }
+
+        let changes = ffi::sqlite3_changes(raw_db);
+        let last_id = ffi::sqlite3_last_insert_rowid(raw_db);
 
         let mut result: HashMap<RcStr, Value> = HashMap::new();
         result.insert(Rc::from("changes"), Value::number(changes as f64));
         result.insert(Rc::from("last_id"), Value::number(last_id as f64));
-        Ok(Value::map(result))
-    }))
+        Some(Ok(Value::map(result)))
+    }
 }
 
 /// `__sqlite_get(stmt, params_list)` → map | null  (first row)
@@ -261,35 +260,43 @@ fn sqlite_get(args: &[Value]) -> Option<Result<Value, String>> {
             ));
         }
     };
-    let params = match convert_list_params(&args[1]) {
-        Ok(p) => p,
-        Err(e) => return Some(Err(format!("__sqlite_get(): {}", e))),
+    let param_list = match args[1].as_list() {
+        Some(l) => l.clone(),
+        None => return Some(Err("__sqlite_get() second arg must be a list".into())),
     };
 
-    Some(with_stmt(res, |db, sql| {
-        let mut stmt = db
-            .conn
-            .prepare_cached(sql)
-            .map_err(|e| format!("SQLite prepare error: {}", e))?;
+    let stmt_borrow = res.handle.borrow();
+    let any = match stmt_borrow.as_ref() {
+        Some(a) => a,
+        None => return Some(Err("Statement has been finalized".into())),
+    };
+    let stmt_h = match any.downcast_ref::<StmtHandle>() {
+        Some(h) => h,
+        None => return Some(Err("Resource is not a Statement".into())),
+    };
 
-        let columns: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    unsafe {
+        ffi::sqlite3_reset(stmt_h.raw_stmt);
+        ffi::sqlite3_clear_bindings(stmt_h.raw_stmt);
 
-        let mut rows = stmt
-            .query(rusqlite::params_from_iter(params))
-            .map_err(|e| format!("SQLite query error: {}", e))?;
-
-        match rows
-            .next()
-            .map_err(|e| format!("SQLite row error: {}", e))?
-        {
-            Some(row) => {
-                let map =
-                    row_to_map(row, &columns).map_err(|e| format!("SQLite row error: {}", e))?;
-                Ok(Value::map(map))
-            }
-            None => Ok(Value::null()),
+        if let Err(e) = bind_params(stmt_h.raw_stmt, &param_list) {
+            return Some(Err(e));
         }
-    }))
+
+        let rc = ffi::sqlite3_step(stmt_h.raw_stmt);
+        match rc {
+            ffi::SQLITE_ROW => {
+                let mut map = HashMap::new();
+                for (i, col) in stmt_h.columns.iter().enumerate() {
+                    let val = read_column(stmt_h.raw_stmt, i as i32);
+                    map.insert(Rc::from(col.as_str()), val);
+                }
+                Some(Ok(Value::map(map)))
+            }
+            ffi::SQLITE_DONE => Some(Ok(Value::null())),
+            _ => Some(Err(format!("SQLite query error: code {}", rc))),
+        }
+    }
 }
 
 /// `__sqlite_all(stmt, params_list)` → list of maps
@@ -305,33 +312,47 @@ fn sqlite_all(args: &[Value]) -> Option<Result<Value, String>> {
             ));
         }
     };
-    let params = match convert_list_params(&args[1]) {
-        Ok(p) => p,
-        Err(e) => return Some(Err(format!("__sqlite_all(): {}", e))),
+    let param_list = match args[1].as_list() {
+        Some(l) => l.clone(),
+        None => return Some(Err("__sqlite_all() second arg must be a list".into())),
     };
 
-    Some(with_stmt(res, |db, sql| {
-        let mut stmt = db
-            .conn
-            .prepare_cached(sql)
-            .map_err(|e| format!("SQLite prepare error: {}", e))?;
+    let stmt_borrow = res.handle.borrow();
+    let any = match stmt_borrow.as_ref() {
+        Some(a) => a,
+        None => return Some(Err("Statement has been finalized".into())),
+    };
+    let stmt_h = match any.downcast_ref::<StmtHandle>() {
+        Some(h) => h,
+        None => return Some(Err("Resource is not a Statement".into())),
+    };
 
-        let columns: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    unsafe {
+        ffi::sqlite3_reset(stmt_h.raw_stmt);
+        ffi::sqlite3_clear_bindings(stmt_h.raw_stmt);
 
-        let mut rows = stmt
-            .query(rusqlite::params_from_iter(params))
-            .map_err(|e| format!("SQLite query error: {}", e))?;
+        if let Err(e) = bind_params(stmt_h.raw_stmt, &param_list) {
+            return Some(Err(e));
+        }
 
         let mut results = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .map_err(|e| format!("SQLite row error: {}", e))?
-        {
-            let map = row_to_map(row, &columns).map_err(|e| format!("SQLite row error: {}", e))?;
-            results.push(Value::map(map));
+        loop {
+            let rc = ffi::sqlite3_step(stmt_h.raw_stmt);
+            match rc {
+                ffi::SQLITE_ROW => {
+                    let mut map = HashMap::new();
+                    for (i, col) in stmt_h.columns.iter().enumerate() {
+                        let val = read_column(stmt_h.raw_stmt, i as i32);
+                        map.insert(Rc::from(col.as_str()), val);
+                    }
+                    results.push(Value::map(map));
+                }
+                ffi::SQLITE_DONE => break,
+                _ => return Some(Err(format!("SQLite query error: code {}", rc))),
+            }
         }
-        Ok(Value::list(results))
-    }))
+        Some(Ok(Value::list(results)))
+    }
 }
 
 /// Cursor handle: holds a raw `sqlite3_stmt*` for true row-by-row streaming.

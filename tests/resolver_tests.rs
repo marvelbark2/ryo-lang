@@ -188,6 +188,23 @@ fn resolve_multiple_path_params() {
     );
 }
 
+#[test]
+fn resolve_state_namespace_and_injected_body() {
+    let (_prog, _res) = resolve_ok(
+        r#"
+        server {
+            state {
+                db = { name: "main" }
+            }
+
+            post "/users?q" {
+                return json({ db: state.db.name, q: q ?? "", body: body })
+            }
+        }
+    "#,
+    );
+}
+
 // ── Builtins ───────────────────────────────────────────────────────────────
 
 #[test]

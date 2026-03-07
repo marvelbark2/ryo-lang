@@ -1,0 +1,279 @@
+import { Layout, StatCard, PriorityBadge, TaskRow } from "./components"
+import { all_tasks, task_stats, tasks_by_status } from "./db"
+import { id_stream, priority_labels } from "./streams"
+
+fn render_dashboard(db) {
+  let stats = task_stats(db)
+  let all = all_tasks(db)
+  let labels = priority_labels() |> take(3)
+
+  return html {
+    <Layout title="Dashboard">
+      <h1>Dashboard</h1>
+
+      <div class="stats">
+        <StatCard label="Total" value={stats.total}></StatCard>
+        <StatCard label="Pending" value={stats.pending}></StatCard>
+        <StatCard label="In Progress" value={stats.wip}></StatCard>
+        <StatCard label="Done" value={stats.done}></StatCard>
+      </div>
+
+      <div class="card">
+        <h3>All Tasks</h3>
+        <table>
+          <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+          {
+            for task in all {
+              <TaskRow task={task}></TaskRow>
+            }
+          }
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Priority Legend</h3>
+        <ul>
+          {
+            for lbl in labels {
+              <li><PriorityBadge level={lbl.level}></PriorityBadge> -- Level ${lbl.level}</li>
+            }
+          }
+        </ul>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_tasks(db, filter) {
+  let tasks = tasks_by_status(db, filter)
+
+  return html {
+    <Layout title="Tasks">
+      <h1>Tasks</h1>
+
+      <div class="card">
+        <p>Filter:</p>
+        <p>
+          <a href="/tasks">All</a>
+          <a href="/tasks?status=pending">Pending</a>
+          <a href="/tasks?status=in_progress">In Progress</a>
+          <a href="/tasks?status=done">Done</a>
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Add Task</h3>
+        <form method="POST" action="/tasks/create">
+          <input type="text" name="title" placeholder="Task title..." />
+          <select name="priority">
+            <option value="1">Low</option>
+            <option value="2">Medium</option>
+            <option value="3">High</option>
+          </select>
+          <button type="submit">Add</button>
+        </form>
+      </div>
+
+      {
+        if tasks.len() == 0 {
+          <div class="empty"><p>No tasks found for filter: ${filter}</p></div>
+        } else {
+          <table>
+            <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+            {
+              for task in tasks {
+                <TaskRow task={task}></TaskRow>
+              }
+            }
+          </table>
+        }
+      }
+    </Layout>
+  }
+}
+
+fn render_missing_title() {
+  return html {
+    <Layout title="Error">
+      <div class="error">
+        <h3>Missing Title</h3>
+        <p>Task title is required.</p>
+        <p><a class="action" href="/tasks">Back to tasks</a></p>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_task_created(title, priority) {
+  return html {
+    <Layout title="Created">
+      <div class="card">
+        <h3>Task Created</h3>
+        <p>Title: ${title}</p>
+        <p>Priority: <PriorityBadge level={priority}></PriorityBadge></p>
+        <p><a class="action" href="/tasks">Back to tasks</a></p>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_invalid_task() {
+  return html {
+    <Layout title="Error">
+      <div class="error"><p>Invalid task ID.</p><p><a class="action" href="/tasks">Back</a></p></div>
+    </Layout>
+  }
+}
+
+fn render_missing_task(task_id) {
+  return html {
+    <Layout title="Not Found">
+      <div class="error"><p>Task ${task_id} not found.</p><p><a class="action" href="/tasks">Back</a></p></div>
+    </Layout>
+  }
+}
+
+fn render_task_completed(task) {
+  return html {
+    <Layout title="Completed">
+      <div class="card">
+        <h3>Task Completed</h3>
+        <p>${task.title} has been marked as done.</p>
+        <p><a class="action" href="/tasks">Back to tasks</a></p>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_task_detail(task) {
+  let status_cls = $"badge badge-{task.status}"
+  let pri_text = match task.priority {
+    1 => "Low",
+    2 => "Medium",
+    3 => "High",
+    _ => "Unknown"
+  }
+
+  return html {
+    <Layout title={$"Task {task.id}"}>
+      <h1>Task ${task.id}</h1>
+      <div class="card">
+        <h3>${task.title}</h3>
+        <p>Status: <span class={status_cls}>${task.status}</span></p>
+        <p>Priority: ${pri_text}</p>
+        {
+          if task.status != "done" {
+            <p><a class="action" href={$"/tasks/{task.id}/complete"}>Mark Complete</a></p>
+          } else {
+            <p>This task is already done.</p>
+          }
+        }
+      </div>
+      <p><a class="action" href="/tasks">Back to tasks</a></p>
+    </Layout>
+  }
+}
+
+fn render_stream_demo() {
+  let ids = id_stream(20) |> take(10)
+  let labels = priority_labels() |> take(3)
+  let evens = id_stream(20)
+    |> filter(n => n % 2 == 0)
+    |> take(5)
+
+  return html {
+    <Layout title="Streams">
+      <h1>Stream Demo</h1>
+
+      <div class="card">
+        <h3>ID Stream (take 10 from 1..20)</h3>
+        <p>${ids}</p>
+      </div>
+
+      <div class="card">
+        <h3>Even Numbers (filter + take 5)</h3>
+        <p>${evens}</p>
+      </div>
+
+      <div class="card">
+        <h3>Priority Labels (stream of objects)</h3>
+        <ul>
+          {
+            for p in labels {
+              <li>Level ${p.level}: ${p.label}</li>
+            }
+          }
+        </ul>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_error_demo() {
+  let bad_div = (10 / 0) catch => null
+
+  let a = null
+  let b = null
+  let c = "fallback-value"
+  let chain = a ?? b ?? c
+
+  let parsed_ok = (to_number("42")) catch => -1
+  let parsed_bad = (to_number("not_a_number")) catch => -1
+
+  let status_code = 404
+  let msg = match status_code {
+    200 => "OK",
+    404 => "Not Found",
+    500 => "Server Error",
+    _ => "Unknown"
+  }
+
+  return html {
+    <Layout title="Errors">
+      <h1>Error Handling Demo</h1>
+
+      <div class="card">
+        <h3>Division by Zero</h3>
+        <p>10 / 0 with catch: ${bad_div}</p>
+      </div>
+
+      <div class="card">
+        <h3>Null Coalescing</h3>
+        <p>null ?? null ?? "fallback-value": ${chain}</p>
+      </div>
+
+      <div class="card">
+        <h3>to_number with catch</h3>
+        <p>to_number("42"): ${parsed_ok}</p>
+        <p>to_number("not_a_number"): ${parsed_bad}</p>
+      </div>
+
+      <div class="card">
+        <h3>Match Expression</h3>
+        <p>Status ${status_code}: ${msg}</p>
+      </div>
+    </Layout>
+  }
+}
+
+fn render_about() {
+  return html {
+    <Layout title="About">
+      <h1>About Task Tracker</h1>
+      <div class="card">
+        <p>A full-stack Ryo integration test covering:</p>
+        <ul>
+          <li>SQLite (in-memory) with memo fn for persistence</li>
+          <li>Streams (lazy generators, filter, take, map)</li>
+          <li>Events (TaskCreated, TaskCompleted with handlers)</li>
+          <li>Server-side HTML with components and children</li>
+          <li>Path parameters and query parameters</li>
+          <li>Error handling (catch, null coalescing ??)</li>
+          <li>Match expressions</li>
+          <li>String interpolation</li>
+          <li>JSON API endpoints</li>
+        </ul>
+      </div>
+    </Layout>
+  }
+}

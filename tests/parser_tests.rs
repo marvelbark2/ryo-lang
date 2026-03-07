@@ -121,6 +121,63 @@ fn parse_no_path_params() {
     assert!(prog.server.routes[0].path_params.is_empty());
 }
 
+#[test]
+fn parse_query_params_from_route_pattern() {
+    let prog = parse_ok(r#"server { get "/search?q&limit" { return text(q ?? limit ?? "") } }"#);
+    assert_eq!(prog.server.routes[0].path, "/search");
+    assert_eq!(prog.server.routes[0].query_params, vec!["q", "limit"]);
+}
+
+#[test]
+fn parse_query_params_auto_injects_locals_after_path_params() {
+    let prog = parse_ok(
+        r#"
+        server {
+            get "/users/{id}?tab&sort" {
+                return text(id + ":" + (tab ?? "all") + ":" + (sort ?? "asc"))
+            }
+        }
+    "#,
+    );
+
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    assert!(matches!(&stmts[0], Stmt::Let { name, .. } if name == "id"));
+    assert!(matches!(&stmts[1], Stmt::Let { name, .. } if name == "tab"));
+    assert!(matches!(&stmts[2], Stmt::Let { name, .. } if name == "sort"));
+    assert!(matches!(&stmts[3], Stmt::Return { .. }));
+}
+
+#[test]
+fn parse_type_decl_and_typed_route_body() {
+    let prog = parse_ok(
+        r#"
+        type CreateUser {
+            name: string,
+            age: number?,
+            tags: [string]
+        }
+
+        server {
+            post "/users" body: CreateUser {
+                return json(body)
+            }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.types.len(), 1);
+    assert_eq!(prog.types[0].name, "CreateUser");
+    assert_eq!(prog.types[0].fields.len(), 3);
+    assert_eq!(prog.types[0].fields[0].type_ann, TypeAnnotation::Str);
+    assert_eq!(prog.types[0].fields[1].type_ann, TypeAnnotation::Num);
+    assert!(prog.types[0].fields[1].optional);
+    assert_eq!(
+        prog.types[0].fields[2].type_ann,
+        TypeAnnotation::Array(Box::new(TypeAnnotation::Str))
+    );
+    assert_eq!(prog.server.routes[0].body_type.as_deref(), Some("CreateUser"));
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // FUNCTION DECLARATIONS
 // ═══════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,73 @@
+fn Layout(title, children) {
+  return html {
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>${title} - Task Tracker</title>
+      <link rel="stylesheet" href="/ryo_test_files/tasks_app/public/full_app.css" />
+    </head>
+    <body>
+      <nav>
+        <div class="inner">
+          <a href="/" class="brand">TaskTracker</a>
+          <a href="/">Dashboard</a>
+          <a href="/tasks">Tasks</a>
+          <a href="/stream-demo">Streams</a>
+          <a href="/error-demo">Errors</a>
+          <a href="/about">About</a>
+        </div>
+      </nav>
+      <div class="container">
+        ${children}
+      </div>
+      <footer>
+        <p>Built with Ryo -- SQLite + Streams + Events + SSR</p>
+      </footer>
+    </body>
+    </html>
+  }
+}
+
+fn StatCard(label, value, children) {
+  return html {
+    <div class="stat">
+      <h2>${value}</h2>
+      <p>${label}</p>
+    </div>
+  }
+}
+
+fn PriorityBadge(level, children) {
+  let txt = match level {
+    1 => "Low",
+    2 => "Medium",
+    3 => "High",
+    _ => "?"
+  }
+  let cls = $"pri-{level}"
+
+  return html {
+    <span class={cls}>${txt}</span>
+  }
+}
+
+fn TaskRow(task, children) {
+  let status_cls = $"badge badge-{task.status}"
+  return html {
+    <tr>
+      <td><a class="action" href={$"/tasks/{task.id}"}>${task.id}</a></td>
+      <td>${task.title}</td>
+      <td><span class={status_cls}>${task.status}</span></td>
+      <td><PriorityBadge level={task.priority}></PriorityBadge></td>
+      <td>
+        {
+          if task.status != "done" {
+            <a class="action" href={$"/tasks/{task.id}/complete"}>Complete</a>
+          } else {
+            <span>--</span>
+          }
+        }
+      </td>
+    </tr>
+  }
+}

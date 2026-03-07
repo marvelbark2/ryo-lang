@@ -57,6 +57,9 @@ impl<'a> Formatter<'a> {
             for s in &p.structs {
                 this.struct_decl(s)?;
             }
+            for t in &p.types {
+                this.type_decl(t)?;
+            }
             for f in &p.functions {
                 this.fn_decl(f)?;
             }
@@ -78,6 +81,19 @@ impl<'a> Formatter<'a> {
             .collect::<Vec<_>>()
             .join(", ");
         self.line(format!("StructDecl {} {{ {} }}", s.name, fields_str))
+    }
+
+    fn type_decl(&mut self, t: &TypeDecl) -> fmt::Result {
+        let fields_str = t
+            .fields
+            .iter()
+            .map(|field| {
+                let suffix = if field.optional { "?" } else { "" };
+                format!("{}: {}{}", field.name, field.type_ann, suffix)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.line(format!("TypeDecl {} {{ {} }}", t.name, fields_str))
     }
 
     fn method_decl(&mut self, m: &MethodDecl) -> fmt::Result {
@@ -129,7 +145,22 @@ impl<'a> Formatter<'a> {
     }
 
     fn route(&mut self, r: &RouteDecl) -> fmt::Result {
-        self.line(format!("Route {} {}", fmt_method(r.method), r.path))?;
+        let route_path = if r.query_params.is_empty() {
+            r.path.clone()
+        } else {
+            format!("{}?{}", r.path, r.query_params.join("&"))
+        };
+        let route_sig = if let Some(body_type) = &r.body_type {
+            format!(
+                "Route {} {} body: {}",
+                fmt_method(r.method),
+                route_path,
+                body_type
+            )
+        } else {
+            format!("Route {} {}", fmt_method(r.method), route_path)
+        };
+        self.line(route_sig)?;
         self.with_indent(|this| this.fn_expr(&r.handler))
     }
 

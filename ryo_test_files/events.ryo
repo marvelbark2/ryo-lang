@@ -9,29 +9,25 @@ event Payment {
   currency: str
   method: str?
 
-  handlers {
-
-    // 1️⃣ Receipt / notification
-    (p) {
-     // sleep(3000) // simulate async work like sending an email
-      print($"receipt: payment={p.id} {p.amount} {p.currency}")
-    }
-
-    // 2️⃣ Fraud rule
-    (p) where p.amount >= 1000 {
-      print($"fraud check: big payment {p.amount} {p.currency}")
-    }
-
-    // 3️⃣ Analytics pipeline
-    (p)
-      |> filter(x => x.amount > 0)
-      |> map(p => {
-           id: p.id,
-           cents: p.amount * 100,
-           currency: p.currency
-         })
-      |> each(x => print($"revenue +{x.cents} cents ({x.currency})"))
+  // 1️⃣ Receipt / notification
+  on (p) {
+   // sleep(3000) // simulate async work like sending an email
+    print($"receipt: payment={p.id} {p.amount} {p.currency}")
   }
+
+  // 2️⃣ Fraud rule
+  on (p) where p.amount >= 1000 {
+    print($"fraud check: big payment {p.amount} {p.currency}")
+  }
+
+  // 3️⃣ Analytics pipeline
+  on (p) |> filter(x => x.amount > 0)
+    |> map(p => {
+         id: p.id,
+         cents: p.amount * 100,
+         currency: p.currency
+       })
+    |> each(x => print($"revenue +{x.cents} cents ({x.currency})"))
 }
 
 

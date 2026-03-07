@@ -48,6 +48,7 @@ pub enum TokenKind {
     KwImport,
     KwFrom,
     KwDefer,
+    KwType,
     KwStruct,
     KwEvent,
     KwWhere,

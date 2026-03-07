@@ -1,0 +1,17 @@
+fn id_stream(max) {
+  return stream {
+    let i = 1
+    while i <= max {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+fn priority_labels() {
+  return stream {
+    emit { level: 1, label: "Low" }
+    emit { level: 2, label: "Medium" }
+    emit { level: 3, label: "High" }
+  }
+}

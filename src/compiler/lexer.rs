@@ -387,6 +387,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "import" => KwImport,
         "from" => KwFrom,
         "defer" => KwDefer,
+        "type" => KwType,
         "struct" => KwStruct,
         "event" => KwEvent,
         "where" => KwWhere,

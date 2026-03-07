@@ -719,8 +719,17 @@ pub fn check_type(
             }
         }
         TypeAnnotation::Num => val.as_number().is_some(),
+        TypeAnnotation::Array(inner) => {
+            if let Some(list) = val.as_list() {
+                list.iter()
+                    .all(|item| check_type(item, inner, param_name).is_ok())
+            } else {
+                false
+            }
+        }
         TypeAnnotation::List => val.as_list().is_some(),
         TypeAnnotation::Map => val.as_map().is_some(),
+        TypeAnnotation::Type(_) => val.as_map().is_some(),
         TypeAnnotation::Struct(expected_name) => {
             if let Some(inst) = val.as_struct_instance() {
                 inst.type_name == *expected_name

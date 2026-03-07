@@ -438,6 +438,32 @@ fn html_for_in_empty_list() {
     assert_eq!(result, "<ul></ul>");
 }
 
+#[test]
+fn html_for_in_loop_inside_helper_function() {
+    let result = eval_html(
+        r#"
+        fn render_list(items) {
+            return html {
+                <ul>
+                    {
+                        for item in items {
+                            <li>${item}</li>
+                        }
+                    }
+                </ul>
+            }
+        }
+
+        server { get "/" {
+            return render_list([1, 2, 3])
+        } }
+    "#,
+    );
+    assert!(result.contains("<li>1</li>"));
+    assert!(result.contains("<li>2</li>"));
+    assert!(result.contains("<li>3</li>"));
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // COMPONENT TESTS
 // ═══════════════════════════════════════════════════════════════════════════
@@ -842,7 +868,7 @@ fn run_route_n(src: &str, n: usize) -> Value {
 
 #[test]
 fn html_full_file_status_route() {
-    let src = std::fs::read_to_string("ryo_test_file/html.ryo").expect("read html.ryo");
+    let src = std::fs::read_to_string("ryo_test_files/html.ryo").expect("read html.ryo");
     // Route 2 is GET /status (0=/, 1=/escape, 2=/status)
     let val = run_route_n(&src, 2);
     let result = val.as_html().expect("Expected HTML");
@@ -855,7 +881,7 @@ fn html_full_file_status_route() {
 
 #[test]
 fn html_full_file_home_route() {
-    let src = std::fs::read_to_string("ryo_test_file/html.ryo").expect("read html.ryo");
+    let src = std::fs::read_to_string("ryo_test_files/html.ryo").expect("read html.ryo");
     let val = run_route_n(&src, 0);
     let result = val.as_html().expect("Expected HTML");
     println!("HOME ROUTE: {result}");

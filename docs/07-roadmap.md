@@ -74,9 +74,9 @@ Fill the gaps in control flow and error handling.
 | Event guards (`where` clause)              | ✅ Done | P0     |
 | Event pipeline handlers                    | ✅ Done | P0     |
 | EventBus (concurrent async dispatch)       | ✅ Done | P0     |
-| Implicit return (last expr)                | ❌ Todo | P1     |
+| Implicit return (last expr)                | ✅ Done | P1     |
 | Ternary `a ? b : c`                        | ❌ Todo | P1     |
-| Error object shape (`e.message`, `e.code`) | ❌ Todo | P1     |
+| Error object shape (`e.message`, `e.code`) | ✅ Done | P1     |
 
 ---
 
@@ -91,18 +91,18 @@ Complete web server capabilities.
 | `post / put / delete / patch` methods | ✅ Done | P0     |
 | `head / options` methods              | ✅ Done | P0     |
 | Path params `{id}` auto-extraction    | ✅ Done | P0     |
-| Query params `?name` auto-extraction  | ❌ Todo | P0     |
+| Query params `?name` auto-extraction  | ✅ Done | P0     |
 | `req.method`, `req.path`              | ✅ Done | P0     |
 | Route matching (exact + pattern)      | ✅ Done | P0     |
 | Auto-response normalization           | ✅ Done | P0     |
-| `req.body` parsing                    | ❌ Todo | P0     |
+| `req.body` parsing                    | ✅ Done | P0     |
 | Status codes `json(data, 404)`        | ❌ Todo | P0     |
 | `redirect(url)`                       | ❌ Todo | P1     |
 | `file(path)` response                 | ❌ Todo | P1     |
 | Custom `headers { }` block            | ❌ Todo | P1     |
-| `static "/dir"` for static files      | ❌ Todo | P1     |
+| `static "/dir"` for static files      | ✅ Done | P1     |
 | `req.headers` access                  | ❌ Todo | P1     |
-| Middleware `use`                      | ❌ Todo | P2     |
+| Middleware `use`                      | ✅ Done | P2     |
 
 ---
 
@@ -134,12 +134,12 @@ Optional types for automatic request validation.
 
 | Feature                        | Status | Target |
 | ------------------------------ | ------ | ------ |
-| `type` declarations            | ❌ Todo | P1     |
-| `body: Type` on routes         | ❌ Todo | P1     |
-| Auto 400 on validation failure | ❌ Todo | P1     |
-| Optional fields `field: type?` | ❌ Todo | P1     |
-| Array types `[string]`         | ❌ Todo | P2     |
-| Nested types                   | ❌ Todo | P2     |
+| `type` declarations            | ✅ Done | P1     |
+| `body: Type` on routes         | ✅ Done | P1     |
+| Auto 400 on validation failure | ✅ Done | P1     |
+| Optional fields `field: type?` | ✅ Done | P1     |
+| Array types `[string]`         | ✅ Done | P2     |
+| Nested types                   | ✅ Done | P2     |
 
 ---
 
@@ -149,13 +149,13 @@ Optional types for automatic request validation.
 
 Multi-file projects and standard library.
 
-| Feature                                | Status | Target |
-| -------------------------------------- | ------ | ------ |
-| `import { x } from "./file"`           | ❌ Todo | P1     |
-| Standard library (string, array, math) | ❌ Todo | P2     |
-| `fetch()` for HTTP calls               | ❌ Todo | P2     |
-| `db.*` built-in database layer         | ❌ Todo | P2     |
-| `log()` built-in                       | ❌ Todo | P1     |
+| Feature                                | Status  | Target |
+| -------------------------------------- | ------- | ------ |
+| `import { x } from "./file"`           | ✅ Done  | P1     |
+| Standard library (string, array, math) | Partial | P2     |
+| `fetch()` for HTTP calls               | ❌ Todo  | P2     |
+| `db.*` built-in database layer         | ❌ Todo  | P2     |
+| `log()` built-in                       | ❌ Todo  | P1     |
 
 ---
 

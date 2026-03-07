@@ -1,0 +1,27 @@
+event TaskCreated {
+  title: str
+  priority: num
+
+  on (e) {
+    print($"[event] Task created: '{e.title}' priority={e.priority}")
+
+    if e.priority >= 3 {
+      print($"[event] High priority task created: '{e.title}' priority={e.priority}")
+    }
+  }
+
+  on (e) {
+    e
+      |> map(x => { title: x.title, p: x.priority })
+      |> each(x => print($"analytics: {x.title} {x.p}"))
+  }
+}
+
+event TaskCompleted {
+  id: num
+  title: str
+
+  on (e) {
+    print($"[event] Task #{e.id} completed: '{e.title}'")
+  }
+}

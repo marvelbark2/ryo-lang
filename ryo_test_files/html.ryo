@@ -3,14 +3,17 @@
 
 // ── Components ───────────────────────────────────────────────
 
-fn Layout(x, children) {
+fn Layout(title, children) {
   return html {
     <html>
-    <head><title>Texam</title></head>
+    <head>
+      <title>${title}</title>
+      <link rel="stylesheet" href="/ryo_test_files/public/styles.css" />
+    </head>
     <body>
       <nav><a href="/">Home</a> <a href="/users">Users</a> <a href="/about">About</a></nav>
       <hr>
-      ${children}
+      <div class="container">${children}</div>
       <footer><p>Powered by Ryo</p></footer>
     </body>
     </html>
@@ -33,12 +36,12 @@ fn Badge(label, children) {
 // ─── Server ──────────────────────────────────────────────────
 
 server {
-
+  static "/ryo_test_files/public"
   // ── Basic HTML ─────────────────────────────────────────────
   get "/" {
     let app_name = "Ryo"
     return html {
-      <Layout x={app_name}>
+      <Layout title={app_name}>
         <h1>${app_name}</h1>
         <p>Server-side HTML rendering with zero build step.</p>
       </Layout>
@@ -59,11 +62,11 @@ server {
   }
 
   // ── Conditionals ───────────────────────────────────────────
-  get "/status" {
-    let logged_in = true
-    let is_admin = false
+  get "/status/{is_admin_q}" {
+    let logged_in = is_admin_q == "true" || is_admin_q == "false"
+    let is_admin = is_admin_q == "true"
     return html {
-      <Layout x="Status">
+      <Layout title="Status">
         {
           if logged_in {
             <p>Welcome back!</p>
@@ -90,7 +93,7 @@ server {
       { name: "Grace", role: "user" }
     ]
     return html {
-      <Layout x="Users">
+      <Layout title="Users">
         <h1>Users</h1>
         <ul>
           {
@@ -113,11 +116,11 @@ server {
     let disabled = false
     let cls = "btn-primary"
     return html {
-      <div>
+      <Layout title="Toggle">
         <button class={cls} disabled={disabled}>Click me</button>
         <input type="text" required={enabled} />
         <input type="password" hidden={disabled} />
-      </div>
+      </Layout>
     }
   }
 
@@ -138,7 +141,7 @@ server {
   // ── Nested Components ──────────────────────────────────────
   get "/about" {
     return html {
-      <Layout x="About">
+      <Layout title="About">
         <Card title="What is Ryo?">
           <p>A language for building web servers.</p>
           <p>HTML is a first-class value.</p>

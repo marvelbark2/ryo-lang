@@ -317,7 +317,7 @@ server {
     }
   }
 
-  post "/users" body: User {
+  post "/users" {
     let saved = db.insert("users", body)
     return redirect("/users")
   }

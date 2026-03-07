@@ -143,11 +143,9 @@ server {
 
 ## 5.2 — `body: Type` on Routes
 
-### What's Missing
+Implemented: routes can now declare request body shapes with `body: TypeName`, and the runtime validates incoming data before handler execution.
 
-POST routes can't declare what body shape they expect.
-
-### Target Syntax
+### Syntax
 
 ```ryo
 type User {

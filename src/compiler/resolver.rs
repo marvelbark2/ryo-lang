@@ -31,6 +31,7 @@ pub struct Resolver {
     module_aliases: HashSet<String>,
     // known server state variable names
     state_vars: HashSet<String>,
+    route_injected_vars: HashSet<String>,
     in_function: bool,
     // OUTPUT: node id -> where to read/write at runtime
     pub resolutions: HashMap<ExprId, VarRef>,
@@ -54,6 +55,7 @@ impl Resolver {
             event_names: HashSet::new(),
             module_aliases: HashSet::new(),
             state_vars: HashSet::new(),
+            route_injected_vars: HashSet::new(),
             next_slot: 0,
             resolutions: HashMap::new(),
             call_resolutions: HashMap::new(),
@@ -369,6 +371,8 @@ impl AstPass for Resolver {
             || self.fn_indices.contains_key(name)
             || self.module_aliases.contains(name)
             || self.state_vars.contains(name)
+            || (!self.state_vars.is_empty() && name == "state")
+            || self.route_injected_vars.contains(name)
         {
             return Ok(());
         }
@@ -382,6 +386,20 @@ impl AstPass for Resolver {
 
     fn on_state_var(&mut self, name: &str) -> Result<(), Self::Err> {
         self.state_vars.insert(name.to_string());
+        Ok(())
+    }
+
+    fn on_route_start(&mut self, r: &RouteDecl) -> Result<(), Self::Err> {
+        self.route_injected_vars.clear();
+        self.route_injected_vars.insert("body".to_string());
+        for name in &r.query_params {
+            self.route_injected_vars.insert(name.clone());
+        }
+        Ok(())
+    }
+
+    fn on_route_end(&mut self, _r: &RouteDecl) -> Result<(), Self::Err> {
+        self.route_injected_vars.clear();
         Ok(())
     }
 

@@ -1460,6 +1460,7 @@ fn exec_member_access_on_non_map() {
         "Unexpected error: {}",
         err
     );
+    assert!(err.contains("variable 'x'"), "Unexpected error: {}", err);
 }
 
 #[test]

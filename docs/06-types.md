@@ -1,6 +1,6 @@
 # Types & Validation
 
-Ryo has optional type declarations that serve one primary purpose: **automatic request body validation**.
+Ryo supports declared object-like types and route-level request body validation. The HTTP runtime parses request bodies, validates them against `body: TypeName` when present, and exposes the validated value through `body` and `req.body`.
 
 ---
 
@@ -18,27 +18,27 @@ type User {
 
 ### Base Types
 
-| Type | Values |
-|---|---|
+| Type     | Values          |
+| -------- | --------------- |
 | `string` | `"hello"`, `""` |
-| `number` | `42`, `3.14` |
-| `bool` | `true`, `false` |
+| `number` | `42`, `3.14`    |
+| `bool`   | `true`, `false` |
 
 ### Modifiers
 
-| Syntax | Meaning |
-|---|---|
-| `field: string` | Required — must be present and non-null |
-| `field: string?` | Optional — can be null or missing |
-| `field: [string]` | Array of strings |
-| `field: [number]` | Array of numbers |
-| `field: Address` | Nested type reference |
+| Syntax            | Meaning                                 |
+| ----------------- | --------------------------------------- |
+| `field: string`   | Required — must be present and non-null |
+| `field: string?`  | Optional — can be null or missing       |
+| `field: [string]` | Array of strings                        |
+| `field: [number]` | Array of numbers                        |
+| `field: Address`  | Nested type reference                   |
 
 ---
 
-## Auto-Validation on Routes
+## Route Validation
 
-Attach a type to a route's body with `body: TypeName`:
+Attach a type to a route body with `body: TypeName`:
 
 ```ryo
 type CreateUser {
@@ -49,15 +49,14 @@ type CreateUser {
 
 server {
   post "/users" body: CreateUser {
-    // body is guaranteed to match CreateUser here
-    // if it doesn't match, Ryo auto-responds with 400
+    // body now matches CreateUser here
     let saved = db.insert("users", body)
     return json(saved, 201)
   }
 }
 ```
 
-### What Happens On Mismatch
+### Validation Failure Response
 
 If the client sends:
 
@@ -76,7 +75,7 @@ Ryo automatically responds with:
 }
 ```
 
-**Status code: 400. No developer code needed.**
+Ryo returns this response with HTTP status `400`.
 
 ---
 
@@ -119,6 +118,16 @@ post "/orders" body: CreateOrder {
 }
 ```
 
+### Coercion Rules
+
+When a route body is typed, Ryo will coerce string inputs into scalar types when possible:
+
+- `"42"` -> `int` or `number`
+- `"3.14"` -> `number`
+- `"true"` / `"false"` -> `bool`
+
+This is mainly useful for `application/x-www-form-urlencoded` form submissions, where values arrive as strings.
+
 ---
 
 ## Query Parameter Types (Future)
@@ -153,7 +162,7 @@ server {
     return json(db.find("users"))
   }
 
-  get "/users/:id" {
+  get "/users/{id}" {
     let user = db.find("users", id) catch |e| {
       return json({ error: "not found" }, 404)
     }
@@ -164,21 +173,21 @@ server {
     return json(db.insert("users", body), 201)
   }
 
-  put "/users/:id" body: User {
+  put "/users/{id}" body: User {
     let updated = db.update("users", id, body) catch |e| {
       return json({ error: "not found" }, 404)
     }
     return json(updated)
   }
 
-  patch "/users/:id" body: UpdateUser {
+  patch "/users/{id}" body: UpdateUser {
     let updated = db.update("users", id, body) catch |e| {
       return json({ error: "not found" }, 404)
     }
     return json(updated)
   }
 
-  delete "/users/:id" {
+  delete "/users/{id}" {
     db.delete("users", id) catch |e| {
       return json({ error: "not found" }, 404)
     }

@@ -107,9 +107,7 @@ fn parse_event_with_handler() {
         event Alert {
             level: str
             message: str
-            handlers {
-                (a) { print(a.message) }
-            }
+            on (a) { print(a.message) }
         }
         server { get "/" { return text("ok") } }
     "#;
@@ -124,9 +122,7 @@ fn parse_event_with_guarded_handler() {
     let src = r#"
         event Payment {
             amount: num
-            handlers {
-                (p) where p.amount >= 100 { print("big payment") }
-            }
+            on (p) where p.amount >= 100 { print("big payment") }
         }
         server { get "/" { return text("ok") } }
     "#;
@@ -148,10 +144,8 @@ fn parse_event_multiple_handlers() {
         event Payment {
             amount: num
             currency: str
-            handlers {
-                (p) { print(p.amount) }
-                (p) where p.amount >= 1000 { print("big") }
-            }
+            on (p) { print(p.amount) }
+            on (p) where p.amount >= 1000 { print("big") }
         }
         server { get "/" { return text("ok") } }
     "#;
@@ -170,11 +164,9 @@ fn resolve_event_handlers_get_local_count() {
     let src = r#"
         event Alert {
             message: str
-            handlers {
-                (a) {
-                    let msg = a.message
-                    print(msg)
-                }
+            on (a) {
+                let msg = a.message
+                print(msg)
             }
         }
         server { get "/" { return text("ok") } }
@@ -209,9 +201,7 @@ fn exec_emit_basic_event_no_error() {
     let src = r#"
         event Alert {
             message: str
-            handlers {
-                (a) { print(a.message) }
-            }
+            on (a) { print(a.message) }
         }
         server {
             get "/" {
@@ -232,9 +222,7 @@ fn exec_emit_event_handler_receives_fields() {
         event Order {
             item: str
             qty: num
-            handlers {
-                (o) { print(o.item) }
-            }
+            on (o) { print(o.item) }
         }
         server {
             get "/" {
@@ -254,9 +242,7 @@ fn exec_emit_event_guard_filters_handler() {
     let src = r#"
         event Payment {
             amount: num
-            handlers {
-                (p) where p.amount >= 1000 { print("big") }
-            }
+            on (p) where p.amount >= 1000 { print("big") }
         }
         server {
             get "/" {
@@ -275,9 +261,7 @@ fn exec_emit_event_guard_passes() {
     let src = r#"
         event Payment {
             amount: num
-            handlers {
-                (p) where p.amount >= 1000 { print("big payment detected") }
-            }
+            on (p) where p.amount >= 1000 { print("big payment detected") }
         }
         server {
             get "/" {
@@ -297,10 +281,8 @@ fn exec_emit_event_multiple_handlers() {
         event Alert {
             level: str
             message: str
-            handlers {
-                (a) { print(a.level) }
-                (a) { print(a.message) }
-            }
+            on (a) { print(a.level) }
+            on (a) { print(a.message) }
         }
         server {
             get "/" {
@@ -335,12 +317,10 @@ fn exec_emit_event_handler_with_let() {
     let src = r#"
         event Signup {
             name: str
-            handlers {
-                (s) {
-                    let greeting = "Welcome"
-                    print(greeting)
-                    print(s.name)
-                }
+            on (s) {
+                let greeting = "Welcome"
+                print(greeting)
+                print(s.name)
             }
         }
         server {
@@ -360,9 +340,7 @@ fn exec_emit_event_multiple_emits() {
     let src = r#"
         event Log {
             msg: str
-            handlers {
-                (l) { print(l.msg) }
-            }
+            on (l) { print(l.msg) }
         }
         server {
             get "/" {
@@ -383,9 +361,7 @@ fn exec_emit_event_optional_field_null() {
         event Notif {
             title: str
             body: str?
-            handlers {
-                (n) { print(n.title) }
-            }
+            on (n) { print(n.title) }
         }
         server {
             get "/" {
@@ -408,9 +384,7 @@ fn server_emit_queues_pending_events() {
     let src = r#"
         event Alert {
             message: str
-            handlers {
-                (a) { print(a.message) }
-            }
+            on (a) { print(a.message) }
         }
         server {
             get "/test" {
@@ -433,7 +407,7 @@ fn server_emit_queues_pending_events() {
 #[test]
 fn server_emit_multiple_events_queued() {
     let src = r#"
-        event Log { msg: str handlers { (l) { print(l.msg) } } }
+        event Log { msg: str on (l) { print(l.msg) } }
         server {
             get "/test" {
                 emit Log { msg: "a" }
@@ -454,7 +428,7 @@ fn server_emit_event_fields_preserved() {
         event Payment {
             amount: num
             currency: str
-            handlers { (p) { print(p.amount) } }
+            on (p) { print(p.amount) }
         }
         server {
             get "/pay" {
@@ -507,10 +481,8 @@ fn registry_stores_event_handlers() {
     let src = r#"
         event Foo {
             x: num
-            handlers {
-                (f) { print(f.x) }
-                (f) where f.x > 10 { print("big") }
-            }
+            on (f) { print(f.x) }
+            on (f) where f.x > 10 { print("big") }
         }
         server { get "/" { return text("ok") } }
     "#;

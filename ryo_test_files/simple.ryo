@@ -4,14 +4,26 @@ fn greeting(name: str) {
 
 fn Greeting(name, children) {
   let msg = $"Hello {name}"
-  return html { <p>${msg}</p> }
+  html { <p>${msg}</p> }
+}
+
+fn calculate_sum_and_product(a, b) {
+  let sum = a + b
+  let product = a * b
+  sum + product
 }
 
 server {
   get "/" {
     let name = "Ryo"
-    return html { <Greeting name={name}></Greeting> }
+    html { <Greeting name={name}></Greeting> }
   }
+
+  get "/test-sum-product" {
+    let result = calculate_sum_and_product(3, 4)
+    return text($"Result: {result}")
+  }
+
   get "/ping" {
     let add = (a, b) => a + b
     let arr = [1, 2, 3]

@@ -34,13 +34,20 @@ fn greet(name) {
 
 // 4. Server block
 server {
+  state {
+    greeting = "Hello"
+  }
+
   get "/hello?name" {
-    return text(greet(name))
+    let who = name ?? "world"
+    return text(state.greeting + " " + greet(who))
   }
 }
 ```
 
 The `server` block is the entry point. When you run a `.ryo` file, Ryo starts an HTTP server and registers all the routes declared inside.
+
+Route handlers can access path params and declared query params as locals. Request bodies are also exposed automatically through the injected `body` value, and through `req.body` when the handler takes `(req)`.
 
 ---
 
