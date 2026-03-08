@@ -30,12 +30,14 @@ stream fn fibonacci(limit) {
 stream fn slow_fibonacci(limit, delay_ms) {
   let a = 0
   let b = 1
+  let i = 0
   while a <= limit {
     sleep(delay_ms)
-    emit a
+    emit [i, a]
     let tmp = a + b
     a = b
     b = tmp
+    i = i + 1
   }
 }
 

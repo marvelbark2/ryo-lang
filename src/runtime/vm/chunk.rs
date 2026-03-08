@@ -64,6 +64,12 @@ impl Chunk {
         at
     }
 
+    pub fn write_jump_if_true(&mut self, span: Option<Span>) -> usize {
+        let at = self.code.len();
+        self.write(OpCode::JumpIfTrue(u32::MAX), span);
+        at
+    }
+
     pub fn write_jump_if_not_null(&mut self, span: Option<Span>) -> usize {
         let at = self.code.len();
         self.write(OpCode::JumpIfNotNull(u32::MAX), span);
@@ -74,6 +80,7 @@ impl Chunk {
         let target = target as u32;
         match &mut self.code[at] {
             OpCode::JumpIfFalse(t)
+            | OpCode::JumpIfTrue(t)
             | OpCode::JumpIfNotNull(t)
             | OpCode::Jump(t)
             | OpCode::PushCatch(t) => *t = target,
@@ -128,8 +135,8 @@ impl Chunk {
             let can_fuse_2 = can_fuse_1 && i + 2 < len && !is_target[i + 2];
 
             // ── 3-wide: GetLocal + Constant + (Lte|Lt|Sub|Add) ──────
-            if can_fuse_2 {
-                if let (OpCode::GetLocal(slot), OpCode::Constant(ci)) =
+            if can_fuse_2
+                && let (OpCode::GetLocal(slot), OpCode::Constant(ci)) =
                     (self.code[i], self.code[i + 1])
                 {
                     let fused = match self.code[i + 2] {
@@ -147,7 +154,6 @@ impl Chunk {
                         continue;
                     }
                 }
-            }
 
             if can_fuse_1 {
                 // NOTE: JumpIfFalse + Pop → JumpIfFalsePop is UNSAFE in
@@ -156,24 +162,22 @@ impl Chunk {
                 // Fusing would cause a double-pop on the false branch.
 
                 // ── GetLocal + Return → ReturnLocal ─────────────────
-                if let OpCode::GetLocal(slot) = self.code[i] {
-                    if matches!(self.code[i + 1], OpCode::Return) {
+                if let OpCode::GetLocal(slot) = self.code[i]
+                    && matches!(self.code[i + 1], OpCode::Return) {
                         self.code[i] = OpCode::ReturnLocal(slot);
                         self.code[i + 1] = OpCode::Nop;
                         i += 2;
                         continue;
                     }
-                }
 
                 // ── Constant + Return → ReturnConstant ──────────────
-                if let OpCode::Constant(ci) = self.code[i] {
-                    if matches!(self.code[i + 1], OpCode::Return) {
+                if let OpCode::Constant(ci) = self.code[i]
+                    && matches!(self.code[i + 1], OpCode::Return) {
                         self.code[i] = OpCode::ReturnConstant(ci);
                         self.code[i + 1] = OpCode::Nop;
                         i += 2;
                         continue;
                     }
-                }
 
                 // NOTE: Call + Return → TailCall is UNSAFE without a
                 // proper tail-call implementation that reuses the frame.
@@ -235,6 +239,7 @@ fn jump_target(op: OpCode) -> Option<u32> {
     match op {
         OpCode::Jump(t)
         | OpCode::JumpIfFalse(t)
+        | OpCode::JumpIfTrue(t)
         | OpCode::JumpIfNotNull(t)
         | OpCode::PushCatch(t)
         | OpCode::JumpIfFalsePop(t) => Some(t),
@@ -255,6 +260,7 @@ fn remap_jump_targets(op: &mut OpCode, remap: &[u32], final_len: u32) {
     match op {
         OpCode::Jump(t)
         | OpCode::JumpIfFalse(t)
+        | OpCode::JumpIfTrue(t)
         | OpCode::JumpIfNotNull(t)
         | OpCode::PushCatch(t)
         | OpCode::JumpIfFalsePop(t) => remap_one(t),

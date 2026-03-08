@@ -25,7 +25,7 @@ fn run_route(src: &str) -> Result<Value, String> {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    exec.execute_fn(&route.handler)
+    futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
 /// Execute route and extract HTML string
@@ -53,8 +53,7 @@ fn eval_html_with_chunks(src: &str) -> (String, Vec<String>) {
     );
     exec.enable_html_chunk_recording();
 
-    let val = exec
-        .execute_fn(&route.handler)
+    let val = futures::executor::block_on(exec.execute_fn(&route.handler))
         .expect("Route execution failed");
     let html = val
         .as_html()
@@ -150,7 +149,7 @@ fn html_deferred_component_renders_like_normal_component_for_now() {
         server { get "/" { return html { <div><@Comments post_id={42} /></div> } } }
     "#,
     );
-    assert_eq!(result, "<div><section>Comments for42</section></div>");
+    assert_eq!(result, "<div><section>Comments for 42</section></div>");
 }
 
 #[test]
@@ -204,9 +203,8 @@ fn html_deferred_component_records_shell_and_component_chunks() {
         chunks[0],
         "<div><h1>Head</h1><div id=\"ryo-d-0\" style=\"display:contents\"></div><footer>Tail</footer></div>"
     );
-    assert!(chunks[1].contains("<template id=\"ryo-t-0\">"));
+    assert!(chunks[1].contains("<div id=\"ryo-content-0\""));
     assert!(chunks[1].contains("<section>Comments</section>"));
-    assert!(chunks[1].contains("ryo-d-0"));
 }
 
 #[test]
@@ -341,7 +339,8 @@ fn html_deferred_chunks_stream_through_channel_incrementally() {
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
 
-        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+        let _val = futures::executor::block_on(exec.execute_fn(&handler))
+            .expect("Route execution failed");
         tx.send(()).unwrap();
     });
 
@@ -440,7 +439,8 @@ fn html_deferred_channel_shell_arrives_before_slow_component() {
         let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
-        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+        let _val = futures::executor::block_on(exec.execute_fn(&handler))
+            .expect("Route execution failed");
     });
 
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1192,7 +1192,7 @@ server {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    let val = exec.execute_fn(&route.handler).expect("Execute failed");
+    let val = futures::executor::block_on(exec.execute_fn(&route.handler)).expect("Execute failed");
     let result = val.as_html().expect("Expected HTML");
     println!("FULL RENDER: {}", result);
     // Title should contain "Status", not the children
@@ -1227,7 +1227,7 @@ fn run_route_n(src: &str, n: usize) -> Value {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    exec.execute_fn(&route.handler).expect("Execute failed")
+    futures::executor::block_on(exec.execute_fn(&route.handler)).expect("Execute failed")
 }
 
 #[test]
@@ -1289,9 +1289,8 @@ fn html_streamed_for_produces_chunks_per_iteration() {
     assert!(chunks[0].contains("<h1>Table</h1>"));
     assert!(chunks[0].contains("ryo-for-0"));
     assert!(chunks[0].contains("<footer>end</footer>"));
-    // Each row is a template/script swap chunk
+    // Each row is a plain HTML chunk (no JS — developer provides their own swap logic)
     assert!(chunks[1].contains("<tr><td>1</td></tr>"));
-    assert!(chunks[1].contains("<template>"));
     assert!(chunks[2].contains("<tr><td>2</td></tr>"));
     assert!(chunks[3].contains("<tr><td>3</td></tr>"));
 }
@@ -1394,7 +1393,8 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
         let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
-        let _val = exec.execute_fn(&handler).expect("Route execution failed");
+        let _val = futures::executor::block_on(exec.execute_fn(&handler))
+            .expect("Route execution failed");
     });
 
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1425,7 +1425,6 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
             second.contains("<p>10</p>"),
             "first row should contain p>10"
         );
-        assert!(second.contains("<template>"), "row should be a swap chunk");
         assert!(
             first_row_time.as_millis() >= 150,
             "First row arrived in {}ms — expected stream work after shell flush",

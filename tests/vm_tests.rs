@@ -22,8 +22,8 @@ fn parse_program(src: &str) -> ryo_lang::compiler::ast::Program {
     parser.parse_program().expect("Parse failed")
 }
 
-#[test]
-fn vm_exec_arithmetic_return() {
+#[tokio::test]
+async fn vm_exec_arithmetic_return() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { return 1 + 2 * 3 } }
@@ -32,13 +32,13 @@ fn vm_exec_arithmetic_return() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(7.0));
 }
 
-#[test]
-fn vm_exec_string_concat_return() {
+#[tokio::test]
+async fn vm_exec_string_concat_return() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { return "ryo" + "-lang" } }
@@ -47,13 +47,13 @@ fn vm_exec_string_concat_return() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_str_val(), Some("ryo-lang"));
 }
 
-#[test]
-fn vm_exec_for_in_supported() {
+#[tokio::test]
+async fn vm_exec_for_in_supported() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { let sum = 0; for x in [1,2,3] { sum = sum + x } return sum } }
@@ -62,13 +62,13 @@ fn vm_exec_for_in_supported() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(6.0));
 }
 
-#[test]
-fn vm_exec_let_and_assign() {
+#[tokio::test]
+async fn vm_exec_let_and_assign() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { let x = 1; x = x + 2; return x } }
@@ -77,13 +77,13 @@ fn vm_exec_let_and_assign() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(3.0));
 }
 
-#[test]
-fn vm_exec_if_else_branching() {
+#[tokio::test]
+async fn vm_exec_if_else_branching() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { if (1 < 2) { return 10 } else { return 20 } } }
@@ -92,13 +92,13 @@ fn vm_exec_if_else_branching() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(10.0));
 }
 
-#[test]
-fn vm_exec_while_loop_continue_break() {
+#[tokio::test]
+async fn vm_exec_while_loop_continue_break() {
     let handler = parse_first_route_handler(
         r#"
         server {
@@ -119,13 +119,13 @@ fn vm_exec_while_loop_continue_break() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(23.0));
 }
 
-#[test]
-fn vm_exec_builtin_call_text() {
+#[tokio::test]
+async fn vm_exec_builtin_call_text() {
     let handler = parse_first_route_handler(
         r#"
         server { get "/" { return text("hello") } }
@@ -134,14 +134,14 @@ fn vm_exec_builtin_call_text() {
 
     let chunk = compile_fn_expr(&handler).expect("Compile failed");
     let mut vm = Vm::new();
-    let out = vm.execute(&chunk).expect("VM execute failed");
+    let out = vm.execute(&chunk).await.expect("VM execute failed");
 
     let r = out.as_response().expect("Expected Response");
     assert_eq!(r.body, "hello");
 }
 
-#[test]
-fn vm_exec_user_function_call() {
+#[tokio::test]
+async fn vm_exec_user_function_call() {
     let program = parse_program(
         r#"
         fn add(a, b) {
@@ -158,6 +158,7 @@ fn vm_exec_user_function_call() {
     let mut vm = Vm::with_functions(funcs);
     let out = vm
         .execute_fn_expr(&route.handler)
+        .await
         .expect("VM execute failed");
 
     assert_eq!(out.as_number(), Some(42.0));

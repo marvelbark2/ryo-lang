@@ -6,6 +6,7 @@ CARGO    := cargo
 BIN      := ./target/release/ryo-lang
 BIN_DBG  := ./target/debug/ryo-lang
 PORT     := 8080
+BIN      := ./target/release/ryo-lang
 DIR_TESTS := ryo_test_files
 
 # ─── Build ────────────────────────────────────────────────────
@@ -118,3 +119,44 @@ help:                           ## Show this help
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 .DEFAULT_GOAL := help
+
+
+# --------------------------------------------------
+# Parallel Runtime Tests
+# --------------------------------------------------
+
+PARALLEL_TEST_FILE := $(DIR_TESTS)/parallel_runtime_tests.ryo
+
+parallel-tests:
+	@echo "Running Ryo parallel runtime tests"
+	@echo "==================================="
+
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t1
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t2
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t3
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t4
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t5
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t6
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t7
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t8
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t9
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t10
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t11
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t12
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t13
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t19
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t20
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t21
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t22
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t23
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t24
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t25
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t26
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t27
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t28
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t29
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t30
+	@$(BIN) $(PARALLEL_TEST_FILE) test GET /smoke
+
+	@echo ""
+	@echo "✓ All parallel runtime tests executed"

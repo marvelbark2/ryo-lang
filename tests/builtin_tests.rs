@@ -1,5 +1,9 @@
-use ryo_lang::runtime::builtins::{call_builtin, is_builtin};
+use ryo_lang::runtime::builtins::{call_builtin as call_builtin_async, is_builtin};
 use ryo_lang::runtime::value::Value;
+
+fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
+    futures::executor::block_on(call_builtin_async(name, args))
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // BUILTIN FUNCTION TESTS
@@ -564,7 +568,7 @@ fn sqlite_run_insert_and_get() {
     .unwrap();
     let m = r.as_map().unwrap();
     assert_eq!(
-        m.get(&std::rc::Rc::from("changes")).unwrap().as_number(),
+        m.get(&std::sync::Arc::from("changes")).unwrap().as_number(),
         Some(1.0)
     );
     call_builtin("__sqlite_finalize", &[ins]).unwrap().unwrap();
@@ -585,7 +589,7 @@ fn sqlite_run_insert_and_get() {
     let row_map = row.as_map().unwrap();
     assert_eq!(
         row_map
-            .get(&std::rc::Rc::from("name"))
+            .get(&std::sync::Arc::from("name"))
             .unwrap()
             .as_str_val()
             .unwrap()
@@ -593,7 +597,7 @@ fn sqlite_run_insert_and_get() {
         "Alice"
     );
     assert_eq!(
-        row_map.get(&std::rc::Rc::from("age")).unwrap().as_number(),
+        row_map.get(&std::sync::Arc::from("age")).unwrap().as_number(),
         Some(30.0)
     );
     call_builtin("__sqlite_finalize", &[sel]).unwrap().unwrap();

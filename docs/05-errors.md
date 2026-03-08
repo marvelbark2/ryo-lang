@@ -18,11 +18,11 @@ let user = db.find("users", id) catch => null
 
 ### With Error Access (One-liner)
 
-Capture the error with `|e|`:
+Capture the error with `(e)`:
 
 ```ryo
-let result = parse(input) catch |e| => "Parse failed: ${e.message}"
-let user = db.find("users", id) catch |e| => e.message
+let result = parse(input) catch(e) => "Parse failed: ${e.message}"
+let user = db.find("users", id) catch(e) => e.message
 ```
 
 ### With Error Access (Block)
@@ -30,7 +30,7 @@ let user = db.find("users", id) catch |e| => e.message
 For complex error logic:
 
 ```ryo
-let user = db.find("users", id) catch |e| {
+let user = db.find("users", id) catch(e) {
   if e.code == "NOT_FOUND" {
     return json({ error: "user not found" }, 404)
   }
@@ -70,14 +70,14 @@ When an error is caught with `|e|`, the error object has:
 
 ### Common Error Codes
 
-| Code                 | When                      |
-| -------------------- | ------------------------- |
-| `"DIV_ZERO"`         | Division by zero          |
-| `"NOT_FOUND"`        | Database record not found |
-| `"TYPE_ERROR"`       | Wrong type in operation   |
-| `"PARSE_ERROR"`      | Failed to parse input     |
-| `"VALIDATION_ERROR"` | Body validation failed    |
-| `"NETWORK_ERROR"`    | HTTP/fetch call failed    |
+| Code                 | When                                    |
+| -------------------- | --------------------------------------- |
+| `"RUNTIME_ERROR"`    | Runtime failure (e.g. division by zero) |
+| `"NOT_FOUND"`        | Database record not found               |
+| `"TYPE_ERROR"`       | Wrong type in operation                 |
+| `"PARSE_ERROR"`      | Failed to parse input                   |
+| `"VALIDATION_ERROR"` | Body validation failed                  |
+| `"NETWORK_ERROR"`    | HTTP/fetch call failed                  |
 
 ---
 
@@ -86,8 +86,8 @@ When an error is caught with `|e|`, the error object has:
 ### Route With Graceful Error Handling
 
 ```ryo
-get "/users/:id" {
-  let user = db.find("users", id) catch |e| {
+get "/users/{id}" {
+  let user = db.find("users", id) catch(e) {
     return json({ error: e.message }, 404)
   }
   return json(user)
@@ -112,11 +112,11 @@ get "/divide?a&b" {
 post "/orders" {
   let order = body
 
-  let user = db.find("users", order.user_id) catch |e| {
+  let user = db.find("users", order.user_id) catch(e) {
     return json({ error: "user not found" }, 404)
   }
 
-  let created = db.insert("orders", order) catch |e| {
+  let created = db.insert("orders", order) catch(e) {
     return json({ error: "failed to create order" }, 500)
   }
 
@@ -128,7 +128,7 @@ post "/orders" {
 
 ```ryo
 get "/data" {
-  let data = fetch("https://api.example.com/data") catch |e| {
+  let data = fetch("https://api.example.com/data") catch(e) {
     log("API failed: ${e.message}")
     return json({ error: "service unavailable" }, 503)
   }

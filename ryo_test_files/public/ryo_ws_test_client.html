@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ryo WebSocket Test Client</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 40px auto; padding: 0 16px; }
+    input, button, select { padding: 10px 12px; margin: 6px 6px 6px 0; }
+    #log { white-space: pre-wrap; background: #111; color: #eee; padding: 16px; border-radius: 10px; min-height: 240px; }
+    .row { margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Ryo WebSocket Test Client</h1>
+
+  <div class="row">
+    <label>Mode:</label>
+    <select id="mode">
+      <option value="echo">Echo (/ws)</option>
+      <option value="chat">Chat (/chat/{room})</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <label>Base URL:</label>
+    <input id="baseUrl" size="30" value="ws://localhost:3000" />
+    <label>Room:</label>
+    <input id="room" size="16" value="general" />
+    <button id="connectBtn">Connect</button>
+    <button id="closeBtn">Close</button>
+  </div>
+
+  <div class="row">
+    <input id="message" size="50" placeholder="Type a message..." />
+    <button id="sendTextBtn">Send text</button>
+    <button id="sendJsonBtn">Send JSON</button>
+  </div>
+
+  <div id="log"></div>
+
+  <script>
+    let ws = null;
+
+    const logEl = document.getElementById("log");
+    const modeEl = document.getElementById("mode");
+    const baseUrlEl = document.getElementById("baseUrl");
+    const roomEl = document.getElementById("room");
+    const messageEl = document.getElementById("message");
+
+    function log(...parts) {
+      const line = parts.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
+      logEl.textContent += line + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+      console.log(...parts);
+    }
+
+    function getWsUrl() {
+      const base = baseUrlEl.value.replace(/$/, "");
+      if (modeEl.value === "echo") return `${base}/ws`;
+      return `${base}/chat/${encodeURIComponent(roomEl.value)}`;
+    }
+
+    document.getElementById("connectBtn").onclick = () => {
+      const url = getWsUrl();
+      ws = new WebSocket(url);
+
+      ws.onopen = () => log("[open]", url);
+      ws.onmessage = (event) => {
+        try {
+          log("[message]", JSON.parse(event.data));
+        } catch {
+          log("[message]", event.data);
+        }
+      };
+      ws.onclose = (event) => log("[close]", { code: event.code, reason: event.reason, wasClean: event.wasClean });
+    };
+
+    document.getElementById("closeBtn").onclick = () => {
+      if (ws) ws.close(1000, "bye");
+    };
+
+    document.getElementById("sendTextBtn").onclick = () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return log("[warn]", "Socket not open");
+      ws.send(messageEl.value);
+      log("[sent text]", messageEl.value);
+    };
+
+    document.getElementById("sendJsonBtn").onclick = () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return log("[warn]", "Socket not open");
+      const payload = { message: messageEl.value };
+      ws.send(JSON.stringify(payload));
+      log("[sent json]", payload);
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+// WebSocket Echo Server
+//
+// Demonstrates the ws route syntax with upgrade, event handlers, and cleanup.
+//
+// Run:  ryo examples/server/websocket.ryo
+// Test: websocat ws://localhost:3000/ws
+
+server {
+  state {
+    clients = []
+  }
+  
+  static "/ryo_test_files/public"
+
+  get "/" (req) {
+    return text("WebSocket server running — connect to /ws")
+  }
+
+  // ── Basic echo ──────────────────────────
+
+  ws "/ws" (ctx) {
+    on open {
+      socket.send("connected")
+    }
+
+    on text(msg) {
+      socket.send($"echo: {msg}")
+    }
+
+    on close(info) {
+      print($"client disconnected: {info.code}")
+    }
+  }
+
+  // ── Chat room with upgrade auth ────────
+
+  ws "/chat/{room}" (ctx) {
+    upgrade {
+      print($"new connection to room {room}")
+    }
+
+    on open {
+      socket.join(room)
+      socket.send_json({ type: "joined", room: room })
+
+      // Broadcast to others in the room that a new user has joined
+      state.clients.push(socket)
+    }
+
+    on json(data) {
+      socket.broadcast(room, data.message)
+      print($"message to {room}: {data}")
+    }
+
+    on close(info) {
+      socket.leave(room)
+    }
+
+    cleanup {
+      print("connection cleaned up")
+    }
+  }
+}

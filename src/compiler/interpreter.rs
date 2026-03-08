@@ -27,6 +27,25 @@ pub trait AstPass {
         Ok(())
     }
 
+    fn on_ws_route_start(&mut self, _r: &WsRouteDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_ws_route_end(&mut self, _r: &WsRouteDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_ws_handler_start(&mut self, _span: Span, _param: Option<&str>) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_ws_handler_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_ws_upgrade_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_ws_upgrade_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     fn on_fn_decl_start(&mut self, _f: &mut FnDecl) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -115,6 +134,13 @@ pub trait AstPass {
     fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
         Ok(())
     }
+
+    fn on_parallel_start(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+        Ok(())
+    }
 }
 
 pub struct Interpreter<'a, P: AstPass> {
@@ -158,6 +184,9 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         for r in &mut s.routes {
             self.walk_route(r)?;
         }
+        for ws in &mut s.ws_routes {
+            self.walk_ws_route(ws)?;
+        }
         for mw in &mut s.middlewares {
             self.walk_fn(&mut mw.handler)?;
         }
@@ -169,6 +198,39 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         self.pass.on_route_start(r)?;
         self.walk_fn(&mut r.handler)?;
         self.pass.on_route_end(r)?;
+        Ok(())
+    }
+
+    fn walk_ws_route(&mut self, ws: &mut WsRouteDecl) -> Result<(), P::Err> {
+        self.pass.on_ws_route_start(ws)?;
+
+        // Walk config expressions
+        for cfg in &ws.config {
+            self.walk_expr(&cfg.value)?;
+        }
+
+        // Walk upgrade block
+        if let Some(ref mut up) = ws.upgrade {
+            self.pass.on_ws_upgrade_start(up.span)?;
+            self.walk_block(&up.body)?;
+            self.pass.on_ws_upgrade_end(up.span, &mut up.local_count)?;
+        }
+
+        // Walk event handlers
+        for handler in &mut ws.handlers {
+            self.pass
+                .on_ws_handler_start(handler.span, handler.param.as_deref())?;
+            self.walk_block(&handler.body)?;
+            self.pass
+                .on_ws_handler_end(handler.span, &mut handler.local_count)?;
+        }
+
+        // Walk cleanup block
+        if let Some(ref cleanup) = ws.cleanup {
+            self.walk_block(cleanup)?;
+        }
+
+        self.pass.on_ws_route_end(ws)?;
         Ok(())
     }
 
@@ -338,6 +400,22 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Stmt::Defer { body, .. } => self.walk_block(body),
 
             Stmt::Throw { value, .. } => self.walk_expr(value),
+
+            Stmt::Parallel { tasks, .. } => {
+                // First, declare all target variables (they're available after the block).
+                for task in tasks {
+                    if let Some(name) = &task.target {
+                        self.pass.on_let_decl(task.id, task.span, name, false)?;
+                    }
+                }
+                // Then validate sibling dependencies and walk expressions.
+                self.pass.on_parallel_start(tasks)?;
+                for task in tasks {
+                    self.walk_expr(&task.expr)?;
+                }
+                self.pass.on_parallel_end(tasks)?;
+                Ok(())
+            }
         }
     }
 

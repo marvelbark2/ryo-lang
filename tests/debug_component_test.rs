@@ -36,7 +36,7 @@ server {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    let val = exec.execute_fn(&route.handler).expect("Execute failed");
+    let val = futures::executor::block_on(exec.execute_fn(&route.handler)).expect("Execute failed");
     let result = val.as_html().expect("Expected HTML");
     assert!(
         result.contains("<title>MyTitle</title>"),
@@ -180,7 +180,7 @@ server {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    let val = exec.execute_fn(&route.handler).expect("Execute failed");
+    let val = futures::executor::block_on(exec.execute_fn(&route.handler)).expect("Execute failed");
     let result = val.as_html().expect("Expected HTML");
     eprintln!("FULL RENDER: {}", result);
 

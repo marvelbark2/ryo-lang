@@ -33,4 +33,5 @@ pub enum SemanticErrorCode {
     InvalidServerShape,
     TooManyLocals,
     InvalidAssignmentTarget,
+    IllegalParallelDependency,
 }

@@ -163,7 +163,7 @@ server {
   }
 
   get "/users/{id}" {
-    let user = db.find("users", id) catch |e| {
+    let user = db.find("users", id) catch(e) {
       return json({ error: "not found" }, 404)
     }
     return json(user)
@@ -174,21 +174,21 @@ server {
   }
 
   put "/users/{id}" body: User {
-    let updated = db.update("users", id, body) catch |e| {
+    let updated = db.update("users", id, body) catch(e) {
       return json({ error: "not found" }, 404)
     }
     return json(updated)
   }
 
   patch "/users/{id}" body: UpdateUser {
-    let updated = db.update("users", id, body) catch |e| {
+    let updated = db.update("users", id, body) catch(e) {
       return json({ error: "not found" }, 404)
     }
     return json(updated)
   }
 
   delete "/users/{id}" {
-    db.delete("users", id) catch |e| {
+    db.delete("users", id) catch(e) {
       return json({ error: "not found" }, 404)
     }
     return json({ deleted: true })

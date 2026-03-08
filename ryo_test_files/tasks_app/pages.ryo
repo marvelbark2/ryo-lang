@@ -223,6 +223,14 @@ fn SlowStreamCard(label, delay_ms) {
   }
 }
 
+fn DeferredRepeatedBlock() {
+  let values = repeat_value("ryo", 3) |> collect()
+
+  return html {
+    <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={values}></CodeBlock>
+  }
+}
+
 fn render_stream_demo() {
   let ids = id_stream(20) |> take(10)
   let labels = priority_labels() |> take(3)
@@ -231,17 +239,17 @@ fn render_stream_demo() {
     |> take(5)
 
   return html {
-   <Layout title="Streams Demo">
-    <h1>Stream Demo</h1>
-    <div class="card">
-      <p>This route keeps the outer shell inline so the deferred cards below can be emitted as separate response frames.</p>
-      <p>The slow card uses blocking sleep(), so it is useful for testing deferred component work, not true async suspense.</p>
-    </div>
-    <@SlowStreamCard label="Slow Deferred Card" delay_ms={1200} />
-    <@SlowStreamCard label="Super Slow Deferred Card" delay_ms={5200} />
-    <StreamIdsCard ids={ids} />
-    <StreamEvensCard evens={evens} />
-    <StreamPriorityLabelsCard labels={labels} />
+    <Layout title="Streams Demo">
+      <h1>Stream Demo</h1>
+      <div class="card">
+        <p>This route keeps the outer shell inline so the deferred cards below can be emitted as separate response frames.</p>
+        <p>The slow card uses blocking sleep(), so it is useful for testing deferred component work, not true async suspense.</p>
+      </div>
+      <@SlowStreamCard label="Slow Deferred Card" delay_ms={1200} />
+      <@SlowStreamCard label="Super Slow Deferred Card" delay_ms={5200} />
+      <StreamIdsCard ids={ids} />
+      <StreamEvensCard evens={evens} />
+      <StreamPriorityLabelsCard labels={labels} />
     </Layout>
   }
 }
@@ -504,7 +512,6 @@ fn render_pipeline_demo() {
     |> take(5)
     |> collect()
   let countdown_list = countdown(5) |> collect()
-  let repeated = repeat_value("ryo", 3) |> collect()
 
   let top_3_evens = id_stream(50)
     |> filter(n => n % 2 == 0)
@@ -532,7 +539,9 @@ fn render_pipeline_demo() {
           <CodeBlock label="range(1,6) |> map(n*n) |> collect()" result={squares}></CodeBlock>
           <CodeBlock label="fibonacci(1000) |> take(5) |> collect()" result={first_5_fib}></CodeBlock>
           <CodeBlock label="countdown(5) |> collect()" result={countdown_list}></CodeBlock>
-          <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={repeated}></CodeBlock>
+          <@DeferredRepeatedBlock label="repeat_value(\"ryo\", 3) |> collect()">
+            <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={null}></CodeBlock>
+          </@DeferredRepeatedBlock>
         </div>
       </FeatureSection>
 
@@ -549,7 +558,9 @@ fn render_pipeline_demo() {
           <tr><th>Index</th><th>Fibonacci Value</th></tr>
           {
             @for val in slow_fibonacci(20, 700) {
-              <tr><td>${val}</td><td>${val}</td></tr>
+              <tr><td>${val[0]}</td><td>${val[1]}</td></tr>
+            } else {
+              <tr id="ryo-content-1"><td colspan="2">Loading...</td></tr>
             }
           }
         </table>

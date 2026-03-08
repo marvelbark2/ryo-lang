@@ -13,7 +13,7 @@
 
 use super::value::Value;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Call `method` on `receiver` with the given `args`.
 ///
@@ -21,18 +21,16 @@ use std::rc::Rc;
 /// Mutating list methods (push, set) modify the list in place and return Null.
 pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Value, String> {
     // ── Mutating list methods (in-place) ────────────────────────────────
-    if is_mutating_list_method(method) {
-        if let Some(mut list) = receiver.as_list_mut() {
+    if is_mutating_list_method(method)
+        && let Some(mut list) = receiver.as_list_mut() {
             return call_list_method_mut(&mut list, method, args);
         }
-    }
 
     // ── Mutating map methods (in-place) ─────────────────────────────────
-    if is_mutating_map_method(method) {
-        if let Some(mut map) = receiver.as_map_mut() {
+    if is_mutating_map_method(method)
+        && let Some(mut map) = receiver.as_map_mut() {
             return call_map_method_mut(&mut map, method, args);
         }
-    }
 
     // ── String methods ──────────────────────────────────────────────────
     if let Some(s) = receiver.as_str_val() {
@@ -66,7 +64,7 @@ fn is_mutating_map_method(method: &str) -> bool {
 }
 
 fn call_map_method_mut(
-    map: &mut HashMap<Rc<str>, Value>,
+    map: &mut HashMap<Arc<str>, Value>,
     method: &str,
     args: &[Value],
 ) -> Result<Value, String> {
@@ -74,7 +72,7 @@ fn call_map_method_mut(
         "insert" => {
             arity(method, 2, args)?;
             let key = require_str("insert", &args[0])?;
-            map.insert(Rc::from(key), args[1].clone());
+            map.insert(Arc::from(key), args[1].clone());
             Ok(Value::null())
         }
         _ => Err(format!("No mutating method '{method}' on Map")),
@@ -347,7 +345,7 @@ fn call_list_method_mut(
 // ═══════════════════════════════════════════════════════════════════════════
 
 fn call_map_method(
-    map: &HashMap<Rc<str>, Value>,
+    map: &HashMap<Arc<str>, Value>,
     method: &str,
     args: &[Value],
 ) -> Result<Value, String> {
@@ -367,7 +365,10 @@ fn call_map_method(
         // ── map.keys() → [string] ──────────────────────────────────────
         "keys" => {
             arity(method, 0, args)?;
-            let keys: Vec<Value> = map.keys().map(|k| Value::str(k.as_ref())).collect();
+            let keys: Vec<Value> = map
+                .keys()
+                .map(|k: &Arc<str>| Value::str(k.as_ref()))
+                .collect();
             Ok(Value::list(keys))
         }
 
@@ -400,7 +401,9 @@ fn call_map_method(
             arity(method, 0, args)?;
             let entries: Vec<Value> = map
                 .iter()
-                .map(|(k, v)| Value::list(vec![Value::str(k.as_ref()), v.clone()]))
+                .map(|(k, v): (&Arc<str>, &Value)| {
+                    Value::list(vec![Value::str(k.as_ref()), v.clone()])
+                })
                 .collect();
             Ok(Value::list(entries))
         }

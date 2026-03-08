@@ -57,6 +57,14 @@ pub enum TokenKind {
     KwThrow,
     KwUse,
     KwStatic,
+    KwWs,
+    KwUpgrade,
+    KwCleanup,
+    KwOn,
+    KwReject,
+    KwProtocol,
+    KwConfig,
+    KwParallel,
 
     // punctuation / operators
     LBrace,
@@ -134,6 +142,13 @@ impl TokenKind {
             TokenKind::KwHtml => Some("html"),
             TokenKind::KwUse => Some("use"),
             TokenKind::KwStatic => Some("static"),
+            TokenKind::KwOn => Some("on"),
+            TokenKind::KwUpgrade => Some("upgrade"),
+            TokenKind::KwCleanup => Some("cleanup"),
+            TokenKind::KwReject => Some("reject"),
+            TokenKind::KwProtocol => Some("protocol"),
+            TokenKind::KwConfig => Some("config"),
+            TokenKind::KwType => Some("type"),
             _ => None,
         }
     }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::core::span::Span;
 use crate::runtime::builtins::call_builtin;
@@ -15,6 +15,12 @@ use super::opcode::OpCode;
 #[cfg(feature = "vm-trace")]
 use std::io::Write;
 
+/// Raw chunk pointer marked `Send` — safe because the pointed-to `Chunk` is
+/// owned by an `Arc<Chunk>` that stays alive for the entire duration of `Vm::run`.
+#[derive(Copy, Clone)]
+struct RawChunkPtr(*const Chunk);
+unsafe impl Send for RawChunkPtr {}
+
 /// A single activation record on the call stack.
 ///
 /// Uses a raw `*const Chunk` instead of `Rc<Chunk>` to eliminate atomic
@@ -22,7 +28,7 @@ use std::io::Write;
 /// pointed-to chunks live in `Vm::fn_cache` (or the caller-held
 /// `initial_chunk_rc`) for the entire duration of `Vm::run()`.
 struct CallFrame {
-    chunk_ptr: *const Chunk,
+    chunk_ptr: RawChunkPtr,
     ip: usize,
     base: usize,
     /// When this frame is a `memo` function call, stores `(fn_idx, args_key)`
@@ -35,7 +41,7 @@ struct CatchFrame {
     handler_ip: usize,
     stack_depth: usize,
     base: usize,
-    chunk_ptr: *const Chunk,
+    chunk_ptr: RawChunkPtr,
     frames_depth: usize,
 }
 
@@ -87,7 +93,7 @@ pub struct Vm {
     globals: HashMap<String, Value>,
     injected_bindings: HashMap<String, Value>,
     /// O(1) function-index → compiled chunk lookup.
-    fn_cache: Vec<Option<Rc<Chunk>>>,
+    fn_cache: Vec<Option<Arc<Chunk>>>,
     funcs: Option<Arc<FunctionRegistry>>,
     /// Per-function memo flags (indexed by fn_index).  `true` = memoized.
     memo_flags: Vec<bool>,
@@ -95,7 +101,7 @@ pub struct Vm {
     memo_cache: Vec<HashMap<Vec<Value>, Value>>,
     /// Cache for route-handler chunks (keyed by FnExpr span start+end).
     /// Compiled once on first request, reused on subsequent requests.
-    route_cache: HashMap<(usize, usize), Rc<Chunk>>,
+    route_cache: HashMap<(usize, usize), Arc<Chunk>>,
     #[cfg(feature = "vm-trace")]
     trace: TraceState,
 }
@@ -146,7 +152,7 @@ impl Vm {
     fn get_or_compile_route(
         &mut self,
         f: &crate::compiler::ast::FnExpr,
-    ) -> Result<Rc<Chunk>, VmError> {
+    ) -> Result<Arc<Chunk>, VmError> {
         let key = (f.span.start, f.span.end);
         if let Some(cached) = self.route_cache.get(&key) {
             return Ok(cached.clone());
@@ -156,19 +162,22 @@ impl Vm {
             chunk.link(funcs);
         }
         chunk.optimize();
-        let rc = Rc::new(chunk);
+        let rc = Arc::new(chunk);
         self.route_cache.insert(key, rc.clone());
         Ok(rc)
     }
 
-    pub fn execute_fn_expr(&mut self, f: &crate::compiler::ast::FnExpr) -> Result<Value, VmError> {
+    pub async fn execute_fn_expr(
+        &mut self,
+        f: &crate::compiler::ast::FnExpr,
+    ) -> Result<Value, VmError> {
         let chunk = self.get_or_compile_route(f)?;
         self.ensure_fn_cache();
         self.stack.clear();
-        self.run(chunk, 0)
+        self.run(chunk, 0).await
     }
 
-    pub fn execute_fn_expr_with_args(
+    pub async fn execute_fn_expr_with_args(
         &mut self,
         f: &crate::compiler::ast::FnExpr,
         args: &[Value],
@@ -179,14 +188,14 @@ impl Vm {
         for a in args {
             self.stack.push(a.clone());
         }
-        self.run(chunk, args.len())
+        self.run(chunk, args.len()).await
     }
 
-    pub fn execute(&mut self, chunk: &Chunk) -> Result<Value, VmError> {
+    pub async fn execute(&mut self, chunk: &Chunk) -> Result<Value, VmError> {
         self.stack.clear();
         let mut optimized = chunk.clone();
         optimized.optimize();
-        self.run(Rc::new(optimized), 0)
+        self.run(Arc::new(optimized), 0).await
     }
 
     /// Eagerly compile and link all registered functions into fn_cache.
@@ -199,13 +208,12 @@ impl Vm {
             self.fn_cache.resize(funcs.funcs.len(), None);
         }
         for idx in 0..funcs.funcs.len() {
-            if self.fn_cache[idx].is_none() {
-                if let Ok(mut compiled) = compile_fn_decl(funcs.get(idx)) {
+            if self.fn_cache[idx].is_none()
+                && let Ok(mut compiled) = compile_fn_decl(funcs.get(idx)) {
                     compiled.link(&funcs);
                     compiled.optimize();
-                    self.fn_cache[idx] = Some(Rc::new(compiled));
+                    self.fn_cache[idx] = Some(Arc::new(compiled));
                 }
-            }
         }
     }
 
@@ -216,7 +224,7 @@ impl Vm {
     /// `chunk_ptr` always points into a `Chunk` owned by either `initial_chunk_rc`
     /// or an entry in `self.fn_cache`, both of which stay alive for the entire
     /// duration of this call.
-    fn run(&mut self, initial_chunk: Rc<Chunk>, arg_count: usize) -> Result<Value, VmError> {
+    async fn run(&mut self, initial_chunk: Arc<Chunk>, arg_count: usize) -> Result<Value, VmError> {
         let initial_base = self.stack.len() - arg_count;
         for _ in arg_count..initial_chunk.local_count {
             self.stack.push(Value::null());
@@ -225,9 +233,9 @@ impl Vm {
         // Pre-allocate stack capacity to avoid push/pop capacity checks.
         self.stack.reserve(4096);
 
-        // Keep the initial chunk alive via Rc; derive a raw pointer for the hot loop.
-        let initial_chunk_rc = initial_chunk; // moved — Rc keeps it alive
-        let mut chunk_ptr: *const Chunk = &*initial_chunk_rc;
+        // Keep the initial chunk alive via Arc; derive a raw pointer for the hot loop.
+        let initial_chunk_rc = initial_chunk; // moved — Arc keeps it alive
+        let mut chunk_ptr = RawChunkPtr(&*initial_chunk_rc as *const Chunk);
 
         // Hot locals — LLVM will keep these in registers.
         let mut ip: usize = 0;
@@ -242,18 +250,10 @@ impl Vm {
         /// Builds a `Value::map({ code: "RUNTIME_ERROR", message: <msg> })`.
         fn make_error_value(msg: &str) -> Value {
             let mut entries = HashMap::with_capacity(2);
-            entries.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
-            entries.insert(Rc::<str>::from("message"), Value::str(msg));
+            entries.insert(Arc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
+            entries.insert(Arc::<str>::from("message"), Value::str(msg));
             Value::map(entries)
         }
-
-        // ── Macros ──────────────────────────────────────────────────────
-        //
-        // vm_err!  — recover via catch_stack or break with Err.
-        //            Span lazily loaded from the spans array (off hot path).
-        //
-        // do_return! — shared by Return / ReturnLocal / ReturnConstant /
-        //              TailCall / fall-through.
 
         macro_rules! vm_err {
             ($msg:expr) => {{
@@ -267,7 +267,7 @@ impl Vm {
                     frames.truncate(cf.frames_depth);
                     continue;
                 }
-                let err_chunk = unsafe { &*chunk_ptr };
+                let err_chunk = unsafe { &*chunk_ptr.0 };
                 let err_span = err_chunk.spans.get(ip).copied().flatten();
                 break Err(VmError::new(msg_val, err_span));
             }};
@@ -400,7 +400,7 @@ impl Vm {
                     base,
                     memo_key,
                 });
-                chunk_ptr = callee_ptr;
+                chunk_ptr = RawChunkPtr(callee_ptr);
                 ip = 0;
                 base = arg_start;
                 continue;
@@ -412,8 +412,36 @@ impl Vm {
         let mut _depth: usize = 0;
 
         let result = loop {
+            // ── Async sleep fast-path ─────────────────────────────────────────
+            // Extract the sleep duration BEFORE borrowing chunk_ref so the
+            // .await runs without holding any reference into the chunk data.
+            let sleep_ms: Option<u64> = {
+                let tmp = unsafe { &*chunk_ptr.0 };
+                if let Some(&OpCode::CallName(si, 1)) = tmp.code.get(ip) {
+                    if tmp
+                        .strings
+                        .get(si as usize)
+                        .is_some_and(|s| s.as_str() == "sleep")
+                    {
+                        self.stack
+                            .pop()
+                            .map(|v| v.as_number().unwrap_or(0.0).max(0.0) as u64)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some(ms) = sleep_ms {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                self.stack.push(Value::null());
+                ip += 1;
+                continue;
+            }
+
             // SAFETY: chunk_ptr always points to a live Chunk (see contract).
-            let chunk_ref = unsafe { &*chunk_ptr };
+            let chunk_ref = unsafe { &*chunk_ptr.0 };
             let code = &chunk_ref.code;
             if ip >= code.len() {
                 do_return!(Value::null());
@@ -500,7 +528,7 @@ impl Vm {
                     let vals: Vec<Value> = self.stack.drain(start..).collect();
                     let mut entries = HashMap::with_capacity(keys.len());
                     for (k, v) in keys.iter().zip(vals) {
-                        entries.insert(Rc::<str>::from(k.as_str()), v);
+                        entries.insert(Arc::<str>::from(k.as_str()), v);
                     }
                     self.stack.push(Value::map(entries));
                 }
@@ -770,6 +798,12 @@ impl Vm {
                         continue;
                     }
                 }
+                OpCode::JumpIfTrue(target) => {
+                    if truthy(self.stack.last().unwrap()) {
+                        ip = target as usize;
+                        continue;
+                    }
+                }
                 OpCode::JumpIfNotNull(target) => {
                     if !self.stack.last().unwrap().is_null() {
                         ip = target as usize;
@@ -803,7 +837,7 @@ impl Vm {
                         let args_slice = &self.stack[arg_start..];
                         call_builtin(name, args_slice)
                     };
-                    if let Some(result) = builtin_result {
+                    if let Some(result) = builtin_result.await {
                         match result {
                             Ok(val) => {
                                 self.stack.truncate(arg_start);
@@ -951,7 +985,7 @@ impl Vm {
                 Ok(())
             }
             _ => {
-                return Err(VmError::new(format!("Undefined member '{}'", member), span));
+                Err(VmError::new(format!("Undefined member '{}'", member), span))
             }
         }
     }

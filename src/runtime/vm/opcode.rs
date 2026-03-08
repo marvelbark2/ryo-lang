@@ -45,6 +45,7 @@ pub enum OpCode {
     Not,
     Neg,
     JumpIfFalse(u32),
+    JumpIfTrue(u32),
     JumpIfNotNull(u32),
     Jump(u32),
     /// `(string-table index, arity)` — unlinked call resolved at runtime.

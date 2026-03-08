@@ -179,6 +179,9 @@ let squares = [1, 2, 3] |> map(x => x * x)       // [1, 4, 9]
 let evens = [1, 2, 3, 4] |> filter(x => x % 2 == 0)  // [2, 4]
 ```
 
+Lambdas are currently intended for pipeline callbacks (`map`, `filter`, `reduce`, `each`).
+Direct invocation of lambda values like `f(21)` is not part of the supported surface yet.
+
 ---
 
 ## Pipeline Builtins
@@ -212,10 +215,10 @@ naturals() |> filter(x => x % 2 == 0) |> take(5)   // [0, 2, 4, 6, 8]
 let val = risky() catch => 0
 
 // With error access
-let val = risky() catch |e| => e.message
+let val = risky() catch(e) => e.message
 
 // Block handler
-let val = risky() catch |e| {
+let val = risky() catch(e) {
   log(e.message)
   return json({ error: e.message }, 500)
 }

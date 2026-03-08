@@ -1,0 +1,22 @@
+fn case_pure_parallel() {
+    print("Start")
+    
+    parallel {
+        // These should all start at T=0
+        a = sleep(500) // Returns "done" after 500ms
+        b = sleep(200) // Returns "done" after 200ms
+        c = sleep(100) // Returns "done" after 100ms
+    }
+    // Should return immediately after 'a' finishes (500ms)
+    return { a:a, b:b, c:c }
+}
+
+server {
+  get "/parallel" {
+    let start = clock()
+    let result = case_pure_parallel()
+    let duration = clock() - start
+    print($"Duration: {duration} s")
+    return json(result)
+  }
+}

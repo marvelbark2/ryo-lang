@@ -218,9 +218,8 @@ p {
 .card {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,0.96), rgba(255,255,255,0.92));
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: linear-gradient(180deg, var(--ryo-surface), var(--ryo-surface-alt));
+  border: 1px solid var(--ryo-border);
   border-radius: var(--radius-lg);
   padding: 24px;
   margin: 16px 0;
@@ -263,7 +262,7 @@ p {
   background:
     radial-gradient(circle at top right, rgba(123, 97, 255, 0.10), transparent 28%),
     radial-gradient(circle at top left, rgba(0, 210, 255, 0.10), transparent 28%),
-    linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
+    linear-gradient(180deg, var(--ryo-surface) 0%, var(--ryo-surface-alt) 100%);
 }
 
 /* ── Stat Cards ── */
@@ -277,7 +276,7 @@ p {
 .stat {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
+  background: linear-gradient(180deg, var(--ryo-surface) 0%, var(--ryo-surface-alt) 100%);
   border-radius: var(--radius-lg);
   padding: 24px 20px;
   text-align: center;
@@ -412,7 +411,7 @@ p {
   overflow-x: auto;
   border: 1px solid var(--ryo-border);
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.88);
+  background: linear-gradient(180deg, var(--ryo-surface), var(--ryo-surface-alt));
   box-shadow: var(--shadow-xs);
 }
 
@@ -434,7 +433,7 @@ th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: linear-gradient(180deg, #f9fbff 0%, #f2f6fc 100%);
+  background: linear-gradient(180deg, var(--ryo-surface-alt) 0%, color-mix(in srgb, var(--ryo-surface-alt) 70%, var(--ryo-bg) 30%) 100%);
   color: var(--ryo-muted);
   font-size: 11px;
   font-weight: 800;
@@ -490,7 +489,7 @@ textarea {
   font-family: inherit;
   font-size: 14px;
   color: var(--ryo-text);
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--ryo-surface);
   box-shadow: inset 0 1px 2px rgba(10, 10, 26, 0.03);
   transition:
     border-color var(--transition),
@@ -515,7 +514,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--ryo-cyan);
-  background: #fff;
+  background: var(--ryo-surface-alt);
   box-shadow:
     0 0 0 4px rgba(0, 210, 255, 0.14),
     0 8px 24px rgba(0, 210, 255, 0.08);
@@ -594,7 +593,7 @@ button:focus-visible,
 
 .btn-secondary {
   color: var(--ryo-navy);
-  background: linear-gradient(180deg, #ffffff, #f3f6fb);
+  background: linear-gradient(180deg, var(--ryo-surface), var(--ryo-surface-alt));
   border: 1px solid var(--ryo-border);
   box-shadow: var(--shadow-xs);
 }
@@ -740,6 +739,36 @@ code {
   text-align: right;
   word-break: break-word;
   text-shadow: 0 0 18px rgba(0, 210, 255, 0.18);
+}
+
+.code-skeleton {
+  width: 80px;
+  height: 16px;
+  border-radius: 4px;
+  background: linear-gradient(90deg,
+    rgba(0, 210, 255, 0.08) 25%,
+    rgba(0, 210, 255, 0.18) 50%,
+    rgba(0, 210, 255, 0.08) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes skeleton-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* @for else fallback row — shows while the stream hasn't produced any rows yet */
+.skeleton-row td {
+  height: 28px;
+  background: linear-gradient(90deg,
+    rgba(0, 210, 255, 0.05) 25%,
+    rgba(0, 210, 255, 0.12) 50%,
+    rgba(0, 210, 255, 0.05) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  color: transparent;
 }
 
 /* ── Demo Grid ── */

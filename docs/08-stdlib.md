@@ -105,16 +105,16 @@ These work on **lists**, **streams**, and **lazy streams**. They can be chained 
 
 ### Map Methods
 
-| Method     | Signature                              | Description                                          |
-| ---------- | -------------------------------------- | ---------------------------------------------------- |
-| `len`      | `map.len()` → `num`                    | Number of key-value pairs.                           |
-| `is_empty` | `map.is_empty()` → `bool`              | True if the map has no entries.                      |
-| `keys`     | `map.keys()` → `[str]`                 | Returns a list of all keys.                          |
-| `values`   | `map.values()` → `[value]`             | Returns a list of all values.                        |
-| `has`      | `map.has(key)` → `bool`                | True if the key exists.                              |
-| `get_key`  | `map.get_key(key, default?)` → `value` | Returns the value for `key`, or `default` / `null`.  |
-| `entries`  | `map.entries()` → `[[key, value]]`     | Returns a list of `[key, value]` pairs.              |
-| `insert`   | `map.insert(key, value)` → `map`       | Returns a **new** map with the key-value pair added. |
+| Method     | Signature                              | Description                                                         |
+| ---------- | -------------------------------------- | ------------------------------------------------------------------- |
+| `len`      | `map.len()` → `num`                    | Number of key-value pairs.                                          |
+| `is_empty` | `map.is_empty()` → `bool`              | True if the map has no entries.                                     |
+| `keys`     | `map.keys()` → `[str]`                 | Returns a list of all keys.                                         |
+| `values`   | `map.values()` → `[value]`             | Returns a list of all values.                                       |
+| `has`      | `map.has(key)` → `bool`                | True if the key exists.                                             |
+| `get_key`  | `map.get_key(key, default?)` → `value` | Returns the value for `key`, or `default` / `null`.                 |
+| `entries`  | `map.entries()` → `[[key, value]]`     | Returns a list of `[key, value]` pairs.                             |
+| `insert`   | `map.insert(key, value)` → `map`       | **Mutating.** Inserts/overwrites in place and returns the same map. |
 
 ### Number Methods
 

@@ -42,7 +42,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                     Ok(n) => return Some(Ok(Value::number(n))),
                     Err(_) => return Some(Err("to_number() invalid number".into())),
                 }
-            } else if args.first().map_or(false, |v| v.is_null()) {
+            } else if args.first().is_some_and(|v| v.is_null()) {
                 return Some(Ok(Value::null()));
             }
             Some(Err("to_number() expects string".into()))

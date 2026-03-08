@@ -334,6 +334,11 @@ impl Compiler {
                 "VM does not support 'throw' yet",
                 Some(*span),
             )),
+
+            Stmt::Parallel { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'parallel' yet",
+                Some(*span),
+            )),
         }
     }
 
@@ -376,24 +381,47 @@ impl Compiler {
                 self.chunk.write(opcode, Some(expr.span));
             }
             ExprKind::Binary(left, op, right) => {
-                self.compile_expr(left)?;
-                self.compile_expr(right)?;
-                let opcode = match op {
-                    BinOp::Add => OpCode::Add,
-                    BinOp::Sub => OpCode::Sub,
-                    BinOp::Mul => OpCode::Mul,
-                    BinOp::Div => OpCode::Div,
-                    BinOp::Mod => OpCode::Mod,
-                    BinOp::Eq => OpCode::Eq,
-                    BinOp::Ne => OpCode::Ne,
-                    BinOp::Lt => OpCode::Lt,
-                    BinOp::Lte => OpCode::Lte,
-                    BinOp::Gt => OpCode::Gt,
-                    BinOp::Gte => OpCode::Gte,
-                    BinOp::And => OpCode::And,
-                    BinOp::Or => OpCode::Or,
-                };
-                self.chunk.write(opcode, Some(expr.span));
+                match op {
+                    BinOp::And => {
+                        // Short-circuit: if left is falsy, skip right
+                        self.compile_expr(left)?;
+                        let jump = self.chunk.write_jump_if_false(Some(expr.span));
+                        // Left was truthy — pop it, evaluate right
+                        self.chunk.write(OpCode::Pop, Some(expr.span));
+                        self.compile_expr(right)?;
+                        let end = self.chunk.code.len();
+                        self.chunk.patch_jump(jump, end);
+                    }
+                    BinOp::Or => {
+                        // Short-circuit: if left is truthy, skip right
+                        self.compile_expr(left)?;
+                        let jump = self.chunk.write_jump_if_true(Some(expr.span));
+                        // Left was falsy — pop it, evaluate right
+                        self.chunk.write(OpCode::Pop, Some(expr.span));
+                        self.compile_expr(right)?;
+                        let end = self.chunk.code.len();
+                        self.chunk.patch_jump(jump, end);
+                    }
+                    _ => {
+                        self.compile_expr(left)?;
+                        self.compile_expr(right)?;
+                        let opcode = match op {
+                            BinOp::Add => OpCode::Add,
+                            BinOp::Sub => OpCode::Sub,
+                            BinOp::Mul => OpCode::Mul,
+                            BinOp::Div => OpCode::Div,
+                            BinOp::Mod => OpCode::Mod,
+                            BinOp::Eq => OpCode::Eq,
+                            BinOp::Ne => OpCode::Ne,
+                            BinOp::Lt => OpCode::Lt,
+                            BinOp::Lte => OpCode::Lte,
+                            BinOp::Gt => OpCode::Gt,
+                            BinOp::Gte => OpCode::Gte,
+                            BinOp::And | BinOp::Or => unreachable!(),
+                        };
+                        self.chunk.write(opcode, Some(expr.span));
+                    }
+                }
             }
             ExprKind::Assign(name, rhs) => {
                 self.compile_expr(rhs)?;

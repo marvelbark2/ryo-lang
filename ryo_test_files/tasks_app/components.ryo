@@ -1,10 +1,11 @@
 fn Layout(title, children) {
   return html {
-    <html>
+    <html class="dark">
     <head>
       <meta charset="utf-8" />
       <title>${title} - Task Tracker</title>
       <link rel="stylesheet" href="/ryo_test_files/tasks_app/public/full_app.css" />
+      <script src="/ryo_test_files/tasks_app/public/stream_fallback.js"></script>
     </head>
     <body class="dark">
       <nav>
@@ -26,6 +27,7 @@ fn Layout(title, children) {
       <footer>
         <p>Built with Ryo -- SQLite + Streams + Events + SSR</p>
       </footer>
+
     </body>
     </html>
   }
@@ -79,7 +81,13 @@ fn CodeBlock(label, result, children) {
   return html {
     <div class="code-block">
       <div class="code-label">${label}</div>
-      <div class="code-result">${result}</div>
+      {
+        if result == null {
+          <div class="code-result code-skeleton"></div>
+        } else {
+          <div class="code-result">${result}</div>
+        }
+      }
     </div>
   }
 }

@@ -25,11 +25,6 @@ server {
   }
 
   get "/ping" {
-    let add = (a, b) => a + b
-    let arr = [1, 2, 3]
-    let mapped = arr |> reduce(add, 0)
-
-    print($"Mapped result: {mapped}")
     return text("pong")
   }
 

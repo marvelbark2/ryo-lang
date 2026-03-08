@@ -3,14 +3,13 @@ use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::compiler::ast::Block;
 use crate::runtime::env::Env;
 
 /// Shared reference-counted string, used as map keys.
-pub type RcStr = Rc<str>;
+pub type RcStr = Arc<str>;
 
 // NaN-boxing bit layout
 //
@@ -65,9 +64,9 @@ pub struct StructInstance {
 
 #[derive(Debug, Clone)]
 pub struct ResourceDef {
-    pub type_name: String,                         // "Socket", "File", etc.
-    pub fields: RefCell<HashMap<RcStr, Value>>,    // host, port, connected...
-    pub handle: Rc<RefCell<Option<Box<dyn Any>>>>, // the actual OS resource
+    pub type_name: String,                          // "Socket", "File", etc.
+    pub fields: RefCell<HashMap<RcStr, Value>>,     // host, port, connected...
+    pub handle: Arc<RefCell<Option<Box<dyn Any>>>>, // the actual OS resource
 }
 
 /// A loaded module's exported functions: name → fn_index in the FunctionRegistry.
@@ -211,8 +210,8 @@ impl Value {
 
     #[inline]
     fn from_heap(h: Heap) -> Self {
-        let rc = Rc::new(h);
-        let ptr = Rc::into_raw(rc) as u64;
+        let arc = Arc::new(h);
+        let ptr = Arc::into_raw(arc) as u64;
         debug_assert_eq!(ptr & !PTR_MASK, 0, "heap pointer exceeds 48 bits");
         Value(HEAP_BITS | ptr)
     }
@@ -537,7 +536,7 @@ impl Clone for Value {
         if self.is_heap() {
             let ptr = (self.0 & PTR_MASK) as *const Heap;
             unsafe {
-                Rc::increment_strong_count(ptr);
+                Arc::increment_strong_count(ptr);
             }
         }
         Value(self.0)
@@ -552,11 +551,17 @@ impl Drop for Value {
         if self.is_heap() {
             let ptr = (self.0 & PTR_MASK) as *const Heap;
             unsafe {
-                drop(Rc::from_raw(ptr));
+                drop(Arc::from_raw(ptr));
             }
         }
     }
 }
+
+// SAFETY: Value's heap storage uses Arc (atomic refcount).
+// Parallel tasks create independent values and never share mutable
+// references to the same Heap objects.  The resolver enforces that
+// sibling parallel tasks cannot read each other's variables.
+unsafe impl Send for Value {}
 
 // Debug
 

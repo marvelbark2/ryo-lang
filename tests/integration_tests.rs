@@ -325,7 +325,7 @@ fn execute_route_with_injected_query_params() {
 #[test]
 fn execute_route_with_body_alias_and_req_body() {
     let mut payload = std::collections::HashMap::new();
-    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
+    payload.insert(std::sync::Arc::<str>::from("name"), Value::str("Ada"));
     let val = exec_route_with_body_value(
         r#"
         server {
@@ -596,7 +596,7 @@ fn executor_define_path_param() {
     exec.define_path_param("id", "42");
 
     let route = &program.server.routes[0];
-    let result = exec.execute_fn(&route.handler).unwrap();
+    let result = futures::executor::block_on(exec.execute_fn(&route.handler)).unwrap();
     let r = result.as_response().expect("Expected Response");
     assert_eq!(r.body, "42");
 }
@@ -1031,9 +1031,9 @@ fn typed_param_map_check() {
 #[test]
 fn execute_route_typed_body_coerces_scalar_fields() {
     let mut payload = std::collections::HashMap::new();
-    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
-    payload.insert(std::rc::Rc::<str>::from("age"), Value::str("42"));
-    payload.insert(std::rc::Rc::<str>::from("active"), Value::str("true"));
+    payload.insert(std::sync::Arc::<str>::from("name"), Value::str("Ada"));
+    payload.insert(std::sync::Arc::<str>::from("age"), Value::str("42"));
+    payload.insert(std::sync::Arc::<str>::from("active"), Value::str("true"));
 
     let val = exec_route_with_body_value(
         r#"
@@ -1066,13 +1066,13 @@ fn execute_route_typed_body_coerces_scalar_fields() {
 #[test]
 fn execute_route_typed_body_validates_nested_types_and_arrays() {
     let mut address = std::collections::HashMap::new();
-    address.insert(std::rc::Rc::<str>::from("zip"), Value::str("75001"));
+    address.insert(std::sync::Arc::<str>::from("zip"), Value::str("75001"));
 
     let mut payload = std::collections::HashMap::new();
-    payload.insert(std::rc::Rc::<str>::from("name"), Value::str("Ada"));
-    payload.insert(std::rc::Rc::<str>::from("address"), Value::map(address));
+    payload.insert(std::sync::Arc::<str>::from("name"), Value::str("Ada"));
+    payload.insert(std::sync::Arc::<str>::from("address"), Value::map(address));
     payload.insert(
-        std::rc::Rc::<str>::from("scores"),
+        std::sync::Arc::<str>::from("scores"),
         Value::list(vec![Value::str("1"), Value::str("2.5")]),
     );
 
@@ -1110,7 +1110,7 @@ fn execute_route_typed_body_validates_nested_types_and_arrays() {
 #[test]
 fn execute_route_typed_body_returns_400_on_validation_failure() {
     let mut payload = std::collections::HashMap::new();
-    payload.insert(std::rc::Rc::<str>::from("age"), Value::str("oops"));
+    payload.insert(std::sync::Arc::<str>::from("age"), Value::str("oops"));
 
     let val = exec_route_with_body_value(
         r#"

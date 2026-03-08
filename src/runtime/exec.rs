@@ -6,7 +6,6 @@ use super::value::{LambdaDef, LazyOp, LazyStreamDef, ModuleDef, StreamDef, Struc
 use crate::compiler::ast::*;
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -19,7 +18,7 @@ struct CallFrame {
 #[derive(Clone, Copy, Debug)]
 pub enum VarRef {
     Local(u16),
-    // Global,
+    Global,
 }
 
 /// Serializable event data for async dispatch (Send-safe).
@@ -40,6 +39,18 @@ pub struct PendingEvent {
     pub fields: Vec<(String, SendValue)>,
 }
 
+/// WebSocket action queued during handler block execution (Send-safe).
+#[derive(Clone, Debug)]
+pub enum WsAction {
+    Send(String),
+    SendJson(String),
+    Close(u16, String),
+    Join(String),
+    Leave(String),
+    Broadcast(String, String),
+    Pong(String),
+}
+
 /// Deferred work queued for out-of-order streaming.
 /// Instead of executing inline (which blocks sibling content), we insert
 /// a placeholder and replay the work after the page shell is flushed.
@@ -55,7 +66,7 @@ enum DeferredWork {
     },
     /// A deferred `@for` loop — rows stream after the shell.
     ForIn {
-        /// Unique placeholder id (maps to `<div id="ryo-for-N">`).
+        /// Unique id for this deferred work item.
         id: usize,
         /// Resolved local slot for the loop variable.
         var_slot: Option<u16>,
@@ -128,6 +139,10 @@ pub struct Executor {
     deferred_queue: Vec<DeferredWork>,
     /// Monotonic counter for placeholder IDs.
     deferred_id_counter: usize,
+
+    /// WebSocket action queue: socket.send() / socket.close() etc. queue actions
+    /// here during handler execution, drained by the WS runtime after the block finishes.
+    ws_actions: Vec<WsAction>,
 }
 
 impl Executor {
@@ -187,6 +202,7 @@ impl Executor {
             defer_stack: Vec::with_capacity(4),
             deferred_queue: Vec::new(),
             deferred_id_counter: 0,
+            ws_actions: Vec::new(),
         }
     }
 
@@ -201,6 +217,37 @@ impl Executor {
 
     pub fn take_html_chunks(&mut self) -> Vec<String> {
         std::mem::take(&mut self.html_chunks)
+    }
+
+    // ── WebSocket support ─────────────────────────────────────
+
+    /// Queue a WebSocket action (called by WS builtins during handler execution).
+    pub fn push_ws_action(&mut self, action: WsAction) {
+        self.ws_actions.push(action);
+    }
+
+    /// Drain and return all queued WS actions (Send-safe).
+    pub fn take_ws_actions(&mut self) -> Vec<WsAction> {
+        std::mem::take(&mut self.ws_actions)
+    }
+
+    /// Execute a block and return the trailing value (public for WS runtime).
+    pub async fn execute_block_pub(&mut self, block: &Block) -> Result<Value, String> {
+        self.env.begin_scope();
+        let result = self.execute_block_val(block).await;
+        self.env.end_scope();
+        match result {
+            Ok(v) => Ok(v),
+            Err(RuntimeControl::Return(v)) => Ok(v),
+            Err(RuntimeControl::Error(e)) => Err(e),
+            Err(RuntimeControl::Throw(v)) => Err(format!("Uncaught throw: {}", v.stringify())),
+            Err(other) => Err(format!("Unexpected control flow: {:?}", other)),
+        }
+    }
+
+    /// Define a variable in the current environment scope.
+    pub fn env_set(&mut self, name: &str, value: Value) {
+        self.env.define(name.to_string(), value);
     }
 
     /// Attach a channel sender for real-time incremental HTML streaming.
@@ -224,8 +271,7 @@ impl Executor {
         }
     }
 
-    /// Execute queued deferred work and stream each result as an
-    /// out-of-order `<template>/<script>` pair that swaps/appends to the placeholder.
+    /// Execute queued deferred work and stream each result as plain HTML chunks.
     fn process_deferred_queue(&mut self) -> Result<(), RuntimeControl> {
         let queue = std::mem::take(&mut self.deferred_queue);
         for work in queue {
@@ -241,11 +287,10 @@ impl Executor {
                     } else {
                         html_escape(&result.stringify())
                     };
+                    // Wrap in a div with a known id so developers can target it
+                    // with their own JS to swap the placeholder with this content.
                     let swap = format!(
-                        "<template id=\"ryo-t-{id}\">{html}</template>\
-                         <script>!function(){{var t=document.getElementById('ryo-t-{id}'),\
-                         p=document.getElementById('ryo-d-{id}');\
-                         if(p&&t){{p.replaceWith(t.content);t.remove()}}}}()</script>",
+                        "<div id=\"ryo-content-{id}\" style=\"display:none\">{html}</div>",
                         id = id,
                         html = rendered,
                     );
@@ -276,10 +321,10 @@ impl Executor {
     }
 
     /// Process a single deferred `@for`: lazily iterate the source and stream
-    /// each rendered row as a `<template>/<script>` append chunk.
+    /// each rendered row directly as an HTTP chunk.
     fn process_deferred_for_in(
         &mut self,
-        id: usize,
+        _id: usize,
         var_slot: Option<u16>,
         variable: &str,
         iterable: &Value,
@@ -313,21 +358,7 @@ impl Executor {
             render_result?;
 
             if !row_buf.is_empty() {
-                // Append the row to the placeholder using template + script.
-                // `document.currentScript.previousElementSibling` finds the
-                // adjacent <template> without needing a unique per-row id.
-                let swap = format!(
-                    "<template>{html}</template>\
-                         <script>!function(){{var s=document.currentScript,\
-                         t=s.previousElementSibling,\
-                         p=document.getElementById('ryo-for-{id}');\
-                         if(p&&t&&t.content){{while(t.content.firstChild)\
-                         p.appendChild(t.content.firstChild);t.remove()}}\
-                         ;s.remove()}}()</script>",
-                    id = id,
-                    html = row_buf,
-                );
-                executor.flush_html_chunk(swap);
+                executor.flush_html_chunk(row_buf);
             }
             Ok(())
         };
@@ -369,19 +400,20 @@ impl Executor {
         let mut state_map = HashMap::new();
         for (name, value) in state {
             self.env.define(name.clone(), value.clone());
-            state_map.insert(Rc::<str>::from(name.as_str()), value.clone());
+            state_map.insert(Arc::<str>::from(name.as_str()), value.clone());
         }
         self.env.define("state".to_string(), Value::map(state_map));
     }
 
     /// Evaluate server state init expressions and return the resulting name→value map.
-    pub fn evaluate_state(
+    pub async fn evaluate_state(
         &mut self,
         vars: &[crate::compiler::ast::StateVar],
     ) -> Result<HashMap<String, Value>, String> {
         let mut state = HashMap::new();
         for sv in vars {
-            let val = self.eval_expr(&sv.init).map_err(|e| match e {
+            let val_err = self.eval_expr(&sv.init).await;
+            let val = val_err.map_err(|e| match e {
                 RuntimeControl::Error(msg) => msg,
                 other => format!("State init error: {:?}", other),
             })?;
@@ -399,16 +431,16 @@ impl Executor {
         body: Value,
     ) {
         let mut req = HashMap::new();
-        req.insert(Rc::<str>::from("method"), Value::str(method));
-        req.insert(Rc::<str>::from("path"), Value::str(path));
+        req.insert(Arc::<str>::from("method"), Value::str(method));
+        req.insert(Arc::<str>::from("path"), Value::str(path));
 
         // req.query as a map of strings
         let mut qmap = HashMap::new();
         for (k, v) in query {
-            qmap.insert(Rc::<str>::from(k.as_str()), Value::str(v));
+            qmap.insert(Arc::<str>::from(k.as_str()), Value::str(v));
         }
-        req.insert(Rc::<str>::from("query"), Value::map(qmap));
-        req.insert(Rc::<str>::from("body"), body);
+        req.insert(Arc::<str>::from("query"), Value::map(qmap));
+        req.insert(Arc::<str>::from("body"), body);
 
         self.env.define(name.to_string(), Value::map(req));
     }
@@ -431,11 +463,15 @@ impl Executor {
         }
     }
 
-    pub fn execute_fn(&mut self, f: &FnExpr) -> Result<Value, String> {
-        self.execute_fn_with_args(f, &[])
+    pub async fn execute_fn(&mut self, f: &FnExpr) -> Result<Value, String> {
+        self.execute_fn_with_args(f, &[]).await
     }
 
-    pub fn execute_fn_with_args(&mut self, f: &FnExpr, args: &[Value]) -> Result<Value, String> {
+    pub async fn execute_fn_with_args(
+        &mut self,
+        f: &FnExpr,
+        args: &[Value],
+    ) -> Result<Value, String> {
         self.env.begin_scope();
         // Bind params to args
         for (i, param) in f.params.iter().enumerate() {
@@ -443,7 +479,7 @@ impl Executor {
             self.env.define(param.name.clone(), val);
         }
         self.defer_stack.push(Vec::new());
-        let result = self.execute_block_val(&f.body);
+        let result = self.execute_block_val(&f.body).await;
 
         // Run deferred blocks in LIFO order.
         let defers = self.defer_stack.pop().unwrap_or_default();
@@ -467,11 +503,10 @@ impl Executor {
     fn execute_user_fn(&mut self, fn_idx: usize, args: &[Value]) -> Result<Value, RuntimeControl> {
         // ---- Memo cache check ----
         let is_memo = self.funcs.is_memo(fn_idx);
-        if is_memo {
-            if let Some(cached) = self.memo_cache[fn_idx].get(args) {
+        if is_memo
+            && let Some(cached) = self.memo_cache[fn_idx].get(args) {
                 return Ok(cached.clone());
             }
-        }
 
         let f: *const FnDecl = self.funcs.get(fn_idx) as *const FnDecl;
         let (slot_count, param_count, params, body) = unsafe {
@@ -493,13 +528,12 @@ impl Executor {
             // Runtime type check if param has a type annotation
             unsafe {
                 let params_ref = &(*params);
-                if let Some(ref type_ann) = params_ref[i].type_ann {
-                    if let Err(e) =
+                if let Some(ref type_ann) = params_ref[i].type_ann
+                    && let Err(e) =
                         crate::runtime::value::check_type(&arg, type_ann, &params_ref[i].name)
                     {
                         return Err(RuntimeControl::Error(e));
                     }
-                }
             }
             self.locals_slab[base + i] = arg;
         }
@@ -508,7 +542,7 @@ impl Executor {
         self.defer_stack.push(Vec::new());
 
         // SAFETY: body points into Arc<FunctionRegistry> which outlives this call.
-        let result = unsafe { self.execute_block_val(&*body) };
+        let result = unsafe { futures::executor::block_on(self.execute_block_val(&*body)) };
 
         // Run deferred blocks in LIFO order, regardless of how the function exited.
         let defers = self.defer_stack.pop().unwrap_or_default();
@@ -541,9 +575,13 @@ impl Executor {
         Ok(())
     }
 
+    fn eval_expr_blocking(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
+        futures::executor::block_on(self.eval_expr(expr))
+    }
+
     /// Like execute_block, but returns the value of the last Stmt::Expr.
     /// Used for function bodies so `fn foo() { 42 }` implicitly returns 42.
-    fn execute_block_val(&mut self, block: &Block) -> Result<Value, RuntimeControl> {
+    async fn execute_block_val(&mut self, block: &Block) -> Result<Value, RuntimeControl> {
         let stmts = &block.stmts;
         if stmts.is_empty() {
             return Ok(Value::null());
@@ -556,7 +594,7 @@ impl Executor {
         }
 
         match last {
-            Stmt::Expr { expr, .. } => self.eval_expr(expr),
+            Stmt::Expr { expr, .. } => self.eval_expr(expr).await,
             other => {
                 self.execute_stmt(other)?;
                 Ok(Value::null())
@@ -572,7 +610,7 @@ impl Executor {
                 let val = if let Some(injected) = self.injected_bindings.remove(name.as_str()) {
                     injected
                 } else {
-                    self.eval_expr(init)?
+                    self.eval_expr_blocking(init)?
                 };
                 // FAST PATH: write to local slot if resolved inside a call frame
                 let sid = id.0 as usize;
@@ -589,7 +627,7 @@ impl Executor {
             }
 
             Stmt::Return { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 Err(RuntimeControl::Return(val))
             }
 
@@ -604,14 +642,14 @@ impl Executor {
             }
 
             Stmt::Throw { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 Err(RuntimeControl::Throw(val))
             }
 
             Stmt::If {
                 cond, then_, else_, ..
             } => {
-                let c = self.eval_expr(cond)?;
+                let c = self.eval_expr_blocking(cond)?;
                 if truthy(&c) {
                     self.execute_block(then_)
                 } else if let Some(e) = else_ {
@@ -623,7 +661,7 @@ impl Executor {
 
             Stmt::While { cond, body, .. } => {
                 loop {
-                    let c = self.eval_expr(cond)?;
+                    let c = self.eval_expr_blocking(cond)?;
                     if !truthy(&c) {
                         break;
                     }
@@ -635,16 +673,7 @@ impl Executor {
 
                     match body_res {
                         Ok(()) => {}
-
-                        Err(RuntimeControl::Continue) => {
-                            if let Some(last) = body.stmts.last()
-                                && let Stmt::Expr { expr, .. } = last
-                            {
-                                let _ = self.eval_expr(expr)?;
-                            }
-                            continue;
-                        }
-
+                        Err(RuntimeControl::Continue) => continue,
                         Err(RuntimeControl::Break) => break,
                         Err(other) => return Err(other),
                     }
@@ -653,23 +682,23 @@ impl Executor {
             }
 
             Stmt::Expr { expr, .. } => {
-                self.eval_expr(expr)?;
+                self.eval_expr_blocking(expr)?;
                 Ok(())
             }
 
             Stmt::Block(b) => self.execute_block(b),
 
             Stmt::Emit { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 Err(RuntimeControl::Emit(val))
             }
 
             Stmt::EmitFrom { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 // emit from iterates over a list or stream and emits each item
                 if let Some(items) = val.as_list() {
                     let items = items.clone();
-                    for item in items {
+                    if let Some(item) = items.into_iter().next() {
                         // Propagate each item as an Emit
                         return Err(RuntimeControl::Emit(item));
                         // Note: This only emits the first item. The full emit-from
@@ -679,7 +708,7 @@ impl Executor {
                 } else if val.as_stream().is_some() {
                     // For stream sources, we collect all items and emit them
                     let items = self.collect_stream_items(&val, None)?;
-                    for item in items {
+                    if let Some(item) = items.into_iter().next() {
                         return Err(RuntimeControl::Emit(item));
                     }
                     Ok(())
@@ -717,10 +746,10 @@ impl Executor {
                 event_name, fields, ..
             } => {
                 // Evaluate all field expressions
-                let mut field_values: HashMap<Rc<str>, Value> = HashMap::new();
+                let mut field_values: HashMap<Arc<str>, Value> = HashMap::new();
                 for (name, expr) in fields {
-                    let val = self.eval_expr(expr)?;
-                    field_values.insert(Rc::from(name.as_str()), val);
+                    let val = self.eval_expr_blocking(expr)?;
+                    field_values.insert(Arc::from(name.as_str()), val);
                 }
                 let event_data = Value::map(field_values);
 
@@ -738,6 +767,118 @@ impl Executor {
                 } else {
                     // Synchronous inline dispatch
                     self.dispatch_event(event_name, &event_data)?;
+                }
+                Ok(())
+            }
+
+            Stmt::Parallel { tasks, .. } => {
+                // Shared Arc state (cheap reference count bumps).
+                let funcs = self.funcs.clone();
+                let resolutions = self.resolutions.clone();
+                let call_resolutions = self.call_resolutions.clone();
+                // Snapshot parent scope so each child can read enclosing variables.
+                let env_snapshot = self.env.clone();
+                let locals_snapshot = self.locals_slab.clone();
+                let frames_snapshot = self.frames.clone();
+
+                // ── Detach tasks: fire-and-forget, NO barrier ──
+                // std::thread::spawn (not scoped) so the parent never waits for them.
+                for task in tasks.iter().filter(|t| t.mode == ParallelMode::Detach) {
+                    let funcs = funcs.clone();
+                    let res = resolutions.clone();
+                    let call_res = call_resolutions.clone();
+                    let env = env_snapshot.clone();
+                    let locals = locals_snapshot.clone();
+                    let frames = frames_snapshot.clone();
+                    let expr = task.expr.clone();
+
+                    std::thread::spawn(move || {
+                        let mut child = Executor::new_fast(funcs, res, call_res);
+                        child.env = env;
+                        child.locals_slab = locals;
+                        child.frames = frames;
+                        let _ = child.eval_expr_blocking(&expr);
+                    });
+                }
+
+                // ── Join tasks (JoinValue / JoinVoid): barrier ──
+                // Each thread writes into its own slot as soon as it finishes.
+                // `first_error` uses WhenAny semantics: whichever join thread
+                // errors first (by wall-clock time) claims the slot — subsequent
+                // errors from slower threads are silently dropped.
+                let join_tasks: Vec<&ParallelTask> = tasks
+                    .iter()
+                    .filter(|t| t.mode != ParallelMode::Detach)
+                    .collect();
+
+                let n = join_tasks.len();
+                // Result slots indexed by declaration order.
+                let ok_slots: Arc<std::sync::Mutex<Vec<Option<Value>>>> =
+                    Arc::new(std::sync::Mutex::new(vec![None; n]));
+                // First thread to fail writes here; all subsequent errors are dropped.
+                let first_error: Arc<std::sync::Mutex<Option<RuntimeControl>>> =
+                    Arc::new(std::sync::Mutex::new(None));
+
+                std::thread::scope(|s| {
+                    for (i, &task) in join_tasks.iter().enumerate() {
+                        let funcs = funcs.clone();
+                        let res = resolutions.clone();
+                        let call_res = call_resolutions.clone();
+                        let env = env_snapshot.clone();
+                        let locals = locals_snapshot.clone();
+                        let frames = frames_snapshot.clone();
+                        let ok_slots = ok_slots.clone();
+                        let first_error = first_error.clone();
+
+                        s.spawn(move || {
+                            let mut child = Executor::new_fast(funcs, res, call_res);
+                            child.env = env;
+                            child.locals_slab = locals;
+                            child.frames = frames;
+
+                            match child.eval_expr_blocking(&task.expr) {
+                                Ok(val) => {
+                                    if task.mode == ParallelMode::JoinValue {
+                                        ok_slots.lock().unwrap()[i] = Some(val);
+                                    }
+                                    // JoinVoid: success, nothing to store.
+                                }
+                                Err(e) => {
+                                    // Only the first finisher to error wins.
+                                    let mut guard = first_error.lock().unwrap();
+                                    if guard.is_none() {
+                                        *guard = Some(e);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+
+                // Propagate first error (completion-order / WhenAny semantics).
+                {
+                    let mut guard = first_error.lock().unwrap();
+                    if let Some(e) = guard.take() {
+                        return Err(e);
+                    }
+                }
+
+                // All join tasks succeeded — write JoinValue results to parent scope.
+                let slots = Arc::try_unwrap(ok_slots).unwrap().into_inner().unwrap();
+                for (val_opt, task) in slots.into_iter().zip(join_tasks.iter()) {
+                    if task.mode == ParallelMode::JoinValue {
+                        let val = val_opt.unwrap();
+                        let name = task.target.as_ref().unwrap();
+                        let sid = task.id.0 as usize;
+                        if sid < self.resolutions.len()
+                            && let Some(VarRef::Local(slot)) = self.resolutions[sid]
+                            && let Some(frame) = self.frames.last()
+                        {
+                            self.locals_slab[frame.base + slot as usize] = val;
+                        } else {
+                            self.env.define(name.clone(), val);
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -774,7 +915,7 @@ impl Executor {
             }
         };
 
-        let iter_val = self.eval_expr(iterable)?;
+        let iter_val = self.eval_expr_blocking(iterable)?;
 
         // Support iterating over streams and lazy streams
         if iter_val.as_stream().is_some() || iter_val.as_lazy_stream().is_some() {
@@ -887,7 +1028,7 @@ impl Executor {
 
                     // Evaluate guard condition (if present)
                     let should_run = if let Some(guard_expr) = guard {
-                        match self.eval_expr(guard_expr) {
+                        match self.eval_expr_blocking(guard_expr) {
                             Ok(v) => truthy(&v),
                             Err(RuntimeControl::Error(e)) => {
                                 eprintln!("[event:{event_name}] guard error: {e}");
@@ -925,7 +1066,7 @@ impl Executor {
                     self.locals_slab[base] = Value::list(vec![event_data.clone()]);
                     self.frames.push(CallFrame { base });
 
-                    match self.eval_expr(pipeline) {
+                    match self.eval_expr_blocking(pipeline) {
                         Ok(_) => {}
                         Err(RuntimeControl::Error(e)) => {
                             eprintln!("[event:{event_name}] pipeline error: {e}");
@@ -1048,7 +1189,7 @@ impl Executor {
             self.env.define(param.clone(), val);
         }
 
-        let result = self.eval_expr(&lambda.body);
+        let result = self.eval_expr_blocking(&lambda.body);
 
         self.env.end_scope();
 
@@ -1118,11 +1259,10 @@ impl Executor {
                 }
             }
             result.push(current);
-            if let Some(max) = limit {
-                if result.len() >= max {
+            if let Some(max) = limit
+                && result.len() >= max {
                     break;
                 }
-            }
         }
         Ok(result)
     }
@@ -1313,16 +1453,16 @@ impl Executor {
     {
         match stmt {
             Stmt::Emit { value, .. } => {
-                let value = self.eval_expr(value)?;
+                let value = self.eval_expr_blocking(value)?;
                 self.process_stream_item_with_ops(value, ops, limit, produced, on_item)
             }
             Stmt::EmitFrom { value, .. } => {
-                let source = self.eval_expr(value)?;
+                let source = self.eval_expr_blocking(value)?;
                 self.for_each_iterable_item_with_ops(&source, ops, limit, produced, on_item)
             }
             Stmt::While { cond, body, .. } => {
                 loop {
-                    let c = self.eval_expr(cond)?;
+                    let c = self.eval_expr_blocking(cond)?;
                     if !truthy(&c) {
                         break;
                     }
@@ -1367,7 +1507,7 @@ impl Executor {
             Stmt::If {
                 cond, then_, else_, ..
             } => {
-                let c = self.eval_expr(cond)?;
+                let c = self.eval_expr_blocking(cond)?;
                 if truthy(&c) {
                     self.execute_stream_block_with_consumer(then_, ops, limit, produced, on_item)
                 } else if let Some(e) = else_ {
@@ -1390,7 +1530,7 @@ impl Executor {
                         ));
                     }
                 };
-                let iter_val = self.eval_expr(iterable)?;
+                let iter_val = self.eval_expr_blocking(iterable)?;
                 if let Some(list_items) = iter_val.as_list() {
                     let list_items = list_items.clone();
                     for item in list_items.iter().cloned() {
@@ -1428,11 +1568,10 @@ impl Executor {
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
             self.execute_stream_stmt_piped(stmt, items, limit)?;
-            if let Some(max) = limit {
-                if items.len() >= max {
+            if let Some(max) = limit
+                && items.len() >= max {
                     return Err(RuntimeControl::Break);
                 }
-            }
         }
         Ok(())
     }
@@ -1446,7 +1585,7 @@ impl Executor {
     ) -> Result<(), RuntimeControl> {
         match stmt {
             Stmt::Emit { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 // Apply pipeline ops
                 let mut current = val;
                 let mut pass = true;
@@ -1472,11 +1611,10 @@ impl Executor {
                 self.pipeline_ops = ops;
                 if pass {
                     items.push(current);
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
@@ -1484,7 +1622,7 @@ impl Executor {
             // but use the piped block handler for nested blocks.
             Stmt::While { cond, body, .. } => {
                 loop {
-                    let c = self.eval_expr(cond)?;
+                    let c = self.eval_expr_blocking(cond)?;
                     if !truthy(&c) {
                         break;
                     }
@@ -1497,11 +1635,10 @@ impl Executor {
                         Err(RuntimeControl::Break) => break,
                         Err(other) => return Err(other),
                     }
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
@@ -1516,18 +1653,17 @@ impl Executor {
                         Err(RuntimeControl::Break) => break,
                         Err(other) => return Err(other),
                     }
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
             Stmt::If {
                 cond, then_, else_, ..
             } => {
-                let c = self.eval_expr(cond)?;
+                let c = self.eval_expr_blocking(cond)?;
                 if truthy(&c) {
                     self.execute_stream_block_piped(then_, items, limit)
                 } else if let Some(e) = else_ {
@@ -1550,7 +1686,7 @@ impl Executor {
                         ));
                     }
                 };
-                let iter_val = self.eval_expr(iterable)?;
+                let iter_val = self.eval_expr_blocking(iterable)?;
                 if let Some(list_items) = iter_val.as_list() {
                     let list_items = list_items.clone();
                     for item in list_items.iter().cloned() {
@@ -1564,11 +1700,10 @@ impl Executor {
                             Err(RuntimeControl::Break) => break,
                             Err(other) => return Err(other),
                         }
-                        if let Some(max) = limit {
-                            if items.len() >= max {
+                        if let Some(max) = limit
+                            && items.len() >= max {
                                 return Err(RuntimeControl::Break);
                             }
-                        }
                     }
                 }
                 Ok(())
@@ -1588,11 +1723,10 @@ impl Executor {
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
             self.execute_stream_stmt(stmt, items, limit)?;
-            if let Some(max) = limit {
-                if items.len() >= max {
+            if let Some(max) = limit
+                && items.len() >= max {
                     return Err(RuntimeControl::Break);
                 }
-            }
         }
         Ok(())
     }
@@ -1607,38 +1741,35 @@ impl Executor {
     ) -> Result<(), RuntimeControl> {
         match stmt {
             Stmt::Emit { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 items.push(val);
-                if let Some(max) = limit {
-                    if items.len() >= max {
+                if let Some(max) = limit
+                    && items.len() >= max {
                         return Err(RuntimeControl::Break);
                     }
-                }
                 Ok(())
             }
 
             Stmt::EmitFrom { value, .. } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr_blocking(value)?;
                 if let Some(list) = val.as_list() {
                     let list = list.clone();
                     for item in list {
                         items.push(item);
-                        if let Some(max) = limit {
-                            if items.len() >= max {
+                        if let Some(max) = limit
+                            && items.len() >= max {
                                 return Err(RuntimeControl::Break);
                             }
-                        }
                     }
                 } else if val.as_stream().is_some() {
                     let sub_items =
                         self.collect_stream_items(&val, limit.map(|l| l - items.len()))?;
                     for item in sub_items {
                         items.push(item);
-                        if let Some(max) = limit {
-                            if items.len() >= max {
+                        if let Some(max) = limit
+                            && items.len() >= max {
                                 return Err(RuntimeControl::Break);
                             }
-                        }
                     }
                 } else {
                     return Err(RuntimeControl::Error(
@@ -1650,7 +1781,7 @@ impl Executor {
 
             Stmt::While { cond, body, .. } => {
                 loop {
-                    let c = self.eval_expr(cond)?;
+                    let c = self.eval_expr_blocking(cond)?;
                     if !truthy(&c) {
                         break;
                     }
@@ -1663,11 +1794,10 @@ impl Executor {
                         Err(RuntimeControl::Break) => break,
                         Err(other) => return Err(other),
                     }
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
@@ -1683,11 +1813,10 @@ impl Executor {
                         Err(RuntimeControl::Break) => break,
                         Err(other) => return Err(other),
                     }
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
@@ -1695,7 +1824,7 @@ impl Executor {
             Stmt::If {
                 cond, then_, else_, ..
             } => {
-                let c = self.eval_expr(cond)?;
+                let c = self.eval_expr_blocking(cond)?;
                 if truthy(&c) {
                     self.execute_stream_block(then_, items, limit)
                 } else if let Some(e) = else_ {
@@ -1734,7 +1863,7 @@ impl Executor {
                     }
                 };
 
-                let iter_val = self.eval_expr(iterable)?;
+                let iter_val = self.eval_expr_blocking(iterable)?;
                 let loop_items: Vec<Value> = if let Some(list) = iter_val.as_list() {
                     list.clone()
                 } else if iter_val.as_stream().is_some() {
@@ -1766,11 +1895,10 @@ impl Executor {
                             Err(other) => return Err(other),
                         }
                     }
-                    if let Some(max) = limit {
-                        if items.len() >= max {
+                    if let Some(max) = limit
+                        && items.len() >= max {
                             return Err(RuntimeControl::Break);
                         }
-                    }
                 }
                 Ok(())
             }
@@ -1780,7 +1908,8 @@ impl Executor {
         }
     }
 
-    fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
+    #[async_recursion::async_recursion(?Send)]
+    async fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
         use ExprKind::*;
 
         match &expr.kind {
@@ -1795,7 +1924,7 @@ impl Executor {
                     match &e.kind {
                         ExprKind::Str(s) => result.push_str(s),
                         _ => {
-                            let val: Value = self.eval_expr(e)?;
+                            let val: Value = self.eval_expr(e).await?;
                             result.push_str(&val.stringify());
                         }
                     }
@@ -1822,7 +1951,7 @@ impl Executor {
             }
 
             Unary(op, rhs) => {
-                let v = self.eval_expr(rhs)?;
+                let v = self.eval_expr(rhs).await?;
                 match op {
                     UnOp::Not => Ok(Value::bool_(!truthy(&v))),
                     UnOp::Neg => match v.as_number() {
@@ -1833,17 +1962,36 @@ impl Executor {
             }
 
             Binary(left, op, right) => {
-                let l = self.eval_expr(left)?;
-                let r = self.eval_expr(right)?;
+                // Short-circuit for logical operators: don't evaluate rhs
+                // if lhs already determines the result.
+                match op {
+                    BinOp::Or => {
+                        let l = self.eval_expr(left).await?;
+                        if truthy(&l) {
+                            return Ok(l);
+                        }
+                        return self.eval_expr(right).await;
+                    }
+                    BinOp::And => {
+                        let l = self.eval_expr(left).await?;
+                        if !truthy(&l) {
+                            return Ok(l);
+                        }
+                        return self.eval_expr(right).await;
+                    }
+                    _ => {}
+                }
+                let l = self.eval_expr(left).await?;
+                let r = self.eval_expr(right).await?;
                 eval_binary(op, l, r)
             }
 
             Call(callee, args) => {
                 // Eval args first.
-                let arg_vals = args
-                    .iter()
-                    .map(|a| self.eval_expr(a))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let mut arg_vals = Vec::with_capacity(args.len());
+                for a in args {
+                    arg_vals.push(self.eval_expr(a).await?);
+                }
 
                 // FAST PATH: pre-resolved user function index (no string hash)
                 let call_id = expr.id.0 as usize;
@@ -1879,7 +2027,7 @@ impl Executor {
                     }
 
                     // Fallback: builtin or unresolved call
-                    if let Some(res) = call_builtin(name, &arg_vals) {
+                    if let Some(res) = call_builtin(name, &arg_vals).await {
                         return res.map_err(RuntimeControl::Error);
                     }
                     // Last-resort: dynamic user fn lookup (shouldn't happen if resolver ran)
@@ -1892,10 +2040,10 @@ impl Executor {
                 // Member calls (e.g. obj.method()) also hit this because we don't resolve them at all — only direct idents.
 
                 if let ExprKind::Member(obj, func_name) = &callee.kind {
-                    let receiver = self.eval_expr(obj)?;
+                    let receiver = self.eval_expr(obj).await?;
                     return self.dispatch_method_call(&receiver, func_name, &arg_vals);
                 } else if let ExprKind::OptMember(obj, func_name) = &callee.kind {
-                    let receiver = self.eval_expr(obj)?;
+                    let receiver = self.eval_expr(obj).await?;
                     if receiver.is_null() {
                         return Ok(Value::null());
                     }
@@ -1909,20 +2057,20 @@ impl Executor {
             }
 
             Coalesce(left, right) => {
-                let l = self.eval_expr(left)?;
+                let l = self.eval_expr(left).await?;
                 if l.is_null() {
-                    self.eval_expr(right)
+                    self.eval_expr(right).await
                 } else {
                     Ok(l)
                 }
             }
 
-            Catch(inner, handler) => match self.eval_expr(inner) {
+            Catch(inner, handler) => match self.eval_expr(inner).await {
                 Ok(v) => Ok(v),
                 Err(RuntimeControl::Error(err)) => {
                     let mut error_map = HashMap::new();
-                    error_map.insert(Rc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
-                    error_map.insert(Rc::<str>::from("message"), Value::str(err.to_string()));
+                    error_map.insert(Arc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
+                    error_map.insert(Arc::<str>::from("message"), Value::str(&err));
                     let error_val = Value::map(error_map);
                     self.run_catch_handler(handler, error_val)
                 }
@@ -1933,7 +2081,7 @@ impl Executor {
             List(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for it in items {
-                    out.push(self.eval_expr(it)?);
+                    out.push(self.eval_expr(it).await?);
                 }
                 Ok(Value::list(out))
             }
@@ -1943,17 +2091,17 @@ impl Executor {
                 let mut map = HashMap::new();
                 for (k, vexpr) in entries {
                     let key = match k {
-                        MapKey::Ident(s) => Rc::<str>::from(s.as_str()),
-                        MapKey::Str(s) => Rc::<str>::from(s.as_str()),
+                        MapKey::Ident(s) => Arc::<str>::from(s.as_str()),
+                        MapKey::Str(s) => Arc::<str>::from(s.as_str()),
                     };
-                    let val = self.eval_expr(vexpr)?;
+                    let val = self.eval_expr(vexpr).await?;
                     map.insert(key, val);
                 }
                 Ok(Value::map(map))
             }
 
             Member(obj, name) => {
-                let base = self.eval_expr(obj)?;
+                let base = self.eval_expr(obj).await?;
                 let target_hint = member_target_hint(obj);
                 if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
@@ -1977,7 +2125,7 @@ impl Executor {
             }
 
             OptMember(obj, name) => {
-                let base = self.eval_expr(obj)?;
+                let base = self.eval_expr(obj).await?;
                 let target_hint = member_target_hint(obj);
                 if base.is_null() {
                     Ok(Value::null())
@@ -1998,8 +2146,8 @@ impl Executor {
             }
 
             Index(obj, idx) => {
-                let base = self.eval_expr(obj)?;
-                let index = self.eval_expr(idx)?;
+                let base = self.eval_expr(obj).await?;
+                let index = self.eval_expr(idx).await?;
                 if let (Some(list), Some(n)) = (base.as_list(), index.as_number()) {
                     let i = n as usize;
                     if i < list.len() {
@@ -2015,7 +2163,7 @@ impl Executor {
             }
 
             Assign(name, rhs) => {
-                let val = self.eval_expr(rhs)?;
+                let val = self.eval_expr(rhs).await?;
 
                 // FAST PATH: locals by slot (direct array index)
                 let id = expr.id.0 as usize;
@@ -2039,7 +2187,7 @@ impl Executor {
             }
 
             Match { value, arms } => {
-                let val = self.eval_expr(value)?;
+                let val = self.eval_expr(value).await?;
 
                 let mut fallback_arm: Option<&Expr> = None;
                 for (pat, arm_expr) in arms {
@@ -2052,14 +2200,14 @@ impl Executor {
                         Pattern::IStr(s) => val.as_str_val() == Some(s.as_str()),
                     };
                     if pat_matches {
-                        return self.eval_expr(arm_expr);
+                        return self.eval_expr(arm_expr).await;
                     } else if matches!(pat, Pattern::Wildcard) {
                         fallback_arm = Some(arm_expr);
                     }
                 }
 
                 if let Some(fallback) = fallback_arm {
-                    return self.eval_expr(fallback);
+                    return self.eval_expr(fallback).await;
                 }
 
                 Err(RuntimeControl::Error(
@@ -2107,8 +2255,8 @@ impl Executor {
 
                 let mut fields = HashMap::new();
                 for (field_name, fexpr) in field_exprs {
-                    let val = self.eval_expr(fexpr)?;
-                    fields.insert(Rc::<str>::from(field_name.as_str()), val);
+                    let val = self.eval_expr(fexpr).await?;
+                    fields.insert(Arc::<str>::from(field_name.as_str()), val);
                 }
 
                 // Validate all required fields are present
@@ -2128,22 +2276,22 @@ impl Executor {
             }
 
             FieldAssign(obj, field, rhs) => {
-                let base = self.eval_expr(obj)?;
-                let val = self.eval_expr(rhs)?;
+                let base = self.eval_expr(obj).await?;
+                let val = self.eval_expr(rhs).await?;
                 if let Some(inst) = base.as_struct_instance() {
                     inst.fields
                         .borrow_mut()
-                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                        .insert(Arc::<str>::from(field.as_str()), val.clone());
                     Ok(val)
                 } else if let Some(res) = base.as_resource() {
                     res.fields
                         .borrow_mut()
-                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                        .insert(Arc::<str>::from(field.as_str()), val.clone());
                     Ok(val)
                 } else if base.as_map().is_some() {
                     base.as_map_mut()
                         .unwrap()
-                        .insert(Rc::<str>::from(field.as_str()), val.clone());
+                        .insert(Arc::<str>::from(field.as_str()), val.clone());
                     Ok(val)
                 } else {
                     Err(RuntimeControl::Error(format!(
@@ -2154,9 +2302,9 @@ impl Executor {
             }
 
             IndexAssign(obj, idx, rhs) => {
-                let base = self.eval_expr(obj)?;
-                let index = self.eval_expr(idx)?;
-                let val = self.eval_expr(rhs)?;
+                let base = self.eval_expr(obj).await?;
+                let index = self.eval_expr(idx).await?;
+                let val = self.eval_expr(rhs).await?;
                 if let Some(mut list) = base.as_list_mut() {
                     let n = index.as_number().ok_or_else(|| {
                         RuntimeControl::Error("List index must be a number".into())
@@ -2176,7 +2324,7 @@ impl Executor {
                     let key = index
                         .as_str_val()
                         .ok_or_else(|| RuntimeControl::Error("Map key must be a string".into()))?;
-                    map.insert(Rc::from(key), val.clone());
+                    map.insert(Arc::from(key), val.clone());
                     Ok(val)
                 } else {
                     Err(RuntimeControl::Error(
@@ -2208,7 +2356,7 @@ impl Executor {
 
             Pipe(left, right) => {
                 // Evaluate left side (should produce a stream, lazy stream, or list)
-                let source = self.eval_expr(left)?;
+                let source = self.eval_expr(left).await?;
 
                 // Right side should be a function call expression.
                 // We pass the source as the first argument.
@@ -2217,7 +2365,7 @@ impl Executor {
                         // Eval existing args
                         let mut arg_vals = vec![source];
                         for a in args {
-                            arg_vals.push(self.eval_expr(a)?);
+                            arg_vals.push(self.eval_expr(a).await?);
                         }
 
                         if let ExprKind::Ident(name) = &callee.kind {
@@ -2250,14 +2398,13 @@ impl Executor {
 
                         // Resolve the callee
                         let call_id = right.id.0 as usize;
-                        if call_id < self.call_resolutions.len() {
-                            if let Some(fn_idx) = self.call_resolutions[call_id] {
+                        if call_id < self.call_resolutions.len()
+                            && let Some(fn_idx) = self.call_resolutions[call_id] {
                                 return self.execute_user_fn(fn_idx, &arg_vals);
                             }
-                        }
 
                         if let ExprKind::Ident(name) = &callee.kind {
-                            if let Some(res) = call_builtin(name, &arg_vals) {
+                            if let Some(res) = call_builtin(name, &arg_vals).await {
                                 return res.map_err(RuntimeControl::Error);
                             }
                             if let Some(fn_idx) = self.funcs.get_index(name) {
@@ -2279,7 +2426,7 @@ impl Executor {
                             return Ok(result);
                         }
 
-                        if let Some(res) = call_builtin(name, &arg_vals) {
+                        if let Some(res) = call_builtin(name, &arg_vals).await {
                             return res.map_err(RuntimeControl::Error);
                         }
                         if let Some(fn_idx) = self.funcs.get_index(name) {
@@ -2523,26 +2670,86 @@ impl Executor {
         }
 
         // Struct method dispatch
-        if let Some(inst) = receiver.as_struct_instance() {
-            if let Some(fn_idx) = self.funcs.get_method(&inst.type_name, method_name) {
+        if let Some(inst) = receiver.as_struct_instance()
+            && let Some(fn_idx) = self.funcs.get_method(&inst.type_name, method_name) {
                 let mut all_args = vec![receiver.clone()];
                 all_args.extend_from_slice(args);
                 return self.execute_user_fn(fn_idx, &all_args);
             }
-        }
 
         // Resource method dispatch: look up methods by resource type_name
-        if let Some(res) = receiver.as_resource() {
-            if let Some(fn_idx) = self.funcs.get_method(&res.type_name, method_name) {
+        if let Some(res) = receiver.as_resource()
+            && let Some(fn_idx) = self.funcs.get_method(&res.type_name, method_name) {
                 let mut all_args = vec![receiver.clone()];
                 all_args.extend_from_slice(args);
                 return self.execute_user_fn(fn_idx, &all_args);
             }
-        }
+
+        // WebSocket socket method dispatch: socket.send(), socket.close(), etc.
+        // Detect by checking if the map has an "id" key (injected ws socket objects).
+        if let Some(map) = receiver.as_map()
+            && map.contains_key(&Arc::<str>::from("id"))
+                && let Some(action) = self.dispatch_ws_socket_method(method_name, args)? {
+                    self.ws_actions.push(action);
+                    return Ok(Value::null());
+                }
 
         // Fallback: builtin methods (string, list, map, number methods)
         crate::runtime::value_methods::call_method(receiver, method_name, args)
             .map_err(RuntimeControl::Error)
+    }
+
+    /// Dispatch a WebSocket socket method call (send, close, join, leave, broadcast).
+    /// Returns Some(action) if the method is a known WS operation, None otherwise.
+    fn dispatch_ws_socket_method(
+        &self,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Option<WsAction>, RuntimeControl> {
+        match method {
+            "send" => {
+                let text = args.first().map(|v| v.stringify()).unwrap_or_default();
+                Ok(Some(WsAction::Send(text)))
+            }
+            "send_json" | "sendJson" => {
+                let json_str = args
+                    .first()
+                    .map(|v| {
+                        crate::runtime::builtins::json::to_json(v).unwrap_or_else(|_| v.stringify())
+                    })
+                    .unwrap_or_default();
+                Ok(Some(WsAction::SendJson(json_str)))
+            }
+            "close" => {
+                let code = args
+                    .first()
+                    .and_then(|v| v.as_number())
+                    .map(|n| n as u16)
+                    .unwrap_or(1000);
+                let reason = args.get(1).map(|v| v.stringify()).unwrap_or_default();
+                Ok(Some(WsAction::Close(code, reason)))
+            }
+            "join" => {
+                let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
+                    RuntimeControl::Error("socket.join() requires room name".into())
+                })?;
+                Ok(Some(WsAction::Join(room)))
+            }
+            "leave" => {
+                let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
+                    RuntimeControl::Error("socket.leave() requires room name".into())
+                })?;
+                Ok(Some(WsAction::Leave(room)))
+            }
+            "broadcast" => {
+                let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
+                    RuntimeControl::Error("socket.broadcast() requires room name".into())
+                })?;
+                let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
+                Ok(Some(WsAction::Broadcast(room, msg)))
+            }
+            _ => Ok(None),
+        }
     }
 
     // ── HTML rendering ─────────────────────────────────────────
@@ -2568,7 +2775,7 @@ impl Executor {
                 buf.push_str(text);
             }
             HtmlNode::Interpolation(expr) => {
-                let val = self.eval_expr(expr)?;
+                let val = self.eval_expr_blocking(expr)?;
                 // If the value is already Html, insert raw (trusted content)
                 if let Some(html) = val.as_html() {
                     buf.push_str(html);
@@ -2629,7 +2836,7 @@ impl Executor {
                 let children_val = if children_buf.is_empty() {
                     Value::null()
                 } else {
-                    Value::html(children_buf)
+                    Value::html(&children_buf)
                 };
 
                 // Build args: named attrs become positional args in declaration order
@@ -2641,21 +2848,21 @@ impl Executor {
                             arg_vals.push(Value::str(value.as_str()));
                         }
                         HtmlAttr::Dynamic { value, .. } => {
-                            arg_vals.push(self.eval_expr(value)?);
+                            arg_vals.push(self.eval_expr_blocking(value)?);
                         }
                     }
                 }
                 // Always pass children as the last argument
                 arg_vals.push(children_val);
 
-                // For deferred components at depth 1: instead of executing
+                // For deferred components at any html depth: instead of executing
                 // inline (which blocks everything below), insert a placeholder
                 // and queue the invocation.  After the page shell is fully
                 // rendered we execute the queue and stream each result with a
                 // <template>/<script> pair that swaps the placeholder content
                 // — true out-of-order streaming.
                 let is_streaming_boundary =
-                    *deferred && self.record_html_chunks && self.html_render_depth == 1;
+                    *deferred && self.record_html_chunks && self.html_render_depth >= 1;
 
                 if is_streaming_boundary {
                     let fn_idx = self.funcs.get_index(name).ok_or_else(|| {
@@ -2663,10 +2870,15 @@ impl Executor {
                     })?;
                     let id = self.deferred_id_counter;
                     self.deferred_id_counter += 1;
-                    // Placeholder — `display:contents` so it doesn't affect layout
+                    // Placeholder — `display:contents` so it doesn't affect layout.
+                    // If the component had children, render them as fallback content
+                    // inside the placeholder so the user sees something while the
+                    // deferred component executes (React-Suspense-style fallback).
                     buf.push_str("<div id=\"ryo-d-");
                     buf.push_str(&id.to_string());
-                    buf.push_str("\" style=\"display:contents\"></div>");
+                    buf.push_str("\" style=\"display:contents\">");
+                    buf.push_str(&children_buf); // fallback (may be empty)
+                    buf.push_str("</div>");
                     self.deferred_queue.push(DeferredWork::Component {
                         id,
                         fn_idx,
@@ -2689,7 +2901,7 @@ impl Executor {
                 }
             }
             HtmlNode::If { cond, then_, else_ } => {
-                let val = self.eval_expr(cond)?;
+                let val = self.eval_expr_blocking(cond)?;
                 if truthy(&val) {
                     self.render_html_nodes(then_, buf)?;
                 } else {
@@ -2701,8 +2913,8 @@ impl Executor {
                 variable,
                 iterable,
                 body,
+                fallback,
                 streamed,
-                ..
             } => {
                 let var_slot: Option<u16> = {
                     let vid = var_id.0 as usize;
@@ -2717,10 +2929,12 @@ impl Executor {
                     }
                 };
 
-                // Determine if this is a streaming boundary: @for at depth 1
-                // with chunk recording enabled.
+                // Determine if this is a streaming boundary: @for at any html
+                // depth with chunk recording enabled.  The placeholder flows
+                // up through component buffers into the shell; the deferred
+                // queue runs after the outermost html{} flushes that shell.
                 let is_streaming_boundary =
-                    *streamed && self.record_html_chunks && self.html_render_depth == 1;
+                    *streamed && self.record_html_chunks && self.html_render_depth >= 1;
 
                 // At a streaming boundary, defer the @for to run after the
                 // shell is flushed.  This ensures the page structure (Layout,
@@ -2728,14 +2942,21 @@ impl Executor {
                 // stream rows are sent progressively.
                 if is_streaming_boundary {
                     let outer_frame_base = self.frames.last().map(|f| f.base);
-                    let iter_val = self.eval_expr(iterable)?;
+                    let iter_val = self.eval_expr_blocking(iterable)?;
 
                     let id = self.deferred_id_counter;
                     self.deferred_id_counter += 1;
-                    // Placeholder — `display:contents` keeps layout neutral.
+
+                    // Placeholder div — developer JS can target id="ryo-for-{N}"
+                    // to remove or replace it with the streamed rows.
                     buf.push_str("<div id=\"ryo-for-");
                     buf.push_str(&id.to_string());
-                    buf.push_str("\" style=\"display:contents\"></div>");
+                    buf.push_str("\" style=\"display:contents\">");
+                    // Render fallback nodes (from `else { ... }`) inside the placeholder.
+                    if !fallback.is_empty() {
+                        self.render_html_nodes(fallback, buf)?;
+                    }
+                    buf.push_str("</div>");
 
                     self.deferred_queue.push(DeferredWork::ForIn {
                         id,
@@ -2749,7 +2970,7 @@ impl Executor {
                 }
 
                 // Non-streaming path: resolve items eagerly and render inline.
-                let iter_val = self.eval_expr(iterable)?;
+                let iter_val = self.eval_expr_blocking(iterable)?;
                 let items = if let Some(list) = iter_val.as_list() {
                     list.clone()
                 } else if iter_val.as_stream().is_some() || iter_val.as_lazy_stream().is_some() {
@@ -2801,7 +3022,7 @@ impl Executor {
                     }
                 }
                 HtmlAttr::Dynamic { name, value } => {
-                    let val = self.eval_expr(value)?;
+                    let val = self.eval_expr_blocking(value)?;
                     // Boolean attributes: if value is false/null, omit entirely
                     if val.is_null() || val.as_bool() == Some(false) {
                         continue;
@@ -2853,7 +3074,7 @@ impl Executor {
 
                 let result = match last {
                     // Last statement is a bare expression → its value is the catch result
-                    Some(Stmt::Expr { expr, .. }) => match self.eval_expr(expr) {
+                    Some(Stmt::Expr { expr, .. }) => match self.eval_expr_blocking(expr) {
                         Ok(v) => Ok(v),
                         Err(ctrl) => {
                             self.env.end_scope();
@@ -2878,11 +3099,11 @@ impl Executor {
                 if let Some(name) = param {
                     self.env.begin_scope();
                     self.env.define(name.clone(), error_val);
-                    let result = self.eval_expr(e);
+                    let result = self.eval_expr_blocking(e);
                     self.env.end_scope();
                     result
                 } else {
-                    self.eval_expr(e)
+                    self.eval_expr_blocking(e)
                 }
             }
         }
@@ -2920,8 +3141,16 @@ fn eval_binary(op: &BinOp, l: Value, r: Value) -> Result<Value, RuntimeControl> 
         Gt => num_cmp(l, r, |a, b| a > b),
         Gte => num_cmp(l, r, |a, b| a >= b),
 
+        // And / Or are handled by short-circuit logic in eval_expr;
+        // these arms are unreachable but kept for exhaustiveness.
         And => Ok(Value::bool_(truthy(&l) && truthy(&r))),
-        Or => Ok(Value::bool_(truthy(&l) || truthy(&r))),
+        Or => {
+            if truthy(&l) {
+                Ok(l)
+            } else {
+                Ok(r)
+            }
+        }
     }
 }
 
@@ -2978,7 +3207,7 @@ pub fn value_to_send(v: &Value) -> SendValue {
             .collect();
         SendValue::Map(pairs)
     } else if let Some(list) = v.as_list() {
-        let items = list.iter().map(|val| value_to_send(val)).collect();
+        let items = list.iter().map(value_to_send).collect();
         SendValue::List(items)
     } else {
         // Fallback: stringify
@@ -2996,7 +3225,7 @@ pub fn send_to_value(sv: &SendValue) -> Value {
         SendValue::Map(pairs) => {
             let mut map = HashMap::new();
             for (k, v) in pairs {
-                map.insert(Rc::<str>::from(k.as_str()), send_to_value(v));
+                map.insert(Arc::<str>::from(k.as_str()), send_to_value(v));
             }
             Value::map(map)
         }
@@ -3011,7 +3240,7 @@ pub fn send_to_value(sv: &SendValue) -> Value {
 fn send_fields_to_value(fields: &[(String, SendValue)]) -> Value {
     let mut map = HashMap::new();
     for (k, v) in fields {
-        map.insert(Rc::<str>::from(k.as_str()), send_to_value(v));
+        map.insert(Arc::<str>::from(k.as_str()), send_to_value(v));
     }
     Value::map(map)
 }

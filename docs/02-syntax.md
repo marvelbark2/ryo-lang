@@ -53,8 +53,8 @@ a <= b      // less or equal
 
 ### Logical
 ```ryo
-a && b      // and
-a || b      // or
+a && b      // and (short-circuits rhs when lhs is falsy)
+a || b      // or  (short-circuits rhs when lhs is truthy)
 !a          // not
 ```
 
@@ -74,7 +74,7 @@ a |> f(x) |> g             // chaining — equivalent to g(f(a, x))
 ```ryo
 a ?? b                     // null coalesce — b if a is null
 a catch => b               // catch — b if a throws
-a catch |e| => e.message   // catch with error access
+a catch(e) => e.message    // catch with error access
 ```
 
 ### Ternary
@@ -101,7 +101,7 @@ All strings prefixed with `$` support interpolation. You can embed any expressio
 ```ryo
 let nums = [1, 2, 3]
 let first = nums[0]           // index access
-let len = nums.length          // length
+let len = nums.len()           // length
 
 // Iteration
 for n in nums {
@@ -203,6 +203,8 @@ let factor = 10
 let scaled = [1, 2, 3] |> map(x => x * factor)     // [10, 20, 30]
 ```
 
+Note: lambda values are callback-oriented today. Passing lambdas to pipeline helpers is supported; calling a lambda value directly (for example `let f = x => x + 1; f(2)`) is not guaranteed.
+
 ---
 
 ## Control Flow
@@ -249,9 +251,10 @@ for i in range(0, 10) {
 }
 ```
 
-### for (C-style)
+Use range iteration with `for..in`:
+
 ```ryo
-for i = 0; i < 10; i = i + 1 {
+for i in range(0, 10) {
   log(i)
 }
 ```
@@ -287,12 +290,12 @@ let result = parse(input) catch => null
 
 ### With error access (one-liner)
 ```ryo
-let result = parse(input) catch |e| => $"Parse failed: {e.message}"
+let result = parse(input) catch(e) => $"Parse failed: {e.message}"
 ```
 
 ### With error access (block)
 ```ryo
-let result = parse(input) catch |e| {
+let result = parse(input) catch(e) {
   log($"Error: {e.message}")
   return json({ error: e.message, code: e.code }, 400)
 }

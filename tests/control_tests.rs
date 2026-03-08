@@ -83,9 +83,9 @@ fn runtime_control_return_list() {
 #[test]
 fn runtime_control_return_map() {
     use std::collections::HashMap;
-    use std::rc::Rc;
+    use std::sync::Arc;
     let mut map = HashMap::new();
-    map.insert(Rc::from("key"), Value::str("value"));
+    map.insert(Arc::from("key"), Value::str("value"));
     let ctrl = RuntimeControl::Return(Value::map(map));
     match ctrl {
         RuntimeControl::Return(v) => {

@@ -1,0 +1,262 @@
+Concept: Parallel (routines) parallel {...}
+
+Barrier and effect table
+| Syntax inside `parallel` | Runtime kind | Counts in barrier? | Parent waits? | Result stored? | If success                       | If error                                                     |
+| ------------------------ | ------------ | -----------------: | ------------: | -------------: | -------------------------------- | ------------------------------------------------------------ |
+| `x = func()`             | JoinValue    |                Yes |           Yes |  Yes, into `x` | assign value, decrement barrier  | fail block, wake parent, cancel joined siblings if supported |
+| `_ = func()`             | JoinVoid     |                Yes |           Yes |             No | discard value, decrement barrier | fail block, wake parent, cancel joined siblings if supported |
+| `func()`                 | Detach       |                 No |            No |             No | discard value                    | log/report only, do not fail request                         |
+
+Barrier init:
+| Statement                                 | Kind      | Barrier contribution |
+| ----------------------------------------- | --------- | -------------------: |
+| `inventory = db.check_stock(order)`       | JoinValue |                   +1 |
+| `shipping = api.get_shipping_rate(order)` | JoinValue |                   +1 |
+| `_ = auth.validate_user_status(order)`    | JoinVoid  |                   +1 |
+| `analytics.log_attempt(order)`            | Detach    |                   +0 |
+
+Completion effects table
+| Event              | Effect on parent scope          |         Barrier change |             Parent resumes? |
+| ------------------ | ------------------------------- | ---------------------: | --------------------------: |
+| JoinValue finishes | writes value to target variable |                   `-1` | only if barrier becomes `0` |
+| JoinVoid finishes  | nothing stored                  |                   `-1` | only if barrier becomes `0` |
+| Detach finishes    | nothing stored                  |                    `0` |                          no |
+| JoinValue fails    | no assignment                   | immediate failure path |                         yes |
+| JoinVoid fails     | no stored value                 | immediate failure path |                         yes |
+| Detach fails       | no parent effect                |                    `0` |                          no |
+
+Mental model:
+JoinValue -> barrier + value slot
+JoinVoid  -> barrier only
+Detach    -> no barrier
+
+Short spec:
+| Syntax     | Class     | Barrier | Store | Error      |
+| ---------- | --------- | ------: | ----: | ---------- |
+| `x = expr` | JoinValue |     yes |   yes | fail block |
+| `_ = expr` | JoinVoid  |     yes |    no | fail block |
+| `expr`     | Detach    |      no |    no | log only   |
+
+
+Code example:
+parallel {
+    let a = compute_a()
+    _ = compute_b()
+    let c = compute_c()
+
+    do_side_effect()
+}
+
+parallel {
+    inventory = db.check_stock(order)
+    shipping  = api.get_shipping_rate(order)
+    _ = auth.validate_user_status(order)
+    analytics.log_attempt(order)
+}
+
+Code analysis:
+parallel {
+    // 1. Independent (Starts T=0)
+    inventory = db.check_stock(order) 
+
+    // 2. Dependent on 'inventory'
+    // Runtime implicitly waits for #1, then starts this.
+    shipping = api.get_shipping_rate(order, inventory) 
+
+    // 3. Independent (Starts T=0)
+    // Runs alongside #1 AND #2.
+    _ = auth.validate_user_status(order) 
+
+    // 4. Dependent on 'shipping' + Detached
+    // Waits for #2, then runs in background.
+    analytics.log_attempt(order, shipping) 
+}
+return [inventory, shipping]
+
+Time	Track A (The Logic Chain)	Track B ( The Validation)
+0ms	  db.check_stock starts...	auth.validate starts...
+50ms	check_stock finishes.     inventory is ready.	auth.validate still running...
+51ms	get_shipping(inventory)   starts automatically.	auth.validate still running...
+80ms	get_shipping running... 	auth.validate finishes! (Barrier -1)
+150ms	get_shipping finishes.    shipping is ready.	(Done)
+151ms	parallel block exits!    (Main function continues)	(Done)
+152ms	analytics.log(shipping) starts in Background.	 (-)
+
+Pseudo implementation of runtime behavior:
+
+function EXECUTE_PARALLEL_BLOCK(block):
+    barrier = 0
+    failed = false
+    first_error = null
+    parent_fiber = CURRENT_FIBER()
+
+    tasks = []
+
+    # STEP 1 — classify statements
+    for stmt in block.statements:
+
+        if stmt is assignment and target != "_":
+            mode = JOIN_VALUE
+            target = stmt.target
+            expr = stmt.expr
+            barrier += 1
+
+        else if stmt is assignment and target == "_":
+            mode = JOIN_VOID
+            target = null
+            expr = stmt.expr
+            barrier += 1
+
+        else if stmt is expression statement:
+            mode = DETACH
+            target = null
+            expr = stmt.expr
+
+        tasks.push({mode, target, expr})
+
+
+    # STEP 2 — spawn tasks
+    for task in tasks:
+
+        SPAWN_FIBER(function():
+
+            if failed and task.mode != DETACH:
+                return
+
+            result = EVAL(task.expr)
+
+            if task.mode == JOIN_VALUE:
+
+                if result is error:
+                    if failed == false:
+                        failed = true
+                        first_error = result.error
+                        WAKE(parent_fiber)
+                    return
+
+                WRITE_PARENT_VARIABLE(task.target, result.value)
+
+                barrier = barrier - 1
+
+                if barrier == 0 and failed == false:
+                    WAKE(parent_fiber)
+
+                return
+
+
+            if task.mode == JOIN_VOID:
+
+                if result is error:
+                    if failed == false:
+                        failed = true
+                        first_error = result.error
+                        WAKE(parent_fiber)
+                    return
+
+                barrier = barrier - 1
+
+                if barrier == 0 and failed == false:
+                    WAKE(parent_fiber)
+
+                return
+
+
+            if task.mode == DETACH:
+
+                if result is error:
+                    LOG_BACKGROUND_ERROR(result.error)
+
+                return
+        )
+
+
+    # STEP 3 — wait for barrier
+    if barrier > 0:
+        SUSPEND(parent_fiber)
+
+
+    # STEP 4 — handle error
+    if failed:
+        RAISE(first_error)
+
+    return
+
+
+Rules:
+function validate_parallel_block(parallel_block, parent_scope):
+
+    sibling_defs = {}          # map: variable_name -> defining_statement_index
+    stmt_infos = []            # each item: { index, stmt, defs, reads }
+
+    # PASS 1: collect top-level defs for each sibling
+    for i, stmt in enumerate(parallel_block.statements):
+        defs = collect_parallel_defs(stmt)
+        reads = collect_free_reads(stmt)
+
+        stmt_infos.push({
+            index: i,
+            stmt: stmt,
+            defs: defs,
+            reads: reads
+        })
+
+        for name in defs:
+            if name != "_":
+                if name in sibling_defs:
+                    report_error(
+                        stmt.span,
+                        "duplicate assignment to '" + name + "' inside parallel block"
+                    )
+                else:
+                    sibling_defs[name] = i
+
+    # PASS 2: detect illegal sibling reads
+    for info in stmt_infos:
+        for name in info.reads:
+            if name in sibling_defs:
+                defining_index = sibling_defs[name]
+
+                if defining_index != info.index:
+                    report_error(
+                        info.stmt.span,
+                        "illegal sibling dependency inside parallel block: '" +
+                        name + "' is produced by another parallel statement"
+                    )
+
+    return
+
+
+Dictated rules:
+Allowed
+parallel {
+    inventory = db.check_stock(order)
+    shipping  = api.get_shipping_rate(order)
+    _ = auth.validate_user_status(order)
+}
+
+Not allowed
+parallel {
+    inventory = db.check_stock(order)
+    shipping  = api.get_shipping_rate(order, inventory)
+}
+---> shipping reads inventory, but inventory is defined by a sibling.
+
+parallel {
+    inventory = db.check_stock(order)
+    shipping  = api.get_shipping_rate(order)
+    analytics.log_attempt(order, shipping)
+}
+
+---> If bare calls are detached/background, this is even worse, because shipping may not exist yet when analytics starts.
+
+
+error: illegal sibling dependency inside parallel block
+  --> app.ryo:12:18
+   |
+11 |   inventory = db.check_stock(order)
+12 |   shipping  = api.get_shipping_rate(order, inventory)
+   |                                            ^^^^^^^^^
+   |
+   = 'inventory' is assigned by a sibling statement in the same parallel block
+   = parallel siblings must depend only on parent-scope values
+   = help: move this statement after the parallel block, or split into two parallel blocks

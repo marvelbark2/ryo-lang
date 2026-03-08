@@ -174,6 +174,7 @@ pub struct ServerDecl {
     pub span: Span,
     pub state: Vec<StateVar>,
     pub routes: Vec<RouteDecl>,
+    pub ws_routes: Vec<WsRouteDecl>,
     pub statics: Vec<StaticDir>,
     pub middlewares: Vec<MiddlewareDecl>,
 }
@@ -221,6 +222,78 @@ pub enum HttpMethod {
     Delete,
     Head,
     Options,
+}
+
+// ── WebSocket route ───────────────────────────────────────────
+
+/// `ws "/path" (ctx) { config { ... } upgrade { ... } on open { ... } ... cleanup { ... } }`
+#[derive(Debug, Clone)]
+pub struct WsRouteDecl {
+    pub span: Span,
+    pub path: String,
+    /// The context parameter name (e.g. `ctx`). Empty string if none.
+    pub ctx_param: Option<String>,
+    pub path_params: Vec<String>,
+    pub query_params: Vec<String>,
+    pub config: Vec<WsConfigEntry>,
+    pub upgrade: Option<WsUpgradeBlock>,
+    pub handlers: Vec<WsEventHandler>,
+    pub cleanup: Option<Block>,
+}
+
+/// A key-value pair inside `config { ... }`.
+#[derive(Debug, Clone)]
+pub struct WsConfigEntry {
+    pub name: String,
+    pub value: Expr,
+}
+
+/// The `upgrade { ... }` block — runs before the WebSocket handshake completes.
+#[derive(Debug, Clone)]
+pub struct WsUpgradeBlock {
+    pub span: Span,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// A single `on <event>(<param>) { body }` handler inside a `ws` route.
+#[derive(Debug, Clone)]
+pub struct WsEventHandler {
+    pub span: Span,
+    pub event: WsEventKind,
+    pub param: Option<String>,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// The built-in WebSocket event names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WsEventKind {
+    Open,
+    Message,
+    Text,
+    Json,
+    Binary,
+    Ping,
+    Pong,
+    Close,
+    Error,
+}
+
+impl std::fmt::Display for WsEventKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WsEventKind::Open => write!(f, "open"),
+            WsEventKind::Message => write!(f, "message"),
+            WsEventKind::Text => write!(f, "text"),
+            WsEventKind::Json => write!(f, "json"),
+            WsEventKind::Binary => write!(f, "binary"),
+            WsEventKind::Ping => write!(f, "ping"),
+            WsEventKind::Pong => write!(f, "pong"),
+            WsEventKind::Close => write!(f, "close"),
+            WsEventKind::Error => write!(f, "error"),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -306,6 +379,33 @@ pub enum Stmt {
         span: Span,
         value: Expr,
     },
+    Parallel {
+        span: Span,
+        tasks: Vec<ParallelTask>,
+    },
+}
+
+/// Classification of a statement inside a `parallel { }` block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParallelMode {
+    /// `x = expr` — barrier, stores result in variable.
+    JoinValue,
+    /// `_ = expr` — barrier, discards result.
+    JoinVoid,
+    /// `expr` — fire-and-forget, no barrier.
+    Detach,
+}
+
+/// A single task inside a `parallel { }` block.
+#[derive(Clone, Debug)]
+pub struct ParallelTask {
+    pub id: ExprId,
+    pub span: Span,
+    pub mode: ParallelMode,
+    /// Target variable name for `JoinValue`, `None` for `JoinVoid`/`Detach`.
+    pub target: Option<String>,
+    /// The expression to evaluate.
+    pub expr: Expr,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -435,11 +535,14 @@ pub enum HtmlNode {
     /// When `streamed` is true (`@for` syntax), each iteration flushes
     /// its rendered HTML as a separate chunk — enabling row-by-row streaming
     /// for large datasets (e.g. SQLite cursors).
+    /// `fallback` contains nodes to display while the stream is running
+    /// (rendered into the shell; removed when the first row arrives).
     ForIn {
         var_id: ExprId,
         variable: String,
         iterable: Expr,
         body: Vec<HtmlNode>,
+        fallback: Vec<HtmlNode>,
         streamed: bool,
     },
 }

@@ -379,3 +379,102 @@ fn resolve_sets_local_count_on_route_handler() {
     );
     assert!(prog.server.routes[0].handler.local_count >= 2);
 }
+
+// ── parallel block resolution ─────────────────────────────────────────────
+
+#[test]
+fn resolve_parallel_basic() {
+    resolve_ok(
+        r#"
+        fn fetch_a() { return 1 }
+        fn fetch_b() { return 2 }
+        server {
+            get "/x" {
+                parallel {
+                    a = fetch_a()
+                    b = fetch_b()
+                }
+                return json({ a: a, b: b })
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn resolve_parallel_parent_scope_ok() {
+    resolve_ok(
+        r#"
+        fn compute(x) { return x * 2 }
+        server {
+            get "/x" {
+                let order = 10
+                parallel {
+                    a = compute(order)
+                    b = compute(order + 1)
+                }
+                return json({ a: a, b: b })
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn resolve_parallel_sibling_dependency_error() {
+    let err = resolve_err(
+        r#"
+        fn fetch_a() { return 1 }
+        fn fetch_b(x) { return x + 1 }
+        server {
+            get "/x" {
+                parallel {
+                    a = fetch_a()
+                    b = fetch_b(a)
+                }
+                return json({ a: a, b: b })
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::IllegalParallelDependency);
+}
+
+#[test]
+fn resolve_parallel_duplicate_target_error() {
+    let err = resolve_err(
+        r#"
+        fn f() { return 1 }
+        server {
+            get "/x" {
+                parallel {
+                    x = f()
+                    x = f()
+                }
+                return x
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::DuplicateVariable);
+}
+
+#[test]
+fn resolve_parallel_join_void_and_detach() {
+    resolve_ok(
+        r#"
+        fn side_effect() { return null }
+        fn fire_forget() { return null }
+        server {
+            get "/x" {
+                parallel {
+                    result = 42
+                    _ = side_effect()
+                    fire_forget()
+                }
+                return result
+            }
+        }
+    "#,
+    );
+}

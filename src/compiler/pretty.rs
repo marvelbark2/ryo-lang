@@ -140,6 +140,9 @@ impl<'a> Formatter<'a> {
             for r in &s.routes {
                 this.route(r)?;
             }
+            for ws in &s.ws_routes {
+                this.ws_route(ws)?;
+            }
             Ok(())
         })
     }
@@ -162,6 +165,41 @@ impl<'a> Formatter<'a> {
         };
         self.line(route_sig)?;
         self.with_indent(|this| this.fn_expr(&r.handler))
+    }
+
+    fn ws_route(&mut self, ws: &WsRouteDecl) -> fmt::Result {
+        let ctx = ws
+            .ctx_param
+            .as_deref()
+            .map(|c| format!(" ({})", c))
+            .unwrap_or_default();
+        self.line(format!("WsRoute \"{}\"{}", ws.path, ctx))?;
+        self.with_indent(|this| {
+            if !ws.config.is_empty() {
+                this.line("Config")?;
+                this.with_indent(|inner| {
+                    for c in &ws.config {
+                        inner.line(format!("{}: ...", c.name))?;
+                    }
+                    Ok(())
+                })?;
+            }
+            if ws.upgrade.is_some() {
+                this.line("Upgrade { ... }")?;
+            }
+            for h in &ws.handlers {
+                let p = h
+                    .param
+                    .as_deref()
+                    .map(|p| format!("({})", p))
+                    .unwrap_or_default();
+                this.line(format!("On {}{} {{ ... }}", h.event, p))?;
+            }
+            if ws.cleanup.is_some() {
+                this.line("Cleanup { ... }")?;
+            }
+            Ok(())
+        })
     }
 
     fn fn_expr(&mut self, fexpr: &FnExpr) -> fmt::Result {
@@ -282,6 +320,23 @@ impl<'a> Formatter<'a> {
             Stmt::Throw { value, .. } => {
                 self.line("Throw")?;
                 self.with_indent(|this| this.expr(value))
+            }
+            Stmt::Parallel { tasks, .. } => {
+                self.line("Parallel")?;
+                self.with_indent(|this| {
+                    for task in tasks {
+                        let label = match &task.mode {
+                            crate::compiler::ast::ParallelMode::JoinValue => {
+                                format!("JoinValue({})", task.target.as_deref().unwrap_or("?"))
+                            }
+                            crate::compiler::ast::ParallelMode::JoinVoid => "JoinVoid".into(),
+                            crate::compiler::ast::ParallelMode::Detach => "Detach".into(),
+                        };
+                        this.line(label)?;
+                        this.with_indent(|this| this.expr(&task.expr))?;
+                    }
+                    Ok(())
+                })
             }
         }
     }

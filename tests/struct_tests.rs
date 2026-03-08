@@ -44,7 +44,7 @@ fn run_route(src: &str) -> Result<Value, String> {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    exec.execute_fn(&route.handler)
+    futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
 fn eval_text(src: &str) -> String {

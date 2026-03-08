@@ -24,7 +24,7 @@ fn run_route(src: &str) -> Result<Value, String> {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    exec.execute_fn(&route.handler)
+    futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
 fn eval_list(src: &str) -> Vec<f64> {
@@ -716,4 +716,38 @@ server { get "/test" {
 "#,
     );
     assert_eq!(nums, vec![7.0, 14.0, 21.0]);
+}
+
+#[test]
+#[ignore = "Not decided if lambda fn will be globally usable or only as inline expressions. If global, this should work; if not, this test can be removed."]
+fn lambda_capture_write_back_spec() {
+    let val = run_route(
+        r#"
+  server { get "/test" {
+    let acc = 1
+    let f = x => acc = acc + x
+    // Calling lambda by variable is expected to mutate acc in-place.
+    // This currently does not work with snapshot capture semantics.
+    f(5)
+    return acc
+  } }
+  "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(6.0));
+}
+
+#[test]
+#[ignore = "Not decided if lambda fn will be globally usable or only as inline expressions. If global, this should work; if not, this test can be removed."]
+fn lambda_first_class_invocation_spec() {
+    let val = run_route(
+        r#"
+  server { get "/test" {
+    let double = x => x * 2
+    return double(21)
+  } }
+  "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(42.0));
 }

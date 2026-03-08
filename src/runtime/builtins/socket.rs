@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, net::TcpStream, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, net::TcpStream, sync::Arc};
 
 use crate::runtime::value::{ResourceDef, Value};
 
@@ -16,17 +16,17 @@ fn call_connect(args: &[Value]) -> Option<Result<Value, String>> {
     let host = args.first()?.as_str_val()?;
     let port = args.get(1)?.as_number()? as u16;
 
-    match TcpStream::connect((&*host, port)) {
+    match TcpStream::connect((host, port)) {
         Ok(stream) => {
             let mut fields = HashMap::new();
-            fields.insert(Rc::from("host"), Value::str(&host));
-            fields.insert(Rc::from("port"), Value::number(port as f64));
-            fields.insert(Rc::from("connected"), Value::bool_(true));
+            fields.insert(Arc::from("host"), Value::str(host));
+            fields.insert(Arc::from("port"), Value::number(port as f64));
+            fields.insert(Arc::from("connected"), Value::bool_(true));
 
             Some(Ok(Value::resource(ResourceDef {
                 type_name: "Socket".into(),
                 fields: RefCell::new(fields),
-                handle: Rc::new(RefCell::new(Some(Box::new(stream)))),
+                handle: Arc::new(RefCell::new(Some(Box::new(stream)))),
             })))
         }
         Err(_) => Some(Ok(Value::null())),
@@ -78,6 +78,6 @@ fn call_close(args: &[Value]) -> Option<Result<Value, String>> {
     *res.handle.borrow_mut() = None;
     res.fields
         .borrow_mut()
-        .insert(Rc::from("connected"), Value::bool_(false));
+        .insert(Arc::from("connected"), Value::bool_(false));
     Some(Ok(Value::null()))
 }

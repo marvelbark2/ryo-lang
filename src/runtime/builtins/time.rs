@@ -1,5 +1,5 @@
 use crate::runtime::value::Value;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use chrono::{
     Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc,
@@ -196,14 +196,14 @@ fn extract_datetime(val: &Value) -> Result<NaiveDateTime, String> {
 /// Convert a NaiveDateTime into a Ryo map { year, month, day, hour, minute, second }.
 fn datetime_to_map(dt: NaiveDateTime) -> Value {
     let mut m = HashMap::new();
-    m.insert(Rc::from("year"), Value::number(dt.year() as f64));
-    m.insert(Rc::from("month"), Value::number(dt.month() as f64));
-    m.insert(Rc::from("day"), Value::number(dt.day() as f64));
-    m.insert(Rc::from("hour"), Value::number(dt.hour() as f64));
-    m.insert(Rc::from("minute"), Value::number(dt.minute() as f64));
-    m.insert(Rc::from("second"), Value::number(dt.second() as f64));
+    m.insert(Arc::from("year"), Value::number(dt.year() as f64));
+    m.insert(Arc::from("month"), Value::number(dt.month() as f64));
+    m.insert(Arc::from("day"), Value::number(dt.day() as f64));
+    m.insert(Arc::from("hour"), Value::number(dt.hour() as f64));
+    m.insert(Arc::from("minute"), Value::number(dt.minute() as f64));
+    m.insert(Arc::from("second"), Value::number(dt.second() as f64));
     m.insert(
-        Rc::from("nanosecond"),
+        Arc::from("nanosecond"),
         Value::number(dt.nanosecond() as f64),
     );
     Value::map(m)

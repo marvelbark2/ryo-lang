@@ -17,6 +17,12 @@ pub struct ModuleLoader {
     next_expr_id: u32,         // tracks the next available ExprId across all parsed modules
 }
 
+impl Default for ModuleLoader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ModuleLoader {
     pub fn new() -> Self {
         Self {
@@ -113,15 +119,12 @@ impl ModuleLoader {
                     }
                     // Import structs that methods reference (needed for type lookup)
                     for m in &module.methods {
-                        if !imported_struct_names.contains(&m.receiver_type) {
-                            if let Some(s) =
+                        if !imported_struct_names.contains(&m.receiver_type)
+                            && let Some(s) =
                                 module.structs.iter().find(|s| s.name == m.receiver_type)
-                            {
-                                if !program.structs.iter().any(|ps| ps.name == s.name) {
+                                && !program.structs.iter().any(|ps| ps.name == s.name) {
                                     program.structs.push(s.clone());
                                 }
-                            }
-                        }
                     }
                 }
                 ImportKind::Module(alias) => {
@@ -372,6 +375,17 @@ fn collect_stmt_dependencies(
         }
         Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
             collect_block_dependencies(body, module, closure, pending_functions, pending_events);
+        }
+        Stmt::Parallel { tasks, .. } => {
+            for task in tasks {
+                collect_expr_dependencies(
+                    &task.expr,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
         }
         Stmt::Break { .. } | Stmt::Continue { .. } => {}
     }
@@ -629,10 +643,10 @@ fn register_dependency(
 /// Resolve an import path relative to the current file.
 /// Paths starting with `"std/"` resolve to the bundled standard library.
 fn resolve_import_path(current_file: &Path, import_path: &str) -> Result<PathBuf, String> {
-    if import_path.starts_with("std/") {
+    if let Some(module_name) = import_path.strip_prefix("std/") {
         // Resolve std library relative to the executable, or fallback to a known location
         let stdlib_root = find_stdlib_root()?;
-        let module_name = &import_path[4..]; // strip "std/"
+        // strip "std/"
         let mut target = stdlib_root.join(module_name);
         if target.extension().is_none() {
             target.set_extension("ryo");

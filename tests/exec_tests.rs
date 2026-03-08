@@ -25,7 +25,7 @@ fn run_route(src: &str) -> Result<Value, String> {
         resolver.resolutions.clone(),
         resolver.call_resolutions.clone(),
     );
-    exec.execute_fn(&route.handler)
+    futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
 /// Parse + resolve + execute a route that calls text() to return a string
@@ -1765,4 +1765,149 @@ fn exec_throw_catch_no_param() {
     "#,
     );
     assert_eq!(result, "recovered");
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PARALLEL BLOCK TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn exec_parallel_join_values() {
+    let result = eval_text(
+        r#"
+        fn fetch_a() { return "alpha" }
+        fn fetch_b() { return "beta" }
+        server {
+            get "/" {
+                parallel {
+                    a = fetch_a()
+                    b = fetch_b()
+                }
+                return text(a + " " + b)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "alpha beta");
+}
+
+#[test]
+fn exec_parallel_join_void() {
+    let val = run_route(
+        r#"
+        fn side() { return "ignored" }
+        server {
+            get "/" {
+                parallel {
+                    x = 42
+                    _ = side()
+                }
+                return x
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn exec_parallel_detach_runs() {
+    let result = eval_text(
+        r#"
+        fn noop() { return "fire" }
+        server {
+            get "/" {
+                parallel {
+                    msg = "hello"
+                    noop()
+                }
+                return text(msg)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "hello");
+}
+
+#[test]
+fn exec_parallel_detach_error_ignored() {
+    let result = eval_text(
+        r#"
+        fn boom() { throw "kaboom" }
+        server {
+            get "/" {
+                parallel {
+                    x = "ok"
+                    boom()
+                }
+                return text(x)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "ok");
+}
+
+#[test]
+fn exec_parallel_join_error_propagates() {
+    let err = run_route_err(
+        r#"
+        fn boom() { throw "parallel fail" }
+        server {
+            get "/" {
+                parallel {
+                    x = boom()
+                }
+                return text(x)
+            }
+        }
+    "#,
+    );
+    assert!(err.contains("parallel fail"));
+}
+
+#[test]
+fn exec_parallel_sequential_blocks_dependency() {
+    let val = run_route(
+        r#"
+        fn fetch() { return 10 }
+        fn compute(n) { return n * 2 }
+        server {
+            get "/" {
+                parallel {
+                    raw = fetch()
+                }
+                parallel {
+                    result = compute(raw)
+                }
+                return result
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(20.0));
+}
+
+#[test]
+fn exec_parallel_parent_scope_access() {
+    let val = run_route(
+        r#"
+        fn double(n) { return n * 2 }
+        fn triple(n) { return n * 3 }
+        server {
+            get "/" {
+                let base = 5
+                parallel {
+                    a = double(base)
+                    b = triple(base)
+                }
+                return a + b
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(25.0));
 }

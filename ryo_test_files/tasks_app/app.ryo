@@ -8,7 +8,7 @@ type CreateTaskBody {
 }
 
 event TaskCreated {
-  title: str
+  title: str,
   priority: num,
 
   on (e) {
@@ -26,8 +26,8 @@ event TaskCreated {
 }
 
 event TaskCompleted {
-  id: num
-  title: str
+  id: num,
+  title: str,
 
   on (e) {
     print($"[event] Task #{e.id} completed: '{e.title}'")
@@ -71,14 +71,14 @@ server {
       return render_missing_title()
     }
 
-    create_task(state.db, task_title, priority)
+  create_task(state.db, task_title, priority)
 
-    emit TaskCreated {
-      title: task_title,
-      priority: priority
-    }
+  emit TaskCreated {
+    title: task_title,
+    priority: priority
+  }
 
-    return render_task_created(task_title, priority)
+  return render_task_created(task_title, priority)
   }
 
   get "/tasks/{id}/complete" {
@@ -88,14 +88,14 @@ server {
       return render_invalid_task()
     }
 
-    let task = find_task(state.db, task_id)
-    if task == null {
-      return render_missing_task(task_id)
-    }
+  let task = find_task(state.db, task_id)
+  if task == null {
+    return render_missing_task(task_id)
+  }
 
-    let updated = complete_task(state.db, task_id)
+  let updated = complete_task(state.db, task_id)
 
-    emit TaskCompleted {
+   emit TaskCompleted {
       id: task_id,
       title: task.title
     }
@@ -111,7 +111,7 @@ server {
       return render_missing_task(task_id)
     }
 
-    return render_task_detail(task)
+  return render_task_detail(task)
   }
 
   get "/stream-demo" {
@@ -133,7 +133,7 @@ server {
     if task == null {
       return json({ error: "not found" })
     }
-    return json(task)
+  return json(task)
   }
 
   get "/api/stats" {
@@ -149,14 +149,14 @@ server {
       return json({ error: "title required" })
     }
 
-    create_task(state.db, title, priority)
+  create_task(state.db, title, priority)
 
-    emit TaskCreated {
-      title: title,
-      priority: priority
-    }
+  emit TaskCreated {
+    title: title,
+    priority: priority
+  }
 
-    return json({ ok: true, title: title, priority: priority })
+  return json({ ok: true, title: title, priority: priority })
   }
 
   get "/about" {

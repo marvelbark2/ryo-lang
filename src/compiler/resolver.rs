@@ -33,6 +33,9 @@ pub struct Resolver {
     state_vars: HashSet<String>,
     route_injected_vars: HashSet<String>,
     in_function: bool,
+    /// Names defined by sibling tasks inside the current `parallel {}` block.
+    /// Used to detect illegal sibling reads. Empty when not inside a parallel.
+    parallel_sibling_defs: HashMap<String, Span>,
     // OUTPUT: node id -> where to read/write at runtime
     pub resolutions: HashMap<ExprId, VarRef>,
     // OUTPUT: call expr id -> function vec index (for O(1) dispatch)
@@ -56,6 +59,7 @@ impl Resolver {
             module_aliases: HashSet::new(),
             state_vars: HashSet::new(),
             route_injected_vars: HashSet::new(),
+            parallel_sibling_defs: HashMap::new(),
             next_slot: 0,
             resolutions: HashMap::new(),
             call_resolutions: HashMap::new(),
@@ -356,6 +360,20 @@ impl AstPass for Resolver {
 
     // (I’ll include on_ident next, because reads must match writes)
     fn on_ident(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
+        // Check for illegal sibling reads inside parallel blocks
+        if self.parallel_sibling_defs.contains_key(name) {
+            return Err(sem_err(
+                sp,
+                SemanticErrorCode::IllegalParallelDependency,
+                format!(
+                    "Illegal sibling dependency inside parallel block: \
+                     '{}' is produced by another parallel statement; \
+                     parallel siblings must depend only on parent-scope values",
+                    name,
+                ),
+            ));
+        }
+
         // Local variables always take priority
         if let Some(slot) = self.resolve_local(name) {
             if slot == u16::MAX {
@@ -403,6 +421,61 @@ impl AstPass for Resolver {
         Ok(())
     }
 
+    fn on_ws_route_start(&mut self, ws: &WsRouteDecl) -> Result<(), Self::Err> {
+        self.route_injected_vars.clear();
+        // Inject ctx param, socket, path params, query params as known names
+        if let Some(ref ctx) = ws.ctx_param {
+            self.route_injected_vars.insert(ctx.clone());
+        }
+        // Common implicit names available in ws handlers
+        self.route_injected_vars.insert("socket".to_string());
+        for name in &ws.path_params {
+            self.route_injected_vars.insert(name.clone());
+        }
+        for name in &ws.query_params {
+            self.route_injected_vars.insert(name.clone());
+        }
+        Ok(())
+    }
+
+    fn on_ws_route_end(&mut self, _ws: &WsRouteDecl) -> Result<(), Self::Err> {
+        self.route_injected_vars.clear();
+        Ok(())
+    }
+
+    fn on_ws_handler_start(&mut self, span: Span, param: Option<&str>) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        if let Some(p) = param {
+            self.alloc_local(span, p)?;
+        }
+        Ok(())
+    }
+
+    fn on_ws_handler_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+        *local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_ws_upgrade_start(&mut self, span: Span) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        // Make 'reject' and 'protocol' known as builtins — they're handled at runtime
+        let _ = span;
+        Ok(())
+    }
+
+    fn on_ws_upgrade_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+        *local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
     fn on_lambda_start(&mut self, _span: Span, params: &[String]) -> Result<(), Self::Err> {
         self.begin_scope();
         // Insert lambda params with sentinel slot u16::MAX
@@ -417,6 +490,30 @@ impl AstPass for Resolver {
 
     fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
         self.end_scope();
+        Ok(())
+    }
+
+    fn on_parallel_start(&mut self, tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+        // Collect all JoinValue target names so on_ident can detect
+        // illegal reads of sibling-defined variables.
+        self.parallel_sibling_defs.clear();
+        for task in tasks {
+            if let Some(name) = &task.target {
+                if let Some(_prev_span) = self.parallel_sibling_defs.get(name) {
+                    return Err(sem_err(
+                        task.span,
+                        SemanticErrorCode::DuplicateVariable,
+                        format!("Duplicate assignment to '{}' inside parallel block", name),
+                    ));
+                }
+                self.parallel_sibling_defs.insert(name.clone(), task.span);
+            }
+        }
+        Ok(())
+    }
+
+    fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+        self.parallel_sibling_defs.clear();
         Ok(())
     }
 }

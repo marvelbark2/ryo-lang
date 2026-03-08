@@ -186,6 +186,7 @@ impl Parser {
                 span: Span { start: 0, end: 0 },
                 state: Vec::new(),
                 routes: Vec::new(),
+                ws_routes: Vec::new(),
                 statics: Vec::new(),
                 middlewares: Vec::new(),
             }
@@ -239,15 +240,14 @@ impl Parser {
 
     fn prescan_type_names(&mut self) {
         for i in 0..self.tokens.len() {
-            if matches!(self.tokens[i].kind, TokenKind::KwType) {
-                if let Some(Token {
+            if matches!(self.tokens[i].kind, TokenKind::KwType)
+                && let Some(Token {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
                 {
                     self.type_names.insert(name.clone());
                 }
-            }
         }
     }
 
@@ -255,15 +255,14 @@ impl Parser {
     /// and struct init expressions before the struct is actually parsed.
     fn prescan_struct_names(&mut self) {
         for i in 0..self.tokens.len() {
-            if matches!(self.tokens[i].kind, TokenKind::KwStruct) {
-                if let Some(Token {
+            if matches!(self.tokens[i].kind, TokenKind::KwStruct)
+                && let Some(Token {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
                 {
                     self.struct_names.insert(name.clone());
                 }
-            }
         }
     }
 
@@ -302,8 +301,8 @@ impl Parser {
     /// type annotations referencing events work.
     fn prescan_event_names(&mut self) {
         for i in 0..self.tokens.len() {
-            if matches!(self.tokens[i].kind, TokenKind::KwEvent) {
-                if let Some(Token {
+            if matches!(self.tokens[i].kind, TokenKind::KwEvent)
+                && let Some(Token {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
@@ -312,7 +311,6 @@ impl Parser {
                     // Also register as a struct name so StructInit syntax works
                     self.struct_names.insert(name.clone());
                 }
-            }
         }
     }
 
@@ -327,12 +325,13 @@ impl Parser {
 
         // Parse fields until we hit `on (...)` or `}`
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            if let TokenKind::Ident(ref s) = self.peek().kind {
-                if s == "on"
-                    && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LParen)
-                {
-                    break;
-                }
+            let is_on = match &self.peek().kind {
+                TokenKind::KwOn => true,
+                TokenKind::Ident(s) if s == "on" => true,
+                _ => false,
+            };
+            if is_on && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LParen) {
+                break;
             }
             let (_, field_name) = self.expect_ident()?;
             self.expect(&TokenKind::Colon, "Expected ':' after event field name")?;
@@ -349,19 +348,17 @@ impl Parser {
         }
 
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            match &self.peek().kind {
-                TokenKind::Ident(s) if s == "on" => {
-                    handlers.push(self.parse_event_handler()?);
-                    self.consume_opt_semi();
-                    let _ = self.match_kind(&TokenKind::Comma);
-                }
-                _ => {
-                    return Err(ParseError {
-                        span: self.peek().span,
-                        message: "Expected event field or 'on' handler inside event declaration"
-                            .into(),
-                    });
-                }
+            let is_on = matches!(&self.peek().kind, TokenKind::KwOn)
+                || matches!(&self.peek().kind, TokenKind::Ident(s) if s == "on");
+            if is_on {
+                handlers.push(self.parse_event_handler()?);
+                self.consume_opt_semi();
+                let _ = self.match_kind(&TokenKind::Comma);
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected event field or 'on' handler inside event declaration".into(),
+                });
             }
         }
 
@@ -381,16 +378,15 @@ impl Parser {
     /// - Block: `on (param) { body }` or `on (param) where guard { body }`
     /// - Pipeline: `on (param) |> stage |> stage ...`
     fn parse_event_handler(&mut self) -> Result<EventHandler, ParseError> {
-        match &self.peek().kind {
-            TokenKind::Ident(s) if s == "on" => {
-                self.next();
-            }
-            _ => {
-                return Err(ParseError {
-                    span: self.peek().span,
-                    message: "Expected 'on' for event handler".into(),
-                });
-            }
+        let is_on = matches!(&self.peek().kind, TokenKind::KwOn)
+            || matches!(&self.peek().kind, TokenKind::Ident(s) if s == "on");
+        if is_on {
+            self.next();
+        } else {
+            return Err(ParseError {
+                span: self.peek().span,
+                message: "Expected 'on' for event handler".into(),
+            });
         }
         let start = self
             .expect(&TokenKind::LParen, "Expected '(' for event handler")?
@@ -659,11 +655,15 @@ impl Parser {
         }
 
         let mut routes = Vec::new();
+        let mut ws_routes = Vec::new();
         let mut statics = Vec::new();
         let mut middlewares = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             if self.peek().kind.is_route_method() {
                 routes.push(self.parse_route_decl()?);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwWs) {
+                ws_routes.push(self.parse_ws_route_decl()?);
                 self.consume_opt_semi();
             } else if self.check(&TokenKind::KwStatic) {
                 statics.push(self.parse_static_dir()?);
@@ -688,6 +688,7 @@ impl Parser {
             span: Span::join(start, end),
             state,
             routes,
+            ws_routes,
             statics,
             middlewares,
         })
@@ -920,6 +921,146 @@ impl Parser {
         })
     }
 
+    // ── WebSocket route parsing ───────────────────────────────
+
+    /// Parse `ws "/path" (ctx) { config { ... } upgrade { ... } on open { ... } ... cleanup { ... } }`
+    fn parse_ws_route_decl(&mut self) -> Result<WsRouteDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwWs, "Expected 'ws'")?.span;
+        let (_, route_pattern) = self.expect_string()?;
+
+        let (path, query_params) = self.parse_route_pattern(&route_pattern)?;
+        let path_params = self.parse_path_param(&path)?;
+
+        // Optional context parameter: (ctx)
+        let ctx_param = if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            let (_, name) = self.expect_ident()?;
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after ws context parameter",
+            )?;
+            Some(name)
+        } else {
+            None
+        };
+
+        self.expect(&TokenKind::LBrace, "Expected '{' after ws route")?;
+
+        let mut config = Vec::new();
+        let mut upgrade = None;
+        let mut handlers = Vec::new();
+        let mut cleanup = None;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if self.check(&TokenKind::KwConfig) {
+                self.next();
+                config = self.parse_ws_config_block()?;
+            } else if self.check(&TokenKind::KwUpgrade) {
+                let up_start = self.next().span;
+                let body = self.parse_block()?;
+                upgrade = Some(WsUpgradeBlock {
+                    span: Span::join(up_start, body.span),
+                    body,
+                    local_count: 0,
+                });
+            } else if self.check(&TokenKind::KwOn) {
+                handlers.push(self.parse_ws_event_handler()?);
+            } else if self.check(&TokenKind::KwCleanup) {
+                self.next();
+                cleanup = Some(self.parse_block()?);
+            } else if self.match_kind(&TokenKind::Semi) {
+                continue;
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected 'config', 'upgrade', 'on', 'cleanup', or '}' in ws route"
+                        .into(),
+                });
+            }
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close ws route")?
+            .span;
+
+        Ok(WsRouteDecl {
+            span: Span::join(start, end),
+            path,
+            ctx_param,
+            path_params,
+            query_params,
+            config,
+            upgrade,
+            handlers,
+            cleanup,
+        })
+    }
+
+    /// Parse `config { key: expr, ... }`.
+    fn parse_ws_config_block(&mut self) -> Result<Vec<WsConfigEntry>, ParseError> {
+        self.expect(&TokenKind::LBrace, "Expected '{' after config")?;
+        let mut entries = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, name) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after config key")?;
+            let value = self.parse_expr(0)?;
+            self.consume_opt_semi();
+            // Allow optional comma
+            let _ = self.match_kind(&TokenKind::Comma);
+            entries.push(WsConfigEntry { name, value });
+        }
+        self.expect(&TokenKind::RBrace, "Expected '}' to close config block")?;
+        Ok(entries)
+    }
+
+    /// Parse `on open { ... }` or `on message(msg) { ... }`.
+    fn parse_ws_event_handler(&mut self) -> Result<WsEventHandler, ParseError> {
+        let start = self.expect(&TokenKind::KwOn, "Expected 'on'")?.span;
+
+        // The event name is an identifier (open, message, text, json, binary, ping, pong, close, error)
+        let (_, event_name) = self.expect_ident()?;
+        let event = match event_name.as_str() {
+            "open" => WsEventKind::Open,
+            "message" => WsEventKind::Message,
+            "text" => WsEventKind::Text,
+            "json" => WsEventKind::Json,
+            "binary" => WsEventKind::Binary,
+            "ping" => WsEventKind::Ping,
+            "pong" => WsEventKind::Pong,
+            "close" => WsEventKind::Close,
+            "error" => WsEventKind::Error,
+            _ => {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: format!(
+                        "Unknown WebSocket event '{}'. Expected: open, message, text, json, binary, ping, pong, close, error",
+                        event_name
+                    ),
+                });
+            }
+        };
+
+        // Optional parameter: (msg)
+        let param = if self.check(&TokenKind::LParen) {
+            self.next();
+            let (_, name) = self.expect_ident()?;
+            self.expect(&TokenKind::RParen, "Expected ')' after event parameter")?;
+            Some(name)
+        } else {
+            None
+        };
+
+        let body = self.parse_block()?;
+
+        Ok(WsEventHandler {
+            span: Span::join(start, body.span),
+            event,
+            param,
+            body,
+            local_count: 0,
+        })
+    }
+
     fn parse_block(&mut self) -> Result<Block, ParseError> {
         let start = self.expect(&TokenKind::LBrace, "Expected '{'")?.span;
         let mut stmts = Vec::new();
@@ -963,6 +1104,7 @@ impl Parser {
             TokenKind::KwLoop => self.parse_loop_stmt(),
             TokenKind::KwDefer => self.parse_defer_stmt(),
             TokenKind::KwThrow => self.parse_throw_stmt(),
+            TokenKind::KwParallel => self.parse_parallel_stmt(),
             TokenKind::KwEmit => self.parse_emit_stmt(),
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
@@ -1099,6 +1241,70 @@ impl Parser {
         Ok(Stmt::Defer {
             span: Span::join(start, body.span),
             body,
+        })
+    }
+
+    /// Parse `parallel { <task>* }`
+    ///
+    /// Each task inside is one of:
+    ///   - `let x = expr`  → JoinValue (barrier + stores result)
+    ///   - `_ = expr`      → JoinVoid  (barrier + discards result)
+    ///   - `expr`           → Detach    (fire-and-forget)
+    fn parse_parallel_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.next().span; // consume 'parallel'
+        self.expect(&TokenKind::LBrace, "Expected '{' after parallel")?;
+
+        let mut tasks = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let task_start = self.peek().span;
+
+            if self.check(&TokenKind::Underscore) {
+                // `_ = expr` → JoinVoid
+                self.next(); // consume '_'
+                self.expect(&TokenKind::Eq, "Expected '=' after '_' in parallel")?;
+                let expr = self.parse_expr(0)?;
+                self.consume_opt_semi();
+                tasks.push(ParallelTask {
+                    id: self.fresh_expr_id(),
+                    span: Span::join(task_start, self.prev().span),
+                    mode: ParallelMode::JoinVoid,
+                    target: None,
+                    expr,
+                });
+            } else if matches!(self.peek().kind, TokenKind::Ident(_))
+                && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Eq)
+            {
+                // `x = expr` → JoinValue
+                let (_, name) = self.expect_ident()?;
+                self.next(); // consume '='
+                let expr = self.parse_expr(0)?;
+                self.consume_opt_semi();
+                tasks.push(ParallelTask {
+                    id: self.fresh_expr_id(),
+                    span: Span::join(task_start, self.prev().span),
+                    mode: ParallelMode::JoinValue,
+                    target: Some(name),
+                    expr,
+                });
+            } else {
+                // bare expression → Detach
+                let expr = self.parse_expr(0)?;
+                self.consume_opt_semi();
+                tasks.push(ParallelTask {
+                    id: self.fresh_expr_id(),
+                    span: Span::join(task_start, self.prev().span),
+                    mode: ParallelMode::Detach,
+                    target: None,
+                    expr,
+                });
+            }
+        }
+
+        let end = self.expect(&TokenKind::RBrace, "Expected '}' after parallel block")?;
+        Ok(Stmt::Parallel {
+            span: Span::join(start, end.span),
+            tasks,
         })
     }
 
@@ -1735,9 +1941,12 @@ impl Parser {
                 if !self.check(&TokenKind::RBrace) {
                     loop {
                         let key_tok = self.next();
-                        let key = match key_tok.kind {
-                            TokenKind::Ident(s) => MapKey::Ident(s),
-                            TokenKind::Str(s) => MapKey::Str(s),
+                        let key = match &key_tok.kind {
+                            TokenKind::Ident(s) => MapKey::Ident(s.clone()),
+                            TokenKind::Str(s) => MapKey::Str(s.clone()),
+                            other if other.as_contextual_ident().is_some() => {
+                                MapKey::Ident(other.as_contextual_ident().unwrap().into())
+                            }
                             _ => {
                                 return Err(ParseError {
                                     span: key_tok.span,
@@ -1757,6 +1966,27 @@ impl Parser {
                 }
                 let end = self.expect(&TokenKind::RBrace, "Expected '}'")?.span;
                 Ok(self.mk_expr(Span::join(t.span, end), ExprKind::Map(entries)))
+            }
+
+            // Any contextual keyword (config, ws, on, upgrade, cleanup, reject,
+            // protocol, get, post, state, etc.) used as a variable reference.
+            other if other.as_contextual_ident().is_some() => {
+                let name = other.as_contextual_ident().unwrap();
+                // Check for struct-init: StructName { ... }
+                if self.struct_names.contains(name) && self.check(&TokenKind::LBrace) {
+                    return self.parse_struct_init(t.span, name.to_string());
+                }
+                // Check for single-param lambda: `config => expr`
+                if self.check(&TokenKind::Arrow) {
+                    self.next(); // consume `=>`
+                    let body = self.parse_expr(0)?;
+                    let span = Span::join(t.span, span_of(&body));
+                    return Ok(self.mk_expr(
+                        span,
+                        ExprKind::Lambda(vec![name.to_string()], Box::new(body)),
+                    ));
+                }
+                Ok(self.mk_expr(t.span, ExprKind::Ident(name.to_string())))
             }
 
             other => Err(ParseError {
@@ -1780,6 +2010,16 @@ impl Parser {
             // Closing tag `</ ...` — stop, let parent handle it
             if self.check(&TokenKind::Lt) && self.peek_is_closing_tag() {
                 break;
+            }
+            // If there's a span gap between the last consumed token and the current
+            // token, there was source whitespace — inject a single space text node
+            // to preserve inline spacing (e.g. `text ${var}`, `</span> ${x}`).
+            if !nodes.is_empty() && self.i > 0 {
+                let curr_start = self.tokens[self.i].span.start;
+                let prev_end = self.tokens[self.i - 1].span.end;
+                if curr_start > prev_end {
+                    nodes.push(HtmlNode::Text(" ".to_string()));
+                }
             }
             nodes.push(self.parse_html_node()?);
         }
@@ -1880,7 +2120,7 @@ impl Parser {
         let deferred = self.match_kind(&TokenKind::At);
         let (_, tag_name) = self.parse_html_tag_name()?;
 
-        let is_component = tag_name.chars().next().map_or(false, |c| c.is_uppercase());
+        let is_component = tag_name.chars().next().is_some_and(|c| c.is_uppercase());
         if deferred && !is_component {
             return Err(self.error("'@' is only valid on PascalCase components"));
         }
@@ -2112,11 +2352,22 @@ impl Parser {
             &TokenKind::RBrace,
             "Expected '}' to close for block in html",
         )?;
+        // Optional `else { fallback nodes }` — visible while stream is running.
+        let fallback = if matches!(self.peek().kind, TokenKind::KwElse) {
+            self.next(); // consume `else`
+            self.expect(&TokenKind::LBrace, "Expected '{' after else in @for")?;
+            let nodes = self.parse_html_children()?;
+            self.expect(&TokenKind::RBrace, "Expected '}' to close @for else block")?;
+            nodes
+        } else {
+            vec![]
+        };
         Ok(HtmlNode::ForIn {
             var_id,
             variable,
             iterable,
             body,
+            fallback,
             streamed,
         })
     }
@@ -2253,7 +2504,7 @@ impl Parser {
     /// Determine if a space is needed before this token in HTML text
     fn needs_space_before(&self, tok: &Token, prev_text: &str) -> bool {
         // Don't add space after punctuation that clings to next word
-        if prev_text.ends_with(|c: char| matches!(c, '(' | '/')) {
+        if prev_text.ends_with(['(', '/']) {
             return false;
         }
         // Don't add space before punctuation that clings to previous word
@@ -2311,8 +2562,11 @@ impl Parser {
         }
 
         loop {
-            // Expect ident
-            if j >= len || !matches!(tokens[j].kind, TokenKind::Ident(_)) {
+            // Expect ident or contextual keyword used as a param name
+            if j >= len
+                || (!matches!(tokens[j].kind, TokenKind::Ident(_))
+                    && tokens[j].kind.as_contextual_ident().is_none())
+            {
                 return false;
             }
             j += 1;

@@ -30,7 +30,7 @@ fn run_route(src: &str) -> Result<Value, String> {
         resolver.call_resolutions.clone(),
     );
     // Sync mode: events dispatch inline
-    exec.execute_fn(&route.handler)
+    futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
 /// Execute via the server pipeline (async events mode)

@@ -8,7 +8,7 @@ pub mod time;
 use super::value::Value;
 
 /// Dispatch a builtin call by name. Returns `None` if the name is not a builtin.
-pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
+pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     // Try each category in order; first match wins.
     if let result @ Some(_) = core::call(name, args) {
         return result;
@@ -21,7 +21,7 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>>
     }
 
     if name.starts_with("__sqlite_") {
-        return db::sqlite::call(name, args);
+        return db::sqlite::call(name, args).await;
     }
 
     if name.starts_with("__time_") {

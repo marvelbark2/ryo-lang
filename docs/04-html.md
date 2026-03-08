@@ -22,6 +22,7 @@ Inside `html { }`, you write standard HTML with superpowers:
 - `${expr}` — interpolation (auto-escaped)
 - `if / else if / else` — conditional rendering
 - `for..in` — loops
+- `@for .. in` — streamed lazy loops (rows/chunks emitted progressively)
 - `<Component />` — component calls
 
 ---
@@ -107,11 +108,42 @@ get "/users" {
       }
     </ul>
 
-    if users.length == 0 {
+    if users.len() == 0 {
       <p>No users found.</p>
     }
   }
 }
+```
+
+### Streamed `@for` (lazy rendering)
+
+Use `@for` when you want progressive streaming instead of eager materialization.
+
+```ryo
+return html {
+  <table>
+    <tr><th>Value</th></tr>
+    {
+      @for v in slow_stream() {
+        <tr><td>${v}</td></tr>
+      }
+    }
+  </table>
+}
+```
+
+Behavior notes:
+
+- The page shell is flushed first.
+- Stream items are then rendered and appended chunk-by-chunk.
+- Nested usage is supported (for example inside `<Layout>` / `<FeatureSection>`).
+- Laziness applies to the iterable traversal, but any eager work before `return html { ... }` still delays first paint.
+
+Example of eager pre-render work that blocks shell flush:
+
+```ryo
+let xs = repeat_value("x", 3) |> collect() // eager, blocks before html
+return html { ... }
 ```
 
 ---
@@ -301,7 +333,7 @@ server {
       <Layout title="Users">
         <h1>All Users</h1>
 
-        if users.length > 0 {
+        if users.len() > 0 {
           <table>
             <tr>
               <th>Name</th>

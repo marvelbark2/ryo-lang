@@ -1,0 +1,7 @@
+**/.git/**
+**/.DS_Store
+src/**
+tsconfig.json
+node_modules/**
+**/*.ts
+!out/**
