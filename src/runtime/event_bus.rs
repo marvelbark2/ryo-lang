@@ -40,12 +40,16 @@ impl EventBus {
             while let Some(ev) = rx.recv().await {
                 let shared = shared.clone();
                 tokio::task::spawn_blocking(move || {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
                     let mut exec = Executor::new_fast(
                         shared.funcs.clone(),
                         shared.resolutions.clone(),
                         shared.call_resolutions.clone(),
                     );
-                    exec.dispatch_event_from_send(&ev.event_name, &ev.fields);
+                    let _ = rt.block_on(exec.dispatch_event_from_send(&ev.event_name, &ev.fields));
                 });
             }
         });
