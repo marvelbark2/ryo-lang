@@ -405,6 +405,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "protocol" => KwProtocol,
         "config" => KwConfig,
         "parallel" => KwParallel,
+        "interface" => KwInterface,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

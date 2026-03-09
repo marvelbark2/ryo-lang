@@ -67,7 +67,132 @@ impl Resolver {
     }
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
+        self.check_interface_compliance(program)?;
         run_pass(program, self)
+    }
+
+    /// Validate that every struct which declares `implements [I1, I2, ...]` provides
+    /// all required methods from those interfaces.  Missing abstract methods are
+    /// reported as errors; missing default (mixin) methods are auto-injected.
+    fn check_interface_compliance(&self, program: &mut Program) -> Result<(), SemanticError> {
+        // Build lookup: interface name → InterfaceDecl
+        let iface_map: HashMap<&str, &InterfaceDecl> = program
+            .interfaces
+            .iter()
+            .map(|i| (i.name.as_str(), i))
+            .collect();
+
+        // Build lookup: (struct_type, method_name) → method arity
+        let method_set: HashMap<(&str, &str), usize> = program
+            .methods
+            .iter()
+            .map(|m| ((m.receiver_type.as_str(), m.name.as_str()), m.params.len()))
+            .collect();
+
+        let mut injected: Vec<MethodDecl> = Vec::new();
+
+        for s in &program.structs {
+            if s.implements.is_empty() {
+                continue;
+            }
+
+            // Detect ambiguous abstract methods across multiple interfaces
+            let mut required_sources: HashMap<String, Vec<String>> = HashMap::new();
+            for iface_name in &s.implements {
+                let iface = iface_map.get(iface_name.as_str()).ok_or_else(|| {
+                    sem_err(
+                        s.span,
+                        SemanticErrorCode::InterfaceComplianceError,
+                        format!("Unknown interface '{iface_name}'"),
+                    )
+                })?;
+                for m in &iface.methods {
+                    if m.default_body.is_none() {
+                        required_sources
+                            .entry(m.name.clone())
+                            .or_default()
+                            .push(iface_name.clone());
+                    }
+                }
+            }
+            // Ambiguity: two interfaces require the same abstract method and the
+            // struct does not provide its own implementation.
+            for (method_name, sources) in &required_sources {
+                if sources.len() > 1
+                    && !method_set.contains_key(&(s.name.as_str(), method_name.as_str()))
+                {
+                    return Err(sem_err(
+                        s.span,
+                        SemanticErrorCode::InterfaceComplianceError,
+                        format!(
+                            "Ambiguous method '{}' from interfaces {}. \
+                             Provide an explicit implementation on '{}'.",
+                            method_name,
+                            sources.join(", "),
+                            s.name
+                        ),
+                    ));
+                }
+            }
+
+            for iface_name in &s.implements {
+                let iface = iface_map[iface_name.as_str()];
+
+                for m in &iface.methods {
+                    let implemented =
+                        method_set.contains_key(&(s.name.as_str(), m.name.as_str()));
+
+                    if implemented {
+                        // Check arity
+                        let found_arity =
+                            method_set[&(s.name.as_str(), m.name.as_str())];
+                        if found_arity != m.params.len() {
+                            return Err(sem_err(
+                                s.span,
+                                SemanticErrorCode::InterfaceComplianceError,
+                                format!(
+                                    "Method '{}' on '{}' expects {} argument(s) per interface '{}', found {}",
+                                    m.name,
+                                    s.name,
+                                    m.params.len(),
+                                    iface_name,
+                                    found_arity,
+                                ),
+                            ));
+                        }
+                    } else if let Some(default_body) = &m.default_body {
+                        // Inject default method: receiver `self`, then interface params
+                        let params: Vec<crate::compiler::ast::Param> = m
+                            .params
+                            .iter()
+                            .map(|p| crate::compiler::ast::Param::untyped(p.clone()))
+                            .collect();
+                        injected.push(MethodDecl {
+                            span: iface.span,
+                            receiver_name: "self".to_string(),
+                            receiver_type: s.name.clone(),
+                            name: m.name.clone(),
+                            params,
+                            body: default_body.clone(),
+                            local_count: 0,
+                        });
+                    } else {
+                        return Err(sem_err(
+                            s.span,
+                            SemanticErrorCode::InterfaceComplianceError,
+                            format!(
+                                "Struct '{}' declares compliance with '{}' but is missing \
+                                 implementation for method '{}'",
+                                s.name, iface_name, m.name
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+
+        program.methods.extend(injected);
+        Ok(())
     }
 
     /// Pre-compute flat indexed arrays from the resolver HashMaps.

@@ -11,6 +11,7 @@ pub struct Parser {
     type_names: HashSet<String>,
     struct_names: HashSet<String>,
     event_names: HashSet<String>,
+    interface_names: HashSet<String>,
 }
 
 impl Parser {
@@ -22,6 +23,7 @@ impl Parser {
             type_names: HashSet::new(),
             struct_names: HashSet::new(),
             event_names: HashSet::new(),
+            interface_names: HashSet::new(),
         }
     }
 
@@ -133,6 +135,8 @@ impl Parser {
         self.prescan_struct_names();
         // Pre-scan for event names (so `emit EventName { ... }` parses correctly)
         self.prescan_event_names();
+        // Pre-scan for interface names (so interface-typed params resolve correctly)
+        self.prescan_interface_names();
 
         // Parse imports first: import { x, y } from "path"
         let mut imports = Vec::new();
@@ -146,9 +150,14 @@ impl Parser {
         let mut functions = Vec::new();
         let mut methods = Vec::new();
         let mut events = Vec::new();
+        let mut interfaces = Vec::new();
 
         loop {
             match &self.peek().kind {
+                TokenKind::KwInterface => {
+                    interfaces.push(self.parse_interface_decl()?);
+                    self.consume_opt_semi();
+                }
                 TokenKind::KwType => {
                     types.push(self.parse_type_decl()?);
                     self.consume_opt_semi();
@@ -200,6 +209,7 @@ impl Parser {
             structs,
             methods,
             events,
+            interfaces,
             server,
             module_bindings: Vec::new(),
         })
@@ -245,9 +255,9 @@ impl Parser {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
-                {
-                    self.type_names.insert(name.clone());
-                }
+            {
+                self.type_names.insert(name.clone());
+            }
         }
     }
 
@@ -260,10 +270,83 @@ impl Parser {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
-                {
-                    self.struct_names.insert(name.clone());
-                }
+            {
+                self.struct_names.insert(name.clone());
+            }
         }
+    }
+
+    /// Pre-scan tokens for interface names so they can be used in type annotations
+    /// for polymorphic parameters before the interface is actually parsed.
+    fn prescan_interface_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwInterface)
+                && let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+            {
+                self.interface_names.insert(name.clone());
+            }
+        }
+    }
+
+    /// Parse `interface Name { method(params) { optional_body } ... }`
+    fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwInterface, "Expected 'interface'")?
+            .span;
+        let (_, name) = self.expect_ident()?;
+
+        self.expect(&TokenKind::LBrace, "Expected '{' after interface name")?;
+
+        let mut methods = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, method_name) = self.expect_ident()?;
+
+            // Parse parameter names (no type annotations in interface signatures)
+            self.expect(
+                &TokenKind::LParen,
+                "Expected '(' after interface method name",
+            )?;
+            let mut params = Vec::new();
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    let (_, pname) = self.expect_ident()?;
+                    params.push(pname);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after interface method params",
+            )?;
+
+            // Optional default body
+            let default_body = if self.check(&TokenKind::LBrace) {
+                Some(self.parse_block()?)
+            } else {
+                self.consume_opt_semi();
+                None
+            };
+
+            methods.push(InterfaceMethod {
+                name: method_name,
+                params,
+                default_body,
+            });
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close interface")?
+            .span;
+        Ok(InterfaceDecl {
+            span: Span::join(start, end),
+            name,
+            methods,
+        })
     }
 
     /// Parse `type Name { field: type, field2: [type], field3: type?, ... }`
@@ -306,11 +389,11 @@ impl Parser {
                     kind: TokenKind::Ident(name),
                     ..
                 }) = self.tokens.get(i + 1)
-                {
-                    self.event_names.insert(name.clone());
-                    // Also register as a struct name so StructInit syntax works
-                    self.struct_names.insert(name.clone());
-                }
+            {
+                self.event_names.insert(name.clone());
+                // Also register as a struct name so StructInit syntax works
+                self.struct_names.insert(name.clone());
+            }
         }
     }
 
@@ -439,9 +522,27 @@ impl Parser {
     }
 
     /// Parse `struct Name { field1, field2: type, ... }`
+    /// or `struct Name: Interface1, Interface2 { ... }`
     fn parse_struct_decl(&mut self) -> Result<StructDecl, ParseError> {
         let start = self.expect(&TokenKind::KwStruct, "Expected 'struct'")?.span;
         let (_, name) = self.expect_ident()?;
+
+        // Optional `: Interface1, Interface2` clause
+        let mut implements = Vec::new();
+        if self.match_kind(&TokenKind::Colon) {
+            let (_, first) = self.expect_ident()?;
+            implements.push(first);
+            while self.match_kind(&TokenKind::Comma) {
+                // Peek: if next is an ident, it's more interface names; otherwise stop
+                // (could be start of fields)
+                if matches!(self.peek().kind, TokenKind::Ident(_)) {
+                    let (_, iname) = self.expect_ident()?;
+                    implements.push(iname);
+                } else {
+                    break;
+                }
+            }
+        }
 
         self.expect(&TokenKind::LBrace, "Expected '{' after struct name")?;
 
@@ -469,6 +570,7 @@ impl Parser {
             span: Span::join(start, end),
             name,
             fields,
+            implements,
         })
     }
 
@@ -571,7 +673,10 @@ impl Parser {
             other => {
                 if self.type_names.contains(other) {
                     Ok(TypeAnnotation::Type(other.to_string()))
-                } else if self.struct_names.contains(other) {
+                } else if self.struct_names.contains(other) || self.interface_names.contains(other)
+                {
+                    // Interface names are represented as Struct type annotations;
+                    // the runtime differentiates them via the FunctionRegistry.
                     Ok(TypeAnnotation::Struct(other.to_string()))
                 } else {
                     Err(self.error(&format!(
@@ -2495,6 +2600,7 @@ impl Parser {
             TokenKind::KwFrom => "from".to_string(),
             TokenKind::KwDefer => "defer".to_string(),
             TokenKind::KwStruct => "struct".to_string(),
+            TokenKind::KwInterface => "interface".to_string(),
             TokenKind::KwEvent => "event".to_string(),
             TokenKind::KwWhere => "where".to_string(),
             _ => String::new(),

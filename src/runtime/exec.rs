@@ -522,11 +522,35 @@ impl Executor {
             // Runtime type check if param has a type annotation
             unsafe {
                 let params_ref = &(*params);
-                if let Some(ref type_ann) = params_ref[i].type_ann
-                    && let Err(e) =
+                if let Some(ref type_ann) = params_ref[i].type_ann {
+                    // Interface compliance: if the annotation names an interface,
+                    // validate that the argument struct implements it.
+                    if let TypeAnnotation::Struct(type_name) = type_ann
+                        && self.funcs.is_interface(type_name)
+                    {
+                        if !arg.is_null() {
+                            if let Some(inst) = arg.as_struct_instance() {
+                                if !self.funcs.struct_implements(&inst.type_name, type_name) {
+                                    return Err(RuntimeControl::Error(format!(
+                                        "Type error: parameter '{}' expects a value implementing \
+                                         interface '{}', but '{}' does not implement it",
+                                        params_ref[i].name, type_name, inst.type_name
+                                    )));
+                                }
+                            } else {
+                                return Err(RuntimeControl::Error(format!(
+                                    "Type error: parameter '{}' expects interface '{}', got {}",
+                                    params_ref[i].name,
+                                    type_name,
+                                    arg.type_name()
+                                )));
+                            }
+                        }
+                    } else if let Err(e) =
                         crate::runtime::value::check_type(&arg, type_ann, &params_ref[i].name)
-                {
-                    return Err(RuntimeControl::Error(e));
+                    {
+                        return Err(RuntimeControl::Error(e));
+                    }
                 }
             }
             self.locals_slab[base + i] = arg;
@@ -764,119 +788,209 @@ impl Executor {
             }
 
             Stmt::Parallel { tasks, .. } => {
-                // Shared Arc state (cheap reference count bumps).
+                // Arc clones are cheap (atomic ref count bump).
                 let funcs = self.funcs.clone();
                 let resolutions = self.resolutions.clone();
                 let call_resolutions = self.call_resolutions.clone();
-                // Snapshot parent scope so each child can read enclosing variables.
-                let env_snapshot = self.env.clone();
-                let locals_snapshot = self.locals_slab.clone();
-                let frames_snapshot = self.frames.clone();
 
-                // ── Detach tasks: fire-and-forget, NO barrier ──
-                // std::thread::spawn (not scoped) so the parent never waits for them.
-                for task in tasks.iter().filter(|t| t.mode == ParallelMode::Detach) {
-                    let funcs = funcs.clone();
-                    let res = resolutions.clone();
-                    let call_res = call_resolutions.clone();
-                    let env = env_snapshot.clone();
-                    let locals = locals_snapshot.clone();
-                    let frames = frames_snapshot.clone();
-                    let expr = task.expr.clone();
+                let maybe_handle = tokio::runtime::Handle::try_current().ok();
 
-                    std::thread::spawn(move || {
-                        let rt = tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .unwrap();
-                        let mut child = Executor::new_fast(funcs, res, call_res);
-                        child.env = env;
-                        child.locals_slab = locals;
-                        child.frames = frames;
-                        let _ = rt.block_on(child.eval_expr(&expr));
-                    });
-                }
-
-                // ── Join tasks (JoinValue / JoinVoid): barrier ──
-                // Each thread writes into its own slot as soon as it finishes.
-                // `first_error` uses WhenAny semantics: whichever join thread
-                // errors first (by wall-clock time) claims the slot — subsequent
-                // errors from slower threads are silently dropped.
+                // Partition tasks.
+                let has_detach = tasks.iter().any(|t| t.mode == ParallelMode::Detach);
                 let join_tasks: Vec<&ParallelTask> = tasks
                     .iter()
                     .filter(|t| t.mode != ParallelMode::Detach)
                     .collect();
-
                 let n = join_tasks.len();
-                // Result slots indexed by declaration order.
-                let ok_slots: Arc<std::sync::Mutex<Vec<Option<Value>>>> =
-                    Arc::new(std::sync::Mutex::new(vec![None; n]));
-                // First thread to fail writes here; all subsequent errors are dropped.
-                let first_error: Arc<std::sync::Mutex<Option<RuntimeControl>>> =
-                    Arc::new(std::sync::Mutex::new(None));
 
-                std::thread::scope(|s| {
-                    for (i, &task) in join_tasks.iter().enumerate() {
+                // Only snapshot env/locals/frames when we actually need threads.
+                // For the common n<=1-no-detach case this saves a full deep clone.
+                let needs_snapshot = has_detach || n >= 2;
+                let env_snapshot = if needs_snapshot {
+                    Some(self.env.clone())
+                } else {
+                    None
+                };
+                let locals_snapshot = if needs_snapshot {
+                    Some(self.locals_slab.clone())
+                } else {
+                    None
+                };
+                let frames_snapshot = if needs_snapshot {
+                    Some(self.frames.clone())
+                } else {
+                    None
+                };
+
+                // ── Detach tasks: fire-and-forget ──
+                if has_detach {
+                    let env_snap = env_snapshot.as_ref().unwrap();
+                    let locals_snap = locals_snapshot.as_ref().unwrap();
+                    let frames_snap = frames_snapshot.as_ref().unwrap();
+                    for task in tasks.iter().filter(|t| t.mode == ParallelMode::Detach) {
                         let funcs = funcs.clone();
                         let res = resolutions.clone();
                         let call_res = call_resolutions.clone();
-                        let env = env_snapshot.clone();
-                        let locals = locals_snapshot.clone();
-                        let frames = frames_snapshot.clone();
-                        let ok_slots = ok_slots.clone();
-                        let first_error = first_error.clone();
+                        let env = env_snap.clone();
+                        let locals = locals_snap.clone();
+                        let frames = frames_snap.clone();
+                        let expr = task.expr.clone();
+                        let handle_clone = maybe_handle.clone();
 
-                        s.spawn(move || {
-                            let rt = tokio::runtime::Builder::new_current_thread()
-                                .enable_all()
-                                .build()
-                                .unwrap();
+                        std::thread::spawn(move || {
                             let mut child = Executor::new_fast(funcs, res, call_res);
                             child.env = env;
                             child.locals_slab = locals;
                             child.frames = frames;
-
-                            match rt.block_on(child.eval_expr(&task.expr)) {
-                                Ok(val) => {
-                                    if task.mode == ParallelMode::JoinValue {
-                                        ok_slots.lock().unwrap()[i] = Some(val);
-                                    }
-                                    // JoinVoid: success, nothing to store.
-                                }
-                                Err(e) => {
-                                    // Only the first finisher to error wins.
-                                    let mut guard = first_error.lock().unwrap();
-                                    if guard.is_none() {
-                                        *guard = Some(e);
-                                    }
-                                }
+                            if let Some(h) = &handle_clone {
+                                let _guard = h.enter();
+                                let _ = futures::executor::block_on(child.eval_expr(&expr));
+                            } else {
+                                let rt = tokio::runtime::Builder::new_current_thread()
+                                    .enable_all()
+                                    .build()
+                                    .unwrap();
+                                let _ = rt.block_on(child.eval_expr(&expr));
                             }
                         });
                     }
-                });
-
-                // Propagate first error (completion-order / WhenAny semantics).
-                {
-                    let mut guard = first_error.lock().unwrap();
-                    if let Some(e) = guard.take() {
-                        return Err(e);
-                    }
                 }
 
-                // All join tasks succeeded — write JoinValue results to parent scope.
-                let slots = Arc::try_unwrap(ok_slots).unwrap().into_inner().unwrap();
-                for (val_opt, task) in slots.into_iter().zip(join_tasks.iter()) {
-                    if task.mode == ParallelMode::JoinValue {
-                        let val = val_opt.unwrap();
-                        let name = task.target.as_ref().unwrap();
-                        let sid = task.id.0 as usize;
-                        if sid < self.resolutions.len()
-                            && let Some(VarRef::Local(slot)) = self.resolutions[sid]
-                            && let Some(frame) = self.frames.last()
-                        {
-                            self.locals_slab[frame.base + slot as usize] = val;
-                        } else {
-                            self.env.define(name.clone(), val);
+                // Helper: assign a JoinValue result into the parent scope.
+                macro_rules! assign_join_result {
+                    ($val:expr, $task:expr) => {
+                        if $task.mode == ParallelMode::JoinValue {
+                            let name = $task.target.as_ref().unwrap();
+                            let sid = $task.id.0 as usize;
+                            if sid < self.resolutions.len()
+                                && let Some(VarRef::Local(slot)) = self.resolutions[sid]
+                                && let Some(frame) = self.frames.last()
+                            {
+                                self.locals_slab[frame.base + slot as usize] = $val;
+                            } else {
+                                self.env.define(name.clone(), $val);
+                            }
+                        }
+                    };
+                }
+
+                if n == 0 {
+                    // Nothing to join.
+                } else if n == 1 {
+                    // ── Single task: run inline on self (zero overhead) ──
+                    let task = join_tasks[0];
+                    let val = self.eval_expr(&task.expr).await?;
+                    assign_join_result!(val, task);
+                } else if maybe_handle.is_some() {
+                    // ── Tokio: dispatch N-1 to pool, run Nth inline on self ──
+                    // Pool threads run concurrently with the inline task.
+                    // Saves 1 spawn_blocking + 1 full env/locals clone.
+                    let env_snap = env_snapshot.unwrap();
+                    let locals_snap = locals_snapshot.unwrap();
+                    let frames_snap = frames_snapshot.unwrap();
+                    let last_idx = n - 1;
+                    let mut handles = Vec::with_capacity(last_idx);
+
+                    for &task in &join_tasks[..last_idx] {
+                        let funcs = funcs.clone();
+                        let res = resolutions.clone();
+                        let call_res = call_resolutions.clone();
+                        let env = env_snap.clone();
+                        let locals = locals_snap.clone();
+                        let frames = frames_snap.clone();
+                        let expr = task.expr.clone();
+                        let mode = task.mode.clone();
+
+                        let jh = tokio::task::spawn_blocking(move || {
+                            let mut child = Executor::new_fast(funcs, res, call_res);
+                            child.env = env;
+                            child.locals_slab = locals;
+                            child.frames = frames;
+                            (mode, futures::executor::block_on(child.eval_expr(&expr)))
+                        });
+                        handles.push(jh);
+                    }
+
+                    // Run last task inline (zero dispatch, uses self directly).
+                    let last_task = join_tasks[last_idx];
+                    let inline_val = self.eval_expr(&last_task.expr).await?;
+                    assign_join_result!(inline_val, last_task);
+
+                    // Collect pool results.
+                    for (i, jh) in handles.into_iter().enumerate() {
+                        let (mode, result) = jh.await.map_err(|e| {
+                            RuntimeControl::Error(format!("Parallel task join error: {}", e))
+                        })?;
+                        match result {
+                            Ok(val) => {
+                                if mode == ParallelMode::JoinValue {
+                                    let task = join_tasks[i];
+                                    assign_join_result!(val, task);
+                                }
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                } else {
+                    // ── No Tokio: fall back to std::thread::scope ──
+                    let env_snap = env_snapshot.unwrap();
+                    let locals_snap = locals_snapshot.unwrap();
+                    let frames_snap = frames_snapshot.unwrap();
+                    let ok_slots: Arc<std::sync::Mutex<Vec<Option<Value>>>> =
+                        Arc::new(std::sync::Mutex::new(vec![None; n]));
+                    let first_error: Arc<std::sync::Mutex<Option<RuntimeControl>>> =
+                        Arc::new(std::sync::Mutex::new(None));
+
+                    std::thread::scope(|s| {
+                        for (i, &task) in join_tasks.iter().enumerate() {
+                            let funcs = funcs.clone();
+                            let res = resolutions.clone();
+                            let call_res = call_resolutions.clone();
+                            let env = env_snap.clone();
+                            let locals = locals_snap.clone();
+                            let frames = frames_snap.clone();
+                            let ok_slots = ok_slots.clone();
+                            let first_error = first_error.clone();
+
+                            s.spawn(move || {
+                                let rt = tokio::runtime::Builder::new_current_thread()
+                                    .enable_all()
+                                    .build()
+                                    .unwrap();
+                                let mut child = Executor::new_fast(funcs, res, call_res);
+                                child.env = env;
+                                child.locals_slab = locals;
+                                child.frames = frames;
+
+                                match rt.block_on(child.eval_expr(&task.expr)) {
+                                    Ok(val) => {
+                                        if task.mode == ParallelMode::JoinValue {
+                                            ok_slots.lock().unwrap()[i] = Some(val);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        let mut guard = first_error.lock().unwrap();
+                                        if guard.is_none() {
+                                            *guard = Some(e);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+
+                    {
+                        let mut guard = first_error.lock().unwrap();
+                        if let Some(e) = guard.take() {
+                            return Err(e);
+                        }
+                    }
+
+                    let slots = Arc::try_unwrap(ok_slots).unwrap().into_inner().unwrap();
+                    for (val_opt, task) in slots.into_iter().zip(join_tasks.iter()) {
+                        if task.mode == ParallelMode::JoinValue {
+                            let val = val_opt.unwrap();
+                            assign_join_result!(val, task);
                         }
                     }
                 }

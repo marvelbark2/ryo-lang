@@ -34,4 +34,5 @@ pub enum SemanticErrorCode {
     TooManyLocals,
     InvalidAssignmentTarget,
     IllegalParallelDependency,
+    InterfaceComplianceError,
 }

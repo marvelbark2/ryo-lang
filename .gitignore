@@ -5,3 +5,5 @@
 **/dist
 **/out
 .DS_Store
+**/spec/*.md
+**/spec/*.pseudo

@@ -80,7 +80,12 @@ impl<'a> Formatter<'a> {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        self.line(format!("StructDecl {} {{ {} }}", s.name, fields_str))
+        let implements_str = if s.implements.is_empty() {
+            String::new()
+        } else {
+            format!(" implements {}", s.implements.join(", "))
+        };
+        self.line(format!("StructDecl {}{} {{ {} }}", s.name, implements_str, fields_str))
     }
 
     fn type_decl(&mut self, t: &TypeDecl) -> fmt::Result {

@@ -304,8 +304,8 @@ server {
     get "/t11" {
         parallel {
             a = heavy_a()
-            _ = risky_c()
             b = risky_b()
+            _ = risky_c()
         }
 
         return json({

@@ -1,0 +1,54 @@
+interface Logger { write(msg) }
+interface Json   { to_json() }
+interface Auth   { has_permission(p) }
+
+interface Stream { emitting(val) }
+
+struct User: Logger, Json, Auth, Stream {
+    id: num,
+    username: str
+}
+
+fn (self: User) write(msg) { 
+    print($"USER_{self.id}: {msg}") 
+}
+
+fn (self: User) to_json() { 
+    return json({ id: self.id }) 
+}
+
+fn (self: User) has_permission(p) { 
+    return self.id == 1 && p == "view_user"
+}
+
+fn (self: User) emitting(val) {
+    print($"Stream emitted value: {val}")
+}
+
+
+fn log_it(logger: Logger, message) {
+    logger.write(message)
+}
+
+fn is_authorized(auth: Auth, perm) {
+    return auth.has_permission(perm)
+}
+
+fn stream_it(s: Stream, values) {
+    values |> each(v => s.emitting(v))
+}
+
+
+server {
+  get "/t" {
+    let u = User { id: 1, username: "Alice" }
+    log_it(u, "User accessed /user endpoint")
+    let arr = [1, 2, 3, 4, 5]
+    stream_it(u, arr)
+    if is_authorized(u, "view_user") {
+      return u.to_json()
+    } else {
+      return json({ error: "Unauthorized" }, 403)
+    }
+  }
+}

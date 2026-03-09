@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use crate::compiler::ast::{EventHandler, FnDecl, Param, Program, TypeAnnotation};
 
@@ -15,6 +15,10 @@ pub struct FunctionRegistry {
     pub event_handlers: HashMap<String, Vec<EventHandler>>,
     /// event_name → list of field names (for validation)
     pub event_fields: HashMap<String, Vec<String>>,
+    /// interface_name → set of required (abstract) method names
+    pub interface_methods: HashMap<String, HashSet<String>>,
+    /// struct_name → set of interface names it implements
+    pub struct_interfaces: HashMap<String, HashSet<String>>,
 }
 
 impl FunctionRegistry {
@@ -51,6 +55,19 @@ impl FunctionRegistry {
     /// Look up event field names by event name (for validation).
     pub fn get_event_fields(&self, event_name: &str) -> Option<&Vec<String>> {
         self.event_fields.get(event_name)
+    }
+
+    /// Return `true` if `name` is a known interface.
+    pub fn is_interface(&self, name: &str) -> bool {
+        self.interface_methods.contains_key(name)
+    }
+
+    /// Return `true` if `struct_type` implements the given interface.
+    pub fn struct_implements(&self, struct_type: &str, iface_name: &str) -> bool {
+        self.struct_interfaces
+            .get(struct_type)
+            .map(|set| set.contains(iface_name))
+            .unwrap_or(false)
     }
 }
 
@@ -110,6 +127,26 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         );
     }
 
+    // Interface declarations
+    let mut interface_methods: HashMap<String, HashSet<String>> = HashMap::new();
+    for iface in &program.interfaces {
+        let required: HashSet<String> = iface
+            .methods
+            .iter()
+            .filter(|m| m.default_body.is_none())
+            .map(|m| m.name.clone())
+            .collect();
+        interface_methods.insert(iface.name.clone(), required);
+    }
+
+    // Struct → interfaces mapping
+    let mut struct_interfaces: HashMap<String, HashSet<String>> = HashMap::new();
+    for s in &program.structs {
+        if !s.implements.is_empty() {
+            struct_interfaces.insert(s.name.clone(), s.implements.iter().cloned().collect());
+        }
+    }
+
     Arc::new(FunctionRegistry {
         funcs,
         by_name,
@@ -117,6 +154,8 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         method_by_key,
         event_handlers,
         event_fields,
+        interface_methods,
+        struct_interfaces,
     })
 }
  

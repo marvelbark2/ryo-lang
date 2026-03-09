@@ -131,31 +131,82 @@ parallel-tests:
 	@echo "Running Ryo parallel runtime tests"
 	@echo "==================================="
 
+	@echo "\nGET /t1"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t1
+
+	@echo "\nGET /t2"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t2
+
+	@echo "\nGET /t3"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t3
+
+	@echo "\nGET /t4"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t4
+
+	@echo "\nGET /t5"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t5
+
+	@echo "\nGET /t6"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t6
+
+	@echo "\nGET /t7"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t7
+
+	@echo "\nGET /t8"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t8
+
+	@echo "\nGET /t9"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t9
+
+	@echo "\nGET /t10"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t10
+
+	@echo "\nGET /t11"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t11
+
+	@echo "\nGET /t12"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t12
+
+	@echo "\nGET /t13"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t13
+
+	@echo "\nGET /t19"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t19
+
+	@echo "\nGET /t20"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t20
+
+	@echo "\nGET /t21"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t21
+
+	@echo "\nGET /t22"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t22
+
+	@echo "\nGET /t23"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t23
+
+	@echo "\nGET /t24"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t24
+
+	@echo "\nGET /t25"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t25
+
+	@echo "\nGET /t26"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t26
+
+	@echo "\nGET /t27"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t27
+
+	@echo "\nGET /t28"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t28
+
+	@echo "\nGET /t29"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t29
+
+	@echo "\nGET /t30"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /t30
+
+	@echo "\nGET /smoke"
 	@$(BIN) $(PARALLEL_TEST_FILE) test GET /smoke
 
 	@echo ""

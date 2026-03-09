@@ -24,6 +24,7 @@ pub struct Program {
     pub structs: Vec<StructDecl>,
     pub methods: Vec<MethodDecl>,
     pub events: Vec<EventDecl>,
+    pub interfaces: Vec<InterfaceDecl>,
     pub server: ServerDecl,
     /// Module-level imports: (alias, vec of fn_names exported by the module)
     pub module_bindings: Vec<(String, Vec<String>)>,
@@ -81,10 +82,28 @@ pub struct TypeField {
 }
 
 #[derive(Debug, Clone)]
+pub struct InterfaceDecl {
+    pub span: Span,
+    pub name: String,
+    pub methods: Vec<InterfaceMethod>,
+}
+
+/// A method signature inside an interface body.
+/// `default_body` is `Some(block)` for default (mixin) methods, `None` for abstract.
+#[derive(Debug, Clone)]
+pub struct InterfaceMethod {
+    pub name: String,
+    pub params: Vec<String>,
+    pub default_body: Option<Block>,
+}
+
+#[derive(Debug, Clone)]
 pub struct StructDecl {
     pub span: Span,
     pub name: String,
     pub fields: Vec<StructField>,
+    /// Interface names this struct declares it implements.
+    pub implements: Vec<String>,
 }
 
 #[derive(Debug, Clone)]

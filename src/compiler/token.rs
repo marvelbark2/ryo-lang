@@ -65,6 +65,7 @@ pub enum TokenKind {
     KwProtocol,
     KwConfig,
     KwParallel,
+    KwInterface,
 
     // punctuation / operators
     LBrace,
