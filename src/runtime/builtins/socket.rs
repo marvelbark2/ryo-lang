@@ -1,4 +1,5 @@
-use std::{cell::RefCell, collections::HashMap, net::TcpStream, sync::Arc};
+use std::{collections::HashMap, net::TcpStream, sync::{Arc, Mutex}};
+use std::any::Any;
 
 use crate::runtime::value::{ResourceDef, Value};
 
@@ -25,8 +26,8 @@ fn call_connect(args: &[Value]) -> Option<Result<Value, String>> {
 
             Some(Ok(Value::resource(ResourceDef {
                 type_name: "Socket".into(),
-                fields: RefCell::new(fields),
-                handle: Arc::new(RefCell::new(Some(Box::new(stream)))),
+                fields: Mutex::new(fields),
+                handle: Arc::new(Mutex::new(Some(Box::new(stream) as Box<dyn Any + Send>))),
             })))
         }
         Err(_) => Some(Ok(Value::null())),
@@ -42,7 +43,7 @@ fn call_read(args: &[Value]) -> Option<Result<Value, String>> {
     };
     let size = args.get(1).and_then(|v| v.as_number()).unwrap_or(1024.0) as usize;
 
-    let mut handle = res.handle.borrow_mut();
+    let mut handle = res.handle.lock().unwrap();
     match handle.as_mut() {
         Some(any) => {
             let stream = any.downcast_mut::<TcpStream>().unwrap();
@@ -66,7 +67,7 @@ fn call_write(args: &[Value]) -> Option<Result<Value, String>> {
     let res = args.first()?.as_resource()?;
     let data = args.get(1)?.as_str_val()?;
 
-    let mut handle = res.handle.borrow_mut();
+    let mut handle = res.handle.lock().unwrap();
     let stream = handle.as_mut()?.downcast_mut::<TcpStream>()?;
     let bytes = stream.write(data.as_bytes()).unwrap_or(0);
 
@@ -75,9 +76,9 @@ fn call_write(args: &[Value]) -> Option<Result<Value, String>> {
 
 fn call_close(args: &[Value]) -> Option<Result<Value, String>> {
     let res = args.first()?.as_resource()?;
-    *res.handle.borrow_mut() = None;
+    *res.handle.lock().unwrap() = None;
     res.fields
-        .borrow_mut()
+        .lock().unwrap()
         .insert(Arc::from("connected"), Value::bool_(false));
     Some(Ok(Value::null()))
 }

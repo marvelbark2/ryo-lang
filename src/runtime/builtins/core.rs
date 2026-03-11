@@ -29,8 +29,19 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(Err("text() expects string".into()))
         }
+
+        "redirect" => {
+            if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
+                println!("[Parser] Redirecting to {}", s);
+                return Some(Ok(Value::response(Response::redirect(s))));
+            }
+            Some(Err("redirect() expects string".into()))
+        }
         "json" => {
             if let Some(v) = args.first() {
+                if v.as_lazy_stream().is_some() || v.as_stream().is_some() {
+                    return Some(Ok(v.clone()));
+                }
                 let body = to_json(v).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e));
                 return Some(Ok(Value::response(Response::json(body))));
             }
@@ -48,16 +59,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             Some(Err("to_number() expects string".into()))
         }
         "range" => call_range(args),
-        "sleep" => {
-            if let Some(n) = args.first().and_then(|v| v.as_number()) {
-                if n.is_finite() && n >= 0.0 {
-                    std::thread::sleep(std::time::Duration::from_millis(n as u64));
-                    return Some(Ok(Value::null()));
-                }
-                return Some(Err("sleep() expects non-negative finite number".into()));
-            }
-            Some(Err("sleep() expects number".into()))
-        }
+        // "sleep" is handled asynchronously in builtins/mod.rs via tokio::time::sleep.
         "raw" => {
             if let Some(s) = args.first() {
                 return Some(Ok(Value::html(s.stringify())));

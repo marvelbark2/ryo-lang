@@ -85,7 +85,11 @@ impl<'a> Formatter<'a> {
         } else {
             format!(" implements {}", s.implements.join(", "))
         };
-        self.line(format!("StructDecl {}{} {{ {} }}", s.name, implements_str, fields_str))
+
+        self.line(format!(
+            "StructDecl {}{} {{ {} }}",
+            s.name, implements_str, fields_str
+        ))
     }
 
     fn type_decl(&mut self, t: &TypeDecl) -> fmt::Result {

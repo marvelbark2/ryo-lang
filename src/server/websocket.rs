@@ -203,17 +203,17 @@ async fn drive(
             &route, cid, &pp, &qm, &funcs, &res, &call_res, &srv_state, &mod_bind,
         )
         .await
-        {
-            eprintln!("ws rejected: {reason}");
-            let mut sink = tx.lock().await;
-            let _ = sink
-                .send(tungstenite::Message::Close(Some(CloseFrame {
-                    code: CloseCode::Policy,
-                    reason: reason.into(),
-                })))
-                .await;
-            return;
-        }
+    {
+        eprintln!("ws rejected: {reason}");
+        let mut sink = tx.lock().await;
+        let _ = sink
+            .send(tungstenite::Message::Close(Some(CloseFrame {
+                code: CloseCode::Policy,
+                reason: reason.into(),
+            })))
+            .await;
+        return;
+    }
 
     // ── on open ──
     fire(
@@ -296,9 +296,10 @@ async fn drive(
     let mut room_map = shared.rooms.lock().await;
     for r in my_rooms.iter() {
         if let Some(s) = room_map.get(r)
-            && s.receiver_count() == 0 {
-                room_map.remove(r);
-            }
+            && s.receiver_count() == 0
+        {
+            room_map.remove(r);
+        }
     }
 }
 
@@ -551,9 +552,10 @@ async fn run_block_upgrade(
         match handle.block_on(exec.execute_block_pub(&up.body)) {
             Ok(v) => {
                 if let Some(r) = v.as_response()
-                    && r.status >= 400 {
-                        return Some((r.status, r.body.clone()));
-                    }
+                    && r.status >= 400
+                {
+                    return Some((r.status, r.body.clone()));
+                }
                 None
             }
             Err(msg) => {

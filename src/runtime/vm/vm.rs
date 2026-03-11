@@ -125,6 +125,32 @@ impl Vm {
         }
     }
 
+    /// Create a VM pre-populated with a `CompiledCache` built at startup.
+    /// Route and function chunks are already linked and optimised — no
+    /// recompilation happens for the lifetime of this VM instance.
+    pub fn with_precompiled(
+        funcs: Arc<FunctionRegistry>,
+        cache: &super::compiler::CompiledCache,
+    ) -> Self {
+        let cache_len = funcs.funcs.len();
+        let memo_flags: Vec<bool> = (0..cache_len).map(|i| funcs.is_memo(i)).collect();
+        let memo_cache: Vec<HashMap<Vec<Value>, Value>> =
+            (0..cache_len).map(|_| HashMap::new()).collect();
+        let mut vm = Self {
+            funcs: Some(funcs),
+            fn_cache: cache.fn_chunks.clone(),
+            memo_flags,
+            memo_cache,
+            route_cache: cache.route_chunks.clone(),
+            ..Self::default()
+        };
+        // Ensure fn_cache vec is at least as long as the registry.
+        if vm.fn_cache.len() < cache_len {
+            vm.fn_cache.resize(cache_len, None);
+        }
+        vm
+    }
+
     pub fn define_global(&mut self, name: impl Into<String>, value: Value) {
         self.globals.insert(name.into(), value);
     }
@@ -209,11 +235,12 @@ impl Vm {
         }
         for idx in 0..funcs.funcs.len() {
             if self.fn_cache[idx].is_none()
-                && let Ok(mut compiled) = compile_fn_decl(funcs.get(idx)) {
-                    compiled.link(&funcs);
-                    compiled.optimize();
-                    self.fn_cache[idx] = Some(Arc::new(compiled));
-                }
+                && let Ok(mut compiled) = compile_fn_decl(funcs.get(idx))
+            {
+                compiled.link(&funcs);
+                compiled.optimize();
+                self.fn_cache[idx] = Some(Arc::new(compiled));
+            }
         }
     }
 
@@ -404,6 +431,24 @@ impl Vm {
                 ip = 0;
                 base = arg_start;
                 continue;
+            }};
+        }
+
+        macro_rules! binary_numeric_op {
+            ($op:tt, $type_err:expr) => {{
+                let len = self.stack.len();
+                let ptr = self.stack.as_ptr();
+                let lhs = unsafe { &*ptr.add(len - 2) };
+                let rhs = unsafe { &*ptr.add(len - 1) };
+                if lhs.is_number() && rhs.is_number() {
+                    let r = unsafe { lhs.as_number_unchecked() $op rhs.as_number_unchecked() };
+                    unsafe {
+                        *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
+                        self.stack.set_len(len - 1);
+                    }
+                } else {
+                    vm_err!($type_err);
+                }
             }};
         }
 
@@ -612,36 +657,8 @@ impl Vm {
                         }
                     }
                 }
-                OpCode::Sub => {
-                    let len = self.stack.len();
-                    let ptr = self.stack.as_ptr();
-                    let lhs = unsafe { &*ptr.add(len - 2) };
-                    let rhs = unsafe { &*ptr.add(len - 1) };
-                    if lhs.is_number() && rhs.is_number() {
-                        let r = unsafe { lhs.as_number_unchecked() - rhs.as_number_unchecked() };
-                        unsafe {
-                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
-                            self.stack.set_len(len - 1);
-                        }
-                    } else {
-                        vm_err!("Numeric operator expects numbers");
-                    }
-                }
-                OpCode::Mul => {
-                    let len = self.stack.len();
-                    let ptr = self.stack.as_ptr();
-                    let lhs = unsafe { &*ptr.add(len - 2) };
-                    let rhs = unsafe { &*ptr.add(len - 1) };
-                    if lhs.is_number() && rhs.is_number() {
-                        let r = unsafe { lhs.as_number_unchecked() * rhs.as_number_unchecked() };
-                        unsafe {
-                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
-                            self.stack.set_len(len - 1);
-                        }
-                    } else {
-                        vm_err!("Numeric operator expects numbers");
-                    }
-                }
+                OpCode::Sub => binary_numeric_op!(-, "Numeric operator expects numbers"),
+                OpCode::Mul => binary_numeric_op!(*, "Numeric operator expects numbers"),
                 OpCode::Div => {
                     let len = self.stack.len();
                     let ptr = self.stack.as_ptr();
@@ -661,21 +678,7 @@ impl Vm {
                         vm_err!("Numeric operator expects numbers");
                     }
                 }
-                OpCode::Mod => {
-                    let len = self.stack.len();
-                    let ptr = self.stack.as_ptr();
-                    let lhs = unsafe { &*ptr.add(len - 2) };
-                    let rhs = unsafe { &*ptr.add(len - 1) };
-                    if lhs.is_number() && rhs.is_number() {
-                        let r = unsafe { lhs.as_number_unchecked() % rhs.as_number_unchecked() };
-                        unsafe {
-                            *self.stack.get_unchecked_mut(len - 2) = Value::number(r);
-                            self.stack.set_len(len - 1);
-                        }
-                    } else {
-                        vm_err!("Numeric operator expects numbers");
-                    }
-                }
+                OpCode::Mod => binary_numeric_op!(%, "Numeric operator expects numbers"),
                 // ── Comparison ──────────────────────────────────────
                 OpCode::Eq => {
                     let len = self.stack.len();
@@ -984,9 +987,7 @@ impl Vm {
                 self.stack.push(Value::number(len));
                 Ok(())
             }
-            _ => {
-                Err(VmError::new(format!("Undefined member '{}'", member), span))
-            }
+            _ => Err(VmError::new(format!("Undefined member '{}'", member), span)),
         }
     }
 

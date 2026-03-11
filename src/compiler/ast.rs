@@ -28,6 +28,8 @@ pub struct Program {
     pub server: ServerDecl,
     /// Module-level imports: (alias, vec of fn_names exported by the module)
     pub module_bindings: Vec<(String, Vec<String>)>,
+    /// Optional top-level `database { url: "..." }` declaration.
+    pub database: Option<DatabaseConfig>,
 }
 
 // ── Event-driven ──────────────────────────────────────────────
@@ -97,6 +99,60 @@ pub struct InterfaceMethod {
     pub default_body: Option<Block>,
 }
 
+// ── ORM / Model block ─────────────────────────────────────────
+
+/// Directive on a model field: `id => primary_key auto_increment`, `email => unique index`, etc.
+#[derive(Debug, Clone)]
+pub enum FieldDirective {
+    PrimaryKey {
+        auto_increment: bool,
+    },
+    Unique,
+    Index,
+    ForeignKey {
+        target_type: String,
+        target_field: String,
+    },
+    Default(Expr),
+}
+
+/// Relation kind inside a `model {}` block.
+#[derive(Debug, Clone)]
+pub enum RelationKind {
+    HasMany { target: String, fk: String },
+    BelongsTo { target: String, fk: String },
+    HasOne { target: String, fk: String },
+}
+
+/// A relation declaration: `posts => has_many(Post, "user_id")`.
+#[derive(Debug, Clone)]
+pub struct RelationDecl {
+    pub field: String,
+    pub kind: RelationKind,
+}
+
+/// Per-field ORM metadata from the `model {}` block.
+#[derive(Debug, Clone, Default)]
+pub struct FieldMeta {
+    pub directives: Vec<FieldDirective>,
+}
+
+/// The `model { table "x" ... }` sub-block inside a struct.
+#[derive(Debug, Clone)]
+pub struct ModelBlock {
+    pub table: String,
+    pub field_meta: std::collections::HashMap<String, FieldMeta>,
+    pub relations: Vec<RelationDecl>,
+}
+
+/// Top-level `database { url: "sqlite://..." }` declaration.
+#[derive(Debug, Clone)]
+pub struct DatabaseConfig {
+    pub span: Span,
+    pub url_expr: Expr,
+    pub max_connections_expr: Option<Expr>,
+}
+
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub span: Span,
@@ -104,6 +160,8 @@ pub struct StructDecl {
     pub fields: Vec<StructField>,
     /// Interface names this struct declares it implements.
     pub implements: Vec<String>,
+    /// Optional ORM model metadata.
+    pub model: Option<ModelBlock>,
 }
 
 #[derive(Debug, Clone)]
@@ -230,6 +288,9 @@ pub struct RouteDecl {
     pub handler: FnExpr,
     pub path_params: Vec<String>,
     pub query_params: Vec<String>,
+    /// Set by the resolver: true if this route's handler (or any function it
+    /// transitively calls) references a server `state { }` variable.
+    pub uses_state: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

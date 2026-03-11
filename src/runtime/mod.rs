@@ -4,6 +4,7 @@ pub mod env;
 pub mod event_bus;
 pub mod exec;
 pub mod functions;
+pub mod orm;
 pub mod value;
 pub mod value_methods;
 pub mod vm;

@@ -7,3 +7,4 @@
 .DS_Store
 **/spec/*.md
 **/spec/*.pseudo
+**/*.db

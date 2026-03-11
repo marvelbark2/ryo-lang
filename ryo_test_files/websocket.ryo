@@ -5,11 +5,7 @@
 // Run:  ryo examples/server/websocket.ryo
 // Test: websocat ws://localhost:3000/ws
 
-server {
-  state {
-    clients = []
-  }
-  
+server {  
   static "/ryo_test_files/public"
 
   get "/" (req) {
@@ -42,14 +38,10 @@ server {
     on open {
       socket.join(room)
       socket.send_json({ type: "joined", room: room })
-
-      // Broadcast to others in the room that a new user has joined
-      state.clients.push(socket)
     }
 
     on json(data) {
       socket.broadcast(room, data.message)
-      print($"message to {room}: {data}")
     }
 
     on close(info) {

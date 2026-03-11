@@ -52,7 +52,7 @@ fn (self: Dir) get_name() {
 
 fn (self: Dir) get_size() {
     let acc_sum = (acc, node) => acc + node.get_size()
-    let total = self.children |> reduce(acc_sum, 0)
+    let total = self.children |> map(node => node.get_size()) |> sum()
     return total
 }
 

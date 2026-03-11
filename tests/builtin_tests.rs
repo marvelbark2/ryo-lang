@@ -597,7 +597,10 @@ fn sqlite_run_insert_and_get() {
         "Alice"
     );
     assert_eq!(
-        row_map.get(&std::sync::Arc::from("age")).unwrap().as_number(),
+        row_map
+            .get(&std::sync::Arc::from("age"))
+            .unwrap()
+            .as_number(),
         Some(30.0)
     );
     call_builtin("__sqlite_finalize", &[sel]).unwrap().unwrap();

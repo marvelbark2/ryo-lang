@@ -22,15 +22,17 @@ use std::sync::Arc;
 pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Value, String> {
     // ── Mutating list methods (in-place) ────────────────────────────────
     if is_mutating_list_method(method)
-        && let Some(mut list) = receiver.as_list_mut() {
-            return call_list_method_mut(&mut list, method, args);
-        }
+        && let Some(mut list) = receiver.as_list_mut()
+    {
+        return call_list_method_mut(&mut list, method, args);
+    }
 
     // ── Mutating map methods (in-place) ─────────────────────────────────
     if is_mutating_map_method(method)
-        && let Some(mut map) = receiver.as_map_mut() {
-            return call_map_method_mut(&mut map, method, args);
-        }
+        && let Some(mut map) = receiver.as_map_mut()
+    {
+        return call_map_method_mut(&mut map, method, args);
+    }
 
     // ── String methods ──────────────────────────────────────────────────
     if let Some(s) = receiver.as_str_val() {

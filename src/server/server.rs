@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, convert::Infallible, net::SocketAddr, sync::Arc};
+use std::{collections::HashMap, convert::Infallible, net::SocketAddr, sync::Arc};
 
 use bytes::Bytes;
 use futures_util::stream;
@@ -22,16 +22,14 @@ use crate::{
         value::{Value, ValueKind},
         vm::Vm,
     },
-    server::routes::Router,
+    server::routes::{RouteMatch, Router},
 };
 
-// Thread-local cache for server state values. Since Value is !Send (uses Rc),
-// each worker thread lazily evaluates state expressions on first use.
+// Thread-local cache for VM reuse across requests on the same thread.
 thread_local! {
-    static SERVER_STATE: RefCell<Option<HashMap<String, Value>>> = const { RefCell::new(None) };
     /// Thread-local VM reuse: keeps compiled fn_cache and route_cache alive
     /// across requests, eliminating per-request AST→bytecode compilation.
-    static VM_CACHE: RefCell<Option<Vm>> = const { RefCell::new(None) };
+    static VM_CACHE: std::cell::RefCell<Option<Vm>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Pre-computed, immutable state shared across all requests (zero per-request alloc).
@@ -42,8 +40,13 @@ struct ServerContext {
     resolutions: Arc<[Option<crate::runtime::exec::VarRef>]>,
     call_resolutions: Arc<[Option<usize>]>,
     has_state: bool,
+    /// Server state eagerly initialized once at startup, shared across all requests.
+    state: Option<Arc<HashMap<String, Value>>>,
     has_deferred_html: bool,
     vm_compilable: bool,
+    /// Pre-compiled chunks for routes and functions — eliminates double compilation.
+    /// `None` when the program is not fully VM-compilable.
+    compiled_cache: Option<Arc<crate::runtime::vm::CompiledCache>>,
     static_dirs: Vec<String>,
     middlewares: Vec<crate::compiler::ast::FnExpr>,
     ws_router: Option<crate::server::websocket::WsRouter>,
@@ -64,11 +67,122 @@ pub async fn serve(
     let has_state = !program.server.state.is_empty();
     let has_middlewares = !program.server.middlewares.is_empty();
     let has_deferred_html = program_uses_deferred_html(&program);
-    let vm_compilable = !has_state
-        && !has_middlewares
-        && !has_deferred_html
-        && program.module_bindings.is_empty()
-        && crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs);
+    let base_compilable =
+        !has_state && !has_middlewares && !has_deferred_html && program.module_bindings.is_empty();
+    // Compile once → cache → avoid recompilation on every request.
+    let compiled_cache = if base_compilable {
+        crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs).map(Arc::new)
+    } else {
+        None
+    };
+    let vm_compilable = compiled_cache.is_some();
+
+    // Eagerly initialize server state once before accepting connections.
+    // All request handlers share this Arc — no per-thread re-evaluation.
+    let server_state: Option<Arc<HashMap<String, Value>>> = if has_state {
+        let mut init_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        init_exec.define_module_bindings(&program.module_bindings);
+        let state = init_exec
+            .evaluate_state(&program.server.state)
+            .await
+            .map_err(|e| format!("State init error: {}", e))?;
+        Some(Arc::new(state))
+    } else {
+        None
+    };
+
+    // Initialize ORM: open the database connection and register all model structs.
+    if let Some(db_config) = &program.database {
+        let mut orm_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        orm_exec.define_module_bindings(&program.module_bindings);
+
+        let url_val = orm_exec
+            .eval_one_expr(&db_config.url_expr)
+            .await
+            .map_err(|e| format!("ORM: failed to eval database URL: {e}"))?;
+
+        let max_conns_val = if let Some(expr) = &db_config.max_connections_expr {
+            orm_exec
+                .eval_one_expr(expr)
+                .await
+                .map_err(|e| format!("ORM: failed to eval max_connections: {e}"))?
+        } else {
+            crate::runtime::value::Value::number(10.0)
+        };
+
+        let db_val =
+            crate::runtime::builtins::call_builtin("__sqlite_open", &[url_val, max_conns_val])
+                .await
+                .ok_or("ORM: __sqlite_open returned None")?
+                .map_err(|e| format!("ORM: failed to open database: {e}"))?;
+
+        crate::runtime::orm::set_connection(db_val);
+
+        // Register every struct that has a `model {}` block.
+        for s in &program.structs {
+            if let Some(model) = &s.model {
+                use crate::compiler::ast::FieldDirective;
+                use crate::compiler::ast::RelationKind;
+                use crate::runtime::orm::{OrmModelMeta, OrmRelation, OrmRelationKind};
+
+                let pk_field = model
+                    .field_meta
+                    .iter()
+                    .find(|(_, meta)| {
+                        meta.directives
+                            .iter()
+                            .any(|d| matches!(d, FieldDirective::PrimaryKey { .. }))
+                    })
+                    .map(|(k, _)| k.clone())
+                    .unwrap_or_else(|| "id".to_string());
+
+                let auto_incr = model
+                    .field_meta
+                    .get(&pk_field)
+                    .map(|meta| {
+                        meta.directives.iter().any(|d| {
+                            matches!(d, FieldDirective::PrimaryKey { auto_increment } if *auto_increment)
+                        })
+                    })
+                    .unwrap_or(false);
+
+                let relations: Vec<OrmRelation> = model
+                    .relations
+                    .iter()
+                    .map(|r| {
+                        let (kind, target, fk) = match &r.kind {
+                            RelationKind::HasMany { target, fk } => {
+                                (OrmRelationKind::HasMany, target.clone(), fk.clone())
+                            }
+                            RelationKind::BelongsTo { target, fk } => {
+                                (OrmRelationKind::BelongsTo, target.clone(), fk.clone())
+                            }
+                            RelationKind::HasOne { target, fk } => {
+                                (OrmRelationKind::HasOne, target.clone(), fk.clone())
+                            }
+                        };
+                        OrmRelation {
+                            field: r.field.clone(),
+                            kind,
+                            target,
+                            fk,
+                        }
+                    })
+                    .collect();
+
+                crate::runtime::orm::register_model(
+                    s.name.clone(),
+                    OrmModelMeta {
+                        table: model.table.clone(),
+                        primary_key: pk_field,
+                        auto_increment_pk: auto_incr,
+                        fields: s.fields.iter().map(|f| f.name.clone()).collect(),
+                        relations,
+                    },
+                );
+            }
+        }
+    }
 
     let static_dirs: Vec<String> = program
         .server
@@ -102,8 +216,10 @@ pub async fn serve(
         resolutions: flat_res.clone(),
         call_resolutions: flat_call.clone(),
         has_state,
+        state: server_state,
         has_deferred_html,
         vm_compilable,
+        compiled_cache,
         static_dirs,
         middlewares,
         ws_router,
@@ -189,13 +305,16 @@ pub fn execute_route_with_body(
         return Err("Method not supported".into());
     };
 
-    let route = router.find_exact(method, &path);
-    let Some(route) = route else {
+    let route_match = router.find(method, &path);
+    let Some(RouteMatch {
+        route,
+        params: path_params,
+    }) = route_match
+    else {
         return Err("Not Found".into());
     };
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
-    let path_params = crate::server::query::extract_path_params(&route.path, &path);
     let body_value =
         match prepare_route_body(program.as_ref(), &route, body.unwrap_or_else(Value::null)) {
             Ok(value) => value,
@@ -206,19 +325,25 @@ pub fn execute_route_with_body(
     let has_state = !program.server.state.is_empty();
     let has_deferred_html = program_uses_deferred_html(&program);
 
-    // If the program has no state and no module bindings, try the fast VM path
-    let vm_compilable = !has_state
-        && !has_deferred_html
-        && program.module_bindings.is_empty()
-        && crate::runtime::vm::compile_fn_expr(&route.handler).is_ok()
-        && funcs
-            .funcs
-            .iter()
-            .all(|f| crate::runtime::vm::compile_fn_decl(f).is_ok());
+    // Compile once → decide path, feed pre-compiled chunks to VM (no double compilation).
+    let compiled_cache = if !has_state && !has_deferred_html && program.module_bindings.is_empty() {
+        crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs)
+    } else {
+        None
+    };
 
-    if vm_compilable {
-        let mut vm = Vm::with_functions(funcs);
-        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map, &body_value);
+    if let Some(cache) = compiled_cache {
+        let mut vm = Vm::with_precompiled(funcs, &cache);
+        let vm_req_arg = if route.handler.params.len() == 1 {
+            Some(build_request_value(
+                &method_h,
+                &path,
+                &query_map,
+                &body_value,
+            ))
+        } else {
+            None
+        };
 
         for (k, v) in &path_params {
             vm.define_path_param(k, v);
@@ -262,7 +387,15 @@ pub fn execute_route_with_body(
 
         // Inject server state (lazily initialized per-thread)
         if has_state {
-            let state = get_or_init_state(&program, &resolver)?;
+            let funcs2 = runtime::functions::build_registry(&program);
+            let mut init_exec = Executor::new(
+                funcs2,
+                resolver.resolutions.clone(),
+                resolver.call_resolutions.clone(),
+            );
+            init_exec.define_module_bindings(&program.module_bindings);
+            let state =
+                futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
             exec.inject_state(&state);
         }
         exec.define_body(body_value.clone());
@@ -280,7 +413,7 @@ pub fn execute_route_with_body(
         }
 
         let result = if route.handler.params.len() == 1 {
-            let req_val = build_req_value(&method_h, &path, &query_map, &body_value);
+            let req_val = build_request_value(&method_h, &path, &query_map, &body_value);
             futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
         } else {
             futures::executor::block_on(exec.execute_fn(&route.handler))
@@ -291,59 +424,7 @@ pub fn execute_route_with_body(
     }
 }
 
-/// Get or lazily initialize server state for the current thread.
-/// Each thread evaluates state expressions once and caches the result.
-fn get_or_init_state(
-    program: &Arc<Program>,
-    resolver: &Arc<crate::compiler::resolver::Resolver>,
-) -> Result<HashMap<String, Value>, String> {
-    SERVER_STATE.with(|cell| {
-        let cached = cell.borrow();
-        if let Some(ref state) = *cached {
-            return Ok(state.clone());
-        }
-        drop(cached); // release borrow before mutating
-
-        // First call on this thread: evaluate state expressions
-        let funcs = runtime::functions::build_registry(program);
-        let mut init_exec = Executor::new(
-            funcs,
-            resolver.resolutions.clone(),
-            resolver.call_resolutions.clone(),
-        );
-        init_exec.define_module_bindings(&program.module_bindings);
-
-        let state = futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
-        *cell.borrow_mut() = Some(state.clone());
-        Ok(state)
-    })
-}
-
 type HttpBody = BoxBody<Bytes, Infallible>;
-
-fn build_req_arg(
-    route: &crate::compiler::ast::RouteDecl,
-    method_h: &Method,
-    path: &str,
-    query_map: &std::collections::HashMap<String, String>,
-    body: &Value,
-) -> Option<Value> {
-    if route.handler.params.len() == 1 {
-        let mut req = std::collections::HashMap::new();
-        req.insert(Arc::<str>::from("method"), Value::str(method_h.as_str()));
-        req.insert(Arc::<str>::from("path"), Value::str(path));
-
-        let mut qmap = std::collections::HashMap::new();
-        for (k, v) in query_map {
-            qmap.insert(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
-        }
-        req.insert(Arc::<str>::from("query"), Value::map(qmap));
-        req.insert(Arc::<str>::from("body"), body.clone());
-        Some(Value::map(req))
-    } else {
-        None
-    }
-}
 
 // ── Send-safe response for cross-thread transfer ──────────────
 
@@ -354,6 +435,7 @@ struct ImmediateResponse {
     status: u16,
     content_type: &'static str,
     body: String,
+    location: Option<String>,
 }
 
 impl ImmediateResponse {
@@ -362,16 +444,26 @@ impl ImmediateResponse {
             status: 500,
             content_type: "text/plain; charset=utf-8",
             body: msg,
+            location: None,
         }
     }
 
     fn into_response(self) -> Response<HttpBody> {
         let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::OK);
-        Response::builder()
-            .status(status)
-            .header("content-type", self.content_type)
-            .body(full_body(Bytes::from(self.body)))
-            .unwrap()
+        if self.location.is_some() {
+            Response::builder()
+                .status(status)
+                .header("content-type", self.content_type)
+                .header("location", self.location.unwrap())
+                .body(Full::from(self.body).boxed())
+                .unwrap()
+        } else {
+            Response::builder()
+                .status(status)
+                .header("content-type", self.content_type)
+                .body(Full::from(self.body).boxed())
+                .unwrap()
+        }
     }
 }
 
@@ -390,32 +482,38 @@ async fn value_to_immediate(v: Value) -> ImmediateResponse {
                 status: r.status,
                 content_type: ct,
                 body: r.body.clone(),
+                location: r.redirect_location.clone(),
             }
         }
         ValueKind::Null => ImmediateResponse {
             status: 204,
             content_type: "text/plain; charset=utf-8",
             body: String::new(),
+            location: None,
         },
         ValueKind::Str(s) => ImmediateResponse {
             status: 200,
             content_type: "text/plain; charset=utf-8",
             body: s.to_string(),
+            location: None,
         },
         ValueKind::Html(h) => ImmediateResponse {
             status: 200,
             content_type: "text/html; charset=utf-8",
             body: h.to_string(),
+            location: None,
         },
         ValueKind::Bool(b) => ImmediateResponse {
             status: 200,
             content_type: "text/plain; charset=utf-8",
             body: if b { "true" } else { "false" }.into(),
+            location: None,
         },
         ValueKind::Number(n) => ImmediateResponse {
             status: 200,
             content_type: "text/plain; charset=utf-8",
             body: n.to_string(),
+            location: None,
         },
         ValueKind::Map(_) | ValueKind::List(_) | ValueKind::StructInstance(_) => {
             drop(kind);
@@ -426,6 +524,7 @@ async fn value_to_immediate(v: Value) -> ImmediateResponse {
                             status: 200,
                             content_type: "application/json; charset=utf-8",
                             body: r.body.clone(),
+                            location: None,
                         }
                     } else {
                         ImmediateResponse::error("JSON serialization failed".into())
@@ -438,6 +537,7 @@ async fn value_to_immediate(v: Value) -> ImmediateResponse {
             status: 500,
             content_type: "text/plain; charset=utf-8",
             body: "Cannot serialize response".into(),
+            location: None,
         },
     }
 }
@@ -467,117 +567,134 @@ async fn handle_streaming(
     let ctx = Arc::clone(ctx);
     let event_bus = event_bus.clone();
 
-    //tokio::task::spawn_blocking(async move || {
-    // Reconstruct !Send Value on this thread
-    let body = send_to_value(&send_body);
+    // Run the executor on a dedicated blocking thread with its own single-threaded
+    // Tokio runtime. Executor is !Send (Rc-based Value), so it must not move between
+    // threads — but all channel endpoints (chunk_tx, result_tx) and Arc<ServerContext>
+    // are Send, so they cross safely. Chunks flow back in real-time while the main
+    // task streams them to the browser.
+    tokio::task::spawn_blocking(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let body = send_to_value(&send_body);
 
-    let method = to_http_method(&method_h);
-    let Some(method) = method else {
-        return text_response(StatusCode::METHOD_NOT_ALLOWED, "Method not supported");
-    };
+            let method = to_http_method(&method_h);
+            let Some(method) = method else {
+                let _ = result_tx.send(ImmediateResponse {
+                    status: 405,
+                    content_type: "text/plain; charset=utf-8",
+                    body: "Method not supported".into(),
+                    location: None,
+                });
+                return;
+            };
 
-    let route = ctx.router.find_exact(method, &path);
-    let Some(route) = route else {
-        return text_response(StatusCode::NOT_FOUND, "Not Found");
-    };
+            let route_match = ctx.router.find(method, &path);
+            let Some(RouteMatch {
+                route,
+                params: path_params,
+            }) = route_match
+            else {
+                let _ = result_tx.send(ImmediateResponse {
+                    status: 404,
+                    content_type: "text/plain; charset=utf-8",
+                    body: "Not Found".into(),
+                    location: None,
+                });
+                return;
+            };
 
-    let query_map = crate::server::query::parse_query(&query.unwrap_or_default());
-    let path_params = crate::server::query::extract_path_params(&route.path, &path);
-    let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
-        Ok(v) => v,
-        Err(resp_val) => {
-            return value_to_immediate(resp_val).await.into_response();
-        }
-    };
+            let query_map = crate::server::query::parse_query(&query.unwrap_or_default());
+            let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
+                Ok(v) => v,
+                Err(resp_val) => {
+                    let _ = result_tx.send(value_to_immediate(resp_val).await);
+                    return;
+                }
+            };
 
-    let mut exec = Executor::new_fast(
-        ctx.funcs.clone(),
-        ctx.resolutions.clone(),
-        ctx.call_resolutions.clone(),
-    );
+            let mut exec = Executor::new_fast(
+                ctx.funcs.clone(),
+                ctx.resolutions.clone(),
+                ctx.call_resolutions.clone(),
+            );
 
-    exec.define_module_bindings(&ctx.program.module_bindings);
+            exec.define_module_bindings(&ctx.program.module_bindings);
 
-    if ctx.has_state {
-        match get_or_init_state_fast(&ctx).await {
-            Ok(state) => exec.inject_state(&state),
-            Err(e) => {
-                return text_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            if ctx.has_state && route.uses_state {
+                exec.inject_state(ctx.state.as_ref().unwrap());
             }
-        }
-    }
 
-    exec.set_async_events(true);
-    exec.enable_html_chunk_recording();
-    exec.set_html_chunk_sender(chunk_tx);
+            exec.set_async_events(true);
+            exec.enable_html_chunk_recording();
+            exec.set_html_chunk_sender(chunk_tx);
 
-    for (k, v) in &path_params {
-        exec.define_path_param(k, v);
-    }
-    for name in &route.query_params {
-        if let Some(value) = query_map.get(name) {
-            exec.define_query_param(name, value);
-        }
-    }
-    exec.define_body(body.clone());
+            for (k, v) in &path_params {
+                exec.define_path_param(k, v);
+            }
+            for name in &route.query_params {
+                if let Some(value) = query_map.get(name) {
+                    exec.define_query_param(name, value);
+                }
+            }
+            exec.define_body(body.clone());
 
-    // Run middlewares if present
-    if !ctx.middlewares.is_empty() {
-        let req_val = build_req_value(&method_h, &path, &query_map, &body);
+            // Run middlewares if present
+            if !ctx.middlewares.is_empty() {
+                let req_val = build_request_value(&method_h, &path, &query_map, &body);
 
-        for mw in &ctx.middlewares {
-            match exec.execute_fn_with_args(mw, &[req_val.clone()]).await {
-                Ok(mw_result) if !mw_result.is_null() => {
-                    // Middleware short-circuited the request
-                    let pending = exec.take_pending_events();
-                    if !pending.is_empty() {
-                        event_bus.emit_all(pending);
+                for mw in &ctx.middlewares {
+                    match exec.execute_fn_with_args(mw, &[req_val.clone()]).await {
+                        Ok(mw_result) if !mw_result.is_null() => {
+                            let pending = exec.take_pending_events();
+                            if !pending.is_empty() {
+                                event_bus.emit_all(pending);
+                            }
+                            let _ = result_tx.send(value_to_immediate(mw_result).await);
+                            return;
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            let _ = result_tx
+                                .send(ImmediateResponse::error(format!("Runtime error: {e}")));
+                            return;
+                        }
                     }
-                    return value_to_immediate(mw_result).await.into_response();
-                }
-                Ok(_) => {} // middleware passed
-                Err(e) => {
-                    return text_response(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        &format!("Runtime error: {e}"),
-                    );
                 }
             }
-        }
-    }
 
-    let result = if route.handler.params.len() == 1 {
-        let req_val = build_req_value(&method_h, &path, &query_map, &body);
-        exec.execute_fn_with_args(&route.handler, &[req_val]).await
-    } else {
-        exec.execute_fn(&route.handler).await
-    };
-
-    let pending = exec.take_pending_events();
-    let has_chunks = exec.html_has_chunks();
-
-    // Drop executor (and its chunk_tx) so the stream closes after our last send
-    drop(exec);
-
-    if !pending.is_empty() {
-        event_bus.emit_all(pending);
-    }
-
-    match result {
-        Ok(v) => {
-            if has_chunks {
-                // HTML was already streamed through the channel; no more to send.
-                // result_tx is dropped without sending — the select! handler
-                // already committed to the streaming branch.
+            let result = if route.handler.params.len() == 1 {
+                let req_val = build_request_value(&method_h, &path, &query_map, &body);
+                exec.execute_fn_with_args(&route.handler, &[req_val]).await
             } else {
-                let _ = result_tx.send(value_to_immediate(v).await);
+                exec.execute_fn(&route.handler).await
+            };
+
+            let pending = exec.take_pending_events();
+            let has_chunks = exec.html_has_chunks();
+
+            // Drop executor (and its chunk_tx clone) so the stream closes
+            drop(exec);
+
+            if !pending.is_empty() {
+                event_bus.emit_all(pending);
             }
-        }
-        Err(e) => {
-            let _ = result_tx.send(ImmediateResponse::error(e.to_string()));
-        }
-    }
-    //});
+
+            match result {
+                Ok(v) => {
+                    if !has_chunks {
+                        let _ = result_tx.send(value_to_immediate(v).await);
+                    }
+                    // has_chunks == true: HTML was already streamed through the channel
+                }
+                Err(e) => {
+                    let _ = result_tx.send(ImmediateResponse::error(e.to_string()));
+                }
+            }
+        });
+    });
 
     // Wait for the first chunk (streaming) or the final result (non-streaming).
     // biased ensures chunk_rx is checked first to avoid races where both resolve.
@@ -627,33 +744,34 @@ async fn handle_fast(
 ) -> Response<HttpBody> {
     // ── WebSocket upgrade: must check before consuming body ──
     if let Some(ref ws_router) = ctx.ws_router
-        && crate::server::websocket::is_ws_upgrade(&req) {
-            let path = req.uri().path().to_string();
-            let query = req.uri().query().map(|q| q.to_string());
-            if let Some((route, path_params)) = ws_router.find(&path) {
-                let ws_state = ctx.ws_shared_state.clone().unwrap();
-                let server_state = if ctx.has_state {
-                    get_or_init_state_fast(ctx).await.ok()
-                } else {
-                    None
-                };
-                let resp = crate::server::websocket::handle_ws_upgrade(
-                    req,
-                    route,
-                    path_params,
-                    query,
-                    ctx.funcs.clone(),
-                    ctx.resolutions.clone(),
-                    ctx.call_resolutions.clone(),
-                    ws_state,
-                    server_state,
-                    ctx.program.module_bindings.clone(),
-                )
-                .await;
-                return resp;
-            }
-            return text_response(StatusCode::NOT_FOUND, "No WebSocket route for this path");
+        && crate::server::websocket::is_ws_upgrade(&req)
+    {
+        let path = req.uri().path().to_string();
+        let query = req.uri().query().map(|q| q.to_string());
+        if let Some((route, path_params)) = ws_router.find(&path) {
+            let ws_state = ctx.ws_shared_state.clone().unwrap();
+            let server_state = if ctx.has_state {
+                ctx.state.as_ref().map(|arc| (**arc).clone())
+            } else {
+                None
+            };
+            let resp = crate::server::websocket::handle_ws_upgrade(
+                req,
+                route,
+                path_params,
+                query,
+                ctx.funcs.clone(),
+                ctx.resolutions.clone(),
+                ctx.call_resolutions.clone(),
+                ws_state,
+                server_state,
+                ctx.program.module_bindings.clone(),
+            )
+            .await;
+            return resp;
         }
+        return text_response(StatusCode::NOT_FOUND, "No WebSocket route for this path");
+    }
 
     let (parts, body) = req.into_parts();
     let method_h = parts.method.clone();
@@ -674,9 +792,10 @@ async fn handle_fast(
 
     // Static file serving: check if the path starts with any static dir prefix
     if !ctx.static_dirs.is_empty()
-        && let Some(resp) = try_serve_static(&ctx.static_dirs, &path) {
-            return resp;
-        }
+        && let Some(resp) = try_serve_static(&ctx.static_dirs, &path)
+    {
+        return resp;
+    }
 
     // When deferred HTML is present, use the streaming execution path.
     // This runs the route handler in spawn_blocking and streams HTML chunks
@@ -690,7 +809,7 @@ async fn handle_fast(
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
-            normalize_value_to_http(v, html_chunks).await
+            normalize_value_to_http(ctx, v, html_chunks).await
         }
         Err(e) if e == "Not Found" => text_response(StatusCode::NOT_FOUND, "Not Found"),
         Err(e) => text_response(
@@ -713,13 +832,16 @@ async fn execute_route_fast(
         return Err("Method not supported".into());
     };
 
-    let route = ctx.router.find_exact(method, &path);
-    let Some(route) = route else {
+    let route_match = ctx.router.find(method, &path);
+    let Some(RouteMatch {
+        route,
+        params: path_params,
+    }) = route_match
+    else {
         return Err("Not Found".into());
     };
 
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
-    let path_params = crate::server::query::extract_path_params(&route.path, &path);
     let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
         Ok(value) => value,
         Err(response) => return Ok((response, Vec::new(), Vec::new())),
@@ -733,13 +855,11 @@ async fn execute_route_fast(
             ctx.call_resolutions.clone(),
         );
         exec.define_module_bindings(&ctx.program.module_bindings);
-        if ctx.has_state {
-            let state = get_or_init_state_fast(ctx).await?;
-            exec.inject_state(&state);
+        if ctx.has_state && route.uses_state {
+            exec.inject_state(ctx.state.as_ref().unwrap());
         }
         exec.set_async_events(true);
-
-        let req_val = build_req_value(&method_h, &path, &query_map, &body);
+        let req_val = build_request_value(&method_h, &path, &query_map, &body);
 
         // Execute each middleware with (req). If it returns non-null, short-circuit.
         for mw in &ctx.middlewares {
@@ -785,14 +905,21 @@ async fn execute_route_fast(
     }
 
     if ctx.vm_compilable {
-        let vm_req_arg = build_req_arg(&route, &method_h, &path, &query_map, &body);
+        let vm_req_arg = if route.handler.params.len() == 1 {
+            Some(build_request_value(&method_h, &path, &query_map, &body))
+        } else {
+            None
+        };
 
         // Take the cached VM out of the thread-local so we can .await without
         // holding a RefCell borrow across the suspension point.
         let mut vm = VM_CACHE.with(|cell| {
             cell.borrow_mut()
                 .take()
-                .unwrap_or_else(|| Vm::with_functions(ctx.funcs.clone()))
+                .unwrap_or_else(|| match &ctx.compiled_cache {
+                    Some(cache) => Vm::with_precompiled(ctx.funcs.clone(), cache),
+                    None => Vm::with_functions(ctx.funcs.clone()),
+                })
         });
         vm.reset_for_request();
 
@@ -828,9 +955,8 @@ async fn execute_route_fast(
 
         exec.define_module_bindings(&ctx.program.module_bindings);
 
-        if ctx.has_state {
-            let state = get_or_init_state_fast(ctx).await?;
-            exec.inject_state(&state);
+        if ctx.has_state && route.uses_state {
+            exec.inject_state(ctx.state.as_ref().unwrap());
         }
         exec.define_body(body.clone());
 
@@ -847,7 +973,7 @@ async fn execute_route_fast(
         }
 
         let result = if route.handler.params.len() == 1 {
-            let req_val = build_req_value(&method_h, &path, &query_map, &body);
+            let req_val = build_request_value(&method_h, &path, &query_map, &body);
             exec.execute_fn_with_args(&route.handler, &[req_val]).await
         } else {
             exec.execute_fn(&route.handler).await
@@ -856,24 +982,6 @@ async fn execute_route_fast(
         let pending = exec.take_pending_events();
         Ok((result, pending, exec.take_html_chunks()))
     }
-}
-
-/// Fast state init using pre-computed arrays from ServerContext.
-async fn get_or_init_state_fast(ctx: &ServerContext) -> Result<HashMap<String, Value>, String> {
-    if let Some(state) = SERVER_STATE.with(|cell| cell.borrow().clone()) {
-        return Ok(state);
-    }
-
-    let mut init_exec = Executor::new_fast(
-        ctx.funcs.clone(),
-        ctx.resolutions.clone(),
-        ctx.call_resolutions.clone(),
-    );
-    init_exec.define_module_bindings(&ctx.program.module_bindings);
-
-    let state = init_exec.evaluate_state(&ctx.program.server.state).await?;
-    SERVER_STATE.with(|cell| *cell.borrow_mut() = Some(state.clone()));
-    Ok(state)
 }
 
 /// Try to serve a static file if the request path matches any static dir.
@@ -947,7 +1055,7 @@ fn guess_content_type(path: &str) -> &'static str {
 }
 
 /// Build a request Value map (used by middlewares and route handlers).
-fn build_req_value(
+fn build_request_value(
     method_h: &Method,
     path: &str,
     query_map: &std::collections::HashMap<String, String>,
@@ -1227,6 +1335,7 @@ fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
         status: 400,
         body,
         content_type: "application/json".into(),
+        redirect_location: None,
     })
 }
 
@@ -1241,6 +1350,7 @@ fn internal_validation_error_response(type_name: &str) -> Value {
         status: 500,
         body,
         content_type: "application/json".into(),
+        redirect_location: None,
     })
 }
 
@@ -1545,13 +1655,19 @@ fn to_http_method(m: &Method) -> Option<crate::compiler::ast::HttpMethod> {
     }
 }
 
-async fn normalize_value_to_http(v: Value, html_chunks: Vec<String>) -> Response<HttpBody> {
+async fn normalize_value_to_http(
+    ctx: &Arc<ServerContext>,
+    v: Value,
+    html_chunks: Vec<String>,
+) -> Response<HttpBody> {
     // Inspect kind first, then drop the borrow before arms that need ownership.
     let kind = v.kind();
     match kind {
         ValueKind::Response(r) => {
             let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::OK);
-            if r.content_type.as_str() == "application/json" {
+            if let Some(location) = r.redirect_location.as_ref() {
+                redirect_response(location)
+            } else if r.content_type.as_str() == "application/json" {
                 json_body(status, &r.body)
             } else {
                 text_response(status, &r.body)
@@ -1576,17 +1692,13 @@ async fn normalize_value_to_http(v: Value, html_chunks: Vec<String>) -> Response
             serialize_json_response(v).await
         }
 
-        ValueKind::Stream(_) => text_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Cannot return a stream as HTTP response",
-        ),
+        ValueKind::Stream(_) | ValueKind::LazyStream(_) => {
+            drop(kind);
+            stream_json(ctx, v).await
+        }
         ValueKind::Lambda(_) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return a lambda as HTTP response",
-        ),
-        ValueKind::LazyStream(_) => text_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Cannot return a lazy stream as HTTP response",
         ),
         ValueKind::Module(_) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1597,6 +1709,73 @@ async fn normalize_value_to_http(v: Value, html_chunks: Vec<String>) -> Response
             "Cannot return a resource as HTTP response",
         ),
     }
+}
+
+async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
+    let (tx, rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<Frame<Bytes>, std::convert::Infallible>>();
+
+    let ctx_clone = Arc::clone(ctx);
+    let v_clone = v.clone();
+
+    tokio::task::spawn_local(async move {
+        let mut exec = Executor::new_fast(
+            ctx_clone.funcs.clone(),
+            ctx_clone.resolutions.clone(),
+            ctx_clone.call_resolutions.clone(),
+        );
+        exec.define_module_bindings(&ctx_clone.program.module_bindings);
+        if ctx_clone.has_state {
+            if let Some(state) = ctx_clone.state.as_ref() {
+                exec.inject_state(state);
+            }
+        }
+
+        let mut buffer = String::with_capacity(32 * 1024);
+        buffer.push('[');
+
+        let mut first = true;
+        let mut produced = 0;
+
+        let mut on_item = |_: &mut Executor,
+                           item: Value|
+         -> Result<(), crate::runtime::control::RuntimeControl> {
+            if !first {
+                buffer.push(',');
+            }
+            first = false;
+
+            let json_str =
+                crate::runtime::builtins::json::to_json(&item).unwrap_or_else(|_| "null".into());
+            buffer.push_str(&json_str);
+
+            if buffer.len() > 16 * 1024 {
+                let chunk = std::mem::replace(&mut buffer, String::with_capacity(32 * 1024));
+                let _ = tx.send(Ok(Frame::data(Bytes::from(chunk))));
+            }
+
+            Ok(())
+        };
+
+        // consume the stream
+        let _ = exec
+            .for_each_iterable_item_with_ops(&v_clone, &[], None, &mut produced, &mut on_item)
+            .await;
+
+        buffer.push(']');
+        let _ = tx.send(Ok(Frame::data(Bytes::from(buffer))));
+    });
+
+    let body_stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        let chunk = rx.recv().await;
+        chunk.map(|c| (c, rx))
+    });
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/json; charset=utf-8")
+        .body(StreamBody::new(body_stream).boxed())
+        .unwrap()
 }
 
 async fn serialize_json_response(v: Value) -> Response<HttpBody> {
@@ -1617,6 +1796,15 @@ async fn serialize_json_response(v: Value) -> Response<HttpBody> {
             "Failed to serialize JSON",
         ),
     }
+}
+
+fn redirect_response(location: &str) -> Response<HttpBody> {
+    println!("[Server] Redirecting to {}", location);
+    Response::builder()
+        .status(StatusCode::FOUND) // 302
+        .header("location", location)
+        .body(full_body(Bytes::new()))
+        .unwrap()
 }
 
 fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {

@@ -122,9 +122,10 @@ impl ModuleLoader {
                         if !imported_struct_names.contains(&m.receiver_type)
                             && let Some(s) =
                                 module.structs.iter().find(|s| s.name == m.receiver_type)
-                                && !program.structs.iter().any(|ps| ps.name == s.name) {
-                                    program.structs.push(s.clone());
-                                }
+                            && !program.structs.iter().any(|ps| ps.name == s.name)
+                        {
+                            program.structs.push(s.clone());
+                        }
                     }
                 }
                 ImportKind::Module(alias) => {

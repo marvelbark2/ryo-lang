@@ -15,6 +15,14 @@ struct CallFrame {
     base: usize,
 }
 
+/// Selects behaviour for `execute_stream_stmt_unified`.
+/// `Collect` just pushes emitted values; `Piped` applies `self.pipeline_ops` first.
+#[derive(Clone, Copy, Debug)]
+enum StreamMode {
+    Collect,
+    Piped,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum VarRef {
     Local(u16),
@@ -292,7 +300,7 @@ impl Executor {
                     // Wrap in a div with a known id so developers can target it
                     // with their own JS to swap the placeholder with this content.
                     let swap = format!(
-                        "<div id=\"ryo-content-{id}\" style=\"display:none\">{html}</div>",
+                        "<div id=\"ryo-content-{id}\" style=\"display:contents\">{html}</div>",
                         id = id,
                         html = rendered,
                     );
@@ -411,6 +419,17 @@ impl Executor {
             state.insert(sv.name.clone(), val);
         }
         Ok(state)
+    }
+
+    /// Evaluate a single expression (publicly accessible for server startup, e.g. ORM DB URL).
+    pub async fn eval_one_expr(
+        &mut self,
+        expr: &crate::compiler::ast::Expr,
+    ) -> Result<Value, String> {
+        self.eval_expr(expr).await.map_err(|e| match e {
+            RuntimeControl::Error(msg) => msg,
+            other => format!("Eval error: {:?}", other),
+        })
     }
     pub fn define_param(
         &mut self,
@@ -902,11 +921,15 @@ impl Executor {
                         let mode = task.mode.clone();
 
                         let jh = tokio::task::spawn_blocking(move || {
+                            let rt = tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()
+                                .unwrap();
                             let mut child = Executor::new_fast(funcs, res, call_res);
                             child.env = env;
                             child.locals_slab = locals;
                             child.frames = frames;
-                            (mode, futures::executor::block_on(child.eval_expr(&expr)))
+                            (mode, rt.block_on(child.eval_expr(&expr)))
                         });
                         handles.push(jh);
                     }
@@ -1000,6 +1023,46 @@ impl Executor {
     }
 
     #[async_recursion::async_recursion(?Send)]
+    async fn execute_for_in_item(
+        &mut self,
+        var_slot: Option<u16>,
+        var_name: &str,
+        item: Value,
+        body: &Block,
+    ) -> Result<(), RuntimeControl> {
+        if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
+            self.locals_slab[frame.base + slot as usize] = item;
+            return self.execute_block(body).await;
+        }
+
+        self.env.begin_scope();
+        self.env.define(var_name.to_string(), item);
+        let body_res = self.execute_block(body).await;
+        self.env.end_scope();
+        body_res
+    }
+
+    #[async_recursion::async_recursion(?Send)]
+    async fn materialize_for_in_items(
+        &mut self,
+        iter_val: Value,
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        if iter_val.as_stream().is_some() {
+            return self.collect_stream_items(&iter_val, None).await;
+        }
+        if iter_val.as_lazy_stream().is_some() {
+            return self.materialize_pipeline(&iter_val, &[], None).await;
+        }
+        if let Some(items) = iter_val.as_list() {
+            return Ok(items.clone());
+        }
+
+        Err(RuntimeControl::Error(
+            "For-in loop expects a list or stream to iterate over".into(),
+        ))
+    }
+
+    #[async_recursion::async_recursion(?Send)]
     async fn execute_for_in(
         &mut self,
         variable: &Expr,
@@ -1031,74 +1094,18 @@ impl Executor {
         };
 
         let iter_val = self.eval_expr(iterable).await?;
+        let items = self.materialize_for_in_items(iter_val).await?;
 
-        // Support iterating over streams and lazy streams
-        if iter_val.as_stream().is_some() || iter_val.as_lazy_stream().is_some() {
-            let items = if iter_val.as_lazy_stream().is_some() {
-                self.materialize_pipeline(&iter_val, &[], None).await?
-            } else {
-                self.collect_stream_items(&iter_val, None).await?
-            };
-            for item in items {
-                if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
-                    self.locals_slab[frame.base + slot as usize] = item;
-                    let body_res = self.execute_block(body).await;
-                    match body_res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                } else {
-                    self.env.begin_scope();
-                    self.env.define(name.clone(), item);
-                    let body_res = self.execute_block(body).await;
-                    self.env.end_scope();
-                    match body_res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                }
+        for item in items {
+            match self.execute_for_in_item(var_slot, &name, item, body).await {
+                Ok(()) => {}
+                Err(RuntimeControl::Continue) => continue,
+                Err(RuntimeControl::Break) => break,
+                Err(other) => return Err(other),
             }
-            return Ok(());
         }
 
-        if let Some(items) = iter_val.as_list() {
-            let items = items.clone();
-            for item in items.iter().cloned() {
-                // FAST PATH: write directly to the local slot (same as Stmt::Let).
-                // This is what eval_expr → Ident reads from, so the value must land here.
-                if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
-                    self.locals_slab[frame.base + slot as usize] = item;
-                    let body_res = self.execute_block(body).await;
-                    match body_res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                } else {
-                    // Fallback: env (top-level for-in, no active call frame).
-                    self.env.begin_scope();
-                    self.env.define(name.clone(), item);
-                    let body_res = self.execute_block(body).await;
-                    self.env.end_scope();
-                    match body_res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                }
-            }
-            Ok(())
-        } else {
-            Err(RuntimeControl::Error(
-                "For-in loop expects a list or stream to iterate over".into(),
-            ))
-        }
+        Ok(())
     }
 
     // ── Event dispatch ────────────────────────────────────────
@@ -1271,7 +1278,9 @@ impl Executor {
         let mut items = Vec::new();
         self.env.begin_scope();
 
-        let result = self.execute_stream_block(&body, &mut items, limit).await;
+        let result = self
+            .execute_stream_block_unified(&body, &mut items, limit, StreamMode::Collect)
+            .await;
 
         self.env.end_scope();
 
@@ -1433,7 +1442,7 @@ impl Executor {
         let mut items = Vec::new();
         self.env.begin_scope();
         let exec_result = self
-            .execute_stream_block_piped(&body, &mut items, limit)
+            .execute_stream_block_unified(&body, &mut items, limit, StreamMode::Piped)
             .await;
         self.env.end_scope();
 
@@ -1496,7 +1505,7 @@ impl Executor {
 
     #[allow(dead_code)]
     #[async_recursion::async_recursion(?Send)]
-    async fn for_each_iterable_item_with_ops<F>(
+    pub async fn for_each_iterable_item_with_ops<F>(
         &mut self,
         source: &Value,
         ops: &[LazyOp],
@@ -1711,16 +1720,20 @@ impl Executor {
         }
     }
 
-    /// Like execute_stream_block but applies self.pipeline_ops to each emitted item.
+    /// Unified stream block executor.
+    /// `Collect` mode: push emitted values directly.
+    /// `Piped` mode: run `self.pipeline_ops` on each value before pushing.
     #[async_recursion::async_recursion(?Send)]
-    async fn execute_stream_block_piped(
+    async fn execute_stream_block_unified(
         &mut self,
         block: &Block,
         items: &mut Vec<Value>,
         limit: Option<usize>,
+        mode: StreamMode,
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
-            self.execute_stream_stmt_piped(stmt, items, limit).await?;
+            self.execute_stream_stmt_unified(stmt, items, limit, mode)
+                .await?;
             if let Some(max) = limit
                 && items.len() >= max
             {
@@ -1730,185 +1743,59 @@ impl Executor {
         Ok(())
     }
 
-    /// Like execute_stream_stmt but applies pipeline ops to each emitted value.
+    /// Unified single-statement stream executor.
+    /// `Collect` mode pushes emitted values directly; `Piped` applies `self.pipeline_ops` first.
     #[async_recursion::async_recursion(?Send)]
-    async fn execute_stream_stmt_piped(
+    async fn execute_stream_stmt_unified(
         &mut self,
         stmt: &Stmt,
         items: &mut Vec<Value>,
         limit: Option<usize>,
+        mode: StreamMode,
     ) -> Result<(), RuntimeControl> {
         match stmt {
             Stmt::Emit { value, .. } => {
                 let val = self.eval_expr(value).await?;
-                // Apply pipeline ops
-                let mut current = val;
-                let mut pass = true;
-                // Temporarily take ops to avoid borrow conflict with self
-                let ops = std::mem::take(&mut self.pipeline_ops);
-                for op in &ops {
-                    match op {
-                        LazyOp::Map(lambda) => {
-                            current = self.call_lambda(lambda, &[current]).await?;
-                        }
-                        LazyOp::Filter(lambda) => {
-                            let test = self.call_lambda(lambda, &[current.clone()]).await?;
-                            if !truthy(&test) {
-                                pass = false;
-                                break;
-                            }
-                        }
-                        LazyOp::Each(lambda) => {
-                            self.call_lambda(lambda, &[current.clone()]).await?;
-                        }
-                    }
-                }
-                self.pipeline_ops = ops;
-                if pass {
-                    items.push(current);
-                    if let Some(max) = limit
-                        && items.len() >= max
-                    {
-                        return Err(RuntimeControl::Break);
-                    }
-                }
-                Ok(())
-            }
-            // Delegate all other statements to the non-piped version for control flow,
-            // but use the piped block handler for nested blocks.
-            Stmt::While { cond, body, .. } => {
-                loop {
-                    let c = self.eval_expr(cond).await?;
-                    if !truthy(&c) {
-                        break;
-                    }
-                    self.env.begin_scope();
-                    let res = self.execute_stream_block_piped(body, items, limit).await;
-                    self.env.end_scope();
-                    match res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                    if let Some(max) = limit
-                        && items.len() >= max
-                    {
-                        return Err(RuntimeControl::Break);
-                    }
-                }
-                Ok(())
-            }
-            Stmt::Loop { body, .. } => {
-                loop {
-                    self.env.begin_scope();
-                    let res = self.execute_stream_block_piped(body, items, limit).await;
-                    self.env.end_scope();
-                    match res {
-                        Ok(()) => {}
-                        Err(RuntimeControl::Continue) => continue,
-                        Err(RuntimeControl::Break) => break,
-                        Err(other) => return Err(other),
-                    }
-                    if let Some(max) = limit
-                        && items.len() >= max
-                    {
-                        return Err(RuntimeControl::Break);
-                    }
-                }
-                Ok(())
-            }
-            Stmt::If {
-                cond, then_, else_, ..
-            } => {
-                let c = self.eval_expr(cond).await?;
-                if truthy(&c) {
-                    self.execute_stream_block_piped(then_, items, limit).await
-                } else if let Some(e) = else_ {
-                    self.execute_stream_block_piped(e, items, limit).await
-                } else {
-                    Ok(())
-                }
-            }
-            Stmt::ForIn {
-                variable,
-                iterable,
-                body,
-                ..
-            } => {
-                let name = match &variable.kind {
-                    ExprKind::Ident(name) => name.clone(),
-                    _ => {
-                        return Err(RuntimeControl::Error(
-                            "For-in loop variable must be an identifier".into(),
-                        ));
-                    }
-                };
-                let iter_val = self.eval_expr(iterable).await?;
-                if let Some(list_items) = iter_val.as_list() {
-                    let list_items = list_items.clone();
-                    for item in list_items.iter().cloned() {
-                        self.env.begin_scope();
-                        self.env.define(name.clone(), item);
-                        let body_res = self.execute_stream_block_piped(body, items, limit).await;
-                        self.env.end_scope();
-                        match body_res {
-                            Ok(()) => {}
-                            Err(RuntimeControl::Continue) => continue,
-                            Err(RuntimeControl::Break) => break,
-                            Err(other) => return Err(other),
-                        }
+                match mode {
+                    StreamMode::Collect => {
+                        items.push(val);
                         if let Some(max) = limit
                             && items.len() >= max
                         {
                             return Err(RuntimeControl::Break);
                         }
                     }
-                }
-                Ok(())
-            }
-            // Let, Expr, Break, Continue, Return, Block, EmitFrom — delegate to normal handling
-            other => self.execute_stream_stmt(other, items, limit).await,
-        }
-    }
-
-    /// Execute a stream block, collecting emitted values into `items`.
-    /// Handles `emit` by catching Emit control flow and continuing execution.
-    #[async_recursion::async_recursion(?Send)]
-    async fn execute_stream_block(
-        &mut self,
-        block: &Block,
-        items: &mut Vec<Value>,
-        limit: Option<usize>,
-    ) -> Result<(), RuntimeControl> {
-        for stmt in &block.stmts {
-            self.execute_stream_stmt(stmt, items, limit).await?;
-            if let Some(max) = limit
-                && items.len() >= max
-            {
-                return Err(RuntimeControl::Break);
-            }
-        }
-        Ok(())
-    }
-
-    /// Execute a single statement within a stream context.
-    /// Intercepts Emit control flow and adds to items vec.
-    #[async_recursion::async_recursion(?Send)]
-    async fn execute_stream_stmt(
-        &mut self,
-        stmt: &Stmt,
-        items: &mut Vec<Value>,
-        limit: Option<usize>,
-    ) -> Result<(), RuntimeControl> {
-        match stmt {
-            Stmt::Emit { value, .. } => {
-                let val = self.eval_expr(value).await?;
-                items.push(val);
-                if let Some(max) = limit
-                    && items.len() >= max
-                {
-                    return Err(RuntimeControl::Break);
+                    StreamMode::Piped => {
+                        let mut current = val;
+                        let mut pass = true;
+                        let ops = std::mem::take(&mut self.pipeline_ops);
+                        for op in &ops {
+                            match op {
+                                LazyOp::Map(lambda) => {
+                                    current = self.call_lambda(lambda, &[current]).await?;
+                                }
+                                LazyOp::Filter(lambda) => {
+                                    let test = self.call_lambda(lambda, &[current.clone()]).await?;
+                                    if !truthy(&test) {
+                                        pass = false;
+                                        break;
+                                    }
+                                }
+                                LazyOp::Each(lambda) => {
+                                    self.call_lambda(lambda, &[current.clone()]).await?;
+                                }
+                            }
+                        }
+                        self.pipeline_ops = ops;
+                        if pass {
+                            items.push(current);
+                            if let Some(max) = limit
+                                && items.len() >= max
+                            {
+                                return Err(RuntimeControl::Break);
+                            }
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -1952,7 +1839,9 @@ impl Executor {
                         break;
                     }
                     self.env.begin_scope();
-                    let res = self.execute_stream_block(body, items, limit).await;
+                    let res = self
+                        .execute_stream_block_unified(body, items, limit, mode)
+                        .await;
                     self.env.end_scope();
                     match res {
                         Ok(()) => {}
@@ -1972,7 +1861,9 @@ impl Executor {
             Stmt::Loop { body, .. } => {
                 loop {
                     self.env.begin_scope();
-                    let res = self.execute_stream_block(body, items, limit).await;
+                    let res = self
+                        .execute_stream_block_unified(body, items, limit, mode)
+                        .await;
                     self.env.end_scope();
                     match res {
                         Ok(()) => {}
@@ -1994,9 +1885,11 @@ impl Executor {
             } => {
                 let c = self.eval_expr(cond).await?;
                 if truthy(&c) {
-                    self.execute_stream_block(then_, items, limit).await
+                    self.execute_stream_block_unified(then_, items, limit, mode)
+                        .await
                 } else if let Some(e) = else_ {
-                    self.execute_stream_block(e, items, limit).await
+                    self.execute_stream_block_unified(e, items, limit, mode)
+                        .await
                 } else {
                     Ok(())
                 }
@@ -2017,7 +1910,6 @@ impl Executor {
                     }
                 };
 
-                // Check for resolved local slot (same as execute_for_in)
                 let var_slot: Option<u16> = {
                     let vid = variable.id.0 as usize;
                     if vid < self.resolutions.len() {
@@ -2032,19 +1924,14 @@ impl Executor {
                 };
 
                 let iter_val = self.eval_expr(iterable).await?;
-                let loop_items: Vec<Value> = if let Some(list) = iter_val.as_list() {
-                    list.clone()
-                } else if iter_val.as_stream().is_some() {
-                    self.collect_stream_items(&iter_val, None).await?
-                } else {
-                    return Err(RuntimeControl::Error(
-                        "For-in expects list or stream".into(),
-                    ));
-                };
+                let loop_items = self.materialize_for_in_items(iter_val).await?;
+
                 for item in loop_items {
                     if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
                         self.locals_slab[frame.base + slot as usize] = item;
-                        let res = self.execute_stream_block(body, items, limit).await;
+                        let res = self
+                            .execute_stream_block_unified(body, items, limit, mode)
+                            .await;
                         match res {
                             Ok(()) => {}
                             Err(RuntimeControl::Continue) => continue,
@@ -2054,7 +1941,9 @@ impl Executor {
                     } else {
                         self.env.begin_scope();
                         self.env.define(name.clone(), item);
-                        let res = self.execute_stream_block(body, items, limit).await;
+                        let res = self
+                            .execute_stream_block_unified(body, items, limit, mode)
+                            .await;
                         self.env.end_scope();
                         match res {
                             Ok(()) => {}
@@ -2114,7 +2003,24 @@ impl Executor {
                 }
 
                 // 2) Otherwise, fallback to env (globals/top-level)
-                self.env.get(name).ok_or(RuntimeControl::Error(format!(
+                if let Some(val) = self.env.get(name) {
+                    return Ok(val);
+                }
+
+                // 3) ORM model name: `User`, `Post`, etc. evaluate to an OrmModel resource
+                //    so that `User.find(1)` dispatches to the ORM builtins.
+                if crate::runtime::orm::get_model(name).is_some() {
+                    use crate::runtime::value::ResourceDef;
+                    let mut fields = HashMap::new();
+                    fields.insert(Arc::from("name"), Value::str(name));
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "OrmModel".into(),
+                        fields: std::sync::Mutex::new(fields),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                Err(RuntimeControl::Error(format!(
                     "Undefined variable '{name}'"
                 )))
             }
@@ -2281,10 +2187,10 @@ impl Executor {
                 if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(inst) = base.as_struct_instance() {
-                    let fields = inst.fields.borrow();
+                    let fields = inst.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(res) = base.as_resource() {
-                    let fields = res.fields.borrow();
+                    let fields = res.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if base.as_module().is_some() {
                     Err(RuntimeControl::Error(format!(
@@ -2307,10 +2213,10 @@ impl Executor {
                 } else if let Some(m) = base.as_map() {
                     Ok(m.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(inst) = base.as_struct_instance() {
-                    let fields = inst.fields.borrow();
+                    let fields = inst.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(res) = base.as_resource() {
-                    let fields = res.fields.borrow();
+                    let fields = res.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else {
                     Err(RuntimeControl::Error(format!(
@@ -2446,7 +2352,7 @@ impl Executor {
 
                 Ok(Value::struct_instance(StructInstance {
                     type_name: name.clone(),
-                    fields: std::cell::RefCell::new(fields),
+                    fields: std::sync::Mutex::new(fields),
                 }))
             }
 
@@ -2455,12 +2361,14 @@ impl Executor {
                 let val = self.eval_expr(rhs).await?;
                 if let Some(inst) = base.as_struct_instance() {
                     inst.fields
-                        .borrow_mut()
+                        .lock()
+                        .unwrap()
                         .insert(Arc::<str>::from(field.as_str()), val.clone());
                     Ok(val)
                 } else if let Some(res) = base.as_resource() {
                     res.fields
-                        .borrow_mut()
+                        .lock()
+                        .unwrap()
                         .insert(Arc::<str>::from(field.as_str()), val.clone());
                     Ok(val)
                 } else if base.as_map().is_some() {
@@ -2860,6 +2768,28 @@ impl Executor {
             return self.execute_user_fn(fn_idx, &all_args).await;
         }
 
+        // ORM instance method auto-injection: save(), delete(), reload()
+        // Triggered when the struct has a `model {}` block but no user-defined method.
+        if let Some(inst) = receiver.as_struct_instance()
+            && crate::runtime::orm::get_model(&inst.type_name).is_some()
+        {
+            let builtin_name = match method_name {
+                "save" => Some("__orm_save"),
+                "delete" => Some("__orm_delete"),
+                "reload" => Some("__orm_reload"),
+                _ => None,
+            };
+            if let Some(bname) = builtin_name {
+                let model_name_val = Value::str(&inst.type_name);
+                let mut full_args = vec![model_name_val, receiver.clone()];
+                full_args.extend_from_slice(args);
+                return call_builtin(bname, &full_args)
+                    .await
+                    .ok_or_else(|| RuntimeControl::Error(format!("ORM: {bname} returned None")))?
+                    .map_err(RuntimeControl::Error);
+            }
+        }
+
         // Resource method dispatch: look up methods by resource type_name
         if let Some(res) = receiver.as_resource()
             && let Some(fn_idx) = self.funcs.get_method(&res.type_name, method_name)
@@ -2867,6 +2797,69 @@ impl Executor {
             let mut all_args = vec![receiver.clone()];
             all_args.extend_from_slice(args);
             return self.execute_user_fn(fn_idx, &all_args).await;
+        }
+
+        // ORM class-level method dispatch: User.find(id), User.all(), User.query(), ...
+        if let Some(res) = receiver.as_resource()
+            && res.type_name == "OrmModel"
+        {
+            let model_name = {
+                let fields = res.fields.lock().unwrap();
+                fields
+                    .get(&(Arc::from("name") as crate::runtime::value::RcStr))
+                    .cloned()
+                    .unwrap_or_else(Value::null)
+            };
+            let builtin_name = match method_name {
+                "find" => "__orm_find",
+                "all" => "__orm_all",
+                "exists" => "__orm_exists_pk",
+                "delete" => "__orm_delete_pk",
+                "query" => "__orm_query",
+                "saveMany" | "save_many" => "__orm_save_many",
+                other => {
+                    return Err(RuntimeControl::Error(format!(
+                        "ORM model has no class method '{other}'"
+                    )));
+                }
+            };
+            let mut full_args = vec![model_name];
+            full_args.extend_from_slice(args);
+            return call_builtin(builtin_name, &full_args)
+                .await
+                .ok_or_else(|| RuntimeControl::Error(format!("ORM: {builtin_name} returned None")))?
+                .map_err(RuntimeControl::Error);
+        }
+
+        // QueryBuilder method dispatch: qb.where_(...).limit(10).fetch()
+        if let Some(res) = receiver.as_resource()
+            && res.type_name == "QueryBuilder"
+        {
+            let builtin_name = match method_name {
+                "where_" | "where" | "filter" => "__orm_qb_where",
+                "order_by" | "order" => "__orm_qb_order",
+                "limit" => "__orm_qb_limit",
+                "offset" => "__orm_qb_offset",
+                "with_" | "with" => "__orm_qb_with",
+                "fetch" | "all" => "__orm_qb_fetch",
+                "cursor" => "__orm_qb_cursor",
+                "first" => "__orm_qb_first",
+                "count" => "__orm_qb_count",
+                "exists" => "__orm_qb_exists",
+                "update" => "__orm_qb_update",
+                "delete" => "__orm_qb_delete",
+                other => {
+                    return Err(RuntimeControl::Error(format!(
+                        "QueryBuilder has no method '{other}'"
+                    )));
+                }
+            };
+            let mut full_args = vec![receiver.clone()];
+            full_args.extend_from_slice(args);
+            return call_builtin(builtin_name, &full_args)
+                .await
+                .ok_or_else(|| RuntimeControl::Error(format!("ORM: {builtin_name} returned None")))?
+                .map_err(RuntimeControl::Error);
         }
 
         // WebSocket socket method dispatch: socket.send(), socket.close(), etc.

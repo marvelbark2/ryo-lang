@@ -1,4 +1,7 @@
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use crate::compiler::ast::{EventHandler, FnDecl, Param, Program, TypeAnnotation};
 
@@ -9,8 +12,8 @@ pub struct FunctionRegistry {
     by_name: HashMap<String, usize>,
     /// struct_name → list of field names
     pub struct_defs: HashMap<String, Vec<String>>,
-    /// (type_name, method_name) → fn index in `funcs`
-    method_by_key: HashMap<(String, String), usize>,
+    /// type_name -> (method_name -> fn index in `funcs`)
+    method_by_type: HashMap<String, HashMap<String, usize>>,
     /// event_name → list of handlers
     pub event_handlers: HashMap<String, Vec<EventHandler>>,
     /// event_name → list of field names (for validation)
@@ -42,8 +45,9 @@ impl FunctionRegistry {
 
     /// Look up a method by (struct type, method name) → fn index.
     pub fn get_method(&self, type_name: &str, method_name: &str) -> Option<usize> {
-        self.method_by_key
-            .get(&(type_name.to_string(), method_name.to_string()))
+        self.method_by_type
+            .get(type_name)
+            .and_then(|methods| methods.get(method_name))
             .copied()
     }
 
@@ -90,7 +94,7 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
     }
 
     // Methods → desugared into FnDecls with mangled names
-    let mut method_by_key = HashMap::new();
+    let mut method_by_type: HashMap<String, HashMap<String, usize>> = HashMap::new();
     for m in &program.methods {
         let idx = funcs.len();
         let mangled = format!("{}::{}", m.receiver_type, m.name);
@@ -113,7 +117,10 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
 
         by_name.insert(mangled, idx);
         funcs.push(Arc::new(fn_decl));
-        method_by_key.insert((m.receiver_type.clone(), m.name.clone()), idx);
+        method_by_type
+            .entry(m.receiver_type.clone())
+            .or_default()
+            .insert(m.name.clone(), idx);
     }
 
     // Event declarations → handlers + field lists
@@ -151,11 +158,10 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         funcs,
         by_name,
         struct_defs,
-        method_by_key,
+        method_by_type,
         event_handlers,
         event_fields,
         interface_methods,
         struct_interfaces,
     })
 }
- 

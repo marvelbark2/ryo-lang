@@ -23,7 +23,7 @@ pub trait AstPass {
     fn on_route_start(&mut self, _r: &RouteDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_route_end(&mut self, _r: &RouteDecl) -> Result<(), Self::Err> {
+    fn on_route_end(&mut self, _r: &mut RouteDecl) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -197,7 +197,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
     fn walk_route(&mut self, r: &mut RouteDecl) -> Result<(), P::Err> {
         self.pass.on_route_start(r)?;
         self.walk_fn(&mut r.handler)?;
-        self.pass.on_route_end(r)?;
+        self.pass.on_route_end(r)?; // r is &mut, resolver writes uses_state here
         Ok(())
     }
 

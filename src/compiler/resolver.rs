@@ -40,6 +40,23 @@ pub struct Resolver {
     pub resolutions: HashMap<ExprId, VarRef>,
     // OUTPUT: call expr id -> function vec index (for O(1) dispatch)
     pub call_resolutions: HashMap<ExprId, usize>,
+
+    // ── State-usage tracking ──────────────────────────────────────────
+    /// True while the resolver is processing a named function declaration body.
+    /// Set by on_fn_decl_start / cleared by on_fn_decl_end.
+    in_route: bool,
+    /// Name of the function currently being resolved (for fn_uses_state).
+    current_fn_name: Option<String>,
+    /// True if the current named function (directly) references a state var.
+    current_fn_uses_state: bool,
+    /// Set of named functions that (directly) reference at least one state var.
+    /// Populated during on_fn_decl_end.
+    fn_uses_state: HashSet<String>,
+    /// True if the current route (directly or via a fn in fn_uses_state) uses state.
+    current_route_uses_state: bool,
+    /// Names of structs that have a `model {}` block (ORM model names).
+    /// These are treated as known identifiers so `User.find(...)` etc. resolve.
+    pub model_names: HashSet<String>,
 }
 
 impl Default for Resolver {
@@ -63,6 +80,12 @@ impl Resolver {
             next_slot: 0,
             resolutions: HashMap::new(),
             call_resolutions: HashMap::new(),
+            in_route: false,
+            current_fn_name: None,
+            current_fn_uses_state: false,
+            fn_uses_state: HashSet::new(),
+            current_route_uses_state: false,
+            model_names: HashSet::new(),
         }
     }
 
@@ -139,13 +162,11 @@ impl Resolver {
                 let iface = iface_map[iface_name.as_str()];
 
                 for m in &iface.methods {
-                    let implemented =
-                        method_set.contains_key(&(s.name.as_str(), m.name.as_str()));
+                    let implemented = method_set.contains_key(&(s.name.as_str(), m.name.as_str()));
 
                     if implemented {
                         // Check arity
-                        let found_arity =
-                            method_set[&(s.name.as_str(), m.name.as_str())];
+                        let found_arity = method_set[&(s.name.as_str(), m.name.as_str())];
                         if found_arity != m.params.len() {
                             return Err(sem_err(
                                 s.span,
@@ -286,6 +307,10 @@ impl AstPass for Resolver {
         // Register struct names
         for s in &p.structs {
             self.struct_names.insert(s.name.clone());
+            // Track ORM model names so `User.find(...)` etc. are recognised.
+            if s.model.is_some() {
+                self.model_names.insert(s.name.clone());
+            }
         }
 
         // Register event names (also as struct names for StructInit resolution)
@@ -326,11 +351,18 @@ impl AstPass for Resolver {
         if let Some(&idx) = self.fn_indices.get(name) {
             self.call_resolutions.insert(call_id, idx);
         }
+        // If we're in a route body and the called function uses state,
+        // this route transitively uses state.
+        if self.in_route && self.fn_uses_state.contains(name) {
+            self.current_route_uses_state = true;
+        }
         Ok(())
     }
 
     fn on_fn_decl_start(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
         self.in_function = true;
+        self.current_fn_name = Some(f.name.clone());
+        self.current_fn_uses_state = false;
         self.next_slot = 0;
         self.begin_scope();
 
@@ -344,6 +376,14 @@ impl AstPass for Resolver {
         f.local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
+        if self.current_fn_uses_state {
+            if let Some(name) = self.current_fn_name.take() {
+                self.fn_uses_state.insert(name);
+            }
+        } else {
+            self.current_fn_name = None;
+        }
+        self.current_fn_uses_state = false;
         Ok(())
     }
 
@@ -510,12 +550,26 @@ impl AstPass for Resolver {
         }
 
         // Then check builtins, user-defined functions, module aliases, and state vars
-        if crate::runtime::builtins::is_builtin(name)
+        let is_state_var =
+            self.state_vars.contains(name) || (!self.state_vars.is_empty() && name == "state");
+
+        if is_state_var {
+            // Route handlers are FnExprs, so in_function=true inside their body.
+            // Prioritize in_route: any state access within a route body (including
+            // nested lambdas) marks the route as using state.
+            if self.in_route {
+                self.current_route_uses_state = true;
+            } else if self.in_function {
+                self.current_fn_uses_state = true;
+            }
+        }
+
+        if is_state_var
+            || crate::runtime::builtins::is_builtin(name)
             || self.fn_indices.contains_key(name)
             || self.module_aliases.contains(name)
-            || self.state_vars.contains(name)
-            || (!self.state_vars.is_empty() && name == "state")
             || self.route_injected_vars.contains(name)
+            || self.model_names.contains(name)
         {
             return Ok(());
         }
@@ -533,6 +587,8 @@ impl AstPass for Resolver {
     }
 
     fn on_route_start(&mut self, r: &RouteDecl) -> Result<(), Self::Err> {
+        self.in_route = true;
+        self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         self.route_injected_vars.insert("body".to_string());
         for name in &r.query_params {
@@ -541,7 +597,10 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_route_end(&mut self, _r: &RouteDecl) -> Result<(), Self::Err> {
+    fn on_route_end(&mut self, r: &mut RouteDecl) -> Result<(), Self::Err> {
+        r.uses_state = self.current_route_uses_state;
+        self.in_route = false;
+        self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         Ok(())
     }

@@ -1,9 +1,8 @@
 use std::any::Any;
-use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::compiler::ast::Block;
 use crate::runtime::env::Env;
@@ -38,13 +37,13 @@ const TAG_TRUE: u64 = QNAN | 3;
 const HEAP_BITS: u64 = QNAN | SIGN_BIT;
 const PTR_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
-// Heap object behind a single Rc<Heap>
+// Heap object behind a single Arc<Heap>
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Heap {
     Str(String),
-    List(RefCell<Vec<Value>>),
-    Map(RefCell<HashMap<RcStr, Value>>),
+    List(Mutex<Vec<Value>>),
+    Map(Mutex<HashMap<RcStr, Value>>),
     Response(Response),
     Stream(StreamDef),
     Lambda(LambdaDef),
@@ -55,18 +54,55 @@ pub enum Heap {
     Resource(ResourceDef),
 }
 
-/// A struct instance: type name + mutable fields.
-#[derive(Debug, Clone)]
-pub struct StructInstance {
-    pub type_name: String,
-    pub fields: RefCell<HashMap<RcStr, Value>>,
+impl Clone for Heap {
+    fn clone(&self) -> Self {
+        match self {
+            Heap::List(m) => Heap::List(Mutex::new(m.lock().unwrap().clone())),
+            Heap::Map(m) => Heap::Map(Mutex::new(m.lock().unwrap().clone())),
+            Heap::StructInstance(si) => Heap::StructInstance(si.clone()),
+            Heap::Resource(r) => Heap::Resource(r.clone()),
+            Heap::Str(s) => Heap::Str(s.clone()),
+            Heap::Response(r) => Heap::Response(r.clone()),
+            Heap::Stream(s) => Heap::Stream(s.clone()),
+            Heap::Lambda(l) => Heap::Lambda(l.clone()),
+            Heap::LazyStream(ls) => Heap::LazyStream(ls.clone()),
+            Heap::Module(m) => Heap::Module(m.clone()),
+            Heap::Html(s) => Heap::Html(s.clone()),
+        }
+    }
 }
 
-#[derive(Debug, Clone)]
+/// A struct instance: type name + mutable fields.
+#[derive(Debug)]
+pub struct StructInstance {
+    pub type_name: String,
+    pub fields: Mutex<HashMap<RcStr, Value>>,
+}
+
+impl Clone for StructInstance {
+    fn clone(&self) -> Self {
+        StructInstance {
+            type_name: self.type_name.clone(),
+            fields: Mutex::new(self.fields.lock().unwrap().clone()),
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct ResourceDef {
-    pub type_name: String,                          // "Socket", "File", etc.
-    pub fields: RefCell<HashMap<RcStr, Value>>,     // host, port, connected...
-    pub handle: Arc<RefCell<Option<Box<dyn Any>>>>, // the actual OS resource
+    pub type_name: String,                         // "Socket", "File", etc.
+    pub fields: Mutex<HashMap<RcStr, Value>>,      // host, port, connected...
+    pub handle: Arc<Mutex<Option<Box<dyn Any + Send>>>>, // the actual OS resource
+}
+
+impl Clone for ResourceDef {
+    fn clone(&self) -> Self {
+        ResourceDef {
+            type_name: self.type_name.clone(),
+            fields: Mutex::new(self.fields.lock().unwrap().clone()),
+            handle: Arc::clone(&self.handle), // share the underlying resource
+        }
+    }
 }
 
 /// A loaded module's exported functions: name → fn_index in the FunctionRegistry.
@@ -160,12 +196,12 @@ impl Value {
 
     #[inline]
     pub fn list(v: Vec<Value>) -> Self {
-        Self::from_heap(Heap::List(RefCell::new(v)))
+        Self::from_heap(Heap::List(Mutex::new(v)))
     }
 
     #[inline]
     pub fn map(m: HashMap<RcStr, Value>) -> Self {
-        Self::from_heap(Heap::Map(RefCell::new(m)))
+        Self::from_heap(Heap::Map(Mutex::new(m)))
     }
 
     #[inline]
@@ -286,45 +322,45 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_list(&self) -> Option<Ref<'_, Vec<Value>>> {
+    pub fn as_list(&self) -> Option<MutexGuard<'_, Vec<Value>>> {
         if !self.is_heap() {
             return None;
         }
         match self.heap_ref() {
-            Heap::List(cell) => Some(cell.borrow()),
+            Heap::List(m) => Some(m.lock().unwrap()),
             _ => None,
         }
     }
 
     #[inline]
-    pub fn as_list_mut(&self) -> Option<RefMut<'_, Vec<Value>>> {
+    pub fn as_list_mut(&self) -> Option<MutexGuard<'_, Vec<Value>>> {
         if !self.is_heap() {
             return None;
         }
         match self.heap_ref() {
-            Heap::List(cell) => Some(cell.borrow_mut()),
+            Heap::List(m) => Some(m.lock().unwrap()),
             _ => None,
         }
     }
 
     #[inline]
-    pub fn as_map(&self) -> Option<Ref<'_, HashMap<RcStr, Value>>> {
+    pub fn as_map(&self) -> Option<MutexGuard<'_, HashMap<RcStr, Value>>> {
         if !self.is_heap() {
             return None;
         }
         match self.heap_ref() {
-            Heap::Map(cell) => Some(cell.borrow()),
+            Heap::Map(m) => Some(m.lock().unwrap()),
             _ => None,
         }
     }
 
     #[inline]
-    pub fn as_map_mut(&self) -> Option<RefMut<'_, HashMap<RcStr, Value>>> {
+    pub fn as_map_mut(&self) -> Option<MutexGuard<'_, HashMap<RcStr, Value>>> {
         if !self.is_heap() {
             return None;
         }
         match self.heap_ref() {
-            Heap::Map(cell) => Some(cell.borrow_mut()),
+            Heap::Map(m) => Some(m.lock().unwrap()),
             _ => None,
         }
     }
@@ -425,8 +461,8 @@ pub enum ValueKind<'a> {
     Bool(bool),
     Number(f64),
     Str(&'a str),
-    List(Ref<'a, Vec<Value>>),
-    Map(Ref<'a, HashMap<RcStr, Value>>),
+    List(MutexGuard<'a, Vec<Value>>),
+    Map(MutexGuard<'a, HashMap<RcStr, Value>>),
     Response(&'a Response),
     Stream(&'a StreamDef),
     Lambda(&'a LambdaDef),
@@ -449,8 +485,8 @@ impl Value {
             TAG_FALSE => ValueKind::Bool(false),
             _ => match self.heap_ref() {
                 Heap::Str(s) => ValueKind::Str(s.as_str()),
-                Heap::List(l) => ValueKind::List(l.borrow()),
-                Heap::Map(m) => ValueKind::Map(m.borrow()),
+                Heap::List(l) => ValueKind::List(l.lock().unwrap()),
+                Heap::Map(m) => ValueKind::Map(m.lock().unwrap()),
                 Heap::Response(r) => ValueKind::Response(r),
                 Heap::Stream(s) => ValueKind::Stream(s),
                 Heap::Lambda(l) => ValueKind::Lambda(l),
@@ -491,7 +527,8 @@ impl Value {
             ValueKind::StructInstance(s) => {
                 let fields: Vec<String> = s
                     .fields
-                    .borrow()
+                    .lock()
+                    .unwrap()
                     .iter()
                     .map(|(k, v)| format!("{}: {}", k, v.stringify()))
                     .collect();
@@ -557,11 +594,11 @@ impl Drop for Value {
     }
 }
 
-// SAFETY: Value's heap storage uses Arc (atomic refcount).
-// Parallel tasks create independent values and never share mutable
-// references to the same Heap objects.  The resolver enforces that
-// sibling parallel tasks cannot read each other's variables.
+// SAFETY: Value's heap storage uses Arc (atomic refcount) with Mutex-protected
+// interior mutability. All shared heap objects are protected by Mutex, making
+// concurrent access from multiple threads safe.
 unsafe impl Send for Value {}
+unsafe impl Sync for Value {}
 
 // Debug
 
@@ -604,7 +641,8 @@ impl PartialEq for Value {
             (ValueKind::Lambda(_), ValueKind::Lambda(_)) => false,
             (ValueKind::LazyStream(_), ValueKind::LazyStream(_)) => false,
             (ValueKind::StructInstance(a), ValueKind::StructInstance(b)) => {
-                a.type_name == b.type_name && *a.fields.borrow() == *b.fields.borrow()
+                a.type_name == b.type_name
+                    && *a.fields.lock().unwrap() == *b.fields.lock().unwrap()
             }
             (ValueKind::Html(a), ValueKind::Html(b)) => a == b,
             (ValueKind::Module(a), ValueKind::Module(b)) => a.name == b.name,
@@ -671,6 +709,7 @@ pub struct Response {
     pub status: u16,
     pub body: String,
     pub content_type: String,
+    pub redirect_location: Option<String>,
 }
 
 impl Response {
@@ -679,6 +718,7 @@ impl Response {
             status: 200,
             body: body.as_ref().to_owned(),
             content_type: "text/plain".to_owned(),
+            redirect_location: None,
         }
     }
 
@@ -687,6 +727,25 @@ impl Response {
             status: 200,
             body: body.as_ref().to_owned(),
             content_type: "application/json".to_owned(),
+            redirect_location: None,
+        }
+    }
+
+    pub fn redirect<S: AsRef<str>>(location: S) -> Self {
+        Self {
+            status: 302,
+            body: String::new(),
+            content_type: "text/plain".to_owned(),
+            redirect_location: Some(location.as_ref().to_owned()),
+        }
+    }
+
+    pub fn not_found() -> Self {
+        Self {
+            status: 404,
+            body: "Not found".to_owned(),
+            content_type: "text/plain".to_owned(),
+            redirect_location: None,
         }
     }
 }

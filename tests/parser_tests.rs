@@ -175,7 +175,10 @@ fn parse_type_decl_and_typed_route_body() {
         prog.types[0].fields[2].type_ann,
         TypeAnnotation::Array(Box::new(TypeAnnotation::Str))
     );
-    assert_eq!(prog.server.routes[0].body_type.as_deref(), Some("CreateUser"));
+    assert_eq!(
+        prog.server.routes[0].body_type.as_deref(),
+        Some("CreateUser")
+    );
 }
 
 #[test]

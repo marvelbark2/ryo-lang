@@ -1,6 +1,7 @@
 use crate::core::span::Span;
 use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
+use std::collections::HashMap;
 
 use super::opcode::OpCode;
 
@@ -14,6 +15,8 @@ pub struct Chunk {
     pub constants: Vec<Value>,
     /// Interned string table for opcode operands (globals, members, …).
     pub strings: Vec<String>,
+    /// Reverse index for interned strings (string -> index in `strings`).
+    string_index: HashMap<String, u32>,
     /// Key-set table for `MakeMap` instructions.
     pub map_key_sets: Vec<Vec<String>>,
     pub local_count: usize,
@@ -32,11 +35,13 @@ impl Chunk {
 
     /// Intern a string, returning its index in `self.strings`.
     pub fn intern_string(&mut self, s: &str) -> u32 {
-        if let Some(idx) = self.strings.iter().position(|existing| existing == s) {
-            return idx as u32;
+        if let Some(idx) = self.string_index.get(s) {
+            return *idx;
         }
         let idx = self.strings.len() as u32;
-        self.strings.push(s.to_owned());
+        let owned = s.to_owned();
+        self.strings.push(owned.clone());
+        self.string_index.insert(owned, idx);
         idx
     }
 
@@ -138,22 +143,22 @@ impl Chunk {
             if can_fuse_2
                 && let (OpCode::GetLocal(slot), OpCode::Constant(ci)) =
                     (self.code[i], self.code[i + 1])
-                {
-                    let fused = match self.code[i + 2] {
-                        OpCode::Lte => Some(OpCode::GetLocalConstantLte(slot, ci)),
-                        OpCode::Lt => Some(OpCode::GetLocalConstantLt(slot, ci)),
-                        OpCode::Sub => Some(OpCode::GetLocalConstantSub(slot, ci)),
-                        OpCode::Add => Some(OpCode::GetLocalConstantAdd(slot, ci)),
-                        _ => None,
-                    };
-                    if let Some(op) = fused {
-                        self.code[i] = op;
-                        self.code[i + 1] = OpCode::Nop;
-                        self.code[i + 2] = OpCode::Nop;
-                        i += 3;
-                        continue;
-                    }
+            {
+                let fused = match self.code[i + 2] {
+                    OpCode::Lte => Some(OpCode::GetLocalConstantLte(slot, ci)),
+                    OpCode::Lt => Some(OpCode::GetLocalConstantLt(slot, ci)),
+                    OpCode::Sub => Some(OpCode::GetLocalConstantSub(slot, ci)),
+                    OpCode::Add => Some(OpCode::GetLocalConstantAdd(slot, ci)),
+                    _ => None,
+                };
+                if let Some(op) = fused {
+                    self.code[i] = op;
+                    self.code[i + 1] = OpCode::Nop;
+                    self.code[i + 2] = OpCode::Nop;
+                    i += 3;
+                    continue;
                 }
+            }
 
             if can_fuse_1 {
                 // NOTE: JumpIfFalse + Pop → JumpIfFalsePop is UNSAFE in
@@ -163,21 +168,23 @@ impl Chunk {
 
                 // ── GetLocal + Return → ReturnLocal ─────────────────
                 if let OpCode::GetLocal(slot) = self.code[i]
-                    && matches!(self.code[i + 1], OpCode::Return) {
-                        self.code[i] = OpCode::ReturnLocal(slot);
-                        self.code[i + 1] = OpCode::Nop;
-                        i += 2;
-                        continue;
-                    }
+                    && matches!(self.code[i + 1], OpCode::Return)
+                {
+                    self.code[i] = OpCode::ReturnLocal(slot);
+                    self.code[i + 1] = OpCode::Nop;
+                    i += 2;
+                    continue;
+                }
 
                 // ── Constant + Return → ReturnConstant ──────────────
                 if let OpCode::Constant(ci) = self.code[i]
-                    && matches!(self.code[i + 1], OpCode::Return) {
-                        self.code[i] = OpCode::ReturnConstant(ci);
-                        self.code[i + 1] = OpCode::Nop;
-                        i += 2;
-                        continue;
-                    }
+                    && matches!(self.code[i + 1], OpCode::Return)
+                {
+                    self.code[i] = OpCode::ReturnConstant(ci);
+                    self.code[i + 1] = OpCode::Nop;
+                    i += 2;
+                    continue;
+                }
 
                 // NOTE: Call + Return → TailCall is UNSAFE without a
                 // proper tail-call implementation that reuses the frame.

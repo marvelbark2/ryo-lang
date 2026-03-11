@@ -31,7 +31,7 @@ pub fn to_json(v: &Value) -> Result<String, String> {
             out
         }
         ValueKind::StructInstance(si) => {
-            let fields = si.fields.borrow();
+            let fields = si.fields.lock().unwrap();
             let mut out = String::from("{");
             let mut first = true;
             for (k, val) in fields.iter() {

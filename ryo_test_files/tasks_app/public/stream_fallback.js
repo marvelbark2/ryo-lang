@@ -68,6 +68,9 @@
     if (placeholder.parentNode) {
       placeholder.parentNode.replaceChild(contentClone, placeholder);
     }
+
+    // Delete the original content node to clean up
+    content.remove();
   }
 
   // Start observing as early as possible

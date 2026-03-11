@@ -170,7 +170,8 @@ fn extract_datetime(val: &Value) -> Result<NaiveDateTime, String> {
         if let Some(inst) = val.as_struct_instance() {
             return inst
                 .fields
-                .borrow()
+                .lock()
+                .unwrap()
                 .get(key)
                 .and_then(|v| v.as_number())
                 .ok_or_else(|| format!("missing field '{}'", key));

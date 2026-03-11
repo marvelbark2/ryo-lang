@@ -1,5 +1,4 @@
 use sqlite::{Connection, State, Type, Value as SqliteValue};
-use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
@@ -7,16 +6,52 @@ use crate::runtime::value::{RcStr, ResourceDef, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
-/// Database handle with a thread-safe connection.
-/// `sqlite::Connection` is `Send`, so `Arc<Mutex<Connection>>` is Send+Sync.
-struct DbHandle {
-    conn: Arc<Mutex<Connection>>,
+struct DbPool {
+    idle_conns: Arc<Mutex<Vec<Arc<Mutex<Connection>>>>>,
+    semaphore: Arc<tokio::sync::Semaphore>,
 }
 
-/// Statement handle: SQL string + connection reference.
+impl Clone for DbPool {
+    fn clone(&self) -> Self {
+        Self {
+            idle_conns: Arc::clone(&self.idle_conns),
+            semaphore: Arc::clone(&self.semaphore),
+        }
+    }
+}
+
+struct PooledConnGuard {
+    conn: Option<Arc<Mutex<Connection>>>,
+    idle_conns: Arc<Mutex<Vec<Arc<Mutex<Connection>>>>>,
+    _permit: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl Drop for PooledConnGuard {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            if let Ok(mut lock) = self.idle_conns.lock() {
+                lock.push(conn);
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for PooledConnGuard {
+    type Target = Arc<Mutex<Connection>>;
+    fn deref(&self) -> &Self::Target {
+        self.conn.as_ref().unwrap()
+    }
+}
+
+/// Database handle with a thread-safe connection pool.
+struct DbHandle {
+    pool: DbPool,
+}
+
+/// Statement handle: SQL string + pool reference.
 /// No raw pointers — statements are prepared on-the-fly inside `spawn_blocking`.
 struct StmtHandle {
-    conn: Arc<Mutex<Connection>>,
+    pool: DbPool,
     sql: String,
 }
 
@@ -152,26 +187,26 @@ fn send_row_to_map(row: SendRow) -> HashMap<RcStr, Value> {
         .collect()
 }
 
-fn get_conn(res: &ResourceDef) -> Result<Arc<Mutex<Connection>>, String> {
-    let borrow = res.handle.borrow();
+fn get_pool(res: &ResourceDef) -> Result<DbPool, String> {
+    let borrow = res.handle.lock().unwrap();
     let any = borrow
         .as_ref()
         .ok_or_else(|| "Database connection is closed".to_string())?;
     let db = any
         .downcast_ref::<DbHandle>()
         .ok_or_else(|| "Resource is not a Database".to_string())?;
-    Ok(Arc::clone(&db.conn))
+    Ok(db.pool.clone())
 }
 
-fn get_stmt_parts(res: &ResourceDef) -> Result<(Arc<Mutex<Connection>>, String), String> {
-    let borrow = res.handle.borrow();
+fn get_stmt_parts(res: &ResourceDef) -> Result<(DbPool, String), String> {
+    let borrow = res.handle.lock().unwrap();
     let any = borrow
         .as_ref()
         .ok_or_else(|| "Statement has been finalized".to_string())?;
     let h = any
         .downcast_ref::<StmtHandle>()
         .ok_or_else(|| "Resource is not a Statement".to_string())?;
-    Ok((Arc::clone(&h.conn), h.sql.clone()))
+    Ok((h.pool.clone(), h.sql.clone()))
 }
 
 // ── Builtin Implementations ───────────────────────────────────
@@ -184,25 +219,42 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
         .ok_or("__sqlite_open() expects a string path")?
         .to_string();
 
+    let max_connections = args
+        .get(1)
+        .and_then(|v| v.as_number())
+        .map(|n| n as usize)
+        .unwrap_or(10)
+        .max(1);
+
     let path_clone = path.clone();
-    let conn = run_blocking(move || {
-        let conn = sqlite::open(&path_clone)
-            .map_err(|e| format!("Failed to open database: {}", e))?;
-        let _ = conn.execute("PRAGMA journal_mode=WAL");
-        let _ = conn.execute("PRAGMA synchronous=NORMAL");
-        Ok(conn)
+    let conns = run_blocking(move || {
+        let mut conns = Vec::with_capacity(max_connections);
+        for _ in 0..max_connections {
+            let conn =
+                sqlite::open(&path_clone).map_err(|e| format!("Failed to open database: {}", e))?;
+            let _ = conn.execute("PRAGMA journal_mode=WAL");
+            let _ = conn.execute("PRAGMA synchronous=NORMAL");
+            let _ = conn.execute("PRAGMA busy_timeout=5000"); // 5s timeout to resolve WAL locks
+            conns.push(Arc::new(Mutex::new(conn)));
+        }
+        Ok(conns)
     })
     .await?;
 
     let mut fields = HashMap::new();
     fields.insert(Arc::from("path"), Value::str(&path));
 
+    let pool = DbPool {
+        idle_conns: Arc::new(Mutex::new(conns)),
+        semaphore: Arc::new(tokio::sync::Semaphore::new(max_connections)),
+    };
+
     Ok(Value::resource(ResourceDef {
         type_name: "Database".into(),
-        fields: RefCell::new(fields),
-        handle: Arc::new(RefCell::new(Some(Box::new(DbHandle {
-            conn: Arc::new(Mutex::new(conn)),
-        })))),
+        fields: Mutex::new(fields),
+        handle: Arc::new(Mutex::new(Some(
+            Box::new(DbHandle { pool }) as Box<dyn std::any::Any + Send>
+        ))),
     }))
 }
 
@@ -212,7 +264,7 @@ fn sqlite_close(args: &[Value]) -> Option<Result<Value, String>> {
         Some(r) => r,
         None => return Some(Err("__sqlite_close() expects a Database resource".into())),
     };
-    *res.handle.borrow_mut() = None;
+    *res.handle.lock().unwrap() = None;
     Some(Ok(Value::null()))
 }
 
@@ -226,19 +278,19 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
         None => {
             return Some(Err(
                 "__sqlite_prepare() first arg must be a Database resource".into(),
-            ))
+            ));
         }
     };
     let sql = match args[1].as_str_val() {
         Some(s) => s.to_string(),
         None => {
             return Some(Err(
-                "__sqlite_prepare() second arg must be a SQL string".into(),
-            ))
+                "__sqlite_prepare() second arg must be a SQL string".into()
+            ));
         }
     };
-    let conn = match get_conn(db_res) {
-        Ok(c) => c,
+    let pool = match get_pool(db_res) {
+        Ok(p) => p,
         Err(e) => return Some(Err(e)),
     };
 
@@ -247,8 +299,10 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
 
     Some(Ok(Value::resource(ResourceDef {
         type_name: "Statement".into(),
-        fields: RefCell::new(fields),
-        handle: Arc::new(RefCell::new(Some(Box::new(StmtHandle { conn, sql })))),
+        fields: Mutex::new(fields),
+        handle: Arc::new(Mutex::new(Some(
+            Box::new(StmtHandle { pool, sql }) as Box<dyn std::any::Any + Send>
+        ))),
     })))
 }
 
@@ -258,11 +312,11 @@ fn sqlite_finalize(args: &[Value]) -> Option<Result<Value, String>> {
         Some(r) => r,
         None => {
             return Some(Err(
-                "__sqlite_finalize() expects a Statement resource".into(),
-            ))
+                "__sqlite_finalize() expects a Statement resource".into()
+            ));
         }
     };
-    *res.handle.borrow_mut() = None;
+    *res.handle.lock().unwrap() = None;
     Some(Ok(Value::null()))
 }
 
@@ -274,39 +328,59 @@ async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_run() first arg must be a Statement resource")?;
-    let (conn, sql) = get_stmt_parts(res)?;
+    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
-    let (changes, last_id) = run_blocking(move || {
-        let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let mut stmt = guard
-            .prepare(&sql)
-            .map_err(|e| format!("Prepare error: {}", e))?;
-        bind_params(&mut stmt, &params)?;
+    let permit = pool
+        .semaphore
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|e| e.to_string())?;
+    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
+    let conn_guard = PooledConnGuard {
+        conn: Some(conn_arc),
+        idle_conns: Arc::clone(&pool.idle_conns),
+        _permit: Some(permit),
+    };
 
-        loop {
-            match stmt.next() {
-                Ok(State::Done) => break,
-                Ok(State::Row) => continue,
-                Err(e) => return Err(format!("SQLite execute error: {}", e)),
+    let inner_res = run_blocking(move || {
+        let res = (|| -> Result<(usize, i64), String> {
+            let guard = conn_guard
+                .lock()
+                .map_err(|e| format!("Lock error: {}", e))?;
+            let mut stmt = guard
+                .prepare(&sql)
+                .map_err(|e| format!("Prepare error: {}", e))?;
+            bind_params(&mut stmt, &params)?;
+
+            loop {
+                match stmt.next() {
+                    Ok(State::Done) => break,
+                    Ok(State::Row) => continue,
+                    Err(e) => return Err(format!("SQLite execute error: {}", e)),
+                }
             }
-        }
 
-        let changes = guard.change_count();
+            let changes = guard.change_count();
 
-        // Get last_insert_rowid via query
-        drop(stmt);
-        let mut id_stmt = guard
-            .prepare("SELECT last_insert_rowid()")
-            .map_err(|e| format!("Error querying last_insert_rowid: {}", e))?;
-        let last_id = match id_stmt.next() {
-            Ok(State::Row) => id_stmt.read::<i64, _>(0).unwrap_or(0),
-            _ => 0,
-        };
+            // Get last_insert_rowid via query
+            drop(stmt);
+            let mut id_stmt = guard
+                .prepare("SELECT last_insert_rowid()")
+                .map_err(|e| format!("Error querying last_insert_rowid: {}", e))?;
+            let last_id = match id_stmt.next() {
+                Ok(State::Row) => id_stmt.read::<i64, _>(0).unwrap_or(0),
+                _ => 0,
+            };
 
-        Ok((changes, last_id))
+            Ok((changes, last_id))
+        })();
+        Ok(res)
     })
     .await?;
+
+    let (changes, last_id) = inner_res?;
 
     let mut result: HashMap<RcStr, Value> = HashMap::new();
     result.insert(Arc::from("changes"), Value::number(changes as f64));
@@ -322,26 +396,46 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_get() first arg must be a Statement resource")?;
-    let (conn, sql) = get_stmt_parts(res)?;
+    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
-    let row = run_blocking(move || {
-        let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let mut stmt = guard
-            .prepare(&sql)
-            .map_err(|e| format!("Prepare error: {}", e))?;
-        bind_params(&mut stmt, &params)?;
+    let permit = pool
+        .semaphore
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|e| e.to_string())?;
+    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
+    let conn_guard = PooledConnGuard {
+        conn: Some(conn_arc),
+        idle_conns: Arc::clone(&pool.idle_conns),
+        _permit: Some(permit),
+    };
 
-        match stmt.next() {
-            Ok(State::Row) => {
-                let names: Vec<String> = stmt.column_names().iter().cloned().collect();
-                Ok(Some(read_row_send(&stmt, &names)))
+    let inner_res = run_blocking(move || {
+        let res = (|| -> Result<Option<SendRow>, String> {
+            let guard = conn_guard
+                .lock()
+                .map_err(|e| format!("Lock error: {}", e))?;
+            let mut stmt = guard
+                .prepare(&sql)
+                .map_err(|e| format!("Prepare error: {}", e))?;
+            bind_params(&mut stmt, &params)?;
+
+            match stmt.next() {
+                Ok(State::Row) => {
+                    let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+                    Ok(Some(read_row_send(&stmt, &names)))
+                }
+                Ok(State::Done) => Ok(None),
+                Err(e) => Err(format!("SQLite query error: {}", e)),
             }
-            Ok(State::Done) => Ok(None),
-            Err(e) => Err(format!("SQLite query error: {}", e)),
-        }
+        })();
+        Ok(res)
     })
     .await?;
+
+    let row = inner_res?;
 
     match row {
         Some(r) => Ok(Value::map(send_row_to_map(r))),
@@ -357,30 +451,50 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_all() first arg must be a Statement resource")?;
-    let (conn, sql) = get_stmt_parts(res)?;
+    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
-    let rows = run_blocking(move || {
-        let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let mut stmt = guard
-            .prepare(&sql)
-            .map_err(|e| format!("Prepare error: {}", e))?;
-        bind_params(&mut stmt, &params)?;
+    let permit = pool
+        .semaphore
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|e| e.to_string())?;
+    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
+    let conn_guard = PooledConnGuard {
+        conn: Some(conn_arc),
+        idle_conns: Arc::clone(&pool.idle_conns),
+        _permit: Some(permit),
+    };
 
-        let names: Vec<String> = stmt.column_names().iter().cloned().collect();
-        let mut results = Vec::new();
+    let inner_res = run_blocking(move || {
+        let res = (|| -> Result<Vec<SendRow>, String> {
+            let guard = conn_guard
+                .lock()
+                .map_err(|e| format!("Lock error: {}", e))?;
+            let mut stmt = guard
+                .prepare(&sql)
+                .map_err(|e| format!("Prepare error: {}", e))?;
+            bind_params(&mut stmt, &params)?;
 
-        loop {
-            match stmt.next() {
-                Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
-                Ok(State::Done) => break,
-                Err(e) => return Err(format!("SQLite query error: {}", e)),
+            let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+            let mut results = Vec::new();
+
+            loop {
+                match stmt.next() {
+                    Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
+                    Ok(State::Done) => break,
+                    Err(e) => return Err(format!("SQLite query error: {}", e)),
+                }
             }
-        }
 
-        Ok(results)
+            Ok(results)
+        })();
+        Ok(res)
     })
     .await?;
+
+    let rows: Vec<SendRow> = inner_res?;
 
     Ok(Value::list(
         rows.into_iter()
@@ -398,38 +512,61 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_cursor() first arg must be a Statement resource")?;
-    let (conn, sql) = get_stmt_parts(res)?;
+    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
-    let rows = run_blocking(move || {
-        let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let mut stmt = guard
-            .prepare(&sql)
-            .map_err(|e| format!("Prepare error: {}", e))?;
-        bind_params(&mut stmt, &params)?;
+    let permit = pool
+        .semaphore
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|e| e.to_string())?;
+    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
+    let conn_guard = PooledConnGuard {
+        conn: Some(conn_arc),
+        idle_conns: Arc::clone(&pool.idle_conns),
+        _permit: Some(permit),
+    };
 
-        let names: Vec<String> = stmt.column_names().iter().cloned().collect();
-        let mut results = Vec::new();
+    let inner_res = run_blocking(move || {
+        let res = (|| -> Result<Vec<SendRow>, String> {
+            let guard = conn_guard
+                .lock()
+                .map_err(|e| format!("Lock error: {}", e))?;
+            let mut stmt = guard
+                .prepare(&sql)
+                .map_err(|e| format!("Prepare error: {}", e))?;
+            bind_params(&mut stmt, &params)?;
 
-        loop {
-            match stmt.next() {
-                Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
-                Ok(State::Done) => break,
-                Err(e) => return Err(format!("SQLite query error: {}", e)),
+            let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+            let mut results = Vec::new();
+
+            loop {
+                match stmt.next() {
+                    Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
+                    Ok(State::Done) => break,
+                    Err(e) => return Err(format!("SQLite query error: {}", e)),
+                }
             }
-        }
 
-        Ok(results)
+            Ok(results)
+        })();
+        Ok(res)
     })
     .await?;
+
+    let inner_res = inner_res;
+    let rows: Vec<SendRow> = inner_res?;
 
     let value_rows: VecDeque<HashMap<RcStr, Value>> =
         rows.into_iter().map(send_row_to_map).collect();
 
     Ok(Value::resource(ResourceDef {
         type_name: "Cursor".into(),
-        fields: RefCell::new(HashMap::new()),
-        handle: Arc::new(RefCell::new(Some(Box::new(CursorHandle { rows: value_rows })))),
+        fields: Mutex::new(HashMap::new()),
+        handle: Arc::new(Mutex::new(Some(
+            Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
+        ))),
     }))
 }
 
@@ -440,7 +577,7 @@ fn sqlite_step(args: &[Value]) -> Option<Result<Value, String>> {
         None => return Some(Err("__sqlite_step() expects a Cursor resource".into())),
     };
 
-    let mut handle = res.handle.borrow_mut();
+    let mut handle = res.handle.lock().unwrap();
     let any = match handle.as_mut() {
         Some(a) => a,
         None => return Some(Ok(Value::null())),
@@ -462,10 +599,10 @@ fn sqlite_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
         Some(r) => r,
         None => {
             return Some(Err(
-                "__sqlite_cursor_close() expects a Cursor resource".into(),
-            ))
+                "__sqlite_cursor_close() expects a Cursor resource".into()
+            ));
         }
     };
-    *res.handle.borrow_mut() = None;
+    *res.handle.lock().unwrap() = None;
     Some(Ok(Value::null()))
 }

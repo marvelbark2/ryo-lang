@@ -70,7 +70,8 @@ async fn vm_exec_parity_arithmetic() {
         r#"
         server { get "/" { return (2 + 3) * 4 - 1 } }
     "#,
-    ).await;
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -85,7 +86,8 @@ async fn vm_exec_parity_for_in_sum() {
             return total
         } }
     "#,
-    ).await;
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -106,7 +108,8 @@ async fn vm_exec_parity_while_break_continue() {
           }
         }
     "#,
-    ).await;
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -123,7 +126,8 @@ async fn vm_exec_parity_while_simple() {
                     }
                 }
         "#,
-    ).await;
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -135,7 +139,8 @@ async fn vm_exec_parity_coalesce_false_is_not_null() {
             return x ?? true
         } }
     "#,
-    ).await;
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -146,5 +151,6 @@ async fn vm_exec_parity_logical_rhs_side_effect_case() {
             return false && (1 / 0)
         } }
     "#,
-    ).await;
+    )
+    .await;
 }

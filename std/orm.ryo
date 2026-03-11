@@ -1,0 +1,68 @@
+// ─── std/orm ─────────────────────────────────────────────────
+// Ryo ORM standard library.
+//
+// The ORM is activated automatically when a `database {}` block
+// and `model {}` blocks are present in your program.
+// No import is required — struct methods like `User.find(id)`,
+// `User.all()`, `User.query()`, and instance methods `u.save()`,
+// `u.delete()`, `u.reload()` are injected transparently.
+//
+// This file provides optional helper utilities for ORM operations.
+// ─────────────────────────────────────────────────────────────
+//
+// Usage example:
+//
+//   database {
+//     url: "myapp.db"
+//   }
+//
+//   struct User {
+//     id: number
+//     name: string
+//     email: string
+//
+//     model {
+//       table "users"
+//       id    => primary_key auto_increment
+//       email => unique
+//     }
+//   }
+//
+//   // Class-level queries
+//   let user   = User.find(1)           // => User | null
+//   let all    = User.all()             // => [User]
+//   let exists = User.exists(1)         // => bool
+//
+//   // QueryBuilder
+//   let admins = User.query()
+//     .where_("role", "=", "admin")
+//     .order_by("name", "asc")
+//     .limit(10)
+//     .fetch()                          // => [User]
+//
+//   // Instance methods (auto-injected on model structs)
+//   let u = User { id: null, name: "Alice", email: "alice@example.com" }
+//   u.save()     // INSERT (or UPDATE if id is set)
+//   u.delete()   // DELETE by primary key
+//   u.reload()   // Re-fetch from DB into u
+//
+// ─────────────────────────────────────────────────────────────
+
+// ── Utility helpers ──────────────────────────────────────────
+
+// paginate(model_query_builder, page, per_page) -> { items, total, page, per_page, pages }
+// Returns a pagination map over a QueryBuilder.
+// Note: call `Model.query()` first, then pass the QB here.
+fn paginate(qb, page, per_page) {
+    let offset_val = (page - 1) * per_page
+    let total = qb.count()
+    let items = qb.offset(offset_val).limit(per_page).fetch()
+    let pages = total / per_page
+    return {
+        items: items,
+        total: total,
+        page: page,
+        per_page: per_page,
+        pages: pages
+    }
+}

@@ -339,8 +339,8 @@ fn html_deferred_chunks_stream_through_channel_incrementally() {
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
 
-        let _val = futures::executor::block_on(exec.execute_fn(&handler))
-            .expect("Route execution failed");
+        let _val =
+            futures::executor::block_on(exec.execute_fn(&handler)).expect("Route execution failed");
         tx.send(()).unwrap();
     });
 
@@ -439,8 +439,8 @@ fn html_deferred_channel_shell_arrives_before_slow_component() {
         let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
-        let _val = futures::executor::block_on(exec.execute_fn(&handler))
-            .expect("Route execution failed");
+        let _val =
+            futures::executor::block_on(exec.execute_fn(&handler)).expect("Route execution failed");
     });
 
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1393,8 +1393,8 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
         let mut exec = Executor::new_fast(funcs_c, res_c, call_c);
         exec.enable_html_chunk_recording();
         exec.set_html_chunk_sender(chunk_tx);
-        let _val = futures::executor::block_on(exec.execute_fn(&handler))
-            .expect("Route execution failed");
+        let _val =
+            futures::executor::block_on(exec.execute_fn(&handler)).expect("Route execution failed");
     });
 
     let rt = tokio::runtime::Runtime::new().unwrap();

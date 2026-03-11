@@ -1,0 +1,236 @@
+import { open } from "std/db/sqlite"
+
+database {
+  url: "orm_test.db"
+}
+
+// ── Model: User ───────────────────────────────────────────────
+struct User {
+  id:    num,
+  name:  str,
+  email: str,
+  role:  str,
+  model {
+    table "users"
+    id    => primary_key auto_increment
+    email => unique
+    posts => has_many(Post, "user_id")
+  }
+}
+
+// ── Model: Post ───────────────────────────────────────────────
+struct Post {
+  id:      num,
+  title:   str,
+  body:    str,
+  user_id: num
+
+  model {
+    table "posts"
+    id      => primary_key auto_increment
+    user_id => foreign_key(User.id)
+    // "user" = the field injected on Post when you call .with_("user")
+    // "user_id" = the FK column on this table that holds the parent user's id
+    user => belongs_to(User, "user_id")
+  }
+}
+
+// ── Seed helper: create tables (called once at startup) ───────
+memo fn setup_schema(db_url) {
+  // Raw SQLite — create tables so the ORM builtins have something to work with.
+  // In a real app you would use a migration tool or a dedicated schema file.
+  let raw = open(db_url)
+  raw.exec("CREATE TABLE IF NOT EXISTS users (
+      id    INTEGER PRIMARY KEY AUTOINCREMENT,
+      name  TEXT    NOT NULL,
+      email TEXT    NOT NULL UNIQUE,
+      role  TEXT    NOT NULL DEFAULT 'member'
+  )", [])
+  raw.exec("CREATE TABLE IF NOT EXISTS posts (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      title   TEXT    NOT NULL,
+      body    TEXT    NOT NULL DEFAULT '',
+      user_id INTEGER NOT NULL REFERENCES users(id)
+  )", [])
+}
+
+type NewUserBody {
+  name: str,
+  email: str
+}
+
+type NewPostBody {
+  title: str,
+  body: str
+}
+// ── Server ────────────────────────────────────────────────────
+server {
+
+  // ── Bootstrap: create schema on first hit ─────────────────
+  get "/setup" {
+    setup_schema("orm_test.db")
+    return json({ ok: true, message: "Schema ready" })
+  }
+
+  // ── CREATE — save a new user ───────────────────────────────
+  post "/users" body: NewUserBody {
+    let u = User {
+      id: null,
+      name: body.name,
+      email: body.email,
+      role: "member"
+    }
+
+    u.save()
+    return json({ created: u })
+  }
+
+  // ── READ ALL — list every user ─────────────────────────────
+  get "/users" {
+    let all = User.all()
+    return json({ users: all })
+  }
+
+  // ── READ ONE — find by primary key ─────────────────────────
+  get "/users/{id}" {
+    let user = User.find(id)  // eager load posts relation
+    if user == null {
+      return json({ error: "Not found" })
+    }
+    return json({ user: user })
+  }
+
+  // ── QUERY — filter + order + limit ────────────────────────
+  get "/users/admins" {
+    let admins = User.query()
+      .where_("role", "admin")
+      .order_by("name", "asc")
+      .limit(20)
+      .fetch()
+    return json({ admins: admins })
+  }
+
+  // ── CURSOR — filter + cursor (lazy array) ───────────────────
+  get "/users/admins-lazy" {
+    let admins_stream = User.query()
+      .where_("role", "admin")
+      .order_by("name", "asc")
+      .limit(20)
+      .cursor()
+
+    print($"Admins stream {admins_stream}")
+      
+    // Collect the lazy stream into a materialized list
+    let lazy_admins = admins_stream |> map(x => x.name) |> collect()
+    return json({ admins: lazy_admins })
+  }
+
+  // ── UPDATE — change role and re-save ──────────────────────
+  post "/users/{id}/promote" {
+    let user = User.find(id)
+    if user == null {
+      return json({ error: "Not found" })
+    }
+    user.role = "admin"
+    user.save()   // UPDATE: id is set, so the ORM issues UPDATE not INSERT
+    return json({ promoted: user })
+  }
+
+  // ── DELETE — remove by primary key ────────────────────────
+  delete "/users/{id}" {
+    let ok = User.exists(id)
+    if !ok {
+      return json({ error: "Not found" })
+    }
+    User.delete(id)
+    return json({ deleted: true })
+  }
+
+  // ── RELOAD — refresh a struct from the database ───────────
+  get "/users/{id}/reload" {
+    let user = User.find(id)
+    if user == null {
+      return json({ error: "Not found" })
+    }
+    // Demonstrate reload: mutate locally then reload from db
+    user.name = "temporary local change"
+    user.reload()   // overwrites local mutation with DB values
+    return json({ refreshed: user })
+  }
+
+  // ── POSTS — create a post for a user ──────────────────────
+  post "/users/{id}/posts" body: NewPostBody {
+    let p = Post {
+      id:      null,
+      title:   body.title,
+      body:    body.body ?? "",
+      user_id: id
+    }
+    p.save()
+    return json({ created: p })
+  }
+
+  // ── POSTS — list posts for a user, newest first ───────────
+  get "/users/{id}/posts" {
+    let user = User.query()  
+      .where_("id", "=", id)
+      .with_("posts")
+      .first()
+    if user == null {
+      return json({ error: "Not found" })
+    }
+
+    return json(user)
+  }
+
+  // ── SEARCH — full wildcard query example ─────────────────
+  get "/users/search?q" {
+    q = q ?? ""
+    let pattern = $"%{q}%"
+    let results = User.query()
+      .where_("name", "LIKE", pattern)
+      .order_by("name", "asc")
+      .fetch()
+    return json({ results: results, query: q })
+  }
+
+  // ── COUNT — how many users total ─────────────────────────
+  get "/users/count" {
+    let n = User.query().count()
+    return json({ count: n })
+  }
+
+  // ── EXISTS — quick existence check ───────────────────────
+  get "/users/{id}/exists" {
+    let found = User.exists(id)
+    return json({ exists: found })
+  }
+
+
+  get "/bench/fetch" {
+      let users = User.query()
+          .order_by("name", "asc")
+          .limit(10000)
+          .fetch()
+
+      let result = []
+
+      for u in users {
+          result.push($"{u.name} ({u.email})")
+      }
+
+      return json(result)
+  }
+
+  get "/bench/lazy" {
+      let users = User.query()
+          .order_by("name", "asc")
+          .limit(10000)
+          .cursor()
+
+      let result = users |> map(u => $"{u.name} ({u.email})")
+
+      return json(result)
+  }
+
+}

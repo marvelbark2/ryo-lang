@@ -151,6 +151,7 @@ impl Parser {
         let mut methods = Vec::new();
         let mut events = Vec::new();
         let mut interfaces = Vec::new();
+        let mut database: Option<DatabaseConfig> = None;
 
         loop {
             match &self.peek().kind {
@@ -183,6 +184,12 @@ impl Parser {
                     functions.push(self.parse_fn_decl()?);
                     self.consume_opt_semi();
                 }
+                // Contextual `database { ... }` top-level block
+                TokenKind::Ident(s) if s == "database" => {
+                    self.next(); // consume "database"
+                    database = Some(self.parse_database_decl()?);
+                    self.consume_opt_semi();
+                }
                 _ => break,
             }
         }
@@ -212,6 +219,7 @@ impl Parser {
             interfaces,
             server,
             module_bindings: Vec::new(),
+            database,
         })
     }
 
@@ -548,6 +556,15 @@ impl Parser {
 
         let mut fields = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // Stop if we see `model {` — that's the ORM metadata block, not a field.
+            if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "model")
+                && matches!(
+                    self.tokens.get(self.i + 1).map(|t| &t.kind),
+                    Some(TokenKind::LBrace)
+                )
+            {
+                break;
+            }
             let (_, field_name) = self.expect_ident()?;
             let type_ann = if self.match_kind(&TokenKind::Colon) {
                 Some(self.parse_type_annotation()?)
@@ -563,6 +580,19 @@ impl Parser {
             }
         }
 
+        // Optional `model { ... }` ORM block.
+        let model = if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "model")
+            && matches!(
+                self.tokens.get(self.i + 1).map(|t| &t.kind),
+                Some(TokenKind::LBrace)
+            )
+        {
+            self.next(); // consume "model"
+            Some(self.parse_model_block()?)
+        } else {
+            None
+        };
+
         let end = self
             .expect(&TokenKind::RBrace, "Expected '}' to close struct")?
             .span;
@@ -571,6 +601,141 @@ impl Parser {
             name,
             fields,
             implements,
+            model,
+        })
+    }
+
+    /// Parse the `model { ... }` block inside a struct declaration.
+    fn parse_model_block(&mut self) -> Result<ModelBlock, ParseError> {
+        use std::collections::HashMap;
+        self.expect(&TokenKind::LBrace, "Expected '{' after 'model'")?;
+
+        let mut table = String::new();
+        let mut field_meta: HashMap<String, FieldMeta> = HashMap::new();
+        let mut relations: Vec<RelationDecl> = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // `table "name"` directive
+            if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "table") {
+                self.next(); // consume "table"
+                let (_, t) = self.expect_string()?;
+                table = t;
+                self.consume_opt_semi();
+                continue;
+            }
+
+            // `field_name => directive...`
+            let (_, field_name) = self.expect_ident()?;
+            self.expect(&TokenKind::Arrow, "Expected '=>' in model block")?;
+
+            // What follows the `=>`?
+            let directive_name = match &self.peek().kind {
+                TokenKind::Ident(s) => s.clone(),
+                _ => {
+                    return Err(self.error("Expected directive or relation after '=>' in model block"));
+                }
+            };
+
+            match directive_name.as_str() {
+                "has_many" | "belongs_to" | "has_one" => {
+                    self.next(); // consume relation keyword
+                    self.expect(&TokenKind::LParen, "Expected '(' after relation type")?;
+                    let (_, target) = self.expect_ident()?;
+                    self.expect(&TokenKind::Comma, "Expected ',' after target type in relation")?;
+                    let (_, fk) = self.expect_string()?;
+                    self.expect(&TokenKind::RParen, "Expected ')' to close relation")?;
+                    let kind = match directive_name.as_str() {
+                        "has_many" => RelationKind::HasMany { target, fk },
+                        "belongs_to" => RelationKind::BelongsTo { target, fk },
+                        _ => RelationKind::HasOne { target, fk },
+                    };
+                    relations.push(RelationDecl { field: field_name, kind });
+                }
+                "primary_key" => {
+                    self.next(); // consume "primary_key"
+                    let auto_increment =
+                        matches!(&self.peek().kind, TokenKind::Ident(s) if s == "auto_increment");
+                    if auto_increment {
+                        self.next(); // consume "auto_increment"
+                    }
+                    field_meta
+                        .entry(field_name)
+                        .or_default()
+                        .directives
+                        .push(FieldDirective::PrimaryKey { auto_increment });
+                }
+                "foreign_key" => {
+                    self.next(); // consume "foreign_key"
+                    self.expect(&TokenKind::LParen, "Expected '(' after 'foreign_key'")?;
+                    let (_, target_type) = self.expect_ident()?;
+                    self.expect(&TokenKind::Dot, "Expected '.' in foreign_key(Type.field)")?;
+                    let (_, target_field) = self.expect_ident()?;
+                    self.expect(&TokenKind::RParen, "Expected ')' to close foreign_key")?;
+                    field_meta
+                        .entry(field_name)
+                        .or_default()
+                        .directives
+                        .push(FieldDirective::ForeignKey { target_type, target_field });
+                }
+                _ => {
+                    // Accumulate any combination of `unique` and `index` on one line.
+                    let meta = field_meta.entry(field_name).or_default();
+                    loop {
+                        match &self.peek().kind {
+                            TokenKind::Ident(s) if s == "unique" => {
+                                self.next();
+                                meta.directives.push(FieldDirective::Unique);
+                            }
+                            TokenKind::Ident(s) if s == "index" => {
+                                self.next();
+                                meta.directives.push(FieldDirective::Index);
+                            }
+                            _ => break,
+                        }
+                    }
+                }
+            }
+            self.consume_opt_semi();
+        }
+
+        self.expect(&TokenKind::RBrace, "Expected '}' to close model block")?;
+        Ok(ModelBlock { table, field_meta, relations })
+    }
+
+    /// Parse the top-level `database { url: expr [max_connections: expr] }` block.
+    fn parse_database_decl(&mut self) -> Result<DatabaseConfig, ParseError> {
+        let start = self.peek().span; // span of the "database" ident (already consumed by caller)
+        self.expect(&TokenKind::LBrace, "Expected '{' after 'database'")?;
+
+        let mut url_expr: Option<Expr> = None;
+        let mut max_connections_expr: Option<Expr> = None;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, key) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after key in database block")?;
+            let val = self.parse_expr(0)?;
+            if key == "url" {
+                url_expr = Some(val);
+            } else if key == "max_connections" {
+                max_connections_expr = Some(val);
+            }
+            // pool and other keys are parsed but currently ignored at runtime
+            self.consume_opt_semi();
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close database block")?
+            .span;
+
+        let url_expr = url_expr.ok_or_else(|| ParseError {
+            span: start,
+            message: "database block is missing 'url' field".into(),
+        })?;
+
+        Ok(DatabaseConfig {
+            span: Span::join(start, end),
+            url_expr,
+            max_connections_expr,
         })
     }
 
@@ -836,6 +1001,7 @@ impl Parser {
             handler,
             path_params: params,
             query_params,
+            uses_state: false,
         })
     }
 

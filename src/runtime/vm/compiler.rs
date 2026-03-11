@@ -44,10 +44,54 @@ pub fn compile_fn_decl(f: &FnDecl) -> Result<Chunk, VmCompileError> {
     Ok(compiler.chunk)
 }
 
-/// Check if all routes + all functions are VM-compilable (done once at startup).
-pub fn compile_fn_expr_all_routes(routes: &[RouteDecl], funcs: &Arc<FunctionRegistry>) -> bool {
-    routes.iter().all(|r| compile_fn_expr(&r.handler).is_ok())
-        && funcs.funcs.iter().all(|f| compile_fn_decl(f).is_ok())
+/// Pre-compiled, linked, optimised chunks for all routes and registered
+/// functions — compiled **once** at startup and shared (via `Arc`) with
+/// every thread-local `Vm`.
+pub struct CompiledCache {
+    /// Route handler chunks keyed by `(span.start, span.end)` — same key
+    /// used by `Vm::route_cache`.
+    pub route_chunks: HashMap<(usize, usize), Arc<Chunk>>,
+    /// Per-function chunks, indexed by position in `FunctionRegistry::funcs`.
+    pub fn_chunks: Vec<Option<Arc<Chunk>>>,
+}
+
+/// Compile all routes + registered functions in **one pass** and return a
+/// pre-linked `CompiledCache` ready to inject into any `Vm`.
+/// Returns `None` if any compilation fails (VM path not feasible).
+pub fn compile_fn_expr_all_routes(
+    routes: &[RouteDecl],
+    funcs: &Arc<FunctionRegistry>,
+) -> Option<CompiledCache> {
+    let mut route_chunks = HashMap::new();
+
+    for r in routes {
+        match compile_fn_expr(&r.handler) {
+            Ok(mut chunk) => {
+                chunk.link(funcs);
+                chunk.optimize();
+                let key = (r.handler.span.start, r.handler.span.end);
+                route_chunks.insert(key, Arc::new(chunk));
+            }
+            Err(_) => return None,
+        }
+    }
+
+    let mut fn_chunks = vec![None; funcs.funcs.len()];
+    for (idx, f) in funcs.funcs.iter().enumerate() {
+        match compile_fn_decl(f) {
+            Ok(mut chunk) => {
+                chunk.link(funcs);
+                chunk.optimize();
+                fn_chunks[idx] = Some(Arc::new(chunk));
+            }
+            Err(_) => return None,
+        }
+    }
+
+    Some(CompiledCache {
+        route_chunks,
+        fn_chunks,
+    })
 }
 
 struct LoopContext {

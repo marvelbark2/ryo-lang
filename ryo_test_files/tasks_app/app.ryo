@@ -71,14 +71,14 @@ server {
       return render_missing_title()
     }
 
-  create_task(state.db, task_title, priority)
+    create_task(state.db, task_title, priority)
 
-  emit TaskCreated {
-    title: task_title,
-    priority: priority
-  }
+    emit TaskCreated {
+      title: task_title,
+      priority: priority
+    }
 
-  return render_task_created(task_title, priority)
+    return redirect("/tasks")
   }
 
   get "/tasks/{id}/complete" {
