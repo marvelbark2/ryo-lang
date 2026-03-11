@@ -36,12 +36,8 @@ event Payment {
 // ======================================
 
 server {
-
   // Payment API endpoint
-  post "/payments" (req) {
-
-    let body = req.body
-
+  post "/payments" {
     emit Payment {
       id: body.id ?? "unknown",
       user_id: body.user_id ?? "unknown",

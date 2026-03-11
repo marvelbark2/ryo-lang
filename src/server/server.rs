@@ -1725,11 +1725,10 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
             ctx_clone.call_resolutions.clone(),
         );
         exec.define_module_bindings(&ctx_clone.program.module_bindings);
-        if ctx_clone.has_state {
-            if let Some(state) = ctx_clone.state.as_ref() {
+        if ctx_clone.has_state
+            && let Some(state) = ctx_clone.state.as_ref() {
                 exec.inject_state(state);
             }
-        }
 
         let mut buffer = String::with_capacity(32 * 1024);
         buffer.push('[');

@@ -49,8 +49,8 @@ impl TrieNode {
     }
 
     /// Walk the trie with the given path segments, collecting params along the way.
-    fn walk<'a>(
-        &'a self,
+    fn walk(
+        &self,
         segments: &[&str],
         params: &mut Vec<(String, String)>,
     ) -> Option<Arc<RouteDecl>> {
@@ -61,11 +61,10 @@ impl TrieNode {
         let rest = &segments[1..];
 
         // Static match has higher priority than param match.
-        if let Some(child) = self.children.get(seg) {
-            if let Some(route) = child.walk(rest, params) {
+        if let Some(child) = self.children.get(seg)
+            && let Some(route) = child.walk(rest, params) {
                 return Some(route);
             }
-        }
         // Try parameterized match.
         if let Some((param_name, child)) = &self.param_child {
             let mark = params.len();
@@ -133,14 +132,13 @@ impl Router {
     /// Returns the matched route and any extracted path parameters.
     pub fn find(&self, method: HttpMethod, path: &str) -> Option<RouteMatch> {
         // 1. Exact match O(1).
-        if let Some(by_path) = self.exact.get(&method) {
-            if let Some(route) = by_path.get(path) {
+        if let Some(by_path) = self.exact.get(&method)
+            && let Some(route) = by_path.get(path) {
                 return Some(RouteMatch {
                     route: route.clone(),
                     params: Vec::new(),
                 });
             }
-        }
         // 2. Trie match O(path segments).
         if let Some(root) = self.trie.get(&method) {
             let segments: Vec<&str> = path

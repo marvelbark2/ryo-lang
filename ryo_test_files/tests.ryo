@@ -1,6 +1,6 @@
 server {
-  get "/t" (req) {
-    let c = req.query.case ?? "ping"
+  get "/t?case&name" {
+    let c = case ?? "ping"
 
     // Case: simplest
     if c == "ping" {
@@ -92,7 +92,7 @@ server {
 
     // Case: ?? coalesce + optional chaining
     if c == "coalesce" {
-      let name = req.query.name ?? "anon"
+      name = name ?? "anon"
       return json({ case: c, name: name })
     }
 

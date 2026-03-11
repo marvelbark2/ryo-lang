@@ -253,14 +253,12 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
         let (sql_str, params) = sql::build_insert(&meta, &field_pairs);
         let result = orm_run(&sql_str, &params).await?;
 
-        if meta.auto_increment_pk {
-            if let Some(map) = result.as_map() {
-                if let Some(last_id) = map.get(&Arc::from("last_id") as &RcStr).cloned() {
+        if meta.auto_increment_pk
+            && let Some(map) = result.as_map()
+                && let Some(last_id) = map.get(&Arc::from("last_id") as &RcStr).cloned() {
                     drop(map);
                     inst.fields.lock().unwrap().insert(pk_key, last_id);
                 }
-            }
-        }
     } else {
         let pk_value = pk_val_opt.unwrap();
         let pk_name = meta.primary_key.clone();
@@ -341,7 +339,7 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
                     .iter()
                     .find(|(k, _)| k == col)
                     .map(|(_, v)| v.clone())
-                    .unwrap_or_else(|| Value::null());
+                    .unwrap_or_else(Value::null);
                 record.push(val);
             }
             records.push(record);
@@ -350,14 +348,13 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
         let (sql_str, params) = sql::build_insert_many(&meta, &columns, &records);
         let result = orm_run(&sql_str, &params).await?;
 
-        if let Some(map) = result.as_map() {
-            if let Some(changes) = map
+        if let Some(map) = result.as_map()
+            && let Some(changes) = map
                 .get(&Arc::from("changes") as &RcStr)
                 .and_then(|v| v.as_number())
             {
                 total_changes += changes;
             }
-        }
 
         // Bulk inserts do not easily give back mapping of auto increment IDs in basic SQLite without RETURNING clause,
         // so we don't automatically update IDs in instances for bulk saves right now.
@@ -464,11 +461,10 @@ where
 {
     if let Some(res) = qb.as_resource() {
         let mut guard = res.handle.lock().unwrap();
-        if let Some(any) = guard.as_mut() {
-            if let Some(state) = any.downcast_mut::<QueryBuilderState>() {
+        if let Some(any) = guard.as_mut()
+            && let Some(state) = any.downcast_mut::<QueryBuilderState>() {
                 f(state);
             }
-        }
     }
     qb.clone()
 }
@@ -726,13 +722,12 @@ async fn orm_qb_fetch(args: &[Value]) -> Result<Value, String> {
     let structs = rows_to_structs(&model_name, &rows);
 
     // Eager-load relations requested via .with_("relation")
-    if !with_relations.is_empty() {
-        if let Some(list) = structs.as_list() {
+    if !with_relations.is_empty()
+        && let Some(list) = structs.as_list() {
             let items: Vec<Value> = list.clone();
             drop(list);
             load_relations(&items, &model_name, &with_relations).await?;
         }
-    }
 
     Ok(structs)
 }
@@ -751,13 +746,12 @@ async fn orm_qb_cursor(args: &[Value]) -> Result<Value, String> {
     let structs = rows_to_structs(&model_name, &rows);
 
     // Eager-load relations requested via .with_("relation")
-    if !with_relations.is_empty() {
-        if let Some(list) = structs.as_list() {
+    if !with_relations.is_empty()
+        && let Some(list) = structs.as_list() {
             let items: Vec<Value> = list.clone();
             drop(list);
             load_relations(&items, &model_name, &with_relations).await?;
         }
-    }
 
     Ok(Value::lazy_stream(crate::runtime::value::LazyStreamDef {
         source: structs,

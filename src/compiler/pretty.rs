@@ -54,8 +54,20 @@ impl<'a> Formatter<'a> {
                     }
                 }
             }
+            for (alias, fns) in &p.module_bindings {
+                this.line(format!("ModuleBinding {} {{ {} }}", alias, fns.join(", ")))?;
+            }
+            if let Some(db) = &p.database {
+                this.database_config(db)?;
+            }
             for s in &p.structs {
                 this.struct_decl(s)?;
+            }
+            for i in &p.interfaces {
+                this.interface_decl(i)?;
+            }
+            for e in &p.events {
+                this.event_decl(e)?;
             }
             for t in &p.types {
                 this.type_decl(t)?;
@@ -67,6 +79,72 @@ impl<'a> Formatter<'a> {
                 this.method_decl(m)?;
             }
             this.server(&p.server)
+        })
+    }
+
+
+    fn interface_decl(&mut self, i: &InterfaceDecl) -> fmt::Result {
+        self.line(format!("InterfaceDecl {}", i.name))?;
+        self.with_indent(|this| {
+            for m in &i.methods {
+                let params = m.params.join(", ");
+                if let Some(body) = &m.default_body {
+                    this.line(format!("Method {} ({}) (default)", m.name, params))?;
+                    this.with_indent(|this| this.block(body))?;
+                } else {
+                    this.line(format!("Method {} ({})", m.name, params))?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn event_decl(&mut self, e: &EventDecl) -> fmt::Result {
+        self.line(format!("EventDecl {}", e.name))?;
+        self.with_indent(|this| {
+            for f in &e.fields {
+                let mut type_str = f.type_ann.as_ref().map(|t| format!(": {}", t)).unwrap_or_default();
+                if f.optional {
+                    type_str.push('?');
+                }
+                this.line(format!("Field {}{}", f.name, type_str))?;
+            }
+            for h in &e.handlers {
+                match h {
+                    EventHandler::Block { param, guard, body, .. } => {
+                        if let Some(g) = guard {
+                            this.line(format!("Handler ({}) where ...", param))?;
+                            this.with_indent(|this| {
+                                this.line("Guard")?;
+                                this.with_indent(|this| this.expr(g))?;
+                                this.line("Body")?;
+                                this.with_indent(|this| this.block(body))
+                            })?;
+                        } else {
+                            this.line(format!("Handler ({})", param))?;
+                            this.with_indent(|this| this.block(body))?;
+                        }
+                    }
+                    EventHandler::Pipeline { param, pipeline, .. } => {
+                        this.line(format!("HandlerPipeline ({})", param))?;
+                        this.with_indent(|this| this.expr(pipeline))?;
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn database_config(&mut self, db: &DatabaseConfig) -> fmt::Result {
+        self.line("DatabaseConfig")?;
+        self.with_indent(|this| {
+            this.line("URL")?;
+            this.with_indent(|this| this.expr(&db.url_expr))?;
+            if let Some(max) = &db.max_connections_expr {
+                this.line("MaxConnections")?;
+                this.with_indent(|this| this.expr(max))?;
+            }
+            Ok(())
         })
     }
 
@@ -318,9 +396,15 @@ impl<'a> Formatter<'a> {
                 self.line("Loop")?;
                 self.with_indent(|this| this.block(body))
             }
-            Stmt::EmitEvent { .. } => {
-                self.line("EmitEvent")?;
-                Ok(())
+            Stmt::EmitEvent { event_name, fields, .. } => {
+                self.line(format!("EmitEvent {}", event_name))?;
+                self.with_indent(|this| {
+                    for (k, v) in fields {
+                        this.line(format!("Field {}", k))?;
+                        this.with_indent(|this| this.expr(v))?;
+                    }
+                    Ok(())
+                })
             }
             Stmt::Defer { body, .. } => {
                 self.line("Defer")?;

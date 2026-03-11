@@ -28,11 +28,10 @@ struct PooledConnGuard {
 
 impl Drop for PooledConnGuard {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            if let Ok(mut lock) = self.idle_conns.lock() {
+        if let Some(conn) = self.conn.take()
+            && let Ok(mut lock) = self.idle_conns.lock() {
                 lock.push(conn);
             }
-        }
     }
 }
 
@@ -424,7 +423,7 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
 
             match stmt.next() {
                 Ok(State::Row) => {
-                    let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+                    let names: Vec<String> = stmt.column_names().to_vec();
                     Ok(Some(read_row_send(&stmt, &names)))
                 }
                 Ok(State::Done) => Ok(None),
@@ -477,7 +476,7 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
                 .map_err(|e| format!("Prepare error: {}", e))?;
             bind_params(&mut stmt, &params)?;
 
-            let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+            let names: Vec<String> = stmt.column_names().to_vec();
             let mut results = Vec::new();
 
             loop {
@@ -538,7 +537,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
                 .map_err(|e| format!("Prepare error: {}", e))?;
             bind_params(&mut stmt, &params)?;
 
-            let names: Vec<String> = stmt.column_names().iter().cloned().collect();
+            let names: Vec<String> = stmt.column_names().to_vec();
             let mut results = Vec::new();
 
             loop {

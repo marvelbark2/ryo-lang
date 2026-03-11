@@ -49,7 +49,7 @@ impl EventBus {
                         shared.resolutions.clone(),
                         shared.call_resolutions.clone(),
                     );
-                    let _ = rt.block_on(exec.dispatch_event_from_send(&ev.event_name, &ev.fields));
+                    rt.block_on(exec.dispatch_event_from_send(&ev.event_name, &ev.fields));
                 });
             }
         });

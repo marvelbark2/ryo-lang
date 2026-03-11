@@ -28,15 +28,17 @@ stream fn _fib_recursive_v2(a: int, b: int) {
   emit from _fib_recursive_v2(b, a + b)
 }
 
+fn fib_stream_v2() {
+  return _fib_recursive_v2(1, 1)
+}
+
 // Public API
 fn fib_stream() {
   // Start the recursion with 0, 1
   return _fib_recursive(1, 1)
 }
 
-fn fib_stream_v2() {
-  return _fib_recursive_v2(1, 1)
-}
+
 
 fn fib_fast(n: int) {
   let a = 0
@@ -111,6 +113,13 @@ server {
     let result = fib_stream_v2() |> take(40)
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
+  }
+
+   get "/fib_stream_test" {
+    let now = clock()
+    let result = fib_stream_v2()
+    let elapsed = clock() - now
+    return json(result)
   }
 
   get "/fib_cache" {
