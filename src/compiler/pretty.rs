@@ -60,6 +60,9 @@ impl<'a> Formatter<'a> {
             if let Some(db) = &p.database {
                 this.database_config(db)?;
             }
+            if let Some(sched) = &p.schedule {
+                this.schedule_block(sched)?;
+            }
             for s in &p.structs {
                 this.struct_decl(s)?;
             }
@@ -82,7 +85,6 @@ impl<'a> Formatter<'a> {
         })
     }
 
-
     fn interface_decl(&mut self, i: &InterfaceDecl) -> fmt::Result {
         self.line(format!("InterfaceDecl {}", i.name))?;
         self.with_indent(|this| {
@@ -103,7 +105,11 @@ impl<'a> Formatter<'a> {
         self.line(format!("EventDecl {}", e.name))?;
         self.with_indent(|this| {
             for f in &e.fields {
-                let mut type_str = f.type_ann.as_ref().map(|t| format!(": {}", t)).unwrap_or_default();
+                let mut type_str = f
+                    .type_ann
+                    .as_ref()
+                    .map(|t| format!(": {}", t))
+                    .unwrap_or_default();
                 if f.optional {
                     type_str.push('?');
                 }
@@ -111,7 +117,9 @@ impl<'a> Formatter<'a> {
             }
             for h in &e.handlers {
                 match h {
-                    EventHandler::Block { param, guard, body, .. } => {
+                    EventHandler::Block {
+                        param, guard, body, ..
+                    } => {
                         if let Some(g) = guard {
                             this.line(format!("Handler ({}) where ...", param))?;
                             this.with_indent(|this| {
@@ -125,7 +133,9 @@ impl<'a> Formatter<'a> {
                             this.with_indent(|this| this.block(body))?;
                         }
                     }
-                    EventHandler::Pipeline { param, pipeline, .. } => {
+                    EventHandler::Pipeline {
+                        param, pipeline, ..
+                    } => {
                         this.line(format!("HandlerPipeline ({})", param))?;
                         this.with_indent(|this| this.expr(pipeline))?;
                     }
@@ -143,6 +153,31 @@ impl<'a> Formatter<'a> {
             if let Some(max) = &db.max_connections_expr {
                 this.line("MaxConnections")?;
                 this.with_indent(|this| this.expr(max))?;
+            }
+            Ok(())
+        })
+    }
+
+    fn schedule_block(&mut self, s: &ScheduleBlock) -> fmt::Result {
+        self.line("ScheduleBlock")?;
+        self.with_indent(|this| {
+            for task in &s.tasks {
+                let trigger_str = match &task.trigger {
+                    ScheduleTrigger::Every(v, unit) => {
+                        format!("Every({}{}) => emit {}", v, unit, task.event_name)
+                    }
+                    ScheduleTrigger::Cron(expr) => {
+                        format!("Cron({:?}) => emit {}", expr, task.event_name)
+                    }
+                };
+                this.line(trigger_str)?;
+                this.with_indent(|this| {
+                    for (name, expr) in &task.fields {
+                        this.line(format!("field {name}:"))?;
+                        this.with_indent(|this| this.expr(expr))?;
+                    }
+                    Ok(())
+                })?;
             }
             Ok(())
         })
@@ -396,7 +431,9 @@ impl<'a> Formatter<'a> {
                 self.line("Loop")?;
                 self.with_indent(|this| this.block(body))
             }
-            Stmt::EmitEvent { event_name, fields, .. } => {
+            Stmt::EmitEvent {
+                event_name, fields, ..
+            } => {
                 self.line(format!("EmitEvent {}", event_name))?;
                 self.with_indent(|this| {
                     for (k, v) in fields {
@@ -427,6 +464,28 @@ impl<'a> Formatter<'a> {
                         };
                         this.line(label)?;
                         this.with_indent(|this| this.expr(&task.expr))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            Stmt::SetHeaders { fields, .. } => {
+                self.line("SetHeaders")?;
+                self.with_indent(|this| {
+                    for (key, val) in fields {
+                        this.line(format!("Header({:?})", key))?;
+                        this.with_indent(|this| this.expr(val))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            Stmt::SetCookies { entries, .. } => {
+                self.line("SetCookies")?;
+                self.with_indent(|this| {
+                    for entry in entries {
+                        this.line(format!("Cookie({})", entry.name))?;
+                        this.with_indent(|this| this.expr(&entry.value))?;
                     }
                     Ok(())
                 })
@@ -579,6 +638,18 @@ impl<'a> Formatter<'a> {
             ExprKind::Stream(body) => {
                 self.line("Stream")?;
                 self.with_indent(|this| this.block(body))
+            }
+            ExprKind::ParallelStream {
+                source,
+                param,
+                body,
+                ..
+            } => {
+                self.line(format!("ParallelStream({})", param))?;
+                self.with_indent(|this| {
+                    this.expr(source)?;
+                    this.block(body)
+                })
             }
             ExprKind::Lambda(params, body) => {
                 self.line(format!("Lambda({})", params.join(", ")))?;

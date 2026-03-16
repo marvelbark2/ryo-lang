@@ -51,6 +51,7 @@ pub fn to_json(v: &Value) -> Result<String, String> {
         ValueKind::Stream(_) => return Err("json() cannot serialize Stream".into()),
         ValueKind::Lambda(_) => return Err("json() cannot serialize Lambda".into()),
         ValueKind::LazyStream(_) => return Err("json() cannot serialize LazyStream".into()),
+        ValueKind::VmClosure(_) => return Err("json() cannot serialize VmClosure".into()),
     })
 }
 

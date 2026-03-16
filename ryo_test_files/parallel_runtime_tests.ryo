@@ -11,20 +11,24 @@
 //   elapsed = clock() - start
 
 fn heavy_a() {
+    print("heavy_a starting")
     let sum = 0
     for i in range(0, 5) {
         sleep(100)
         sum = sum + i
     }
+    print("heavy_a done")
     return sum
 }
 
 fn heavy_b() {
+    print("heavy_b starting")
     let sum = 0
     for i in range(0, 5) {
         sleep(150)
         sum = sum + i
     }
+    print("heavy_b done")
     return sum
 }
 

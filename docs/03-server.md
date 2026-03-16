@@ -265,6 +265,65 @@ get "/api/users" (req) {
 
 ---
 
+## Parallel Streaming
+
+Use `parallel()` inside a route to process a list of items concurrently and stream results back to the client as a chunked JSON array. Workers run on separate threads; the response begins flowing before all workers are done.
+
+```ryo
+get "/process" {
+    let items = db.query("SELECT * FROM jobs WHERE status = 'pending'")
+
+    let results = parallel(items, limit: 8, keep_order: false) { item =>
+        // Each worker may emit multiple times
+        emit { id: item.id, status: "started" }
+        let out = run_job(item)
+        emit { id: item.id, result: out }
+    }
+
+    return json(results)  // Transfer-Encoding: chunked JSON array
+}
+```
+
+### Options
+
+| Option       | Default   | Description                                                    |
+| ------------ | --------- | -------------------------------------------------------------- |
+| `limit`      | CPU cores | Maximum concurrent workers                                     |
+| `keep_order` | `true`    | `true` → items arrive in source order; `false` → fastest-first |
+
+### Ordering
+
+```ryo
+// Ordered — results match input order regardless of worker timing
+let out = parallel(items, limit: 4, keep_order: true) { item =>
+    sleep(item.delay)
+    emit item
+}
+
+// Unordered — fastest workers arrive first, lower latency-to-first-byte
+let out = parallel(items, limit: 4, keep_order: false) { item =>
+    sleep(item.delay)
+    emit item
+}
+```
+
+### Per-item error handling
+
+```ryo
+let out = parallel(items, limit: 4) { item =>
+    let data = fetch(item.url) catch (err) {
+        emit { id: item.id, error: err.message }
+        return  // skip this item, stream continues
+    }
+    emit { id: item.id, data: data }
+}
+return json(out)
+```
+
+> **HTTP contract:** `json(LazyStream)` automatically sets `Transfer-Encoding: chunked`, writes `[` before the first item, `,` between items, and `]` after the last item. The TCP connection is flushed after each chunk.
+
+---
+
 ## Events & EventBus
 
 Events let you decouple business logic from request handling. When you `emit` an event inside a server route, the response returns immediately — handlers run **concurrently in the background** via a built-in EventBus.

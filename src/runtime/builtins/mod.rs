@@ -1,5 +1,6 @@
 pub mod core;
 pub mod db;
+pub mod file;
 pub mod json;
 pub mod math;
 pub mod orm;
@@ -49,6 +50,9 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
     if name.starts_with("__time_") {
         return time::call(name, args);
     }
+    if name.starts_with("__file_") {
+        return file::call(name, args);
+    }
     None
 }
 
@@ -71,15 +75,19 @@ pub fn is_builtin(name: &str) -> bool {
             | "sum"
             | "count"
             | "each"
+            | "sort"
             | "sleep"
             | "raw"
             | "redirect"
             | "memory_usage"
+            | "gc"
+            | "gc_count"
     ) || name.starts_with("__math_")
         || name.starts_with("__socket_")
         || name.starts_with("__sqlite_")
         || name.starts_with("__orm_")
         || name.starts_with("__time_")
+        || name.starts_with("__file_")
 }
 
 /// Builtins that must never be used as variable names (assignment targets).

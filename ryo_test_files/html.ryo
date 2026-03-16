@@ -1,8 +1,7 @@
 // ─── HTML Feature Showcase ───────────────────────────────────
 // Runnable examples of every html { } feature.
-
+import time from "std/time"
 // ── Components ───────────────────────────────────────────────
-
 fn Layout(title, children) {
   return html {
     <html>

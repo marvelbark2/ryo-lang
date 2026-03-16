@@ -57,6 +57,7 @@ Fill the gaps in control flow and error handling.
 | `+=` compound assignment                   | ✅ Done | P0     |
 | `stream { emit }` lazy generators          | ✅ Done | P0     |
 | `emit` / `emit from`                       | ✅ Done | P0     |
+| `parallel()` concurrent stream blocks      | ✅ Done | P0     |
 | `\|>` pipe operator                        | ✅ Done | P0     |
 | `take()` builtin for streams/arrays        | ✅ Done | P0     |
 | `list.push()` method                       | ✅ Done | P0     |

@@ -57,7 +57,8 @@ pub struct CompiledCache {
 
 /// Compile all routes + registered functions in **one pass** and return a
 /// pre-linked `CompiledCache` ready to inject into any `Vm`.
-/// Returns `None` if any compilation fails (VM path not feasible).
+/// Routes or functions that fail to compile are skipped — the VM will
+/// fall back to the tree-walk interpreter for those at request time.
 pub fn compile_fn_expr_all_routes(
     routes: &[RouteDecl],
     funcs: &Arc<FunctionRegistry>,
@@ -72,7 +73,7 @@ pub fn compile_fn_expr_all_routes(
                 let key = (r.handler.span.start, r.handler.span.end);
                 route_chunks.insert(key, Arc::new(chunk));
             }
-            Err(_) => return None,
+            Err(_) => { /* skip — this route will use the interpreter */ }
         }
     }
 
@@ -84,14 +85,20 @@ pub fn compile_fn_expr_all_routes(
                 chunk.optimize();
                 fn_chunks[idx] = Some(Arc::new(chunk));
             }
-            Err(_) => return None,
+            Err(_) => { /* skip — VM will error if called from a compiled route */ }
         }
     }
 
-    Some(CompiledCache {
-        route_chunks,
-        fn_chunks,
-    })
+    // Return the cache even if some routes/functions failed — the ones
+    // that did compile will benefit from the fast VM path.
+    if route_chunks.is_empty() && fn_chunks.iter().all(|c| c.is_none()) {
+        None
+    } else {
+        Some(CompiledCache {
+            route_chunks,
+            fn_chunks,
+        })
+    }
 }
 
 struct LoopContext {
@@ -374,13 +381,24 @@ impl Compiler {
                 Some(*span),
             )),
 
-            Stmt::Throw { span, .. } => Err(VmCompileError::new(
-                "VM does not support 'throw' yet",
-                Some(*span),
-            )),
+            Stmt::Throw { value, span } => {
+                self.compile_expr(value)?;
+                self.chunk.write(OpCode::Throw, Some(*span));
+                Ok(())
+            }
 
             Stmt::Parallel { span, .. } => Err(VmCompileError::new(
                 "VM does not support 'parallel' yet",
+                Some(*span),
+            )),
+
+            Stmt::SetHeaders { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'headers { }' yet; use the tree-walk executor",
+                Some(*span),
+            )),
+
+            Stmt::SetCookies { span, .. } => Err(VmCompileError::new(
+                "VM does not support 'cookies { }' yet; use the tree-walk executor",
                 Some(*span),
             )),
         }
@@ -481,9 +499,18 @@ impl Compiler {
                     self.compile_expr(arg)?;
                 }
                 if let ExprKind::Ident(name) = &callee.kind {
-                    let si = self.chunk.intern_string(name);
-                    self.chunk
-                        .write(OpCode::CallName(si, args.len() as u8), Some(expr.span));
+                    // If the name resolves to a local, it may hold a closure value —
+                    // emit GetLocal + CallVal so the VM dispatches dynamically.
+                    if let Some(slot) = self.resolve_local(name) {
+                        self.chunk.write(OpCode::GetLocal(slot), Some(expr.span));
+                        self.chunk
+                            .write(OpCode::CallVal(args.len() as u8), Some(expr.span));
+                    } else {
+                        // Unlinked global / builtin call.
+                        let si = self.chunk.intern_string(name);
+                        self.chunk
+                            .write(OpCode::CallName(si, args.len() as u8), Some(expr.span));
+                    }
                 } else if let ExprKind::Member(recv_expr, method) = &callee.kind {
                     self.compile_expr(recv_expr)?;
                     let si = self.chunk.intern_string(method);
@@ -491,6 +518,12 @@ impl Compiler {
                         OpCode::CallNative(si, args.len() as u8),
                         Some(recv_expr.span),
                     );
+                } else if let ExprKind::Lambda(_, _) = &callee.kind {
+                    // Immediately-invoked lambda: compile it (pushes a VmClosure),
+                    // then call it with the args already on the stack.
+                    self.compile_expr(callee)?;
+                    self.chunk
+                        .write(OpCode::CallVal(args.len() as u8), Some(expr.span));
                 } else {
                     println!(
                         "Unsupported callee expression in VM compiler: {:?}",
@@ -641,11 +674,36 @@ impl Compiler {
                 let end_ip = self.chunk.code.len();
                 self.chunk.patch_jump(jump_end, end_ip);
             }
-            ExprKind::Pipe(_, _) => {
-                return Err(VmCompileError::new(
-                    "VM does not support pipe operator yet",
-                    Some(expr.span),
-                ));
+            ExprKind::Pipe(left, right) => {
+                // Push left value as the first argument, then compile the RHS call.
+                self.compile_expr(left)?;
+                if let ExprKind::Call(callee, args) = &right.kind {
+                    for a in args {
+                        self.compile_expr(a)?;
+                    }
+                    let total_arity = (args.len() + 1) as u8;
+                    if let ExprKind::Ident(name) = &callee.kind {
+                        if let Some(slot) = self.resolve_local(name) {
+                            self.chunk.write(OpCode::GetLocal(slot), Some(expr.span));
+                            self.chunk
+                                .write(OpCode::CallVal(total_arity), Some(expr.span));
+                        } else {
+                            let si = self.chunk.intern_string(name);
+                            self.chunk
+                                .write(OpCode::CallName(si, total_arity), Some(expr.span));
+                        }
+                    } else {
+                        return Err(VmCompileError::new(
+                            "Pipe RHS callee must be an identifier",
+                            Some(expr.span),
+                        ));
+                    }
+                } else {
+                    return Err(VmCompileError::new(
+                        "Pipe RHS must be a call expression",
+                        Some(expr.span),
+                    ));
+                }
             }
             ExprKind::Stream(_) => {
                 return Err(VmCompileError::new(
@@ -653,29 +711,69 @@ impl Compiler {
                     Some(expr.span),
                 ));
             }
-            ExprKind::Lambda(_, _) => {
+            ExprKind::ParallelStream { .. } => {
                 return Err(VmCompileError::new(
-                    "VM does not support lambda expressions yet",
+                    "VM does not support parallel stream expressions yet",
                     Some(expr.span),
                 ));
             }
-            ExprKind::StructInit(_, _) => {
-                return Err(VmCompileError::new(
-                    "VM does not support struct init yet",
+            ExprKind::Lambda(params, body) => {
+                // Collect all outer locals referenced inside the lambda body
+                // that are not the lambda's own params.
+                let param_set: std::collections::HashSet<&str> =
+                    params.iter().map(|s| s.as_str()).collect();
+                let mut captures: Vec<(String, u16)> = Vec::new();
+                collect_free_vars(body, &param_set, self, &mut captures);
+                // Deduplicate while preserving order.
+                captures.dedup_by_key(|(name, _)| name.clone());
+
+                // Build the sub-chunk: params first, then captured upvalues.
+                let mut all_params = params.clone();
+                let upvalue_names: Vec<String> = captures.iter().map(|(n, _)| n.clone()).collect();
+                all_params.extend(upvalue_names.clone());
+
+                let mut sub = Compiler::new(all_params);
+                sub.compile_expr(body)?;
+                if !ends_with_return(&sub.chunk) {
+                    sub.chunk.write(OpCode::Return, Some(expr.span));
+                }
+                sub.chunk.local_count = sub.next_local;
+
+                let closure_chunk = Arc::new(sub.chunk);
+                let ci = self.chunk.add_closure(closure_chunk);
+
+                // Push captured values onto the stack (upvalues).
+                for (_, slot) in &captures {
+                    self.chunk.write(OpCode::GetLocal(*slot), Some(expr.span));
+                }
+
+                self.chunk.write(
+                    OpCode::MakeLambda(ci, captures.len() as u8),
                     Some(expr.span),
-                ));
+                );
             }
-            ExprKind::FieldAssign(_, _, _) => {
-                return Err(VmCompileError::new(
-                    "VM does not support field assignment yet",
-                    Some(expr.span),
-                ));
+            ExprKind::StructInit(type_name, field_exprs) => {
+                let mut field_names = Vec::with_capacity(field_exprs.len());
+                for (name, val_expr) in field_exprs {
+                    field_names.push(name.clone());
+                    self.compile_expr(val_expr)?;
+                }
+                let name_idx = self.chunk.intern_string(type_name);
+                let ki = self.chunk.add_map_keys(field_names);
+                self.chunk
+                    .write(OpCode::MakeStruct(name_idx, ki), Some(expr.span));
             }
-            ExprKind::IndexAssign(_, _, _) => {
-                return Err(VmCompileError::new(
-                    "VM does not support index assignment yet",
-                    Some(expr.span),
-                ));
+            ExprKind::FieldAssign(obj, field, rhs) => {
+                self.compile_expr(obj)?;
+                self.compile_expr(rhs)?;
+                let si = self.chunk.intern_string(field);
+                self.chunk.write(OpCode::SetField(si), Some(expr.span));
+            }
+            ExprKind::IndexAssign(obj, idx, rhs) => {
+                self.compile_expr(obj)?;
+                self.compile_expr(idx)?;
+                self.compile_expr(rhs)?;
+                self.chunk.write(OpCode::SetIndex, Some(expr.span));
             }
             ExprKind::Html(_) => {
                 return Err(VmCompileError::new(
@@ -746,3 +844,163 @@ impl Compiler {
 }
 
 // ends_with_return is now defined at the top of the file.
+
+/// Walk an expression and collect all free variables (identifiers that resolve
+/// to outer locals in `outer` but are not in `bound`).  Results are in
+/// encounter order; the caller deduplicates.
+fn collect_free_vars(
+    expr: &crate::compiler::ast::Expr,
+    bound: &std::collections::HashSet<&str>,
+    outer: &Compiler,
+    out: &mut Vec<(String, u16)>,
+) {
+    use ExprKind::*;
+    match &expr.kind {
+        Ident(name) => {
+            if !bound.contains(name.as_str()) {
+                if let Some(slot) = outer.resolve_local(name) {
+                    out.push((name.clone(), slot));
+                }
+            }
+        }
+        Unary(_, rhs) => collect_free_vars(rhs, bound, outer, out),
+        Binary(l, _, r) | Coalesce(l, r) | Pipe(l, r) => {
+            collect_free_vars(l, bound, outer, out);
+            collect_free_vars(r, bound, outer, out);
+        }
+        Assign(_, rhs) => {
+            collect_free_vars(rhs, bound, outer, out);
+        }
+        FieldAssign(obj, _, rhs) => {
+            collect_free_vars(obj, bound, outer, out);
+            collect_free_vars(rhs, bound, outer, out);
+        }
+        IndexAssign(obj, idx, rhs) => {
+            collect_free_vars(obj, bound, outer, out);
+            collect_free_vars(idx, bound, outer, out);
+            collect_free_vars(rhs, bound, outer, out);
+        }
+        Member(obj, _) | OptMember(obj, _) => collect_free_vars(obj, bound, outer, out),
+        Index(obj, idx) => {
+            collect_free_vars(obj, bound, outer, out);
+            collect_free_vars(idx, bound, outer, out);
+        }
+        Call(callee, args) => {
+            collect_free_vars(callee, bound, outer, out);
+            for a in args {
+                collect_free_vars(a, bound, outer, out);
+            }
+        }
+        List(items) => {
+            for i in items {
+                collect_free_vars(i, bound, outer, out);
+            }
+        }
+        Map(entries) => {
+            for (_, v) in entries {
+                collect_free_vars(v, bound, outer, out);
+            }
+        }
+        InterpolatedStr(parts) => {
+            for p in parts {
+                collect_free_vars(p, bound, outer, out);
+            }
+        }
+        Lambda(inner_params, body) => {
+            // Inner lambda — its params shadow outer names.  Build an
+            // extended bound set and recurse.
+            let mut inner_bound = bound.clone();
+            for p in inner_params {
+                inner_bound.insert(p.as_str());
+            }
+            collect_free_vars(body, &inner_bound, outer, out);
+        }
+        Catch(try_expr, handler) => {
+            collect_free_vars(try_expr, bound, outer, out);
+            match handler {
+                crate::compiler::ast::CatchHandler::Arrow(param, e) => {
+                    let mut inner = bound.clone();
+                    if let Some(p) = param {
+                        inner.insert(p.as_str());
+                    }
+                    collect_free_vars(e, &inner, outer, out);
+                }
+                crate::compiler::ast::CatchHandler::Block(param, block) => {
+                    let mut inner = bound.clone();
+                    if let Some(p) = param {
+                        inner.insert(p.as_str());
+                    }
+                    for stmt in &block.stmts {
+                        collect_free_vars_stmt(stmt, &inner, outer, out);
+                    }
+                }
+            }
+        }
+        Match { value, arms } => {
+            collect_free_vars(value, bound, outer, out);
+            for (_, arm_expr) in arms {
+                collect_free_vars(arm_expr, bound, outer, out);
+            }
+        }
+        StructInit(_, fields) => {
+            for (_, v) in fields {
+                collect_free_vars(v, bound, outer, out);
+            }
+        }
+        // Leaf expressions with no sub-expressions.
+        Null | Bool(_) | Number(_) | Str(_) => {}
+        // Not supported in VM anyway; just skip.
+        _ => {}
+    }
+}
+
+fn collect_free_vars_stmt(
+    stmt: &crate::compiler::ast::Stmt,
+    bound: &std::collections::HashSet<&str>,
+    outer: &Compiler,
+    out: &mut Vec<(String, u16)>,
+) {
+    use crate::compiler::ast::Stmt::*;
+    match stmt {
+        Expr { expr, .. } | Return { value: expr, .. } | Throw { value: expr, .. } => {
+            collect_free_vars(expr, bound, outer, out);
+        }
+        Let { init, .. } => collect_free_vars(init, bound, outer, out),
+        Block(b) => {
+            for s in &b.stmts {
+                collect_free_vars_stmt(s, bound, outer, out);
+            }
+        }
+        If {
+            cond, then_, else_, ..
+        } => {
+            collect_free_vars(cond, bound, outer, out);
+            for s in &then_.stmts {
+                collect_free_vars_stmt(s, bound, outer, out);
+            }
+            if let Some(b) = else_ {
+                for s in &b.stmts {
+                    collect_free_vars_stmt(s, bound, outer, out);
+                }
+            }
+        }
+        While { cond, body, .. } => {
+            collect_free_vars(cond, bound, outer, out);
+            for s in &body.stmts {
+                collect_free_vars_stmt(s, bound, outer, out);
+            }
+        }
+        Loop { body, .. } => {
+            for s in &body.stmts {
+                collect_free_vars_stmt(s, bound, outer, out);
+            }
+        }
+        ForIn { iterable, body, .. } => {
+            collect_free_vars(iterable, bound, outer, out);
+            for s in &body.stmts {
+                collect_free_vars_stmt(s, bound, outer, out);
+            }
+        }
+        _ => {}
+    }
+}

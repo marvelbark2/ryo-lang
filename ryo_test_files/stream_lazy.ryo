@@ -1,3 +1,4 @@
+import math from "std/math"
 // ─── Lazy Stream Pipeline Tests ───
 
 // Infinite naturals stream
@@ -29,6 +30,21 @@ fn small() {
   }
 }
 
+stream fn server_stats() {
+    while true {
+      emit { cpu: math.random(), ram: math.random() }
+      sleep(1000) // sleep for 1 second
+    }
+}
+
+stream fn slow_numbers() {
+  emit 1
+  sleep(1000) // Pause
+  emit 2
+  sleep(1000) // Pause
+  emit 3
+}
+
 
 
 server {
@@ -51,6 +67,15 @@ server {
       let result = fibs() |> map(x => x * 2) |> take(10)
       let elapsed = clock() - now
       return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/stats/live" {
+    let stats_stream = server_stats()
+    return json(stats_stream)  // Ryo will stream this response as items are emitted
+  }
+
+  get "/stream-test" {
+    return json(slow_numbers())
   }
 
   get "/t" {

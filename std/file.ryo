@@ -1,0 +1,165 @@
+// ─── std/file ─────────────────────────────────────────────────
+// File system standard library for Ryo.
+// All OS operations delegate to __file_* native intrinsics.
+// ──────────────────────────────────────────────────────────────
+
+// ── FileStat ──────────────────────────────────────────────────
+
+struct FileStat {
+  path:       str,
+  name:       str,
+  extension:  str,
+  size:       num,
+  modified:   str,
+  is_file:    bool,
+  is_dir:     bool,
+  is_symlink: bool
+}
+
+// ── File ──────────────────────────────────────────────────────
+
+struct File {
+  path:   str,
+  mode:   str,
+  handle: any,
+  open:   bool
+}
+
+// Read entire contents into a string.
+fn (self: File) read() {
+  if !self.open { return null }
+  return __file_read_all(self.handle)
+}
+
+// Write text (truncates; only valid in "w" mode).
+fn (self: File) write(content) {
+  if !self.open { return null }
+  __file_write(self.handle, content)
+}
+
+// Append text (only valid in "a" mode).
+fn (self: File) append(content) {
+  if !self.open { return null }
+  __file_append(self.handle, content)
+}
+
+// Release the OS handle.
+fn (self: File) close() {
+  if self.open {
+    __file_close(self.handle)
+    self.open = false
+  }
+}
+
+// ── lines() ── lazy line stream ──────────────────────────────
+//
+// Returns a stream that yields one line at a time (newline stripped).
+// Only ONE line is ever in memory — perfect for huge files.
+//
+// Example:
+//   let f = open("app.log")
+//   let errors = f.lines()
+//       |> filter(line => line.contains("ERROR"))
+//       |> map(line => parse_log(line))
+//   for error in errors {
+//       db.save(error)    // ~1 KB max Ryo heap at any point
+//   }
+//   f.close()
+//
+fn (self: File) lines() {
+  if !self.open { return null }
+  let handle = self.handle
+  return stream {
+    loop {
+      let line = __file_read_line(handle)
+      if line == null { break }
+      emit line
+    }
+  }
+}
+
+// ── Constructor ───────────────────────────────────────────────
+// mode: "r" = read (default), "w" = write/truncate, "a" = append
+
+fn open(path, mode) {
+  if mode == null { mode = "r" }
+  let handle = __file_open(path, mode)
+  if handle == null { return null }
+  return File {
+    path:   path,
+    mode:   mode,
+    handle: handle,
+    open:   true
+  }
+}
+
+// ── One-shot helpers (no File handle needed) ──────────────────
+
+// Read entire file as UTF-8 string.
+fn read(path) {
+  return __file_read_all_path(path)
+}
+
+// Read file as list of byte values (0–255).
+fn read_bytes(path) {
+  return __file_read_bytes(path)
+}
+
+// Write/overwrite a file.
+fn write(path, content) {
+  __file_write_all(path, content)
+}
+
+// Append to file (creates if missing).
+fn append(path, content) {
+  __file_append_all(path, content)
+}
+
+// ── File-system utilities ─────────────────────────────────────
+
+fn exists(path) {
+  return __file_exists(path)
+}
+
+fn remove(path) {
+  __file_remove(path)
+}
+
+fn copy(src, dst) {
+  __file_copy(src, dst)
+}
+
+fn rename(src, dst) {
+  __file_rename(src, dst)
+}
+
+// Create directory and all parents.
+fn mkdir(path) {
+  __file_mkdir(path)
+}
+
+// Remove directory tree recursively.
+fn rmdir(path) {
+  __file_rmdir(path)
+}
+
+// List directory entries (sorted, names only — not full paths).
+fn list(path) {
+  return __file_list(path)
+}
+
+// File metadata.
+fn stat(path) {
+  let raw = __file_stat(path)
+  if raw == null { return null }
+  return FileStat {
+    path:       raw.path,
+    name:       raw.name,
+    extension:  raw.extension,
+    size:       raw.size,
+    modified:   raw.modified,
+    is_file:    raw.is_file,
+    is_dir:     raw.is_dir,
+    is_symlink: raw.is_symlink
+  }
+}

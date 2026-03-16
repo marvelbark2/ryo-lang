@@ -1,0 +1,114 @@
+// ─── headers & cookies feature showcase ───────────────────────
+//
+// Demonstrates:
+//   1. headers { }       — set response headers
+//   2. cookies { }       — set response cookies with options
+//   3. headers: Type     — inject request headers into scope
+//   4. cookies: Type     — inject request cookies into scope
+//   5. Combined usage on the same route
+//
+// Run:
+//   cargo run -- ryo_test_files/headers_cookies.ryo serve --port 8080
+//
+// Test:
+//   curl -v http://localhost:8080/ping
+//   curl -v -X POST http://localhost:8080/login
+//   curl -v http://localhost:8080/me -H "Cookie: session=abc123"
+//   curl -v http://localhost:8080/whoami -H "x-user-id: 42" -H "x-role: admin"
+//   curl -v http://localhost:8080/refresh -H "Cookie: session=abc123"
+//   curl -v -X POST http://localhost:8080/logout
+//   curl -v http://localhost:8080/api/data
+
+type RequestCookies { session: string }
+type SessionCookies { session: string }
+type RequestHeaders { x_user_id: string, x_role: string }
+
+server {
+
+    // ── 1. Set response headers ─────────────────────────────────
+    get "/ping" {
+        headers {
+            "X-Powered-By": "Ryo"
+            "Cache-Control": "no-store"
+            "X-Response-Time": "fast"
+        }
+
+        return json({ ok: true, message: "pong" })
+    }
+
+    // ── 2. Set cookies on login (with options) ──────────────────
+    post "/login" {
+        cookies {
+            session: "abc123" (http_only: true, secure: false, max_age: 3600, path: "/")
+            theme:   "dark"   (max_age: 86400)
+        }
+
+        headers {
+            "X-Auth-Status": "ok"
+        }
+
+        return json({ ok: true, message: "logged in" })
+    }
+
+    // ── 3. Inject request cookies into scope ────────────────────
+    //    `cookies` map is populated from the request Cookie header.
+    //    Only extracted when the route declares cookies: <Type>.
+    get "/me" cookies: RequestCookies {
+        let session = cookies.session
+
+        if session == null {
+            return json({ ok: false, error: "no session cookie" })
+        }
+
+        return json({ ok: true, session: session })
+    }
+
+    // ── 4. Inject request headers into scope ────────────────────
+    //    `headers` map is populated from all request headers.
+    //    Only extracted when the route declares headers: <Type>.
+    get "/whoami" headers: RequestHeaders {
+        let user_id = headers.x_user_id
+        let role    = headers.x_role
+
+        return json({
+            ok:      true,
+            user_id: user_id,
+            role:    role
+        })
+    }
+
+    // ── 5. Read request cookie + rotate it ─────────────────────
+    get "/refresh" cookies: SessionCookies {
+        let old_session = cookies.session
+
+        if old_session == null {
+            return json({ ok: false, error: "not logged in" })
+        }
+
+        cookies {
+            session: "new-rotated-token" (http_only: true, max_age: 3600, path: "/")
+        }
+
+        return json({ ok: true, rotated: true, previous: old_session })
+    }
+
+    // ── 6. Logout: expire the cookie with max_age: 0 ───────────
+    post "/logout" {
+        cookies {
+            session: "" (http_only: true, max_age: 0, path: "/")
+        }
+
+        return json({ ok: true, message: "logged out" })
+    }
+
+    // ── 7. CORS headers ─────────────────────────────────────────
+    get "/api/data" {
+        headers {
+            "Access-Control-Allow-Origin":  "*"
+            "Access-Control-Allow-Methods": "GET, POST"
+            "Content-Type":                 "application/json"
+        }
+
+        return json({ data: [1, 2, 3] })
+    }
+}

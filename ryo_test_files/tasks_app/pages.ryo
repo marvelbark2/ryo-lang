@@ -560,7 +560,7 @@ fn render_pipeline_demo() {
             @for val in slow_fibonacci(20, 700) {
               <tr><td>${val[0]}</td><td>${val[1]}</td></tr>
             } else {
-              <tr id="ryo-content-1"><td colspan="2">Loading...</td></tr>
+              <tr><td colspan="2">Loading...</td></tr>
             }
           }
         </table>

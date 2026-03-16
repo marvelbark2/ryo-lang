@@ -27,9 +27,10 @@ fn busy_loop(n) {
 }
 
 // Optional: recursion stress (use carefully in load tests)
+// TODO: recursive calls require adding `return` keyword
 fn fib(n) {
   if n <= 1 { return n }
-  fib(n - 1) + fib(n - 2)
+  return fib(n - 1) + fib(n - 2)
 }
 
 // --- Server ---
@@ -55,7 +56,18 @@ server {
     let name = req.query.name
     let n = req.query.n
     let who = name ?? "world"
-    let times = to_number(n ?? "1") catch => 1
+
+    // TODO: Stabilize catch handling, accept all cases needed
+    /**
+    * why if returns value and not statement, not working -> returns statement!
+    */
+    let times = to_number(n) catch (err) {
+      if err.code == "RUNTIME_ERROR" {
+        1
+      } else {
+        return json({ error: "invalid number for 'n'" })
+      }
+    }
 
     return json({
       hello: $"Hello {who}",
@@ -80,14 +92,14 @@ server {
 
   // 5) “Medium” payload (bigger JSON, more allocations)
   // Example: /payload?size=200 (TODO, push method for arrays)
-  /**
+  
   get "/payload" (req) {
     let sz = to_number(req.query.size ?? "50") catch => 50
 
     let items = []
     let i = 0
     while i < sz {
-      items = push(items, {
+      items.push({
         id: i,
         label: $"item-{i}",
         ok: i % 2 == 0
@@ -100,12 +112,13 @@ server {
       items: items
     })
   }
-  */
+
   
 
   // Example: /fib?n=25
   get "/fib" (req) {
     let k = to_number(req.query.n ?? "20") catch => 20
+    print($"Calculating fib({k})...")
     let start = clock()
     let r = fib(k)
     let took = (clock() - start) * 1000

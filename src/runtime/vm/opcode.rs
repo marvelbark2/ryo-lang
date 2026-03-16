@@ -57,6 +57,34 @@ pub enum OpCode {
     Return,
     PushCatch(u32),
     PopCatch,
+    /// Pops N values (N = key-set length) from the stack and creates a struct instance.
+    /// `name_idx` → intern-string index for the struct type name.
+    /// `ki` → `Chunk::map_key_sets` index for the field names (in push order).
+    MakeStruct(u32, u32),
+    /// Create a closure value from a pre-compiled sub-chunk.
+    /// `ci` = index into `Chunk::closures`. `n_upvalues` upvalue `Value`s are
+    /// popped from the stack in order (first captured var deepest) and stored
+    /// in `VmClosure::upvalues`.
+    MakeLambda(u32, u8),
+    /// Call the closure (VmClosure) that is on top of the stack.
+    /// The compiler emits args first, then `GetLocal` for the closure,
+    /// so the stack looks like `[arg0, ..., arg_{n-1}, closure]`.
+    /// `n` is the number of user-supplied arguments (upvalues are spliced
+    /// in by the VM after popping the closure).
+    CallVal(u8),
+    /// Pops `value` from the stack, then writes it into the map/struct field
+    /// named by the string at `Chunk::strings[si]`.  The receiver object must
+    /// be stored in a local (read via `GetLocal`) or a global so the in-place
+    /// write propagates through the shared `Arc`.  Leaves `value` on the stack
+    /// (assignment is an expression that evaluates to the assigned value).
+    SetField(u32),
+    /// Pops `value`, `index`, `receiver` (in that order — receiver deepest).
+    /// Writes `receiver[index] = value` for lists (numeric index) and maps
+    /// (string key).  Leaves `value` on the stack.
+    SetIndex,
+    /// Pops the top-of-stack value and propagates it as a thrown error.
+    /// Caught by the nearest `PushCatch` frame; otherwise surfaces as `VmError`.
+    Throw,
 
     // ── Superinstructions ─────────────────────────────────────────────
     // Fused sequences identified by the peephole optimizer.

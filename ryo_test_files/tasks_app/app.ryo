@@ -88,17 +88,20 @@ server {
       return render_invalid_task()
     }
 
-  let task = find_task(state.db, task_id)
-  if task == null {
-    return render_missing_task(task_id)
-  }
+    let task = find_task(state.db, task_id)
+    if task == null {
+      return render_missing_task(task_id)
+    }
 
-  let updated = complete_task(state.db, task_id)
-
-   emit TaskCompleted {
+    let updated = complete_task(state.db, task_id)
+    
+    // TODO: init event like a struct too, error now: "Unknown struct 'TaskCompleted'"
+    let ev_task_completed = TaskCompleted {
       id: task_id,
       title: task.title
     }
+
+    emit ev_task_completed
 
     return render_task_completed(updated)
   }

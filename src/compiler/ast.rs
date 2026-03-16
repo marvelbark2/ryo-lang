@@ -30,6 +30,7 @@ pub struct Program {
     pub module_bindings: Vec<(String, Vec<String>)>,
     /// Optional top-level `database { url: "..." }` declaration.
     pub database: Option<DatabaseConfig>,
+    pub schedule: Option<ScheduleBlock>,
 }
 
 // ── Event-driven ──────────────────────────────────────────────
@@ -285,6 +286,8 @@ pub struct RouteDecl {
     pub method: HttpMethod,
     pub path: String,
     pub body_type: Option<String>,
+    pub headers_type: Option<String>,
+    pub cookies_type: Option<String>,
     pub handler: FnExpr,
     pub path_params: Vec<String>,
     pub query_params: Vec<String>,
@@ -463,6 +466,35 @@ pub enum Stmt {
         span: Span,
         tasks: Vec<ParallelTask>,
     },
+    /// `headers { "Key": expr, ... }` — sets response headers.
+    SetHeaders {
+        span: Span,
+        fields: Vec<(String, Expr)>,
+    },
+    /// `cookies { name: expr (options) }` — sets response cookies.
+    SetCookies {
+        span: Span,
+        entries: Vec<CookieEntry>,
+    },
+}
+
+/// A cookie attribute inside a `cookies { name: value (options) }` block.
+#[derive(Clone, Debug)]
+pub enum CookieOption {
+    HttpOnly(bool),
+    Secure(bool),
+    SameSite(String),
+    MaxAge(Expr),
+    Path(String),
+    Domain(String),
+}
+
+/// A single entry inside a `cookies { ... }` block.
+#[derive(Clone, Debug)]
+pub struct CookieEntry {
+    pub name: String,
+    pub value: Expr,
+    pub options: Vec<CookieOption>,
 }
 
 /// Classification of a statement inside a `parallel { }` block.
@@ -525,6 +557,19 @@ pub enum ExprKind {
     Pipe(Box<Expr>, Box<Expr>),     // expr |> expr (lazy pipeline)
     Stream(Block),                  // stream { ... emit ... }
     Lambda(Vec<String>, Box<Expr>), // x => expr  or  (x, y) => expr
+
+    /// `parallel(source, limit: N, keep_order: bool) { item => body }`
+    ///
+    /// Evaluates to a `LazyStream` of all values emitted by `body`.
+    /// Workers run concurrently (up to `limit`); ordering depends on `keep_order`.
+    ParallelStream {
+        source: Box<Expr>,
+        limit: Option<Box<Expr>>,
+        keep_order: bool,
+        param: String,
+        body: Block,
+    },
+
     Match {
         value: Box<Expr>,
         arms: Vec<(Pattern, Expr)>,
@@ -634,4 +679,24 @@ pub enum HtmlAttr {
     Static { name: String, value: String },
     /// `name={expr}` — dynamic attribute
     Dynamic { name: String, value: Expr },
+}
+#[derive(Debug, Clone)]
+pub struct ScheduleBlock {
+    pub span: Span,
+    pub tasks: Vec<ScheduleTask>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScheduleTask {
+    pub span: Span,
+    pub trigger: ScheduleTrigger,
+    /// The event to emit: name + field initializers (evaluated lazily at trigger time).
+    pub event_name: String,
+    pub fields: Vec<(String, Expr)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScheduleTrigger {
+    Every(f64, String), // e.g. 30, "s"
+    Cron(String),       // e.g. "* * * * *"
 }

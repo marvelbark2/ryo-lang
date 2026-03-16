@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use crate::core::span::Span;
 use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
-use std::collections::HashMap;
 
 use super::opcode::OpCode;
 
@@ -19,6 +21,8 @@ pub struct Chunk {
     string_index: HashMap<String, u32>,
     /// Key-set table for `MakeMap` instructions.
     pub map_key_sets: Vec<Vec<String>>,
+    /// Compiled sub-chunks for closure/lambda bodies.
+    pub closures: Vec<Arc<Chunk>>,
     pub local_count: usize,
 }
 
@@ -49,6 +53,13 @@ impl Chunk {
     pub fn add_map_keys(&mut self, keys: Vec<String>) -> u32 {
         let idx = self.map_key_sets.len() as u32;
         self.map_key_sets.push(keys);
+        idx
+    }
+
+    /// Store a closure (lambda sub-chunk), returning its index in `self.closures`.
+    pub fn add_closure(&mut self, chunk: Arc<Chunk>) -> u32 {
+        let idx = self.closures.len() as u32;
+        self.closures.push(chunk);
         idx
     }
 

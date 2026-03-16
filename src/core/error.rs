@@ -35,4 +35,5 @@ pub enum SemanticErrorCode {
     InvalidAssignmentTarget,
     IllegalParallelDependency,
     InterfaceComplianceError,
+    InvalidBodyOnGet,
 }

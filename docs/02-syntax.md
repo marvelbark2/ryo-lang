@@ -474,6 +474,94 @@ stream fn retry_delays(max_retries) {
 
 ---
 
+## Parallel Streams
+
+`parallel` iterates a list **concurrently** and returns a `LazyStream` of all values emitted by workers. It is an expression, so it can be assigned and passed to `json()`.
+
+### Syntax
+
+```ryo
+parallel(source, limit: N, keep_order: bool) { item =>
+    // body — may call emit zero or more times
+}
+```
+
+| Option       | Type | Default   | Meaning                                                      |
+| ------------ | ---- | --------- | ------------------------------------------------------------ |
+| `limit`      | int  | CPU cores | Max concurrent workers                                       |
+| `keep_order` | bool | `true`    | `true` → output matches input order; `false` → fastest-first |
+
+### Basic example
+
+```ryo
+let items = [1, 2, 3, 4, 5]
+
+let results = parallel(items, limit: 3) { item =>
+    emit { id: item, squared: item * item }
+}
+```
+
+### Multiple emits per item
+
+Each worker may call `emit` several times — useful for progress events:
+
+```ryo
+let results = parallel(items, limit: 3) { item =>
+    emit { id: item, status: "processing" }
+    let data = fetch_data(item)
+    emit { id: item, data: data }
+}
+```
+
+### Ordering modes
+
+```ryo
+// keep_order: true (default) — output follows input order
+let ordered = parallel(items, limit: 4, keep_order: true) { item =>
+    sleep(item.delay)
+    emit { id: item.id }
+}
+
+// keep_order: false — fastest workers emit first
+let fastest_first = parallel(items, limit: 4, keep_order: false) { item =>
+    sleep(item.delay)
+    emit { id: item.id }
+}
+```
+
+### HTTP streaming with `json()`
+
+When a route returns `json(parallel(...))`, the server sends the JSON array incrementally using **Transfer-Encoding: chunked** — clients can start consuming items before all workers finish:
+
+```ryo
+get "/jobs" {
+    let jobs = db.query("SELECT id, delay FROM jobs")
+
+    let results = parallel(jobs, limit: 8, keep_order: false) { job =>
+        let result = process(job)
+        emit { id: job.id, result: result }
+    }
+
+    return json(results)   // → chunked JSON array, one chunk per emit
+}
+```
+
+### Error handling inside workers
+
+Use `catch` to recover from errors for individual items without aborting the whole stream:
+
+```ryo
+let results = parallel(items, limit: 4) { item =>
+    let data = fetch(item) catch (err) {
+        emit { id: item, error: err.message }
+        return  // stop this worker, stream continues
+    }
+    emit { id: item, data: data }
+}
+```
+
+---
+
 ## Pipeline Builtins
 
 Pipeline builtins work with the `|>` pipe operator, lambdas, and both arrays and streams. On streams, `map` and `filter` build **lazy pipelines** — no values are computed until a terminal operation (`take`, `collect`, `sum`, `count`, `reduce`) forces evaluation.

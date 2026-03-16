@@ -63,6 +63,11 @@ type NewPostBody {
   title: str,
   body: str
 }
+
+fn map_id_user(id) {
+  print($"Mapping id {id} to user")
+  return User.find(id)
+}
 // ── Server ────────────────────────────────────────────────────
 server {
 
@@ -123,6 +128,13 @@ server {
     // Collect the lazy stream into a materialized list
     let lazy_admins = admins_stream |> map(x => x.name) |> collect()
     return json({ admins: lazy_admins })
+  }
+
+  get "/users/stream" {
+    let ids = [1, 2, 3, 4, 5]  // example user IDs to stream
+    let users_stream = ids |> filter(id => true) |> map(id => map_id_user(id))  // map IDs to User structs lazily
+    print($"fetching {ids.len()} users as a stream")
+    return json(users_stream)  // Ryo will stream this response as items are fetched
   }
 
   // ── UPDATE — change role and re-save ──────────────────────
@@ -228,7 +240,7 @@ server {
           .limit(10000)
           .cursor()
 
-      let result = users |> map(u => $"{u.name} ({u.email})")
+      let result = users |> filter(u => true) |> map(u => $"{u.name} ({u.email})")
 
       return json(result)
   }

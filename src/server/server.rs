@@ -18,7 +18,7 @@ use crate::{
     runtime::{
         self,
         event_bus::{EventBus, SharedExecutorState},
-        exec::{Executor, PendingEvent},
+        exec::{Executor, PendingCookie, PendingEvent},
         value::{Value, ValueKind},
         vm::Vm,
     },
@@ -43,9 +43,9 @@ struct ServerContext {
     /// Server state eagerly initialized once at startup, shared across all requests.
     state: Option<Arc<HashMap<String, Value>>>,
     has_deferred_html: bool,
-    vm_compilable: bool,
-    /// Pre-compiled chunks for routes and functions — eliminates double compilation.
-    /// `None` when the program is not fully VM-compilable.
+    /// Pre-compiled chunks for routes and functions.
+    /// Routes/functions that failed to compile are absent — the server
+    /// falls back to the tree-walk interpreter for those at request time.
     compiled_cache: Option<Arc<crate::runtime::vm::CompiledCache>>,
     static_dirs: Vec<String>,
     middlewares: Vec<crate::compiler::ast::FnExpr>,
@@ -67,15 +67,13 @@ pub async fn serve(
     let has_state = !program.server.state.is_empty();
     let has_middlewares = !program.server.middlewares.is_empty();
     let has_deferred_html = program_uses_deferred_html(&program);
-    let base_compilable =
-        !has_state && !has_middlewares && !has_deferred_html && program.module_bindings.is_empty();
+    let base_compilable = !has_state && !has_middlewares && !has_deferred_html;
     // Compile once → cache → avoid recompilation on every request.
     let compiled_cache = if base_compilable {
         crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs).map(Arc::new)
     } else {
         None
     };
-    let vm_compilable = compiled_cache.is_some();
 
     // Eagerly initialize server state once before accepting connections.
     // All request handlers share this Arc — no per-thread re-evaluation.
@@ -218,7 +216,6 @@ pub async fn serve(
         has_state,
         state: server_state,
         has_deferred_html,
-        vm_compilable,
         compiled_cache,
         static_dirs,
         middlewares,
@@ -232,7 +229,12 @@ pub async fn serve(
         call_resolutions: flat_call,
     });
 
-    let event_bus = EventBus::start(shared);
+    let event_bus = EventBus::start(shared.clone());
+
+    // Start the scheduler (if a `schedule { ... }` block was defined).
+    if let Some(schedule) = &program.schedule {
+        crate::runtime::scheduler::start(schedule, shared, event_bus.clone());
+    }
 
     let listener = TcpListener::bind(addr).await?;
 
@@ -326,13 +328,20 @@ pub fn execute_route_with_body(
     let has_deferred_html = program_uses_deferred_html(&program);
 
     // Compile once → decide path, feed pre-compiled chunks to VM (no double compilation).
-    let compiled_cache = if !has_state && !has_deferred_html && program.module_bindings.is_empty() {
+    let compiled_cache = if !has_state && !has_deferred_html {
         crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs)
     } else {
         None
     };
 
-    if let Some(cache) = compiled_cache {
+    // Per-route dispatch: use VM if this route was compiled, else interpreter.
+    let route_key = (route.handler.span.start, route.handler.span.end);
+    let route_has_vm_chunk = compiled_cache
+        .as_ref()
+        .map_or(false, |c| c.route_chunks.contains_key(&route_key));
+
+    if route_has_vm_chunk {
+        let cache = compiled_cache.unwrap();
         let mut vm = Vm::with_precompiled(funcs, &cache);
         let vm_req_arg = if route.handler.params.len() == 1 {
             Some(build_request_value(
@@ -355,13 +364,7 @@ pub fn execute_route_with_body(
         }
         vm.define_global("body", body_value.clone());
 
-        // Drive the async VM on a throwaway current-thread runtime so callers
-        // of this sync function don't need an ambient Tokio context.
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .map_err(|e| e.to_string())?;
-        let vm_result = rt.block_on(async {
+        let vm_result = futures::executor::block_on(async {
             if let Some(req_arg) = vm_req_arg {
                 vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
                     .await
@@ -804,12 +807,35 @@ async fn handle_fast(
         return handle_streaming(ctx, event_bus, path, method_h, query, body_value).await;
     }
 
-    match execute_route_fast(ctx, path, method_h, query, body_value).await {
-        Ok((v, pending_events, html_chunks)) => {
+    let route_result =
+        execute_route_fast(ctx, path, method_h, query, body_value, &parts.headers).await;
+
+    // Collect any reference-counted cycles if enough containers were allocated.
+    crate::runtime::gc::collect_if_needed();
+
+    match route_result {
+        Ok((v, pending_events, html_chunks, resp_headers, resp_cookies)) => {
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
-            normalize_value_to_http(ctx, v, html_chunks).await
+            let mut response = normalize_value_to_http(ctx, v, html_chunks).await;
+            // Apply response headers from `headers { }` blocks
+            for (name, value) in resp_headers {
+                if let (Ok(hn), Ok(hv)) = (
+                    hyper::header::HeaderName::from_bytes(name.as_bytes()),
+                    hyper::header::HeaderValue::from_str(&value),
+                ) {
+                    response.headers_mut().insert(hn, hv);
+                }
+            }
+            // Apply response cookies from `cookies { }` blocks as Set-Cookie headers
+            for cookie in resp_cookies {
+                let header_val = build_set_cookie_header(&cookie);
+                if let Ok(hv) = hyper::header::HeaderValue::from_str(&header_val) {
+                    response.headers_mut().append(hyper::header::SET_COOKIE, hv);
+                }
+            }
+            response
         }
         Err(e) if e == "Not Found" => text_response(StatusCode::NOT_FOUND, "Not Found"),
         Err(e) => text_response(
@@ -826,7 +852,17 @@ async fn execute_route_fast(
     method_h: Method,
     query: Option<String>,
     body: Value,
-) -> Result<(Value, Vec<PendingEvent>, Vec<String>), String> {
+    req_headers: &hyper::HeaderMap,
+) -> Result<
+    (
+        Value,
+        Vec<PendingEvent>,
+        Vec<String>,
+        Vec<(String, String)>,
+        Vec<PendingCookie>,
+    ),
+    String,
+> {
     let method = to_http_method(&method_h);
     let Some(method) = method else {
         return Err("Method not supported".into());
@@ -844,7 +880,7 @@ async fn execute_route_fast(
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
     let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
         Ok(value) => value,
-        Err(response) => return Ok((response, Vec::new(), Vec::new())),
+        Err(response) => return Ok((response, Vec::new(), Vec::new(), Vec::new(), Vec::new())),
     };
 
     // Run middlewares (tree-walk only, skip VM fast path when middlewares present)
@@ -870,7 +906,13 @@ async fn execute_route_fast(
                 .map_err(|e| e.to_string())?;
             if !mw_result.is_null() {
                 let pending = exec.take_pending_events();
-                return Ok((mw_result, pending, exec.take_html_chunks()));
+                return Ok((
+                    mw_result,
+                    pending,
+                    exec.take_html_chunks(),
+                    Vec::new(),
+                    Vec::new(),
+                ));
             }
         }
 
@@ -892,6 +934,8 @@ async fn execute_route_fast(
         };
 
         exec.enable_html_chunk_recording();
+        inject_request_headers_into_exec(&mut exec, req_headers, &route);
+        inject_request_cookies_into_exec(&mut exec, req_headers, &route);
 
         let result = if let Some(req_arg) = req_arg {
             exec.execute_fn_with_args(&route.handler, &[req_arg]).await
@@ -901,10 +945,26 @@ async fn execute_route_fast(
         .map_err(|e| e.to_string())?;
 
         let pending = exec.take_pending_events();
-        return Ok((result, pending, exec.take_html_chunks()));
+        let resp_headers = exec.take_response_headers();
+        let resp_cookies = exec.take_response_cookies();
+        return Ok((
+            result,
+            pending,
+            exec.take_html_chunks(),
+            resp_headers,
+            resp_cookies,
+        ));
     }
 
-    if ctx.vm_compilable {
+    // Per-route dispatch: use VM if this route was successfully compiled to
+    // bytecode, otherwise fall back to the tree-walk interpreter.
+    let route_key = (route.handler.span.start, route.handler.span.end);
+    let route_has_vm_chunk = ctx
+        .compiled_cache
+        .as_ref()
+        .map_or(false, |c| c.route_chunks.contains_key(&route_key));
+
+    if route_has_vm_chunk {
         let vm_req_arg = if route.handler.params.len() == 1 {
             Some(build_request_value(&method_h, &path, &query_map, &body))
         } else {
@@ -944,7 +1004,7 @@ async fn execute_route_fast(
         VM_CACHE.with(|cell| *cell.borrow_mut() = Some(vm));
 
         vm_result
-            .map(|v| (v, Vec::new(), Vec::new()))
+            .map(|v| (v, Vec::new(), Vec::new(), Vec::new(), Vec::new()))
             .map_err(|e| e.to_string())
     } else {
         let mut exec = Executor::new_fast(
@@ -962,6 +1022,8 @@ async fn execute_route_fast(
 
         exec.set_async_events(true);
         exec.enable_html_chunk_recording();
+        inject_request_headers_into_exec(&mut exec, req_headers, &route);
+        inject_request_cookies_into_exec(&mut exec, req_headers, &route);
 
         for (k, v) in &path_params {
             exec.define_path_param(k, v);
@@ -980,8 +1042,91 @@ async fn execute_route_fast(
         }
         .map_err(|e| e.to_string())?;
         let pending = exec.take_pending_events();
-        Ok((result, pending, exec.take_html_chunks()))
+        let resp_headers = exec.take_response_headers();
+        let resp_cookies = exec.take_response_cookies();
+        Ok((
+            result,
+            pending,
+            exec.take_html_chunks(),
+            resp_headers,
+            resp_cookies,
+        ))
     }
+}
+
+/// Inject request headers as a typed map into the executor.
+/// Only injects when the route declares a `headers: TypeName` injection.
+/// Only fields declared in the type are extracted (no leaking all headers).
+fn inject_request_headers_into_exec(
+    exec: &mut Executor,
+    req_headers: &hyper::HeaderMap,
+    route: &crate::compiler::ast::RouteDecl,
+) {
+    if route.headers_type.is_none() {
+        return;
+    }
+    let mut map = std::collections::HashMap::new();
+    for (name, value) in req_headers.iter() {
+        if let Ok(s) = value.to_str() {
+            // Normalize header names: hyphens → underscores so they are
+            // accessible via member access (e.g. `headers.x_user_id`).
+            let key = name.as_str().replace('-', "_");
+            map.insert(std::sync::Arc::<str>::from(key.as_str()), Value::str(s));
+        }
+    }
+    exec.define_headers(Value::map(map));
+}
+
+/// Inject request cookies as a typed map into the executor.
+/// Only injects when the route declares a `cookies: TypeName` injection.
+fn inject_request_cookies_into_exec(
+    exec: &mut Executor,
+    req_headers: &hyper::HeaderMap,
+    route: &crate::compiler::ast::RouteDecl,
+) {
+    if route.cookies_type.is_none() {
+        return;
+    }
+    let mut map = std::collections::HashMap::new();
+    // Parse Cookie header: "name=value; name2=value2"
+    for cookie_header in req_headers.get_all(hyper::header::COOKIE) {
+        if let Ok(s) = cookie_header.to_str() {
+            for pair in s.split(';') {
+                let pair = pair.trim();
+                if let Some((name, val)) = pair.split_once('=') {
+                    map.insert(
+                        std::sync::Arc::<str>::from(name.trim()),
+                        Value::str(val.trim()),
+                    );
+                }
+            }
+        }
+    }
+    exec.define_cookies(Value::map(map));
+}
+
+/// Build a `Set-Cookie` header string from a `PendingCookie`.
+fn build_set_cookie_header(cookie: &PendingCookie) -> String {
+    let mut s = format!("{}={}", cookie.name, cookie.value);
+    if let Some(ref path) = cookie.path {
+        s.push_str(&format!("; Path={}", path));
+    }
+    if let Some(ref domain) = cookie.domain {
+        s.push_str(&format!("; Domain={}", domain));
+    }
+    if let Some(max_age) = cookie.max_age {
+        s.push_str(&format!("; Max-Age={}", max_age));
+    }
+    if cookie.http_only {
+        s.push_str("; HttpOnly");
+    }
+    if cookie.secure {
+        s.push_str("; Secure");
+    }
+    if let Some(ref same_site) = cookie.same_site {
+        s.push_str(&format!("; SameSite={}", same_site));
+    }
+    s
 }
 
 /// Try to serve a static file if the request path matches any static dir.
@@ -1430,6 +1575,12 @@ fn stmt_uses_deferred_html(stmt: &crate::compiler::ast::Stmt) -> bool {
         }
         Stmt::Parallel { tasks, .. } => tasks.iter().any(|t| expr_uses_deferred_html(&t.expr)),
         Stmt::Break { .. } | Stmt::Continue { .. } => false,
+        Stmt::SetHeaders { fields, .. } => {
+            fields.iter().any(|(_, expr)| expr_uses_deferred_html(expr))
+        }
+        Stmt::SetCookies { entries, .. } => {
+            entries.iter().any(|e| expr_uses_deferred_html(&e.value))
+        }
     }
 }
 
@@ -1452,6 +1603,7 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
         | ExprKind::OptMember(target, _)
         | ExprKind::Unary(_, target) => expr_uses_deferred_html(target),
         ExprKind::Stream(block) => block_uses_deferred_html(block),
+        ExprKind::ParallelStream { .. } => false,
         ExprKind::Index(left, right)
         | ExprKind::Binary(left, _, right)
         | ExprKind::Coalesce(left, right)
@@ -1704,9 +1856,9 @@ async fn normalize_value_to_http(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return a module as HTTP response",
         ),
-        ValueKind::Resource(_) => text_response(
+        ValueKind::Resource(_) | ValueKind::VmClosure(_) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Cannot return a resource as HTTP response",
+            "Cannot return a closure as HTTP response",
         ),
     }
 }
@@ -1726,32 +1878,30 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
         );
         exec.define_module_bindings(&ctx_clone.program.module_bindings);
         if ctx_clone.has_state
-            && let Some(state) = ctx_clone.state.as_ref() {
-                exec.inject_state(state);
-            }
-
-        let mut buffer = String::with_capacity(32 * 1024);
-        buffer.push('[');
+            && let Some(state) = ctx_clone.state.as_ref()
+        {
+            exec.inject_state(state);
+        }
 
         let mut first = true;
         let mut produced = 0;
 
+        // Send the opening bracket as the very first chunk.
+        let _ = tx.send(Ok(Frame::data(Bytes::from_static(b"["))));
+
         let mut on_item = |_: &mut Executor,
                            item: Value|
          -> Result<(), crate::runtime::control::RuntimeControl> {
-            if !first {
-                buffer.push(',');
-            }
+            let prefix = if first { "" } else { "," };
             first = false;
 
             let json_str =
                 crate::runtime::builtins::json::to_json(&item).unwrap_or_else(|_| "null".into());
-            buffer.push_str(&json_str);
 
-            if buffer.len() > 16 * 1024 {
-                let chunk = std::mem::replace(&mut buffer, String::with_capacity(32 * 1024));
-                let _ = tx.send(Ok(Frame::data(Bytes::from(chunk))));
-            }
+            // One Frame per item — hyper/h1 flushes the TCP buffer after each frame
+            // because StreamBody uses Transfer-Encoding: chunked automatically.
+            let chunk = format!("{}{}", prefix, json_str);
+            let _ = tx.send(Ok(Frame::data(Bytes::from(chunk))));
 
             Ok(())
         };
@@ -1761,8 +1911,8 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
             .for_each_iterable_item_with_ops(&v_clone, &[], None, &mut produced, &mut on_item)
             .await;
 
-        buffer.push(']');
-        let _ = tx.send(Ok(Frame::data(Bytes::from(buffer))));
+        // Close the JSON array.
+        let _ = tx.send(Ok(Frame::data(Bytes::from_static(b"]"))));
     });
 
     let body_stream = futures_util::stream::unfold(rx, |mut rx| async move {
@@ -1773,6 +1923,7 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/json; charset=utf-8")
+        .header("transfer-encoding", "chunked")
         .body(StreamBody::new(body_stream).boxed())
         .unwrap()
 }

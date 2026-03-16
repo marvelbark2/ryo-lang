@@ -1,0 +1,19 @@
+// Use low-level builtins directly to benchmark the sync fast path.
+// No struct methods needed — pure builtin calls.
+
+memo fn setup() {
+  let db = __sqlite_open(":memory:", 10)
+  let stmt = __sqlite_prepare(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)")
+  __sqlite_run(stmt, [])
+  let ins = __sqlite_prepare(db, "INSERT INTO users (name) VALUES (?)")
+  __sqlite_run(ins, ["Alice"])
+  return __sqlite_prepare(db, "SELECT COUNT(*) as cnt FROM users")
+}
+
+server {
+  get "/t" {
+    let stmt = setup()
+    let row = __sqlite_get(stmt, [])
+    return text($"count={row.cnt}")
+  }
+}

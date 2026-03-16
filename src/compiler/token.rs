@@ -11,6 +11,7 @@ pub enum TokenKind {
     // literals
     Ident(String),
     Number(f64),
+    Duration(f64, String),
     Str(String),
     IStr(String), // interpolated string, e.g. $"Hello {name}"
     // keywords
@@ -66,6 +67,13 @@ pub enum TokenKind {
     KwConfig,
     KwParallel,
     KwInterface,
+    KwHeaders,
+    KwCookies,
+
+    // Scheduling
+    KwSchedule,
+    KwEvery,
+    KwCron,
 
     // punctuation / operators
     LBrace,
@@ -150,6 +158,11 @@ impl TokenKind {
             TokenKind::KwProtocol => Some("protocol"),
             TokenKind::KwConfig => Some("config"),
             TokenKind::KwType => Some("type"),
+            TokenKind::KwSchedule => Some("schedule"),
+            TokenKind::KwEvery => Some("every"),
+            TokenKind::KwCron => Some("cron"),
+            TokenKind::KwHeaders => Some("headers"),
+            TokenKind::KwCookies => Some("cookies"),
             _ => None,
         }
     }

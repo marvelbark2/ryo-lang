@@ -4,6 +4,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use super::gc;
 use crate::compiler::ast::Block;
 use crate::runtime::env::Env;
 
@@ -52,6 +53,7 @@ pub enum Heap {
     Module(ModuleDef),
     Html(String),
     Resource(ResourceDef),
+    VmClosure(VmClosure),
 }
 
 impl Clone for Heap {
@@ -68,6 +70,70 @@ impl Clone for Heap {
             Heap::LazyStream(ls) => Heap::LazyStream(ls.clone()),
             Heap::Module(m) => Heap::Module(m.clone()),
             Heap::Html(s) => Heap::Html(s.clone()),
+            Heap::VmClosure(c) => Heap::VmClosure(c.clone()),
+        }
+    }
+}
+
+// ── Cycle-collector helpers ─────────────────────────────────────────
+
+impl Heap {
+    /// Container types can hold `Value` references and thus participate in cycles.
+    #[inline]
+    pub fn is_gc_container(&self) -> bool {
+        matches!(
+            self,
+            Heap::List(_) | Heap::Map(_) | Heap::StructInstance(_) | Heap::Resource(_)
+        )
+    }
+
+    /// Visit every `Value` reachable from this container (one level deep).
+    pub fn trace_gc_refs(&self, visitor: &mut dyn FnMut(&Value)) {
+        match self {
+            Heap::List(m) => {
+                let list = m.lock().unwrap();
+                for v in list.iter() {
+                    visitor(v);
+                }
+            }
+            Heap::Map(m) => {
+                let map = m.lock().unwrap();
+                for v in map.values() {
+                    visitor(v);
+                }
+            }
+            Heap::StructInstance(s) => {
+                let fields = s.fields.lock().unwrap();
+                for v in fields.values() {
+                    visitor(v);
+                }
+            }
+            Heap::Resource(r) => {
+                let fields = r.fields.lock().unwrap();
+                for v in fields.values() {
+                    visitor(v);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Clear all `Value` references inside this container, breaking any cycles.
+    pub fn clear_gc_refs(&self) {
+        match self {
+            Heap::List(m) => {
+                m.lock().unwrap().clear();
+            }
+            Heap::Map(m) => {
+                m.lock().unwrap().clear();
+            }
+            Heap::StructInstance(s) => {
+                s.fields.lock().unwrap().clear();
+            }
+            Heap::Resource(r) => {
+                r.fields.lock().unwrap().clear();
+            }
+            _ => {}
         }
     }
 }
@@ -90,8 +156,8 @@ impl Clone for StructInstance {
 
 #[derive(Debug)]
 pub struct ResourceDef {
-    pub type_name: String,                         // "Socket", "File", etc.
-    pub fields: Mutex<HashMap<RcStr, Value>>,      // host, port, connected...
+    pub type_name: String,                               // "Socket", "File", etc.
+    pub fields: Mutex<HashMap<RcStr, Value>>,            // host, port, connected...
     pub handle: Arc<Mutex<Option<Box<dyn Any + Send>>>>, // the actual OS resource
 }
 
@@ -143,6 +209,14 @@ impl fmt::Debug for LambdaDef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Lambda({} params)", self.params.len())
     }
+}
+
+/// A compiled VM closure: bytecode chunk + captured upvalue snapshot.
+/// Created by `MakeLambda` in the VM; called by pipeline builtins inline.
+#[derive(Debug, Clone)]
+pub struct VmClosure {
+    pub chunk: Arc<crate::runtime::vm::chunk::Chunk>,
+    pub upvalues: Vec<Value>,
 }
 
 /// A single operation in a lazy stream pipeline.
@@ -220,6 +294,11 @@ impl Value {
     }
 
     #[inline]
+    pub fn vm_closure(chunk: Arc<crate::runtime::vm::chunk::Chunk>, upvalues: Vec<Value>) -> Self {
+        Self::from_heap(Heap::VmClosure(VmClosure { chunk, upvalues }))
+    }
+
+    #[inline]
     pub fn lazy_stream(def: LazyStreamDef) -> Self {
         Self::from_heap(Heap::LazyStream(def))
     }
@@ -245,8 +324,22 @@ impl Value {
     }
 
     #[inline]
+    pub fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match (self.kind(), other.kind()) {
+            (ValueKind::Null, ValueKind::Null) => Some(std::cmp::Ordering::Equal),
+            (ValueKind::Bool(a), ValueKind::Bool(b)) => a.partial_cmp(&b),
+            (ValueKind::Number(a), ValueKind::Number(b)) => a.partial_cmp(&b),
+            (ValueKind::Str(a), ValueKind::Str(b)) => a.partial_cmp(b),
+            _ => None,
+        }
+    }
+
+    #[inline]
     fn from_heap(h: Heap) -> Self {
         let arc = Arc::new(h);
+        if arc.is_gc_container() {
+            gc::register(Arc::downgrade(&arc));
+        }
         let ptr = Arc::into_raw(arc) as u64;
         debug_assert_eq!(ptr & !PTR_MASK, 0, "heap pointer exceeds 48 bits");
         Value(HEAP_BITS | ptr)
@@ -308,6 +401,13 @@ impl Value {
         debug_assert!(self.is_heap(), "heap_ref on non-heap value");
         let ptr = (self.0 & PTR_MASK) as *const Heap;
         unsafe { &*ptr }
+    }
+
+    /// Raw pointer to the underlying `Heap` allocation (for the cycle collector).
+    #[inline(always)]
+    pub fn raw_heap_ptr(&self) -> usize {
+        debug_assert!(self.is_heap());
+        (self.0 & PTR_MASK) as usize
     }
 
     #[inline]
@@ -398,6 +498,16 @@ impl Value {
         }
     }
 
+    pub fn as_vm_closure(&self) -> Option<&VmClosure> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::VmClosure(c) => Some(c),
+            _ => None,
+        }
+    }
+
     #[inline]
     pub fn as_lazy_stream(&self) -> Option<&LazyStreamDef> {
         if !self.is_heap() {
@@ -471,6 +581,7 @@ pub enum ValueKind<'a> {
     Module(&'a ModuleDef),
     Html(&'a str),
     Resource(&'a ResourceDef),
+    VmClosure(&'a VmClosure),
 }
 
 impl Value {
@@ -495,6 +606,7 @@ impl Value {
                 Heap::Module(m) => ValueKind::Module(m),
                 Heap::Html(s) => ValueKind::Html(s.as_str()),
                 Heap::Resource(r) => ValueKind::Resource(r),
+                Heap::VmClosure(c) => ValueKind::VmClosure(c),
             },
         }
     }
@@ -537,6 +649,7 @@ impl Value {
             ValueKind::Module(m) => format!("<module {}>", m.name),
             ValueKind::Html(s) => s.to_string(),
             ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
+            ValueKind::VmClosure(_) => "<closure>".into(),
         }
     }
 
@@ -561,6 +674,7 @@ impl Value {
             ValueKind::Module(_) => "module",
             ValueKind::Html(_) => "html",
             ValueKind::Resource(_) => "resource",
+            ValueKind::VmClosure(_) => "closure",
         }
     }
 }
@@ -621,6 +735,7 @@ impl fmt::Debug for Value {
             ValueKind::Module(m) => write!(f, "Module({})", m.name),
             ValueKind::Html(s) => write!(f, "Html({s:?})"),
             ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
+            ValueKind::VmClosure(_) => write!(f, "VmClosure(<...>)"),
         }
     }
 }
@@ -640,9 +755,9 @@ impl PartialEq for Value {
             (ValueKind::List(a), ValueKind::List(b)) => *a == *b,
             (ValueKind::Lambda(_), ValueKind::Lambda(_)) => false,
             (ValueKind::LazyStream(_), ValueKind::LazyStream(_)) => false,
+            (ValueKind::VmClosure(_), ValueKind::VmClosure(_)) => false,
             (ValueKind::StructInstance(a), ValueKind::StructInstance(b)) => {
-                a.type_name == b.type_name
-                    && *a.fields.lock().unwrap() == *b.fields.lock().unwrap()
+                a.type_name == b.type_name && *a.fields.lock().unwrap() == *b.fields.lock().unwrap()
             }
             (ValueKind::Html(a), ValueKind::Html(b)) => a == b,
             (ValueKind::Module(a), ValueKind::Module(b)) => a.name == b.name,
@@ -698,6 +813,7 @@ impl Hash for Value {
                 13u8.hash(state);
                 m.name.hash(state);
             }
+            ValueKind::VmClosure(_) => 14u8.hash(state),
         }
     }
 }

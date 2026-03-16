@@ -319,7 +319,28 @@ impl<'a> Lexer<'a> {
                     span: self.span_from(start),
                     message: format!("Bad number literal: {text}"),
                 })?;
-                TokenKind::Number(num)
+
+                if matches!(self.peek(), Some(b's' | b'm' | b'h' | b'd')) {
+                    let mut unit = String::new();
+                    while let Some(ch) = self.peek() {
+                        if ch.is_ascii_alphabetic() {
+                            unit.push(ch as char);
+                            self.i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if matches!(unit.as_str(), "ms" | "s" | "m" | "h" | "d") {
+                        TokenKind::Duration(num, unit)
+                    } else {
+                        return Err(LexError {
+                            span: self.span_from(start),
+                            message: format!("Invalid duration unit: {unit} for number {num}"),
+                        });
+                    }
+                } else {
+                    TokenKind::Number(num)
+                }
             }
 
             a if is_ident_start(a) => {
@@ -406,6 +427,11 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "config" => KwConfig,
         "parallel" => KwParallel,
         "interface" => KwInterface,
+        "headers" => KwHeaders,
+        "cookies" => KwCookies,
+        "schedule" => KwSchedule,
+        "every" => KwEvery,
+        "cron" => KwCron,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

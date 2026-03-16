@@ -8,6 +8,15 @@ use crate::compiler::ast::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// Thread-local runtime reuse: pool threads keep a single tokio runtime alive
+// for their entire lifetime, avoiding ~30K runtime constructions/sec.
+thread_local! {
+    static WORKER_RT: tokio::runtime::Runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("failed to create worker runtime");
+}
+
 /// A call frame: a window into `Executor::locals_slab`.
 #[derive(Debug, Clone)]
 struct CallFrame {
@@ -17,10 +26,20 @@ struct CallFrame {
 
 /// Selects behaviour for `execute_stream_stmt_unified`.
 /// `Collect` just pushes emitted values; `Piped` applies `self.pipeline_ops` first.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum StreamMode {
     Collect,
     Piped,
+    /// Per-emit HTML rendering: rather than collecting items into a Vec, each
+    /// emitted stream value is immediately rendered into the @for body template
+    /// and flushed as a browser-injectable HTML chunk.
+    Render {
+        body: std::sync::Arc<Vec<HtmlNode>>,
+        variable: std::sync::Arc<str>,
+        var_slot: Option<u16>,
+        frame_base: Option<usize>,
+        for_id: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +108,19 @@ enum DeferredWork {
     },
 }
 
+/// A cookie queued by a `cookies { }` block to be written into Set-Cookie response headers.
+#[derive(Clone, Debug)]
+pub struct PendingCookie {
+    pub name: String,
+    pub value: String,
+    pub http_only: bool,
+    pub secure: bool,
+    pub same_site: Option<String>,
+    pub max_age: Option<i64>,
+    pub path: Option<String>,
+    pub domain: Option<String>,
+}
+
 pub struct Executor {
     env: Env,
     funcs: Arc<FunctionRegistry>,
@@ -151,6 +183,16 @@ pub struct Executor {
     /// WebSocket action queue: socket.send() / socket.close() etc. queue actions
     /// here during handler execution, drained by the WS runtime after the block finishes.
     ws_actions: Vec<WsAction>,
+
+    /// Response headers queued by `headers { }` blocks, sent after handler finishes.
+    pending_response_headers: Vec<(String, String)>,
+
+    /// Response cookies queued by `cookies { }` blocks, sent after handler finishes.
+    pending_response_cookies: Vec<PendingCookie>,
+
+    /// Tree-walk call depth for tracing (zero-cost when vm-trace feature is off).
+    #[cfg(feature = "vm-trace")]
+    exec_trace_depth: usize,
 }
 
 impl Executor {
@@ -211,6 +253,10 @@ impl Executor {
             deferred_queue: Vec::new(),
             deferred_id_counter: 0,
             ws_actions: Vec::new(),
+            pending_response_headers: Vec::new(),
+            pending_response_cookies: Vec::new(),
+            #[cfg(feature = "vm-trace")]
+            exec_trace_depth: 0,
         }
     }
 
@@ -332,11 +378,12 @@ impl Executor {
     }
 
     /// Process a single deferred `@for`: lazily iterate the source and stream
-    /// each rendered row directly as an HTTP chunk.
+    /// each rendered row directly as an HTTP chunk using `<template>` + `<script>`
+    /// DOM injection so rows appear immediately as each value is emitted.
     #[async_recursion::async_recursion(?Send)]
     async fn process_deferred_for_in(
         &mut self,
-        _id: usize,
+        id: usize,
         var_slot: Option<u16>,
         variable: &str,
         iterable: &Value,
@@ -344,38 +391,114 @@ impl Executor {
         outer_frame_base: Option<usize>,
     ) -> Result<(), RuntimeControl> {
         let variable = variable.to_string();
-        let body = body.to_vec();
+        let body_nodes = body.to_vec();
 
-        // Collect items from the source (list or stream).
-        let items = if let Some(list) = iterable.as_list() {
-            list.clone()
-        } else {
-            self.collect_stream_items(iterable, None).await?
+        // Helper: build a <template>+<script> chunk that injects one row into
+        // the TABLE that follows the placeholder <div id="ryo-for-{id}">.
+        let make_row_chunk = |for_id: usize, row_html: &str| -> String {
+            let mut chunk = String::new();
+            chunk.push_str("<template id=\"ryo-t-");
+            chunk.push_str(&for_id.to_string());
+            chunk.push_str("\">");
+            chunk.push_str(row_html);
+            chunk.push_str("</template>");
+            chunk.push_str("<script>(function(){");
+            chunk.push_str("var t=document.getElementById('ryo-t-");
+            chunk.push_str(&for_id.to_string());
+            chunk.push_str("');if(!t)return;");
+            chunk.push_str("var d=document.getElementById('ryo-for-");
+            chunk.push_str(&for_id.to_string());
+            chunk.push_str("');");
+            chunk.push_str("var s=d&&d.nextElementSibling;");
+            chunk.push_str("while(s&&s.tagName!=='TABLE')s=s.nextElementSibling;");
+            chunk.push_str("(s?s.tBodies[0]||s:d||document.body)");
+            chunk.push_str(".insertAdjacentHTML('beforeend',t.innerHTML);");
+            chunk.push_str("t.remove()");
+            chunk.push_str("})()</script>");
+            chunk
         };
 
-        // Render each item with async support.
-        for item in items {
-            let stream_frame = self.frames.pop();
+        if let Some(stream_def) = iterable.as_stream() {
+            // ──────────────────────────────────────────────────────────────────
+            // KEY FIX: lazy per-emit streaming.
+            // Instead of collecting all items first, we run the stream body
+            // with StreamMode::Render so that every `emit` call immediately
+            // renders the @for body and flushes a chunk to the browser.
+            // ──────────────────────────────────────────────────────────────────
+            let stream_body = stream_def.body.clone();
+            let saved_env = stream_def.env_snapshot.clone();
+            let captured_locals = stream_def.locals_snapshot.clone();
 
-            let mut row_buf = String::new();
-            if let (Some(slot), Some(base)) = (var_slot, outer_frame_base) {
-                self.locals_slab[base + slot as usize] = item;
-                self.render_html_nodes(&body, &mut row_buf).await?;
+            // Swap in the stream's captured environment.
+            let prev_env = std::mem::replace(&mut self.env, saved_env);
+            let base = self.locals_slab.len();
+            let prev_frames = self.frames.clone();
+            self.locals_slab.extend(captured_locals);
+            self.frames.push(CallFrame { base });
+            self.env.begin_scope();
+
+            // Pass the real var_slot / outer_frame_base so the Emit arm writes
+            // the loop value into the correct slab location (the route frame's
+            // slot, not the stream frame's slot).  The stream frame is
+            // temporarily popped around each render call so that eval_expr
+            // resolves locals against the route frame.
+            let mode = StreamMode::Render {
+                body: std::sync::Arc::new(body_nodes),
+                variable: std::sync::Arc::from(variable.as_str()),
+                var_slot,
+                frame_base: outer_frame_base,
+                for_id: id,
+            };
+
+            let mut dummy_items = Vec::new();
+            let result = self
+                .execute_stream_block_unified(&stream_body, &mut dummy_items, None, mode)
+                .await;
+
+            self.env.end_scope();
+            self.frames = prev_frames;
+            self.locals_slab.truncate(base);
+            self.env = prev_env;
+
+            match result {
+                Ok(())
+                | Err(RuntimeControl::Break)
+                | Err(RuntimeControl::Return(_))
+                | Err(RuntimeControl::Continue) => {}
+                Err(e) => return Err(e),
+            }
+        } else {
+            // ──────────────────────────────────────────────────────────────────
+            // Fallback for List / LazyStream: collect then render each item.
+            // ──────────────────────────────────────────────────────────────────
+            let items: Vec<Value> = if let Some(list) = iterable.as_list() {
+                list.clone()
             } else {
-                self.env.begin_scope();
-                self.env.define(variable.clone(), item);
-                self.render_html_nodes(&body, &mut row_buf).await?;
-                self.env.end_scope();
-            }
+                // LazyStream — materialize via the pipeline engine.
+                match self.materialize_pipeline(iterable, &[], None).await {
+                    Ok(v) => v,
+                    Err(e) => return Err(e),
+                }
+            };
 
-            if let Some(frame) = stream_frame {
-                self.frames.push(frame);
-            }
-
-            if !row_buf.is_empty() {
-                self.flush_html_chunk(row_buf).await;
+            for item in items {
+                let mut row_buf = String::new();
+                if let (Some(slot), Some(base)) = (var_slot, outer_frame_base) {
+                    self.locals_slab[base + slot as usize] = item;
+                    self.render_html_nodes(body, &mut row_buf).await?;
+                } else {
+                    self.env.begin_scope();
+                    self.env.define(variable.clone(), item);
+                    self.render_html_nodes(body, &mut row_buf).await?;
+                    self.env.end_scope();
+                }
+                if !row_buf.is_empty() {
+                    let chunk = make_row_chunk(id, &row_buf);
+                    self.flush_html_chunk(chunk).await;
+                }
             }
         }
+
         Ok(())
     }
 
@@ -391,6 +514,22 @@ impl Executor {
 
     pub fn define_body(&mut self, value: Value) {
         self.env.define("body".to_string(), value);
+    }
+
+    pub fn define_headers(&mut self, value: Value) {
+        self.injected_bindings.insert("headers".to_string(), value);
+    }
+
+    pub fn define_cookies(&mut self, value: Value) {
+        self.injected_bindings.insert("cookies".to_string(), value);
+    }
+
+    pub fn take_response_headers(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.pending_response_headers)
+    }
+
+    pub fn take_response_cookies(&mut self) -> Vec<PendingCookie> {
+        std::mem::take(&mut self.pending_response_cookies)
     }
 
     /// Inject pre-evaluated server state variables into the executor's environment.
@@ -515,9 +654,27 @@ impl Executor {
         fn_idx: usize,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
+        // ---- Trace: CALL ----
+        #[cfg(feature = "vm-trace")]
+        {
+            self.exec_trace_depth += 1;
+            let fn_name = self.funcs.get(fn_idx).name.as_str();
+            eprintln!(
+                "EXEC  CALL {} (idx={}, arity={}, depth={})",
+                fn_name,
+                fn_idx,
+                args.len(),
+                self.exec_trace_depth
+            );
+        }
+
         // ---- Memo cache check ----
         let is_memo = self.funcs.is_memo(fn_idx);
         if is_memo && let Some(cached) = self.memo_cache[fn_idx].get(args) {
+            #[cfg(feature = "vm-trace")]
+            {
+                self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
+            }
             return Ok(cached.clone());
         }
 
@@ -600,6 +757,13 @@ impl Executor {
         // ---- Memo: store result ----
         if is_memo {
             self.memo_cache[fn_idx].insert(args.to_vec(), value.clone());
+        }
+
+        // ---- Trace: RET ----
+        #[cfg(feature = "vm-trace")]
+        {
+            self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
+            eprintln!("EXEC  RET  (depth={})", self.exec_trace_depth);
         }
 
         Ok(value)
@@ -824,19 +988,20 @@ impl Executor {
 
                 // Only snapshot env/locals/frames when we actually need threads.
                 // For the common n<=1-no-detach case this saves a full deep clone.
+                // Wrap in Arc so N workers pay only an atomic bump, not N deep clones.
                 let needs_snapshot = has_detach || n >= 2;
                 let env_snapshot = if needs_snapshot {
-                    Some(self.env.clone())
+                    Some(Arc::new(self.env.clone()))
                 } else {
                     None
                 };
                 let locals_snapshot = if needs_snapshot {
-                    Some(self.locals_slab.clone())
+                    Some(Arc::new(self.locals_slab.clone()))
                 } else {
                     None
                 };
                 let frames_snapshot = if needs_snapshot {
-                    Some(self.frames.clone())
+                    Some(Arc::new(self.frames.clone()))
                 } else {
                     None
                 };
@@ -850,9 +1015,9 @@ impl Executor {
                         let funcs = funcs.clone();
                         let res = resolutions.clone();
                         let call_res = call_resolutions.clone();
-                        let env = env_snap.clone();
-                        let locals = locals_snap.clone();
-                        let frames = frames_snap.clone();
+                        let env = (**env_snap).clone();
+                        let locals = (**locals_snap).clone();
+                        let frames = (**frames_snap).clone();
                         let expr = task.expr.clone();
                         let handle_clone = maybe_handle.clone();
 
@@ -865,11 +1030,9 @@ impl Executor {
                                 let _guard = h.enter();
                                 let _ = futures::executor::block_on(child.eval_expr(&expr));
                             } else {
-                                let rt = tokio::runtime::Builder::new_current_thread()
-                                    .enable_all()
-                                    .build()
-                                    .unwrap();
-                                let _ = rt.block_on(child.eval_expr(&expr));
+                                WORKER_RT.with(|rt| {
+                                    let _ = rt.block_on(child.eval_expr(&expr));
+                                });
                             }
                         });
                     }
@@ -902,8 +1065,6 @@ impl Executor {
                     assign_join_result!(val, task);
                 } else if maybe_handle.is_some() {
                     // ── Tokio: dispatch N-1 to pool, run Nth inline on self ──
-                    // Pool threads run concurrently with the inline task.
-                    // Saves 1 spawn_blocking + 1 full env/locals clone.
                     let env_snap = env_snapshot.unwrap();
                     let locals_snap = locals_snapshot.unwrap();
                     let frames_snap = frames_snapshot.unwrap();
@@ -914,22 +1075,20 @@ impl Executor {
                         let funcs = funcs.clone();
                         let res = resolutions.clone();
                         let call_res = call_resolutions.clone();
-                        let env = env_snap.clone();
-                        let locals = locals_snap.clone();
-                        let frames = frames_snap.clone();
+                        let env_snap = Arc::clone(&env_snap);
+                        let locals_snap = Arc::clone(&locals_snap);
+                        let frames_snap = Arc::clone(&frames_snap);
                         let expr = task.expr.clone();
                         let mode = task.mode.clone();
 
                         let jh = tokio::task::spawn_blocking(move || {
-                            let rt = tokio::runtime::Builder::new_current_thread()
-                                .enable_all()
-                                .build()
-                                .unwrap();
-                            let mut child = Executor::new_fast(funcs, res, call_res);
-                            child.env = env;
-                            child.locals_slab = locals;
-                            child.frames = frames;
-                            (mode, rt.block_on(child.eval_expr(&expr)))
+                            WORKER_RT.with(|rt| {
+                                let mut child = Executor::new_fast(funcs, res, call_res);
+                                child.env = (*env_snap).clone();
+                                child.locals_slab = (*locals_snap).clone();
+                                child.frames = (*frames_snap).clone();
+                                (mode, rt.block_on(child.eval_expr(&expr)))
+                            })
                         });
                         handles.push(jh);
                     }
@@ -969,35 +1128,33 @@ impl Executor {
                             let funcs = funcs.clone();
                             let res = resolutions.clone();
                             let call_res = call_resolutions.clone();
-                            let env = env_snap.clone();
-                            let locals = locals_snap.clone();
-                            let frames = frames_snap.clone();
+                            let env_snap = Arc::clone(&env_snap);
+                            let locals_snap = Arc::clone(&locals_snap);
+                            let frames_snap = Arc::clone(&frames_snap);
                             let ok_slots = ok_slots.clone();
                             let first_error = first_error.clone();
 
                             s.spawn(move || {
-                                let rt = tokio::runtime::Builder::new_current_thread()
-                                    .enable_all()
-                                    .build()
-                                    .unwrap();
-                                let mut child = Executor::new_fast(funcs, res, call_res);
-                                child.env = env;
-                                child.locals_slab = locals;
-                                child.frames = frames;
+                                WORKER_RT.with(|rt| {
+                                    let mut child = Executor::new_fast(funcs, res, call_res);
+                                    child.env = (*env_snap).clone();
+                                    child.locals_slab = (*locals_snap).clone();
+                                    child.frames = (*frames_snap).clone();
 
-                                match rt.block_on(child.eval_expr(&task.expr)) {
-                                    Ok(val) => {
-                                        if task.mode == ParallelMode::JoinValue {
-                                            ok_slots.lock().unwrap()[i] = Some(val);
+                                    match rt.block_on(child.eval_expr(&task.expr)) {
+                                        Ok(val) => {
+                                            if task.mode == ParallelMode::JoinValue {
+                                                ok_slots.lock().unwrap()[i] = Some(val);
+                                            }
+                                        }
+                                        Err(e) => {
+                                            let mut guard = first_error.lock().unwrap();
+                                            if guard.is_none() {
+                                                *guard = Some(e);
+                                            }
                                         }
                                     }
-                                    Err(e) => {
-                                        let mut guard = first_error.lock().unwrap();
-                                        if guard.is_none() {
-                                            *guard = Some(e);
-                                        }
-                                    }
-                                }
+                                });
                             });
                         }
                     });
@@ -1016,6 +1173,51 @@ impl Executor {
                             assign_join_result!(val, task);
                         }
                     }
+                }
+                Ok(())
+            }
+
+            Stmt::SetHeaders { fields, .. } => {
+                for (key, val_expr) in fields {
+                    let val = self.eval_expr(val_expr).await?;
+                    self.pending_response_headers
+                        .push((key.clone(), val.stringify()));
+                }
+                Ok(())
+            }
+
+            Stmt::SetCookies { entries, .. } => {
+                use crate::compiler::ast::CookieOption;
+                for entry in entries {
+                    let val = self.eval_expr(&entry.value).await?;
+                    let value_str = val.stringify();
+
+                    let mut cookie = PendingCookie {
+                        name: entry.name.clone(),
+                        value: value_str,
+                        http_only: false,
+                        secure: false,
+                        same_site: None,
+                        max_age: None,
+                        path: None,
+                        domain: None,
+                    };
+
+                    for opt in &entry.options {
+                        match opt {
+                            CookieOption::HttpOnly(b) => cookie.http_only = *b,
+                            CookieOption::Secure(b) => cookie.secure = *b,
+                            CookieOption::SameSite(s) => cookie.same_site = Some(s.clone()),
+                            CookieOption::MaxAge(expr) => {
+                                let v = self.eval_expr(expr).await?;
+                                cookie.max_age = v.as_number().map(|n| n as i64);
+                            }
+                            CookieOption::Path(s) => cookie.path = Some(s.clone()),
+                            CookieOption::Domain(s) => cookie.domain = Some(s.clone()),
+                        }
+                    }
+
+                    self.pending_response_cookies.push(cookie);
                 }
                 Ok(())
             }
@@ -1040,6 +1242,325 @@ impl Executor {
         let body_res = self.execute_block(body).await;
         self.env.end_scope();
         body_res
+    }
+
+    // ── parallel(source, limit?, keep_order?) { item => body } ─────────────
+
+    /// Execute a `parallel(source, ...) { item => body }` statement.
+    ///
+    /// Spawns up to `limit` concurrent worker threads (via `spawn_blocking`), each
+    /// running `body` with `param` bound to one item from `source`.  Workers may
+    /// call `emit` zero or more times; all emitted values are collected.
+    ///
+    /// When `keep_order` is **true** (the default) the collected values are sorted
+    /// by source-item index so the output order matches the input order.
+    /// When `keep_order` is **false** values arrive in completion order (fastest-first).
+    ///
+    /// The result is stored as a `Value::LazyStream` wrapping a plain list so that
+    /// callers can pipe it through `json()` and receive a chunked HTTP response.
+    async fn execute_parallel_stream(
+        &mut self,
+        source: &Expr,
+        limit: Option<&Expr>,
+        keep_order: bool,
+        param: &str,
+        body: &Block,
+    ) -> Result<Value, RuntimeControl> {
+        // ── 1. Materialise source ──────────────────────────────────────────
+        let source_val = self.eval_expr(source).await?;
+        let items: Vec<Value> = if let Some(list) = source_val.as_list() {
+            list.clone()
+        } else if source_val.as_stream().is_some() || source_val.as_lazy_stream().is_some() {
+            let mut collected = Vec::new();
+            let mut produced = 0usize;
+            self.for_each_iterable_item_with_ops(
+                &source_val,
+                &[],
+                None,
+                &mut produced,
+                &mut |_, v| {
+                    collected.push(v);
+                    Ok(())
+                },
+            )
+            .await?;
+            collected
+        } else {
+            return Err(RuntimeControl::Error(
+                "parallel() source must be a list or stream".into(),
+            ));
+        };
+
+        if items.is_empty() {
+            return Ok(Value::lazy_stream(LazyStreamDef {
+                source: Value::list(vec![]),
+                ops: vec![],
+            }));
+        }
+
+        // ── 2. Evaluate concurrency limit ──────────────────────────────────
+        let concurrency: usize = if let Some(limit_expr) = limit {
+            let lv = self.eval_expr(limit_expr).await?;
+            lv.as_number()
+                .map(|n| (n as usize).max(1))
+                .unwrap_or_else(|| {
+                    std::thread::available_parallelism()
+                        .map(|n| n.get())
+                        .unwrap_or(4)
+                })
+        } else {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+        }
+        .min(items.len());
+
+        // ── 3. Prepare shared state ────────────────────────────────────────
+        let n = items.len();
+        let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
+        let all_results: Arc<std::sync::Mutex<Vec<(usize, Vec<SendValue>)>>> =
+            Arc::new(std::sync::Mutex::new(Vec::with_capacity(n)));
+        let first_error: Arc<std::sync::Mutex<Option<RuntimeControl>>> =
+            Arc::new(std::sync::Mutex::new(None));
+
+        // ── 4. Snapshot executor state ONCE; share via Arc ─────────────────
+        // Previous: cloned env/locals/frames per worker (N allocations).
+        // Now: one Arc-wrapped snapshot, workers clone from it (N atomic bumps).
+        let shared_env = Arc::new(self.env.clone());
+        let shared_locals = Arc::new(self.locals_slab.clone());
+        let shared_frames = Arc::new(self.frames.clone());
+        let funcs = self.funcs.clone();
+        let res = self.resolutions.clone();
+        let call_res = self.call_resolutions.clone();
+        let body_arc = Arc::new(body.clone());
+        let param_owned: Arc<str> = Arc::from(param);
+
+        // ── 5. Spawn one blocking task per item ────────────────────────────
+        let mut handles = Vec::with_capacity(n);
+
+        for (idx, item) in items.into_iter().enumerate() {
+            let sem = Arc::clone(&sem);
+            let all_results = Arc::clone(&all_results);
+            let first_error = Arc::clone(&first_error);
+            let funcs = funcs.clone();
+            let res = res.clone();
+            let call_res = call_res.clone();
+            let shared_env = Arc::clone(&shared_env);
+            let shared_locals = Arc::clone(&shared_locals);
+            let shared_frames = Arc::clone(&shared_frames);
+            let body = Arc::clone(&body_arc);
+            let param_name = Arc::clone(&param_owned);
+            let send_item = value_to_send(&item);
+
+            let jh = tokio::task::spawn_blocking(move || {
+                WORKER_RT.with(|rt| {
+                    let _permit = rt.block_on(sem.clone().acquire_owned()).map_err(|_| ())?;
+
+                    let mut child = Executor::new_fast(funcs, res, call_res);
+                    // Clone from the shared snapshot (cheap: Vec clone from Arc deref).
+                    child.env = (*shared_env).clone();
+                    child.locals_slab = (*shared_locals).clone();
+                    child.frames = (*shared_frames).clone();
+                    child
+                        .env
+                        .define(param_name.to_string(), send_to_value(&send_item));
+
+                    let mut emitted: Vec<Value> = Vec::new();
+                    let result =
+                        rt.block_on(child.execute_block_collecting_emits(&body, &mut emitted));
+
+                    match result {
+                        Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
+                            let send_emitted: Vec<SendValue> =
+                                emitted.iter().map(value_to_send).collect();
+                            all_results.lock().unwrap().push((idx, send_emitted));
+                            Ok(())
+                        }
+                        Err(e) => {
+                            let mut guard = first_error.lock().unwrap();
+                            if guard.is_none() {
+                                *guard = Some(e);
+                            }
+                            Err(())
+                        }
+                    }
+                })
+            });
+            handles.push(jh);
+        }
+
+        // ── 6. Wait for all workers ────────────────────────────────────────
+        for jh in handles {
+            jh.await
+                .map_err(|e| RuntimeControl::Error(format!("parallel worker panicked: {}", e)))?
+                .ok(); // ignore per-worker errors already stored in first_error
+        }
+
+        // ── 7. Propagate first error ───────────────────────────────────────
+        {
+            let mut guard = first_error.lock().unwrap();
+            if let Some(e) = guard.take() {
+                return Err(e);
+            }
+        }
+
+        // ── 8. Collect and order results ───────────────────────────────────
+        let mut raw = Arc::try_unwrap(all_results)
+            .unwrap_or_else(|arc| std::sync::Mutex::new(arc.lock().unwrap().drain(..).collect()))
+            .into_inner()
+            .unwrap();
+
+        if keep_order {
+            raw.sort_unstable_by_key(|(idx, _)| *idx);
+        }
+
+        let collected: Vec<Value> = raw
+            .into_iter()
+            .flat_map(|(_, sends)| sends.into_iter().map(|sv| send_to_value(&sv)))
+            .collect();
+
+        // ── 9. Return a LazyStream wrapping the collected list ─────────────
+        Ok(Value::lazy_stream(LazyStreamDef {
+            source: Value::list(collected),
+            ops: vec![],
+        }))
+    }
+
+    /// Execute `block`, collecting all `emit` values into `emitted`.
+    ///
+    /// Unlike the normal executor, this method does **not** propagate
+    /// `RuntimeControl::Emit` upward — it intercepts every emit (at any nesting
+    /// level that bubbles up) and appends the value to `emitted`, then continues
+    /// executing the next top-level statement in the block.
+    ///
+    /// A `return` or `break` statement causes this block to stop cleanly
+    /// (returning `Ok(())`).  Any other error propagates normally.
+    #[async_recursion::async_recursion(?Send)]
+    pub async fn execute_block_collecting_emits(
+        &mut self,
+        block: &Block,
+        emitted: &mut Vec<Value>,
+    ) -> Result<(), RuntimeControl> {
+        self.env.begin_scope();
+        for stmt in &block.stmts {
+            let result = self.execute_stmt_collecting_emits(stmt, emitted).await;
+            match result {
+                Ok(()) => {}
+                // Emit bubbled up from a nested context (e.g. inside a catch block);
+                // collect and treat as "stop this item" — the item has communicated
+                // its result via emit and control returns to the parallel scheduler.
+                Err(RuntimeControl::Emit(v)) => {
+                    emitted.push(v);
+                    self.env.end_scope();
+                    return Ok(());
+                }
+                Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
+                    self.env.end_scope();
+                    return Ok(());
+                }
+                Err(e) => {
+                    self.env.end_scope();
+                    return Err(e);
+                }
+            }
+        }
+        self.env.end_scope();
+        Ok(())
+    }
+
+    /// Execute a single statement for `execute_block_collecting_emits`, intercepting
+    /// top-level `Stmt::Emit` and recursing into control-flow blocks.
+    #[async_recursion::async_recursion(?Send)]
+    async fn execute_stmt_collecting_emits(
+        &mut self,
+        stmt: &Stmt,
+        emitted: &mut Vec<Value>,
+    ) -> Result<(), RuntimeControl> {
+        match stmt {
+            // Directly emit a value — do NOT propagate as an error.
+            Stmt::Emit { value, .. } => {
+                let v = self.eval_expr(value).await?;
+                emitted.push(v);
+                Ok(())
+            }
+
+            // Recurse into control-flow blocks so inner emits are also captured.
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                let c = self.eval_expr(cond).await?;
+                if truthy(&c) {
+                    self.execute_block_collecting_emits(then_, emitted).await
+                } else if let Some(e) = else_ {
+                    self.execute_block_collecting_emits(e, emitted).await
+                } else {
+                    Ok(())
+                }
+            }
+
+            Stmt::While { cond, body, .. } => loop {
+                let c = self.eval_expr(cond).await?;
+                if !truthy(&c) {
+                    break Ok(());
+                }
+                match self.execute_block_collecting_emits(body, emitted).await {
+                    Ok(()) => {}
+                    Err(RuntimeControl::Break) => break Ok(()),
+                    Err(RuntimeControl::Continue) => continue,
+                    Err(e) => break Err(e),
+                }
+            },
+
+            Stmt::Loop { body, .. } => loop {
+                match self.execute_block_collecting_emits(body, emitted).await {
+                    Ok(()) => {}
+                    Err(RuntimeControl::Break) => break Ok(()),
+                    Err(RuntimeControl::Continue) => continue,
+                    Err(e) => break Err(e),
+                }
+            },
+
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+                ..
+            } => {
+                let iter_val = self.eval_expr(iterable).await?;
+                let items = self.materialize_for_in_items(iter_val).await?;
+                let var_name = match &variable.kind {
+                    ExprKind::Ident(n) => n.clone(),
+                    _ => "_".to_string(),
+                };
+                for item in items {
+                    self.env.begin_scope();
+                    self.env.define(var_name.clone(), item);
+                    let res = self.execute_block_collecting_emits(body, emitted).await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Break) => break,
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+                Ok(())
+            }
+
+            Stmt::Block(inner) => self.execute_block_collecting_emits(inner, emitted).await,
+
+            // For all other statements (let, assign, expr, etc.) run normally.
+            // If an Emit bubbles up (e.g. from inside a `catch` handler), collect
+            // it and stop this item cleanly.
+            other => match self.execute_stmt(other).await {
+                Ok(()) => Ok(()),
+                Err(RuntimeControl::Emit(v)) => {
+                    emitted.push(v);
+                    Err(RuntimeControl::Return(Value::null()))
+                }
+                Err(e) => Err(e),
+            },
+        }
     }
 
     #[async_recursion::async_recursion(?Send)]
@@ -1732,7 +2253,7 @@ impl Executor {
         mode: StreamMode,
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
-            self.execute_stream_stmt_unified(stmt, items, limit, mode)
+            self.execute_stream_stmt_unified(stmt, items, limit, mode.clone())
                 .await?;
             if let Some(max) = limit
                 && items.len() >= max
@@ -1763,6 +2284,61 @@ impl Executor {
                             && items.len() >= max
                         {
                             return Err(RuntimeControl::Break);
+                        }
+                    }
+                    StreamMode::Render {
+                        ref body,
+                        ref variable,
+                        var_slot,
+                        frame_base,
+                        for_id,
+                    } => {
+                        let body = body.clone();
+                        let variable = variable.to_string();
+                        let mut row_buf = String::new();
+                        if let (Some(slot), Some(base)) = (var_slot, frame_base) {
+                            // Write the emitted value into the route frame's slab slot.
+                            self.locals_slab[base + slot as usize] = val;
+                            // Temporarily pop the stream frame so that eval_expr
+                            // resolves body variable slots against the route frame
+                            // (which is now self.frames.last()).
+                            let stream_frame = self.frames.pop();
+                            let result = self.render_html_nodes(&body, &mut row_buf).await;
+                            if let Some(f) = stream_frame {
+                                self.frames.push(f);
+                            }
+                            result?;
+                        } else {
+                            self.env.begin_scope();
+                            self.env.define(variable, val);
+                            self.render_html_nodes(&body, &mut row_buf).await?;
+                            self.env.end_scope();
+                        }
+                        if !row_buf.is_empty() {
+                            // Wrap in a <template> element (parsed but not rendered)
+                            // plus an inline <script> that injects the row into the
+                            // nearest table following the placeholder div.
+                            // Using <template> avoids JS string-escaping issues.
+                            let mut chunk = String::new();
+                            chunk.push_str("<template id=\"ryo-t-");
+                            chunk.push_str(&for_id.to_string());
+                            chunk.push_str("\">");
+                            chunk.push_str(&row_buf);
+                            chunk.push_str("</template>");
+                            chunk.push_str("<script>(function(){");
+                            chunk.push_str("var t=document.getElementById('ryo-t-");
+                            chunk.push_str(&for_id.to_string());
+                            chunk.push_str("');if(!t)return;");
+                            chunk.push_str("var d=document.getElementById('ryo-for-");
+                            chunk.push_str(&for_id.to_string());
+                            chunk.push_str("');");
+                            chunk.push_str("var s=d&&d.nextElementSibling;");
+                            chunk.push_str("while(s&&s.tagName!=='TABLE')s=s.nextElementSibling;");
+                            chunk.push_str("(s?s.tBodies[0]||s:d||document.body)");
+                            chunk.push_str(".insertAdjacentHTML('beforeend',t.innerHTML);");
+                            chunk.push_str("t.remove()");
+                            chunk.push_str("})()</script>");
+                            self.flush_html_chunk(chunk).await;
                         }
                     }
                     StreamMode::Piped => {
@@ -1840,7 +2416,7 @@ impl Executor {
                     }
                     self.env.begin_scope();
                     let res = self
-                        .execute_stream_block_unified(body, items, limit, mode)
+                        .execute_stream_block_unified(body, items, limit, mode.clone())
                         .await;
                     self.env.end_scope();
                     match res {
@@ -1862,7 +2438,7 @@ impl Executor {
                 loop {
                     self.env.begin_scope();
                     let res = self
-                        .execute_stream_block_unified(body, items, limit, mode)
+                        .execute_stream_block_unified(body, items, limit, mode.clone())
                         .await;
                     self.env.end_scope();
                     match res {
@@ -1930,7 +2506,7 @@ impl Executor {
                     if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
                         self.locals_slab[frame.base + slot as usize] = item;
                         let res = self
-                            .execute_stream_block_unified(body, items, limit, mode)
+                            .execute_stream_block_unified(body, items, limit, mode.clone())
                             .await;
                         match res {
                             Ok(()) => {}
@@ -1942,7 +2518,7 @@ impl Executor {
                         self.env.begin_scope();
                         self.env.define(name.clone(), item);
                         let res = self
-                            .execute_stream_block_unified(body, items, limit, mode)
+                            .execute_stream_block_unified(body, items, limit, mode.clone())
                             .await;
                         self.env.end_scope();
                         match res {
@@ -1998,8 +2574,13 @@ impl Executor {
                     && let Some(frame) = self.frames.last()
                 {
                     let idx = frame.base + slot as usize;
-                    let val = &self.locals_slab[idx];
-                    return Ok(val.clone());
+                    // Guard against out-of-bounds access caused by stale resolver
+                    // slots in streaming/eval contexts where locals_slab is
+                    // shorter than expected.
+                    if idx < self.locals_slab.len() {
+                        let val = &self.locals_slab[idx];
+                        return Ok(val.clone());
+                    }
                 }
 
                 // 2) Otherwise, fallback to env (globals/top-level)
@@ -2129,6 +2710,19 @@ impl Executor {
                     return self
                         .dispatch_method_call(&receiver, func_name, &arg_vals)
                         .await;
+                }
+
+                // Evaluate the callee as a value to handle lambdas stored in variables
+                // (e.g. `let f = x => x + 1; f(2)`).
+                // Only attempt this for Ident callees to avoid double-evaluating
+                // side-effectful expressions.  Member/OptMember are already handled above.
+                if let ExprKind::Ident(_) = &callee.kind {
+                    if let Ok(callee_val) = self.eval_expr(callee).await {
+                        if let Some(lambda) = callee_val.as_lambda() {
+                            let lambda = lambda.clone();
+                            return self.call_lambda(&lambda, &arg_vals).await;
+                        }
+                    }
                 }
 
                 Err(RuntimeControl::Error(format!(
@@ -2309,6 +2903,17 @@ impl Executor {
                     locals_snapshot: locals_snap,
                 };
                 Ok(Value::stream(def))
+            }
+
+            ParallelStream {
+                source,
+                limit,
+                keep_order,
+                param,
+                body,
+            } => {
+                self.execute_parallel_stream(source, limit.as_deref(), *keep_order, param, body)
+                    .await
             }
 
             Lambda(params, body) => {

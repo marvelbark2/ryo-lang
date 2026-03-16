@@ -1,0 +1,93 @@
+// ─────────────────────────────────────────────────────────────────
+// schedule.ryo - Event-Driven Scheduler Example
+//
+// Demonstrates: every <duration>, cron <expr>, plus manual HTTP
+// triggers that re-use the exact same event logic.
+// No database - pure printing.
+// ─────────────────────────────────────────────────────────────────
+
+// ── Events ────────────────────────────────────────────────────────
+
+event Heartbeat {
+    tick: num
+
+    on (e) {
+        print($"[heartbeat] tick #{e.tick} - system alive")
+    }
+}
+
+event Cleanup {
+    target: str
+    force: bool
+
+    on (e) {
+        print($"[cleanup] starting - target={e.target} force={e.force}")
+    }
+
+    on (e) where e.force == true {
+        print($"[cleanup] FORCED wipe on target={e.target}")
+    }
+}
+
+event Report {
+    id: str
+    type: str
+
+    on (e) {
+        print($"[report] generating {e.type} report - id={e.id}")
+    }
+}
+
+// ── Schedule block ────────────────────────────────────────────────
+
+schedule {
+    // Every 5 seconds - heartbeat ping
+    every 5s => emit Heartbeat {
+        tick: 1
+    }
+
+    // Every 30 seconds - light cleanup
+    every 30s => emit Cleanup {
+        target: "temp",
+        force: false
+    }
+
+    // Every day - deep cache cleanup
+    every 24h => emit Cleanup {
+        target: "cache",
+        force: true
+    }
+
+    // Cron: every Monday at 08:00 - weekly report
+    cron "0 8 * * 1" => emit Report {
+        id: "weekly",
+        type: "weekly"
+    }
+}
+
+// -- HTTP server - manual triggers re-use same events ——————————————————
+
+server {
+    // Force a cleanup now via HTTP
+    post "/admin/cleanup" {
+        emit Cleanup {
+            target: body.target ?? "all",
+            force: body.force ?? true
+        }
+        return json({ ok: true, message: "cleanup triggered" })
+    }
+
+    // Trigger a report on demand
+    post "/admin/report" {
+        emit Report {
+            id: body.id ?? "manual",
+            type: body.type ?? "on-demand"
+        }
+        return json({ ok: true, message: "report triggered" })
+    }
+
+    // Simple health check
+    get "/health" {
+        return json({ status: "ok" })
+    }
+}

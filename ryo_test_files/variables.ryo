@@ -10,7 +10,7 @@ server {
 
   get "/strings" {
     // TODO: Fix string interpolation to allow double quotes inside interpolation
-    let greeting = $"Hello"
+    let greeting = $"Hello {"World"}!"
     return json({ greeting: greeting })
   }
 

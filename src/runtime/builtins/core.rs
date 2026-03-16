@@ -66,6 +66,14 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(Err("raw() expects a value".into()))
         }
+        "gc" => {
+            let collected = crate::runtime::gc::collect_cycles();
+            Some(Ok(Value::number(collected as f64)))
+        }
+        "gc_count" => {
+            let count = crate::runtime::gc::container_count();
+            Some(Ok(Value::number(count as f64)))
+        }
         _ => None,
     }
 }

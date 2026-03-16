@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::core::span::Span;
 use crate::runtime::builtins::call_builtin;
 use crate::runtime::functions::FunctionRegistry;
-use crate::runtime::value::Value;
+use crate::runtime::value::{StructInstance, Value};
 
 use super::chunk::Chunk;
 use super::compiler::{compile_fn_decl, compile_fn_expr};
@@ -55,6 +55,8 @@ struct TraceState {
     total_instructions: u64,
     /// Max call-frame depth reached.
     max_depth: usize,
+    /// Current call-frame depth (live counter, kept in TraceState to avoid macro hygiene issues).
+    call_depth: usize,
     /// Optional file writer for per-call logging.
     log_file: Option<std::io::BufWriter<std::fs::File>>,
 }
@@ -82,6 +84,7 @@ impl Default for TraceState {
             call_name_counts: HashMap::new(),
             total_instructions: 0,
             max_depth: 0,
+            call_depth: 0,
             log_file,
         }
     }
@@ -317,9 +320,9 @@ impl Vm {
                 chunk_ptr = caller.chunk_ptr;
                 #[cfg(feature = "vm-trace")]
                 {
-                    _depth = _depth.saturating_sub(1);
+                    self.trace.call_depth = self.trace.call_depth.saturating_sub(1);
                     if let Some(ref mut f) = self.trace.log_file {
-                        let _ = writeln!(f, "RET   (depth={})", _depth);
+                        let _ = writeln!(f, "RET   (depth={})", self.trace.call_depth);
                     }
                 }
                 continue;
@@ -354,9 +357,9 @@ impl Vm {
                 #[cfg(feature = "vm-trace")]
                 {
                     *self.trace.call_counts.entry(fn_idx).or_insert(0) += 1;
-                    _depth += 1;
-                    if _depth > self.trace.max_depth {
-                        self.trace.max_depth = _depth;
+                    self.trace.call_depth += 1;
+                    if self.trace.call_depth > self.trace.max_depth {
+                        self.trace.max_depth = self.trace.call_depth;
                     }
                     if let Some(ref mut f) = self.trace.log_file {
                         let fn_name = self
@@ -367,7 +370,7 @@ impl Vm {
                         let _ = writeln!(
                             f,
                             "CALL  {} (idx={}, arity={}, depth={})",
-                            fn_name, fn_idx, arity, _depth
+                            fn_name, fn_idx, arity, self.trace.call_depth
                         );
                     }
                 }
@@ -452,9 +455,11 @@ impl Vm {
             }};
         }
 
-        // Depth tracking (feature-gated, zero-cost otherwise).
+        // Depth tracking — stored in self.trace.call_depth to avoid macro hygiene issues.
         #[cfg(feature = "vm-trace")]
-        let mut _depth: usize = 0;
+        {
+            self.trace.call_depth = 0;
+        }
 
         let result = loop {
             // ── Async sleep fast-path ─────────────────────────────────────────
@@ -577,19 +582,119 @@ impl Vm {
                     }
                     self.stack.push(Value::map(entries));
                 }
+                OpCode::MakeStruct(name_idx, ki) => {
+                    let type_name =
+                        unsafe { chunk_ref.strings.get_unchecked(name_idx as usize) }.clone();
+                    let field_names = unsafe { chunk_ref.map_key_sets.get_unchecked(ki as usize) };
+                    let start = self.stack.len() - field_names.len();
+                    let vals: Vec<Value> = self.stack.drain(start..).collect();
+                    let mut fields = HashMap::with_capacity(field_names.len());
+                    for (k, v) in field_names.iter().zip(vals) {
+                        fields.insert(Arc::<str>::from(k.as_str()), v);
+                    }
+                    // Validate against struct definition if registry is available.
+                    if let Some(ref registry) = self.funcs {
+                        let validation_err = match registry.get_struct_fields(&type_name) {
+                            Some(def_fields) => def_fields
+                                .iter()
+                                .find(|req| !fields.contains_key(req.as_str()))
+                                .map(|req| {
+                                    format!(
+                                        "Missing field '{}' in struct '{}' initialization",
+                                        req, type_name
+                                    )
+                                }),
+                            None => Some(format!("Unknown struct '{}'", type_name)),
+                        };
+                        if let Some(msg) = validation_err {
+                            vm_err!(msg);
+                        }
+                    }
+                    let inst = StructInstance {
+                        type_name,
+                        fields: std::sync::Mutex::new(fields),
+                    };
+                    self.stack.push(Value::struct_instance(inst));
+                }
+                OpCode::MakeLambda(ci, n_upvalues) => {
+                    let closure_arc =
+                        unsafe { chunk_ref.closures.get_unchecked(ci as usize).clone() };
+                    let n = n_upvalues as usize;
+                    let start = self.stack.len().saturating_sub(n);
+                    let upvalues: Vec<Value> = self.stack.drain(start..).collect();
+                    self.stack.push(Value::vm_closure(closure_arc, upvalues));
+                }
+                OpCode::CallVal(arity) => {
+                    // Stack (top→bottom): closure | arg_{n-1} | ... | arg_0
+                    let closure_val = self.stack.pop().unwrap();
+                    let arity = arity as usize;
+                    let arg_start = self.stack.len() - arity;
+
+                    if let Some(closure) = closure_val.as_vm_closure() {
+                        // Raw pointer is safe: the chunk lives in the enclosing fn's
+                        // Chunk::closures vec, which is kept alive by fn_cache.
+                        let closure_chunk_ptr: *const Chunk = &*closure.chunk as *const Chunk;
+                        let n_upvalues = closure.upvalues.len();
+
+                        // Splice captured values right after args.
+                        // Slot layout: [arg0..arg_{n-1}, upval0..upval_{m-1}, padding..]
+                        for uv in &closure.upvalues {
+                            self.stack.push(uv.clone());
+                        }
+
+                        // Pad remaining slots.
+                        let total_locals = unsafe { (*closure_chunk_ptr).local_count };
+                        for _ in (arity + n_upvalues)..total_locals {
+                            self.stack.push(Value::null());
+                        }
+
+                        frames.push(CallFrame {
+                            chunk_ptr,
+                            ip: ip + 1,
+                            base,
+                            memo_key: None,
+                        });
+                        chunk_ptr = RawChunkPtr(closure_chunk_ptr);
+                        ip = 0;
+                        base = arg_start;
+                        continue;
+                    } else {
+                        vm_err!(format!(
+                            "CallVal: expected a closure but got {}",
+                            closure_val.type_name()
+                        ));
+                    }
+                }
                 OpCode::Member(si) => {
                     let name = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
                     let obj = self.stack.pop().unwrap();
                     if let Some(m) = obj.as_map() {
                         self.stack
                             .push(m.get(name).cloned().unwrap_or(Value::null()));
+                    } else if let Some(inst) = obj.as_struct_instance() {
+                        let v = inst
+                            .fields
+                            .lock()
+                            .unwrap()
+                            .get(name)
+                            .cloned()
+                            .unwrap_or(Value::null());
+                        self.stack.push(v);
+                    } else if let Some(res) = obj.as_resource() {
+                        let v = res
+                            .fields
+                            .lock()
+                            .unwrap()
+                            .get(name)
+                            .cloned()
+                            .unwrap_or(Value::null());
+                        self.stack.push(v);
                     } else if let Some(s) = obj.as_str_val() {
                         let span = chunk_ref.spans.get(ip).copied().flatten();
                         self.execute_str_member(name, s, span)?;
                     } else {
                         vm_err!(format!(
-                            "Member access .{} is only supported on maps (for now), got {:?}",
-                            name, obj
+                            "Member access .{name} is only supported on maps, structs, and strings"
                         ));
                     }
                 }
@@ -601,9 +706,18 @@ impl Vm {
                     } else if let Some(m) = obj.as_map() {
                         self.stack
                             .push(m.get(name).cloned().unwrap_or(Value::null()));
+                    } else if let Some(inst) = obj.as_struct_instance() {
+                        let v = inst
+                            .fields
+                            .lock()
+                            .unwrap()
+                            .get(name)
+                            .cloned()
+                            .unwrap_or(Value::null());
+                        self.stack.push(v);
                     } else {
                         vm_err!(format!(
-                            "Optional member access ?.{name} is only supported on maps/null (for now)"
+                            "Optional member access ?.{name} is only supported on maps, structs, and null"
                         ));
                     }
                 }
@@ -854,6 +968,102 @@ impl Vm {
                         }
                     }
 
+                    // ── VmClosure pipeline builtins ───────────────────────────────────
+                    // Handles map / filter / each when the callback arg is a VM closure.
+                    if arity == 2 && matches!(name, "map" | "filter" | "each") {
+                        let source = self.stack[arg_start].clone();
+                        let callback = self.stack[arg_start + 1].clone();
+                        if let Some(closure) = callback.as_vm_closure() {
+                            if let Some(guard) = source.as_list() {
+                                let items: Vec<Value> = guard.clone();
+                                drop(guard);
+                                let closure_chunk = Arc::clone(&closure.chunk);
+                                let upvalues: Vec<Value> = closure.upvalues.clone();
+                                self.stack.truncate(arg_start);
+                                match name {
+                                    "map" => {
+                                        let mut result = Vec::with_capacity(items.len());
+                                        let mut call_err: Option<String> = None;
+                                        for item in items.iter() {
+                                            match self
+                                                .call_vm_closure(
+                                                    &closure_chunk,
+                                                    &upvalues,
+                                                    &[item.clone()],
+                                                )
+                                                .await
+                                            {
+                                                Ok(val) => result.push(val),
+                                                Err(e) => {
+                                                    call_err = Some(e.message.clone());
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if let Some(msg) = call_err {
+                                            vm_err!(msg);
+                                        }
+                                        self.stack.push(Value::list(result));
+                                    }
+                                    "filter" => {
+                                        let mut result = Vec::new();
+                                        let mut call_err: Option<String> = None;
+                                        for item in items.iter() {
+                                            match self
+                                                .call_vm_closure(
+                                                    &closure_chunk,
+                                                    &upvalues,
+                                                    &[item.clone()],
+                                                )
+                                                .await
+                                            {
+                                                Ok(keep) => {
+                                                    if truthy(&keep) {
+                                                        result.push(item.clone());
+                                                    }
+                                                }
+                                                Err(e) => {
+                                                    call_err = Some(e.message.clone());
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if let Some(msg) = call_err {
+                                            vm_err!(msg);
+                                        }
+                                        self.stack.push(Value::list(result));
+                                    }
+                                    "each" => {
+                                        let mut call_err: Option<String> = None;
+                                        for item in items.iter() {
+                                            match self
+                                                .call_vm_closure(
+                                                    &closure_chunk,
+                                                    &upvalues,
+                                                    &[item.clone()],
+                                                )
+                                                .await
+                                            {
+                                                Ok(_) => {}
+                                                Err(e) => {
+                                                    call_err = Some(e.message.clone());
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if let Some(msg) = call_err {
+                                            vm_err!(msg);
+                                        }
+                                        self.stack.push(Value::null());
+                                    }
+                                    _ => unreachable!(),
+                                }
+                                ip += 1;
+                                continue;
+                            }
+                        }
+                    }
+
                     vm_err!(format!("Undefined function '{name}'"));
                 }
                 // ── Function call (linked — direct index) ───────────
@@ -863,6 +1073,77 @@ impl Vm {
 
                 OpCode::PopCatch => {
                     catch_stack.pop();
+                }
+                OpCode::SetField(si) => {
+                    let val = self.stack.pop().unwrap();
+                    let receiver = self.stack.pop().unwrap();
+                    let field = unsafe { chunk_ref.strings.get_unchecked(si as usize) }.as_str();
+                    if let Some(inst) = receiver.as_struct_instance() {
+                        inst.fields
+                            .lock()
+                            .unwrap()
+                            .insert(Arc::<str>::from(field), val.clone());
+                    } else if let Some(res) = receiver.as_resource() {
+                        res.fields
+                            .lock()
+                            .unwrap()
+                            .insert(Arc::<str>::from(field), val.clone());
+                    } else if let Some(mut m) = receiver.as_map_mut() {
+                        m.insert(Arc::<str>::from(field), val.clone());
+                    } else {
+                        vm_err!(format!(
+                            "Field assignment .{field} is only supported on struct instances, resources, and maps"
+                        ));
+                    }
+                    self.stack.push(val);
+                }
+                OpCode::SetIndex => {
+                    let val = self.stack.pop().unwrap();
+                    let idx_val = self.stack.pop().unwrap();
+                    let receiver = self.stack.pop().unwrap();
+                    if let Some(mut list) = receiver.as_list_mut() {
+                        let n = match idx_val.as_number() {
+                            Some(n) => n as usize,
+                            None => vm_err!("List index must be a number"),
+                        };
+                        if n < list.len() {
+                            list[n] = val.clone();
+                        } else {
+                            vm_err!(format!(
+                                "Index {n} out of bounds for list of length {}",
+                                list.len()
+                            ));
+                        }
+                    } else if let Some(mut map) = receiver.as_map_mut() {
+                        let key = match idx_val.as_str_val() {
+                            Some(k) => Arc::from(k),
+                            None => vm_err!("Map key must be a string"),
+                        };
+                        map.insert(key, val.clone());
+                    } else {
+                        vm_err!("Index assignment is only supported on lists and maps");
+                    }
+                    self.stack.push(val);
+                }
+                OpCode::Throw => {
+                    let val = self.stack.pop().unwrap();
+                    // Unlike runtime errors (which are wrapped in { code, message }),
+                    // a throw propagates the raw value — mirroring exec semantics.
+                    if let Some(cf) = catch_stack.pop() {
+                        self.stack.truncate(cf.stack_depth);
+                        self.stack.push(val);
+                        ip = cf.handler_ip;
+                        base = cf.base;
+                        chunk_ptr = cf.chunk_ptr;
+                        frames.truncate(cf.frames_depth);
+                        continue;
+                    }
+                    let err_chunk = unsafe { &*chunk_ptr.0 };
+                    let err_span = err_chunk.spans.get(ip).copied().flatten();
+                    break Err(VmError::new(
+                        format!("Uncaught throw: {}", val.stringify()),
+                        err_span,
+                    ));
                 }
                 OpCode::PushCatch(handler_ip) => {
                     catch_stack.push(CatchFrame {
@@ -973,6 +1254,44 @@ impl Vm {
         self.print_trace_summary();
 
         result
+    }
+
+    /// Execute a [`VmClosure`] with the given arguments.
+    ///
+    /// Saves and restores the outer stack so the caller's stack frame is preserved.
+    /// `upvalues` are spliced after `args` to match the slot layout produced by
+    /// [`OpCode::CallVal`].
+    ///
+    /// Returns a boxed future to allow indirect recursion with `run`.
+    fn call_vm_closure<'a>(
+        &'a mut self,
+        chunk: &'a Arc<super::chunk::Chunk>,
+        upvalues: &'a [Value],
+        args: &'a [Value],
+    ) -> futures::future::LocalBoxFuture<'a, Result<Value, VmError>> {
+        Box::pin(async move {
+            let outer_stack = std::mem::take(&mut self.stack);
+            let n_args = args.len();
+            let n_upvals = upvalues.len();
+            let local_count = chunk.local_count;
+
+            for a in args {
+                self.stack.push(a.clone());
+            }
+            for uv in upvalues {
+                self.stack.push(uv.clone());
+            }
+            for _ in (n_args + n_upvals)..local_count {
+                self.stack.push(Value::null());
+            }
+
+            // Pass `total` as arg_count so run() sets base = 0 and adds no extra padding.
+            let total = self.stack.len();
+            let result = self.run(Arc::clone(chunk), total).await;
+
+            self.stack = outer_stack;
+            result
+        })
     }
 
     fn execute_str_member(

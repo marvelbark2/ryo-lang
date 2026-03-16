@@ -590,7 +590,23 @@ impl AstPass for Resolver {
         self.in_route = true;
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();
+
+        // Semantic error: body injection is not valid on GET routes
+        if r.body_type.is_some() && r.method == HttpMethod::Get {
+            return Err(sem_err(
+                r.span,
+                SemanticErrorCode::InvalidBodyOnGet,
+                "Cannot inject 'body' on a GET route",
+            ));
+        }
+
         self.route_injected_vars.insert("body".to_string());
+        if r.headers_type.is_some() {
+            self.route_injected_vars.insert("headers".to_string());
+        }
+        if r.cookies_type.is_some() {
+            self.route_injected_vars.insert("cookies".to_string());
+        }
         for name in &r.query_params {
             self.route_injected_vars.insert(name.clone());
         }

@@ -416,6 +416,26 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.pass.on_parallel_end(tasks)?;
                 Ok(())
             }
+
+            Stmt::SetHeaders { fields, .. } => {
+                for (_, val) in fields {
+                    self.walk_expr(val)?;
+                }
+                Ok(())
+            }
+
+            Stmt::SetCookies { entries, .. } => {
+                use crate::compiler::ast::CookieOption;
+                for entry in entries {
+                    self.walk_expr(&entry.value)?;
+                    for opt in &entry.options {
+                        if let CookieOption::MaxAge(expr) = opt {
+                            self.walk_expr(expr)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -516,6 +536,23 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             Stream(body) => self.walk_block(body),
+
+            ParallelStream {
+                source,
+                limit,
+                param,
+                body,
+                ..
+            } => {
+                self.walk_expr(source)?;
+                if let Some(limit_expr) = limit {
+                    self.walk_expr(limit_expr)?;
+                }
+                self.pass
+                    .on_lambda_start(e.span, std::slice::from_ref(param))?;
+                self.walk_block(body)?;
+                self.pass.on_lambda_end(e.span)
+            }
 
             Lambda(params, body) => {
                 self.pass.on_lambda_start(e.span, params)?;

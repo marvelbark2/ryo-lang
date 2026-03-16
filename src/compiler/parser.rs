@@ -152,6 +152,7 @@ impl Parser {
         let mut events = Vec::new();
         let mut interfaces = Vec::new();
         let mut database: Option<DatabaseConfig> = None;
+        let mut schedule: Option<ScheduleBlock> = None;
 
         loop {
             match &self.peek().kind {
@@ -185,6 +186,10 @@ impl Parser {
                     self.consume_opt_semi();
                 }
                 // Contextual `database { ... }` top-level block
+                TokenKind::KwSchedule => {
+                    schedule = Some(self.parse_schedule_block()?);
+                    self.consume_opt_semi();
+                }
                 TokenKind::Ident(s) if s == "database" => {
                     self.next(); // consume "database"
                     database = Some(self.parse_database_decl()?);
@@ -220,6 +225,114 @@ impl Parser {
             server,
             module_bindings: Vec::new(),
             database,
+            schedule,
+        })
+    }
+
+    fn parse_schedule_block(&mut self) -> Result<ScheduleBlock, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwSchedule, "Expected 'schedule'")?
+            .span;
+        self.expect(&TokenKind::LBrace, "Expected '{' after schedule")?;
+
+        let mut tasks = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let t_start = self.peek().span;
+
+            let trigger = if self.check(&TokenKind::KwEvery) {
+                self.next(); // consume 'every'
+                match self.peek().kind.clone() {
+                    TokenKind::Duration(v, unit) => {
+                        self.next();
+                        ScheduleTrigger::Every(v, unit)
+                    }
+                    TokenKind::Number(v) => {
+                        // gracefully handle default seconds / ms
+                        self.next();
+                        ScheduleTrigger::Every(v, "s".to_string())
+                    }
+                    _ => {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected duration after 'every'".to_string(),
+                        });
+                    }
+                }
+            } else if self.check(&TokenKind::KwCron) {
+                self.next(); // consume 'cron'
+                match self.peek().kind.clone() {
+                    TokenKind::Str(s) => {
+                        self.next();
+                        ScheduleTrigger::Cron(s)
+                    }
+                    _ => {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected string after 'cron'".to_string(),
+                        });
+                    }
+                }
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected 'every' or 'cron' in schedule block".to_string(),
+                });
+            };
+
+            self.expect(&TokenKind::Arrow, "Expected '=>' after schedule trigger")?;
+
+            // Rule 1: schedule entries MUST be `emit EventName { ... }` — no arbitrary blocks.
+            self.expect(&TokenKind::KwEmit, "Expected 'emit' after '=>' in schedule")?;
+
+            let event_name = if let TokenKind::Ident(name) = self.peek().kind.clone() {
+                self.next();
+                name
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected event name after 'emit' in schedule".to_string(),
+                });
+            };
+
+            self.expect(
+                &TokenKind::LBrace,
+                "Expected '{' after emit event name in schedule",
+            )?;
+            let mut fields = Vec::new();
+            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                let (_, field_name) = self.expect_ident()?;
+                self.expect(&TokenKind::Colon, "Expected ':' after field name in emit")?;
+                let value = self.parse_expr(0)?;
+                fields.push((field_name, value));
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBrace, "Expected '}' to close emit in schedule")?;
+            self.consume_opt_semi();
+
+            let t_end = self.prev().span;
+            tasks.push(ScheduleTask {
+                span: Span {
+                    start: t_start.start,
+                    end: t_end.end,
+                },
+                trigger,
+                event_name,
+                fields,
+            });
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close schedule block")?
+            .span;
+
+        Ok(ScheduleBlock {
+            span: Span {
+                start: start.start,
+                end: end.end,
+            },
+            tasks,
         })
     }
 
@@ -585,8 +698,7 @@ impl Parser {
             && matches!(
                 self.tokens.get(self.i + 1).map(|t| &t.kind),
                 Some(TokenKind::LBrace)
-            )
-        {
+            ) {
             self.next(); // consume "model"
             Some(self.parse_model_block()?)
         } else {
@@ -632,7 +744,9 @@ impl Parser {
             let directive_name = match &self.peek().kind {
                 TokenKind::Ident(s) => s.clone(),
                 _ => {
-                    return Err(self.error("Expected directive or relation after '=>' in model block"));
+                    return Err(
+                        self.error("Expected directive or relation after '=>' in model block")
+                    );
                 }
             };
 
@@ -641,7 +755,10 @@ impl Parser {
                     self.next(); // consume relation keyword
                     self.expect(&TokenKind::LParen, "Expected '(' after relation type")?;
                     let (_, target) = self.expect_ident()?;
-                    self.expect(&TokenKind::Comma, "Expected ',' after target type in relation")?;
+                    self.expect(
+                        &TokenKind::Comma,
+                        "Expected ',' after target type in relation",
+                    )?;
                     let (_, fk) = self.expect_string()?;
                     self.expect(&TokenKind::RParen, "Expected ')' to close relation")?;
                     let kind = match directive_name.as_str() {
@@ -649,7 +766,10 @@ impl Parser {
                         "belongs_to" => RelationKind::BelongsTo { target, fk },
                         _ => RelationKind::HasOne { target, fk },
                     };
-                    relations.push(RelationDecl { field: field_name, kind });
+                    relations.push(RelationDecl {
+                        field: field_name,
+                        kind,
+                    });
                 }
                 "primary_key" => {
                     self.next(); // consume "primary_key"
@@ -671,11 +791,12 @@ impl Parser {
                     self.expect(&TokenKind::Dot, "Expected '.' in foreign_key(Type.field)")?;
                     let (_, target_field) = self.expect_ident()?;
                     self.expect(&TokenKind::RParen, "Expected ')' to close foreign_key")?;
-                    field_meta
-                        .entry(field_name)
-                        .or_default()
-                        .directives
-                        .push(FieldDirective::ForeignKey { target_type, target_field });
+                    field_meta.entry(field_name).or_default().directives.push(
+                        FieldDirective::ForeignKey {
+                            target_type,
+                            target_field,
+                        },
+                    );
                 }
                 _ => {
                     // Accumulate any combination of `unique` and `index` on one line.
@@ -699,7 +820,11 @@ impl Parser {
         }
 
         self.expect(&TokenKind::RBrace, "Expected '}' to close model block")?;
-        Ok(ModelBlock { table, field_meta, relations })
+        Ok(ModelBlock {
+            table,
+            field_meta,
+            relations,
+        })
     }
 
     /// Parse the top-level `database { url: expr [max_connections: expr] }` block.
@@ -712,7 +837,10 @@ impl Parser {
 
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             let (_, key) = self.expect_ident()?;
-            self.expect(&TokenKind::Colon, "Expected ':' after key in database block")?;
+            self.expect(
+                &TokenKind::Colon,
+                "Expected ':' after key in database block",
+            )?;
             let val = self.parse_expr(0)?;
             if key == "url" {
                 url_expr = Some(val);
@@ -990,38 +1118,59 @@ impl Parser {
 
         let (path, query_params) = self.parse_route_pattern(&route_pattern)?;
         let params = self.parse_path_param(&path)?;
-        let body_type = self.parse_route_body_type()?;
-        let handler = self.parse_route_handler_expr(params.clone(), query_params.clone())?;
+
+        // Parse zero or more typed injections: body: T, headers: T, cookies: T
+        // (any order, each optional)
+        let mut body_type = None;
+        let mut headers_type = None;
+        let mut cookies_type = None;
+        loop {
+            // `headers` and `cookies` lex to KwHeaders/KwCookies; `body` stays as Ident.
+            let is_injection_kw = matches!(
+                &self.peek().kind,
+                TokenKind::KwHeaders | TokenKind::KwCookies
+            ) || matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body");
+            let is_typed_injection = is_injection_kw
+                && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
+            if !is_typed_injection {
+                break;
+            }
+            let (_, kw) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after injection keyword")?;
+            let (_, type_name) = self.expect_ident()?;
+            if !self.type_names.contains(&type_name) {
+                return Err(self.error(&format!(
+                    "Unknown type '{}'. Expected a declared type",
+                    type_name
+                )));
+            }
+            match kw.as_str() {
+                "body" => body_type = Some(type_name),
+                "headers" => headers_type = Some(type_name),
+                "cookies" => cookies_type = Some(type_name),
+                _ => unreachable!(),
+            }
+        }
+
+        let handler = self.parse_route_handler_expr(
+            params.clone(),
+            query_params.clone(),
+            headers_type.is_some(),
+            cookies_type.is_some(),
+        )?;
         let span = Span::join(mspan, handler.span);
         Ok(RouteDecl {
             span: Span::join(span, pspan),
             method,
             path,
             body_type,
+            headers_type,
+            cookies_type,
             handler,
             path_params: params,
             query_params,
             uses_state: false,
         })
-    }
-
-    fn parse_route_body_type(&mut self) -> Result<Option<String>, ParseError> {
-        let is_body_marker = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body")
-            && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
-        if !is_body_marker {
-            return Ok(None);
-        }
-
-        self.next();
-        self.expect(&TokenKind::Colon, "Expected ':' after 'body'")?;
-        let (_, type_name) = self.expect_ident()?;
-        if !self.type_names.contains(&type_name) {
-            return Err(self.error(&format!(
-                "Unknown body type '{}'. Expected a declared type",
-                type_name
-            )));
-        }
-        Ok(Some(type_name))
     }
 
     fn parse_route_pattern(&self, pattern: &str) -> Result<(String, Vec<String>), ParseError> {
@@ -1098,6 +1247,154 @@ impl Parser {
         }
     }
 
+    fn inject_headers_into_body(&mut self, body: &mut Block) {
+        let stmt = Stmt::Let {
+            id: self.fresh_expr_id(),
+            span: body.span,
+            mutable: false,
+            name: "headers".into(),
+            init: self.mk_expr(body.span, ExprKind::Null),
+        };
+        body.stmts.insert(0, stmt);
+    }
+
+    fn inject_cookies_into_body(&mut self, body: &mut Block) {
+        let stmt = Stmt::Let {
+            id: self.fresh_expr_id(),
+            span: body.span,
+            mutable: false,
+            name: "cookies".into(),
+            init: self.mk_expr(body.span, ExprKind::Null),
+        };
+        body.stmts.insert(0, stmt);
+    }
+
+    /// Parse `headers { "Key": expr, ... }` statement inside a route handler.
+    fn parse_set_headers_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.next().span; // consume 'headers'
+        self.expect(&TokenKind::LBrace, "Expected '{' after 'headers'")?;
+        let mut fields: Vec<(String, Expr)> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // Key is either a quoted string or an identifier
+            let key = match self.next().kind {
+                TokenKind::Str(s) => s,
+                TokenKind::Ident(s) => s,
+                kind if kind.as_contextual_ident().is_some() => {
+                    kind.as_contextual_ident().unwrap().to_string()
+                }
+                _ => {
+                    return Err(ParseError {
+                        span: self.prev().span,
+                        message: "Expected string or identifier as header key".into(),
+                    });
+                }
+            };
+            self.expect(&TokenKind::Colon, "Expected ':' after header key")?;
+            let val = self.parse_expr(0)?;
+            fields.push((key, val));
+            self.consume_opt_semi();
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close headers block")?
+            .span;
+        Ok(Stmt::SetHeaders {
+            span: Span::join(start, end),
+            fields,
+        })
+    }
+
+    /// Parse `cookies { name: expr (http_only: true, secure: true, ...) }` statement.
+    fn parse_set_cookies_stmt(&mut self) -> Result<Stmt, ParseError> {
+        use crate::compiler::ast::{CookieEntry, CookieOption};
+        let start = self.next().span; // consume 'cookies'
+        self.expect(&TokenKind::LBrace, "Expected '{' after 'cookies'")?;
+        let mut entries: Vec<CookieEntry> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, name) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after cookie name")?;
+            // Use min_bp=91 to stop before '(' (postfix call, bp=90),
+            // so the options list `(http_only: true, ...)` isn't consumed
+            // as a function-call argument list.
+            let value = self.parse_expr(91)?;
+
+            // Optional attribute list: (http_only: true, secure: true, ...)
+            let mut options: Vec<CookieOption> = Vec::new();
+            if self.match_kind(&TokenKind::LParen) {
+                while !self.check(&TokenKind::RParen) && !self.check(&TokenKind::Eof) {
+                    let (_, opt_name) = self.expect_ident()?;
+                    self.expect(&TokenKind::Colon, "Expected ':' in cookie option")?;
+                    match opt_name.as_str() {
+                        "http_only" => {
+                            let b = match self.next().kind {
+                                TokenKind::KwTrue => true,
+                                TokenKind::KwFalse => false,
+                                _ => {
+                                    return Err(ParseError {
+                                        span: self.prev().span,
+                                        message: "Expected true/false for http_only".into(),
+                                    });
+                                }
+                            };
+                            options.push(CookieOption::HttpOnly(b));
+                        }
+                        "secure" => {
+                            let b = match self.next().kind {
+                                TokenKind::KwTrue => true,
+                                TokenKind::KwFalse => false,
+                                _ => {
+                                    return Err(ParseError {
+                                        span: self.prev().span,
+                                        message: "Expected true/false for secure".into(),
+                                    });
+                                }
+                            };
+                            options.push(CookieOption::Secure(b));
+                        }
+                        "same_site" => {
+                            let (_, val) = self.expect_ident()?;
+                            options.push(CookieOption::SameSite(val));
+                        }
+                        "max_age" => {
+                            let expr = self.parse_expr(0)?;
+                            options.push(CookieOption::MaxAge(expr));
+                        }
+                        "path" => {
+                            let (_, val) = self.expect_string()?;
+                            options.push(CookieOption::Path(val));
+                        }
+                        "domain" => {
+                            let (_, val) = self.expect_string()?;
+                            options.push(CookieOption::Domain(val));
+                        }
+                        other => {
+                            return Err(ParseError {
+                                span: self.prev().span,
+                                message: format!("Unknown cookie option '{other}'"),
+                            });
+                        }
+                    }
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&TokenKind::RParen, "Expected ')' to close cookie options")?;
+            }
+            entries.push(CookieEntry {
+                name,
+                value,
+                options,
+            });
+            self.consume_opt_semi();
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close cookies block")?
+            .span;
+        Ok(Stmt::SetCookies {
+            span: Span::join(start, end),
+            entries,
+        })
+    }
+
     /// Parse `static "/public"` inside server block.
     fn parse_static_dir(&mut self) -> Result<StaticDir, ParseError> {
         let start = self.expect(&TokenKind::KwStatic, "Expected 'static'")?.span;
@@ -1148,6 +1445,8 @@ impl Parser {
         &mut self,
         path_params: Vec<String>,
         query_params: Vec<String>,
+        inject_headers: bool,
+        inject_cookies: bool,
     ) -> Result<FnExpr, ParseError> {
         let start = self.peek().span;
         let (params, mut body) = if self.check(&TokenKind::LParen) {
@@ -1183,6 +1482,12 @@ impl Parser {
             .collect();
         self.inject_query_params_into_body(&mut body, &query_params);
         self.inject_path_params_into_body(&mut body, &path_params);
+        if inject_cookies {
+            self.inject_cookies_into_body(&mut body);
+        }
+        if inject_headers {
+            self.inject_headers_into_body(&mut body);
+        }
         let span = Span::join(start, body.span);
         Ok(FnExpr {
             span,
@@ -1377,6 +1682,18 @@ impl Parser {
             TokenKind::KwThrow => self.parse_throw_stmt(),
             TokenKind::KwParallel => self.parse_parallel_stmt(),
             TokenKind::KwEmit => self.parse_emit_stmt(),
+            // `headers { "Key": expr }` or `cookies { name: expr (opts) }`
+            // Only treat as block statement when immediately followed by `{`.
+            TokenKind::KwHeaders
+                if self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LBrace) =>
+            {
+                self.parse_set_headers_stmt()
+            }
+            TokenKind::KwCookies
+                if self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LBrace) =>
+            {
+                self.parse_set_cookies_stmt()
+            }
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 Ok(Stmt::Block(block))
@@ -1523,6 +1840,13 @@ impl Parser {
     ///   - `expr`           → Detach    (fire-and-forget)
     fn parse_parallel_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.next().span; // consume 'parallel'
+
+        // New form: parallel(source, limit: N, keep_order: bool) { item => body }
+        if self.check(&TokenKind::LParen) {
+            return self.parse_parallel_stream_stmt(start);
+        }
+
+        // Old form: parallel { ... }
         self.expect(&TokenKind::LBrace, "Expected '{' after parallel")?;
 
         let mut tasks = Vec::new();
@@ -1577,6 +1901,81 @@ impl Parser {
             span: Span::join(start, end.span),
             tasks,
         })
+    }
+
+    /// Parse `parallel(source, limit: N, keep_order: bool) { item => body }`.
+    /// `start` is the span of the already-consumed `parallel` keyword.
+    fn parse_parallel_stream_stmt(&mut self, start: Span) -> Result<Stmt, ParseError> {
+        let expr = self.parse_parallel_stream_expr(start)?;
+        self.consume_opt_semi();
+        Ok(Stmt::Expr {
+            span: expr.span,
+            expr,
+        })
+    }
+
+    /// Parse `parallel(source, limit: N, keep_order: bool) { item => body }` as an expression.
+    /// `start` is the span of the already-consumed `parallel` keyword.
+    fn parse_parallel_stream_expr(&mut self, start: Span) -> Result<Expr, ParseError> {
+        self.next(); // consume '('
+        let source = self.parse_expr(0)?;
+
+        let mut limit: Option<Expr> = None;
+        let mut keep_order = true;
+
+        while self.match_kind(&TokenKind::Comma) {
+            let (_, key) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after parallel option name")?;
+            match key.as_str() {
+                "limit" => {
+                    limit = Some(self.parse_expr(0)?);
+                }
+                "keep_order" => {
+                    let v = self.parse_expr(0)?;
+                    keep_order = matches!(&v.kind, ExprKind::Bool(true));
+                }
+                other => {
+                    return Err(self.error(&format!(
+                        "Unknown parallel option '{}'; expected 'limit' or 'keep_order'",
+                        other
+                    )));
+                }
+            }
+        }
+
+        self.expect(&TokenKind::RParen, "Expected ')' after parallel arguments")?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after parallel(...)")?;
+
+        // Parse `item => body_stmts`
+        let (_, param) = self.expect_ident()?;
+        self.expect(
+            &TokenKind::Arrow,
+            "Expected '=>' after item name in parallel block",
+        )?;
+
+        let body_start = self.prev().span;
+        let mut stmts = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            stmts.push(self.parse_stmt()?);
+        }
+        let end = self.expect(&TokenKind::RBrace, "Expected '}' to close parallel block")?;
+
+        let body = Block {
+            span: Span::join(body_start, end.span),
+            stmts,
+        };
+
+        let span = Span::join(start, end.span);
+        Ok(self.mk_expr(
+            span,
+            ExprKind::ParallelStream {
+                source: Box::new(source),
+                limit: limit.map(Box::new),
+                keep_order,
+                param,
+                body,
+            },
+        ))
     }
 
     fn parse_throw_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -2150,6 +2549,12 @@ impl Parser {
                 let body = self.parse_block()?;
                 let span = Span::join(t.span, body.span);
                 Ok(self.mk_expr(span, ExprKind::Stream(body)))
+            }
+
+            // parallel(source, limit: N, keep_order: bool) { item => body }
+            // as an expression — returns a LazyStream of emitted values.
+            TokenKind::KwParallel if self.check(&TokenKind::LParen) => {
+                self.parse_parallel_stream_expr(t.span)
             }
 
             TokenKind::KwHtml => {

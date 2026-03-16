@@ -1,0 +1,43 @@
+server {
+    get "/leak" {
+        let a = { name: "a", ref: null }
+        let b = { name: "b", ref: null }
+
+        // Create cycle: a → b → a
+        a.ref = b
+        b.ref = a
+
+        // Both have Arc refcount 2
+        // When handler ends, stack drops a and b
+        // a refcount goes from 2 → 1 (b still holds it)
+        // b refcount goes from 2 → 1 (a still holds it)
+        // Neither reaches 0. Both leak.
+
+        return json({ ok: true })
+    }
+
+    // Hit this 100k times and watch memory grow
+    get "/leak-loop" {
+        let i = 0
+        while i < 10000 {
+            let a = { ref: null }
+            let b = { ref: null }
+            a.ref = b
+            b.ref = a
+            i = i + 1
+        }
+        return json({ ok: true, iterations: 10000 })
+    }
+
+    // Control: no cycle, should NOT leak
+    get "/no-leak" {
+        let i = 0
+        while i < 10000 {
+            let a = { name: "a", data: "x" }
+            let b = { name: "b", data: "y" }
+            a.ref = b    // a → b, no cycle
+            i = i + 1
+        }
+        return json({ ok: true, iterations: 10000 })
+    }
+}

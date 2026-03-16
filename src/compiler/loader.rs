@@ -389,6 +389,34 @@ fn collect_stmt_dependencies(
             }
         }
         Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        Stmt::SetHeaders { fields, .. } => {
+            for (_, val) in fields {
+                collect_expr_dependencies(val, module, closure, pending_functions, pending_events);
+            }
+        }
+        Stmt::SetCookies { entries, .. } => {
+            use crate::compiler::ast::CookieOption;
+            for entry in entries {
+                collect_expr_dependencies(
+                    &entry.value,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+                for opt in &entry.options {
+                    if let CookieOption::MaxAge(expr) = opt {
+                        collect_expr_dependencies(
+                            expr,
+                            module,
+                            closure,
+                            pending_functions,
+                            pending_events,
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -476,6 +504,24 @@ fn collect_expr_dependencies(
         }
         ExprKind::Stream(block) => {
             collect_block_dependencies(block, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::ParallelStream {
+            source,
+            limit,
+            body,
+            ..
+        } => {
+            collect_expr_dependencies(source, module, closure, pending_functions, pending_events);
+            if let Some(limit_expr) = limit {
+                collect_expr_dependencies(
+                    limit_expr,
+                    module,
+                    closure,
+                    pending_functions,
+                    pending_events,
+                );
+            }
+            collect_block_dependencies(body, module, closure, pending_functions, pending_events);
         }
         ExprKind::Lambda(_, body) => {
             collect_expr_dependencies(body, module, closure, pending_functions, pending_events);

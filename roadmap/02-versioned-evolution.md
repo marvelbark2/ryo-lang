@@ -36,6 +36,7 @@ Prototype  Core    Language  Runtime  Runtime  Tooling  Ecosystem  Stability  Pr
 | Core    | `struct` declarations, `impl` methods                      | ✅      |
 | Core    | `event` declarations, `emit`, event handlers + guards      | ✅      |
 | Core    | `stream { emit }`, `stream fn`, lazy pipelines             | ✅      |
+| Core    | `parallel(source, limit?, keep_order?)` concurrent streams | ✅      |
 | Core    | `\|>` pipe operator, `map/filter/reduce/collect/take/each` | ✅      |
 | Server  | `server { }` block, `get/post/put/delete/patch` routes     | ✅      |
 | Server  | Path params `{id}`, query params `?name`                   | ✅      |

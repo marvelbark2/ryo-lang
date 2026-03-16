@@ -29,9 +29,10 @@ struct PooledConnGuard {
 impl Drop for PooledConnGuard {
     fn drop(&mut self) {
         if let Some(conn) = self.conn.take()
-            && let Ok(mut lock) = self.idle_conns.lock() {
-                lock.push(conn);
-            }
+            && let Ok(mut lock) = self.idle_conns.lock()
+        {
+            lock.push(conn);
+        }
     }
 }
 
@@ -208,6 +209,36 @@ fn get_stmt_parts(res: &ResourceDef) -> Result<(DbPool, String), String> {
     Ok((h.pool.clone(), h.sql.clone()))
 }
 
+// ── Inline fast-path helpers ──────────────────────────────────
+//
+// For microsecond-level SQLite queries, `spawn_blocking` adds 100-500µs of
+// cross-thread scheduling overhead that completely dominates the actual query.
+// These helpers try to acquire a connection synchronously and execute inline.
+// If the pool is exhausted (all connections busy), callers fall back to the
+// existing async `spawn_blocking` path.
+
+/// Try to grab a semaphore permit + idle connection without awaiting.
+/// Returns `None` when the pool is exhausted (caller should fall back to async).
+fn acquire_conn_sync(
+    pool: &DbPool,
+) -> Option<(tokio::sync::OwnedSemaphorePermit, Arc<Mutex<Connection>>)> {
+    let permit = pool.semaphore.clone().try_acquire_owned().ok()?;
+    let conn = pool.idle_conns.lock().ok()?.pop()?;
+    Some((permit, conn))
+}
+
+/// Return a connection to the idle pool (counterpart of `acquire_conn_sync`).
+fn return_conn(
+    pool: &DbPool,
+    conn: Arc<Mutex<Connection>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+) {
+    if let Ok(mut idle) = pool.idle_conns.lock() {
+        idle.push(conn);
+    }
+    // _permit is dropped here, releasing the semaphore slot.
+}
+
 // ── Builtin Implementations ───────────────────────────────────
 
 /// `__sqlite_open(path)` → Resource("Database")
@@ -319,6 +350,43 @@ fn sqlite_finalize(args: &[Value]) -> Option<Result<Value, String>> {
     Some(Ok(Value::null()))
 }
 
+/// Core run logic shared by sync and async paths.
+fn run_query_core(
+    conn: &Mutex<Connection>,
+    sql: &str,
+    params: &[SqlParam],
+) -> Result<(usize, i64), String> {
+    let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
+    let mut stmt = guard
+        .prepare(sql)
+        .map_err(|e| format!("Prepare error: {}", e))?;
+    bind_params(&mut stmt, params)?;
+    loop {
+        match stmt.next() {
+            Ok(State::Done) => break,
+            Ok(State::Row) => continue,
+            Err(e) => return Err(format!("SQLite execute error: {}", e)),
+        }
+    }
+    let changes = guard.change_count();
+    drop(stmt);
+    let mut id_stmt = guard
+        .prepare("SELECT last_insert_rowid()")
+        .map_err(|e| format!("Error querying last_insert_rowid: {}", e))?;
+    let last_id = match id_stmt.next() {
+        Ok(State::Row) => id_stmt.read::<i64, _>(0).unwrap_or(0),
+        _ => 0,
+    };
+    Ok((changes, last_id))
+}
+
+fn run_result_to_value(changes: usize, last_id: i64) -> Value {
+    let mut result: HashMap<RcStr, Value> = HashMap::new();
+    result.insert(Arc::from("changes"), Value::number(changes as f64));
+    result.insert(Arc::from("last_id"), Value::number(last_id as f64));
+    Value::map(result)
+}
+
 /// `__sqlite_run(stmt, params_list)` → { changes, last_id }
 async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
     if args.len() < 2 {
@@ -330,6 +398,15 @@ async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
     let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
+    // ── Inline fast path ───────────────────────────────────────
+    if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let result = run_query_core(&conn, &sql, &params);
+        return_conn(&pool, conn, permit);
+        let (changes, last_id) = result?;
+        return Ok(run_result_to_value(changes, last_id));
+    }
+
+    // ── Async fallback (pool exhausted) ────────────────────────
     let permit = pool
         .semaphore
         .clone()
@@ -344,47 +421,34 @@ async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
     };
 
     let inner_res = run_blocking(move || {
-        let res = (|| -> Result<(usize, i64), String> {
-            let guard = conn_guard
-                .lock()
-                .map_err(|e| format!("Lock error: {}", e))?;
-            let mut stmt = guard
-                .prepare(&sql)
-                .map_err(|e| format!("Prepare error: {}", e))?;
-            bind_params(&mut stmt, &params)?;
-
-            loop {
-                match stmt.next() {
-                    Ok(State::Done) => break,
-                    Ok(State::Row) => continue,
-                    Err(e) => return Err(format!("SQLite execute error: {}", e)),
-                }
-            }
-
-            let changes = guard.change_count();
-
-            // Get last_insert_rowid via query
-            drop(stmt);
-            let mut id_stmt = guard
-                .prepare("SELECT last_insert_rowid()")
-                .map_err(|e| format!("Error querying last_insert_rowid: {}", e))?;
-            let last_id = match id_stmt.next() {
-                Ok(State::Row) => id_stmt.read::<i64, _>(0).unwrap_or(0),
-                _ => 0,
-            };
-
-            Ok((changes, last_id))
-        })();
+        let res = run_query_core(&conn_guard, &sql, &params);
         Ok(res)
     })
     .await?;
 
     let (changes, last_id) = inner_res?;
+    Ok(run_result_to_value(changes, last_id))
+}
 
-    let mut result: HashMap<RcStr, Value> = HashMap::new();
-    result.insert(Arc::from("changes"), Value::number(changes as f64));
-    result.insert(Arc::from("last_id"), Value::number(last_id as f64));
-    Ok(Value::map(result))
+/// Core get logic shared by sync and async paths.
+fn get_query_core(
+    conn: &Mutex<Connection>,
+    sql: &str,
+    params: &[SqlParam],
+) -> Result<Option<SendRow>, String> {
+    let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
+    let mut stmt = guard
+        .prepare(sql)
+        .map_err(|e| format!("Prepare error: {}", e))?;
+    bind_params(&mut stmt, params)?;
+    match stmt.next() {
+        Ok(State::Row) => {
+            let names: Vec<String> = stmt.column_names().to_vec();
+            Ok(Some(read_row_send(&stmt, &names)))
+        }
+        Ok(State::Done) => Ok(None),
+        Err(e) => Err(format!("SQLite query error: {}", e)),
+    }
 }
 
 /// `__sqlite_get(stmt, params_list)` → map | null  (first row)
@@ -398,6 +462,17 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
     let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
+    // ── Inline fast path ───────────────────────────────────────
+    if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let result = get_query_core(&conn, &sql, &params);
+        return_conn(&pool, conn, permit);
+        return match result? {
+            Some(r) => Ok(Value::map(send_row_to_map(r))),
+            None => Ok(Value::null()),
+        };
+    }
+
+    // ── Async fallback (pool exhausted) ────────────────────────
     let permit = pool
         .semaphore
         .clone()
@@ -412,34 +487,46 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
     };
 
     let inner_res = run_blocking(move || {
-        let res = (|| -> Result<Option<SendRow>, String> {
-            let guard = conn_guard
-                .lock()
-                .map_err(|e| format!("Lock error: {}", e))?;
-            let mut stmt = guard
-                .prepare(&sql)
-                .map_err(|e| format!("Prepare error: {}", e))?;
-            bind_params(&mut stmt, &params)?;
-
-            match stmt.next() {
-                Ok(State::Row) => {
-                    let names: Vec<String> = stmt.column_names().to_vec();
-                    Ok(Some(read_row_send(&stmt, &names)))
-                }
-                Ok(State::Done) => Ok(None),
-                Err(e) => Err(format!("SQLite query error: {}", e)),
-            }
-        })();
+        let res = get_query_core(&conn_guard, &sql, &params);
         Ok(res)
     })
     .await?;
 
-    let row = inner_res?;
-
-    match row {
+    match inner_res? {
         Some(r) => Ok(Value::map(send_row_to_map(r))),
         None => Ok(Value::null()),
     }
+}
+
+/// Core all-rows logic shared by sync and async paths.
+fn all_query_core(
+    conn: &Mutex<Connection>,
+    sql: &str,
+    params: &[SqlParam],
+) -> Result<Vec<SendRow>, String> {
+    let guard = conn.lock().map_err(|e| format!("Lock error: {}", e))?;
+    let mut stmt = guard
+        .prepare(sql)
+        .map_err(|e| format!("Prepare error: {}", e))?;
+    bind_params(&mut stmt, params)?;
+    let names: Vec<String> = stmt.column_names().to_vec();
+    let mut results = Vec::new();
+    loop {
+        match stmt.next() {
+            Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
+            Ok(State::Done) => break,
+            Err(e) => return Err(format!("SQLite query error: {}", e)),
+        }
+    }
+    Ok(results)
+}
+
+fn rows_to_value(rows: Vec<SendRow>) -> Value {
+    Value::list(
+        rows.into_iter()
+            .map(|r| Value::map(send_row_to_map(r)))
+            .collect(),
+    )
 }
 
 /// `__sqlite_all(stmt, params_list)` → list of maps
@@ -453,6 +540,14 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
     let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
+    // ── Inline fast path ───────────────────────────────────────
+    if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let result = all_query_core(&conn, &sql, &params);
+        return_conn(&pool, conn, permit);
+        return Ok(rows_to_value(result?));
+    }
+
+    // ── Async fallback (pool exhausted) ────────────────────────
     let permit = pool
         .semaphore
         .clone()
@@ -467,39 +562,12 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
     };
 
     let inner_res = run_blocking(move || {
-        let res = (|| -> Result<Vec<SendRow>, String> {
-            let guard = conn_guard
-                .lock()
-                .map_err(|e| format!("Lock error: {}", e))?;
-            let mut stmt = guard
-                .prepare(&sql)
-                .map_err(|e| format!("Prepare error: {}", e))?;
-            bind_params(&mut stmt, &params)?;
-
-            let names: Vec<String> = stmt.column_names().to_vec();
-            let mut results = Vec::new();
-
-            loop {
-                match stmt.next() {
-                    Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
-                    Ok(State::Done) => break,
-                    Err(e) => return Err(format!("SQLite query error: {}", e)),
-                }
-            }
-
-            Ok(results)
-        })();
+        let res = all_query_core(&conn_guard, &sql, &params);
         Ok(res)
     })
     .await?;
 
-    let rows: Vec<SendRow> = inner_res?;
-
-    Ok(Value::list(
-        rows.into_iter()
-            .map(|r| Value::map(send_row_to_map(r)))
-            .collect(),
-    ))
+    Ok(rows_to_value(inner_res?))
 }
 
 /// `__sqlite_cursor(stmt, params_list)` → Resource("Cursor")
@@ -514,6 +582,22 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
     let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
 
+    // ── Inline fast path ───────────────────────────────────────
+    if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let rows = all_query_core(&conn, &sql, &params);
+        return_conn(&pool, conn, permit);
+        let value_rows: VecDeque<HashMap<RcStr, Value>> =
+            rows?.into_iter().map(send_row_to_map).collect();
+        return Ok(Value::resource(ResourceDef {
+            type_name: "Cursor".into(),
+            fields: Mutex::new(HashMap::new()),
+            handle: Arc::new(Mutex::new(Some(
+                Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
+            ))),
+        }));
+    }
+
+    // ── Async fallback (pool exhausted) ────────────────────────
     let permit = pool
         .semaphore
         .clone()
@@ -528,33 +612,11 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
     };
 
     let inner_res = run_blocking(move || {
-        let res = (|| -> Result<Vec<SendRow>, String> {
-            let guard = conn_guard
-                .lock()
-                .map_err(|e| format!("Lock error: {}", e))?;
-            let mut stmt = guard
-                .prepare(&sql)
-                .map_err(|e| format!("Prepare error: {}", e))?;
-            bind_params(&mut stmt, &params)?;
-
-            let names: Vec<String> = stmt.column_names().to_vec();
-            let mut results = Vec::new();
-
-            loop {
-                match stmt.next() {
-                    Ok(State::Row) => results.push(read_row_send(&stmt, &names)),
-                    Ok(State::Done) => break,
-                    Err(e) => return Err(format!("SQLite query error: {}", e)),
-                }
-            }
-
-            Ok(results)
-        })();
+        let res = all_query_core(&conn_guard, &sql, &params);
         Ok(res)
     })
     .await?;
 
-    let inner_res = inner_res;
     let rows: Vec<SendRow> = inner_res?;
 
     let value_rows: VecDeque<HashMap<RcStr, Value>> =
