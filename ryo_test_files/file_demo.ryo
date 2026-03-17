@@ -1,0 +1,117 @@
+import { open, read, write, append, exists, remove, copy, mkdir, rmdir, list, stat } from "std/file"
+
+fn demo_dir() {
+	return "test_filesystem_demo_dir"
+}
+
+fn demo_file() {
+	return demo_dir() + "/sample.txt"
+}
+
+fn demo_copy() {
+	return demo_dir() + "/sample_copy.txt"
+}
+
+server {
+	get "/setup" {
+		let dir = demo_dir()
+		let path = demo_file()
+
+		if !exists(dir) {
+			mkdir(dir)
+		}
+
+		write(path, "Hello, Ryo File Module!\nThis is the second line.")
+
+		return json({
+			ok: true,
+			dir: dir,
+			path: path,
+			exists: exists(path)
+		})
+	}
+
+	get "/stat" {
+		let info = stat(demo_file())
+		if info == null {
+			return json({ ok: false, error: "file not found" })
+		}
+
+		return json({
+			ok: true,
+			path: info.path,
+			name: info.name,
+			extension: info.extension,
+			size: info.size,
+			is_file: info.is_file,
+			is_dir: info.is_dir,
+			is_symlink: info.is_symlink
+		})
+	}
+
+	get "/read" {
+		return text(read(demo_file()))
+	}
+
+	get "/append" {
+		let path = demo_file()
+		append(path, "\nAppended this third line!")
+
+		return json({
+			ok: true,
+			path: path,
+			content: read(path)
+		})
+	}
+
+	get "/lines" {
+		let path = demo_file()
+		let f = open(path, "r")
+    print($"Opened file: {f}")
+		let lines = f.lines()
+    print($"Read lines: {lines}")
+
+		return json({ ok: true, lines: lines })
+	}
+
+	get "/copy" {
+		let dir = demo_dir()
+		let source = demo_file()
+		let copy_path = demo_copy()
+
+		copy(source, copy_path)
+
+		let sub_dir = dir + "/sub_dir"
+		if !exists(sub_dir) {
+			mkdir(sub_dir)
+		}
+
+		return json({
+			ok: true,
+			entries: list(dir),
+			copy_exists: exists(copy_path)
+		})
+	}
+
+	get "/cleanup" {
+		let dir = demo_dir()
+		let path = demo_file()
+		let copy_path = demo_copy()
+		let sub_dir = dir + "/sub_dir"
+
+		if exists(path) {
+			remove(path)
+		}
+		if exists(copy_path) {
+			remove(copy_path)
+		}
+		if exists(sub_dir) {
+			rmdir(sub_dir)
+		}
+		if exists(dir) {
+			rmdir(dir)
+		}
+
+		return json({ ok: !exists(dir) })
+	}
+}
