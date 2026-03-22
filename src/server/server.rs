@@ -20,17 +20,9 @@ use crate::{
         event_bus::{EventBus, SharedExecutorState},
         exec::{Executor, PendingCookie, PendingEvent},
         value::{Value, ValueKind},
-        vm::Vm,
     },
     server::routes::{RouteMatch, Router},
 };
-
-// Thread-local cache for VM reuse across requests on the same thread.
-thread_local! {
-    /// Thread-local VM reuse: keeps compiled fn_cache and route_cache alive
-    /// across requests, eliminating per-request AST→bytecode compilation.
-    static VM_CACHE: std::cell::RefCell<Option<Vm>> = const { std::cell::RefCell::new(None) };
-}
 
 /// Pre-computed, immutable state shared across all requests (zero per-request alloc).
 struct ServerContext {
@@ -43,10 +35,10 @@ struct ServerContext {
     /// Server state eagerly initialized once at startup, shared across all requests.
     state: Option<Arc<HashMap<String, Value>>>,
     has_deferred_html: bool,
-    /// Pre-compiled chunks for routes and functions.
-    /// Routes/functions that failed to compile are absent — the server
-    /// falls back to the tree-walk interpreter for those at request time.
-    compiled_cache: Option<Arc<crate::runtime::vm::CompiledCache>>,
+    /// JIT-compiled route cache. `Some` when `ryo serve` and at least one
+    /// route was successfully compiled. `None` when `ryo dev` or no routes
+    /// could be JIT compiled.
+    jit_cache: Option<crate::runtime::jit::JitCache>,
     static_dirs: Vec<String>,
     middlewares: Vec<crate::compiler::ast::FnExpr>,
     ws_router: Option<crate::server::websocket::WsRouter>,
@@ -58,22 +50,20 @@ pub async fn serve(
     router: Arc<Router>,
     resolver: Arc<crate::compiler::resolver::Resolver>,
     addr: SocketAddr,
+    use_jit: bool,
+    prebuilt_cache: Option<crate::runtime::jit::JitCache>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("Listening on http://{}", addr);
+    if use_jit {
+        println!("Listening on http://{} (JIT)", addr);
+    } else {
+        println!("Listening on http://{} (dev)", addr);
+    }
 
     let funcs = runtime::functions::build_registry(&program);
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     let has_state = !program.server.state.is_empty();
-    let has_middlewares = !program.server.middlewares.is_empty();
     let has_deferred_html = program_uses_deferred_html(&program);
-    let base_compilable = !has_state && !has_middlewares && !has_deferred_html;
-    // Compile once → cache → avoid recompilation on every request.
-    let compiled_cache = if base_compilable {
-        crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs).map(Arc::new)
-    } else {
-        None
-    };
 
     // Eagerly initialize server state once before accepting connections.
     // All request handlers share this Arc — no per-thread re-evaluation.
@@ -207,6 +197,36 @@ pub async fn serve(
         .as_ref()
         .map(|_| Arc::new(crate::server::websocket::WsSharedState::new()));
 
+    // Use prebuilt AOT cache if provided, otherwise JIT-compile at startup.
+    let jit_cache = if let Some(cache) = prebuilt_cache {
+        let n = cache.route_fns.len();
+        if n > 0 {
+            println!("AOT: {n} pre-compiled route(s) loaded");
+            Some(cache)
+        } else {
+            None
+        }
+    } else if use_jit {
+        match crate::runtime::jit::JitCache::compile_routes(&program.server.routes, &funcs) {
+            Ok(cache) => {
+                let n = cache.route_fns.len();
+                if n > 0 {
+                    println!("JIT: compiled {n} route(s) to native code");
+                    Some(cache)
+                } else {
+                    println!("JIT: no routes compiled (all fall back to executor)");
+                    None
+                }
+            }
+            Err(e) => {
+                eprintln!("JIT compilation failed, falling back to executor: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
         router: router.clone(),
@@ -216,7 +236,7 @@ pub async fn serve(
         has_state,
         state: server_state,
         has_deferred_html,
-        compiled_cache,
+        jit_cache,
         static_dirs,
         middlewares,
         ws_router,
@@ -293,6 +313,165 @@ pub fn execute_route(
     execute_route_with_body(program, router, resolver, path, method_h, query, None)
 }
 
+/// Execute a single route request using the same path as the real server:
+/// flat resolver arrays, async state init, middleware execution, HTML chunk
+/// recording, and header/cookie injection (with an empty header map).
+/// Intended for the `ryo test` CLI subcommand.
+pub async fn execute_route_for_test(
+    program: Arc<Program>,
+    router: Arc<Router>,
+    resolver: Arc<crate::compiler::resolver::Resolver>,
+    path: String,
+    method_h: Method,
+    query: Option<String>,
+    body: Option<Value>,
+    use_jit: bool,
+) -> Result<(Value, Vec<String>, Vec<PendingEvent>), String> {
+    let funcs = runtime::functions::build_registry(&program);
+    let (flat_res, flat_call) = resolver.build_flat_arrays();
+    let has_state = !program.server.state.is_empty();
+
+    // Initialize state the same way serve() does — async, no block_on.
+    let server_state: Option<Arc<HashMap<String, Value>>> = if has_state {
+        let mut init_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        init_exec.define_module_bindings(&program.module_bindings);
+        let state = init_exec
+            .evaluate_state(&program.server.state)
+            .await
+            .map_err(|e| format!("State init error: {e}"))?;
+        Some(Arc::new(state))
+    } else {
+        None
+    };
+
+    // Compile JIT cache the same way serve() does.
+    let jit_cache: Option<crate::runtime::jit::JitCache> = if use_jit {
+        match crate::runtime::jit::JitCache::compile_routes(&program.server.routes, &funcs) {
+            Ok(cache) if !cache.route_fns.is_empty() => {
+                println!(
+                    "JIT: compiled {} route(s) to native code",
+                    cache.route_fns.len()
+                );
+                Some(cache)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                eprintln!("JIT compilation failed, falling back to executor: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let method = to_http_method(&method_h).ok_or("Method not supported")?;
+    let query_str = query.unwrap_or_default();
+    let query_map = crate::server::query::parse_query(&query_str);
+
+    let route_match = router.find(method, &path);
+    let Some(RouteMatch {
+        route,
+        params: path_params,
+    }) = route_match
+    else {
+        return Err("Not Found".into());
+    };
+
+    let body_val = body.unwrap_or_else(Value::null);
+    let body_val = match prepare_route_body(program.as_ref(), &route, body_val) {
+        Ok(v) => v,
+        Err(response) => return Ok((response, Vec::new(), Vec::new())),
+    };
+
+    let req_val = build_request_value(&method_h, &path, &query_map, &body_val);
+
+    // Empty header map — test command has no real HTTP headers.
+    let empty_headers = hyper::HeaderMap::new();
+
+    let middlewares: Vec<crate::compiler::ast::FnExpr> = program
+        .server
+        .middlewares
+        .iter()
+        .map(|m| m.handler.clone())
+        .collect();
+
+    // ── Middleware phase ─────────────────────────────────────────────────────
+    if !middlewares.is_empty() {
+        let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        exec.define_module_bindings(&program.module_bindings);
+        if has_state {
+            exec.inject_state(server_state.as_ref().unwrap());
+        }
+        exec.set_async_events(true);
+        inject_request_headers_into_exec(&mut exec, &empty_headers, &route);
+        inject_request_cookies_into_exec(&mut exec, &empty_headers, &route);
+
+        for mw in &middlewares {
+            let mw_result = exec
+                .execute_fn_with_args(mw, &[req_val.clone()])
+                .await
+                .map_err(|e| e.to_string())?;
+            if !mw_result.is_null() {
+                let pending = exec.take_pending_events();
+                let chunks = exec.take_html_chunks();
+                return Ok((mw_result, chunks, pending));
+            }
+        }
+    }
+
+    // ── JIT path ─────────────────────────────────────────────────────────────
+    if let Some(ref cache) = jit_cache {
+        let key = (route.handler.span.start, route.handler.span.end);
+        if let Some(&fn_ptr) = cache.route_fns.get(&key) {
+            let mut jit_ctx = crate::runtime::jit::JitContext {
+                funcs: funcs.as_ref().clone(),
+                resolutions: flat_res.clone(),
+                call_resolutions: flat_call.clone(),
+                globals: std::collections::HashMap::new(),
+                path_params: path_params.iter().cloned().collect(),
+                query_params: query_map.clone(),
+                body: body_val.clone(),
+                state: server_state.clone(),
+            };
+            let raw = unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) };
+            let result = Value::from_bits(raw);
+            return Ok((result, Vec::new(), Vec::new()));
+        }
+    }
+
+    // ── Executor fallback ─────────────────────────────────────────────────────
+    let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+    exec.define_module_bindings(&program.module_bindings);
+    if has_state && route.uses_state {
+        exec.inject_state(server_state.as_ref().unwrap());
+    }
+    exec.set_async_events(true);
+    exec.enable_html_chunk_recording();
+    exec.define_body(body_val.clone());
+    inject_request_headers_into_exec(&mut exec, &empty_headers, &route);
+    inject_request_cookies_into_exec(&mut exec, &empty_headers, &route);
+
+    for (k, v) in &path_params {
+        exec.define_path_param(k, v);
+    }
+    for name in &route.query_params {
+        if let Some(value) = query_map.get(name) {
+            exec.define_query_param(name, value);
+        }
+    }
+
+    let result = if route.handler.params.len() == 1 {
+        exec.execute_fn_with_args(&route.handler, &[req_val]).await
+    } else {
+        exec.execute_fn(&route.handler).await
+    }
+    .map_err(|e| e.to_string())?;
+
+    let pending = exec.take_pending_events();
+    let chunks = exec.take_html_chunks();
+    Ok((result, chunks, pending))
+}
+
 pub fn execute_route_with_body(
     program: Arc<Program>,
     router: Arc<Router>,
@@ -325,106 +504,51 @@ pub fn execute_route_with_body(
 
     let funcs = runtime::functions::build_registry(&program);
     let has_state = !program.server.state.is_empty();
-    let has_deferred_html = program_uses_deferred_html(&program);
 
-    // Compile once → decide path, feed pre-compiled chunks to VM (no double compilation).
-    let compiled_cache = if !has_state && !has_deferred_html {
-        crate::runtime::vm::compile_fn_expr_all_routes(&program.server.routes, &funcs)
-    } else {
-        None
-    };
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
 
-    // Per-route dispatch: use VM if this route was compiled, else interpreter.
-    let route_key = (route.handler.span.start, route.handler.span.end);
-    let route_has_vm_chunk = compiled_cache
-        .as_ref()
-        .map_or(false, |c| c.route_chunks.contains_key(&route_key));
+    // Initialize module bindings (import math from "std/math" → math.sqrt())
+    exec.define_module_bindings(&program.module_bindings);
 
-    if route_has_vm_chunk {
-        let cache = compiled_cache.unwrap();
-        let mut vm = Vm::with_precompiled(funcs, &cache);
-        let vm_req_arg = if route.handler.params.len() == 1 {
-            Some(build_request_value(
-                &method_h,
-                &path,
-                &query_map,
-                &body_value,
-            ))
-        } else {
-            None
-        };
-
-        for (k, v) in &path_params {
-            vm.define_path_param(k, v);
-        }
-        for name in &route.query_params {
-            if let Some(value) = query_map.get(name) {
-                vm.define_query_param(name, value);
-            }
-        }
-        vm.define_global("body", body_value.clone());
-
-        let vm_result = futures::executor::block_on(async {
-            if let Some(req_arg) = vm_req_arg {
-                vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
-                    .await
-            } else {
-                vm.execute_fn_expr(&route.handler).await
-            }
-        });
-
-        // VM path: no async event support yet, return empty pending
-        vm_result
-            .map(|v| (v, Vec::new()))
-            .map_err(|e| e.to_string())
-    } else {
-        // Fallback: tree-walk executor (supports streams, emit, pipe, events, etc.)
-        let mut exec = Executor::new(
-            funcs,
+    // Inject server state (lazily initialized per-thread)
+    if has_state {
+        let funcs2 = runtime::functions::build_registry(&program);
+        let mut init_exec = Executor::new(
+            funcs2,
             resolver.resolutions.clone(),
             resolver.call_resolutions.clone(),
         );
-
-        // Initialize module bindings (import math from "std/math" → math.sqrt())
-        exec.define_module_bindings(&program.module_bindings);
-
-        // Inject server state (lazily initialized per-thread)
-        if has_state {
-            let funcs2 = runtime::functions::build_registry(&program);
-            let mut init_exec = Executor::new(
-                funcs2,
-                resolver.resolutions.clone(),
-                resolver.call_resolutions.clone(),
-            );
-            init_exec.define_module_bindings(&program.module_bindings);
-            let state =
-                futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
-            exec.inject_state(&state);
-        }
-        exec.define_body(body_value.clone());
-
-        // Enable async events so emit queues rather than blocking
-        exec.set_async_events(true);
-
-        for (k, v) in &path_params {
-            exec.define_path_param(k, v);
-        }
-        for name in &route.query_params {
-            if let Some(value) = query_map.get(name) {
-                exec.define_query_param(name, value);
-            }
-        }
-
-        let result = if route.handler.params.len() == 1 {
-            let req_val = build_request_value(&method_h, &path, &query_map, &body_value);
-            futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
-        } else {
-            futures::executor::block_on(exec.execute_fn(&route.handler))
-        }
-        .map_err(|e| e.to_string())?;
-        let pending = exec.take_pending_events();
-        Ok((result, pending))
+        init_exec.define_module_bindings(&program.module_bindings);
+        let state = futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
+        exec.inject_state(&state);
     }
+    exec.define_body(body_value.clone());
+
+    // Enable async events so emit queues rather than blocking
+    exec.set_async_events(true);
+
+    for (k, v) in &path_params {
+        exec.define_path_param(k, v);
+    }
+    for name in &route.query_params {
+        if let Some(value) = query_map.get(name) {
+            exec.define_query_param(name, value);
+        }
+    }
+
+    let result = if route.handler.params.len() == 1 {
+        let req_val = build_request_value(&method_h, &path, &query_map, &body_value);
+        futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
+    } else {
+        futures::executor::block_on(exec.execute_fn(&route.handler))
+    }
+    .map_err(|e| e.to_string())?;
+    let pending = exec.take_pending_events();
+    Ok((result, pending))
 }
 
 type HttpBody = BoxBody<Bytes, Infallible>;
@@ -883,7 +1007,7 @@ async fn execute_route_fast(
         Err(response) => return Ok((response, Vec::new(), Vec::new(), Vec::new(), Vec::new())),
     };
 
-    // Run middlewares (tree-walk only, skip VM fast path when middlewares present)
+    // Run middlewares before route handler
     if !ctx.middlewares.is_empty() {
         let mut exec = Executor::new_fast(
             ctx.funcs.clone(),
@@ -956,102 +1080,71 @@ async fn execute_route_fast(
         ));
     }
 
-    // Per-route dispatch: use VM if this route was successfully compiled to
-    // bytecode, otherwise fall back to the tree-walk interpreter.
-    let route_key = (route.handler.span.start, route.handler.span.end);
-    let route_has_vm_chunk = ctx
-        .compiled_cache
-        .as_ref()
-        .map_or(false, |c| c.route_chunks.contains_key(&route_key));
-
-    if route_has_vm_chunk {
-        let vm_req_arg = if route.handler.params.len() == 1 {
-            Some(build_request_value(&method_h, &path, &query_map, &body))
-        } else {
-            None
-        };
-
-        // Take the cached VM out of the thread-local so we can .await without
-        // holding a RefCell borrow across the suspension point.
-        let mut vm = VM_CACHE.with(|cell| {
-            cell.borrow_mut()
-                .take()
-                .unwrap_or_else(|| match &ctx.compiled_cache {
-                    Some(cache) => Vm::with_precompiled(ctx.funcs.clone(), cache),
-                    None => Vm::with_functions(ctx.funcs.clone()),
-                })
-        });
-        vm.reset_for_request();
-
-        for (k, v) in &path_params {
-            vm.define_path_param(k, v);
+    // ── JIT path: if this route was compiled, call the native fn ──
+    if let Some(ref cache) = ctx.jit_cache {
+        let key = (route.handler.span.start, route.handler.span.end);
+        if let Some(&fn_ptr) = cache.route_fns.get(&key) {
+            let mut jit_ctx = crate::runtime::jit::JitContext {
+                funcs: ctx.funcs.as_ref().clone(),
+                resolutions: ctx.resolutions.clone(),
+                call_resolutions: ctx.call_resolutions.clone(),
+                globals: std::collections::HashMap::new(),
+                path_params: path_params.iter().cloned().collect(),
+                query_params: query_map.clone(),
+                body: body.clone(),
+                state: ctx.state.clone(),
+            };
+            let raw = unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) };
+            let result = Value::from_bits(raw);
+            return Ok((result, Vec::new(), Vec::new(), Vec::new(), Vec::new()));
         }
-        for name in &route.query_params {
-            if let Some(value) = query_map.get(name) {
-                vm.define_query_param(name, value);
-            }
-        }
-        vm.define_global("body", body.clone());
-
-        let vm_result = if let Some(req_arg) = vm_req_arg {
-            vm.execute_fn_expr_with_args(&route.handler, &[req_arg])
-                .await
-        } else {
-            vm.execute_fn_expr(&route.handler).await
-        };
-
-        // Return the VM to the thread-local cache for the next request.
-        VM_CACHE.with(|cell| *cell.borrow_mut() = Some(vm));
-
-        vm_result
-            .map(|v| (v, Vec::new(), Vec::new(), Vec::new(), Vec::new()))
-            .map_err(|e| e.to_string())
-    } else {
-        let mut exec = Executor::new_fast(
-            ctx.funcs.clone(),
-            ctx.resolutions.clone(),
-            ctx.call_resolutions.clone(),
-        );
-
-        exec.define_module_bindings(&ctx.program.module_bindings);
-
-        if ctx.has_state && route.uses_state {
-            exec.inject_state(ctx.state.as_ref().unwrap());
-        }
-        exec.define_body(body.clone());
-
-        exec.set_async_events(true);
-        exec.enable_html_chunk_recording();
-        inject_request_headers_into_exec(&mut exec, req_headers, &route);
-        inject_request_cookies_into_exec(&mut exec, req_headers, &route);
-
-        for (k, v) in &path_params {
-            exec.define_path_param(k, v);
-        }
-        for name in &route.query_params {
-            if let Some(value) = query_map.get(name) {
-                exec.define_query_param(name, value);
-            }
-        }
-
-        let result = if route.handler.params.len() == 1 {
-            let req_val = build_request_value(&method_h, &path, &query_map, &body);
-            exec.execute_fn_with_args(&route.handler, &[req_val]).await
-        } else {
-            exec.execute_fn(&route.handler).await
-        }
-        .map_err(|e| e.to_string())?;
-        let pending = exec.take_pending_events();
-        let resp_headers = exec.take_response_headers();
-        let resp_cookies = exec.take_response_cookies();
-        Ok((
-            result,
-            pending,
-            exec.take_html_chunks(),
-            resp_headers,
-            resp_cookies,
-        ))
     }
+
+    // ── Executor fallback ──
+    let mut exec = Executor::new_fast(
+        ctx.funcs.clone(),
+        ctx.resolutions.clone(),
+        ctx.call_resolutions.clone(),
+    );
+
+    exec.define_module_bindings(&ctx.program.module_bindings);
+
+    if ctx.has_state && route.uses_state {
+        exec.inject_state(ctx.state.as_ref().unwrap());
+    }
+    exec.define_body(body.clone());
+
+    exec.set_async_events(true);
+    exec.enable_html_chunk_recording();
+    inject_request_headers_into_exec(&mut exec, req_headers, &route);
+    inject_request_cookies_into_exec(&mut exec, req_headers, &route);
+
+    for (k, v) in &path_params {
+        exec.define_path_param(k, v);
+    }
+    for name in &route.query_params {
+        if let Some(value) = query_map.get(name) {
+            exec.define_query_param(name, value);
+        }
+    }
+
+    let result = if route.handler.params.len() == 1 {
+        let req_val = build_request_value(&method_h, &path, &query_map, &body);
+        exec.execute_fn_with_args(&route.handler, &[req_val]).await
+    } else {
+        exec.execute_fn(&route.handler).await
+    }
+    .map_err(|e| e.to_string())?;
+    let pending = exec.take_pending_events();
+    let resp_headers = exec.take_response_headers();
+    let resp_cookies = exec.take_response_cookies();
+    Ok((
+        result,
+        pending,
+        exec.take_html_chunks(),
+        resp_headers,
+        resp_cookies,
+    ))
 }
 
 /// Inject request headers as a typed map into the executor.
@@ -1856,7 +1949,7 @@ async fn normalize_value_to_http(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return a module as HTTP response",
         ),
-        ValueKind::Resource(_) | ValueKind::VmClosure(_) => text_response(
+        ValueKind::Resource(_) => text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return a closure as HTTP response",
         ),

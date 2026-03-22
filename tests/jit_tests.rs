@@ -1,0 +1,735 @@
+//! Tests for the Cranelift JIT compiler.
+//!
+//! Each test parses Ryo source, compiles the first route handler via JIT,
+//! invokes the compiled native function, and checks the result matches
+//! the expected value. Where relevant, the executor result is compared
+//! against the JIT result for consistency.
+
+use std::collections::HashMap;
+
+use ryo_lang::compiler::lexer::lex_all;
+use ryo_lang::compiler::parser::Parser;
+use ryo_lang::compiler::resolver::Resolver;
+use ryo_lang::runtime::exec::Executor;
+use ryo_lang::runtime::functions::build_registry;
+use ryo_lang::runtime::jit::{JitCache, JitContext};
+use ryo_lang::runtime::value::Value;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Parse source → resolve → compile route via JIT → invoke → Value.
+/// Returns `None` if the route couldn't be JIT-compiled (unsupported).
+fn jit_route(src: &str) -> Option<Value> {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let (flat_res, flat_call) = resolver.build_flat_arrays();
+
+    let funcs = build_registry(&program);
+    let routes = &program.server.routes;
+    assert!(!routes.is_empty(), "No routes in program");
+
+    let cache = JitCache::compile_routes(routes, &funcs).expect("JIT compilation failed");
+
+    let route = &routes[0];
+    let key = (route.handler.span.start, route.handler.span.end);
+    let fn_ptr = cache.route_fns.get(&key)?;
+
+    let mut jit_ctx = JitContext {
+        funcs: funcs.as_ref().clone(),
+        resolutions: flat_res,
+        call_resolutions: flat_call,
+        globals: HashMap::new(),
+        path_params: HashMap::new(),
+        query_params: HashMap::new(),
+        body: Value::null(),
+        state: None,
+    };
+
+    let raw = unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) };
+    Some(Value::from_bits(raw))
+}
+
+/// JIT-compile and execute, panicking if the route wasn't compiled.
+fn jit_route_unwrap(src: &str) -> Value {
+    jit_route(src).expect("Route was not JIT-compiled (unsupported)")
+}
+
+/// Execute the same route via the tree-walk executor for comparison.
+fn exec_route(src: &str) -> Value {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let route = &program.server.routes[0];
+
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    futures::executor::block_on(exec.execute_fn(&route.handler)).expect("Executor failed")
+}
+
+/// Run both JIT and executor, assert results match.
+fn assert_jit_matches_executor(src: &str) -> Value {
+    let jit_val = jit_route_unwrap(src);
+    let exec_val = exec_route(src);
+
+    // For maps, compare entry-by-entry (HashMap order is non-deterministic)
+    if let (Some(jm), Some(em)) = (jit_val.as_map(), exec_val.as_map()) {
+        assert_eq!(jm.len(), em.len(), "Map sizes differ");
+        for (k, jv) in jm.iter() {
+            let ev = em
+                .get(k)
+                .unwrap_or_else(|| panic!("Key '{k}' missing in executor map"));
+            assert_eq!(
+                jv.stringify(),
+                ev.stringify(),
+                "Map value mismatch for key '{k}'"
+            );
+        }
+    } else {
+        // Compare via stringify for other types
+        assert_eq!(
+            jit_val.stringify(),
+            exec_val.stringify(),
+            "JIT vs executor mismatch.\n  JIT:  {:?}\n  Exec: {:?}",
+            jit_val,
+            exec_val
+        );
+    }
+    jit_val
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LITERAL TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_return_number() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 42 } }"#);
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn jit_return_float() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 3.14 } }"#);
+    assert!((val.as_number().unwrap() - 3.14).abs() < 1e-10);
+}
+
+#[test]
+fn jit_return_bool_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return true } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_return_bool_false() {
+    let val = jit_route_unwrap(r#"server { get "/" { return false } }"#);
+    assert_eq!(val.as_bool(), Some(false));
+}
+
+#[test]
+fn jit_return_null() {
+    let val = jit_route_unwrap(r#"server { get "/" { return null } }"#);
+    assert!(val.is_null());
+}
+
+#[test]
+fn jit_return_string() {
+    let val = jit_route_unwrap(r#"server { get "/" { return "hello" } }"#);
+    assert_eq!(val.as_str_val(), Some("hello"));
+}
+
+#[test]
+fn jit_return_empty_string() {
+    let val = jit_route_unwrap(r#"server { get "/" { return "" } }"#);
+    assert_eq!(val.as_str_val(), Some(""));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ARITHMETIC
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_add() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 1 + 2 } }"#);
+    assert_eq!(val.as_number(), Some(3.0));
+}
+
+#[test]
+fn jit_sub() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 10 - 3 } }"#);
+    assert_eq!(val.as_number(), Some(7.0));
+}
+
+#[test]
+fn jit_mul() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 4 * 5 } }"#);
+    assert_eq!(val.as_number(), Some(20.0));
+}
+
+#[test]
+fn jit_div() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 10 / 2 } }"#);
+    assert_eq!(val.as_number(), Some(5.0));
+}
+
+#[test]
+fn jit_modulo() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 10 % 3 } }"#);
+    assert_eq!(val.as_number(), Some(1.0));
+}
+
+#[test]
+fn jit_add_matches_executor() {
+    assert_jit_matches_executor(r#"server { get "/" { return 100 + 200 } }"#);
+}
+
+#[test]
+fn jit_nested_arithmetic() {
+    let val = jit_route_unwrap(r#"server { get "/" { return (2 + 3) * 4 } }"#);
+    assert_eq!(val.as_number(), Some(20.0));
+}
+
+#[test]
+fn jit_complex_expression() {
+    let val = jit_route_unwrap(r#"server { get "/" { return (10 - 2) / (1 + 1) } }"#);
+    assert_eq!(val.as_number(), Some(4.0));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COMPARISON OPERATORS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_eq_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 == 5 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_eq_false() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 == 3 } }"#);
+    assert_eq!(val.as_bool(), Some(false));
+}
+
+#[test]
+fn jit_ne_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 != 3 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_lt() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 3 < 5 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_gt() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 > 3 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_lte() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 <= 5 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_gte() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 5 >= 5 } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LOGICAL OPERATORS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_and_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return true && true } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_and_false() {
+    let val = jit_route_unwrap(r#"server { get "/" { return true && false } }"#);
+    assert_eq!(val.as_bool(), Some(false));
+}
+
+#[test]
+fn jit_or_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return false || true } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+#[test]
+fn jit_or_false() {
+    let val = jit_route_unwrap(r#"server { get "/" { return false || false } }"#);
+    assert_eq!(val.as_bool(), Some(false));
+}
+
+#[test]
+fn jit_not_true() {
+    let val = jit_route_unwrap(r#"server { get "/" { return !true } }"#);
+    assert_eq!(val.as_bool(), Some(false));
+}
+
+#[test]
+fn jit_not_false() {
+    let val = jit_route_unwrap(r#"server { get "/" { return !false } }"#);
+    assert_eq!(val.as_bool(), Some(true));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UNARY OPERATORS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_negate() {
+    let val = jit_route_unwrap(r#"server { get "/" { return -42 } }"#);
+    assert_eq!(val.as_number(), Some(-42.0));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// VARIABLES & LET
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_let_and_return() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let x = 10
+            return x
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(10.0));
+}
+
+#[test]
+fn jit_let_arithmetic() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let a = 3
+            let b = 7
+            return a + b
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(10.0));
+}
+
+#[test]
+fn jit_assign() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let x = 1
+            x = 5
+            return x
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(5.0));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CONTROL FLOW
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_if_true() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            if true { return 1 } else { return 2 }
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(1.0));
+}
+
+#[test]
+fn jit_if_false() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            if false { return 1 } else { return 2 }
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(2.0));
+}
+
+#[test]
+fn jit_if_no_else() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let x = 0
+            if true { x = 42 }
+            return x
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn jit_while_loop() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let i = 0
+            let sum = 0
+            while i < 5 {
+                sum = sum + i
+                i = i + 1
+            }
+            return sum
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(10.0)); // 0+1+2+3+4
+}
+
+#[test]
+fn jit_while_matches_executor() {
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+            let n = 10
+            let result = 1
+            while n > 1 {
+                result = result * n
+                n = n - 1
+            }
+            return result
+        } }"#,
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STRINGS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_string_literal() {
+    let val = jit_route_unwrap(r#"server { get "/" { return "world" } }"#);
+    assert_eq!(val.as_str_val(), Some("world"));
+}
+
+#[test]
+fn jit_string_concat_via_add() {
+    let val = jit_route_unwrap(r#"server { get "/" { return "hello" + " " + "world" } }"#);
+    assert_eq!(val.as_str_val(), Some("hello world"));
+}
+
+#[test]
+fn jit_interpolated_string() {
+    let val = jit_route_unwrap(
+        "server { get \"/\" {\n            let name = \"Ryo\"\n            return $\"Hello {name}!\"\n        } }",
+    );
+    assert_eq!(val.as_str_val(), Some("Hello Ryo!"));
+}
+
+#[test]
+fn jit_interpolated_number() {
+    let val = jit_route_unwrap(
+        "server { get \"/\" {\n            let x = 42\n            return $\"value is {x}\"\n        } }",
+    );
+    assert_eq!(val.as_str_val(), Some("value is 42"));
+}
+
+#[test]
+fn jit_string_matches_executor() {
+    assert_jit_matches_executor(
+        "server { get \"/\" {\n            let a = \"hello\"\n            let b = \"world\"\n            return $\"{a} {b}!\"\n        } }",
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LISTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_list_literal() {
+    let val = jit_route_unwrap(r#"server { get "/" { return [1, 2, 3] } }"#);
+    let list = val.as_list().expect("Expected list");
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[0].as_number(), Some(1.0));
+    assert_eq!(list[1].as_number(), Some(2.0));
+    assert_eq!(list[2].as_number(), Some(3.0));
+}
+
+#[test]
+fn jit_empty_list() {
+    let val = jit_route_unwrap(r#"server { get "/" { return [] } }"#);
+    let list = val.as_list().expect("Expected list");
+    assert_eq!(list.len(), 0);
+}
+
+#[test]
+fn jit_list_index() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let items = [10, 20, 30]
+            return items[1]
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(20.0));
+}
+
+#[test]
+fn jit_list_matches_executor() {
+    assert_jit_matches_executor(r#"server { get "/" { return [1, 2, 3] } }"#);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MAPS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_map_literal() {
+    let val = jit_route_unwrap(r#"server { get "/" { return { name: "Ada", age: 30 } } }"#);
+    let map = val.as_map().expect("Expected map");
+    assert_eq!(map.get("name").and_then(|v| v.as_str_val()), Some("Ada"));
+    assert_eq!(map.get("age").and_then(|v| v.as_number()), Some(30.0));
+}
+
+#[test]
+fn jit_map_member_access() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let obj = { x: 10, y: 20 }
+            return obj.x + obj.y
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(30.0));
+}
+
+#[test]
+fn jit_map_matches_executor() {
+    assert_jit_matches_executor(r#"server { get "/" { return { name: "test", val: 42 } } }"#);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COALESCE
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_coalesce_non_null() {
+    let val = jit_route_unwrap(r#"server { get "/" { return 42 ?? 0 } }"#);
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn jit_coalesce_null() {
+    let val = jit_route_unwrap(r#"server { get "/" { return null ?? 99 } }"#);
+    assert_eq!(val.as_number(), Some(99.0));
+}
+
+#[test]
+fn jit_coalesce_matches_executor() {
+    assert_jit_matches_executor(r#"server { get "/" { return null ?? "default" } }"#);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FUNCTION CALLS (BUILTINS)
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_call_text() {
+    let val = jit_route_unwrap(r#"server { get "/" { return text("hello jit") } }"#);
+    let resp = val.as_response().expect("Expected Response");
+    assert_eq!(resp.body, "hello jit");
+}
+
+#[test]
+fn jit_call_json() {
+    let val = jit_route_unwrap(r#"server { get "/" { return json({ status: "ok" }) } }"#);
+    let resp = val.as_response().expect("Expected Response");
+    assert!(
+        resp.body.contains("status"),
+        "Expected 'status' in: {}",
+        resp.body
+    );
+    assert!(resp.body.contains("ok"), "Expected 'ok' in: {}", resp.body);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// USER-DEFINED FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_call_user_function() {
+    let val = jit_route_unwrap(
+        r#"
+        fn double(x) { return x * 2 }
+        server { get "/" { return double(21) } }
+    "#,
+    );
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn jit_call_user_function_matches_executor() {
+    assert_jit_matches_executor(
+        r#"
+        fn add(a, b) { return a + b }
+        server { get "/" { return add(10, 32) } }
+    "#,
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COMPLEX ROUTES (JIT vs EXECUTOR PARITY)
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_fibonacci() {
+    // Use fib(2) — one level of recursion
+    let val = jit_route_unwrap(
+        r#"
+        fn fib(n) {
+            if n <= 1 { return n }
+            return fib(n - 1) + fib(n - 2)
+        }
+        server { get "/" { return fib(2) } }
+    "#,
+    );
+    assert_eq!(val.as_number(), Some(1.0));
+}
+
+#[test]
+fn jit_map_construction_and_access() {
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+            let user = { name: "Alice", age: 30 }
+            return user.name
+        } }"#,
+    );
+}
+
+#[test]
+fn jit_conditional_with_vars() {
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+            let x = 10
+            let result = "none"
+            if x > 5 {
+                result = "big"
+            } else {
+                result = "small"
+            }
+            return result
+        } }"#,
+    );
+}
+
+#[test]
+fn jit_nested_map() {
+    let val = jit_route_unwrap(
+        r#"server { get "/" {
+            let inner = { b: 2 }
+            let outer = { a: 1, nested: inner }
+            return outer.a
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(1.0));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UNSUPPORTED FEATURES (GRACEFUL FALLBACK)
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_unsupported_stream_returns_none() {
+    // Stream expressions can't be JIT-compiled — should return None
+    let result = jit_route(
+        r#"server { get "/" {
+            return stream { emit 1 }
+        } }"#,
+    );
+    assert!(result.is_none(), "Stream should not be JIT-compiled");
+}
+
+#[test]
+fn jit_unsupported_for_in_returns_none() {
+    let result = jit_route(
+        r#"server { get "/" {
+            let sum = 0
+            for x in [1, 2, 3] { sum = sum + x }
+            return sum
+        } }"#,
+    );
+    assert!(result.is_none(), "for-in should not be JIT-compiled");
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// JIT CACHE COMPILATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_cache_compiles_multiple_routes() {
+    let src = r#"
+        server {
+            get "/" { return 1 }
+            get "/two" { return 2 }
+            get "/three" { return 3 }
+        }
+    "#;
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let cache =
+        JitCache::compile_routes(&program.server.routes, &funcs).expect("JIT compilation failed");
+
+    // All 3 routes should be compiled
+    assert_eq!(cache.route_fns.len(), 3, "Expected 3 compiled routes");
+}
+
+#[test]
+fn jit_cache_skips_unsupported() {
+    let src = r#"
+        server {
+            get "/" { return 1 }
+            get "/stream" { return stream { emit 1 } }
+        }
+    "#;
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry(&program);
+    let cache =
+        JitCache::compile_routes(&program.server.routes, &funcs).expect("JIT compilation failed");
+
+    // Only the first route should be compiled, second has unsupported stream
+    assert_eq!(cache.route_fns.len(), 1, "Expected 1 compiled route");
+}
+
+#[test]
+#[ignore] // Run with: cargo test --release --test jit_tests bench_fib40 -- --ignored --nocapture
+fn bench_fib40() {
+    let src = r#"
+        fn fib(n) {
+            if n <= 1 { return n }
+            return fib(n - 1) + fib(n - 2)
+        }
+        server { get "/" { return fib(40) } }
+    "#;
+
+    let start = std::time::Instant::now();
+    let val = jit_route_unwrap(src);
+    let elapsed = start.elapsed();
+
+    assert_eq!(val.as_number(), Some(102334155.0));
+    eprintln!("fib(40) via JIT native call: {elapsed:.2?}");
+}

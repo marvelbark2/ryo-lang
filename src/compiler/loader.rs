@@ -168,6 +168,43 @@ impl ModuleLoader {
         program.imports = imports;
         Ok(())
     }
+
+    /// Return an iterator over the paths of all loaded (imported) modules.
+    pub fn loaded_sources(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.loaded.keys().map(|p| p.as_path())
+    }
+
+    /// Load imported modules from a JSON map `{ "path": "source_text", ... }`.
+    /// Used by `ryo_boot` to resolve embedded import sources at runtime.
+    pub fn load_from_json(&mut self, json: &str, program: &mut Program) -> Result<(), String> {
+        // Simple JSON parsing using serde_json (already a dependency).
+        let map: std::collections::HashMap<String, String> =
+            serde_json::from_str(json).map_err(|e| format!("invalid imports JSON: {e}"))?;
+
+        for (path_str, source) in &map {
+            let path = std::path::PathBuf::from(path_str);
+            if self.loaded.contains_key(&path) {
+                continue;
+            }
+            let tokens = lexer::lex_all(source)
+                .map_err(|e| format!("lex error in {path_str}: {}", e.message))?;
+            let mut p = parser::Parser::new(tokens);
+            p.set_next_expr_id(self.next_expr_id);
+            let mut module = p
+                .parse_program()
+                .map_err(|e| format!("parse error in {path_str}: {}", e.message))?;
+            self.next_expr_id = p.next_expr_id();
+            // Recursively resolve imports within this module
+            // (they should also be embedded, so this will find them in our map).
+            self.resolve_imports(&mut module, &path)?;
+            self.loaded.insert(path, module);
+        }
+
+        // Now that all imported modules are loaded, resolve the main program's imports.
+        // We need a synthetic path for the main program.
+        let main_path = std::path::PathBuf::from("<embedded>");
+        self.resolve_imports(program, &main_path)
+    }
 }
 
 fn collect_named_import_closure(

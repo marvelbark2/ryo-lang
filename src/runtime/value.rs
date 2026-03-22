@@ -53,7 +53,6 @@ pub enum Heap {
     Module(ModuleDef),
     Html(String),
     Resource(ResourceDef),
-    VmClosure(VmClosure),
 }
 
 impl Clone for Heap {
@@ -70,7 +69,6 @@ impl Clone for Heap {
             Heap::LazyStream(ls) => Heap::LazyStream(ls.clone()),
             Heap::Module(m) => Heap::Module(m.clone()),
             Heap::Html(s) => Heap::Html(s.clone()),
-            Heap::VmClosure(c) => Heap::VmClosure(c.clone()),
         }
     }
 }
@@ -211,14 +209,6 @@ impl fmt::Debug for LambdaDef {
     }
 }
 
-/// A compiled VM closure: bytecode chunk + captured upvalue snapshot.
-/// Created by `MakeLambda` in the VM; called by pipeline builtins inline.
-#[derive(Debug, Clone)]
-pub struct VmClosure {
-    pub chunk: Arc<crate::runtime::vm::chunk::Chunk>,
-    pub upvalues: Vec<Value>,
-}
-
 /// A single operation in a lazy stream pipeline.
 #[derive(Clone, Debug)]
 pub enum LazyOp {
@@ -246,6 +236,20 @@ impl Value {
     #[inline(always)]
     pub fn null() -> Self {
         Value(TAG_NULL)
+    }
+
+    /// Reconstruct a Value from its raw NaN-boxed u64 bits.
+    /// Used by JIT trampolines to convert raw u64 args back into Values.
+    #[inline(always)]
+    pub fn from_bits(bits: u64) -> Self {
+        Value(bits)
+    }
+
+    /// Extract the raw NaN-boxed u64 bits of this Value.
+    /// Used by JIT trampolines to return Values as raw u64.
+    #[inline(always)]
+    pub fn to_bits(&self) -> u64 {
+        self.0
     }
 
     #[inline(always)]
@@ -291,11 +295,6 @@ impl Value {
     #[inline]
     pub fn lambda(def: LambdaDef) -> Self {
         Self::from_heap(Heap::Lambda(def))
-    }
-
-    #[inline]
-    pub fn vm_closure(chunk: Arc<crate::runtime::vm::chunk::Chunk>, upvalues: Vec<Value>) -> Self {
-        Self::from_heap(Heap::VmClosure(VmClosure { chunk, upvalues }))
     }
 
     #[inline]
@@ -498,16 +497,6 @@ impl Value {
         }
     }
 
-    pub fn as_vm_closure(&self) -> Option<&VmClosure> {
-        if !self.is_heap() {
-            return None;
-        }
-        match self.heap_ref() {
-            Heap::VmClosure(c) => Some(c),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub fn as_lazy_stream(&self) -> Option<&LazyStreamDef> {
         if !self.is_heap() {
@@ -581,7 +570,6 @@ pub enum ValueKind<'a> {
     Module(&'a ModuleDef),
     Html(&'a str),
     Resource(&'a ResourceDef),
-    VmClosure(&'a VmClosure),
 }
 
 impl Value {
@@ -606,7 +594,6 @@ impl Value {
                 Heap::Module(m) => ValueKind::Module(m),
                 Heap::Html(s) => ValueKind::Html(s.as_str()),
                 Heap::Resource(r) => ValueKind::Resource(r),
-                Heap::VmClosure(c) => ValueKind::VmClosure(c),
             },
         }
     }
@@ -649,7 +636,6 @@ impl Value {
             ValueKind::Module(m) => format!("<module {}>", m.name),
             ValueKind::Html(s) => s.to_string(),
             ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
-            ValueKind::VmClosure(_) => "<closure>".into(),
         }
     }
 
@@ -674,7 +660,6 @@ impl Value {
             ValueKind::Module(_) => "module",
             ValueKind::Html(_) => "html",
             ValueKind::Resource(_) => "resource",
-            ValueKind::VmClosure(_) => "closure",
         }
     }
 }
@@ -735,7 +720,6 @@ impl fmt::Debug for Value {
             ValueKind::Module(m) => write!(f, "Module({})", m.name),
             ValueKind::Html(s) => write!(f, "Html({s:?})"),
             ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
-            ValueKind::VmClosure(_) => write!(f, "VmClosure(<...>)"),
         }
     }
 }
@@ -755,7 +739,6 @@ impl PartialEq for Value {
             (ValueKind::List(a), ValueKind::List(b)) => *a == *b,
             (ValueKind::Lambda(_), ValueKind::Lambda(_)) => false,
             (ValueKind::LazyStream(_), ValueKind::LazyStream(_)) => false,
-            (ValueKind::VmClosure(_), ValueKind::VmClosure(_)) => false,
             (ValueKind::StructInstance(a), ValueKind::StructInstance(b)) => {
                 a.type_name == b.type_name && *a.fields.lock().unwrap() == *b.fields.lock().unwrap()
             }
@@ -813,7 +796,6 @@ impl Hash for Value {
                 13u8.hash(state);
                 m.name.hash(state);
             }
-            ValueKind::VmClosure(_) => 14u8.hash(state),
         }
     }
 }

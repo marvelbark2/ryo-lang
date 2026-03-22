@@ -190,8 +190,8 @@ pub struct Executor {
     /// Response cookies queued by `cookies { }` blocks, sent after handler finishes.
     pending_response_cookies: Vec<PendingCookie>,
 
-    /// Tree-walk call depth for tracing (zero-cost when vm-trace feature is off).
-    #[cfg(feature = "vm-trace")]
+    /// Tree-walk call depth for tracing (zero-cost when trace feature is off).
+    #[cfg(feature = "trace")]
     exec_trace_depth: usize,
 }
 
@@ -255,9 +255,19 @@ impl Executor {
             ws_actions: Vec::new(),
             pending_response_headers: Vec::new(),
             pending_response_cookies: Vec::new(),
-            #[cfg(feature = "vm-trace")]
+            #[cfg(feature = "trace")]
             exec_trace_depth: 0,
         }
+    }
+
+    /// Minimal constructor for JIT trampolines — no resolutions needed,
+    /// only the function registry for executing user functions.
+    pub fn new_inline(funcs: FunctionRegistry) -> Self {
+        Self::new_fast(
+            Arc::new(funcs),
+            Arc::from(Vec::new()),
+            Arc::from(Vec::new()),
+        )
     }
 
     pub fn enable_html_chunk_recording(&mut self) {
@@ -649,13 +659,13 @@ impl Executor {
     }
 
     #[async_recursion::async_recursion(?Send)]
-    async fn execute_user_fn(
+    pub async fn execute_user_fn(
         &mut self,
         fn_idx: usize,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
         // ---- Trace: CALL ----
-        #[cfg(feature = "vm-trace")]
+        #[cfg(feature = "trace")]
         {
             self.exec_trace_depth += 1;
             let fn_name = self.funcs.get(fn_idx).name.as_str();
@@ -671,7 +681,7 @@ impl Executor {
         // ---- Memo cache check ----
         let is_memo = self.funcs.is_memo(fn_idx);
         if is_memo && let Some(cached) = self.memo_cache[fn_idx].get(args) {
-            #[cfg(feature = "vm-trace")]
+            #[cfg(feature = "trace")]
             {
                 self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
             }
@@ -760,7 +770,7 @@ impl Executor {
         }
 
         // ---- Trace: RET ----
-        #[cfg(feature = "vm-trace")]
+        #[cfg(feature = "trace")]
         {
             self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
             eprintln!("EXEC  RET  (depth={})", self.exec_trace_depth);
@@ -3347,7 +3357,7 @@ impl Executor {
     }
 
     #[async_recursion::async_recursion(?Send)]
-    async fn dispatch_method_call(
+    pub async fn dispatch_method_call(
         &mut self,
         receiver: &Value,
         method_name: &str,

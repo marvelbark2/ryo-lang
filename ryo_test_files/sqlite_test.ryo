@@ -16,7 +16,6 @@ server {
     
     // Query users
     let rows = db.query("SELECT id, name FROM users", [])
-    print($"Users: {rows}")
-    return text("SQLite test done")
+    return json(rows)
   }
 }
