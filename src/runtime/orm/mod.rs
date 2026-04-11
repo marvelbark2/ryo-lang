@@ -79,6 +79,30 @@ fn registry() -> &'static Arc<Mutex<OrmRegistry>> {
     REGISTRY.get_or_init(|| Arc::new(Mutex::new(OrmRegistry::new())))
 }
 
+// ── Frozen (lock-free) snapshot for the hot path ──────────────
+
+struct FrozenOrm {
+    models: HashMap<String, OrmModelMeta>,
+    db_value: Option<Value>,
+}
+
+// SAFETY: Value is Send+Sync (asserted elsewhere); HashMap is Send+Sync.
+unsafe impl Send for FrozenOrm {}
+unsafe impl Sync for FrozenOrm {}
+
+static FROZEN: OnceLock<FrozenOrm> = OnceLock::new();
+
+/// Freeze the ORM registry into an immutable snapshot for lock-free reads.
+/// Called once after all models are registered during server startup.
+/// After this, `get_model()` and `get_connection()` bypass the Mutex entirely.
+pub fn freeze() {
+    let reg = registry().lock().unwrap();
+    let _ = FROZEN.set(FrozenOrm {
+        models: reg.models.clone(),
+        db_value: reg.db_value.clone(),
+    });
+}
+
 /// Register an ORM model. Called during server startup from server.rs.
 pub fn register_model(name: impl Into<String>, meta: OrmModelMeta) {
     registry().lock().unwrap().models.insert(name.into(), meta);
@@ -90,17 +114,28 @@ pub fn set_connection(db: Value) {
 }
 
 /// Retrieve the stored database connection (cloned). Returns `None` if not set.
+/// After `freeze()`, this is lock-free (reads from the immutable snapshot).
 pub fn get_connection() -> Option<Value> {
+    if let Some(frozen) = FROZEN.get() {
+        return frozen.db_value.clone();
+    }
     registry().lock().unwrap().db_value.clone()
 }
 
 /// Retrieve a copy of a model's metadata.
+/// After `freeze()`, this is lock-free (reads from the immutable snapshot).
 pub fn get_model(name: &str) -> Option<OrmModelMeta> {
+    if let Some(frozen) = FROZEN.get() {
+        return frozen.models.get(name).cloned();
+    }
     registry().lock().unwrap().models.get(name).cloned()
 }
 
 /// Return all registered model names (for inspection / debugging).
 pub fn all_model_names() -> Vec<String> {
+    if let Some(frozen) = FROZEN.get() {
+        return frozen.models.keys().cloned().collect();
+    }
     registry().lock().unwrap().models.keys().cloned().collect()
 }
 

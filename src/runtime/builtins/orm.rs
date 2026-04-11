@@ -3,13 +3,25 @@
 /// These are called from exec.rs dispatch after the model value has been
 /// resolved in Ryo code via `User.find(id)`, `User.query()`, etc., or as
 /// instance methods `u.save()`, `u.delete()`, `u.reload()`.
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::runtime::builtins::db::sqlite as sqlite_builtins;
 use crate::runtime::orm::sql;
 use crate::runtime::orm::{self, Condition, QueryBuilderState};
-use crate::runtime::value::{RcStr, ResourceDef, StructInstance, Value};
+use crate::runtime::value::{GcCell, RcStr, ResourceDef, StructInstance, Value};
+
+// ── Thread-local ORM statement cache ──────────────────────────
+//
+// Caches prepared statements by SQL string to avoid calling
+// __sqlite_prepare on every ORM query. The FastStmtHandle returned
+// by prepare is a reference-counted handle, so cloning is cheap.
+
+thread_local! {
+    static ORM_STMT_CACHE: RefCell<HashMap<String, Value>> =
+        RefCell::new(HashMap::with_capacity(16));
+}
 
 // ── Internal helpers ──────────────────────────────────────────
 
@@ -18,7 +30,7 @@ async fn orm_run(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     let db = orm::get_connection().ok_or_else(|| {
         "ORM: database connection not set. Did you declare a `database {}` block?".to_string()
     })?;
-    let stmt = prepare_stmt(&db, sql_str).await?;
+    let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
     sqlite_builtins::call("__sqlite_run", &[stmt, param_list])
         .await
@@ -28,7 +40,7 @@ async fn orm_run(sql_str: &str, params: &[Value]) -> Result<Value, String> {
 /// Run a SELECT that returns the first row as a map, or `null`.
 async fn orm_get(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     let db = orm::get_connection().ok_or_else(|| "ORM: database connection not set".to_string())?;
-    let stmt = prepare_stmt(&db, sql_str).await?;
+    let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
     sqlite_builtins::call("__sqlite_get", &[stmt, param_list])
         .await
@@ -38,7 +50,7 @@ async fn orm_get(sql_str: &str, params: &[Value]) -> Result<Value, String> {
 /// Run a SELECT that returns all rows as a list.
 async fn orm_all(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     let db = orm::get_connection().ok_or_else(|| "ORM: database connection not set".to_string())?;
-    let stmt = prepare_stmt(&db, sql_str).await?;
+    let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
     sqlite_builtins::call("__sqlite_all", &[stmt, param_list])
         .await
@@ -52,6 +64,23 @@ async fn prepare_stmt(db: &Value, sql_str: &str) -> Result<Value, String> {
         .ok_or_else(|| format!("ORM: could not prepare statement: {}", sql_str))?
 }
 
+/// Cached version of prepare_stmt: reuses previously prepared statements
+/// from the thread-local cache, avoiding re-compilation for repeated SQL.
+async fn prepare_stmt_cached(db: &Value, sql_str: &str) -> Result<Value, String> {
+    // Check thread-local cache first (lock-free, ~2ns).
+    let cached = ORM_STMT_CACHE.with(|c| c.borrow().get(sql_str).cloned());
+    if let Some(stmt) = cached {
+        return Ok(stmt);
+    }
+    // Cache miss: prepare and store for future reuse.
+    let stmt = prepare_stmt(db, sql_str).await?;
+    ORM_STMT_CACHE.with(|c| {
+        c.borrow_mut()
+            .insert(sql_str.to_string(), stmt.clone())
+    });
+    Ok(stmt)
+}
+
 fn make_param_list(params: &[Value]) -> Value {
     Value::list(params.to_vec())
 }
@@ -61,7 +90,7 @@ fn row_to_struct(type_name: &str, row: &Value) -> Value {
     if let Some(guard) = row.as_map() {
         let inst = StructInstance {
             type_name: type_name.to_string(),
-            fields: Mutex::new(guard.clone()),
+            fields: GcCell::new(guard.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
         };
         Value::struct_instance(inst)
     } else {
@@ -255,10 +284,11 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
 
         if meta.auto_increment_pk
             && let Some(map) = result.as_map()
-                && let Some(last_id) = map.get(&Arc::from("last_id") as &RcStr).cloned() {
-                    drop(map);
-                    inst.fields.lock().unwrap().insert(pk_key, last_id);
-                }
+            && let Some(last_id) = map.get(&Arc::from("last_id") as &RcStr).cloned()
+        {
+            drop(map);
+            inst.fields.lock().unwrap().insert(pk_key, last_id);
+        }
     } else {
         let pk_value = pk_val_opt.unwrap();
         let pk_name = meta.primary_key.clone();
@@ -352,9 +382,9 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
             && let Some(changes) = map
                 .get(&Arc::from("changes") as &RcStr)
                 .and_then(|v| v.as_number())
-            {
-                total_changes += changes;
-            }
+        {
+            total_changes += changes;
+        }
 
         // Bulk inserts do not easily give back mapping of auto increment IDs in basic SQLite without RETURNING clause,
         // so we don't automatically update IDs in instances for bulk saves right now.
@@ -425,7 +455,7 @@ async fn orm_reload(args: &[Value]) -> Result<Value, String> {
     let row = orm_get(&sql_str, &params).await?;
 
     if let Some(fresh_guard) = row.as_map() {
-        let fresh: HashMap<RcStr, Value> = fresh_guard.clone();
+        let fresh = fresh_guard.clone();
         drop(fresh_guard);
         let mut guard = inst.fields.lock().unwrap();
         for (k, v) in fresh {
@@ -448,7 +478,7 @@ fn orm_query_builder(args: &[Value]) -> Value {
     let state = QueryBuilderState::new(model_name);
     Value::resource(ResourceDef {
         type_name: "QueryBuilder".into(),
-        fields: Mutex::new(HashMap::new()),
+        fields: GcCell::new(HashMap::new()),
         handle: Arc::new(Mutex::new(Some(
             Box::new(state) as Box<dyn std::any::Any + Send>
         ))),
@@ -462,9 +492,10 @@ where
     if let Some(res) = qb.as_resource() {
         let mut guard = res.handle.lock().unwrap();
         if let Some(any) = guard.as_mut()
-            && let Some(state) = any.downcast_mut::<QueryBuilderState>() {
-                f(state);
-            }
+            && let Some(state) = any.downcast_mut::<QueryBuilderState>()
+        {
+            f(state);
+        }
     }
     qb.clone()
 }
@@ -579,6 +610,7 @@ fn orm_qb_with(args: &[Value]) -> Value {
 
 // ── QueryBuilder terminal operations ──────────────────────────
 
+#[allow(clippy::type_complexity)]
 fn read_qb_state(
     qb: &Value,
 ) -> Result<
@@ -723,11 +755,12 @@ async fn orm_qb_fetch(args: &[Value]) -> Result<Value, String> {
 
     // Eager-load relations requested via .with_("relation")
     if !with_relations.is_empty()
-        && let Some(list) = structs.as_list() {
-            let items: Vec<Value> = list.clone();
-            drop(list);
-            load_relations(&items, &model_name, &with_relations).await?;
-        }
+        && let Some(list) = structs.as_list()
+    {
+        let items: Vec<Value> = list.clone();
+        drop(list);
+        load_relations(&items, &model_name, &with_relations).await?;
+    }
 
     Ok(structs)
 }
@@ -747,11 +780,12 @@ async fn orm_qb_cursor(args: &[Value]) -> Result<Value, String> {
 
     // Eager-load relations requested via .with_("relation")
     if !with_relations.is_empty()
-        && let Some(list) = structs.as_list() {
-            let items: Vec<Value> = list.clone();
-            drop(list);
-            load_relations(&items, &model_name, &with_relations).await?;
-        }
+        && let Some(list) = structs.as_list()
+    {
+        let items: Vec<Value> = list.clone();
+        drop(list);
+        load_relations(&items, &model_name, &with_relations).await?;
+    }
 
     Ok(Value::lazy_stream(crate::runtime::value::LazyStreamDef {
         source: structs,
@@ -777,7 +811,7 @@ async fn orm_qb_first(args: &[Value]) -> Result<Value, String> {
 
     // Eager-load relations requested via .with_("relation")
     if !with_relations.is_empty() {
-        load_relations(&[result.clone()], &model_name, &with_relations).await?;
+        load_relations(std::slice::from_ref(&result), &model_name, &with_relations).await?;
     }
 
     Ok(result)

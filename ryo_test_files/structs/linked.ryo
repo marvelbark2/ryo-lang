@@ -22,7 +22,7 @@ struct File: Node {
 
 struct Dir: Node {
     name: str,
-    children: list
+    children: [Node]
 }
 
 // ── Implementation: File ──────────────────────────────────────
@@ -36,6 +36,8 @@ fn (self: File) get_size() {
 }
 
 fn (self: File) print_tree(indent) {
+    // TODO: Add sugar syntax for this kind of printing pattern, via default value in arguments? E.g. `fn print_tree(indent = "")` so we don't have to check for null every time.
+    if indent == null { indent = "" }
     print($"{indent}📄 {self.name} ({self.get_size()}b)")
 }
 
@@ -51,12 +53,12 @@ fn (self: Dir) get_name() {
 }
 
 fn (self: Dir) get_size() {
-    let acc_sum = (acc, node) => acc + node.get_size()
-    let total = self.children |> map(node => node.get_size()) |> sum()
+    let total = self.children |> sum(node => node.get_size())
     return total
 }
 
 fn (self: Dir) print_tree(indent) {
+    if indent == null { indent = "" }
     print($"{indent}📂 {self.name}/")
     
     // Recursive printing via pipe
@@ -71,8 +73,10 @@ fn (self: Dir) find(query) {
             return true
         }
     }
+    
+    let result = self.children |> exists(node => node.find(query))
   
-    return false
+    return result
 }
 
 fn (self: Dir) add(node) {
@@ -92,8 +96,7 @@ fn repeat_value(val, n) {
 }
 fn create_sys_file(name, size) {
     // Fake content generator
-    let join_reducer = (a, b) => a + b
-    let data = repeat_value("x", size) |> reduce(join_reducer, "")
+    let data = repeat_value("x", size) |> reduce((a, b) => a + b, "")
     return File { name: name, content: data }
 }
 
@@ -125,7 +128,7 @@ server {
         
         // A. Visualization
         print("\n[Tree Structure]")
-        root.print_tree("")
+        root.print_tree()
         // Output:
         // 📂 root/
         //   📂 etc/

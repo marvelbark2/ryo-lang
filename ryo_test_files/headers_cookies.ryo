@@ -22,6 +22,7 @@
 type RequestCookies { session: string }
 type SessionCookies { session: string }
 type RequestHeaders { x_user_id: string, x_role: string }
+type UpdateProfileBody { display_name: string, bio: string }
 
 server {
 
@@ -110,5 +111,45 @@ server {
         }
 
         return json({ data: [1, 2, 3] })
+    }
+
+    // ── 8. Combined: body + cookies + headers ───────────────────
+    //    Read session from cookie, user info from headers,
+    //    profile data from the JSON body, all on one route.
+    //
+    //    curl -v -X POST http://localhost:8080/profile \
+    //      -H "Cookie: session=abc123" \
+    //      -H "x-user-id: 42" -H "x-role: admin" \
+    //      -H "Content-Type: application/json" \
+    //      -d '{"display_name":"Alice","bio":"Hello world"}'
+    post "/profile" 
+        body: UpdateProfileBody 
+        cookies: SessionCookies 
+        headers: RequestHeaders 
+    {
+        let session = cookies.session
+
+        if session == null {
+            return json({ ok: false, error: "not authenticated" }, 401)
+        }
+
+        let user_id = headers.x_user_id
+        let role    = headers.x_role
+
+        cookies {
+            session: session (http_only: true, max_age: 3600, path: "/")
+        }
+
+        headers {
+            "X-Updated-By": user_id
+        }
+
+        return json({
+            ok:           true,
+            user_id:      user_id,
+            role:         role,
+            display_name: body.display_name,
+            bio:          body.bio
+        })
     }
 }

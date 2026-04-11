@@ -2,13 +2,14 @@ use sqlite::{Connection, State, Type, Value as SqliteValue};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use crate::runtime::value::{RcStr, ResourceDef, Value};
+use crate::runtime::value::{GcCell, RcStr, ResourceDef, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
 struct DbPool {
     idle_conns: Arc<Mutex<Vec<Arc<Mutex<Connection>>>>>,
     semaphore: Arc<tokio::sync::Semaphore>,
+    path: Arc<str>,
 }
 
 impl Clone for DbPool {
@@ -16,6 +17,7 @@ impl Clone for DbPool {
         Self {
             idle_conns: Arc::clone(&self.idle_conns),
             semaphore: Arc::clone(&self.semaphore),
+            path: Arc::clone(&self.path),
         }
     }
 }
@@ -53,6 +55,57 @@ struct DbHandle {
 struct StmtHandle {
     pool: DbPool,
     sql: String,
+}
+
+// ── High-performance compiled-statement handle ─────────────────
+//
+// `FastStmtHandle` owns a dedicated `Connection` and a pre-compiled
+// `sqlite3_stmt*`.  On each get/run/all call the statement is simply
+// **reset** (`sqlite3_reset`) instead of being re-compiled
+// (`sqlite3_prepare_v2`).  Column names are cached as `RcStr` so no
+// string allocation happens per-request.
+
+/// Compiled statement pinned to a dedicated connection.
+#[allow(dead_code)]
+struct FastStmtHandle {
+    /// Pre-compiled raw statement pointer.  Valid as long as `_conn` is alive.
+    raw_stmt: *mut sqlite::ffi::sqlite3_stmt,
+    /// Raw connection pointer – cached for error messages.
+    raw_conn: *mut sqlite::ffi::sqlite3,
+    /// Keeps the connection alive.  Dropped AFTER `raw_stmt` is finalized.
+    _conn: Connection,
+    /// Cached column names as reference-counted strings.
+    col_names: Vec<RcStr>,
+    /// Number of columns (cached from col_names.len()).
+    col_count: i32,
+    /// Pool reference for `run`/`all`/`cursor` fallback that needs separate connections.
+    pool: DbPool,
+    /// SQL text kept for error messages and fallback paths.
+    sql: String,
+}
+
+// SAFETY: FastStmtHandle is only used from a single-threaded tokio LocalSet.
+// The raw pointers are never shared across threads.
+unsafe impl Send for FastStmtHandle {}
+
+impl Drop for FastStmtHandle {
+    fn drop(&mut self) {
+        // Finalize the compiled statement before the connection closes.
+        unsafe {
+            sqlite::ffi::sqlite3_finalize(self.raw_stmt);
+        }
+        // `_conn` drops here naturally, closing the database handle.
+    }
+}
+
+/// Apply performance PRAGMAs to a connection.
+fn apply_perf_pragmas(conn: &Connection) {
+    let _ = conn.execute("PRAGMA journal_mode=WAL");
+    let _ = conn.execute("PRAGMA synchronous=NORMAL");
+    let _ = conn.execute("PRAGMA busy_timeout=5000");
+    let _ = conn.execute("PRAGMA mmap_size=268435456"); // 256 MB mmap
+    let _ = conn.execute("PRAGMA cache_size=-64000"); // 64 MB page cache
+    let _ = conn.execute("PRAGMA temp_store=MEMORY");
 }
 
 /// Cursor: rows pre-fetched asynchronously in one batch.
@@ -239,6 +292,221 @@ fn return_conn(
     // _permit is dropped here, releasing the semaphore slot.
 }
 
+// ── Direct-FFI fast-path for FastStmtHandle ────────────────────
+//
+// These functions bypass the `sqlite` crate's Rust wrappers entirely,
+// calling `sqlite3_*` FFI functions on the pre-compiled statement.
+// This eliminates: re-prepare, Connection mutex lock, intermediate
+// SqlVal/SendRow types, column name allocation, and HashMap alloc.
+
+/// Bind `SqlParam` values directly via FFI.
+#[inline]
+fn bind_params_raw(
+    raw_stmt: *mut sqlite::ffi::sqlite3_stmt,
+    params: &[SqlParam],
+) -> Result<(), String> {
+    for (i, p) in params.iter().enumerate() {
+        let idx = (i + 1) as i32;
+        let rc = unsafe {
+            match p {
+                SqlParam::Integer(n) => sqlite::ffi::sqlite3_bind_int64(raw_stmt, idx, *n),
+                SqlParam::Float(n) => sqlite::ffi::sqlite3_bind_double(raw_stmt, idx, *n),
+                SqlParam::Text(s) => sqlite::ffi::sqlite3_bind_text(
+                    raw_stmt,
+                    idx,
+                    s.as_ptr().cast(),
+                    s.len() as i32,
+                    // SQLITE_TRANSIENT = -1 cast to destructor fn pointer
+                    std::mem::transmute::<isize, Option<unsafe extern "C" fn(*mut std::ffi::c_void)>>(
+                        -1_isize,
+                    ),
+                ),
+                SqlParam::Null => sqlite::ffi::sqlite3_bind_null(raw_stmt, idx),
+            }
+        };
+        if rc != sqlite::ffi::SQLITE_OK {
+            return Err(format!("Failed to bind param {}: code {}", i, rc));
+        }
+    }
+    Ok(())
+}
+
+/// Read one column directly into a `Value` via FFI. No intermediaries.
+#[inline]
+unsafe fn read_column_fast(raw_stmt: *mut sqlite::ffi::sqlite3_stmt, col: i32) -> Value {
+    match unsafe { sqlite::ffi::sqlite3_column_type(raw_stmt, col) } {
+        sqlite::ffi::SQLITE_INTEGER => {
+            Value::number(unsafe { sqlite::ffi::sqlite3_column_int64(raw_stmt, col) } as f64)
+        }
+        sqlite::ffi::SQLITE_FLOAT => {
+            Value::number(unsafe { sqlite::ffi::sqlite3_column_double(raw_stmt, col) })
+        }
+        sqlite::ffi::SQLITE_TEXT => {
+            let ptr = unsafe { sqlite::ffi::sqlite3_column_text(raw_stmt, col) };
+            let len = unsafe { sqlite::ffi::sqlite3_column_bytes(raw_stmt, col) } as usize;
+            if ptr.is_null() {
+                Value::str("")
+            } else {
+                let s =
+                    unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr, len)) };
+                Value::str(s)
+            }
+        }
+        _ => Value::null(), // NULL, BLOB
+    }
+}
+
+/// Fast-path: get first row from a compiled statement.
+/// reset → clear_bindings → bind → step → read columns → build map.
+#[inline]
+fn get_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+    match rc {
+        sqlite::ffi::SQLITE_ROW => {
+            let mut map = Value::take_pooled_map();
+            for i in 0..h.col_count {
+                let val = unsafe { read_column_fast(h.raw_stmt, i) };
+                map.insert(h.col_names[i as usize].clone(), val);
+            }
+            Ok(Value::map(map))
+        }
+        sqlite::ffi::SQLITE_DONE => Ok(Value::null()),
+        code => {
+            let msg = unsafe {
+                let p = sqlite::ffi::sqlite3_errmsg(h.raw_conn);
+                if p.is_null() {
+                    format!("SQLite error code {}", code)
+                } else {
+                    let cstr = std::ffi::CStr::from_ptr(p);
+                    cstr.to_string_lossy().into_owned()
+                }
+            };
+            Err(format!("SQLite query error: {}", msg))
+        }
+    }
+}
+
+/// Fast-path: get all rows from a compiled statement.
+fn all_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    let mut rows = Vec::new();
+    loop {
+        let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+        match rc {
+            sqlite::ffi::SQLITE_ROW => {
+                let mut map = Value::take_pooled_map();
+                for i in 0..h.col_count {
+                    let val = unsafe { read_column_fast(h.raw_stmt, i) };
+                    map.insert(h.col_names[i as usize].clone(), val);
+                }
+                rows.push(Value::map(map));
+            }
+            sqlite::ffi::SQLITE_DONE => break,
+            code => {
+                let msg = unsafe {
+                    let p = sqlite::ffi::sqlite3_errmsg(h.raw_conn);
+                    if p.is_null() {
+                        format!("SQLite error code {}", code)
+                    } else {
+                        let cstr = std::ffi::CStr::from_ptr(p);
+                        cstr.to_string_lossy().into_owned()
+                    }
+                };
+                return Err(format!("SQLite query error: {}", msg));
+            }
+        }
+    }
+    Ok(Value::list(rows))
+}
+
+/// Fast-path: run (INSERT/UPDATE/DELETE) on a compiled statement.
+fn run_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    loop {
+        let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+        match rc {
+            sqlite::ffi::SQLITE_DONE => break,
+            sqlite::ffi::SQLITE_ROW => continue,
+            code => {
+                let msg = unsafe {
+                    let p = sqlite::ffi::sqlite3_errmsg(h.raw_conn);
+                    if p.is_null() {
+                        format!("SQLite error code {}", code)
+                    } else {
+                        let cstr = std::ffi::CStr::from_ptr(p);
+                        cstr.to_string_lossy().into_owned()
+                    }
+                };
+                return Err(format!("SQLite execute error: {}", msg));
+            }
+        }
+    }
+    let changes = unsafe { sqlite::ffi::sqlite3_changes(h.raw_conn) } as usize;
+    let last_id = unsafe { sqlite::ffi::sqlite3_last_insert_rowid(h.raw_conn) };
+    Ok(run_result_to_value(changes, last_id))
+}
+
+/// Fast-path: get all rows as raw HashMaps for cursor construction.
+fn all_fast_cursor(
+    h: &FastStmtHandle,
+    params: &[SqlParam],
+) -> Result<VecDeque<HashMap<RcStr, Value>>, String> {
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    let mut rows = VecDeque::new();
+    loop {
+        let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+        match rc {
+            sqlite::ffi::SQLITE_ROW => {
+                let mut map = Value::take_pooled_map();
+                for i in 0..h.col_count {
+                    let val = unsafe { read_column_fast(h.raw_stmt, i) };
+                    map.insert(h.col_names[i as usize].clone(), val);
+                }
+                rows.push_back(map);
+            }
+            sqlite::ffi::SQLITE_DONE => break,
+            code => {
+                let msg = unsafe {
+                    let p = sqlite::ffi::sqlite3_errmsg(h.raw_conn);
+                    if p.is_null() {
+                        format!("SQLite error code {}", code)
+                    } else {
+                        let cstr = std::ffi::CStr::from_ptr(p);
+                        cstr.to_string_lossy().into_owned()
+                    }
+                };
+                return Err(format!("SQLite query error: {}", msg));
+            }
+        }
+    }
+    Ok(rows)
+}
+
 // ── Builtin Implementations ───────────────────────────────────
 
 /// `__sqlite_open(path)` → Resource("Database")
@@ -262,9 +530,7 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
         for _ in 0..max_connections {
             let conn =
                 sqlite::open(&path_clone).map_err(|e| format!("Failed to open database: {}", e))?;
-            let _ = conn.execute("PRAGMA journal_mode=WAL");
-            let _ = conn.execute("PRAGMA synchronous=NORMAL");
-            let _ = conn.execute("PRAGMA busy_timeout=5000"); // 5s timeout to resolve WAL locks
+            apply_perf_pragmas(&conn);
             conns.push(Arc::new(Mutex::new(conn)));
         }
         Ok(conns)
@@ -277,11 +543,12 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
     let pool = DbPool {
         idle_conns: Arc::new(Mutex::new(conns)),
         semaphore: Arc::new(tokio::sync::Semaphore::new(max_connections)),
+        path: Arc::from(path.as_str()),
     };
 
     Ok(Value::resource(ResourceDef {
         type_name: "Database".into(),
-        fields: Mutex::new(fields),
+        fields: GcCell::new(fields),
         handle: Arc::new(Mutex::new(Some(
             Box::new(DbHandle { pool }) as Box<dyn std::any::Any + Send>
         ))),
@@ -324,15 +591,60 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
         Err(e) => return Some(Err(e)),
     };
 
+    // For :memory: databases, each new connection is a separate database,
+    // so we must fall back to the pool-based StmtHandle approach.
+    if &*pool.path == ":memory:" {
+        let mut fields = HashMap::new();
+        fields.insert(Arc::from("sql"), Value::str(&sql));
+        return Some(Ok(Value::resource(ResourceDef {
+            type_name: "Statement".into(),
+            fields: GcCell::new(fields),
+            handle: Arc::new(Mutex::new(Some(
+                Box::new(StmtHandle { pool, sql }) as Box<dyn std::any::Any + Send>
+            ))),
+        })));
+    }
+
+    // Open a dedicated connection for this statement (not from pool).
+    let conn = match sqlite::open(&*pool.path) {
+        Ok(c) => c,
+        Err(e) => return Some(Err(format!("Failed to open stmt connection: {}", e))),
+    };
+    apply_perf_pragmas(&conn);
+
+    // Compile the statement once via the crate API, then extract the raw pointer.
+    let stmt = match conn.prepare(&sql) {
+        Ok(s) => s,
+        Err(e) => return Some(Err(format!("Prepare error: {}", e))),
+    };
+    let raw_stmt = stmt.as_raw();
+    let raw_conn = conn.as_raw();
+    let col_names: Vec<RcStr> = stmt
+        .column_names()
+        .iter()
+        .map(|s| Arc::from(s.as_str()))
+        .collect();
+    let col_count = col_names.len() as i32;
+
+    // Prevent the crate's Statement destructor from calling sqlite3_finalize — we manage it.
+    std::mem::forget(stmt);
+
     let mut fields = HashMap::new();
     fields.insert(Arc::from("sql"), Value::str(&sql));
 
     Some(Ok(Value::resource(ResourceDef {
         type_name: "Statement".into(),
-        fields: Mutex::new(fields),
-        handle: Arc::new(Mutex::new(Some(
-            Box::new(StmtHandle { pool, sql }) as Box<dyn std::any::Any + Send>
-        ))),
+        fields: GcCell::new(fields),
+        handle: Arc::new(Mutex::new(Some(Box::new(FastStmtHandle {
+            raw_stmt,
+            raw_conn,
+            _conn: conn,
+            col_names,
+            col_count,
+            pool,
+            sql,
+        })
+            as Box<dyn std::any::Any + Send>))),
     })))
 }
 
@@ -395,8 +707,21 @@ async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_run() first arg must be a Statement resource")?;
-    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
+
+    // ── FastStmtHandle direct path (no pool, no re-prepare) ────
+    {
+        let mut handle = res.handle.lock().unwrap();
+        if let Some(fast) = handle
+            .as_mut()
+            .and_then(|a| a.downcast_mut::<FastStmtHandle>())
+        {
+            return run_fast(fast, &params);
+        }
+    }
+
+    // ── Legacy StmtHandle path ─────────────────────────────────
+    let (pool, sql) = get_stmt_parts(res)?;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
@@ -459,8 +784,21 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_get() first arg must be a Statement resource")?;
-    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
+
+    // ── FastStmtHandle direct path (no pool, no re-prepare) ────
+    {
+        let mut handle = res.handle.lock().unwrap();
+        if let Some(fast) = handle
+            .as_mut()
+            .and_then(|a| a.downcast_mut::<FastStmtHandle>())
+        {
+            return get_fast(fast, &params);
+        }
+    }
+
+    // ── Legacy StmtHandle path ─────────────────────────────────
+    let (pool, sql) = get_stmt_parts(res)?;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
@@ -537,8 +875,21 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_all() first arg must be a Statement resource")?;
-    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
+
+    // ── FastStmtHandle direct path (no pool, no re-prepare) ────
+    {
+        let mut handle = res.handle.lock().unwrap();
+        if let Some(fast) = handle
+            .as_mut()
+            .and_then(|a| a.downcast_mut::<FastStmtHandle>())
+        {
+            return all_fast(fast, &params);
+        }
+    }
+
+    // ── Legacy StmtHandle path ─────────────────────────────────
+    let (pool, sql) = get_stmt_parts(res)?;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
@@ -579,8 +930,28 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__sqlite_cursor() first arg must be a Statement resource")?;
-    let (pool, sql) = get_stmt_parts(res)?;
     let params = extract_params(&args[1])?;
+
+    // ── FastStmtHandle direct path ─────────────────────────────
+    {
+        let mut handle = res.handle.lock().unwrap();
+        if let Some(fast) = handle
+            .as_mut()
+            .and_then(|a| a.downcast_mut::<FastStmtHandle>())
+        {
+            let rows = all_fast_cursor(fast, &params)?;
+            return Ok(Value::resource(ResourceDef {
+                type_name: "Cursor".into(),
+                fields: GcCell::new(HashMap::new()),
+                handle: Arc::new(Mutex::new(Some(
+                    Box::new(CursorHandle { rows }) as Box<dyn std::any::Any + Send>
+                ))),
+            }));
+        }
+    }
+
+    // ── Legacy StmtHandle path ─────────────────────────────────
+    let (pool, sql) = get_stmt_parts(res)?;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
@@ -590,7 +961,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
             rows?.into_iter().map(send_row_to_map).collect();
         return Ok(Value::resource(ResourceDef {
             type_name: "Cursor".into(),
-            fields: Mutex::new(HashMap::new()),
+            fields: GcCell::new(HashMap::new()),
             handle: Arc::new(Mutex::new(Some(
                 Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
             ))),
@@ -624,7 +995,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
 
     Ok(Value::resource(ResourceDef {
         type_name: "Cursor".into(),
-        fields: Mutex::new(HashMap::new()),
+        fields: GcCell::new(HashMap::new()),
         handle: Arc::new(Mutex::new(Some(
             Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
         ))),

@@ -2,16 +2,16 @@
 //!
 //! Uses Cranelift's `ObjectModule` to compile route handlers into a
 //! relocatable object file (`.o`) instead of JIT memory. The resulting
-//! object bytes are linked with `libryo_lang.a` and a generated C
+//! object bytes are linked with `libryo.a` and a generated C
 //! entry stub to produce a standalone native binary.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_module::{Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
-use crate::compiler::ast::RouteDecl;
+use crate::compiler::ast::{Block, Param, RouteDecl};
 use crate::runtime::functions::FunctionRegistry;
 
 use super::{abi, error::JitError, lowering};
@@ -64,25 +64,58 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
 
     // ── Phase 1: Pre-check & declare user functions ─────────────────
     let mut user_fn_ids: HashMap<String, cranelift_module::FuncId> = HashMap::new();
-    for fn_decl in &funcs.funcs {
+    let mut memo_fn_indices: HashMap<String, usize> = HashMap::new();
+    for (i, fn_decl) in funcs.funcs.iter().enumerate() {
         if lowering::can_jit_block(&fn_decl.body) {
             let func_name = format!("ryo_fn_{}", fn_decl.name);
             let func_id = module.declare_function(&func_name, Linkage::Export, &sig)?;
             user_fn_ids.insert(fn_decl.name.clone(), func_id);
+            if fn_decl.memo {
+                memo_fn_indices.insert(fn_decl.name.clone(), i);
+            }
+        }
+    }
+
+    // Build map of small non-memo user functions eligible for inlining.
+    let mut inlinable_fns: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
+    for fn_decl in &funcs.funcs {
+        if !fn_decl.memo && user_fn_ids.contains_key(&fn_decl.name) && fn_decl.body.stmts.len() <= 5
+        {
+            inlinable_fns.insert(
+                fn_decl.name.clone(),
+                (fn_decl.params.clone(), fn_decl.body.clone()),
+            );
         }
     }
 
     // ── Phase 2: Define user function bodies ────────────────────────
+    let empty_arities: HashMap<String, usize> = HashMap::new();
+    let empty_numeric: HashSet<String> = HashSet::new();
+    let mut failed_fns = Vec::new();
     for fn_decl in &funcs.funcs {
         if let Some(&func_id) = user_fn_ids.get(&fn_decl.name) {
-            lowering::define_fn_body(
+            match lowering::define_fn_body(
                 &mut module,
                 func_id,
                 &fn_decl.params,
                 &fn_decl.body,
                 &user_fn_ids,
-            )?;
+                &empty_arities,
+                &memo_fn_indices,
+                &inlinable_fns,
+                false, // AOT: generic signature for exported symbols
+                &empty_numeric,
+            ) {
+                Ok(()) => {}
+                Err(JitError::Unsupported(_)) => {
+                    failed_fns.push(fn_decl.name.clone());
+                }
+                Err(e) => return Err(e),
+            }
         }
+    }
+    for name in &failed_fns {
+        user_fn_ids.remove(name);
     }
 
     // ── Phase 3: Declare & define route handler bodies ───────────────
@@ -103,6 +136,11 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             &route.handler.params,
             &route.handler.body,
             &user_fn_ids,
+            &empty_arities,
+            &memo_fn_indices,
+            &inlinable_fns,
+            false, // AOT: generic signature for exported symbols
+            &empty_numeric,
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {
@@ -118,7 +156,19 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     }
 
     // ── Phase 4: Emit the object file ───────────────────────────────
-    let product = module.finish();
+    let mut product = module.finish();
+
+    // Stamp the platform into the Mach-O object so the linker knows the
+    // target OS.  Without this, `ld` warns: "no platform load command found".
+    #[cfg(target_os = "macos")]
+    {
+        let (major, minor) = macos_version();
+        let mut bv = object::write::MachOBuildVersion::default();
+        bv.platform = object::macho::PLATFORM_MACOS;
+        bv.minos = (major << 16) | (minor << 8);
+        product.object.set_macho_build_version(bv);
+    }
+
     let object_bytes = product
         .emit()
         .map_err(|e| JitError::Codegen(e.to_string()))?;
@@ -128,4 +178,34 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
         compiled,
         total_routes,
     })
+}
+
+/// Return the macOS (major, minor) version for embedding in object files.
+/// Prefers the SDK version to match what `cc` uses for bundled C code.
+/// Falls back to (14, 0) if detection fails.
+#[cfg(target_os = "macos")]
+fn macos_version() -> (u32, u32) {
+    if let Ok(v) = std::env::var("MACOSX_DEPLOYMENT_TARGET") {
+        let parts: Vec<&str> = v.split('.').collect();
+        if let (Some(Ok(maj)), Some(Ok(min))) = (
+            parts.first().map(|s| s.parse::<u32>()),
+            parts.get(1).map(|s| s.parse::<u32>()),
+        ) {
+            return (maj, min);
+        }
+    }
+    if let Ok(out) = std::process::Command::new("xcrun")
+        .args(["--show-sdk-version"])
+        .output()
+    {
+        let ver = String::from_utf8_lossy(&out.stdout);
+        let parts: Vec<&str> = ver.trim().split('.').collect();
+        if let (Some(Ok(maj)), Some(Ok(min))) = (
+            parts.first().map(|s| s.parse::<u32>()),
+            parts.get(1).map(|s| s.parse::<u32>()),
+        ) {
+            return (maj, min);
+        }
+    }
+    (14, 0)
 }

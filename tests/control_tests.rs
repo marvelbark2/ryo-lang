@@ -1,5 +1,5 @@
-use ryo_lang::runtime::control::RuntimeControl;
-use ryo_lang::runtime::value::Value;
+use ryo::runtime::control::RuntimeControl;
+use ryo::runtime::value::Value;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // RUNTIME CONTROL TESTS

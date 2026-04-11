@@ -1,0 +1,184 @@
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::{Value, ValueKind};
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+fn run_route(src: &str) -> Result<Value, String> {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+
+    let funcs = build_registry(&program);
+    let route = program.server.routes.first().expect("No routes");
+
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    futures::executor::block_on(exec.execute_fn(&route.handler))
+}
+
+fn eval_text(src: &str) -> String {
+    let val = run_route(src).expect("Route execution failed");
+    match val.kind() {
+        ValueKind::Response(r) => r.body.to_string(),
+        ValueKind::Str(s) => s.to_string(),
+        _ => panic!("Expected Response or Str, got {:?}", val),
+    }
+}
+
+fn run_route_err(src: &str) -> String {
+    run_route(src).unwrap_err()
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+#[test]
+fn exec_parallel_join_values() {
+    let result = eval_text(
+        r#"
+        fn fetch_a() { return "alpha" }
+        fn fetch_b() { return "beta" }
+        server {
+            get "/" {
+                parallel {
+                    a = fetch_a()
+                    b = fetch_b()
+                }
+                return text(a + " " + b)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "alpha beta");
+}
+
+#[test]
+fn exec_parallel_join_void() {
+    let val = run_route(
+        r#"
+        fn side() { return "ignored" }
+        server {
+            get "/" {
+                parallel {
+                    x = 42
+                    _ = side()
+                }
+                return x
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(42.0));
+}
+
+#[test]
+fn exec_parallel_detach_runs() {
+    let result = eval_text(
+        r#"
+        fn noop() { return "fire" }
+        server {
+            get "/" {
+                parallel {
+                    msg = "hello"
+                    noop()
+                }
+                return text(msg)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "hello");
+}
+
+#[test]
+fn exec_parallel_detach_error_ignored() {
+    let result = eval_text(
+        r#"
+        fn boom() { throw "kaboom" }
+        server {
+            get "/" {
+                parallel {
+                    x = "ok"
+                    boom()
+                }
+                return text(x)
+            }
+        }
+    "#,
+    );
+    assert_eq!(result, "ok");
+}
+
+#[test]
+fn exec_parallel_join_error_propagates() {
+    let err = run_route_err(
+        r#"
+        fn boom() { throw "parallel fail" }
+        server {
+            get "/" {
+                parallel {
+                    x = boom()
+                }
+                return text(x)
+            }
+        }
+    "#,
+    );
+    assert!(err.contains("parallel fail"));
+}
+
+#[test]
+fn exec_parallel_sequential_blocks_dependency() {
+    let val = run_route(
+        r#"
+        fn fetch() { return 10 }
+        fn compute(n) { return n * 2 }
+        server {
+            get "/" {
+                parallel {
+                    raw = fetch()
+                }
+                parallel {
+                    result = compute(raw)
+                }
+                return result
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(20.0));
+}
+
+#[test]
+fn exec_parallel_parent_scope_access() {
+    let val = run_route(
+        r#"
+        fn double(n) { return n * 2 }
+        fn triple(n) { return n * 3 }
+        server {
+            get "/" {
+                let base = 5
+                parallel {
+                    a = double(base)
+                    b = triple(base)
+                }
+                return a + b
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(25.0));
+}

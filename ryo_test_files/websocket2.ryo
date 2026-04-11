@@ -1,0 +1,41 @@
+// WebSocket Benchmark Server (translated from Bun example)
+//
+// Run:  ryo websocket2.ryo serve -p 4001
+// Test: node chat-client.mjs
+// Or:   SERVER=ws://0.0.0.0:4001 CLIENTS_COUNT=32 node chat-client.mjs
+//
+// Note: Ryo server state is immutable after init, so we send "ready"
+// to each client individually on open. The benchmark client's Promise.all
+// gates on all clients receiving a message before starting.
+server {
+  get "/" {
+    return text("WebSocket benchmark server\n  ws://localhost:4001/")
+  }
+
+  ws "/" (ctx) {
+    upgrade {
+      let name = ctx.req.query.name || "anon"
+      print($"{name} upgrading...")
+    }
+
+    on open {
+      let name = ctx.req.query.name || "anon"
+      socket.join("room")
+      print($"{name} connected")
+      // Signal this client that it's ready (benchmark waits for all clients)
+      socket.send("ready")
+    }
+
+    on text(msg) {
+      let name = ctx.req.query.name || "unknown"
+      let out = $"{name}: {msg}"
+      socket.broadcast("room", out)
+      // Also echo to sender (Bun's publishToSelf: true)
+      socket.send(out)
+    }
+
+    on close(info) {
+      print("client disconnected")
+    }
+  }
+}

@@ -1,45 +1,19 @@
 {
   "name": "Ryo Dark",
   "type": "dark",
+  "semanticHighlighting": true,
   "colors": {
     "editor.background": "#1a1b26",
     "editor.foreground": "#c0caf5",
     "editor.lineHighlightBackground": "#1e2030",
-    "editor.selectionBackground": "#33467c",
-    "editor.inactiveSelectionBackground": "#292e42",
+    "editor.selectionBackground": "#33467c88",
     "editorCursor.foreground": "#c0caf5",
-    "editorWhitespace.foreground": "#3b4261",
     "editorIndentGuide.background1": "#292e42",
     "editorIndentGuide.activeBackground1": "#3b4261",
-    "editorLineNumber.foreground": "#3b4261",
-    "editorLineNumber.activeForeground": "#737aa2",
-    "editorBracketMatch.background": "#1a1b2600",
-    "editorBracketMatch.border": "#bb9af7",
-    "editorGutter.addedBackground": "#9ece6a",
-    "editorGutter.modifiedBackground": "#7aa2f7",
-    "editorGutter.deletedBackground": "#f7768e",
-    "sideBar.background": "#16161e",
-    "sideBar.foreground": "#c0caf5",
-    "sideBarTitle.foreground": "#c0caf5",
-    "activityBar.background": "#16161e",
-    "activityBar.foreground": "#c0caf5",
-    "statusBar.background": "#16161e",
-    "statusBar.foreground": "#7982a9",
-    "titleBar.activeBackground": "#16161e",
-    "titleBar.activeForeground": "#c0caf5",
-    "tab.activeBackground": "#1a1b26",
-    "tab.activeForeground": "#c0caf5",
-    "tab.inactiveBackground": "#16161e",
-    "tab.inactiveForeground": "#7982a9",
-    "terminal.foreground": "#c0caf5",
-    "terminal.ansiBlack": "#16161e",
-    "terminal.ansiRed": "#f7768e",
-    "terminal.ansiGreen": "#9ece6a",
-    "terminal.ansiYellow": "#e0af68",
-    "terminal.ansiBlue": "#7aa2f7",
-    "terminal.ansiMagenta": "#bb9af7",
-    "terminal.ansiCyan": "#7dcfff",
-    "terminal.ansiWhite": "#c0caf5"
+    "editorWhitespace.foreground": "#292e4266",
+    "editor.wordHighlightBackground": "#33467c44",
+    "editorBracketMatch.background": "#33467c44",
+    "editorBracketMatch.border": "#7aa2f7"
   },
   "tokenColors": [
     {
@@ -47,7 +21,8 @@
       "scope": [
         "comment",
         "comment.line",
-        "comment.block"
+        "comment.block",
+        "punctuation.definition.comment"
       ],
       "settings": {
         "foreground": "#565f89",
@@ -59,21 +34,35 @@
       "scope": [
         "string",
         "string.quoted",
-        "string.interpolated",
-        "string.route"
+        "string.interpolated"
       ],
       "settings": {
         "foreground": "#9ece6a"
       }
     },
     {
-      "name": "String Interpolation Punctuation",
+      "name": "String template punctuation",
       "scope": [
-        "punctuation.section.interpolation",
-        "punctuation.definition.string"
+        "punctuation.definition.string.template",
+        "punctuation.section.interpolation"
       ],
       "settings": {
         "foreground": "#7dcfff"
+      }
+    },
+    {
+      "name": "Module paths",
+      "scope": "string.quoted.module",
+      "settings": {
+        "foreground": "#9ece6a",
+        "fontStyle": "underline"
+      }
+    },
+    {
+      "name": "Escape characters",
+      "scope": "constant.character.escape",
+      "settings": {
+        "foreground": "#89ddff"
       }
     },
     {
@@ -86,99 +75,128 @@
       }
     },
     {
-      "name": "Boolean & Null",
-      "scope": [
-        "constant.language.boolean",
-        "constant.language.null"
-      ],
+      "name": "Language constants (true, false, null)",
+      "scope": "constant.language",
       "settings": {
-        "foreground": "#ff9e64"
+        "foreground": "#ff9e64",
+        "fontStyle": "bold"
       }
     },
     {
-      "name": "Escape Characters",
-      "scope": [
-        "constant.character.escape"
-      ],
+      "name": "Control flow keywords",
+      "scope": "keyword.control.flow",
       "settings": {
-        "foreground": "#89ddff"
+        "foreground": "#bb9af7"
       }
     },
     {
-      "name": "Control Flow Keywords",
+      "name": "Import / from keywords",
       "scope": [
-        "keyword.control.flow",
         "keyword.control.import",
-        "keyword.control.from",
-        "keyword.control.emit"
+        "keyword.control.from"
       ],
       "settings": {
         "foreground": "#bb9af7"
       }
     },
     {
-      "name": "Server & HTTP Keywords",
-      "scope": [
-        "keyword.control.server",
-        "keyword.control.http"
-      ],
+      "name": "Import variables",
+      "scope": "variable.other.import",
+      "settings": {
+        "foreground": "#c0caf5"
+      }
+    },
+    {
+      "name": "Server & routing keywords",
+      "scope": "keyword.control.server",
       "settings": {
         "foreground": "#f7768e",
         "fontStyle": "bold"
       }
     },
     {
-      "name": "Declaration Keywords (fn, struct, type, event, stream, html)",
+      "name": "HTTP methods (get, post, put...)",
+      "scope": "keyword.control.http",
+      "settings": {
+        "foreground": "#f7768e"
+      }
+    },
+    {
+      "name": "Middleware & provide keywords",
+      "scope": "keyword.declaration.middleware, keyword.declaration.provide",
+      "settings": {
+        "foreground": "#ff9e64",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Middleware helpers (use, next, reject)",
+      "scope": "keyword.other.middleware",
+      "settings": {
+        "foreground": "#e0af68"
+      }
+    },
+    {
+      "name": "HTTP block keywords (headers, cookies)",
+      "scope": "keyword.control.http.block",
+      "settings": {
+        "foreground": "#e0af68"
+      }
+    },
+    {
+      "name": "Test keywords",
+      "scope": "keyword.control.test",
+      "settings": {
+        "foreground": "#73daca",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "name": "Declaration keywords (fn, struct, type...)",
       "scope": [
         "keyword.declaration",
-        "keyword.other.html"
+        "storage.modifier"
       ],
       "settings": {
         "foreground": "#7aa2f7"
       }
     },
     {
-      "name": "Let Keyword",
-      "scope": [
-        "keyword.declaration.let"
-      ],
+      "name": "Keyword other (html, parallel, ws...)",
+      "scope": "keyword.other",
+      "settings": {
+        "foreground": "#bb9af7"
+      }
+    },
+    {
+      "name": "Let keyword",
+      "scope": "keyword.declaration.let",
       "settings": {
         "foreground": "#7aa2f7"
       }
     },
     {
-      "name": "Mutable Modifier",
-      "scope": [
-        "storage.modifier.mutable"
-      ],
+      "name": "Mutable modifier",
+      "scope": "storage.modifier.mutable",
       "settings": {
-        "foreground": "#f7768e",
+        "foreground": "#f7768e"
+      }
+    },
+    {
+      "name": "Emit keyword",
+      "scope": "keyword.control.emit",
+      "settings": {
+        "foreground": "#bb9af7",
         "fontStyle": "italic"
       }
     },
     {
-      "name": "Memo Modifier",
+      "name": "Function declarations",
       "scope": [
-        "storage.modifier.memo"
-      ],
-      "settings": {
-        "foreground": "#e0af68",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Function Names",
-      "scope": [
-        "entity.name.function"
-      ],
-      "settings": {
-        "foreground": "#7aa2f7"
-      }
-    },
-    {
-      "name": "Method Calls",
-      "scope": [
-        "entity.name.function.method-call",
+        "entity.name.function",
+        "entity.name.function.ryo",
+        "entity.name.function.stream",
+        "entity.name.function.memo",
         "entity.name.function.method"
       ],
       "settings": {
@@ -186,36 +204,24 @@
       }
     },
     {
-      "name": "Stream & Memo Function Names",
+      "name": "Function calls",
       "scope": [
-        "entity.name.function.stream",
-        "entity.name.function.memo"
-      ],
-      "settings": {
-        "foreground": "#7dcfff",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Function Calls",
-      "scope": [
-        "entity.name.function.call"
+        "entity.name.function.call",
+        "entity.name.function.method-call"
       ],
       "settings": {
         "foreground": "#7aa2f7"
       }
     },
     {
-      "name": "Builtin Functions",
-      "scope": [
-        "support.function.builtin"
-      ],
+      "name": "Builtin functions",
+      "scope": "support.function.builtin",
       "settings": {
         "foreground": "#e0af68"
       }
     },
     {
-      "name": "Type Names (struct, type, event, references)",
+      "name": "Types & structs",
       "scope": [
         "entity.name.type",
         "entity.name.type.struct",
@@ -227,176 +233,127 @@
       }
     },
     {
-      "name": "Primitive Types",
+      "name": "Middleware / Provider type names",
       "scope": [
-        "support.type.primitive"
+        "entity.name.type.middleware",
+        "entity.name.type.provider"
       ],
+      "settings": {
+        "foreground": "#ff9e64"
+      }
+    },
+    {
+      "name": "Primitive types",
+      "scope": "support.type.primitive",
       "settings": {
         "foreground": "#2ac3de",
         "fontStyle": "italic"
       }
     },
     {
-      "name": "Variable Declarations",
-      "scope": [
-        "variable.other.readwrite"
-      ],
-      "settings": {
-        "foreground": "#c0caf5"
-      }
-    },
-    {
-      "name": "Self",
-      "scope": [
-        "variable.language.self"
-      ],
-      "settings": {
-        "foreground": "#f7768e",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Import Variables",
-      "scope": [
-        "variable.other.import"
-      ],
-      "settings": {
-        "foreground": "#c0caf5"
-      }
-    },
-    {
-      "name": "HTML Tags",
-      "scope": [
-        "entity.name.tag.html"
-      ],
+      "name": "HTML tags",
+      "scope": "entity.name.tag.html",
       "settings": {
         "foreground": "#f7768e"
       }
     },
     {
-      "name": "Component Tags (PascalCase)",
-      "scope": [
-        "entity.name.tag.component"
-      ],
+      "name": "Component tags",
+      "scope": "entity.name.tag.component",
       "settings": {
-        "foreground": "#2ac3de",
-        "fontStyle": "bold"
+        "foreground": "#2ac3de"
       }
     },
     {
-      "name": "Directive Tags (@for, @if)",
-      "scope": [
-        "entity.name.tag.directive"
-      ],
+      "name": "Directive tags",
+      "scope": "entity.name.tag.directive",
       "settings": {
-        "foreground": "#bb9af7",
-        "fontStyle": "italic"
+        "foreground": "#bb9af7"
       }
     },
     {
-      "name": "HTML Attributes",
-      "scope": [
-        "entity.other.attribute-name.html"
-      ],
-      "settings": {
-        "foreground": "#73daca"
-      }
-    },
-    {
-      "name": "Pipe Operator |>",
-      "scope": [
-        "keyword.operator.pipe",
-        "keyword.operator.pipe.ryo"
-      ],
+      "name": "Pipe operator |>",
+      "scope": "keyword.operator.pipe",
       "settings": {
         "foreground": "#89ddff",
         "fontStyle": "bold"
       }
     },
     {
-      "name": "Combined Operators (|>, =>, ??, ?., &&, ||, ==, !=, <=, >=, +=)",
-      "scope": [
-        "keyword.operator.combined",
-        "keyword.operator.combined.ryo"
-      ],
-      "settings": {
-        "foreground": "#f5a97f",
-        "fontStyle": "bold"
-      }
-    },
-    {
-      "name": "Arrow Operator =>",
-      "scope": [
-        "keyword.operator.arrow",
-        "keyword.operator.arrow.ryo"
-      ],
+      "name": "Arrow operator =>",
+      "scope": "keyword.operator.arrow",
       "settings": {
         "foreground": "#89ddff"
       }
     },
     {
-      "name": "Null Operators ?? ?.",
+      "name": "Null operators",
       "scope": [
         "keyword.operator.null-coalesce",
-        "keyword.operator.optional-chain",
-        "keyword.operator.null-coalesce.ryo",
-        "keyword.operator.optional-chain.ryo"
+        "keyword.operator.optional-chain"
       ],
       "settings": {
         "foreground": "#bb9af7"
       }
     },
     {
-      "name": "Comparison Operators",
+      "name": "Comparison / logical operators",
       "scope": [
         "keyword.operator.comparison",
-        "keyword.operator.comparison.ryo"
+        "keyword.operator.logical"
       ],
       "settings": {
         "foreground": "#89ddff"
       }
     },
     {
-      "name": "Logical Operators",
-      "scope": [
-        "keyword.operator.logical",
-        "keyword.operator.logical.ryo"
-      ],
-      "settings": {
-        "foreground": "#89ddff"
-      }
-    },
-    {
-      "name": "Assignment Operators",
+      "name": "Assignment operators",
       "scope": [
         "keyword.operator.assignment",
-        "keyword.operator.assignment.ryo"
+        "keyword.operator.assignment.compound"
       ],
       "settings": {
         "foreground": "#89ddff"
       }
     },
     {
-      "name": "Arithmetic Operators",
-      "scope": [
-        "keyword.operator.arithmetic",
-        "keyword.operator.arithmetic.ryo"
-      ],
+      "name": "Arithmetic operators",
+      "scope": "keyword.operator.arithmetic",
       "settings": {
         "foreground": "#89ddff"
+      }
+    },
+    {
+      "name": "Variables",
+      "scope": "variable.other.readwrite",
+      "settings": {
+        "foreground": "#c0caf5"
+      }
+    },
+    {
+      "name": "Self",
+      "scope": "variable.language.self",
+      "settings": {
+        "foreground": "#f7768e",
+        "fontStyle": "italic"
       }
     },
     {
       "name": "Wildcard _",
-      "scope": [
-        "keyword.operator.wildcard"
-      ],
+      "scope": "keyword.operator.wildcard",
       "settings": {
         "foreground": "#565f89"
       }
     },
     {
-      "name": "Punctuation (braces, brackets, parens)",
+      "name": "Decorators @",
+      "scope": "punctuation.decorator",
+      "settings": {
+        "foreground": "#e0af68"
+      }
+    },
+    {
+      "name": "Punctuation",
       "scope": [
         "punctuation.separator",
         "punctuation.terminator",
@@ -406,35 +363,6 @@
       "settings": {
         "foreground": "#a9b1d6"
       }
-    },
-    {
-      "name": "Decorator @",
-      "scope": [
-        "punctuation.decorator.at"
-      ],
-      "settings": {
-        "foreground": "#bb9af7"
-      }
-    },
-    {
-      "name": "Module Path in Strings",
-      "scope": [
-        "string.quoted.module"
-      ],
-      "settings": {
-        "foreground": "#9ece6a"
-      }
-    },
-    {
-      "name": "Route Path Strings",
-      "scope": [
-        "string.route.ryo"
-      ],
-      "settings": {
-        "foreground": "#9ece6a",
-        "fontStyle": "underline"
-      }
     }
-  ],
-  "semanticHighlighting": true
+  ]
 }

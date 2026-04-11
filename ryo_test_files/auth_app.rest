@@ -1,0 +1,196 @@
+### ─── Auth App REST API Tests ───────────────────────────────
+### Run: cargo run -- run ryo_test_files/auth_app.ryo
+### Then execute these requests in order with VS Code REST Client
+### ────────────────────────────────────────────────────────────
+
+@host = http://127.0.0.1:8080
+
+
+### ═══════════════════════════════════════════════════════════
+### 1. Health Check (public, no auth required)
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/health
+
+### ═══════════════════════════════════════════════════════════
+### 2. Unauthenticated Access → 401
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/me
+
+### ═══════════════════════════════════════════════════════════
+### 3. Register a New User → 201
+### ═══════════════════════════════════════════════════════════
+
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{
+    "username": "dave",
+    "password": "dave123"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 4. Duplicate Registration → 409
+### ═══════════════════════════════════════════════════════════
+
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{
+    "username": "admin",
+    "password": "whatever"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 5. Login as Admin → 200 (copy token from response)
+### ═══════════════════════════════════════════════════════════
+
+# @name adminLogin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+    "username": "admin",
+    "password": "admin123"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 6. Login with Wrong Password → 401
+### ═══════════════════════════════════════════════════════════
+
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+    "username": "admin",
+    "password": "wrongpassword"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 7. Get Current User Profile → 200
+### ═══════════════════════════════════════════════════════════
+
+@adminToken = {{adminLogin.response.body.token}}
+
+GET {{host}}/api/me
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 8. Update Profile → 200
+### ═══════════════════════════════════════════════════════════
+
+PUT {{host}}/api/me
+Content-Type: application/json
+Authorization: {{adminToken}}
+
+{
+    "display_name": "Super Admin"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 9. Verify Profile Update → 200
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/me
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 10. List All Users → 200
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/users
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 11. Admin: List Active Sessions → 200
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/admin/sessions
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 12. Login as Alice (non-admin) → 200
+### ═══════════════════════════════════════════════════════════
+
+# @name aliceLogin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+    "username": "alice",
+    "password": "pass123"
+}
+
+### ═══════════════════════════════════════════════════════════
+### 13. Alice: Access Admin Endpoint → 403
+### ═══════════════════════════════════════════════════════════
+
+@aliceToken = {{aliceLogin.response.body.token}}
+
+GET {{host}}/api/admin/sessions
+Authorization: {{aliceToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 14. Alice: Get Own Profile → 200
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/me
+Authorization: {{aliceToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 15. Admin: Delete User dave → 200
+### ═══════════════════════════════════════════════════════════
+
+DELETE {{host}}/api/admin/users/dave
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 16. Admin: Delete Nonexistent User → 404
+### ═══════════════════════════════════════════════════════════
+
+DELETE {{host}}/api/admin/users/nobody
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 17. Admin: Self-Delete Protection → 403
+### ═══════════════════════════════════════════════════════════
+
+DELETE {{host}}/api/admin/users/admin
+Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 18. Alice: Try Deleting a User → 403
+### ═══════════════════════════════════════════════════════════
+
+DELETE {{host}}/api/admin/users/bob
+Authorization: {{aliceToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 19. Admin: Clear All Sessions → 200
+### ═══════════════════════════════════════════════════════════
+### (Run this last — it invalidates all tokens!)
+
+# DELETE {{host}}/api/admin/sessions
+# Authorization: {{adminToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 20. Logout → 200
+### ═══════════════════════════════════════════════════════════
+
+POST {{host}}/api/logout
+Authorization: {{aliceToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 21. Access After Logout → 401
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/me
+Authorization: {{aliceToken}}
+
+### ═══════════════════════════════════════════════════════════
+### 22. Bogus Token → 401
+### ═══════════════════════════════════════════════════════════
+
+GET {{host}}/api/me
+Authorization: completely-invalid-token

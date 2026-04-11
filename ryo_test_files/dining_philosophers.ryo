@@ -1,0 +1,54 @@
+// Dining Philosophers Problem — solved with parallel(limit: N)
+//
+// 5 philosophers, 5 forks (baguettes).
+//
+// Phase 1: all think concurrently (no forks needed)      → limit: 5
+// Phase 2: only 2 can eat at a time (fork contention)    → limit: 2
+//
+// Expected output (order within each phase may vary):
+//
+//   { philosopher: "Aristotle",  phase: "thinking" }
+//   { philosopher: "Kant",       phase: "thinking" }
+//   { philosopher: "Spinoza",    phase: "thinking" }
+//   { philosopher: "Nietzsche",  phase: "thinking" }
+//   { philosopher: "Plato",      phase: "thinking" }
+//   { philosopher: "Aristotle",  phase: "eating" }    // got forks
+//   { philosopher: "Kant",       phase: "eating" }    // got forks
+//   // Spinoza, Nietzsche, Plato BLOCKED — forks held
+//   { philosopher: "Aristotle",  phase: "done" }
+//   { philosopher: "Kant",       phase: "done" }
+//   { philosopher: "Spinoza",    phase: "eating" }    // forks now free
+//   { philosopher: "Nietzsche",  phase: "eating" }
+//   ...until all done
+
+server {
+
+  get "/dining" {
+    let philosophers = ["Aristotle", "Kant", "Spinoza", "Nietzsche", "Plato"]
+    let results = []
+
+    // Phase 1 — thinking: no shared resource, all go at once
+    let thinking = parallel(philosophers, limit: 5, keep_order: false) { p =>
+      sleep(50)
+      emit { philosopher: p, phase: "thinking" }
+    }
+
+    for t in thinking {
+      results.push(t)
+    }
+
+    // Phase 2 — eating: only 2 can hold forks at a time
+    let eating = parallel(philosophers, limit: 2, keep_order: false) { p =>
+      sleep(100)
+      emit { philosopher: p, phase: "eating" }
+      sleep(50)
+      emit { philosopher: p, phase: "done" }
+    }
+
+    for e in eating {
+      results.push(e)
+    }
+
+    return json(results)
+  }
+}

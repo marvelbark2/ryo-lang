@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::{Value, ValueKind};
-use ryo_lang::server::routes::Router;
-use ryo_lang::server::server::{execute_route, string_to_method};
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::{Value, ValueKind};
+use ryo::server::routes::Router;
+use ryo::server::server::{execute_route, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -20,6 +21,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -38,15 +40,13 @@ fn run_server_route(
     src: &str,
     method: &str,
     path: &str,
-) -> (
-    Result<Value, String>,
-    Vec<ryo_lang::runtime::exec::PendingEvent>,
-) {
+) -> (Result<Value, String>, Vec<ryo::runtime::exec::PendingEvent>) {
     let tokens = lex_all(src).expect("Lex failed");
     let mut parser = Parser::new(tokens);
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let program = Arc::new(program);
     let router = Arc::new(Router::compile(&program));
@@ -131,7 +131,7 @@ fn parse_event_with_guarded_handler() {
     let program = parser.parse_program().expect("Parse failed");
     let handler = &program.events[0].handlers[0];
     match handler {
-        ryo_lang::compiler::ast::EventHandler::Block { guard, .. } => {
+        ryo::compiler::ast::EventHandler::Block { guard, .. } => {
             assert!(guard.is_some(), "Expected guard on handler");
         }
         _ => panic!("Expected Block handler"),
@@ -179,7 +179,7 @@ fn resolve_event_handlers_get_local_count() {
 
     let handler = &program.events[0].handlers[0];
     match handler {
-        ryo_lang::compiler::ast::EventHandler::Block { local_count, .. } => {
+        ryo::compiler::ast::EventHandler::Block { local_count, .. } => {
             // slot 0 = param 'a', slot 1 = 'msg'
             assert!(
                 *local_count >= 2,
@@ -523,7 +523,7 @@ fn registry_stores_event_field_names() {
 
 #[test]
 fn send_value_roundtrip_number() {
-    use ryo_lang::runtime::exec::{SendValue, send_to_value, value_to_send};
+    use ryo::runtime::exec::{SendValue, send_to_value, value_to_send};
     let v = Value::number(42.0);
     let sv = value_to_send(&v);
     assert!(matches!(sv, SendValue::Number(n) if n == 42.0));
@@ -533,7 +533,7 @@ fn send_value_roundtrip_number() {
 
 #[test]
 fn send_value_roundtrip_string() {
-    use ryo_lang::runtime::exec::{SendValue, send_to_value, value_to_send};
+    use ryo::runtime::exec::{SendValue, send_to_value, value_to_send};
     let v = Value::str("hello");
     let sv = value_to_send(&v);
     assert!(matches!(&sv, SendValue::Str(s) if s == "hello"));
@@ -543,7 +543,7 @@ fn send_value_roundtrip_string() {
 
 #[test]
 fn send_value_roundtrip_null() {
-    use ryo_lang::runtime::exec::{SendValue, send_to_value, value_to_send};
+    use ryo::runtime::exec::{SendValue, send_to_value, value_to_send};
     let v = Value::null();
     let sv = value_to_send(&v);
     assert!(matches!(sv, SendValue::Null));
@@ -553,7 +553,7 @@ fn send_value_roundtrip_null() {
 
 #[test]
 fn send_value_roundtrip_bool() {
-    use ryo_lang::runtime::exec::{SendValue, send_to_value, value_to_send};
+    use ryo::runtime::exec::{SendValue, send_to_value, value_to_send};
     let v = Value::bool_(true);
     let sv = value_to_send(&v);
     assert!(matches!(sv, SendValue::Bool(true)));

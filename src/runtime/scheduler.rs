@@ -73,16 +73,14 @@ fn cron_field_matches(pattern: &str, value: u32) -> bool {
             return true;
         }
         if let Some((start, end)) = part.split_once('-') {
-            if let (Ok(s), Ok(e)) = (start.parse::<u32>(), end.parse::<u32>()) {
-                if value >= s && value <= e {
+            if let (Ok(s), Ok(e)) = (start.parse::<u32>(), end.parse::<u32>())
+                && value >= s && value <= e {
                     return true;
                 }
-            }
-        } else if let Ok(n) = part.parse::<u32>() {
-            if n == value {
+        } else if let Ok(n) = part.parse::<u32>()
+            && n == value {
                 return true;
             }
-        }
     }
     false
 }

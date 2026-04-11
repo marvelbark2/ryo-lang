@@ -37,6 +37,8 @@ impl<'a> Formatter<'a> {
         r
     }
 
+    // ── Program ───────────────────────────────────────────────
+
     fn program(&mut self, p: &Program) -> fmt::Result {
         self.line("Program")?;
         self.with_indent(|this| {
@@ -81,9 +83,20 @@ impl<'a> Formatter<'a> {
             for m in &p.methods {
                 this.method_decl(m)?;
             }
+            for c in &p.clients {
+                this.client_decl(c)?;
+            }
+            for mw in &p.middleware_decls {
+                this.middleware_decl_top(mw)?;
+            }
+            for prov in &p.providers {
+                this.provider_decl(prov)?;
+            }
             this.server(&p.server)
         })
     }
+
+    // ── Top-level declarations ────────────────────────────────
 
     fn interface_decl(&mut self, i: &InterfaceDecl) -> fmt::Result {
         self.line(format!("InterfaceDecl {}", i.name))?;
@@ -121,7 +134,7 @@ impl<'a> Formatter<'a> {
                         param, guard, body, ..
                     } => {
                         if let Some(g) = guard {
-                            this.line(format!("Handler ({}) where ...", param))?;
+                            this.line(format!("Handler ({}) where", param))?;
                             this.with_indent(|this| {
                                 this.line("Guard")?;
                                 this.with_indent(|this| this.expr(g))?;
@@ -202,7 +215,56 @@ impl<'a> Formatter<'a> {
         self.line(format!(
             "StructDecl {}{} {{ {} }}",
             s.name, implements_str, fields_str
-        ))
+        ))?;
+
+        if let Some(model) = &s.model {
+            self.with_indent(|this| {
+                this.line(format!("Model table: {:?}", model.table))?;
+                this.with_indent(|this| {
+                    for (field, meta) in &model.field_meta {
+                        if !meta.directives.is_empty() {
+                            let dirs: Vec<String> = meta
+                                .directives
+                                .iter()
+                                .map(|d| match d {
+                                    FieldDirective::PrimaryKey { auto_increment } => {
+                                        if *auto_increment {
+                                            "primary_key auto_increment".into()
+                                        } else {
+                                            "primary_key".into()
+                                        }
+                                    }
+                                    FieldDirective::Unique => "unique".into(),
+                                    FieldDirective::Index => "index".into(),
+                                    FieldDirective::ForeignKey {
+                                        target_type,
+                                        target_field,
+                                    } => format!("fk({}.{})", target_type, target_field),
+                                    FieldDirective::Default(_) => "default(...)".into(),
+                                })
+                                .collect();
+                            this.line(format!("{} => {}", field, dirs.join(" ")))?;
+                        }
+                    }
+                    for rel in &model.relations {
+                        let kind_str = match &rel.kind {
+                            RelationKind::HasMany { target, fk } => {
+                                format!("has_many({}, {:?})", target, fk)
+                            }
+                            RelationKind::BelongsTo { target, fk } => {
+                                format!("belongs_to({}, {:?})", target, fk)
+                            }
+                            RelationKind::HasOne { target, fk } => {
+                                format!("has_one({}, {:?})", target, fk)
+                            }
+                        };
+                        this.line(format!("{} => {}", rel.field, kind_str))?;
+                    }
+                    Ok(())
+                })
+            })?;
+        }
+        Ok(())
     }
 
     fn type_decl(&mut self, t: &TypeDecl) -> fmt::Result {
@@ -219,15 +281,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn method_decl(&mut self, m: &MethodDecl) -> fmt::Result {
-        let params_str = m
-            .params
-            .iter()
-            .map(|p| match &p.type_ann {
-                Some(t) => format!("{}: {}", p.name, t),
-                None => p.name.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let params_str = fmt_params(&m.params);
         self.line(format!(
             "MethodDecl ({}: {}) {}({})",
             m.receiver_name, m.receiver_type, m.name, params_str
@@ -236,28 +290,82 @@ impl<'a> Formatter<'a> {
     }
 
     fn fn_decl(&mut self, f: &FnDecl) -> fmt::Result {
-        let params_str = f
-            .params
-            .iter()
-            .map(|p| match &p.type_ann {
-                Some(t) => format!("{}: {}", p.name, t),
-                None => p.name.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.line(format!("FnDecl {}({})", f.name, params_str))?;
+        let params_str = fmt_params(&f.params);
+        let memo_tag = if f.memo { " [memo]" } else { "" };
+        self.line(format!("FnDecl {}({}){}", f.name, params_str, memo_tag))?;
         self.with_indent(|this| this.block(&f.body))
     }
+
+    // ── Client Traits ─────────────────────────────────────────
+
+    fn client_decl(&mut self, c: &ClientDecl) -> fmt::Result {
+        self.line(format!("ClientDecl {}", c.name))?;
+        self.with_indent(|this| {
+            this.line("Base:")?;
+            this.with_indent(|this| this.expr(&c.base_url))?;
+            if !c.headers.is_empty() {
+                this.line("Headers")?;
+                this.with_indent(|this| {
+                    for (k, v) in &c.headers {
+                        this.line(format!("\"{}\":", k))?;
+                        this.with_indent(|this| this.expr(v))?;
+                    }
+                    Ok(())
+                })?;
+            }
+            for ep in &c.endpoints {
+                this.line(format!("{:?} {}(\"{}\")", ep.method, ep.name, ep.path))?;
+                if let Some(ref t) = ep.contract.expect_type {
+                    this.with_indent(|this| this.line(format!("expect: {}", t)))?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    // ── Middleware & Provider declarations ──────────────────
+
+    fn middleware_decl_top(&mut self, mw: &MiddlewareDeclTop) -> fmt::Result {
+        let params_str = if mw.params.is_empty() {
+            String::new()
+        } else {
+            let names: Vec<&str> = mw.params.iter().map(|p| p.name.as_str()).collect();
+            format!("({})", names.join(", "))
+        };
+        self.line(format!("MiddlewareDecl {}{}", mw.name, params_str))?;
+        self.with_indent(|this| this.block(&mw.body))
+    }
+
+    fn provider_decl(&mut self, p: &ProviderDecl) -> fmt::Result {
+        self.line(format!("ProviderDecl {}", p.name))?;
+        self.with_indent(|this| this.block(&p.body))
+    }
+
+    // ── Server ────────────────────────────────────────────────
 
     fn server(&mut self, s: &ServerDecl) -> fmt::Result {
         self.line("ServerDecl")?;
         self.with_indent(|this| {
+            if !s.state.is_empty() {
+                this.line("State")?;
+                this.with_indent(|this| {
+                    for sv in &s.state {
+                        this.line(format!("{}:", sv.name))?;
+                        this.with_indent(|this| this.expr(&sv.init))?;
+                    }
+                    Ok(())
+                })?;
+            }
             for sd in &s.statics {
                 this.line(format!("Static \"{}\"", sd.path))?;
             }
             for mw in &s.middlewares {
-                this.line("Use")?;
-                this.with_indent(|this| this.fn_expr(&mw.handler))?;
+                let args_str = if mw.args.is_empty() {
+                    String::new()
+                } else {
+                    format!("({})", mw.args.len())
+                };
+                this.line(format!("Use {}{}", mw.name, args_str))?;
             }
             for r in &s.routes {
                 this.route(r)?;
@@ -275,18 +383,55 @@ impl<'a> Formatter<'a> {
         } else {
             format!("{}?{}", r.path, r.query_params.join("&"))
         };
-        let route_sig = if let Some(body_type) = &r.body_type {
-            format!(
-                "Route {} {} body: {}",
-                fmt_method(r.method),
-                route_path,
-                body_type
-            )
+
+        let mut extras = Vec::new();
+        if let Some(body_type) = &r.body_type {
+            extras.push(format!("body: {}", body_type));
+        }
+        if let Some(headers_type) = &r.headers_type {
+            extras.push(format!("headers: {}", headers_type));
+        }
+        if let Some(cookies_type) = &r.cookies_type {
+            extras.push(format!("cookies: {}", cookies_type));
+        }
+        if !r.path_params.is_empty() {
+            extras.push(format!("params: [{}]", r.path_params.join(", ")));
+        }
+
+        let extras_str = if extras.is_empty() {
+            String::new()
         } else {
-            format!("Route {} {}", fmt_method(r.method), route_path)
+            format!(" ({})", extras.join(", "))
         };
-        self.line(route_sig)?;
-        self.with_indent(|this| this.fn_expr(&r.handler))
+
+        self.line(format!(
+            "Route {} {}{}",
+            fmt_method(r.method),
+            route_path,
+            extras_str
+        ))?;
+        self.with_indent(|this| {
+            if !r.with_mw.is_empty() {
+                let names: Vec<&str> = r.with_mw.iter().map(|m| m.name.as_str()).collect();
+                this.line(format!("with [{}]", names.join(", ")))?;
+            }
+            if !r.without_mw.is_empty() {
+                this.line(format!("without [{}]", r.without_mw.join(", ")))?;
+            }
+            if !r.providers.is_empty() {
+                let provs: Vec<String> = r
+                    .providers
+                    .iter()
+                    .map(|p| format!("{}: {}", p.binding, p.provider))
+                    .collect();
+                this.line(format!("providers [{}]", provs.join(", ")))?;
+            }
+            if !r.middleware_chain.is_empty() {
+                let names: Vec<&str> = r.middleware_chain.iter().map(|m| m.name.as_str()).collect();
+                this.line(format!("chain [{}]", names.join(", ")))?;
+            }
+            this.fn_expr(&r.handler)
+        })
     }
 
     fn ws_route(&mut self, ws: &WsRouteDecl) -> fmt::Result {
@@ -295,19 +440,35 @@ impl<'a> Formatter<'a> {
             .as_deref()
             .map(|c| format!(" ({})", c))
             .unwrap_or_default();
-        self.line(format!("WsRoute \"{}\"{}", ws.path, ctx))?;
+
+        let mut extras = Vec::new();
+        if !ws.path_params.is_empty() {
+            extras.push(format!("params: [{}]", ws.path_params.join(", ")));
+        }
+        if !ws.query_params.is_empty() {
+            extras.push(format!("query: [{}]", ws.query_params.join(", ")));
+        }
+        let extras_str = if extras.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", extras.join(", "))
+        };
+
+        self.line(format!("WsRoute \"{}\"{}{}", ws.path, ctx, extras_str))?;
         self.with_indent(|this| {
             if !ws.config.is_empty() {
                 this.line("Config")?;
-                this.with_indent(|inner| {
+                this.with_indent(|this| {
                     for c in &ws.config {
-                        inner.line(format!("{}: ...", c.name))?;
+                        this.line(format!("{}:", c.name))?;
+                        this.with_indent(|this| this.expr(&c.value))?;
                     }
                     Ok(())
                 })?;
             }
-            if ws.upgrade.is_some() {
-                this.line("Upgrade { ... }")?;
+            if let Some(upgrade) = &ws.upgrade {
+                this.line("Upgrade")?;
+                this.with_indent(|this| this.block(&upgrade.body))?;
             }
             for h in &ws.handlers {
                 let p = h
@@ -315,25 +476,21 @@ impl<'a> Formatter<'a> {
                     .as_deref()
                     .map(|p| format!("({})", p))
                     .unwrap_or_default();
-                this.line(format!("On {}{} {{ ... }}", h.event, p))?;
+                this.line(format!("On {}{}", h.event, p))?;
+                this.with_indent(|this| this.block(&h.body))?;
             }
-            if ws.cleanup.is_some() {
-                this.line("Cleanup { ... }")?;
+            if let Some(cleanup) = &ws.cleanup {
+                this.line("Cleanup")?;
+                this.with_indent(|this| this.block(cleanup))?;
             }
             Ok(())
         })
     }
 
+    // ── Expressions / shared ──────────────────────────────────
+
     fn fn_expr(&mut self, fexpr: &FnExpr) -> fmt::Result {
-        let params_str = fexpr
-            .params
-            .iter()
-            .map(|p| match &p.type_ann {
-                Some(t) => format!("{}: {}", p.name, t),
-                None => p.name.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let params_str = fmt_params(&fexpr.params);
         self.line(format!("Fn({})", params_str))?;
         self.with_indent(|this| this.block(&fexpr.body))
     }
@@ -347,6 +504,8 @@ impl<'a> Formatter<'a> {
             Ok(())
         })
     }
+
+    // ── Statements ────────────────────────────────────────────
 
     fn stmt(&mut self, s: &Stmt) -> fmt::Result {
         match s {
@@ -411,8 +570,9 @@ impl<'a> Formatter<'a> {
                 ..
             } => {
                 self.line("ForIn")?;
-                self.with_indent(|this| this.expr(variable))?;
                 self.with_indent(|this| {
+                    this.line("Variable")?;
+                    this.with_indent(|this| this.expr(variable))?;
                     this.line("Iterable")?;
                     this.with_indent(|this| this.expr(iterable))?;
                     this.line("Body")?;
@@ -456,11 +616,11 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| {
                     for task in tasks {
                         let label = match &task.mode {
-                            crate::compiler::ast::ParallelMode::JoinValue => {
+                            ParallelMode::JoinValue => {
                                 format!("JoinValue({})", task.target.as_deref().unwrap_or("?"))
                             }
-                            crate::compiler::ast::ParallelMode::JoinVoid => "JoinVoid".into(),
-                            crate::compiler::ast::ParallelMode::Detach => "Detach".into(),
+                            ParallelMode::JoinVoid => "JoinVoid".into(),
+                            ParallelMode::Detach => "Detach".into(),
                         };
                         this.line(label)?;
                         this.with_indent(|this| this.expr(&task.expr))?;
@@ -485,13 +645,78 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| {
                     for entry in entries {
                         this.line(format!("Cookie({})", entry.name))?;
-                        this.with_indent(|this| this.expr(&entry.value))?;
+                        this.with_indent(|this| {
+                            this.line("Value")?;
+                            this.with_indent(|this| this.expr(&entry.value))?;
+                            if !entry.options.is_empty() {
+                                this.line("Options")?;
+                                this.with_indent(|this| {
+                                    for opt in &entry.options {
+                                        this.line(fmt_cookie_option(opt))?;
+                                    }
+                                    Ok(())
+                                })?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })
+            }
+
+            Stmt::Assert { expr, message, .. } => {
+                self.line("Assert")?;
+                self.with_indent(|this| {
+                    this.expr(expr)?;
+                    if let Some(msg) = message {
+                        this.line("Message")?;
+                        this.with_indent(|this| this.expr(msg))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            Stmt::AssertThrows {
+                expr,
+                expected_msg,
+                capture,
+                ..
+            } => {
+                self.line("AssertThrows")?;
+                self.with_indent(|this| {
+                    this.expr(expr)?;
+                    if let Some(msg) = expected_msg {
+                        this.line("ExpectedMsg")?;
+                        this.with_indent(|this| this.expr(msg))?;
+                    }
+                    if let Some(name) = capture {
+                        this.line(format!("Capture({})", name))?;
+                    }
+                    Ok(())
+                })
+            }
+
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
+                self.line("AssertApprox")?;
+                self.with_indent(|this| {
+                    this.expr(left)?;
+                    this.expr(right)?;
+                    if let Some(tol) = tolerance {
+                        this.line("Tolerance")?;
+                        this.with_indent(|this| this.expr(tol))?;
                     }
                     Ok(())
                 })
             }
         }
     }
+
+    // ── Expressions ───────────────────────────────────────────
 
     fn expr(&mut self, e: &Expr) -> fmt::Result {
         let kind = &e.kind;
@@ -522,7 +747,7 @@ impl<'a> Formatter<'a> {
             }
 
             ExprKind::List(items) => {
-                self.line("List")?;
+                self.line(format!("List [{}]", items.len()))?;
                 self.with_indent(|this| {
                     for it in items {
                         this.expr(it)?;
@@ -532,7 +757,7 @@ impl<'a> Formatter<'a> {
             }
 
             ExprKind::Map(entries) => {
-                self.line("Map")?;
+                self.line(format!("Map {{{}}}", entries.len()))?;
                 self.with_indent(|this| {
                     for (k, v) in entries {
                         this.line(format!("Key({})", fmt_key(k)))?;
@@ -547,13 +772,16 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| {
                     this.line("Callee")?;
                     this.with_indent(|this| this.expr(callee))?;
-                    this.line("Args")?;
-                    this.with_indent(|this| {
-                        for a in args {
-                            this.expr(a)?;
-                        }
-                        Ok(())
-                    })
+                    if !args.is_empty() {
+                        this.line(format!("Args [{}]", args.len()))?;
+                        this.with_indent(|this| {
+                            for a in args {
+                                this.expr(a)?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
                 })
             }
 
@@ -578,8 +806,7 @@ impl<'a> Formatter<'a> {
                     this.line("Left")?;
                     this.with_indent(|this| this.expr(left))?;
                     this.line("Right")?;
-                    this.with_indent(|this| this.expr(right))?;
-                    Ok(())
+                    this.with_indent(|this| this.expr(right))
                 })
             }
 
@@ -589,8 +816,7 @@ impl<'a> Formatter<'a> {
                     this.line("Left")?;
                     this.with_indent(|this| this.expr(left))?;
                     this.line("Right")?;
-                    this.with_indent(|this| this.expr(right))?;
-                    Ok(())
+                    this.with_indent(|this| this.expr(right))
                 })
             }
 
@@ -601,23 +827,22 @@ impl<'a> Formatter<'a> {
                     this.with_indent(|this| this.expr(expr))?;
                     match handler {
                         CatchHandler::Block(param, b) => {
-                            if let Some(name) = param {
-                                this.line(format!("Handler(Block, {name})"))?;
-                            } else {
-                                this.line("Handler(Block)")?;
-                            }
-                            this.with_indent(|this| this.block(b))?;
+                            let p = param
+                                .as_ref()
+                                .map(|n| format!(", {}", n))
+                                .unwrap_or_default();
+                            this.line(format!("Handler(Block{})", p))?;
+                            this.with_indent(|this| this.block(b))
                         }
                         CatchHandler::Arrow(param, e) => {
-                            if let Some(name) = param {
-                                this.line(format!("Handler(=>, {name})"))?;
-                            } else {
-                                this.line("Handler(=>)")?;
-                            }
-                            this.with_indent(|this| this.expr(e))?;
+                            let p = param
+                                .as_ref()
+                                .map(|n| format!(", {}", n))
+                                .unwrap_or_default();
+                            this.line(format!("Handler(=>{})", p))?;
+                            this.with_indent(|this| this.expr(e))
                         }
                     }
-                    Ok(())
                 })
             }
 
@@ -631,8 +856,7 @@ impl<'a> Formatter<'a> {
                     this.line("Left")?;
                     this.with_indent(|this| this.expr(left))?;
                     this.line("Right")?;
-                    this.with_indent(|this| this.expr(right))?;
-                    Ok(())
+                    this.with_indent(|this| this.expr(right))
                 })
             }
             ExprKind::Stream(body) => {
@@ -641,14 +865,29 @@ impl<'a> Formatter<'a> {
             }
             ExprKind::ParallelStream {
                 source,
+                limit,
+                keep_order,
                 param,
                 body,
-                ..
             } => {
-                self.line(format!("ParallelStream({})", param))?;
+                let mut opts = Vec::new();
+                if let Some(lim) = limit {
+                    opts.push(format!("limit: {}", fmt_expr_inline(lim)));
+                }
+                if *keep_order {
+                    opts.push("keep_order".into());
+                }
+                let opts_str = if opts.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", opts.join(", "))
+                };
+                self.line(format!("ParallelStream({}){}", param, opts_str))?;
                 self.with_indent(|this| {
-                    this.expr(source)?;
-                    this.block(body)
+                    this.line("Source")?;
+                    this.with_indent(|this| this.expr(source))?;
+                    this.line("Body")?;
+                    this.with_indent(|this| this.block(body))
                 })
             }
             ExprKind::Lambda(params, body) => {
@@ -662,13 +901,12 @@ impl<'a> Formatter<'a> {
                     this.with_indent(|this| this.expr(value))?;
                     this.line("Arms")?;
                     this.with_indent(|this| {
-                        let _: () = for (pat, body) in arms {
-                            this.line(format!("Pattern({:?})", pat))?;
+                        for (pat, body) in arms {
+                            this.line(format!("Pattern({})", fmt_pattern(pat)))?;
                             this.with_indent(|this| this.expr(body))?;
-                        };
+                        }
                         Ok(())
-                    })?;
-                    Ok(())
+                    })
                 })
             }
 
@@ -705,9 +943,147 @@ impl<'a> Formatter<'a> {
                 })
             }
 
-            ExprKind::Html(_nodes) => self.line("Html { ... }"),
+            ExprKind::Html(nodes) => {
+                self.line(format!("Html [{}]", nodes.len()))?;
+                self.with_indent(|this| {
+                    for node in nodes {
+                        this.html_node(node)?;
+                    }
+                    Ok(())
+                })
+            }
         }
     }
+
+    // ── HTML nodes ────────────────────────────────────────────
+
+    fn html_node(&mut self, node: &HtmlNode) -> fmt::Result {
+        match node {
+            HtmlNode::Text(text) => self.line(format!("Text({:?})", text)),
+
+            HtmlNode::Interpolation(expr) => {
+                self.line("Interpolation")?;
+                self.with_indent(|this| this.expr(expr))
+            }
+
+            HtmlNode::Element {
+                tag,
+                attrs,
+                children,
+            } => {
+                self.line(format!("<{}>", tag))?;
+                self.with_indent(|this| {
+                    for attr in attrs {
+                        this.html_attr(attr)?;
+                    }
+                    for child in children {
+                        this.html_node(child)?;
+                    }
+                    Ok(())
+                })
+            }
+
+            HtmlNode::Component {
+                name,
+                deferred,
+                attrs,
+                children,
+            } => {
+                let defer_tag = if *deferred { " [deferred]" } else { "" };
+                self.line(format!("<@{}>{}", name, defer_tag))?;
+                self.with_indent(|this| {
+                    for attr in attrs {
+                        this.html_attr(attr)?;
+                    }
+                    for child in children {
+                        this.html_node(child)?;
+                    }
+                    Ok(())
+                })
+            }
+
+            HtmlNode::If { cond, then_, else_ } => {
+                self.line("HtmlIf")?;
+                self.with_indent(|this| {
+                    this.line("Cond")?;
+                    this.with_indent(|this| this.expr(cond))?;
+                    this.line("Then")?;
+                    this.with_indent(|this| {
+                        for node in then_ {
+                            this.html_node(node)?;
+                        }
+                        Ok(())
+                    })?;
+                    if !else_.is_empty() {
+                        this.line("Else")?;
+                        this.with_indent(|this| {
+                            for node in else_ {
+                                this.html_node(node)?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })
+            }
+
+            HtmlNode::ForIn {
+                variable,
+                iterable,
+                body,
+                fallback,
+                streamed,
+                ..
+            } => {
+                let stream_tag = if *streamed { " [streamed]" } else { "" };
+                self.line(format!("HtmlFor({}){}", variable, stream_tag))?;
+                self.with_indent(|this| {
+                    this.line("Iterable")?;
+                    this.with_indent(|this| this.expr(iterable))?;
+                    this.line("Body")?;
+                    this.with_indent(|this| {
+                        for node in body {
+                            this.html_node(node)?;
+                        }
+                        Ok(())
+                    })?;
+                    if !fallback.is_empty() {
+                        this.line("Fallback")?;
+                        this.with_indent(|this| {
+                            for node in fallback {
+                                this.html_node(node)?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })
+            }
+        }
+    }
+
+    fn html_attr(&mut self, attr: &HtmlAttr) -> fmt::Result {
+        match attr {
+            HtmlAttr::Static { name, value } => self.line(format!("Attr {}={:?}", name, value)),
+            HtmlAttr::Dynamic { name, value } => {
+                self.line(format!("Attr {}=", name))?;
+                self.with_indent(|this| this.expr(value))
+            }
+        }
+    }
+}
+
+// ── Free helper functions ─────────────────────────────────────
+
+fn fmt_params(params: &[Param]) -> String {
+    params
+        .iter()
+        .map(|p| match &p.type_ann {
+            Some(t) => format!("{}: {}", p.name, t),
+            None => p.name.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn fmt_method(m: HttpMethod) -> &'static str {
@@ -753,5 +1129,39 @@ fn fmt_binop(op: BinOp) -> &'static str {
 
         BinOp::And => "&&",
         BinOp::Or => "||",
+    }
+}
+
+fn fmt_pattern(p: &Pattern) -> String {
+    match p {
+        Pattern::Wildcard => "_".into(),
+        Pattern::Null => "null".into(),
+        Pattern::Bool(b) => b.to_string(),
+        Pattern::Number(n) => n.to_string(),
+        Pattern::Str(s) => format!("{:?}", s),
+        Pattern::IStr(s) => format!("`{}`", s),
+    }
+}
+
+fn fmt_cookie_option(opt: &CookieOption) -> String {
+    match opt {
+        CookieOption::HttpOnly(v) => format!("httpOnly: {}", v),
+        CookieOption::Secure(v) => format!("secure: {}", v),
+        CookieOption::SameSite(v) => format!("sameSite: {:?}", v),
+        CookieOption::MaxAge(_) => "maxAge: <expr>".into(),
+        CookieOption::Path(v) => format!("path: {:?}", v),
+        CookieOption::Domain(v) => format!("domain: {:?}", v),
+    }
+}
+
+/// Quick inline representation for simple expressions (used in annotations).
+fn fmt_expr_inline(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Number(n) => n.to_string(),
+        ExprKind::Bool(b) => b.to_string(),
+        ExprKind::Str(s) => format!("{:?}", s),
+        ExprKind::Ident(s) => s.clone(),
+        ExprKind::Null => "null".into(),
+        _ => "<expr>".into(),
     }
 }

@@ -7,6 +7,24 @@
       "include": "#comments"
     },
     {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#importStatement"
+    },
+    {
+      "include": "#middlewareDeclaration"
+    },
+    {
+      "include": "#provideDeclaration"
+    },
+    {
       "include": "#structDeclaration"
     },
     {
@@ -31,18 +49,6 @@
       "include": "#serverBlock"
     },
     {
-      "include": "#importStatement"
-    },
-    {
-      "include": "#strings"
-    },
-    {
-      "include": "#numbers"
-    },
-    {
-      "include": "#constants"
-    },
-    {
       "include": "#variableDeclaration"
     },
     {
@@ -52,13 +58,16 @@
       "include": "#serverKeywords"
     },
     {
+      "include": "#middlewareKeywords"
+    },
+    {
+      "include": "#testKeywords"
+    },
+    {
       "include": "#declarationKeywords"
     },
     {
       "include": "#emitKeyword"
-    },
-    {
-      "include": "#routePath"
     },
     {
       "include": "#typeAnnotation"
@@ -73,31 +82,7 @@
       "include": "#htmlTags"
     },
     {
-      "include": "#htmlAttributes"
-    },
-    {
-      "include": "#pipeOperator"
-    },
-    {
-      "include": "#combinedOperators"
-    },
-    {
-      "include": "#arrowOperator"
-    },
-    {
-      "include": "#nullOperators"
-    },
-    {
-      "include": "#comparisonOperators"
-    },
-    {
-      "include": "#logicalOperators"
-    },
-    {
-      "include": "#assignmentOperators"
-    },
-    {
-      "include": "#arithmeticOperators"
+      "include": "#operators"
     },
     {
       "include": "#punctuation"
@@ -114,9 +99,14 @@
           "name": "comment.block.ryo",
           "begin": "/\\*",
           "end": "\\*/",
-          "captures": {
+          "beginCaptures": {
             "0": {
-              "name": "punctuation.definition.comment.ryo"
+              "name": "punctuation.definition.comment.begin.ryo"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.ryo"
             }
           }
         }
@@ -125,17 +115,18 @@
     "strings": {
       "patterns": [
         {
+          "comment": "Template string $\"...{expr}...\"",
           "name": "string.interpolated.ryo",
           "begin": "\\$\"",
           "end": "\"",
           "beginCaptures": {
             "0": {
-              "name": "punctuation.definition.string.begin.ryo"
+              "name": "punctuation.definition.string.template.begin.ryo"
             }
           },
           "endCaptures": {
             "0": {
-              "name": "punctuation.definition.string.end.ryo"
+              "name": "punctuation.definition.string.template.end.ryo"
             }
           },
           "patterns": [
@@ -155,37 +146,7 @@
               },
               "patterns": [
                 {
-                  "include": "#strings"
-                },
-                {
-                  "include": "#numbers"
-                },
-                {
-                  "include": "#constants"
-                },
-                {
-                  "include": "#builtinFunctions"
-                },
-                {
-                  "include": "#functionCall"
-                },
-                {
-                  "include": "#pipeOperator"
-                },
-                {
-                  "include": "#arrowOperator"
-                },
-                {
-                  "include": "#nullOperators"
-                },
-                {
-                  "include": "#comparisonOperators"
-                },
-                {
-                  "include": "#logicalOperators"
-                },
-                {
-                  "include": "#arithmeticOperators"
+                  "include": "source.ryo"
                 }
               ]
             },
@@ -226,22 +187,7 @@
               },
               "patterns": [
                 {
-                  "include": "#strings"
-                },
-                {
-                  "include": "#numbers"
-                },
-                {
-                  "include": "#constants"
-                },
-                {
-                  "include": "#builtinFunctions"
-                },
-                {
-                  "include": "#functionCall"
-                },
-                {
-                  "include": "#arithmeticOperators"
+                  "include": "source.ryo"
                 }
               ]
             },
@@ -277,12 +223,16 @@
     "numbers": {
       "patterns": [
         {
+          "name": "constant.numeric.hex.ryo",
+          "match": "\\b0x[0-9a-fA-F_]+\\b"
+        },
+        {
           "name": "constant.numeric.float.ryo",
-          "match": "\\b\\d+\\.\\d+\\b"
+          "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*\\b"
         },
         {
           "name": "constant.numeric.integer.ryo",
-          "match": "\\b\\d+\\b"
+          "match": "\\b\\d[\\d_]*\\b"
         }
       ]
     },
@@ -335,7 +285,7 @@
       "patterns": [
         {
           "name": "keyword.control.flow.ryo",
-          "match": "\\b(if|else|for|in|while|loop|break|continue|match|return|catch|defer|throw|where)\\b"
+          "match": "\\b(if|else|for|in|while|loop|break|continue|match|return|catch|defer|throw|where|on)\\b"
         }
       ]
     },
@@ -343,11 +293,35 @@
       "patterns": [
         {
           "name": "keyword.control.server.ryo",
-          "match": "\\b(server|state|static)\\b"
+          "match": "\\b(server|state|static|group|config|schedule|every|cron)\\b"
         },
         {
           "name": "keyword.control.http.ryo",
-          "match": "\\b(get|post|put|patch|delete|head|options)\\b(?=\\s+\")"
+          "match": "\\b(get|post|put|patch|delete|head|options)(?=\\s+\")"
+        }
+      ]
+    },
+    "middlewareKeywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.middleware.ryo",
+          "match": "\\b(middleware|provide)\\b"
+        },
+        {
+          "name": "keyword.other.middleware.ryo",
+          "match": "\\b(use|next|reject)\\b"
+        },
+        {
+          "name": "keyword.control.http.block.ryo",
+          "match": "\\b(headers|cookies)(?=\\s*\\{)"
+        }
+      ]
+    },
+    "testKeywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.test.ryo",
+          "match": "\\b(test|fixture|assert|assert_approx)\\b"
         }
       ]
     },
@@ -355,11 +329,11 @@
       "patterns": [
         {
           "name": "keyword.declaration.ryo",
-          "match": "\\b(fn|stream|memo|struct|type|event)\\b"
+          "match": "\\b(fn|stream|memo|struct|type|event|interface)\\b"
         },
         {
-          "name": "keyword.other.html.ryo",
-          "match": "\\b(html|body)\\b"
+          "name": "keyword.other.ryo",
+          "match": "\\b(html|parallel|ws|upgrade|cleanup|protocol|client|with|without)\\b"
         }
       ]
     },
@@ -378,14 +352,14 @@
         },
         {
           "name": "keyword.control.emit.ryo",
-          "match": "\\b(emit)\\b"
+          "match": "\\bemit\\b"
         }
       ]
     },
     "importStatement": {
       "patterns": [
         {
-          "match": "\\b(import)\\s+(.+?)\\s+(from)\\s+(\"[^\"]*\"|'[^']*')",
+          "match": "\\b(import)\\s+(\\{[^}]+\\})\\s+(from)\\s+(\"[^\"]+\")",
           "captures": {
             "1": {
               "name": "keyword.control.import.ryo"
@@ -402,7 +376,7 @@
           }
         },
         {
-          "match": "\\b(import)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s+(from)\\s+(\"[^\"]*\"|'[^']*')",
+          "match": "\\b(import)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s+(from)\\s+(\"[^\"]+\")",
           "captures": {
             "1": {
               "name": "keyword.control.import.ryo"
@@ -423,7 +397,7 @@
     "structDeclaration": {
       "patterns": [
         {
-          "match": "\\b(struct)\\s+([A-Z][a-zA-Z0-9_]*)\\b",
+          "match": "\\b(struct)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.struct.ryo"
@@ -438,7 +412,7 @@
     "typeDeclaration": {
       "patterns": [
         {
-          "match": "\\b(type)\\s+([A-Z][a-zA-Z0-9_]*)\\b",
+          "match": "\\b(type)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.type.ryo"
@@ -453,7 +427,7 @@
     "eventDeclaration": {
       "patterns": [
         {
-          "match": "\\b(event)\\s+([A-Z][a-zA-Z0-9_]*)\\b",
+          "match": "\\b(event)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.event.ryo"
@@ -465,10 +439,40 @@
         }
       ]
     },
+    "middlewareDeclaration": {
+      "patterns": [
+        {
+          "match": "\\b(middleware)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.middleware.ryo"
+            },
+            "2": {
+              "name": "entity.name.type.middleware.ryo"
+            }
+          }
+        }
+      ]
+    },
+    "provideDeclaration": {
+      "patterns": [
+        {
+          "match": "\\b(provide)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.provide.ryo"
+            },
+            "2": {
+              "name": "entity.name.type.provider.ryo"
+            }
+          }
+        }
+      ]
+    },
     "methodDeclaration": {
       "patterns": [
         {
-          "match": "\\b(fn)\\s*\\(\\s*(self)\\s*:\\s*([A-Z][a-zA-Z0-9_]*)\\s*\\)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "match": "\\b(fn)\\s*\\(\\s*(self)\\s*:\\s*([A-Z][a-zA-Z0-9_]*)\\s*\\)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "keyword.declaration.function.ryo"
@@ -489,7 +493,7 @@
     "streamFnDeclaration": {
       "patterns": [
         {
-          "match": "\\b(stream)\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "match": "\\b(stream)\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "keyword.declaration.stream.ryo"
@@ -507,7 +511,7 @@
     "memoFnDeclaration": {
       "patterns": [
         {
-          "match": "\\b(memo)\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "match": "\\b(memo)\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "storage.modifier.memo.ryo"
@@ -525,7 +529,7 @@
     "fnDeclaration": {
       "patterns": [
         {
-          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "keyword.declaration.function.ryo"
@@ -540,23 +544,10 @@
     "serverBlock": {
       "patterns": [
         {
-          "match": "\\b(server)\\s*(?=\\{)",
+          "match": "\\b(server)(?=\\s*\\{)",
           "captures": {
             "1": {
               "name": "keyword.control.server.ryo"
-            }
-          }
-        }
-      ]
-    },
-    "routePath": {
-      "patterns": [
-        {
-          "name": "string.route.path.ryo",
-          "match": "(?<=get|post|put|patch|delete|head|options)\\s+(\"[^\"]*\")",
-          "captures": {
-            "1": {
-              "name": "string.route.ryo"
             }
           }
         }
@@ -573,7 +564,7 @@
           }
         },
         {
-          "match": ":\\s*([A-Z][a-zA-Z0-9_]*)\\b",
+          "match": ":\\s*([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": {
               "name": "entity.name.type.reference.ryo"
@@ -585,7 +576,7 @@
     "builtinFunctions": {
       "patterns": [
         {
-          "match": "\\b(print|dprint|json|text|raw|clock|range|to_number|to_string|typeof|sleep|take|map|filter|collect|reduce|sum|count|each|push|pop|len|keys|values|entries|contains|split|join|trim|replace|starts_with|ends_with|sort|reverse|flat|find|indexOf|slice|append|insert|remove|open)\\s*(?=\\()",
+          "match": "\\b(print|dprint|json|text|raw|clock|range|to_number|to_string|typeof|sleep|take|map|filter|collect|reduce|sum|count|each|push|pop|len|keys|values|entries|contains|split|join|trim|replace|starts_with|ends_with|sort|reverse|flat|find|indexOf|slice|append|insert|remove|open|first|last)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.ryo"
@@ -597,7 +588,8 @@
     "functionCall": {
       "patterns": [
         {
-          "match": "\\b([A-Z][a-zA-Z0-9_]*)\\s*(?=\\{)",
+          "comment": "PascalCase before { — struct/type instantiation",
+          "match": "\\b([A-Z][a-zA-Z0-9_]*)(?=\\s*\\{)",
           "captures": {
             "1": {
               "name": "entity.name.type.ryo"
@@ -605,7 +597,8 @@
           }
         },
         {
-          "match": "\\.([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "comment": "Method call .name(",
+          "match": "\\.([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.method-call.ryo"
@@ -613,7 +606,8 @@
           }
         },
         {
-          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "comment": "Free fn call name(",
+          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.call.ryo"
@@ -625,7 +619,6 @@
     "htmlTags": {
       "patterns": [
         {
-          "name": "meta.tag.component.ryo",
           "match": "</?([A-Z][a-zA-Z0-9_]*)>?",
           "captures": {
             "1": {
@@ -634,8 +627,7 @@
           }
         },
         {
-          "name": "meta.tag.directive.ryo",
-          "match": "<@([a-z][a-zA-Z0-9_-]*)",
+          "match": "<(@[a-z][a-zA-Z0-9-]*)",
           "captures": {
             "1": {
               "name": "entity.name.tag.directive.ryo"
@@ -643,8 +635,7 @@
           }
         },
         {
-          "name": "meta.tag.html.ryo",
-          "match": "</([a-z][a-zA-Z0-9_-]*)\\s*>",
+          "match": "</([a-z][a-zA-Z0-9-]*)\\s*>",
           "captures": {
             "1": {
               "name": "entity.name.tag.html.ryo"
@@ -652,8 +643,7 @@
           }
         },
         {
-          "name": "meta.tag.html.ryo",
-          "match": "<([a-z][a-zA-Z0-9_-]*)",
+          "match": "<([a-z][a-zA-Z0-9-]*)",
           "captures": {
             "1": {
               "name": "entity.name.tag.html.ryo"
@@ -666,44 +656,16 @@
         }
       ]
     },
-    "htmlAttributes": {
-      "patterns": [
-        {
-          "match": "\\b(class|id|href|src|alt|title|style|type|name|value|placeholder|action|method|charset|content|rel|target|disabled|checked|selected|required|readonly|autofocus|for|tabindex|role|aria-[a-z-]+|data-[a-z-]+|hx-[a-z-]+)(?=\\s*=)",
-          "captures": {
-            "1": {
-              "name": "entity.other.attribute-name.html.ryo"
-            }
-          }
-        }
-      ]
-    },
-    "pipeOperator": {
+    "operators": {
       "patterns": [
         {
           "name": "keyword.operator.pipe.ryo",
           "match": "\\|>"
-        }
-      ]
-    },
-    "combinedOperators": {
-      "patterns": [
-        {
-          "name": "keyword.operator.combined.ryo",
-          "match": "\\|>|=>|\\?\\?|\\?\\.|&&|\\|\\||==|!=|<=|>=|\\+="
-        }
-      ]
-    },
-    "arrowOperator": {
-      "patterns": [
+        },
         {
           "name": "keyword.operator.arrow.ryo",
           "match": "=>"
-        }
-      ]
-    },
-    "nullOperators": {
-      "patterns": [
+        },
         {
           "name": "keyword.operator.null-coalesce.ryo",
           "match": "\\?\\?"
@@ -711,39 +673,27 @@
         {
           "name": "keyword.operator.optional-chain.ryo",
           "match": "\\?\\."
-        }
-      ]
-    },
-    "comparisonOperators": {
-      "patterns": [
+        },
         {
           "name": "keyword.operator.comparison.ryo",
           "match": "==|!=|<=|>="
-        }
-      ]
-    },
-    "logicalOperators": {
-      "patterns": [
+        },
         {
-          "name": "keyword.operator.logical.ryo",
-          "match": "&&|\\|\\||!"
-        }
-      ]
-    },
-    "assignmentOperators": {
-      "patterns": [
+          "name": "keyword.operator.logical.and.ryo",
+          "match": "&&"
+        },
+        {
+          "name": "keyword.operator.logical.or.ryo",
+          "match": "\\|\\|"
+        },
         {
           "name": "keyword.operator.assignment.compound.ryo",
           "match": "\\+="
         },
         {
           "name": "keyword.operator.assignment.ryo",
-          "match": "(?<!=|!)=(?!=)"
-        }
-      ]
-    },
-    "arithmeticOperators": {
-      "patterns": [
+          "match": "(?<![=!<>])=(?![=>])"
+        },
         {
           "name": "keyword.operator.arithmetic.ryo",
           "match": "[+\\-*/%]"

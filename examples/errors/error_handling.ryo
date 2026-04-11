@@ -17,7 +17,7 @@ server {
 
   // ── Catch with error access ────────────────────────────────
   get "/users/:id" {
-    let user = db.find("users", id) catch |e| {
+    let user = db.find("users", id) catch (e) {
       if e.code == "NOT_FOUND" {
         return json({ error: "user not found" }, 404)
       }
@@ -35,11 +35,11 @@ server {
 
   // ── Multiple operations with error handling ────────────────
   post "/orders" {
-    let user = db.find("users", body.user_id) catch |e| {
+    let user = db.find("users", body.user_id) catch (e) {
       return json({ error: "user not found" }, 404)
     }
 
-    let product = db.find("products", body.product_id) catch |e| {
+    let product = db.find("products", body.product_id) catch (e) {
       return json({ error: "product not found" }, 404)
     }
 
@@ -47,7 +47,7 @@ server {
       user_id: user.id,
       product_id: product.id,
       quantity: body.quantity
-    }) catch |e| {
+    }) catch (e) {
       return json({ error: "failed to create order" }, 500)
     }
 
@@ -56,7 +56,7 @@ server {
 
   // ── Catch one-liner for logging ────────────────────────────
   get "/data" {
-    let data = fetch("https://api.example.com/data") catch |e| => null
+    let data = fetch("https://api.example.com/data") catch (e) => null
     if data == null {
       return json({ error: "external service unavailable" }, 503)
     }

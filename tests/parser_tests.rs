@@ -1,12 +1,12 @@
-use ryo_lang::compiler::ast::*;
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
+use ryo::compiler::ast::*;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::parser::Parser;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PARSER TESTS — Helper
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn parse(src: &str) -> Result<Program, ryo_lang::core::error::ParseError> {
+fn parse(src: &str) -> Result<Program, ryo::core::error::ParseError> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut p = Parser::new(tokens);
     p.parse_program()
@@ -83,6 +83,68 @@ fn parse_route_without_handler_params() {
 fn parse_path_params() {
     let prog = parse_ok(r#"server { get "/users/{id}" { return json({ id: id }) } }"#);
     assert_eq!(prog.server.routes[0].path_params, vec!["id"]);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SCHEDULER
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn parse_schedule_block_with_every_and_cron_tasks() {
+    let prog = parse_ok(
+        r#"
+        event Tick {
+            value: num
+            on (t) { print(t.value) }
+        }
+
+        schedule {
+            every 250ms => emit Tick { value: 1 }
+            cron "0 8 * * 1" => emit Tick { value: 2 }
+        }
+
+        server {
+            get "/health" { return text("ok") }
+        }
+    "#,
+    );
+
+    let schedule = prog.schedule.expect("expected schedule block");
+    assert_eq!(schedule.tasks.len(), 2);
+    assert_eq!(schedule.tasks[0].event_name, "Tick");
+    assert_eq!(
+        schedule.tasks[0].trigger,
+        ScheduleTrigger::Every(250.0, "ms".into())
+    );
+    assert_eq!(schedule.tasks[0].fields.len(), 1);
+    assert_eq!(schedule.tasks[1].event_name, "Tick");
+    assert_eq!(
+        schedule.tasks[1].trigger,
+        ScheduleTrigger::Cron("0 8 * * 1".into())
+    );
+}
+
+#[test]
+fn parse_schedule_requires_emit_entries() {
+    let result = parse(
+        r#"
+        event Tick { value: num }
+
+        schedule {
+            every 5s => { value: 1 }
+        }
+
+        server {
+            get "/health" { return text("ok") }
+        }
+    "#,
+    );
+
+    let err = result.expect_err("schedule entry without emit should fail");
+    assert!(
+        err.message
+            .contains("Expected 'emit' after '=>' in schedule")
+    );
 }
 
 #[test]

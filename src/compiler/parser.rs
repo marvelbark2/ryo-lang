@@ -4,6 +4,33 @@ use crate::core::error::ParseError;
 use crate::core::span::Span;
 use std::collections::HashSet;
 
+/// Convert a duration value + unit to milliseconds.
+fn duration_to_ms(value: f64, unit: &str) -> u64 {
+    let ms = match unit {
+        "ms" => value,
+        "s" => value * 1000.0,
+        "m" => value * 60_000.0,
+        "h" => value * 3_600_000.0,
+        _ => value * 1000.0, // default to seconds
+    };
+    ms as u64
+}
+
+/// Concatenate a group path prefix with a child path.
+/// e.g. "/api" + "/users" => "/api/users", "" + "/health" => "/health"
+fn join_path(prefix: &str, child: &str) -> String {
+    if prefix.is_empty() {
+        return child.to_string();
+    }
+    let prefix = prefix.trim_end_matches('/');
+    let child = if child.starts_with('/') {
+        child.to_string()
+    } else {
+        format!("/{}", child)
+    };
+    format!("{}{}", prefix, child)
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     i: usize,
@@ -12,6 +39,8 @@ pub struct Parser {
     struct_names: HashSet<String>,
     event_names: HashSet<String>,
     interface_names: HashSet<String>,
+    middleware_names: HashSet<String>,
+    provider_names: HashSet<String>,
 }
 
 impl Parser {
@@ -24,6 +53,8 @@ impl Parser {
             struct_names: HashSet::new(),
             event_names: HashSet::new(),
             interface_names: HashSet::new(),
+            middleware_names: HashSet::new(),
+            provider_names: HashSet::new(),
         }
     }
 
@@ -137,6 +168,12 @@ impl Parser {
         self.prescan_event_names();
         // Pre-scan for interface names (so interface-typed params resolve correctly)
         self.prescan_interface_names();
+        // Pre-scan for fixture names (so fixture-typed params in tests resolve)
+        self.prescan_fixture_names();
+        // Pre-scan for middleware names (so `use MiddlewareName` resolves in server block)
+        self.prescan_middleware_names();
+        // Pre-scan for provider names (so `(ctx: ProviderName)` resolves in route handlers)
+        self.prescan_provider_names();
 
         // Parse imports first: import { x, y } from "path"
         let mut imports = Vec::new();
@@ -151,8 +188,13 @@ impl Parser {
         let mut methods = Vec::new();
         let mut events = Vec::new();
         let mut interfaces = Vec::new();
+        let mut clients = Vec::new();
         let mut database: Option<DatabaseConfig> = None;
         let mut schedule: Option<ScheduleBlock> = None;
+        let mut tests = Vec::new();
+        let mut fixtures = Vec::new();
+        let mut middleware_decls = Vec::new();
+        let mut providers = Vec::new();
 
         loop {
             match &self.peek().kind {
@@ -195,6 +237,33 @@ impl Parser {
                     database = Some(self.parse_database_decl()?);
                     self.consume_opt_semi();
                 }
+                TokenKind::KwClient => {
+                    clients.push(self.parse_client_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwTest => {
+                    tests.push(self.parse_test_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwFixture => {
+                    fixtures.push(self.parse_fixture_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwMiddleware => {
+                    middleware_decls.push(self.parse_middleware_decl_top()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwProvide => {
+                    providers.push(self.parse_provider_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwLet => {
+                    return Err(self.error(
+                        "Variables cannot be declared at the top level. \
+                         Use state { } inside server for shared data, \
+                         or move this inside a fn",
+                    ));
+                }
                 _ => break,
             }
         }
@@ -213,6 +282,29 @@ impl Parser {
             }
         };
 
+        // Allow test/fixture blocks after the server block (colocated tests)
+        loop {
+            match &self.peek().kind {
+                TokenKind::KwTest => {
+                    tests.push(self.parse_test_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwFixture => {
+                    fixtures.push(self.parse_fixture_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwFn => {
+                    if self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LParen) {
+                        methods.push(self.parse_method_decl()?);
+                    } else {
+                        functions.push(self.parse_fn_decl()?);
+                    }
+                    self.consume_opt_semi();
+                }
+                _ => break,
+            }
+        }
+
         self.expect(&TokenKind::Eof, "Expected end of file")?;
         Ok(Program {
             imports,
@@ -222,10 +314,15 @@ impl Parser {
             methods,
             events,
             interfaces,
+            clients,
             server,
             module_bindings: Vec::new(),
             database,
             schedule,
+            tests,
+            fixtures,
+            middleware_decls,
+            providers,
         })
     }
 
@@ -336,6 +433,295 @@ impl Parser {
         })
     }
 
+    // ── Test / Fixture / Assert parsing ───────────────────────────
+
+    /// `test "description" (timeout: N) with [...] (case, db: Fixture) { ... }`
+    fn parse_test_decl(&mut self) -> Result<TestDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwTest, "Expected 'test'")?.span;
+
+        // Test name is a string literal
+        let name = match self.peek().kind.clone() {
+            TokenKind::Str(s) => {
+                self.next();
+                s
+            }
+            _ => {
+                return Err(self.error("Expected string literal after 'test'"));
+            }
+        };
+
+        // Optional `(timeout: N)` — only if next is `(` and followed by `timeout`
+        let mut timeout = None;
+        if self.check(&TokenKind::LParen) && self.peek_is_timeout_option() {
+            self.next(); // consume '('
+            self.next(); // consume 'timeout' ident
+            self.expect(&TokenKind::Colon, "Expected ':' after 'timeout'")?;
+            match self.peek().kind.clone() {
+                TokenKind::Number(n) => {
+                    self.next();
+                    timeout = Some(n as u64);
+                }
+                _ => return Err(self.error("Expected number for timeout value")),
+            }
+            self.expect(&TokenKind::RParen, "Expected ')' after timeout option")?;
+        }
+
+        // Optional `with [...]`
+        let mut with_cases = Vec::new();
+        let mut case_binding = None;
+        if self.check_ident("with") {
+            self.next(); // consume 'with'
+            self.expect(&TokenKind::LBracket, "Expected '[' after 'with'")?;
+            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                let case_expr = self.parse_expr(0)?;
+                with_cases.push(case_expr);
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket, "Expected ']' to close with cases")?;
+        }
+
+        // Optional `(case_var, fixture1: Type1, fixture2: Type2)`
+        let mut params = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                // If parameterized, first param is the case binding (no type annotation)
+                if !with_cases.is_empty() {
+                    let (_, case_name) = self.expect_ident()?;
+                    case_binding = Some(case_name);
+                    if self.match_kind(&TokenKind::Comma) {
+                        // Parse fixture params
+                        while !self.check(&TokenKind::RParen) && !self.check(&TokenKind::Eof) {
+                            params.push(self.parse_param()?);
+                            if !self.match_kind(&TokenKind::Comma) {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    // No with cases — all params are fixture injections
+                    loop {
+                        params.push(self.parse_param()?);
+                        if self.match_kind(&TokenKind::Comma) {
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+            self.expect(&TokenKind::RParen, "Expected ')' after test parameters")?;
+        }
+
+        let body = self.parse_block()?;
+        let span = Span::join(start, body.span);
+
+        Ok(TestDecl {
+            span,
+            name,
+            params,
+            timeout,
+            with_cases,
+            case_binding,
+            body,
+            local_count: 0,
+        })
+    }
+
+    /// Check if current token is `(` and next is "timeout" ident.
+    fn peek_is_timeout_option(&self) -> bool {
+        if let Some(next) = self.tokens.get(self.i + 1) {
+            matches!(&next.kind, TokenKind::Ident(s) if s == "timeout")
+        } else {
+            false
+        }
+    }
+
+    /// `fixture Name (shared) (dep: OtherFixture) { ... }`
+    fn parse_fixture_decl(&mut self) -> Result<FixtureDecl, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwFixture, "Expected 'fixture'")?
+            .span;
+        let (_, name) = self.expect_ident()?;
+
+        // Optional `(shared)` — only valid if `(` followed by `shared` then `)`
+        let mut shared = false;
+        if self.check(&TokenKind::LParen) && self.peek_is_shared_option() {
+            self.next(); // consume '('
+            self.next(); // consume 'shared' ident
+            shared = true;
+            self.expect(&TokenKind::RParen, "Expected ')' after 'shared'")?;
+        }
+
+        // Optional `(dep1: FixtureType, dep2: FixtureType2)`
+        let mut params = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    params.push(self.parse_param()?);
+                    if self.match_kind(&TokenKind::Comma) {
+                        continue;
+                    }
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RParen, "Expected ')' after fixture parameters")?;
+        }
+
+        let body = self.parse_block()?;
+        let span = Span::join(start, body.span);
+
+        Ok(FixtureDecl {
+            span,
+            name,
+            params,
+            shared,
+            body,
+            local_count: 0,
+        })
+    }
+
+    /// Check if current token is `(` and next is "shared" ident.
+    fn peek_is_shared_option(&self) -> bool {
+        if let Some(next) = self.tokens.get(self.i + 1) {
+            matches!(&next.kind, TokenKind::Ident(s) if s == "shared")
+        } else {
+            false
+        }
+    }
+
+    /// `assert expr` / `assert expr, "msg"` / `assert throws expr ...`
+    fn parse_assert_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.next().span; // consume 'assert'
+
+        // `assert throws expr`
+        if self.check(&TokenKind::KwThrow) {
+            self.next(); // consume 'throws' — we reuse KwThrow but check for `throws` ident
+            // Actually `throws` is not a keyword. Let's check for ident "throws" instead.
+            // We already consumed KwThrow. That's fine — treat throw as throws here.
+            let expr = self.parse_expr(0)?;
+
+            // `assert throws expr as name`
+            if self.check_ident("as") {
+                self.next(); // consume 'as'
+                let (_, capture_name) = self.expect_ident()?;
+                self.consume_opt_semi();
+                return Ok(Stmt::AssertThrows {
+                    span: Span::join(start, self.prev().span),
+                    expr,
+                    expected_msg: None,
+                    capture: Some(capture_name),
+                });
+            }
+
+            // `assert throws expr, "message"`
+            if self.match_kind(&TokenKind::Comma) {
+                let msg = self.parse_expr(0)?;
+                self.consume_opt_semi();
+                return Ok(Stmt::AssertThrows {
+                    span: Span::join(start, self.prev().span),
+                    expr,
+                    expected_msg: Some(msg),
+                    capture: None,
+                });
+            }
+
+            self.consume_opt_semi();
+            return Ok(Stmt::AssertThrows {
+                span: Span::join(start, self.prev().span),
+                expr,
+                expected_msg: None,
+                capture: None,
+            });
+        }
+
+        // Check for `throws` as an ident (in case it's not a keyword)
+        if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "throws") {
+            self.next(); // consume 'throws'
+            let expr = self.parse_expr(0)?;
+
+            if self.check_ident("as") {
+                self.next();
+                let (_, capture_name) = self.expect_ident()?;
+                self.consume_opt_semi();
+                return Ok(Stmt::AssertThrows {
+                    span: Span::join(start, self.prev().span),
+                    expr,
+                    expected_msg: None,
+                    capture: Some(capture_name),
+                });
+            }
+
+            if self.match_kind(&TokenKind::Comma) {
+                let msg = self.parse_expr(0)?;
+                self.consume_opt_semi();
+                return Ok(Stmt::AssertThrows {
+                    span: Span::join(start, self.prev().span),
+                    expr,
+                    expected_msg: Some(msg),
+                    capture: None,
+                });
+            }
+
+            self.consume_opt_semi();
+            return Ok(Stmt::AssertThrows {
+                span: Span::join(start, self.prev().span),
+                expr,
+                expected_msg: None,
+                capture: None,
+            });
+        }
+
+        // Regular assert: `assert expr` or `assert expr, "message"`
+        let expr = self.parse_expr(0)?;
+        let message = if self.match_kind(&TokenKind::Comma) {
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+        self.consume_opt_semi();
+        Ok(Stmt::Assert {
+            span: Span::join(start, self.prev().span),
+            expr,
+            message,
+        })
+    }
+
+    /// `assert_approx left, right` or `assert_approx left, right, tolerance: expr`
+    fn parse_assert_approx_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.next().span; // consume 'assert_approx'
+        let left = self.parse_expr(0)?;
+        self.expect(
+            &TokenKind::Comma,
+            "Expected ',' after first value in assert_approx",
+        )?;
+        let right = self.parse_expr(0)?;
+
+        let tolerance = if self.match_kind(&TokenKind::Comma) {
+            // expect `tolerance: expr`
+            if self.check_ident("tolerance") {
+                self.next(); // consume 'tolerance'
+                self.expect(&TokenKind::Colon, "Expected ':' after 'tolerance'")?;
+                Some(self.parse_expr(0)?)
+            } else {
+                // tolerance value directly
+                Some(self.parse_expr(0)?)
+            }
+        } else {
+            None
+        };
+
+        self.consume_opt_semi();
+        Ok(Stmt::AssertApprox {
+            span: Span::join(start, self.prev().span),
+            left,
+            right,
+            tolerance,
+        })
+    }
+
     fn parse_import_decl(&mut self) -> Result<ImportDecl, ParseError> {
         let start = self.expect(&TokenKind::KwImport, "Expected 'import'")?.span;
 
@@ -408,6 +794,50 @@ impl Parser {
                 }) = self.tokens.get(i + 1)
             {
                 self.interface_names.insert(name.clone());
+            }
+        }
+    }
+
+    /// Pre-scan tokens for fixture names so they can be used as type annotations
+    /// in test parameters (e.g. `test "name" (db: TestDB) { ... }`).
+    fn prescan_fixture_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwFixture)
+                && let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+            {
+                // Register as struct name so TypeAnnotation::Struct resolves.
+                self.struct_names.insert(name.clone());
+            }
+        }
+    }
+
+    /// Pre-scan tokens for top-level `middleware Name` declarations.
+    fn prescan_middleware_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwMiddleware)
+                && let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+            {
+                self.middleware_names.insert(name.clone());
+            }
+        }
+    }
+
+    /// Pre-scan tokens for top-level `provide Name` declarations.
+    fn prescan_provider_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwProvide)
+                && let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+            {
+                self.provider_names.insert(name.clone());
             }
         }
     }
@@ -966,10 +1396,13 @@ impl Parser {
             other => {
                 if self.type_names.contains(other) {
                     Ok(TypeAnnotation::Type(other.to_string()))
-                } else if self.struct_names.contains(other) || self.interface_names.contains(other)
+                } else if self.struct_names.contains(other)
+                    || self.interface_names.contains(other)
+                    || self.provider_names.contains(other)
                 {
                     // Interface names are represented as Struct type annotations;
                     // the runtime differentiates them via the FunctionRegistry.
+                    // Provider names also resolve here so `(ctx: ProviderName)` works in routes.
                     Ok(TypeAnnotation::Struct(other.to_string()))
                 } else {
                     Err(self.error(&format!(
@@ -1034,6 +1467,170 @@ impl Parser {
         })
     }
 
+    // ── Client Trait Parsing ──────────────────────────────────────
+
+    fn parse_client_decl(&mut self) -> Result<ClientDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwClient, "Expected 'client'")?.span;
+        let (_, name) = self.expect_ident()?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after client name")?;
+
+        // Parse base URL: `base: "https://..."`
+        let base_url = if self.check_ident("base") {
+            self.next(); // consume "base"
+            self.expect(&TokenKind::Colon, "Expected ':' after 'base'")?;
+            self.parse_expr(0)?
+        } else {
+            return Err(self.error("Expected 'base:' as first field in client block"));
+        };
+        self.consume_opt_semi();
+
+        // Parse optional shared headers block: `headers { "Key": expr, ... }`
+        let mut headers = Vec::new();
+        if self.check(&TokenKind::KwHeaders) {
+            self.next(); // consume "headers"
+            self.expect(&TokenKind::LBrace, "Expected '{' after headers")?;
+            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                let (_, key) = self.expect_string()?;
+                self.expect(&TokenKind::Colon, "Expected ':' after header key")?;
+                let val = self.parse_expr(0)?;
+                headers.push((key, val));
+                let _ = self.match_kind(&TokenKind::Comma);
+            }
+            self.expect(&TokenKind::RBrace, "Expected '}' to close headers block")?;
+        }
+
+        // Parse endpoint declarations: `verb methodName("/path") { contract }`
+        let mut endpoints = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if self.peek().kind.is_route_method() {
+                endpoints.push(self.parse_client_endpoint()?);
+                self.consume_opt_semi();
+            } else if self.match_kind(&TokenKind::Semi) {
+                continue;
+            } else {
+                return Err(self.error(
+                    "Expected endpoint declaration (get/post/put/patch/delete) inside client block",
+                ));
+            }
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close client")?
+            .span;
+        Ok(ClientDecl {
+            span: Span::join(start, end),
+            name,
+            base_url,
+            headers,
+            endpoints,
+        })
+    }
+
+    fn parse_client_endpoint(&mut self) -> Result<ClientEndpoint, ParseError> {
+        let (mspan, method) = self.parse_http_method()?;
+        let (_, endpoint_name) = self.expect_ident()?;
+        self.expect(&TokenKind::LParen, "Expected '(' after endpoint name")?;
+        let (_, path) = self.expect_string()?;
+        self.expect(&TokenKind::RParen, "Expected ')' after path")?;
+
+        let path_params = self.parse_path_param(&path)?;
+
+        self.expect(&TokenKind::LBrace, "Expected '{' to open endpoint contract")?;
+        let contract = self.parse_endpoint_contract()?;
+        let end = self
+            .expect(
+                &TokenKind::RBrace,
+                "Expected '}' to close endpoint contract",
+            )?
+            .span;
+
+        Ok(ClientEndpoint {
+            span: Span::join(mspan, end),
+            method,
+            name: endpoint_name,
+            path,
+            path_params,
+            contract,
+        })
+    }
+
+    fn parse_endpoint_contract(&mut self) -> Result<EndpointContract, ParseError> {
+        let mut contract = EndpointContract::default();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let peeked = self.peek().kind.clone();
+            let section_name =
+                match &peeked {
+                    TokenKind::Ident(s) => s.clone(),
+                    TokenKind::KwHeaders => "headers".to_string(),
+                    _ => return Err(self.error(
+                        "Expected contract section (params, query, body, form, headers, expect)",
+                    )),
+                };
+
+            match section_name.as_str() {
+                "params" | "query" | "body" | "form" => {
+                    self.next(); // consume section name
+                    self.expect(&TokenKind::Colon, &format!("Expected ':' after '{}'", section_name))?;
+                    self.expect(&TokenKind::LBrace, &format!("Expected '{{' to open {}", section_name))?;
+                    let fields = self.parse_contract_fields()?;
+                    self.expect(&TokenKind::RBrace, &format!("Expected '}}' to close {}", section_name))?;
+                    match section_name.as_str() {
+                        "params" => contract.params = fields,
+                        "query" => contract.query = fields,
+                        "body" => contract.body = fields,
+                        "form" => contract.form = fields,
+                        _ => unreachable!(),
+                    }
+                }
+                "headers" => {
+                    self.next(); // consume "headers"
+                    self.expect(&TokenKind::Colon, "Expected ':' after 'headers'")?;
+                    self.expect(&TokenKind::LBrace, "Expected '{' to open headers")?;
+                    let fields = self.parse_contract_fields()?;
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close headers")?;
+                    contract.headers = fields;
+                }
+                "expect" => {
+                    self.next(); // consume "expect"
+                    self.expect(&TokenKind::Colon, "Expected ':' after 'expect'")?;
+                    let (_, type_name) = self.expect_ident()?;
+                    contract.expect_type = Some(type_name);
+                }
+                _ => return Err(self.error(&format!("Unknown contract section '{}'. Expected params, query, body, form, headers, or expect", section_name))),
+            }
+            self.consume_opt_semi();
+        }
+
+        Ok(contract)
+    }
+
+    fn parse_contract_fields(&mut self) -> Result<Vec<ContractField>, ParseError> {
+        let mut fields = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, field_name) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after field name")?;
+            let type_ann = self.parse_type_annotation()?;
+            let optional = self.match_kind(&TokenKind::Question);
+            fields.push(ContractField {
+                name: field_name,
+                type_ann,
+                optional,
+            });
+            let _ = self.match_kind(&TokenKind::Comma);
+        }
+        Ok(fields)
+    }
+
+    /// Check if the current token is an identifier with the given name.
+    /// Also matches contextual keywords (e.g. `with`, `without`, `group`, `middleware`).
+    fn check_ident(&self, name: &str) -> bool {
+        match &self.peek().kind {
+            TokenKind::Ident(s) => s == name,
+            other => other.as_contextual_ident() == Some(name),
+        }
+    }
+
     fn parse_server_decl(&mut self) -> Result<ServerDecl, ParseError> {
         let start = self.expect(&TokenKind::KwServer, "Expected 'server'")?.span;
         self.expect(&TokenKind::LBrace, "Expected '{' after server")?;
@@ -1056,28 +1653,16 @@ impl Parser {
         let mut ws_routes = Vec::new();
         let mut statics = Vec::new();
         let mut middlewares = Vec::new();
-        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            if self.peek().kind.is_route_method() {
-                routes.push(self.parse_route_decl()?);
-                self.consume_opt_semi();
-            } else if self.check(&TokenKind::KwWs) {
-                ws_routes.push(self.parse_ws_route_decl()?);
-                self.consume_opt_semi();
-            } else if self.check(&TokenKind::KwStatic) {
-                statics.push(self.parse_static_dir()?);
-                self.consume_opt_semi();
-            } else if self.check(&TokenKind::KwUse) {
-                middlewares.push(self.parse_middleware_decl()?);
-                self.consume_opt_semi();
-            } else if self.match_kind(&TokenKind::Semi) {
-                continue;
-            } else {
-                return Err(ParseError {
-                    span: self.peek().span,
-                    message: "Expected route declaration inside server block".into(),
-                });
-            }
-        }
+
+        // Parse server items, flattening groups into the top-level lists
+        self.parse_server_items(
+            "",
+            &[],
+            &mut routes,
+            &mut ws_routes,
+            &mut statics,
+            &mut middlewares,
+        )?;
 
         let end = self
             .expect(&TokenKind::RBrace, "Expected '}' to close server")?
@@ -1089,6 +1674,162 @@ impl Parser {
             ws_routes,
             statics,
             middlewares,
+        })
+    }
+
+    /// Recursively parse server items (routes, ws, static, use, group).
+    /// Groups are flattened: path prefixes are concatenated and middleware context is inherited.
+    fn parse_server_items(
+        &mut self,
+        prefix: &str,
+        inherited_mw: &[MiddlewareRef],
+        routes: &mut Vec<RouteDecl>,
+        ws_routes: &mut Vec<WsRouteDecl>,
+        statics: &mut Vec<StaticDir>,
+        global_mw: &mut Vec<MiddlewareRef>,
+    ) -> Result<(), ParseError> {
+        // Track middleware accumulated in this scope (inherited + local `use`s)
+        let mut scope_mw: Vec<MiddlewareRef> = inherited_mw.to_vec();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if self.peek().kind.is_route_method() {
+                let mut route = self.parse_route_decl()?;
+                // Apply path prefix
+                route.path = join_path(prefix, &route.path);
+                // Record inherited middleware for this route
+                route.inherited_mw = scope_mw.clone();
+                routes.push(route);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwWs) {
+                let mut ws = self.parse_ws_route_decl()?;
+                ws.path = join_path(prefix, &ws.path);
+                ws_routes.push(ws);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwStatic) {
+                statics.push(self.parse_static_dir()?);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwUse) {
+                let mw_ref = self.parse_middleware_use()?;
+                // Track in both the scope chain and the global list (for top-level uses)
+                if prefix.is_empty() && inherited_mw.is_empty() {
+                    global_mw.push(mw_ref.clone());
+                }
+                scope_mw.push(mw_ref);
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwGroup) {
+                self.parse_group_block(prefix, &scope_mw, routes, ws_routes, statics, global_mw)?;
+                self.consume_opt_semi();
+            } else if self.match_kind(&TokenKind::Semi) {
+                continue;
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: "Expected route declaration inside server block".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Parse `group "/prefix" { ... }` inside server block.
+    fn parse_group_block(
+        &mut self,
+        parent_prefix: &str,
+        parent_mw: &[MiddlewareRef],
+        routes: &mut Vec<RouteDecl>,
+        ws_routes: &mut Vec<WsRouteDecl>,
+        statics: &mut Vec<StaticDir>,
+        global_mw: &mut Vec<MiddlewareRef>,
+    ) -> Result<(), ParseError> {
+        self.expect(&TokenKind::KwGroup, "Expected 'group'")?;
+        let (_, group_path) = self.expect_string()?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after group path")?;
+
+        let new_prefix = join_path(parent_prefix, &group_path);
+        self.parse_server_items(
+            &new_prefix,
+            parent_mw,
+            routes,
+            ws_routes,
+            statics,
+            global_mw,
+        )?;
+
+        self.expect(&TokenKind::RBrace, "Expected '}' to close group")?;
+        Ok(())
+    }
+
+    /// Parse `use MiddlewareName` or `use MiddlewareName(args)` inside server/group blocks.
+    fn parse_middleware_use(&mut self) -> Result<MiddlewareRef, ParseError> {
+        let start = self.expect(&TokenKind::KwUse, "Expected 'use'")?.span;
+        let (name_span, name) = self.expect_ident()?;
+
+        if !self.middleware_names.contains(&name) {
+            return Err(ParseError {
+                span: name_span,
+                message: format!(
+                    "Unknown middleware '{}'. Declare it with `middleware {} {{ ... }}`",
+                    name, name
+                ),
+            });
+        }
+
+        let mut args = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    args.push(self.parse_expr(0)?);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after middleware arguments",
+            )?;
+        }
+
+        Ok(MiddlewareRef {
+            span: Span::join(start, name_span),
+            name,
+            args,
+        })
+    }
+
+    /// Parse a middleware reference inside `with [...]`: `Name` or `Name(args)`.
+    fn parse_middleware_ref(&mut self) -> Result<MiddlewareRef, ParseError> {
+        let (name_span, name) = self.expect_ident()?;
+
+        if !self.middleware_names.contains(&name) {
+            return Err(ParseError {
+                span: name_span,
+                message: format!("Unknown middleware '{}' in with clause", name),
+            });
+        }
+
+        let mut args = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    args.push(self.parse_expr(0)?);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after middleware arguments",
+            )?;
+        }
+
+        Ok(MiddlewareRef {
+            span: name_span,
+            name,
+            args,
         })
     }
 
@@ -1114,22 +1855,95 @@ impl Parser {
 
     fn parse_route_decl(&mut self) -> Result<RouteDecl, ParseError> {
         let (mspan, method) = self.parse_http_method()?;
+
+        // Optional `prebuilt` keyword: `get prebuilt "/..." { ... }`
+        let prebuilt = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "prebuilt");
+        if prebuilt {
+            self.next();
+        }
+
+        // Optional `sse` modifier: `get sse "/..." { ... }`
+        let sse = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "sse");
+        if sse {
+            self.next();
+        }
+
         let (pspan, route_pattern) = self.expect_string()?;
 
         let (path, query_params) = self.parse_route_pattern(&route_pattern)?;
         let params = self.parse_path_param(&path)?;
 
-        // Parse zero or more typed injections: body: T, headers: T, cookies: T
+        // Optional `heartbeat <duration>` for SSE routes
+        let mut heartbeat_ms: Option<u64> = None;
+        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "heartbeat") {
+            self.next(); // consume 'heartbeat'
+            match self.peek().kind.clone() {
+                TokenKind::Duration(v, unit) => {
+                    self.next();
+                    heartbeat_ms = Some(duration_to_ms(v, &unit));
+                }
+                TokenKind::Number(v) => {
+                    // bare number defaults to seconds
+                    self.next();
+                    heartbeat_ms = Some((v * 1000.0) as u64);
+                }
+                _ => {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "Expected duration after 'heartbeat' (e.g. 15s, 500ms)".into(),
+                    });
+                }
+            }
+        }
+
+        // Parse optional `without [Name1, Name2]`
+        let mut without_mw = Vec::new();
+        if self.check(&TokenKind::KwWithout) {
+            self.next(); // consume 'without'
+            self.expect(&TokenKind::LBracket, "Expected '[' after 'without'")?;
+            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                let (ws, wname) = self.expect_ident()?;
+                if !self.middleware_names.contains(&wname) {
+                    return Err(ParseError {
+                        span: ws,
+                        message: format!("Unknown middleware '{}' in without clause", wname),
+                    });
+                }
+                without_mw.push(wname);
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket, "Expected ']' to close without list")?;
+        }
+
+        // Parse optional `with [Name1, Name2(args)]`
+        let mut with_mw = Vec::new();
+        if self.check(&TokenKind::KwWith) {
+            self.next(); // consume 'with'
+            self.expect(&TokenKind::LBracket, "Expected '[' after 'with'")?;
+            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                let mw_ref = self.parse_middleware_ref()?;
+                with_mw.push(mw_ref);
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket, "Expected ']' to close with list")?;
+        }
+
+        // Parse zero or more typed injections: body: T, headers: T, cookies: T, events: EventType
         // (any order, each optional)
         let mut body_type = None;
         let mut headers_type = None;
         let mut cookies_type = None;
+        let mut events_type = None;
         loop {
-            // `headers` and `cookies` lex to KwHeaders/KwCookies; `body` stays as Ident.
+            // `headers` and `cookies` lex to KwHeaders/KwCookies; `body` and `events` stay as Ident.
             let is_injection_kw = matches!(
                 &self.peek().kind,
                 TokenKind::KwHeaders | TokenKind::KwCookies
-            ) || matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body");
+            ) || matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body" || name == "events");
             let is_typed_injection = is_injection_kw
                 && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
             if !is_typed_injection {
@@ -1138,9 +1952,16 @@ impl Parser {
             let (_, kw) = self.expect_ident()?;
             self.expect(&TokenKind::Colon, "Expected ':' after injection keyword")?;
             let (_, type_name) = self.expect_ident()?;
-            if !self.type_names.contains(&type_name) {
+            // For `events:` the type must be a declared event name; for others, a type.
+            if kw != "events" && !self.type_names.contains(&type_name) {
                 return Err(self.error(&format!(
                     "Unknown type '{}'. Expected a declared type",
+                    type_name
+                )));
+            }
+            if kw == "events" && !self.event_names.contains(&type_name) {
+                return Err(self.error(&format!(
+                    "Unknown event '{}'. Expected a declared event name",
                     type_name
                 )));
             }
@@ -1148,6 +1969,7 @@ impl Parser {
                 "body" => body_type = Some(type_name),
                 "headers" => headers_type = Some(type_name),
                 "cookies" => cookies_type = Some(type_name),
+                "events" => events_type = Some(type_name),
                 _ => unreachable!(),
             }
         }
@@ -1158,6 +1980,43 @@ impl Parser {
             headers_type.is_some(),
             cookies_type.is_some(),
         )?;
+
+        // Extract provider injections from handler params:
+        // Any param with a type annotation that names a declared provider is a provider injection.
+        let mut providers = Vec::new();
+        let mut handler = handler;
+        let regular_params: Vec<Param> = handler
+            .params
+            .drain(..)
+            .filter(|p| {
+                if let Some(TypeAnnotation::Struct(ref tname) | TypeAnnotation::Type(ref tname)) =
+                    p.type_ann
+                {
+                    if self.provider_names.contains(tname) {
+                        providers.push(ProviderRef {
+                            binding: p.name.clone(),
+                            provider: tname.clone(),
+                        });
+                        return false; // remove from handler params
+                    }
+                }
+                true
+            })
+            .collect();
+        handler.params = regular_params;
+
+        // Inject provider bindings into handler body as `let binding = null;`
+        for pref in providers.iter().rev() {
+            let stmt = Stmt::Let {
+                id: self.fresh_expr_id(),
+                span: handler.body.span,
+                mutable: false,
+                name: pref.binding.clone(),
+                init: self.mk_expr(handler.body.span, ExprKind::Null),
+            };
+            handler.body.stmts.insert(0, stmt);
+        }
+
         let span = Span::join(mspan, handler.span);
         Ok(RouteDecl {
             span: Span::join(span, pspan),
@@ -1170,6 +2029,15 @@ impl Parser {
             path_params: params,
             query_params,
             uses_state: false,
+            prebuilt,
+            sse,
+            heartbeat_ms,
+            events_type,
+            inherited_mw: Vec::new(), // populated by parse_server_items
+            with_mw,
+            without_mw,
+            providers,
+            middleware_chain: Vec::new(), // populated by resolver
         })
     }
 
@@ -1405,37 +2273,93 @@ impl Parser {
         })
     }
 
-    /// Parse `use fn(req, next) { ... }` or `use (req, next) { ... }` inside server block.
-    fn parse_middleware_decl(&mut self) -> Result<MiddlewareDecl, ParseError> {
-        let start = self.expect(&TokenKind::KwUse, "Expected 'use'")?.span;
-        let handler = self.parse_middleware_fn()?;
-        let span = Span::join(start, handler.span);
-        Ok(MiddlewareDecl { span, handler })
+    /// Parse top-level `middleware Name(params) { body }` declaration.
+    /// `req` and `next` are implicitly available inside the body.
+    fn parse_middleware_decl_top(&mut self) -> Result<MiddlewareDeclTop, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwMiddleware, "Expected 'middleware'")?
+            .span;
+        let (_, name) = self.expect_ident()?;
+
+        // Optional parameters: (max_requests: int, ...)
+        let mut params = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    params.push(self.parse_param()?);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after middleware parameters",
+            )?;
+        }
+
+        let mut body = self.parse_block()?;
+
+        // Inject implicit `req` and `next` as `let req = null; let next = null;`
+        // These placeholder slots are filled by the runtime.
+        for implicit_name in ["next", "req"].iter() {
+            let stmt = Stmt::Let {
+                id: self.fresh_expr_id(),
+                span: body.span,
+                mutable: false,
+                name: implicit_name.to_string(),
+                init: self.mk_expr(body.span, ExprKind::Null),
+            };
+            body.stmts.insert(0, stmt);
+        }
+
+        // Inject config params as `let param_name = null;`
+        for p in params.iter().rev() {
+            let stmt = Stmt::Let {
+                id: self.fresh_expr_id(),
+                span: body.span,
+                mutable: false,
+                name: p.name.clone(),
+                init: self.mk_expr(body.span, ExprKind::Null),
+            };
+            body.stmts.insert(0, stmt);
+        }
+
+        let span = Span::join(start, body.span);
+        Ok(MiddlewareDeclTop {
+            span,
+            name,
+            params,
+            body,
+            local_count: 0,
+        })
     }
 
-    fn parse_middleware_fn(&mut self) -> Result<FnExpr, ParseError> {
-        let start = self.peek().span;
-        // Accept both `fn(req, next) { ... }` and `(req, next) { ... }`
-        if self.check(&TokenKind::KwFn) {
-            self.next(); // consume 'fn'
-        }
-        self.expect(&TokenKind::LParen, "Expected '(' for middleware params")?;
-        let mut params = Vec::new();
-        if !self.check(&TokenKind::RParen) {
-            loop {
-                params.push(self.parse_param()?);
-                if self.match_kind(&TokenKind::Comma) {
-                    continue;
-                }
-                break;
-            }
-        }
-        self.expect(&TokenKind::RParen, "Expected ')' after middleware params")?;
-        let body = self.parse_block()?;
+    /// Parse top-level `provide Name { body }` declaration.
+    /// `req` is implicitly available inside the body.
+    fn parse_provider_decl(&mut self) -> Result<ProviderDecl, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwProvide, "Expected 'provide'")?
+            .span;
+        let (_, name) = self.expect_ident()?;
+
+        let mut body = self.parse_block()?;
+
+        // Inject implicit `req` as `let req = null;`
+        let stmt = Stmt::Let {
+            id: self.fresh_expr_id(),
+            span: body.span,
+            mutable: false,
+            name: "req".to_string(),
+            init: self.mk_expr(body.span, ExprKind::Null),
+        };
+        body.stmts.insert(0, stmt);
+
         let span = Span::join(start, body.span);
-        Ok(FnExpr {
+        Ok(ProviderDecl {
             span,
-            params,
+            name,
             body,
             local_count: 0,
         })
@@ -1605,11 +2529,12 @@ impl Parser {
             "pong" => WsEventKind::Pong,
             "close" => WsEventKind::Close,
             "error" => WsEventKind::Error,
+            c if self.event_names.contains(c) => WsEventKind::Subscribe(c.to_string()),
             _ => {
                 return Err(ParseError {
                     span: self.peek().span,
                     message: format!(
-                        "Unknown WebSocket event '{}'. Expected: open, message, text, json, binary, ping, pong, close, error",
+                        "Unknown WebSocket event '{}'. Expected: open, message, text, json, binary, ping, pong, close, error, or a declared event",
                         event_name
                     ),
                 });
@@ -1626,12 +2551,20 @@ impl Parser {
             None
         };
 
+        // Optional guard: where <expr>
+        let guard = if self.match_kind(&TokenKind::KwWhere) {
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+
         let body = self.parse_block()?;
 
         Ok(WsEventHandler {
             span: Span::join(start, body.span),
             event,
             param,
+            guard,
             body,
             local_count: 0,
         })
@@ -1682,6 +2615,8 @@ impl Parser {
             TokenKind::KwThrow => self.parse_throw_stmt(),
             TokenKind::KwParallel => self.parse_parallel_stmt(),
             TokenKind::KwEmit => self.parse_emit_stmt(),
+            TokenKind::KwAssert => self.parse_assert_stmt(),
+            TokenKind::KwAssertApprox => self.parse_assert_approx_stmt(),
             // `headers { "Key": expr }` or `cookies { name: expr (opts) }`
             // Only treat as block statement when immediately followed by `{`.
             TokenKind::KwHeaders
@@ -1697,6 +2632,13 @@ impl Parser {
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 Ok(Stmt::Block(block))
+            }
+            TokenKind::KwFn => {
+                let span = self.peek().span;
+                Err(ParseError {
+                    span,
+                    message: "Functions cannot be declared inside another function or block. Define all functions at the top level".to_string(),
+                })
             }
             _ => {
                 let start = self.peek().span;
@@ -2533,6 +3475,12 @@ impl Parser {
                 // Check for single-param lambda: `x => expr`
                 if self.check(&TokenKind::Arrow) {
                     self.next(); // consume '=>'
+                    if self.check(&TokenKind::LBrace) {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Lambdas must be a single expression — block bodies `{ ... }` are not allowed. Extract the logic into a named top-level fn".into(),
+                        });
+                    }
                     let body = self.parse_expr(0)?;
                     let span = Span::join(t.span, span_of(&body));
                     return Ok(self.mk_expr(span, ExprKind::Lambda(vec![s], Box::new(body))));
@@ -2586,6 +3534,12 @@ impl Parser {
                 if self.is_lambda_params() {
                     let params = self.parse_lambda_params()?;
                     self.expect(&TokenKind::Arrow, "Expected '=>' after lambda params")?;
+                    if self.check(&TokenKind::LBrace) {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Lambdas must be a single expression — block bodies `{ ... }` are not allowed. Extract the logic into a named top-level fn".into(),
+                        });
+                    }
                     let body = self.parse_expr(0)?;
                     let span = Span::join(t.span, span_of(&body));
                     return Ok(self.mk_expr(span, ExprKind::Lambda(params, Box::new(body))));
@@ -2655,6 +3609,12 @@ impl Parser {
                 // Check for single-param lambda: `config => expr`
                 if self.check(&TokenKind::Arrow) {
                     self.next(); // consume `=>`
+                    if self.check(&TokenKind::LBrace) {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Lambdas must be a single expression — block bodies `{ ... }` are not allowed. Extract the logic into a named top-level fn".into(),
+                        });
+                    }
                     let body = self.parse_expr(0)?;
                     let span = Span::join(t.span, span_of(&body));
                     return Ok(self.mk_expr(

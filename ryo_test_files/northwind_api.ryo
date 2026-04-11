@@ -1,0 +1,429 @@
+// ─── Northwind API ────────────────────────────────────────────
+// Ryo port of the Drizzle/Hono benchmark server.
+// Uses SQLite + ORM layer with structs + model blocks.
+// ──────────────────────────────────────────────────────────────
+
+import { open } from "std/db/sqlite"
+
+database {
+  url: "northwind.db"
+}
+
+// ── Models ────────────────────────────────────────────────────
+
+struct Customer {
+  id:           str,
+  company_name: str,
+  contact_name: str,
+  contact_title: str,
+  address:      str,
+  city:         str,
+  region:       str,
+  postal_code:  str,
+  country:      str,
+  phone:        str,
+  fax:          str
+
+  model {
+    table "customers"
+    id => primary_key
+  }
+}
+
+struct Employee {
+  id:          num,
+  last_name:   str,
+  first_name:  str,
+  title:       str,
+  title_of_courtesy: str,
+  birth_date:  str,
+  hire_date:   str,
+  address:     str,
+  city:        str,
+  region:      str,
+  postal_code: str,
+  country:     str,
+  home_phone:  str,
+  extension:   str,
+  notes:       str,
+  reports_to:  num
+
+  model {
+    table "employees"
+    id         => primary_key auto_increment
+    reports_to => foreign_key(Employee.id)
+    recipient  => belongs_to(Employee, "reports_to")
+  }
+}
+
+struct Supplier {
+  id:           num,
+  company_name: str,
+  contact_name: str,
+  contact_title: str,
+  address:      str,
+  city:         str,
+  region:       str,
+  postal_code:  str,
+  country:      str,
+  phone:        str,
+  fax:          str,
+  homepage:     str
+
+  model {
+    table "suppliers"
+    id => primary_key auto_increment
+  }
+}
+
+struct Product {
+  id:               num,
+  name:             str,
+  supplier_id:      num,
+  category_id:      num,
+  quantity_per_unit: str,
+  unit_price:       num,
+  units_in_stock:   num,
+  units_on_order:   num,
+  reorder_level:    num,
+  discontinued:     num
+
+  model {
+    table "products"
+    id          => primary_key auto_increment
+    supplier_id => foreign_key(Supplier.id)
+    supplier    => belongs_to(Supplier, "supplier_id")
+  }
+}
+
+struct Order {
+  id:             num,
+  customer_id:    str,
+  employee_id:    num,
+  order_date:     str,
+  required_date:  str,
+  shipped_date:   str,
+  ship_via:       num,
+  freight:        num,
+  ship_name:      str,
+  ship_address:   str,
+  ship_city:      str,
+  ship_region:    str,
+  ship_postal_code: str,
+  ship_country:   str
+
+  model {
+    table "orders"
+    id          => primary_key auto_increment
+    customer_id => foreign_key(Customer.id)
+    employee_id => foreign_key(Employee.id)
+    details     => has_many(OrderDetail, "order_id")
+  }
+}
+
+struct OrderDetail {
+  order_id:   num,
+  product_id: num,
+  unit_price: num,
+  quantity:   num,
+  discount:   num
+
+  model {
+    table "order_details"
+    order_id   => foreign_key(Order.id)
+    product_id => foreign_key(Product.id)
+    product    => belongs_to(Product, "product_id")
+  }
+}
+
+// ── DB init (called once by state block) ──────────────────────
+
+fn init_db() {
+  let db = open("northwind.db", 200)
+
+  db.exec("PRAGMA journal_mode=WAL", [])
+  db.exec("PRAGMA synchronous=NORMAL", [])
+  db.exec("PRAGMA cache_size=-64000", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS customers (
+    id            TEXT PRIMARY KEY,
+    company_name  TEXT NOT NULL,
+    contact_name  TEXT,
+    contact_title TEXT,
+    address       TEXT,
+    city          TEXT,
+    region        TEXT,
+    postal_code   TEXT,
+    country       TEXT,
+    phone         TEXT,
+    fax           TEXT
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS employees (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    last_name          TEXT NOT NULL,
+    first_name         TEXT NOT NULL,
+    title              TEXT,
+    title_of_courtesy  TEXT,
+    birth_date         TEXT,
+    hire_date          TEXT,
+    address            TEXT,
+    city               TEXT,
+    region             TEXT,
+    postal_code        TEXT,
+    country            TEXT,
+    home_phone         TEXT,
+    extension          TEXT,
+    notes              TEXT,
+    reports_to         INTEGER REFERENCES employees(id)
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS suppliers (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_name  TEXT NOT NULL,
+    contact_name  TEXT,
+    contact_title TEXT,
+    address       TEXT,
+    city          TEXT,
+    region        TEXT,
+    postal_code   TEXT,
+    country       TEXT,
+    phone         TEXT,
+    fax           TEXT,
+    homepage      TEXT
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS products (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    name              TEXT NOT NULL,
+    supplier_id       INTEGER REFERENCES suppliers(id),
+    category_id       INTEGER,
+    quantity_per_unit TEXT,
+    unit_price        REAL,
+    units_in_stock    INTEGER,
+    units_on_order    INTEGER,
+    reorder_level     INTEGER,
+    discontinued      INTEGER DEFAULT 0
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS orders (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id      TEXT REFERENCES customers(id),
+    employee_id      INTEGER REFERENCES employees(id),
+    order_date       TEXT,
+    required_date    TEXT,
+    shipped_date     TEXT,
+    ship_via         INTEGER,
+    freight          REAL,
+    ship_name        TEXT,
+    ship_address     TEXT,
+    ship_city        TEXT,
+    ship_region      TEXT,
+    ship_postal_code TEXT,
+    ship_country     TEXT
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS order_details (
+    order_id   INTEGER NOT NULL REFERENCES orders(id),
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    unit_price REAL    NOT NULL,
+    quantity   INTEGER NOT NULL,
+    discount   REAL    DEFAULT 0,
+    PRIMARY KEY (order_id, product_id)
+  )", [])
+
+  return db
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+
+  // ── App State: init DB + prepare all statements once ──────
+  state {
+    db = init_db()
+    customers_stmt     = db.prepare("SELECT * FROM customers ORDER BY id ASC LIMIT ? OFFSET ?")
+    customer_by_id     = db.prepare("SELECT * FROM customers WHERE id = ? LIMIT 1")
+    search_customer    = db.prepare("SELECT * FROM customers WHERE company_name LIKE ?")
+    employees_stmt     = db.prepare("SELECT * FROM employees ORDER BY id ASC LIMIT ? OFFSET ?")
+    employee_by_id     = db.prepare("SELECT * FROM employees WHERE id = ?")
+    suppliers_stmt     = db.prepare("SELECT * FROM suppliers ORDER BY id ASC LIMIT ? OFFSET ?")
+    supplier_by_id     = db.prepare("SELECT * FROM suppliers WHERE id = ? LIMIT 1")
+    products_stmt      = db.prepare("SELECT * FROM products ORDER BY id ASC LIMIT ? OFFSET ?")
+    product_by_id      = db.prepare("SELECT * FROM products WHERE id = ?")
+    search_product     = db.prepare("SELECT * FROM products WHERE name LIKE ?")
+    orders_with_details = db.prepare(
+      "SELECT o.id, o.shipped_date, o.ship_name, o.ship_city, o.ship_country,
+              CAST(count(d.product_id) AS INTEGER) AS products_count,
+              CAST(sum(d.quantity) AS INTEGER)      AS quantity_sum,
+              CAST(sum(d.quantity * d.unit_price) AS REAL) AS total_price
+       FROM orders o
+       LEFT JOIN order_details d ON d.order_id = o.id
+       GROUP BY o.id
+       ORDER BY o.id ASC
+       LIMIT ? OFFSET ?"
+    )
+    order_by_id = db.prepare(
+      "SELECT o.id, o.shipped_date, o.ship_name, o.ship_city, o.ship_country,
+              CAST(count(d.product_id) AS INTEGER) AS products_count,
+              CAST(sum(d.quantity) AS INTEGER)      AS quantity_sum,
+              CAST(sum(d.quantity * d.unit_price) AS REAL) AS total_price
+       FROM orders o
+       LEFT JOIN order_details d ON d.order_id = o.id
+       WHERE o.id = ?
+       GROUP BY o.id
+       ORDER BY o.id ASC"
+    )
+    order_details_with_products = db.prepare(
+      "SELECT d.order_id, d.product_id, d.unit_price, d.quantity, d.discount,
+              p.id AS p_id,
+              p.name AS p_name,
+              p.supplier_id AS p_supplier_id,
+              p.qt_per_unit AS p_qt_per_unit,
+              p.unit_price AS p_unit_price,
+              p.units_in_stock AS p_units_in_stock,
+              p.units_on_order AS p_units_on_order,
+              p.reorder_level AS p_reorder_level,
+              p.discontinued AS p_discontinued
+       FROM order_details d
+       LEFT JOIN products p ON p.id = d.product_id
+       WHERE d.order_id = ?"
+    )
+  }
+
+  // ── Customers ─────────────────────────────────────────────
+
+  get "/customers?limit&offset" {
+    let lim = to_number(limit ?? "20")
+    let off = to_number(offset ?? "0")
+    let rows = customers_stmt.all([lim, off])
+    return json(rows)
+  }
+
+  get "/customer-by-id?id" {
+    let row = customer_by_id.get([id])
+    return json(row)
+  }
+
+  get "/search-customer?term" {
+    let t = term ?? ""
+    let pattern = $"%{t}%"
+    let rows = search_customer.all([pattern])
+    return json(rows)
+  }
+
+  // ── Employees ─────────────────────────────────────────────
+
+  get "/employees?limit&offset" {
+    let lim = to_number(limit ?? "20")
+    let off = to_number(offset ?? "0")
+    let rows = employees_stmt.all([lim, off])
+    return json(rows)
+  }
+
+  get "/employee-with-recipient?id" {
+    let emp = Employee.query()
+      .where_("id", "=", id)
+      .with_("recipient")
+      .first()
+    return json(emp)
+  }
+
+  // ── Suppliers ─────────────────────────────────────────────
+
+  get "/suppliers?limit&offset" {
+    let lim = to_number(limit ?? "20")
+    let off = to_number(offset ?? "0")
+    let rows = suppliers_stmt.all([lim, off])
+    return json(rows)
+  }
+
+  get "/supplier-by-id?id" {
+    let row = supplier_by_id.get([id])
+    return json(row)
+  }
+
+  // ── Products ──────────────────────────────────────────────
+
+  get "/products?limit&offset" {
+    let lim = to_number(limit ?? "20")
+    let off = to_number(offset ?? "0")
+    let rows = products_stmt.all([lim, off])
+    return json(rows)
+  }
+
+  get "/product-with-supplier?id" {
+    let prod = Product.query()
+      .where_("id", "=", id)
+      .with_("supplier")
+      .first()
+    return json(prod)
+  }
+
+  get "/search-product?term" {
+    let t = term ?? ""
+    let pattern = $"%{t}%"
+    let rows = search_product.all([pattern])
+    return json(rows)
+  }
+
+  // ── Orders ────────────────────────────────────────────────
+
+  get "/orders-with-details?limit&offset" {
+    let lim = to_number(limit ?? "20")
+    let off = to_number(offset ?? "0")
+    let rows = orders_with_details.all([lim, off])
+    return json(rows)
+  }
+
+  get "/order-with-details?id" {
+    let rows = order_by_id.all([id])
+    return json(rows)
+  }
+
+  get "/order-with-details-and-products?id" {
+    let order_rows = order_by_id.all([id])
+    if order_rows.len() == 0 {
+      return json({ error: "Not found" })
+    }
+    let order = order_rows[0]
+
+    let rows = order_details_with_products.all([id])
+    let enriched = []
+    for r in rows {
+      enriched.push({
+        order_id:   r.order_id,
+        product_id: r.product_id,
+        unit_price: r.unit_price,
+        quantity:   r.quantity,
+        discount:   r.discount,
+        product: {
+          id:                r.p_id,
+          name:              r.p_name,
+          supplier_id:       r.p_supplier_id,
+          qt_per_unit:       r.p_qt_per_unit,
+          unit_price:        r.p_unit_price,
+          units_in_stock:    r.p_units_in_stock,
+          units_on_order:    r.p_units_on_order,
+          reorder_level:     r.p_reorder_level,
+          discontinued:      r.p_discontinued
+        }
+      })
+    }
+
+    return json([{
+      id:           order.id,
+      shipped_date: order.shipped_date,
+      ship_name:    order.ship_name,
+      ship_city:    order.ship_city,
+      ship_country: order.ship_country,
+      details:      enriched
+    }])
+  }
+
+  // ── CPU Stats ───────────────────────────────────────────────
+
+  get "/stats" {
+    return json(cpu_usage())
+  }
+}

@@ -9,3 +9,6 @@ pub mod runtime;
 
 // ── HTTP server ────────────────────────────────────────────────────────────
 pub mod server;
+
+// ── Language Server Protocol ───────────────────────────────────────────────
+pub mod lsp;

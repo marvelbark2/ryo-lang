@@ -69,11 +69,25 @@ pub enum TokenKind {
     KwInterface,
     KwHeaders,
     KwCookies,
+    KwClient,
 
     // Scheduling
     KwSchedule,
     KwEvery,
     KwCron,
+
+    // Testing
+    KwTest,
+    KwFixture,
+    KwAssert,
+    KwAssertApprox,
+
+    // Middleware v2
+    KwMiddleware,
+    KwProvide,
+    KwGroup,
+    KwWith,
+    KwWithout,
 
     // punctuation / operators
     LBrace,
@@ -163,6 +177,16 @@ impl TokenKind {
             TokenKind::KwCron => Some("cron"),
             TokenKind::KwHeaders => Some("headers"),
             TokenKind::KwCookies => Some("cookies"),
+            TokenKind::KwClient => Some("client"),
+            TokenKind::KwTest => Some("test"),
+            TokenKind::KwFixture => Some("fixture"),
+            TokenKind::KwAssert => Some("assert"),
+            TokenKind::KwAssertApprox => Some("assert_approx"),
+            TokenKind::KwMiddleware => Some("middleware"),
+            TokenKind::KwProvide => Some("provide"),
+            TokenKind::KwGroup => Some("group"),
+            TokenKind::KwWith => Some("with"),
+            TokenKind::KwWithout => Some("without"),
             _ => None,
         }
     }

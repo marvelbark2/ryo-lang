@@ -13,10 +13,26 @@ fn calculate_sum_and_product(a, b) {
   sum + product
 }
 
+fn call_it(cb) {
+  let msg = cb("Hello from call_it!")
+
+  print($"Doing some work in call_it... Got callback message: {msg}")
+}
+
 server {
   get "/" {
     let name = "Ryo"
     html { <Greeting name={name}></Greeting> }
+  }
+
+  get "/defer-res" {
+    let x = "hello"
+
+    defer {
+      sleep(5000)
+      print("This runs after the response is sent")
+    }
+    return json({ message: x })
   }
 
   get "/test-sum-product" {
@@ -72,6 +88,12 @@ server {
     print(name.len())
     let user = { id: 1, name: name }
     return json(user)
+  }
+
+  get "/callback" {
+    call_it((msg) => $"Callback says: {msg}")
+
+    return text("Called the callback!")
   }
 
   put "/users/{id}" {

@@ -2,9 +2,13 @@ use super::builtins::call_builtin;
 use super::control::RuntimeControl;
 use super::env::Env;
 use super::functions::FunctionRegistry;
-use super::value::{LambdaDef, LazyOp, LazyStreamDef, ModuleDef, StreamDef, StructInstance, Value};
+use super::jit::{JitContext, JitFnPtr};
+use super::value::{
+    GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, StreamDef, StructInstance, Value,
+};
 use crate::compiler::ast::*;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -15,6 +19,10 @@ thread_local! {
         .enable_all()
         .build()
         .expect("failed to create worker runtime");
+
+    /// Per-worker Executor pool: avoids ~20 allocations per request by
+    /// recycling Executor structs (and their pre-allocated Vecs/HashMaps).
+    static EXEC_POOL: RefCell<Vec<Executor>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -57,6 +65,10 @@ pub enum SendValue {
     Str(String),
     Map(Vec<(String, SendValue)>),
     List(Vec<SendValue>),
+    Struct {
+        type_name: String,
+        fields: Vec<(String, SendValue)>,
+    },
 }
 
 /// A pending event queued for async background dispatch.
@@ -74,9 +86,13 @@ pub enum WsAction {
     Close(u16, String),
     Join(String),
     Leave(String),
-    Broadcast(String, String),
+    Broadcast(String, String, bool),
+    RoomSize(String),
     Pong(String),
 }
+
+/// Callback to query the number of clients in a WebSocket room.
+pub type RoomSizeFn = Arc<dyn Fn(&str) -> usize + Send + Sync>;
 
 /// Deferred work queued for out-of-order streaming.
 /// Instead of executing inline (which blocks sibling content), we insert
@@ -184,11 +200,31 @@ pub struct Executor {
     /// here during handler execution, drained by the WS runtime after the block finishes.
     ws_actions: Vec<WsAction>,
 
+    /// Optional callback to query room size from the WS shared state.
+    /// Set by the WS runtime before handler execution.
+    pub room_size_fn: Option<RoomSizeFn>,
+
     /// Response headers queued by `headers { }` blocks, sent after handler finishes.
     pending_response_headers: Vec<(String, String)>,
 
     /// Response cookies queued by `cookies { }` blocks, sent after handler finishes.
     pending_response_cookies: Vec<PendingCookie>,
+
+    /// SSE frame sender. When set, `emit { ... }` (map-literal with SSE fields)
+    /// is formatted as an SSE wire frame and sent through this channel instead
+    /// of propagating `RuntimeControl::Emit`.
+    pub sse_frame_sender: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+
+    /// SSE event receiver. When set, the `events` variable in a for-in loop
+    /// is backed by this channel, yielding events one at a time.
+    sse_event_rx:
+        Option<std::cell::RefCell<Option<tokio::sync::mpsc::UnboundedReceiver<PendingEvent>>>>,
+
+    /// JIT-compiled user function pointers, indexed by fn_idx.
+    /// `None` entry means the function was not JIT-compiled.
+    jit_fn_ptrs: Vec<Option<JitFnPtr>>,
+    /// Owned JitContext for calling JIT-compiled user functions from the executor.
+    jit_ctx: Option<Box<JitContext>>,
 
     /// Tree-walk call depth for tracing (zero-cost when trace feature is off).
     #[cfg(feature = "trace")]
@@ -253,8 +289,13 @@ impl Executor {
             deferred_queue: Vec::new(),
             deferred_id_counter: 0,
             ws_actions: Vec::new(),
+            room_size_fn: None,
             pending_response_headers: Vec::new(),
             pending_response_cookies: Vec::new(),
+            sse_frame_sender: None,
+            sse_event_rx: None,
+            jit_fn_ptrs: Vec::new(),
+            jit_ctx: None,
             #[cfg(feature = "trace")]
             exec_trace_depth: 0,
         }
@@ -268,6 +309,88 @@ impl Executor {
             Arc::from(Vec::new()),
             Arc::from(Vec::new()),
         )
+    }
+
+    /// Reset all per-request state while keeping allocated buffers.
+    /// Used by the executor pool to recycle instances between requests.
+    fn reset(
+        &mut self,
+        funcs: &Arc<FunctionRegistry>,
+        resolutions: &Arc<[Option<VarRef>]>,
+        call_resolutions: &Arc<[Option<usize>]>,
+    ) {
+        self.env.reset();
+        // Only clone Arcs if the program changed (hot-reload); typically same ptrs.
+        if !Arc::ptr_eq(&self.funcs, funcs) {
+            self.funcs = funcs.clone();
+        }
+        if !Arc::ptr_eq(&self.resolutions, resolutions) {
+            self.resolutions = resolutions.clone();
+        }
+        if !Arc::ptr_eq(&self.call_resolutions, call_resolutions) {
+            self.call_resolutions = call_resolutions.clone();
+        }
+        self.locals_slab.clear();
+        self.frames.clear();
+        // Clear memo caches — keep allocated HashMaps
+        let n_funcs = self.funcs.funcs.len();
+        for m in self.memo_cache.iter_mut() {
+            m.clear();
+        }
+        self.memo_cache.resize_with(n_funcs, HashMap::new);
+        self.injected_bindings.clear();
+        self.pipeline_ops.clear();
+        self.async_events = false;
+        self.pending_events.clear();
+        self.record_html_chunks = false;
+        self.html_render_depth = 0;
+        self.html_chunks.clear();
+        self.html_chunk_sender = None;
+        self.html_has_chunks = false;
+        self.defer_stack.clear();
+        self.deferred_queue.clear();
+        self.deferred_id_counter = 0;
+        self.ws_actions.clear();
+        self.room_size_fn = None;
+        self.pending_response_headers.clear();
+        self.pending_response_cookies.clear();
+        self.sse_frame_sender = None;
+        self.sse_event_rx = None;
+        // JIT pointers preserved — they depend on the compiled program, not the request.
+        #[cfg(feature = "trace")]
+        {
+            self.exec_trace_depth = 0;
+        }
+    }
+
+    /// Acquire an Executor from the thread-local pool, or create a new one.
+    /// This is the primary constructor for the server hot path.
+    pub fn acquire_fast(
+        funcs: Arc<FunctionRegistry>,
+        resolutions: Arc<[Option<VarRef>]>,
+        call_resolutions: Arc<[Option<usize>]>,
+    ) -> Self {
+        EXEC_POOL.with(|pool| {
+            if let Some(mut exec) = pool.borrow_mut().pop() {
+                exec.reset(&funcs, &resolutions, &call_resolutions);
+                exec
+            } else {
+                Self::new_fast(funcs, resolutions, call_resolutions)
+            }
+        })
+    }
+
+    /// Return an Executor to the thread-local pool for reuse.
+    /// Cap at 8 pooled executors per thread to bound memory.
+    pub fn release(self) {
+        const MAX_POOLED: usize = 8;
+        EXEC_POOL.with(|pool| {
+            let mut p = pool.borrow_mut();
+            if p.len() < MAX_POOLED {
+                p.push(self);
+            }
+            // else: drop — pool is full
+        });
     }
 
     pub fn enable_html_chunk_recording(&mut self) {
@@ -290,6 +413,56 @@ impl Executor {
         self.ws_actions.push(action);
     }
 
+    /// Install JIT-compiled function pointers so `execute_user_fn` can
+    /// fast-path into native code instead of tree-walking.
+    pub fn install_jit(&mut self, cache: &crate::runtime::jit::JitCache) {
+        let n = self.funcs.funcs.len();
+        let mut ptrs = vec![None; n];
+        let mut memo_fn_ptrs = vec![None; n];
+        let memo_cache = if cache.has_memo_fns {
+            let mut mc = Vec::with_capacity(n);
+            for (i, decl) in self.funcs.funcs.iter().enumerate() {
+                if let Some(&fn_ptr) = cache.fn_ptrs.get(&decl.name) {
+                    ptrs[i] = Some(fn_ptr);
+                    if decl.memo {
+                        memo_fn_ptrs[i] = Some(fn_ptr);
+                    }
+                }
+                mc.push(std::collections::HashMap::new());
+            }
+            mc
+        } else {
+            for (i, decl) in self.funcs.funcs.iter().enumerate() {
+                if let Some(&fn_ptr) = cache.fn_ptrs.get(&decl.name) {
+                    ptrs[i] = Some(fn_ptr);
+                    if decl.memo {
+                        memo_fn_ptrs[i] = Some(fn_ptr);
+                    }
+                }
+            }
+            Vec::new()
+        };
+        self.jit_fn_ptrs = ptrs;
+
+        self.jit_ctx = Some(Box::new(JitContext {
+            funcs: self.funcs.clone(),
+            resolutions: self.resolutions.clone(),
+            call_resolutions: self.call_resolutions.clone(),
+            globals: HashMap::new(),
+            path_params: HashMap::new(),
+            query_params: HashMap::new(),
+            body: Value::null(),
+            state: None,
+            pending_headers: Vec::new(),
+            pending_cookies: Vec::new(),
+            thrown: 0,
+            memo_cache,
+            memo_fn_ptrs,
+            ws_actions: Vec::new(),
+            room_size_fn: None,
+        }));
+    }
+
     /// Drain and return all queued WS actions (Send-safe).
     pub fn take_ws_actions(&mut self) -> Vec<WsAction> {
         std::mem::take(&mut self.ws_actions)
@@ -309,6 +482,15 @@ impl Executor {
         }
     }
 
+    /// Evaluate a guard expression and return whether it is truthy.
+    /// Used by WebSocket `on Event(e) where <guard>` handlers.
+    pub async fn eval_guard(&mut self, expr: &crate::compiler::ast::Expr) -> bool {
+        match self.eval_expr(expr).await {
+            Ok(v) => crate::runtime::exec::truthy(&v),
+            _ => false,
+        }
+    }
+
     /// Define a variable in the current environment scope.
     pub fn env_set(&mut self, name: &str, value: Value) {
         self.env.define(name.to_string(), value);
@@ -318,6 +500,22 @@ impl Executor {
     /// Chunks are sent through the channel instead of being collected in html_chunks.
     pub fn set_html_chunk_sender(&mut self, tx: tokio::sync::mpsc::Sender<String>) {
         self.html_chunk_sender = Some(tx);
+    }
+
+    /// Configure SSE mode: sets the frame sender for emitting SSE wire frames
+    /// and the event receiver for the `events` variable in SSE routes.
+    pub fn set_sse(
+        &mut self,
+        frame_tx: tokio::sync::mpsc::UnboundedSender<String>,
+        event_rx: tokio::sync::mpsc::UnboundedReceiver<PendingEvent>,
+    ) {
+        self.sse_frame_sender = Some(frame_tx);
+        self.sse_event_rx = Some(std::cell::RefCell::new(Some(event_rx)));
+    }
+
+    /// Returns true if this executor is in SSE streaming mode.
+    pub fn is_sse(&self) -> bool {
+        self.sse_frame_sender.is_some()
     }
 
     /// Returns true if any deferred chunks were emitted during rendering.
@@ -534,6 +732,13 @@ impl Executor {
         self.injected_bindings.insert("cookies".to_string(), value);
     }
 
+    /// Inject an arbitrary named binding. When the executor encounters a
+    /// parser-injected `let <name> = null` placeholder, it will use this
+    /// value instead of evaluating the null init expression.
+    pub fn inject_binding(&mut self, name: &str, value: Value) {
+        self.injected_bindings.insert(name.to_string(), value);
+    }
+
     pub fn take_response_headers(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.pending_response_headers)
     }
@@ -550,6 +755,20 @@ impl Executor {
             state_map.insert(Arc::<str>::from(name.as_str()), value.clone());
         }
         self.env.define("state".to_string(), Value::map(state_map));
+    }
+
+    /// Fast version of inject_state: uses a pre-built state map Value
+    /// to avoid re-constructing the HashMap/RyoMap on every request.
+    pub fn inject_state_fast(
+        &mut self,
+        state: &HashMap<String, Value>,
+        prebuilt_state_val: &Value,
+    ) {
+        for (name, value) in state {
+            self.env.define(name.clone(), value.clone());
+        }
+        self.env
+            .define("state".to_string(), prebuilt_state_val.clone());
     }
 
     /// Evaluate server state init expressions and return the resulting name→value map.
@@ -686,6 +905,32 @@ impl Executor {
                 self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
             }
             return Ok(cached.clone());
+        }
+
+        // ---- JIT fast-path: call native code instead of tree-walking ----
+        if !is_memo && let Some(Some(fn_ptr)) = self.jit_fn_ptrs.get(fn_idx) {
+            let fn_ptr = *fn_ptr;
+            if let Some(ref mut jit_ctx) = self.jit_ctx {
+                let nan_args: Vec<u64> = args.iter().map(|v| v.to_bits()).collect();
+                jit_ctx.thrown = 0;
+                let raw = unsafe {
+                    fn_ptr(
+                        jit_ctx.as_mut() as *mut JitContext,
+                        nan_args.as_ptr(),
+                        nan_args.len() as u32,
+                    )
+                };
+                if jit_ctx.thrown != 0 {
+                    let thrown_val = Value::from_bits(jit_ctx.thrown);
+                    jit_ctx.thrown = 0;
+                    return Err(RuntimeControl::Throw(thrown_val));
+                }
+                #[cfg(feature = "trace")]
+                {
+                    self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
+                }
+                return Ok(Value::from_bits(raw));
+            }
         }
 
         let f: *const FnDecl = self.funcs.get(fn_idx) as *const FnDecl;
@@ -899,7 +1144,14 @@ impl Executor {
 
             Stmt::Emit { value, .. } => {
                 let val = self.eval_expr(value).await?;
-                Err(RuntimeControl::Emit(val))
+                // In SSE mode, format and send the frame through the SSE channel.
+                if let Some(ref tx) = self.sse_frame_sender {
+                    let frame = format_sse_frame(&val);
+                    let _ = tx.send(frame);
+                    Ok(())
+                } else {
+                    Err(RuntimeControl::Emit(val))
+                }
             }
 
             Stmt::EmitFrom { value, .. } => {
@@ -1231,6 +1483,87 @@ impl Executor {
                 }
                 Ok(())
             }
+
+            Stmt::Assert {
+                span: _,
+                expr,
+                message,
+            } => {
+                let val = self.eval_expr(expr).await?;
+                if !truthy(&val) {
+                    let msg = if let Some(m) = message {
+                        let m_val = self.eval_expr(m).await?;
+                        m_val.stringify()
+                    } else {
+                        "assertion failed".to_string()
+                    };
+                    return Err(RuntimeControl::Throw(Value::str(msg)));
+                }
+                Ok(())
+            }
+
+            Stmt::AssertThrows {
+                span: _,
+                expr,
+                expected_msg,
+                capture,
+            } => {
+                let thrown_val = match self.eval_expr(expr).await {
+                    Err(RuntimeControl::Throw(v)) => v,
+                    Err(RuntimeControl::Error(s)) => Value::str(s),
+                    Ok(_) => {
+                        return Err(RuntimeControl::Throw(Value::str(
+                            "assert throws: expression did not throw",
+                        )));
+                    }
+                    Err(e) => return Err(e),
+                };
+                // Check expected message if provided
+                if let Some(msg_expr) = expected_msg {
+                    let expected = self.eval_expr(msg_expr).await?;
+                    let expected_str = expected.stringify();
+                    let thrown_str = thrown_val.stringify();
+                    if thrown_str != expected_str {
+                        return Err(RuntimeControl::Throw(Value::str(format!(
+                            "assert throws: expected '{}', got '{}'",
+                            expected_str, thrown_str
+                        ))));
+                    }
+                }
+                // Capture the thrown value if requested
+                if let Some(name) = capture {
+                    self.env.define(name.clone(), thrown_val);
+                }
+                Ok(())
+            }
+
+            Stmt::AssertApprox {
+                span: _,
+                left,
+                right,
+                tolerance,
+            } => {
+                let l = self.eval_expr(left).await?;
+                let r = self.eval_expr(right).await?;
+                let tol = if let Some(t) = tolerance {
+                    let t_val = self.eval_expr(t).await?;
+                    t_val.as_number().unwrap_or(1e-10)
+                } else {
+                    1e-10
+                };
+                let lv = l.as_number().unwrap_or(f64::NAN);
+                let rv = r.as_number().unwrap_or(f64::NAN);
+                if (lv - rv).abs() > tol {
+                    return Err(RuntimeControl::Throw(Value::str(format!(
+                        "assert_approx failed: |{} - {}| = {} > tolerance {}",
+                        lv,
+                        rv,
+                        (lv - rv).abs(),
+                        tol
+                    ))));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1302,10 +1635,7 @@ impl Executor {
         };
 
         if items.is_empty() {
-            return Ok(Value::lazy_stream(LazyStreamDef {
-                source: Value::list(vec![]),
-                ops: vec![],
-            }));
+            return Ok(Value::list(vec![]));
         }
 
         // ── 2. Evaluate concurrency limit ──────────────────────────────────
@@ -1328,6 +1658,7 @@ impl Executor {
         // ── 3. Prepare shared state ────────────────────────────────────────
         let n = items.len();
         let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
+        #[allow(clippy::type_complexity)]
         let all_results: Arc<std::sync::Mutex<Vec<(usize, Vec<SendValue>)>>> =
             Arc::new(std::sync::Mutex::new(Vec::with_capacity(n)));
         let first_error: Arc<std::sync::Mutex<Option<RuntimeControl>>> =
@@ -1429,11 +1760,11 @@ impl Executor {
             .flat_map(|(_, sends)| sends.into_iter().map(|sv| send_to_value(&sv)))
             .collect();
 
-        // ── 9. Return a LazyStream wrapping the collected list ─────────────
-        Ok(Value::lazy_stream(LazyStreamDef {
-            source: Value::list(collected),
-            ops: vec![],
-        }))
+        // ── 9. Return the collected list directly ─────────────────────────
+        // Previous: wrapped in LazyStream, but since data is already eagerly
+        // collected, this caused arena use-after-free when json() deferred
+        // serialization to stream_json() which reads values after arena reset.
+        Ok(Value::list(collected))
     }
 
     /// Execute `block`, collecting all `emit` values into `emitted`.
@@ -1623,6 +1954,58 @@ impl Executor {
                 None
             }
         };
+
+        // ── SSE event-bus streaming: `for event in events { ... }` ──
+        // When in SSE mode and iterating over the `events` variable,
+        // pull events one-at-a-time from the event bus subscription channel.
+        let is_events_ident = matches!(&iterable.kind, ExprKind::Ident(n) if n == "events");
+        if is_events_ident && self.sse_event_rx.is_some() {
+            // Take the receiver out of the RefCell so we can await on it.
+            let mut rx = self
+                .sse_event_rx
+                .as_ref()
+                .unwrap()
+                .borrow_mut()
+                .take()
+                .ok_or_else(|| {
+                    RuntimeControl::Error("SSE events receiver already consumed".into())
+                })?;
+
+            loop {
+                // Await the next event from the bus subscription.
+                let ev = rx.recv().await;
+                let Some(pending) = ev else {
+                    // Channel closed — event source ended.
+                    break;
+                };
+
+                // Convert PendingEvent fields to a Value map.
+                let event_val = send_fields_to_value(&pending.fields);
+
+                match self
+                    .execute_for_in_item(var_slot, &name, event_val, body)
+                    .await
+                {
+                    Ok(()) => {}
+                    Err(RuntimeControl::Continue) => continue,
+                    Err(RuntimeControl::Break) => break,
+                    Err(other) => {
+                        // Put receiver back before propagating error.
+                        *self.sse_event_rx.as_ref().unwrap().borrow_mut() = Some(rx);
+                        return Err(other);
+                    }
+                }
+
+                // Check if the SSE frame channel is still open (client disconnected?)
+                if let Some(ref tx) = self.sse_frame_sender {
+                    if tx.is_closed() {
+                        break; // Client disconnected
+                    }
+                }
+            }
+
+            return Ok(());
+        }
 
         let iter_val = self.eval_expr(iterable).await?;
         let items = self.materialize_for_in_items(iter_val).await?;
@@ -2553,7 +2936,7 @@ impl Executor {
     }
 
     #[async_recursion::async_recursion(?Send)]
-    async fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
+    pub async fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
         use ExprKind::*;
 
         match &expr.kind {
@@ -2606,7 +2989,20 @@ impl Executor {
                     fields.insert(Arc::from("name"), Value::str(name));
                     return Ok(Value::resource(ResourceDef {
                         type_name: "OrmModel".into(),
-                        fields: std::sync::Mutex::new(fields),
+                        fields: crate::runtime::value::GcCell::new(fields),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                // 4) HTTP client name: `StripeAPI`, `GitHub`, etc. evaluate to an
+                //    HttpClient resource so that `StripeAPI.getCustomer(...)` dispatches.
+                if crate::runtime::builtins::http_client::is_client(name) {
+                    use crate::runtime::value::ResourceDef;
+                    let mut fields = HashMap::new();
+                    fields.insert(Arc::from("name"), Value::str(name));
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "HttpClient".into(),
+                        fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
                 }
@@ -2696,7 +3092,12 @@ impl Executor {
 
                     // Fallback: builtin or unresolved call
                     if let Some(res) = call_builtin(name, &arg_vals).await {
-                        return res.map_err(RuntimeControl::Error);
+                        let val = res.map_err(RuntimeControl::Error)?;
+                        // reject() short-circuits: immediately return from current fn
+                        if name == "reject" {
+                            return Err(RuntimeControl::Return(val));
+                        }
+                        return Ok(val);
                     }
                     // Last-resort: dynamic user fn lookup (shouldn't happen if resolver ran)
                     if let Some(fn_idx) = self.funcs.get_index(name) {
@@ -2726,13 +3127,12 @@ impl Executor {
                 // (e.g. `let f = x => x + 1; f(2)`).
                 // Only attempt this for Ident callees to avoid double-evaluating
                 // side-effectful expressions.  Member/OptMember are already handled above.
-                if let ExprKind::Ident(_) = &callee.kind {
-                    if let Ok(callee_val) = self.eval_expr(callee).await {
-                        if let Some(lambda) = callee_val.as_lambda() {
-                            let lambda = lambda.clone();
-                            return self.call_lambda(&lambda, &arg_vals).await;
-                        }
-                    }
+                if let ExprKind::Ident(_) = &callee.kind
+                    && let Ok(callee_val) = self.eval_expr(callee).await
+                    && let Some(lambda) = callee_val.as_lambda()
+                {
+                    let lambda = lambda.clone();
+                    return self.call_lambda(&lambda, &arg_vals).await;
                 }
 
                 Err(RuntimeControl::Error(format!(
@@ -2967,7 +3367,7 @@ impl Executor {
 
                 Ok(Value::struct_instance(StructInstance {
                     type_name: name.clone(),
-                    fields: std::sync::Mutex::new(fields),
+                    fields: crate::runtime::value::GcCell::new(fields),
                 }))
             }
 
@@ -2979,17 +3379,26 @@ impl Executor {
                         .lock()
                         .unwrap()
                         .insert(Arc::<str>::from(field.as_str()), val.clone());
+                    if val.is_gc_container_value() {
+                        base.gc_promote();
+                    }
                     Ok(val)
                 } else if let Some(res) = base.as_resource() {
                     res.fields
                         .lock()
                         .unwrap()
                         .insert(Arc::<str>::from(field.as_str()), val.clone());
+                    if val.is_gc_container_value() {
+                        base.gc_promote();
+                    }
                     Ok(val)
                 } else if base.as_map().is_some() {
                     base.as_map_mut()
                         .unwrap()
                         .insert(Arc::<str>::from(field.as_str()), val.clone());
+                    if val.is_gc_container_value() {
+                        base.gc_promote();
+                    }
                     Ok(val)
                 } else {
                     Err(RuntimeControl::Error(format!(
@@ -3010,6 +3419,10 @@ impl Executor {
                     let i = n as usize;
                     if i < list.len() {
                         list[i] = val.clone();
+                        if val.is_gc_container_value() {
+                            drop(list);
+                            base.gc_promote();
+                        }
                         Ok(val)
                     } else {
                         Err(RuntimeControl::Error(format!(
@@ -3023,6 +3436,10 @@ impl Executor {
                         .as_str_val()
                         .ok_or_else(|| RuntimeControl::Error("Map key must be a string".into()))?;
                     map.insert(Arc::from(key), val.clone());
+                    if val.is_gc_container_value() {
+                        drop(map);
+                        base.gc_promote();
+                    }
                     Ok(val)
                 } else {
                     Err(RuntimeControl::Error(
@@ -3108,7 +3525,11 @@ impl Executor {
 
                         if let ExprKind::Ident(name) = &callee.kind {
                             if let Some(res) = call_builtin(name, &arg_vals).await {
-                                return res.map_err(RuntimeControl::Error);
+                                let val = res.map_err(RuntimeControl::Error)?;
+                                if name == "reject" {
+                                    return Err(RuntimeControl::Return(val));
+                                }
+                                return Ok(val);
                             }
                             if let Some(fn_idx) = self.funcs.get_index(name) {
                                 return self.execute_user_fn(fn_idx, &arg_vals).await;
@@ -3130,7 +3551,11 @@ impl Executor {
                         }
 
                         if let Some(res) = call_builtin(name, &arg_vals).await {
-                            return res.map_err(RuntimeControl::Error);
+                            let val = res.map_err(RuntimeControl::Error)?;
+                            if name == "reject" {
+                                return Err(RuntimeControl::Return(val));
+                            }
+                            return Ok(val);
                         }
                         if let Some(fn_idx) = self.funcs.get_index(name) {
                             return self.execute_user_fn(fn_idx, &arg_vals).await;
@@ -3188,7 +3613,10 @@ impl Executor {
                     let items = source.as_list().unwrap().clone();
                     let mut result = Vec::with_capacity(items.len());
                     for item in items.iter() {
-                        result.push(self.call_lambda(&lambda, &[item.clone()]).await?);
+                        result.push(
+                            self.call_lambda(&lambda, std::slice::from_ref(item))
+                                .await?,
+                        );
                     }
                     Ok(Some(Value::list(result)))
                 } else {
@@ -3285,8 +3713,92 @@ impl Executor {
                 Ok(Some(acc))
             }
 
-            "sum" if args.len() == 1 => {
+            "last" if args.len() == 2 || args.len() == 1 => {
+                if args.len() == 2 {
+                    let source = &args[0];
+                    let lambda = args[1]
+                        .as_lambda()
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("last() second argument must be a lambda".into())
+                        })?
+                        .clone();
+
+                    // Materialize source
+                    let items = if source.as_lazy_stream().is_some() {
+                        self.materialize_pipeline(source, &[], None).await?
+                    } else if source.as_stream().is_some() {
+                        self.collect_stream_items(source, None).await?
+                    } else if let Some(list) = source.as_list() {
+                        list.clone()
+                    } else {
+                        return Err(RuntimeControl::Error(
+                            "last() first argument must be a list or stream".into(),
+                        ));
+                    };
+
+                    let mut last_match = Value::null();
+                    for item in items {
+                        let is_match = self.call_lambda(&lambda, &[item.clone()]).await?;
+                        if truthy(&is_match) {
+                            last_match = item;
+                        }
+                    }
+                    Ok(Some(last_match))
+                } else if args.len() == 1 {
+                    let source = &args[0];
+                    let items = if source.as_lazy_stream().is_some() {
+                        self.materialize_pipeline(source, &[], None).await?
+                    } else if source.as_stream().is_some() {
+                        self.collect_stream_items(source, None).await?
+                    } else if let Some(list) = source.as_list() {
+                        list.clone()
+                    } else {
+                        return Err(RuntimeControl::Error(
+                            "last() first argument must be a list or stream".into(),
+                        ));
+                    };
+                    Ok(Some(items.into_iter().last().unwrap_or(Value::null())))
+                } else {
+                    Ok(None)
+                }
+            }
+
+            "sum" if args.len() == 1 || args.len() == 2 => {
                 let source = &args[0];
+
+                if args.len() == 2 {
+                    let lambda = args[1]
+                        .as_lambda()
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("sum() second argument must be a lambda".into())
+                        })?
+                        .clone();
+
+                    // Materialize source
+                    let items = if source.as_lazy_stream().is_some() {
+                        self.materialize_pipeline(source, &[], None).await?
+                    } else if source.as_stream().is_some() {
+                        self.collect_stream_items(source, None).await?
+                    } else if let Some(list) = source.as_list() {
+                        list.clone()
+                    } else {
+                        return Err(RuntimeControl::Error(
+                            "sum() first argument must be a list or stream".into(),
+                        ));
+                    };
+
+                    let mut total = 0.0f64;
+                    for item in items {
+                        let mapped = self.call_lambda(&lambda, &[item]).await?;
+                        let n = mapped.as_number().ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "sum() expects the lambda to return numbers".into(),
+                            )
+                        })?;
+                        total += n;
+                    }
+                    return Ok(Some(Value::number(total)));
+                }
                 let items = if source.as_lazy_stream().is_some() {
                     self.materialize_pipeline(source, &[], None).await?
                 } else if source.as_stream().is_some() {
@@ -3352,6 +3864,35 @@ impl Executor {
                 Ok(Some(Value::null()))
             }
 
+            "exists" if args.len() == 2 => {
+                let source = &args[0];
+                let lambda = args[1]
+                    .as_lambda()
+                    .ok_or_else(|| {
+                        RuntimeControl::Error("exists() second argument must be a lambda".into())
+                    })?
+                    .clone();
+
+                let items = if source.as_lazy_stream().is_some() {
+                    self.materialize_pipeline(source, &[], None).await?
+                } else if source.as_stream().is_some() {
+                    self.collect_stream_items(source, None).await?
+                } else if let Some(list) = source.as_list() {
+                    list.clone()
+                } else {
+                    return Err(RuntimeControl::Error(
+                        "exists() first argument must be a list or stream".into(),
+                    ));
+                };
+
+                for item in items {
+                    let is_match = self.call_lambda(&lambda, &[item.clone()]).await?;
+                    if truthy(&is_match) {
+                        return Ok(Some(Value::bool_(true)));
+                    }
+                }
+                Ok(Some(Value::bool_(false)))
+            }
             _ => Ok(None),
         }
     }
@@ -3446,6 +3987,42 @@ impl Executor {
                 .map_err(RuntimeControl::Error);
         }
 
+        // HTTP client method dispatch: StripeAPI.getCustomer({ ... }), StripeAPI.get("/path", { ... })
+        if let Some(res) = receiver.as_resource()
+            && res.type_name == "HttpClient"
+        {
+            let client_name = {
+                let fields = res.fields.lock().unwrap();
+                fields
+                    .get(&(Arc::from("name") as crate::runtime::value::RcStr))
+                    .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                    .unwrap_or_default()
+            };
+            let meta = crate::runtime::builtins::http_client::get_client(&client_name).ok_or_else(
+                || RuntimeControl::Error(format!("HttpClient: '{}' not registered", client_name)),
+            )?;
+
+            let result = match method_name {
+                // Dynamic verb methods: .get(), .post(), .put(), .patch(), .delete()
+                "get" | "post" | "put" | "patch" | "delete" | "head" | "options" => {
+                    crate::runtime::builtins::http_client::call_dynamic_verb(
+                        &meta,
+                        method_name,
+                        args,
+                    )
+                    .await
+                }
+                // Raw fetch fallback: .fetch("/path", { method: "PURGE" })
+                "fetch" => crate::runtime::builtins::http_client::call_fetch(&meta, args).await,
+                // Named endpoint: .getCustomer({ params: { id: "123" } })
+                _ => {
+                    crate::runtime::builtins::http_client::call_endpoint(&meta, method_name, args)
+                        .await
+                }
+            };
+            return result.map_err(RuntimeControl::Error);
+        }
+
         // QueryBuilder method dispatch: qb.where_(...).limit(10).fetch()
         if let Some(res) = receiver.as_resource()
             && res.type_name == "QueryBuilder"
@@ -3481,10 +4058,17 @@ impl Executor {
         // Detect by checking if the map has an "id" key (injected ws socket objects).
         if let Some(map) = receiver.as_map()
             && map.contains_key(&Arc::<str>::from("id"))
-            && let Some(action) = self.dispatch_ws_socket_method(method_name, args)?
         {
-            self.ws_actions.push(action);
-            return Ok(Value::null());
+            // room_size returns a value directly (not a fire-and-forget action)
+            if method_name == "room_size" || method_name == "roomSize" {
+                let room = args.first().map(|v| v.stringify()).unwrap_or_default();
+                let count = self.room_size_fn.as_ref().map(|f| f(&room)).unwrap_or(0);
+                return Ok(Value::number(count as f64));
+            }
+            if let Some(action) = self.dispatch_ws_socket_method(method_name, args)? {
+                self.ws_actions.push(action);
+                return Ok(Value::null());
+            }
         }
 
         // Fallback: builtin methods (string, list, map, number methods)
@@ -3492,8 +4076,6 @@ impl Executor {
             .map_err(RuntimeControl::Error)
     }
 
-    /// Dispatch a WebSocket socket method call (send, close, join, leave, broadcast).
-    /// Returns Some(action) if the method is a known WS operation, None otherwise.
     fn dispatch_ws_socket_method(
         &self,
         method: &str,
@@ -3539,7 +4121,14 @@ impl Executor {
                     RuntimeControl::Error("socket.broadcast() requires room name".into())
                 })?;
                 let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
-                Ok(Some(WsAction::Broadcast(room, msg)))
+                Ok(Some(WsAction::Broadcast(room, msg, false)))
+            }
+            "broadcast_all" | "broadcastAll" => {
+                let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
+                    RuntimeControl::Error("socket.broadcast_all() requires room name".into())
+                })?;
+                let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
+                Ok(Some(WsAction::Broadcast(room, msg, true)))
             }
             _ => Ok(None),
         }
@@ -3987,8 +4576,19 @@ fn member_target_hint(expr: &Expr) -> String {
 
 // ── Send-safe value conversion ────────────────────────────────
 
+const SEND_VALUE_MAX_DEPTH: usize = 128;
+
 /// Convert a runtime Value to a Send-safe SendValue for cross-thread transfer.
 pub fn value_to_send(v: &Value) -> SendValue {
+    value_to_send_with_depth(v, 0)
+}
+
+fn value_to_send_with_depth(v: &Value, depth: usize) -> SendValue {
+    if depth >= SEND_VALUE_MAX_DEPTH {
+        // Guard against cyclic or excessively deep values crossing thread boundaries.
+        return SendValue::Str(v.stringify());
+    }
+
     if v.is_null() {
         SendValue::Null
     } else if let Some(b) = v.as_bool() {
@@ -4000,12 +4600,27 @@ pub fn value_to_send(v: &Value) -> SendValue {
     } else if let Some(m) = v.as_map() {
         let pairs = m
             .iter()
-            .map(|(k, val)| (k.to_string(), value_to_send(val)))
+            .map(|(k, val)| (k.to_string(), value_to_send_with_depth(val, depth + 1)))
             .collect();
         SendValue::Map(pairs)
     } else if let Some(list) = v.as_list() {
-        let items = list.iter().map(value_to_send).collect();
+        let items = list
+            .iter()
+            .map(|item| value_to_send_with_depth(item, depth + 1))
+            .collect();
         SendValue::List(items)
+    } else if let Some(inst) = v.as_struct_instance() {
+        let fields = inst
+            .fields
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, val)| (k.to_string(), value_to_send_with_depth(val, depth + 1)))
+            .collect();
+        SendValue::Struct {
+            type_name: inst.type_name.clone(),
+            fields,
+        }
     } else {
         // Fallback: stringify
         SendValue::Str(v.stringify())
@@ -4014,6 +4629,14 @@ pub fn value_to_send(v: &Value) -> SendValue {
 
 /// Convert a Send-safe SendValue back to a runtime Value.
 pub fn send_to_value(sv: &SendValue) -> Value {
+    send_to_value_with_depth(sv, 0)
+}
+
+fn send_to_value_with_depth(sv: &SendValue, depth: usize) -> Value {
+    if depth >= SEND_VALUE_MAX_DEPTH {
+        return Value::str("<max-depth>");
+    }
+
     match sv {
         SendValue::Null => Value::null(),
         SendValue::Bool(b) => Value::bool_(*b),
@@ -4022,24 +4645,113 @@ pub fn send_to_value(sv: &SendValue) -> Value {
         SendValue::Map(pairs) => {
             let mut map = HashMap::new();
             for (k, v) in pairs {
-                map.insert(Arc::<str>::from(k.as_str()), send_to_value(v));
+                map.insert(
+                    Arc::<str>::from(k.as_str()),
+                    send_to_value_with_depth(v, depth + 1),
+                );
             }
             Value::map(map)
         }
         SendValue::List(items) => {
-            let list: Vec<Value> = items.iter().map(send_to_value).collect();
+            let list: Vec<Value> = items
+                .iter()
+                .map(|item| send_to_value_with_depth(item, depth + 1))
+                .collect();
             Value::list(list)
+        }
+        SendValue::Struct { type_name, fields } => {
+            let mut map = HashMap::new();
+            for (k, v) in fields {
+                map.insert(
+                    Arc::<str>::from(k.as_str()),
+                    send_to_value_with_depth(v, depth + 1),
+                );
+            }
+            Value::struct_instance(StructInstance {
+                type_name: type_name.clone(),
+                fields: GcCell::new(map),
+            })
         }
     }
 }
 
 /// Convert Send-safe field pairs to a Value::map for event handler dispatch.
-fn send_fields_to_value(fields: &[(String, SendValue)]) -> Value {
+pub fn send_fields_to_value(fields: &[(String, SendValue)]) -> Value {
     let mut map = HashMap::new();
     for (k, v) in fields {
         map.insert(Arc::<str>::from(k.as_str()), send_to_value(v));
     }
     Value::map(map)
+}
+
+/// Format a Value (expected to be a map with SSE wire fields) into an SSE wire frame string.
+///
+/// Recognized fields: `data` (required), `event`, `id`, `retry`.
+/// The `data` field is JSON-serialized if it's an object/array, otherwise sent as-is.
+/// Each frame is terminated with `\n\n`.
+fn format_sse_frame(val: &Value) -> String {
+    let mut frame = String::new();
+
+    let map = match val.as_map() {
+        Some(m) => m,
+        None => {
+            // If it's not a map, just send the value as data
+            frame.push_str("data: ");
+            frame.push_str(&val.stringify());
+            frame.push_str("\n\n");
+            return frame;
+        }
+    };
+
+    // event: <name>\n
+    if let Some(event_val) = map.get("event") {
+        let s = event_val.stringify();
+        if !s.is_empty() && s != "null" {
+            frame.push_str("event: ");
+            frame.push_str(&s);
+            frame.push('\n');
+        }
+    }
+
+    // id: <id>\n
+    if let Some(id_val) = map.get("id") {
+        let s = id_val.stringify();
+        if !s.is_empty() && s != "null" {
+            frame.push_str("id: ");
+            frame.push_str(&s);
+            frame.push('\n');
+        }
+    }
+
+    // retry: <ms>\n
+    if let Some(retry_val) = map.get("retry") {
+        if let Some(n) = retry_val.as_number() {
+            frame.push_str("retry: ");
+            frame.push_str(&(n as u64).to_string());
+            frame.push('\n');
+        }
+    }
+
+    // data: <payload>\n
+    if let Some(data_val) = map.get("data") {
+        let data_str = if data_val.as_map().is_some()
+            || data_val.as_list().is_some()
+            || data_val.as_struct_instance().is_some()
+        {
+            crate::runtime::builtins::json::to_json(data_val).unwrap_or_else(|_| "null".into())
+        } else {
+            data_val.stringify()
+        };
+        // SSE spec: multi-line data should be split into separate `data:` lines
+        for line in data_str.split('\n') {
+            frame.push_str("data: ");
+            frame.push_str(line);
+            frame.push('\n');
+        }
+    }
+
+    frame.push('\n'); // End of frame
+    frame
 }
 
 // ── HTML escaping ──────────────────────────────────────────────

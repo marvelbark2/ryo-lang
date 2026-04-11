@@ -1,4 +1,4 @@
-use ryo_lang::server::query::{extract_path_params, parse_query};
+use ryo::server::query::{extract_path_params, parse_query};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // QUERY STRING PARSING TESTS

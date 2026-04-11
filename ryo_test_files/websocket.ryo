@@ -5,11 +5,26 @@
 // Run:  ryo examples/server/websocket.ryo
 // Test: websocat ws://localhost:3000/ws
 
+
+event PaymentEvent {
+  amount: num
+  currency: str
+}
+
 server {  
   static "/ryo_test_files/public"
 
   get "/" (req) {
     return text("WebSocket server running — connect to /ws")
+  }
+
+  get "/order?amount&currency" {
+    emit PaymentEvent {
+      amount: to_number(amount),
+      currency: currency
+    }
+
+    return text("OK")
   }
 
   // ── Basic echo ──────────────────────────
@@ -46,6 +61,11 @@ server {
 
     on close(info) {
       socket.leave(room)
+    }
+
+    on PaymentEvent(event) {
+      let msg = $"Payment received: {event.amount} {event.currency}"
+      socket.broadcast(room, msg)
     }
 
     cleanup {

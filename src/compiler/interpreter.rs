@@ -84,6 +84,34 @@ pub trait AstPass {
         Ok(())
     }
 
+    fn on_test_decl_start(&mut self, _t: &mut TestDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_test_decl_end(&mut self, _t: &mut TestDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_fixture_decl_start(&mut self, _f: &mut FixtureDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_fixture_decl_end(&mut self, _f: &mut FixtureDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_middleware_decl_start(&mut self, _m: &mut MiddlewareDeclTop) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_middleware_decl_end(&mut self, _m: &mut MiddlewareDeclTop) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    fn on_provider_decl_start(&mut self, _p: &mut ProviderDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_provider_decl_end(&mut self, _p: &mut ProviderDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     /// Fired on a Call expression whose callee is a plain identifier.
     /// `call_id` is the ExprId of the Call node itself.
     fn on_call_ident(&mut self, _call_id: ExprId, _sp: Span, _name: &str) -> Result<(), Self::Err> {
@@ -141,6 +169,38 @@ pub trait AstPass {
     fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
         Ok(())
     }
+
+    fn on_map_entry(
+        &mut self,
+        _span: Span,
+        _key: &crate::compiler::ast::MapKey,
+        _value: &Expr,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_list_element(&mut self, _span: Span, _value: &Expr) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_struct_init_field(
+        &mut self,
+        _span: Span,
+        _field: &str,
+        _value: &Expr,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_let_init(&mut self, _span: Span, _name: &str, _init: &Expr) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_field_assign(&mut self, _span: Span, _obj: &Expr, _field: &str) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_index_assign(&mut self, _span: Span, _obj: &Expr) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_method_call(&mut self, _span: Span, _obj: &Expr, _method: &str) -> Result<(), Self::Err> {
+        Ok(())
+    }
 }
 
 pub struct Interpreter<'a, P: AstPass> {
@@ -169,6 +229,37 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         for m in &mut p.methods {
             self.walk_method_decl(m)?;
         }
+        for t in &mut p.tests {
+            self.walk_test_decl(t)?;
+        }
+        for f in &mut p.fixtures {
+            self.walk_fixture_decl(f)?;
+        }
+        // Walk client header expressions so the resolver can validate them.
+        for c in &p.clients {
+            self.walk_expr(&c.base_url)?;
+            for (_key, val_expr) in &c.headers {
+                self.walk_expr(val_expr)?;
+            }
+        }
+        // Pre-register state variable names so middleware/provider bodies
+        // can reference `state` even though the full server block hasn't
+        // been walked yet.
+        for sv in &p.server.state {
+            self.pass.on_state_var(&sv.name)?;
+        }
+        // Walk top-level middleware declaration bodies
+        for mw in &mut p.middleware_decls {
+            self.pass.on_middleware_decl_start(mw)?;
+            self.walk_block(&mw.body)?;
+            self.pass.on_middleware_decl_end(mw)?;
+        }
+        // Walk top-level provider declaration bodies
+        for prov in &mut p.providers {
+            self.pass.on_provider_decl_start(prov)?;
+            self.walk_block(&prov.body)?;
+            self.pass.on_provider_decl_end(prov)?;
+        }
         self.walk_server(&mut p.server)?;
         self.pass.on_program_end(p)?;
         Ok(())
@@ -187,8 +278,11 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         for ws in &mut s.ws_routes {
             self.walk_ws_route(ws)?;
         }
-        for mw in &mut s.middlewares {
-            self.walk_fn(&mut mw.handler)?;
+        // Walk middleware reference arguments (no bodies here — those are in top-level decls)
+        for mw in &s.middlewares {
+            for arg in &mw.args {
+                self.walk_expr(arg)?;
+            }
         }
         self.pass.on_server_end(s)?;
         Ok(())
@@ -245,6 +339,24 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         self.pass.on_method_decl_start(m)?;
         self.walk_block(&m.body)?;
         self.pass.on_method_decl_end(m)?;
+        Ok(())
+    }
+
+    fn walk_test_decl(&mut self, t: &mut TestDecl) -> Result<(), P::Err> {
+        self.pass.on_test_decl_start(t)?;
+        // Walk with_cases expressions
+        for case in &t.with_cases {
+            self.walk_expr(case)?;
+        }
+        self.walk_block(&t.body)?;
+        self.pass.on_test_decl_end(t)?;
+        Ok(())
+    }
+
+    fn walk_fixture_decl(&mut self, f: &mut FixtureDecl) -> Result<(), P::Err> {
+        self.pass.on_fixture_decl_start(f)?;
+        self.walk_block(&f.body)?;
+        self.pass.on_fixture_decl_end(f)?;
         Ok(())
     }
 
@@ -306,6 +418,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 name,
                 init,
             } => {
+                // Check if the init value violates data-only rules before walking
+                self.pass.on_let_init(*span, name, init)?;
                 // initializer expression first (so `let x = x + 1` fails if you want)
                 self.walk_expr(init)?;
                 self.pass.on_let_decl(*id, *span, name, *mutable)?;
@@ -436,6 +550,38 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 }
                 Ok(())
             }
+
+            Stmt::Assert { expr, message, .. } => {
+                self.walk_expr(expr)?;
+                if let Some(msg) = message {
+                    self.walk_expr(msg)?;
+                }
+                Ok(())
+            }
+
+            Stmt::AssertThrows {
+                expr, expected_msg, ..
+            } => {
+                self.walk_expr(expr)?;
+                if let Some(msg) = expected_msg {
+                    self.walk_expr(msg)?;
+                }
+                Ok(())
+            }
+
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
+                self.walk_expr(left)?;
+                self.walk_expr(right)?;
+                if let Some(tol) = tolerance {
+                    self.walk_expr(tol)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -461,13 +607,15 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
             List(items) => {
                 for it in items {
+                    self.pass.on_list_element(it.span, it)?;
                     self.walk_expr(it)?;
                 }
                 Ok(())
             }
 
             Map(entries) => {
-                for (_k, v) in entries {
+                for (k, v) in entries {
+                    self.pass.on_map_entry(v.span, k, v)?;
                     self.walk_expr(v)?;
                 }
                 Ok(())
@@ -487,6 +635,10 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 if let ExprKind::Ident(name) = &callee.kind {
                     self.pass.on_call_ident(e.id, e.span, name)?;
                 }
+                // Fire on_method_call for obj.method(...) so resolver can check state immutability.
+                if let ExprKind::Member(obj, method) = &callee.kind {
+                    self.pass.on_method_call(e.span, obj, method)?;
+                }
                 self.walk_expr(callee)?;
                 for a in args {
                     self.walk_expr(a)?;
@@ -504,7 +656,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 match handler {
                     CatchHandler::Block(param, b) => {
                         if let Some(name) = param {
-                            self.pass.on_lambda_start(e.span, &[name.clone()])?;
+                            self.pass
+                                .on_lambda_start(e.span, std::slice::from_ref(name))?;
                             self.walk_block(b)?;
                             self.pass.on_lambda_end(e.span)
                         } else {
@@ -513,7 +666,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                     }
                     CatchHandler::Arrow(param, ex) => {
                         if let Some(name) = param {
-                            self.pass.on_lambda_start(e.span, &[name.clone()])?;
+                            self.pass
+                                .on_lambda_start(e.span, std::slice::from_ref(name))?;
                             self.walk_expr(ex)?;
                             self.pass.on_lambda_end(e.span)
                         } else {
@@ -571,19 +725,22 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             StructInit(_name, fields) => {
-                for (_, val) in fields {
+                for (field_name, val) in fields {
+                    self.pass.on_struct_init_field(e.span, field_name, val)?;
                     self.walk_expr(val)?;
                 }
                 Ok(())
             }
 
-            FieldAssign(obj, _field, value) => {
+            FieldAssign(obj, field, value) => {
+                self.pass.on_field_assign(e.span, obj, field)?;
                 self.walk_expr(obj)?;
                 self.walk_expr(value)?;
                 Ok(())
             }
 
             IndexAssign(obj, idx, value) => {
+                self.pass.on_index_assign(e.span, obj)?;
                 self.walk_expr(obj)?;
                 self.walk_expr(idx)?;
                 self.walk_expr(value)?;

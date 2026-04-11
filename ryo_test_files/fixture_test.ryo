@@ -1,0 +1,19 @@
+fixture TestData {
+    let data = { name: "Alice", age: 30 }
+    data
+}
+
+fixture ExtendedData (base: TestData) {
+    let ext = { name: base.name, age: base.age, role: "admin" }
+    ext
+}
+
+test "fixture injection works" (data: TestData) {
+    assert data.name == "Alice"
+    assert data.age == 30
+}
+
+test "fixture composition works" (ext: ExtendedData) {
+    assert ext.name == "Alice"
+    assert ext.role == "admin"
+}

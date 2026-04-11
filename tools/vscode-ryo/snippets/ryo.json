@@ -6,22 +6,22 @@
       "  $0",
       "}"
     ],
-    "description": "Ryo server block"
+    "description": "HTTP server block"
   },
   "Server with State": {
     "prefix": "server-state",
     "body": [
       "server {",
       "  state {",
-      "    ${1:key} = ${2:value}",
+      "    ${1:db} = ${2:open(\":memory:\")}",
       "  }",
       "",
       "  get \"/\" {",
-      "    $0",
+      "    return text(\"hello\")",
       "  }",
       "}"
     ],
-    "description": "Server block with state initialization"
+    "description": "Server with state and a route"
   },
   "GET Route": {
     "prefix": "get",
@@ -30,25 +30,7 @@
       "  $0",
       "}"
     ],
-    "description": "GET route handler"
-  },
-  "GET Route with Params": {
-    "prefix": "get-params",
-    "body": [
-      "get \"${1:/path/{id}}\" {",
-      "  $0",
-      "}"
-    ],
-    "description": "GET route with URL parameters"
-  },
-  "GET Route with Query": {
-    "prefix": "get-query",
-    "body": [
-      "get \"${1:/path}?${2:param}\" {",
-      "  $0",
-      "}"
-    ],
-    "description": "GET route with query parameters"
+    "description": "HTTP GET route"
   },
   "POST Route": {
     "prefix": "post",
@@ -57,34 +39,43 @@
       "  $0",
       "}"
     ],
-    "description": "POST route with typed body"
+    "description": "HTTP POST route with body validation"
   },
   "PUT Route": {
     "prefix": "put",
     "body": [
-      "put \"${1:/path/{id}}\" body: ${2:Type} {",
+      "put \"${1:/path}\" body: ${2:Type} {",
       "  $0",
       "}"
     ],
-    "description": "PUT route handler"
+    "description": "HTTP PUT route"
   },
   "PATCH Route": {
     "prefix": "patch",
     "body": [
-      "patch \"${1:/path/{id}}\" body: ${2:Type} {",
+      "patch \"${1:/path}\" body: ${2:Type} {",
       "  $0",
       "}"
     ],
-    "description": "PATCH route handler"
+    "description": "HTTP PATCH route"
   },
   "DELETE Route": {
-    "prefix": "delete",
+    "prefix": "del",
     "body": [
-      "delete \"${1:/path/{id}}\" {",
+      "delete \"${1:/path}\" {",
       "  $0",
       "}"
     ],
-    "description": "DELETE route handler"
+    "description": "HTTP DELETE route"
+  },
+  "Route with Param": {
+    "prefix": "get-param",
+    "body": [
+      "get \"/${1:resource}/{${2:id}}\" {",
+      "  return json(${3:data})",
+      "}"
+    ],
+    "description": "GET route with path parameter"
   },
   "Function": {
     "prefix": "fn",
@@ -98,17 +89,12 @@
   "Arrow Function": {
     "prefix": "arrow",
     "body": "${1:x} => ${0:expr}",
-    "description": "Arrow function / lambda"
-  },
-  "Arrow Function Multi-param": {
-    "prefix": "arrowm",
-    "body": "(${1:a}, ${2:b}) => ${0:expr}",
-    "description": "Multi-param arrow function"
+    "description": "Arrow function expression"
   },
   "Stream Function": {
     "prefix": "streamfn",
     "body": [
-      "stream fn ${1:name}() {",
+      "stream fn ${1:name}(${2:params}) {",
       "  $0",
       "}"
     ],
@@ -117,7 +103,7 @@
   "Memo Function": {
     "prefix": "memofn",
     "body": [
-      "memo fn ${1:name}() {",
+      "memo fn ${1:name}(${2:params}) {",
       "  $0",
       "}"
     ],
@@ -130,14 +116,14 @@
       "  $0",
       "}"
     ],
-    "description": "Struct method declaration"
+    "description": "Struct method"
   },
   "Let": {
     "prefix": "let",
     "body": "let ${1:name} = ${0:value}",
     "description": "Variable declaration"
   },
-  "Let Mutable": {
+  "Let Mut": {
     "prefix": "letm",
     "body": "let mut ${1:name} = ${0:value}",
     "description": "Mutable variable declaration"
@@ -151,7 +137,7 @@
     ],
     "description": "If statement"
   },
-  "If-Else": {
+  "If Else": {
     "prefix": "ife",
     "body": [
       "if ${1:condition} {",
@@ -162,10 +148,10 @@
     ],
     "description": "If-else statement"
   },
-  "For Loop": {
+  "For In": {
     "prefix": "for",
     "body": [
-      "for ${1:item} in ${2:iterable} {",
+      "for ${1:item} in ${2:items} {",
       "  $0",
       "}"
     ],
@@ -180,7 +166,7 @@
     ],
     "description": "For loop with range"
   },
-  "While Loop": {
+  "While": {
     "prefix": "while",
     "body": [
       "while ${1:condition} {",
@@ -196,7 +182,7 @@
       "  $0",
       "}"
     ],
-    "description": "Infinite loop (use break to exit)"
+    "description": "Infinite loop"
   },
   "Match": {
     "prefix": "match",
@@ -206,245 +192,264 @@
       "  _ => ${0:default}",
       "}"
     ],
-    "description": "Match expression"
+    "description": "Pattern matching"
   },
-  "Type": {
-    "prefix": "type",
+  "Catch": {
+    "prefix": "catch",
+    "body": "catch => ${0:null}",
+    "description": "Error catch fallback"
+  },
+  "Catch Block": {
+    "prefix": "catchb",
     "body": [
-      "type ${1:Name} {",
-      "  ${2:field}: ${3:string}",
+      "catch(${1:e}) {",
       "  $0",
       "}"
     ],
-    "description": "Type declaration"
+    "description": "Error catch block"
   },
   "Struct": {
     "prefix": "struct",
     "body": [
       "struct ${1:Name} {",
-      "  ${2:field}: ${3:num},",
-      "  $0",
+      "  ${2:field}: ${3:type}",
       "}"
     ],
     "description": "Struct declaration"
+  },
+  "Type": {
+    "prefix": "type",
+    "body": [
+      "type ${1:Name} {",
+      "  ${2:field}: ${3:type}",
+      "}"
+    ],
+    "description": "Type declaration"
   },
   "Event": {
     "prefix": "event",
     "body": [
       "event ${1:Name} {",
-      "  ${2:field}: ${3:str}",
-      "",
-      "  on (e) {",
+      "  ${2:field}: ${3:type}",
+      "  on (${4:e}) {",
       "    $0",
       "  }",
       "}"
     ],
-    "description": "Event declaration with handler"
+    "description": "Domain event"
   },
-  "Event Handler": {
-    "prefix": "on",
-    "body": [
-      "on (${1:e}) {",
-      "  $0",
-      "}"
-    ],
-    "description": "Event handler"
-  },
-  "Event Handler Where": {
-    "prefix": "onw",
-    "body": [
-      "on (${1:e}) where ${2:condition} {",
-      "  $0",
-      "}"
-    ],
-    "description": "Event handler with where clause"
-  },
-  "Event Pipeline": {
-    "prefix": "onp",
-    "body": [
-      "on (${1:e})",
-      "  |> filter(x => ${2:condition})",
-      "  |> map(x => ${3:transform})",
-      "  |> each(x => ${0:action})"
-    ],
-    "description": "Event handler with pipeline"
-  },
-  "Emit": {
+  "Emit Event": {
     "prefix": "emit",
-    "body": [
-      "emit ${1:EventName} {",
-      "  ${2:field}: ${0:value}",
-      "}"
-    ],
-    "description": "Emit an event"
+    "body": "emit ${1:EventName} { ${0:fields} }",
+    "description": "Emit domain event"
+  },
+  "Import": {
+    "prefix": "imp",
+    "body": "import { ${1:name} } from \"${2:module}\"",
+    "description": "Import statement"
+  },
+  "Import Module": {
+    "prefix": "impm",
+    "body": "import ${1:name} from \"${2:./module}\"",
+    "description": "Import module"
+  },
+  "Import SQLite": {
+    "prefix": "impsql",
+    "body": "import { open } from \"std/db/sqlite\"",
+    "description": "Import SQLite"
   },
   "HTML Block": {
     "prefix": "html",
     "body": [
       "html {",
-      "  $0",
+      "  <${1:div}>",
+      "    $0",
+      "  </${1:div}>",
       "}"
     ],
     "description": "HTML template block"
   },
-  "HTML Page": {
-    "prefix": "htmlpage",
-    "body": [
-      "return html {",
-      "  <html>",
-      "  <head>",
-      "    <meta charset=\"utf-8\" />",
-      "    <title>${1:Title}</title>",
-      "  </head>",
-      "  <body>",
-      "    $0",
-      "  </body>",
-      "  </html>",
-      "}"
-    ],
-    "description": "Full HTML page template"
-  },
-  "HTML Component": {
-    "prefix": "component",
-    "body": [
-      "fn ${1:Name}(${2:props}, children) {",
-      "  return html {",
-      "    <div class=\"${3:class}\">",
-      "      $0",
-      "    </div>",
-      "  }",
-      "}"
-    ],
-    "description": "HTML component function"
-  },
-  "Catch Error": {
-    "prefix": "catch",
-    "body": [
-      "catch(e) {",
-      "  $0",
-      "}"
-    ],
-    "description": "Catch error block"
-  },
-  "Catch Fallback": {
-    "prefix": "catchf",
-    "body": "catch => ${0:null}",
-    "description": "Catch with fallback value"
-  },
-  "Import": {
-    "prefix": "import",
-    "body": "import ${1:name} from \"${0:module}\"",
-    "description": "Import statement"
-  },
-  "Import Destructured": {
-    "prefix": "importd",
-    "body": "import { ${1:name} } from \"${0:module}\"",
-    "description": "Import with destructuring"
-  },
-  "Pipeline": {
-    "prefix": "pipe",
-    "body": "${1:source} |> ${2:transform}(${0:args})",
-    "description": "Pipeline operator"
-  },
-  "Pipeline Chain": {
-    "prefix": "pipec",
-    "body": [
-      "${1:source}",
-      "  |> ${2:filter}(x => ${3:condition})",
-      "  |> ${4:map}(x => ${5:transform})",
-      "  |> ${0:collect}()"
-    ],
-    "description": "Chained pipeline"
-  },
-  "Return JSON": {
-    "prefix": "rjson",
-    "body": "return json(${0:data})",
-    "description": "Return JSON response"
-  },
-  "Return JSON Status": {
-    "prefix": "rjsons",
-    "body": "return json(${1:data}, ${0:status})",
-    "description": "Return JSON with status code"
-  },
-  "Return HTML": {
-    "prefix": "rhtml",
-    "body": [
-      "return html {",
-      "  $0",
-      "}"
-    ],
-    "description": "Return HTML response"
-  },
-  "Return Text": {
-    "prefix": "rtext",
-    "body": "return text(${0:message})",
-    "description": "Return text response"
-  },
-  "Stream Return": {
-    "prefix": "stream",
-    "body": [
-      "return stream {",
-      "  $0",
-      "}"
-    ],
-    "description": "Return stream block"
-  },
-  "Null Coalesce": {
-    "prefix": "nc",
-    "body": "${1:value} ?? ${0:default}",
-    "description": "Null coalescing operator"
-  },
   "Print": {
-    "prefix": "print",
+    "prefix": "pr",
     "body": "print(${0:value})",
-    "description": "Print to console"
+    "description": "Print to stdout"
   },
   "Print Interpolated": {
-    "prefix": "printi",
-    "body": "print($$\"${0:message}\")",
-    "description": "Print interpolated string"
+    "prefix": "pri",
+    "body": "print($\"${0:text}\")",
+    "description": "Print with string interpolation"
+  },
+  "JSON Response": {
+    "prefix": "rjson",
+    "body": "return json(${1:data}${2:, ${3:200}})",
+    "description": "Return JSON response"
+  },
+  "Text Response": {
+    "prefix": "rtext",
+    "body": "return text(${0:\"hello\"})",
+    "description": "Return text response"
+  },
+  "Pipe Chain": {
+    "prefix": "pipe",
+    "body": [
+      "${1:data}",
+      "  |> ${2:map}(${3:x => x})",
+      "  |> ${0:collect}()"
+    ],
+    "description": "Pipe chain"
+  },
+  "Static Files": {
+    "prefix": "static",
+    "body": "static \"${0:/public}\"",
+    "description": "Serve static files"
   },
   "State Block": {
     "prefix": "state",
     "body": [
       "state {",
-      "  ${1:key} = ${0:value}",
+      "  ${1:name} = ${0:value}",
       "}"
     ],
-    "description": "Server state initialization"
+    "description": "Server state block"
   },
-  "Static Files": {
-    "prefix": "static",
-    "body": "static \"${0:path}\"",
-    "description": "Serve static files"
-  },
-  "CRUD Routes": {
-    "prefix": "crud",
+  "Middleware": {
+    "prefix": "middleware",
     "body": [
-      "// List",
-      "get \"/${1:resource}\" {",
-      "  return json(state.db.query(\"SELECT * FROM ${1:resource}\", []))",
-      "}",
-      "",
-      "// Get by ID",
-      "get \"/${1:resource}/:id\" {",
-      "  let item = state.db.query(\"SELECT * FROM ${1:resource} WHERE id = ?\", [id])",
-      "  return json(item)",
-      "}",
-      "",
-      "// Create",
-      "post \"/${1:resource}\" body: ${2:CreateType} {",
-      "  $0",
-      "  return json({ ok: true }, 201)",
-      "}",
-      "",
-      "// Delete",
-      "delete \"/${1:resource}/:id\" {",
-      "  state.db.exec(\"DELETE FROM ${1:resource} WHERE id = ?\", [id])",
-      "  return json({ deleted: true })",
+      "middleware ${1:Name} {",
+      "  ${0:// validate and call next()}",
+      "  next()",
       "}"
     ],
-    "description": "CRUD route scaffold"
+    "description": "Middleware declaration"
+  },
+  "Provider": {
+    "prefix": "provide",
+    "body": [
+      "provide ${1:Name} {",
+      "  ${0:// resolve and return value}",
+      "}"
+    ],
+    "description": "Provider declaration"
+  },
+  "Group": {
+    "prefix": "group",
+    "body": [
+      "group \"${1:/api}\" {",
+      "  use ${2:AuthGate}",
+      "",
+      "  $0",
+      "}"
+    ],
+    "description": "Route group with prefix"
+  },
+  "Use Middleware": {
+    "prefix": "use",
+    "body": "use ${0:MiddlewareName}",
+    "description": "Apply middleware"
+  },
+  "Use with Config": {
+    "prefix": "usec",
+    "body": "use ${1:Name} { ${0:config} }",
+    "description": "Apply middleware with config"
+  },
+  "Reject": {
+    "prefix": "reject",
+    "body": "reject(${1:401}, \"${0:unauthorized}\")",
+    "description": "Reject request with status"
+  },
+  "Headers Block": {
+    "prefix": "headers",
+    "body": [
+      "headers {",
+      "  \"${1:X-Custom}\": \"${0:value}\"",
+      "}"
+    ],
+    "description": "Response headers block"
+  },
+  "Cookies Block": {
+    "prefix": "cookies",
+    "body": [
+      "cookies {",
+      "  ${1:name}: {",
+      "    value: ${2:token},",
+      "    httpOnly: true",
+      "  }",
+      "}"
+    ],
+    "description": "Response cookies block"
+  },
+  "Test": {
+    "prefix": "test",
+    "body": [
+      "test \"${1:description}\" {",
+      "  $0",
+      "}"
+    ],
+    "description": "Test declaration"
+  },
+  "Test with Assert": {
+    "prefix": "testa",
+    "body": [
+      "test \"${1:description}\" {",
+      "  assert(${0:condition})",
+      "}"
+    ],
+    "description": "Test with assertion"
+  },
+  "Fixture": {
+    "prefix": "fixture",
+    "body": [
+      "fixture ${1:name} {",
+      "  $0",
+      "}"
+    ],
+    "description": "Test fixture"
+  },
+  "Assert": {
+    "prefix": "assert",
+    "body": "assert(${0:condition})",
+    "description": "Assertion"
+  },
+  "Schedule": {
+    "prefix": "schedule",
+    "body": [
+      "schedule {",
+      "  every ${1:5s} {",
+      "    $0",
+      "  }",
+      "}"
+    ],
+    "description": "Scheduled task"
+  },
+  "Cron Job": {
+    "prefix": "cron",
+    "body": [
+      "cron \"${1:0 * * * *}\" {",
+      "  $0",
+      "}"
+    ],
+    "description": "Cron scheduled task"
+  },
+  "Parallel": {
+    "prefix": "parallel",
+    "body": [
+      "let [${1:a}, ${2:b}] = parallel {",
+      "  ${3:task1()}",
+      "  ${4:task2()}",
+      "}"
+    ],
+    "description": "Parallel execution"
+  },
+  "WebSocket": {
+    "prefix": "ws",
+    "body": [
+      "ws \"${1:/socket}\" {",
+      "  on message(${2:msg}) {",
+      "    $0",
+      "  }",
+      "}"
+    ],
+    "description": "WebSocket route"
   },
   "Defer": {
     "prefix": "defer",
@@ -453,15 +458,30 @@
       "  $0",
       "}"
     ],
-    "description": "Defer block (runs on exit)"
+    "description": "Deferred execution block"
   },
-  "SQLite Open": {
-    "prefix": "dbopen",
+  "CRUD Routes": {
+    "prefix": "crud",
     "body": [
-      "import { open } from \"std/db/sqlite\"",
+      "// ${1:Resource} CRUD",
+      "get \"/${2:resources}\" {",
+      "  return json(db.query(\"SELECT * FROM ${2:resources}\") catch => [])",
+      "}",
       "",
-      "let db = open(\"${0::memory:}\")"
+      "get \"/${2:resources}/{id}\" {",
+      "  return json(db.query(\"SELECT * FROM ${2:resources} WHERE id = ?\", [id]) catch => null)",
+      "}",
+      "",
+      "post \"/${2:resources}\" body: ${1:Resource} {",
+      "  let result = db.exec(\"INSERT INTO ${2:resources} (name) VALUES (?)\", [body.name])",
+      "  return json(result, 201)",
+      "}",
+      "",
+      "delete \"/${2:resources}/{id}\" {",
+      "  db.exec(\"DELETE FROM ${2:resources} WHERE id = ?\", [id])",
+      "  return json({ deleted: true })",
+      "}"
     ],
-    "description": "Open SQLite database"
+    "description": "Full CRUD route set"
   }
 }

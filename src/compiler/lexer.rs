@@ -266,7 +266,16 @@ impl<'a> Lexer<'a> {
                         continue;
                     }
 
-                    s.push(ch as char);
+                    // Handle multi-byte UTF-8 sequences properly
+                    if ch >= 0x80 {
+                        let char_start = self.i - 1;
+                        while self.i < self.bytes.len() && (self.bytes[self.i] & 0xC0) == 0x80 {
+                            self.i += 1;
+                        }
+                        s.push_str(&self.src[char_start..self.i]);
+                    } else {
+                        s.push(ch as char);
+                    }
                 }
 
                 TokenKind::IStr(s)
@@ -296,7 +305,16 @@ impl<'a> Lexer<'a> {
                         }
                         continue;
                     }
-                    s.push(n as char);
+                    // Handle multi-byte UTF-8 sequences properly
+                    if n >= 0x80 {
+                        let char_start = self.i - 1;
+                        while self.i < self.bytes.len() && (self.bytes[self.i] & 0xC0) == 0x80 {
+                            self.i += 1;
+                        }
+                        s.push_str(&self.src[char_start..self.i]);
+                    } else {
+                        s.push(n as char);
+                    }
                 }
                 TokenKind::Str(s)
             }
@@ -429,9 +447,19 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "interface" => KwInterface,
         "headers" => KwHeaders,
         "cookies" => KwCookies,
+        "client" => KwClient,
         "schedule" => KwSchedule,
         "every" => KwEvery,
         "cron" => KwCron,
+        "test" => KwTest,
+        "fixture" => KwFixture,
+        "assert" => KwAssert,
+        "assert_approx" => KwAssertApprox,
+        "middleware" => KwMiddleware,
+        "provide" => KwProvide,
+        "group" => KwGroup,
+        "with" => KwWith,
+        "without" => KwWithout,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

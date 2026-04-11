@@ -78,11 +78,12 @@ pub unsafe extern "C" fn ryo_boot(
 
     // Parse the imports JSON: { "path": "source_text", ... }
     // and load each imported module.
-    if !imports_json.is_empty() && imports_json != "{}" {
-        if let Err(e) = module_loader.load_from_json(imports_json, &mut program) {
-            eprintln!("Boot import error: {e}");
-            return 1;
-        }
+    if !imports_json.is_empty()
+        && imports_json != "{}"
+        && let Err(e) = module_loader.load_from_json(imports_json, &mut program)
+    {
+        eprintln!("Boot import error: {e}");
+        return 1;
     }
 
     let mut res = resolver::Resolver::new();
@@ -103,8 +104,10 @@ pub unsafe extern "C" fn ryo_boot(
     let router = Arc::new(routes::Router::compile(&program));
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
 
-    // Build a single-threaded tokio runtime (same as the ryo CLI).
-    let rt = tokio::runtime::Builder::new_current_thread()
+    // Build a multi-threaded tokio runtime so WS connections (spawned with
+    // tokio::spawn) distribute across CPU cores.  HTTP handling stays on the
+    // main thread via LocalSet + spawn_local.
+    let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("failed to create tokio runtime");

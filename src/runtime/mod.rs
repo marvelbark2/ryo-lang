@@ -9,5 +9,6 @@ pub mod gc;
 pub mod jit;
 pub mod orm;
 pub mod scheduler;
+pub mod test_runner;
 pub mod value;
 pub mod value_methods;

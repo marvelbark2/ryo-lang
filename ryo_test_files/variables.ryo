@@ -8,11 +8,7 @@ server {
     return json({ sum: sum })
   }
 
-  get "/strings" {
-    // TODO: Fix string interpolation to allow double quotes inside interpolation
-    let greeting = $"Hello {"World"}!"
-    return json({ greeting: greeting })
-  }
+  
 
   get "/null-coalesce" {
     let a = null

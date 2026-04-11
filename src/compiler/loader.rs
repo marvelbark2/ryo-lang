@@ -15,6 +15,9 @@ pub struct ModuleLoader {
     loaded: HashMap<PathBuf, Program>,
     loading: HashSet<PathBuf>, // for circular import detection
     next_expr_id: u32,         // tracks the next available ExprId across all parsed modules
+    /// Embedded source text keyed by build-machine path.
+    /// Used by AOT binaries to resolve imports without filesystem access.
+    virtual_sources: HashMap<PathBuf, String>,
 }
 
 impl Default for ModuleLoader {
@@ -29,6 +32,7 @@ impl ModuleLoader {
             loaded: HashMap::new(),
             loading: HashSet::new(),
             next_expr_id: 0,
+            virtual_sources: HashMap::new(),
         }
     }
 
@@ -48,10 +52,11 @@ impl ModuleLoader {
         let imports = std::mem::take(&mut program.imports);
 
         for import in &imports {
-            let target = resolve_import_path(current_file, &import.path)?;
-            let canonical = target
-                .canonicalize()
-                .map_err(|e| format!("Cannot resolve '{}': {}", target.display(), e))?;
+            // Try filesystem resolution first; fall back to embedded lookup.
+            let canonical = match resolve_import_path(current_file, &import.path) {
+                Ok(target) => target.canonicalize().unwrap_or(target),
+                Err(_) => self.resolve_embedded_path(current_file, &import.path)?,
+            };
 
             // Circular import detection
             if self.loading.contains(&canonical) {
@@ -65,7 +70,11 @@ impl ModuleLoader {
             // Load the module if not cached
             if !self.loaded.contains_key(&canonical) {
                 self.loading.insert(canonical.clone());
-                let mut module = load_and_parse(&canonical, &mut self.next_expr_id)?;
+                let mut module = if canonical.exists() {
+                    load_and_parse(&canonical, &mut self.next_expr_id)?
+                } else {
+                    self.parse_virtual_source(&canonical)?
+                };
                 // Recursively resolve imports in the loaded module
                 self.resolve_imports(&mut module, &canonical)?;
                 self.loading.remove(&canonical);
@@ -177,33 +186,80 @@ impl ModuleLoader {
     /// Load imported modules from a JSON map `{ "path": "source_text", ... }`.
     /// Used by `ryo_boot` to resolve embedded import sources at runtime.
     pub fn load_from_json(&mut self, json: &str, program: &mut Program) -> Result<(), String> {
-        // Simple JSON parsing using serde_json (already a dependency).
         let map: std::collections::HashMap<String, String> =
             serde_json::from_str(json).map_err(|e| format!("invalid imports JSON: {e}"))?;
 
-        for (path_str, source) in &map {
+        // Store all sources as virtual — they will be parsed on demand
+        // when resolve_imports encounters them.
+        for (path_str, source) in map {
             let path = std::path::PathBuf::from(path_str);
-            if self.loaded.contains_key(&path) {
-                continue;
-            }
-            let tokens = lexer::lex_all(source)
-                .map_err(|e| format!("lex error in {path_str}: {}", e.message))?;
-            let mut p = parser::Parser::new(tokens);
-            p.set_next_expr_id(self.next_expr_id);
-            let mut module = p
-                .parse_program()
-                .map_err(|e| format!("parse error in {path_str}: {}", e.message))?;
-            self.next_expr_id = p.next_expr_id();
-            // Recursively resolve imports within this module
-            // (they should also be embedded, so this will find them in our map).
-            self.resolve_imports(&mut module, &path)?;
-            self.loaded.insert(path, module);
+            self.virtual_sources.insert(path, source);
         }
 
-        // Now that all imported modules are loaded, resolve the main program's imports.
-        // We need a synthetic path for the main program.
+        // Resolve the main program's imports. The modified resolve_imports
+        // will find embedded modules via resolve_embedded_path and load them
+        // from virtual_sources instead of the filesystem.
         let main_path = std::path::PathBuf::from("<embedded>");
         self.resolve_imports(program, &main_path)
+    }
+
+    /// Resolve an import specifier to a path using embedded/virtual sources.
+    fn resolve_embedded_path(
+        &self,
+        current_file: &Path,
+        import_path: &str,
+    ) -> Result<PathBuf, String> {
+        // For relative imports, construct the path relative to current_file
+        if import_path.starts_with("./") || import_path.starts_with("../") {
+            let base = current_file.parent().unwrap_or_else(|| Path::new("."));
+            let mut target = base.join(import_path);
+            if target.extension().is_none() {
+                target.set_extension("ryo");
+            }
+            if self.loaded.contains_key(&target) || self.virtual_sources.contains_key(&target) {
+                return Ok(target);
+            }
+        }
+
+        // Suffix match: try to find by trailing path components
+        let mut search = import_path.to_string();
+        if !search.ends_with(".ryo") {
+            search.push_str(".ryo");
+        }
+        let search = search.strip_prefix("./").unwrap_or(&search);
+
+        for key in self.loaded.keys().chain(self.virtual_sources.keys()) {
+            let key_str = key.to_string_lossy();
+            if key_str.ends_with(search)
+                && (key_str.len() == search.len()
+                    || key_str.as_bytes()[key_str.len() - search.len() - 1] == b'/')
+            {
+                return Ok(key.clone());
+            }
+        }
+
+        Err(format!(
+            "Import not found: \"{}\" (resolved to {}.ryo)",
+            import_path, import_path
+        ))
+    }
+
+    /// Parse a module from virtual sources (embedded in the AOT binary).
+    fn parse_virtual_source(&mut self, path: &Path) -> Result<Program, String> {
+        let source = self
+            .virtual_sources
+            .get(path)
+            .ok_or_else(|| format!("Cannot load module: {}", path.display()))?
+            .clone();
+        let tokens = lexer::lex_all(&source)
+            .map_err(|e| format!("lex error in {}: {}", path.display(), e.message))?;
+        let mut p = parser::Parser::new(tokens);
+        p.set_next_expr_id(self.next_expr_id);
+        let module = p
+            .parse_program()
+            .map_err(|e| format!("parse error in {}: {}", path.display(), e.message))?;
+        self.next_expr_id = p.next_expr_id();
+        Ok(module)
     }
 }
 
@@ -452,6 +508,25 @@ fn collect_stmt_dependencies(
                         );
                     }
                 }
+            }
+        }
+        Stmt::Assert { expr, message, .. } => {
+            collect_expr_dependencies(expr, module, closure, pending_functions, pending_events);
+            if let Some(msg) = message {
+                collect_expr_dependencies(msg, module, closure, pending_functions, pending_events);
+            }
+        }
+        Stmt::AssertThrows { expr, expected_msg, .. } => {
+            collect_expr_dependencies(expr, module, closure, pending_functions, pending_events);
+            if let Some(msg) = expected_msg {
+                collect_expr_dependencies(msg, module, closure, pending_functions, pending_events);
+            }
+        }
+        Stmt::AssertApprox { left, right, tolerance, .. } => {
+            collect_expr_dependencies(left, module, closure, pending_functions, pending_events);
+            collect_expr_dependencies(right, module, closure, pending_functions, pending_events);
+            if let Some(tol) = tolerance {
+                collect_expr_dependencies(tol, module, closure, pending_functions, pending_events);
             }
         }
     }

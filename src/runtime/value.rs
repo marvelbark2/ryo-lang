@@ -1,15 +1,404 @@
 use std::any::Any;
+use std::cell::UnsafeCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use super::gc;
 use crate::compiler::ast::Block;
 use crate::runtime::env::Env;
 
+// ── GcCell: zero-cost Mutex replacement for single-threaded runtime ─────────
+//
+// The ryo server runs on a single-threaded tokio `LocalSet`. All `Value`
+// access is confined to that thread, so real Mutex locking is pure overhead.
+// GcCell wraps UnsafeCell with a Mutex-compatible API (`.lock().unwrap()`)
+// so every call site works unchanged, but the cost drops from ~25ns to ~0ns.
+
+pub struct GcCell<T>(UnsafeCell<T>);
+
+// SAFETY: Values are only accessed from a single-threaded LocalSet.
+// The existing `unsafe impl Send/Sync for Value` already asserts this.
+unsafe impl<T> Send for GcCell<T> {}
+unsafe impl<T> Sync for GcCell<T> {}
+
+impl<T: fmt::Debug> fmt::Debug for GcCell<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let val = unsafe { &*self.0.get() };
+        f.debug_tuple("GcCell").field(val).finish()
+    }
+}
+
+impl<T> GcCell<T> {
+    #[inline(always)]
+    pub fn new(val: T) -> Self {
+        GcCell(UnsafeCell::new(val))
+    }
+
+    /// API-compatible with `Mutex::lock()` so `.lock().unwrap()` works unchanged.
+    #[inline(always)]
+    pub fn lock(&self) -> Result<GcCellGuard<'_, T>, GcPoisonError> {
+        Ok(GcCellGuard(&self.0))
+    }
+
+    /// Direct mutable access (no guard). Used in Drop path.
+    #[inline(always)]
+    pub fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut()
+    }
+}
+
+/// RAII guard for `GcCell`, drop-in replacement for `MutexGuard`.
+pub struct GcCellGuard<'a, T>(&'a UnsafeCell<T>);
+
+impl<T> std::ops::Deref for GcCellGuard<'_, T> {
+    type Target = T;
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        unsafe { &*self.0.get() }
+    }
+}
+
+impl<T> std::ops::DerefMut for GcCellGuard<'_, T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { &mut *self.0.get() }
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for GcCellGuard<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl<T> Drop for GcCellGuard<'_, T> {
+    #[inline(always)]
+    fn drop(&mut self) {
+        // intentional no-op: exists so explicit `drop(guard)` doesn't trigger clippy::drop_non_drop
+    }
+}
+
+/// Placeholder error type — never produced, but lets `.lock().unwrap()` compile.
+#[derive(Debug)]
+pub struct GcPoisonError;
+
 /// Shared reference-counted string, used as map keys.
 pub type RcStr = Arc<str>;
+
+// ── Tier 3: HashMap pool ────────────────────────────────────────────────────
+//
+// Thread-local pool of cleared-but-capacity-bearing HashMaps.  When a
+// `Heap::Map` is dropped the backing HashMap is returned to the pool instead
+// of being deallocated, so the next `Value::map()` can reuse the allocation.
+
+const MAX_MAP_POOL: usize = 64;
+
+thread_local! {
+    static MAP_POOL: std::cell::RefCell<Vec<HashMap<RcStr, Value>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+// ── Small-map optimisation: Vec for ≤8 entries, HashMap above ───────────────
+
+const SMALL_MAP_MAX: usize = 8;
+
+/// A map that uses a flat `Vec` for small sizes (≤8 entries) and promotes to
+/// `HashMap` when it grows beyond that threshold.  Eliminates SipHash overhead
+/// for the common 3-field response maps.
+#[derive(Debug)]
+pub enum RyoMap {
+    Small(Vec<(RcStr, Value)>),
+    Large(HashMap<RcStr, Value>),
+}
+
+impl RyoMap {
+    #[inline]
+    pub fn new() -> Self {
+        RyoMap::Small(Vec::new())
+    }
+
+    #[inline]
+    pub fn with_capacity(n: usize) -> Self {
+        if n <= SMALL_MAP_MAX {
+            RyoMap::Small(Vec::with_capacity(n))
+        } else {
+            RyoMap::Large(HashMap::with_capacity(n))
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        match self {
+            RyoMap::Small(v) => v.len(),
+            RyoMap::Large(m) => m.len(),
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        match self {
+            RyoMap::Small(v) => v.is_empty(),
+            RyoMap::Large(m) => m.is_empty(),
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        match self {
+            RyoMap::Small(v) => {
+                for (k, val) in v {
+                    if k.as_ref() == key {
+                        return Some(val);
+                    }
+                }
+                None
+            }
+            RyoMap::Large(m) => m.get(key),
+        }
+    }
+
+    #[inline]
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+
+    #[inline]
+    pub fn insert(&mut self, key: RcStr, value: Value) {
+        match self {
+            RyoMap::Small(v) => {
+                for (k, existing) in v.iter_mut() {
+                    if k.as_ref() == key.as_ref() {
+                        *existing = value;
+                        return;
+                    }
+                }
+                if v.len() >= SMALL_MAP_MAX {
+                    let mut map: HashMap<RcStr, Value> = v.drain(..).collect();
+                    map.insert(key, value);
+                    *self = RyoMap::Large(map);
+                } else {
+                    v.push((key, value));
+                }
+            }
+            RyoMap::Large(m) => {
+                m.insert(key, value);
+            }
+        }
+    }
+
+    #[inline]
+    pub fn reserve(&mut self, additional: usize) {
+        match self {
+            RyoMap::Small(v) => {
+                if v.len() + additional > SMALL_MAP_MAX {
+                    let mut map = HashMap::with_capacity(v.len() + additional);
+                    for (k, val) in v.drain(..) {
+                        map.insert(k, val);
+                    }
+                    *self = RyoMap::Large(map);
+                } else {
+                    v.reserve(additional);
+                }
+            }
+            RyoMap::Large(m) => m.reserve(additional),
+        }
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        match self {
+            RyoMap::Small(v) => v.clear(),
+            RyoMap::Large(m) => m.clear(),
+        }
+    }
+
+    #[inline]
+    pub fn iter(&self) -> RyoMapIter<'_> {
+        match self {
+            RyoMap::Small(v) => RyoMapIter::Small(v.iter()),
+            RyoMap::Large(m) => RyoMapIter::Large(m.iter()),
+        }
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &RcStr> + '_ {
+        self.iter().map(|(k, _)| k)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Value> + '_ {
+        self.iter().map(|(_, v)| v)
+    }
+}
+
+impl Clone for RyoMap {
+    fn clone(&self) -> Self {
+        match self {
+            RyoMap::Small(v) => RyoMap::Small(v.clone()),
+            RyoMap::Large(m) => RyoMap::Large(m.clone()),
+        }
+    }
+}
+
+impl Default for RyoMap {
+    fn default() -> Self {
+        RyoMap::new()
+    }
+}
+
+impl From<HashMap<RcStr, Value>> for RyoMap {
+    fn from(m: HashMap<RcStr, Value>) -> Self {
+        if m.len() <= SMALL_MAP_MAX {
+            RyoMap::Small(m.into_iter().collect())
+        } else {
+            RyoMap::Large(m)
+        }
+    }
+}
+
+// ── RyoMap iterators ────────────────────────────────────────────────────────
+
+pub enum RyoMapIter<'a> {
+    Small(std::slice::Iter<'a, (RcStr, Value)>),
+    Large(std::collections::hash_map::Iter<'a, RcStr, Value>),
+}
+
+impl<'a> Iterator for RyoMapIter<'a> {
+    type Item = (&'a RcStr, &'a Value);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            RyoMapIter::Small(it) => it.next().map(|(k, v)| (k, v)),
+            RyoMapIter::Large(it) => it.next(),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            RyoMapIter::Small(it) => it.size_hint(),
+            RyoMapIter::Large(it) => it.size_hint(),
+        }
+    }
+}
+
+pub enum RyoMapIntoIter {
+    Small(std::vec::IntoIter<(RcStr, Value)>),
+    Large(std::collections::hash_map::IntoIter<RcStr, Value>),
+}
+
+impl Iterator for RyoMapIntoIter {
+    type Item = (RcStr, Value);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            RyoMapIntoIter::Small(it) => it.next(),
+            RyoMapIntoIter::Large(it) => it.next(),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            RyoMapIntoIter::Small(it) => it.size_hint(),
+            RyoMapIntoIter::Large(it) => it.size_hint(),
+        }
+    }
+}
+
+impl IntoIterator for RyoMap {
+    type Item = (RcStr, Value);
+    type IntoIter = RyoMapIntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match self {
+            RyoMap::Small(v) => RyoMapIntoIter::Small(v.into_iter()),
+            RyoMap::Large(m) => RyoMapIntoIter::Large(m.into_iter()),
+        }
+    }
+}
+
+// ── Request-scoped arena allocator ──────────────────────────────────────────
+//
+// A per-request bump arena (bumpalo::Bump) that replaces individual Arc<Heap>
+// allocations with ~2ns pointer bumps.  Arena values carry ARENA_BIT in the
+// NaN-boxed u64 so Clone is a bit-copy (no refcount) and Drop is a no-op.
+// At request end, `arena_reset()` runs destructors on contained data (HashMap,
+// Vec, String) then frees the arena in bulk.
+
+/// A request-scoped bump arena with a destructor list.
+pub(crate) struct RequestArena {
+    bump: bumpalo::Bump,
+    /// Raw pointers to arena-allocated `Heap` objects that need Drop for their
+    /// inner data (HashMap, Vec, String).  The `Heap` enum shell itself lives
+    /// in the bump arena and is freed on reset.
+    drop_list: Vec<*mut Heap>,
+}
+
+impl RequestArena {
+    fn new() -> Self {
+        RequestArena {
+            bump: bumpalo::Bump::new(),
+            drop_list: Vec::with_capacity(256),
+        }
+    }
+
+    #[inline]
+    fn alloc(&mut self, heap: Heap) -> *const Heap {
+        let ptr: &mut Heap = self.bump.alloc(heap);
+        let raw = ptr as *mut Heap;
+        self.drop_list.push(raw);
+        raw as *const Heap
+    }
+
+    fn reset(&mut self) {
+        // Phase 1: run destructors on contained data (HashMap/Vec/String)
+        // but not the Heap enum shell (arena owns that memory).
+        for &ptr in &self.drop_list {
+            // SAFETY: each ptr was allocated in this arena and hasn't been
+            // freed yet.  drop_in_place runs Heap's Drop (which recycles
+            // HashMaps to MAP_POOL and frees Strings/Vecs) then Rust's drop
+            // glue for the inner fields.
+            unsafe {
+                std::ptr::drop_in_place(ptr);
+            }
+        }
+        self.drop_list.clear();
+        // Phase 2: free all arena memory in one shot.
+        self.bump.reset();
+    }
+}
+
+thread_local! {
+    static REQUEST_ARENA: std::cell::RefCell<RequestArena> =
+        std::cell::RefCell::new(RequestArena::new());
+    /// When true, `Value::map/str/list` allocate from the arena instead of Arc.
+    pub static ARENA_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Reset the thread-local request arena, freeing all arena-allocated Values.
+/// Called at the end of each server request.
+#[inline]
+pub fn arena_reset() {
+    REQUEST_ARENA.with(|a| a.borrow_mut().reset());
+}
+
+/// Enable arena allocation for the duration of `f`, then reset the arena.
+/// Returns `f`'s result, which must not contain arena-backed Values (the
+/// caller is responsible for serializing all data before returning).
+#[inline]
+pub fn with_arena<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    ARENA_ACTIVE.with(|a| a.set(true));
+    let result = f();
+    ARENA_ACTIVE.with(|a| a.set(false));
+    arena_reset();
+    result
+}
 
 // NaN-boxing bit layout
 //
@@ -25,8 +414,13 @@ pub type RcStr = Arc<str>;
 //   TAG_FALSE = QNAN | 2
 //   TAG_TRUE  = QNAN | 3
 //
-// Heap objects (Rc<Heap>, pointer in lower 48 bits):
+// Heap objects (Arc<Heap>, pointer in lower 48 bits):
 //   HEAP_BITS = QNAN | SIGN_BIT
+//
+// Arena heap objects (pointer in lower 48 bits, bit 48 set):
+//   HEAP_BITS | ARENA_BIT
+//   Bits 48-49 are free (not in QNAN and above PTR_MASK).
+//   Bit 48 distinguishes arena-backed (no refcount) from Arc-backed.
 
 const QNAN: u64 = 0x7FFC_0000_0000_0000;
 const SIGN_BIT: u64 = 0x8000_0000_0000_0000;
@@ -38,13 +432,16 @@ const TAG_TRUE: u64 = QNAN | 3;
 const HEAP_BITS: u64 = QNAN | SIGN_BIT;
 const PTR_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
+/// Bit 48: marks a heap Value as arena-allocated (no Arc refcount).
+const ARENA_BIT: u64 = 1 << 48;
+
 // Heap object behind a single Arc<Heap>
 
 #[derive(Debug)]
 pub enum Heap {
     Str(String),
-    List(Mutex<Vec<Value>>),
-    Map(Mutex<HashMap<RcStr, Value>>),
+    List(GcCell<Vec<Value>>),
+    Map(GcCell<RyoMap>),
     Response(Response),
     Stream(StreamDef),
     Lambda(LambdaDef),
@@ -58,8 +455,8 @@ pub enum Heap {
 impl Clone for Heap {
     fn clone(&self) -> Self {
         match self {
-            Heap::List(m) => Heap::List(Mutex::new(m.lock().unwrap().clone())),
-            Heap::Map(m) => Heap::Map(Mutex::new(m.lock().unwrap().clone())),
+            Heap::List(m) => Heap::List(GcCell::new(m.lock().unwrap().clone())),
+            Heap::Map(m) => Heap::Map(GcCell::new(m.lock().unwrap().clone())),
             Heap::StructInstance(si) => Heap::StructInstance(si.clone()),
             Heap::Resource(r) => Heap::Resource(r.clone()),
             Heap::Str(s) => Heap::Str(s.clone()),
@@ -69,6 +466,29 @@ impl Clone for Heap {
             Heap::LazyStream(ls) => Heap::LazyStream(ls.clone()),
             Heap::Module(m) => Heap::Module(m.clone()),
             Heap::Html(s) => Heap::Html(s.clone()),
+        }
+    }
+}
+
+// ── Tier 3: Reclaim HashMap allocations on drop ─────────────────────
+
+impl Drop for Heap {
+    fn drop(&mut self) {
+        if let Heap::Map(cell) = self {
+            let ryo_map = cell.get_mut();
+            ryo_map.clear();
+            // Only pool Large variant HashMaps for reuse
+            if matches!(ryo_map, RyoMap::Large(_)) {
+                MAP_POOL.with(|pool| {
+                    if let Ok(mut p) = pool.try_borrow_mut()
+                        && p.len() < MAX_MAP_POOL
+                    {
+                        if let RyoMap::Large(m) = std::mem::take(ryo_map) {
+                            p.push(m);
+                        }
+                    }
+                });
+            }
         }
     }
 }
@@ -83,6 +503,31 @@ impl Heap {
             self,
             Heap::List(_) | Heap::Map(_) | Heap::StructInstance(_) | Heap::Resource(_)
         )
+    }
+
+    /// Returns true if any child value is itself a GC container.
+    /// Leaf containers (no nested containers) skip GC registration (Tier 1).
+    #[inline]
+    pub fn has_gc_children(&self) -> bool {
+        match self {
+            Heap::List(m) => {
+                let list = m.lock().unwrap();
+                list.iter().any(|v| v.is_gc_container_value())
+            }
+            Heap::Map(m) => {
+                let map = m.lock().unwrap();
+                map.values().any(|v| v.is_gc_container_value())
+            }
+            Heap::StructInstance(s) => {
+                let fields = s.fields.lock().unwrap();
+                fields.values().any(|v| v.is_gc_container_value())
+            }
+            Heap::Resource(r) => {
+                let fields = r.fields.lock().unwrap();
+                fields.values().any(|v| v.is_gc_container_value())
+            }
+            _ => false,
+        }
     }
 
     /// Visit every `Value` reachable from this container (one level deep).
@@ -140,14 +585,14 @@ impl Heap {
 #[derive(Debug)]
 pub struct StructInstance {
     pub type_name: String,
-    pub fields: Mutex<HashMap<RcStr, Value>>,
+    pub fields: GcCell<HashMap<RcStr, Value>>,
 }
 
 impl Clone for StructInstance {
     fn clone(&self) -> Self {
         StructInstance {
             type_name: self.type_name.clone(),
-            fields: Mutex::new(self.fields.lock().unwrap().clone()),
+            fields: GcCell::new(self.fields.lock().unwrap().clone()),
         }
     }
 }
@@ -155,7 +600,7 @@ impl Clone for StructInstance {
 #[derive(Debug)]
 pub struct ResourceDef {
     pub type_name: String,                               // "Socket", "File", etc.
-    pub fields: Mutex<HashMap<RcStr, Value>>,            // host, port, connected...
+    pub fields: GcCell<HashMap<RcStr, Value>>,           // host, port, connected...
     pub handle: Arc<Mutex<Option<Box<dyn Any + Send>>>>, // the actual OS resource
 }
 
@@ -163,7 +608,7 @@ impl Clone for ResourceDef {
     fn clone(&self) -> Self {
         ResourceDef {
             type_name: self.type_name.clone(),
-            fields: Mutex::new(self.fields.lock().unwrap().clone()),
+            fields: GcCell::new(self.fields.lock().unwrap().clone()),
             handle: Arc::clone(&self.handle), // share the underlying resource
         }
     }
@@ -269,17 +714,32 @@ impl Value {
 
     #[inline]
     pub fn str<S: AsRef<str>>(s: S) -> Self {
-        Self::from_heap(Heap::Str(s.as_ref().to_owned()))
+        let heap = Heap::Str(s.as_ref().to_owned());
+        if ARENA_ACTIVE.with(|a| a.get()) {
+            Self::from_arena_heap(heap)
+        } else {
+            Self::from_heap(heap)
+        }
     }
 
     #[inline]
     pub fn list(v: Vec<Value>) -> Self {
-        Self::from_heap(Heap::List(Mutex::new(v)))
+        let heap = Heap::List(GcCell::new(v));
+        if ARENA_ACTIVE.with(|a| a.get()) {
+            Self::from_arena_heap(heap)
+        } else {
+            Self::from_heap(heap)
+        }
     }
 
     #[inline]
-    pub fn map(m: HashMap<RcStr, Value>) -> Self {
-        Self::from_heap(Heap::Map(Mutex::new(m)))
+    pub fn map(m: impl Into<RyoMap>) -> Self {
+        let heap = Heap::Map(GcCell::new(m.into()));
+        if ARENA_ACTIVE.with(|a| a.get()) {
+            Self::from_arena_heap(heap)
+        } else {
+            Self::from_heap(heap)
+        }
     }
 
     #[inline]
@@ -322,6 +782,15 @@ impl Value {
         Self::from_heap(Heap::Resource(def))
     }
 
+    /// Take a recycled `HashMap` from the thread-local pool (Tier 3).
+    /// Falls back to a new empty map when the pool is empty.
+    #[inline]
+    pub fn take_pooled_map() -> HashMap<RcStr, Value> {
+        MAP_POOL
+            .with(|pool| pool.borrow_mut().pop())
+            .unwrap_or_default()
+    }
+
     #[inline]
     pub fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         match (self.kind(), other.kind()) {
@@ -336,12 +805,28 @@ impl Value {
     #[inline]
     fn from_heap(h: Heap) -> Self {
         let arc = Arc::new(h);
-        if arc.is_gc_container() {
+        // Tier 1: Only register containers that hold nested containers.
+        // Leaf containers (e.g. {ok: true, name: "bun"}) skip registration.
+        if arc.is_gc_container() && arc.has_gc_children() {
             gc::register(Arc::downgrade(&arc));
         }
         let ptr = Arc::into_raw(arc) as u64;
         debug_assert_eq!(ptr & !PTR_MASK, 0, "heap pointer exceeds 48 bits");
         Value(HEAP_BITS | ptr)
+    }
+
+    /// Allocate a Heap object in the thread-local bump arena.
+    /// The returned Value carries ARENA_BIT: Clone is a bit-copy, Drop is a
+    /// no-op.  The arena owns the memory — freed in bulk by `arena_reset()`.
+    #[inline]
+    fn from_arena_heap(h: Heap) -> Self {
+        let ptr = REQUEST_ARENA.with(|a| {
+            let mut arena = a.borrow_mut();
+            arena.alloc(h)
+        });
+        let ptr_val = ptr as u64;
+        debug_assert_eq!(ptr_val & !PTR_MASK, 0, "arena pointer exceeds 48 bits");
+        Value(HEAP_BITS | ARENA_BIT | ptr_val)
     }
 }
 
@@ -367,6 +852,29 @@ impl Value {
     pub fn is_heap(&self) -> bool {
         (self.0 & HEAP_BITS) == HEAP_BITS
     }
+
+    /// True if this value is a GC container (Map, List, StructInstance, Resource).
+    #[inline]
+    pub fn is_gc_container_value(&self) -> bool {
+        self.is_heap() && self.heap_ref().is_gc_container()
+    }
+
+    /// Register this container with the GC (leaf-container promotion).
+    /// Called when a GC-container value is inserted into a previously-leaf container.
+    pub(crate) fn gc_promote(&self) {
+        if !self.is_heap() || (self.0 & ARENA_BIT) != 0 {
+            return; // skip arena values — they have no Arc to downgrade
+        }
+        let ptr = (self.0 & PTR_MASK) as *const Heap;
+        // SAFETY: is_heap() guarantees a valid Arc<Heap> pointer.
+        // from_raw re-takes ownership; we immediately forget to keep
+        // the original refcount intact.  The Weak we create is enough.
+        let arc = unsafe { Arc::from_raw(ptr) };
+        if arc.is_gc_container() {
+            gc::register(Arc::downgrade(&arc));
+        }
+        std::mem::forget(arc);
+    }
 }
 
 // Safe extractors
@@ -382,6 +890,8 @@ impl Value {
     }
 
     #[inline(always)]
+    /// # Safety
+    /// Caller must ensure the Value contains a number (check `is_number()` first).
     pub unsafe fn as_number_unchecked(&self) -> f64 {
         f64::from_bits(self.0)
     }
@@ -421,7 +931,7 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_list(&self) -> Option<MutexGuard<'_, Vec<Value>>> {
+    pub fn as_list(&self) -> Option<GcCellGuard<'_, Vec<Value>>> {
         if !self.is_heap() {
             return None;
         }
@@ -432,7 +942,7 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_list_mut(&self) -> Option<MutexGuard<'_, Vec<Value>>> {
+    pub fn as_list_mut(&self) -> Option<GcCellGuard<'_, Vec<Value>>> {
         if !self.is_heap() {
             return None;
         }
@@ -443,7 +953,7 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_map(&self) -> Option<MutexGuard<'_, HashMap<RcStr, Value>>> {
+    pub fn as_map(&self) -> Option<GcCellGuard<'_, RyoMap>> {
         if !self.is_heap() {
             return None;
         }
@@ -454,7 +964,7 @@ impl Value {
     }
 
     #[inline]
-    pub fn as_map_mut(&self) -> Option<MutexGuard<'_, HashMap<RcStr, Value>>> {
+    pub fn as_map_mut(&self) -> Option<GcCellGuard<'_, RyoMap>> {
         if !self.is_heap() {
             return None;
         }
@@ -560,8 +1070,8 @@ pub enum ValueKind<'a> {
     Bool(bool),
     Number(f64),
     Str(&'a str),
-    List(MutexGuard<'a, Vec<Value>>),
-    Map(MutexGuard<'a, HashMap<RcStr, Value>>),
+    List(GcCellGuard<'a, Vec<Value>>),
+    Map(GcCellGuard<'a, RyoMap>),
     Response(&'a Response),
     Stream(&'a StreamDef),
     Lambda(&'a LambdaDef),
@@ -669,12 +1179,14 @@ impl Value {
 impl Clone for Value {
     #[inline]
     fn clone(&self) -> Self {
-        if self.is_heap() {
+        if self.is_heap() && (self.0 & ARENA_BIT) == 0 {
+            // Arc-backed: increment refcount.
             let ptr = (self.0 & PTR_MASK) as *const Heap;
             unsafe {
                 Arc::increment_strong_count(ptr);
             }
         }
+        // Arena-backed or non-heap: just copy bits.
         Value(self.0)
     }
 }
@@ -684,18 +1196,20 @@ impl Clone for Value {
 impl Drop for Value {
     #[inline]
     fn drop(&mut self) {
-        if self.is_heap() {
+        if self.is_heap() && (self.0 & ARENA_BIT) == 0 {
+            // Arc-backed: decrement refcount.
             let ptr = (self.0 & PTR_MASK) as *const Heap;
             unsafe {
                 drop(Arc::from_raw(ptr));
             }
         }
+        // Arena-backed: no-op — arena owns the memory.
     }
 }
 
-// SAFETY: Value's heap storage uses Arc (atomic refcount) with Mutex-protected
-// interior mutability. All shared heap objects are protected by Mutex, making
-// concurrent access from multiple threads safe.
+// SAFETY: The ryo runtime is single-threaded (tokio LocalSet).  Heap containers
+// use GcCell (UnsafeCell) instead of Mutex — safe because all access is on one
+// thread.  ResourceDef.handle still uses real Mutex for async OS handles.
 unsafe impl Send for Value {}
 unsafe impl Sync for Value {}
 
@@ -829,6 +1343,16 @@ impl Response {
         }
     }
 
+    /// Create a JSON response taking ownership of the body string (zero-copy).
+    pub fn json_owned(body: String) -> Self {
+        Self {
+            status: 200,
+            body,
+            content_type: "application/json".to_owned(),
+            redirect_location: None,
+        }
+    }
+
     pub fn redirect<S: AsRef<str>>(location: S) -> Self {
         Self {
             status: 302,
@@ -845,6 +1369,11 @@ impl Response {
             content_type: "text/plain".to_owned(),
             redirect_location: None,
         }
+    }
+
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = status;
+        self
     }
 }
 

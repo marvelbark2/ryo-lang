@@ -1,7 +1,7 @@
 use std::{collections::HashMap, net::TcpStream, sync::{Arc, Mutex}};
 use std::any::Any;
 
-use crate::runtime::value::{ResourceDef, Value};
+use crate::runtime::value::{GcCell, ResourceDef, Value};
 
 pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
@@ -26,7 +26,7 @@ fn call_connect(args: &[Value]) -> Option<Result<Value, String>> {
 
             Some(Ok(Value::resource(ResourceDef {
                 type_name: "Socket".into(),
-                fields: Mutex::new(fields),
+                fields: GcCell::new(fields),
                 handle: Arc::new(Mutex::new(Some(Box::new(stream) as Box<dyn Any + Send>))),
             })))
         }

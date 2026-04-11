@@ -1,12 +1,275 @@
-// ─── Test: Error Handling ────────────────────────────────────
+// ─── Ryo Compiler Error Examples ─────────────────────────────
+// Each section demonstrates a compile-time error enforced by Ryo.
+// The ❌ lines are commented out — uncomment one at a time to see
+// the pretty error output from `ryo run errors.ryo`.
+//
+// Scroll to the bottom for the ✅ correct patterns.
+// ─────────────────────────────────────────────────────────────
+
+
+// ═══════════════════════════════════════════════════════════════
+// 1. No Global Variables (ParseError)
+//    `let` is forbidden at the top level.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Uncomment to trigger:
+// let db_url = "sqlite:app.db"
+// let counter = 0
+
+
+// ═══════════════════════════════════════════════════════════════
+// 2. No Nested Functions (ParseError)
+//    All fn declarations must be at the top level.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Uncomment the nested fn inside calculate_total:
+// fn calculate_total_err(cart) {
+//     fn apply_tax(amount) {
+//         return amount * 1.08
+//     }
+//     return apply_tax(cart.total)
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 3. No Block-Body Lambdas (ParseError)
+//    Lambdas must be a single expression, never { ... }.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Uncomment inside route to trigger:
+// fn bad_example(items) {
+//     let names = items.map(u => {
+//         let clean = u.name.trim()
+//         return uppercase(clean)
+//     })
+//     return names
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 4. No Lambda in `let` (FunctionAsLetBinding)
+//    Cannot store a lambda or function ref in a variable.
+// ═══════════════════════════════════════════════════════════════
+
+fn double(x) { return x * 2 }
+
+// ❌ Uncomment one:
+// server {
+//   get "/lambda-let" {
+//     let f = x => x * 2
+//     return text("nope")
+//   }
+// }
+
+// ❌ Function reference in let:
+// server {
+//   get "/fn-ref-let" {
+//     let f = double
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 5. No Functions in Maps (FunctionInMap)
+//    Maps are pure data — no lambdas or fn references.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Lambda as map value:
+// server {
+//   get "/lambda-map" {
+//     let actions = {
+//       "double": x => x * 2,
+//       "negate": x => 0 - x
+//     }
+//     return text("nope")
+//   }
+// }
+
+// ❌ Function reference as map value:
+// server {
+//   get "/fn-map" {
+//     let actions = { "handler": double }
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 6. No Functions in Lists (FunctionInList)
+//    Lists are pure data — no lambdas or fn references.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Lambda in list:
+// server {
+//   get "/lambda-list" {
+//     let fns = [x => x * 2, x => x + 1]
+//     return text("nope")
+//   }
+// }
+
+// ❌ Function reference in list:
+// server {
+//   get "/fn-list" {
+//     let fns = [double]
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 7. No Functions in Struct Init (FunctionInStruct)
+//    Struct fields are pure data — use receiver methods instead.
+// ═══════════════════════════════════════════════════════════════
+
+struct Action {
+  name: str
+}
+
+// ❌ Lambda in struct field:
+// server {
+//   get "/lambda-struct" {
+//     let a = Action { name: "ok", handler: x => x + 1 }
+//     return text("nope")
+//   }
+// }
+
+// ❌ Function reference in struct field:
+// server {
+//   get "/fn-struct" {
+//     let a = Action { handler: double }
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 8. State is Immutable (ImmutableState)
+//    state { } is frozen after server startup — no mutations.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Uncomment one block at a time:
+
+// Direct reassignment:
+// server {
+//   state { counter = 0 }
+//   get "/mutate" {
+//     counter = 42
+//     return text("nope")
+//   }
+// }
+
+// Field mutation:
+// server {
+//   state { config = { theme: "light" } }
+//   get "/mutate-field" {
+//     config.theme = "dark"
+//     return text("nope")
+//   }
+// }
+
+// Index mutation:
+// server {
+//   state { config = { theme: "light" } }
+//   get "/mutate-index" {
+//     config["theme"] = "dark"
+//     return text("nope")
+//   }
+// }
+
+// Mutating method call:
+// server {
+//   state { users = [] }
+//   get "/mutate-push" {
+//     users.push("Alice")
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 9. No Body on GET Routes (InvalidBodyOnGet)
+//    GET requests don't have a body — use query params instead.
+// ═══════════════════════════════════════════════════════════════
+
+// ❌ Uncomment to trigger:
+// server {
+//   get "/search" (body: SearchQuery) {
+//     return text("nope")
+//   }
+// }
+
+
+// ═══════════════════════════════════════════════════════════════
+// ✅ THE RYO WAY — correct patterns
+// ═══════════════════════════════════════════════════════════════
+
+// ✅ Named top-level functions (flat, testable)
+fn apply_tax(amount, rate) {
+  return amount + (amount * rate)
+}
+
+fn calculate_total(cart_total) {
+  return apply_tax(cart_total, 0.08)
+}
+
+// ✅ Lambdas only inline in pipelines (single expression)
+fn format_name(u) {
+  return u.name
+}
+
+// ✅ Dispatch via match, not via map-of-functions
+fn apply_action(name, value) {
+  return match name {
+    "double" => value * 2
+    "negate" => 0 - value
+  }
+}
+
+// ✅ Structs are pure data + external methods
+struct Point {
+  x: num,
+  y: num
+}
+
+fn (self: Point) translate(dx, dy) {
+  return Point { x: self.x + dx, y: self.y + dy }
+}
+
+type HealthBody {
+  hp: num,
+  max_hp: num
+}
 
 server {
+  state {
+    version = "1.0.0"
+  }
 
-  // Simple catch fallback
+  // ✅ Use state immutably, pass deps explicitly
+  get "/health" {
+    return json({ status: "ok", version: version })
+  }
+
+  // ✅ Pure data routes
+  get "/names" {
+    let users = [{ name: "Alice" }, { name: "Bob" }]
+    return json(users)
+  }
+
+  // ✅ Match dispatch instead of function maps
+  get "/action" {
+    let result = apply_action("double", 21)
+    return json({ result: result })
+  }
+
+  // ✅ Error handling with catch
   get "/divide" {
     let x = 10
     let y = 0
     let result = (x / y) catch => null
+
+    // FIX: division by zero doesn't crash server, it does returns infinite, but json returns null for infinite values, so we check for null here to return a proper error message.
 
     if result == null {
       return json({ error: "division failed" })
@@ -14,15 +277,7 @@ server {
     return json({ result: result })
   }
 
-  // Catch block form
-  get "/catch-block" {
-    let value = (1 / 0) catch {
-      return 123
-    }
-    return json({ value: value })
-  }
-
-  // Null coalesce chaining
+  // ✅ Null coalescing
   get "/defaults" {
     let a = null
     let b = null
@@ -31,10 +286,16 @@ server {
     return json({ result: result })
   }
 
-  // Optional member + coalesce
-  get "/optional" {
-    let user = { name: "Ada" }
-    let nickname = user.nickname ?? "none"
-    return json({ nickname: nickname })
+  post "/health" body: HealthBody {
+    let health = body.hp
+    let max_health = body.max_hp
+
+    if health <= 0 {
+      return json({ status: "dead" })
+    } else if health < (max_health * 0.3) {
+      return json({ status: "critical" })
+    } else {
+      return json({ status: "healthy" })
+    }
   }
 }

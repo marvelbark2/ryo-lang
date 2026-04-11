@@ -1,16 +1,46 @@
 pub mod core;
 pub mod db;
 pub mod file;
+pub mod http_client;
 pub mod json;
 pub mod math;
 pub mod orm;
 pub mod socket;
+pub mod sys;
 pub mod time;
 
 use super::value::Value;
 
 /// Dispatch a builtin call by name. Returns `None` if the name is not a builtin.
 pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
+    // ── Middleware v2 builtins ───────────────────────────────────────────
+    // next() — middleware continuation. MVP: returns null (sequential execution).
+    // The real continuation semantics are handled by the server runtime.
+    if name == "next" {
+        return Some(Ok(Value::null()));
+    }
+    // reject(status, body) — provider rejection. Returns a Response value
+    // with the given status and body, signalling that the request should be
+    // rejected before reaching the route handler.
+    if name == "reject" {
+        let status = args
+            .first()
+            .and_then(|v| v.as_number())
+            .map(|n| n as u16)
+            .unwrap_or(403);
+        let body_str = args
+            .get(1)
+            .map(|v| v.stringify())
+            .unwrap_or_else(|| "Forbidden".to_string());
+        let resp = crate::runtime::value::Response {
+            status,
+            body: body_str,
+            content_type: "application/json".to_owned(),
+            redirect_location: None,
+        };
+        return Some(Ok(Value::response(resp)));
+    }
+
     // sleep() is async so it's handled here before the sync core::call.
     if name == "sleep" {
         if let Some(n) = args.first().and_then(|v| v.as_number()) {
@@ -32,6 +62,9 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
     if let result @ Some(_) = core::call(name, args) {
         return result;
     }
+    if let result @ Some(_) = sys::call(name, args) {
+        return result;
+    }
     if name.starts_with("__math_") {
         return math::call(name, args);
     }
@@ -41,6 +74,10 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
 
     if name.starts_with("__sqlite_") {
         return db::sqlite::call(name, args).await;
+    }
+
+    if name.starts_with("__pg_") {
+        return db::postgres::call(name, args).await;
     }
 
     if name.starts_with("__orm_") {
@@ -72,6 +109,8 @@ pub fn is_builtin(name: &str) -> bool {
             | "filter"
             | "collect"
             | "reduce"
+            | "exists"
+            | "last"
             | "sum"
             | "count"
             | "each"
@@ -82,9 +121,14 @@ pub fn is_builtin(name: &str) -> bool {
             | "memory_usage"
             | "gc"
             | "gc_count"
+            | "cpu_times"
+            | "cpu_usage"
+            | "next"
+            | "reject"
     ) || name.starts_with("__math_")
         || name.starts_with("__socket_")
         || name.starts_with("__sqlite_")
+        || name.starts_with("__pg_")
         || name.starts_with("__orm_")
         || name.starts_with("__time_")
         || name.starts_with("__file_")

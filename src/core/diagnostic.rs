@@ -1,39 +1,148 @@
+use crate::core::error::SemanticError;
 use crate::core::span::Span;
+
+// ── ANSI helpers ──────────────────────────────────────────────────────────
+const RED: &str = "\x1b[1;31m";
+const CYAN: &str = "\x1b[1;36m";
+const BOLD: &str = "\x1b[1m";
+const DIM: &str = "\x1b[2m";
+const YELLOW: &str = "\x1b[1;33m";
+const RESET: &str = "\x1b[0m";
 
 /// Print a diagnostic with source context.
 ///
-/// Example:
+/// Example output (with ANSI colors):
 ///
-///  --> app.ryo
+///   error: Use of undefined variable 'foo'
+///    --> app.ryo:12
+///     |
 ///  12 | return foo + 1
 ///     |        ^^^
-///  error: Use of undefined variable 'foo'
+///     |
+///     = hint: Did you forget to declare 'foo' with let?
 ///
 pub fn print_diagnostic(filename: &str, source: &str, span: Span, message: &str, kind: &str) {
+    print_diagnostic_full(filename, source, span, message, kind, None);
+}
+
+/// Print a semantic error with pretty formatting, given the source and filename.
+pub fn print_semantic_error(filename: &str, source: &str, err: &SemanticError) {
+    let hint = hint_for_semantic_error(err);
+    print_diagnostic_full(
+        filename,
+        source,
+        err.span,
+        &err.message,
+        &format!("{:?}", err.code),
+        hint.as_deref(),
+    );
+}
+
+/// Core diagnostic renderer with optional hint.
+pub fn print_diagnostic_full(
+    filename: &str,
+    source: &str,
+    span: Span,
+    message: &str,
+    kind: &str,
+    hint: Option<&str>,
+) {
     let (line_no, line_start, line_end) = locate_line(source, span.start);
-
     let line = &source[line_start..line_end];
+    let gutter_width = format!("{}", line_no).len().max(4);
 
-    println!(" --> {}", filename);
-    println!("{:>4} | {}", line_no, line);
+    // Error header
+    eprintln!("{RED}error[{kind}]{RESET}{BOLD}: {message}{RESET}");
 
-    // caret underline
-    let mut caret_line = String::new();
-    caret_line.push_str("     | ");
+    // File location
+    eprintln!(
+        "{:>gutter_width$}{CYAN} --> {RESET}{filename}:{line_no}",
+        "",
+        gutter_width = gutter_width
+    );
 
+    // Empty gutter line
+    eprintln!(
+        "{CYAN}{:>gutter_width$} |{RESET}",
+        "",
+        gutter_width = gutter_width
+    );
+
+    // Source line
+    eprintln!(
+        "{CYAN}{:>gutter_width$} | {RESET}{line}",
+        line_no,
+        gutter_width = gutter_width
+    );
+
+    // Caret underline
     let underline_start = span.start.saturating_sub(line_start);
     let underline_len = (span.end - span.start).max(1);
 
+    let mut carets = String::new();
     for _ in 0..underline_start {
-        caret_line.push(' ');
+        carets.push(' ');
     }
-
     for _ in 0..underline_len {
-        caret_line.push('^');
+        carets.push('^');
     }
 
-    println!("{}", caret_line);
-    println!(" {}: {}", kind, message);
+    eprintln!(
+        "{CYAN}{:>gutter_width$} | {RESET}{RED}{carets}{RESET}",
+        "",
+        gutter_width = gutter_width
+    );
+
+    // Hint (if provided)
+    if let Some(hint) = hint {
+        eprintln!(
+            "{CYAN}{:>gutter_width$} |{RESET}",
+            "",
+            gutter_width = gutter_width
+        );
+        eprintln!(
+            "{:>gutter_width$} {DIM}= {YELLOW}hint{RESET}{DIM}: {hint}{RESET}",
+            "",
+            gutter_width = gutter_width
+        );
+    }
+
+    eprintln!();
+}
+
+/// Generate context-aware hints for semantic errors.
+fn hint_for_semantic_error(err: &SemanticError) -> Option<String> {
+    use crate::core::error::SemanticErrorCode::*;
+    match err.code {
+        ImmutableState => Some(
+            "state is frozen after server startup. For mutable shared data, use a database or thread-safe types (AtomicInt, SharedMap)".into(),
+        ),
+        FunctionInMap => Some(
+            "maps are pure data — extract the logic into a top-level fn and call it directly".into(),
+        ),
+        FunctionInList => Some(
+            "lists are pure data — use a top-level fn and call it via a lambda in pipelines".into(),
+        ),
+        FunctionInStruct => Some(
+            "structs are pure data — declare methods outside the struct with receiver syntax: fn (self: Type) method() { ... }".into(),
+        ),
+        FunctionAsLetBinding => Some(
+            "lambdas cannot be stored in variables. Extract to a top-level fn and call it directly, or use inline: list.map(x => expr)".into(),
+        ),
+        UndefinedVariable => None,
+        DuplicateVariable => None,
+        ReturnOutsideFunction => Some("return can only be used inside fn or route bodies".into()),
+        InvalidServerShape => None,
+        TooManyLocals => Some("consider breaking this function into smaller functions".into()),
+        InvalidAssignmentTarget => None,
+        IllegalParallelDependency => Some(
+            "parallel tasks run concurrently — each task can only read values from the parent scope, not from sibling tasks".into(),
+        ),
+        InterfaceComplianceError => None,
+        InvalidBodyOnGet => Some(
+            "GET requests have no body. Use query parameters or path params instead".into(),
+        ),
+    }
 }
 
 /// Returns (line_number, line_start_index, line_end_index)

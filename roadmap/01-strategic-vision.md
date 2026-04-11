@@ -41,7 +41,7 @@ These are non-negotiable design decisions locked in before 1.0:
 - **Server block is first-class.** HTTP routing is a language construct, not a library call.
 - **HTML is a value type.** `html { }` blocks return typed HTML values; interpolation is always escaped by default.
 - **No implicit concurrency.** Ryo manages its own async event loop. Users write sequential code.
-- **Errors are values or expressions, not exceptions.** `catch =>` and `catch |e|` are expression-level constructs.
+- **Errors are values or expressions, not exceptions.** `catch =>` and `catch (e)` are expression-level constructs.
 - **Types are structural, not nominal.** Type compatibility is based on shape, enabling flexible composition.
 - **Null is explicit.** `?` suffix in type declarations is the only way to allow null. Undecorated fields are always required.
 

@@ -31,10 +31,10 @@ fn small() {
 }
 
 stream fn server_stats() {
-    while true {
-      emit { cpu: math.random(), ram: math.random() }
-      sleep(1000) // sleep for 1 second
-    }
+  while true {
+    emit { cpu: math.random(), ram: math.random() }
+    sleep(1000) // sleep for 1 second
+  }
 }
 
 stream fn slow_numbers() {
@@ -63,10 +63,10 @@ server {
   }
 
   get "/fibs_map" {
-      let now = clock()
-      let result = fibs() |> map(x => x * 2) |> take(10)
-      let elapsed = clock() - now
-      return json({ result: result, elapsed: elapsed })
+    let now = clock()
+    let result = fibs() |> map(x => x * 2) |> take(10)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
   }
 
   get "/stats/live" {

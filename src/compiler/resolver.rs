@@ -31,6 +31,8 @@ pub struct Resolver {
     module_aliases: HashSet<String>,
     // known server state variable names
     state_vars: HashSet<String>,
+    // known client trait names
+    client_names: HashSet<String>,
     route_injected_vars: HashSet<String>,
     in_function: bool,
     /// Names defined by sibling tasks inside the current `parallel {}` block.
@@ -57,6 +59,16 @@ pub struct Resolver {
     /// Names of structs that have a `model {}` block (ORM model names).
     /// These are treated as known identifiers so `User.find(...)` etc. resolve.
     pub model_names: HashSet<String>,
+
+    // ── Middleware v2 ─────────────────────────────────────────────────
+    /// Known top-level middleware names → param count (for validation).
+    middleware_names: HashMap<String, usize>,
+    /// Known top-level provider names.
+    provider_names: HashSet<String>,
+    /// Providers whose body references state (directly).
+    providers_use_state: HashSet<String>,
+    /// Middleware whose body references state (directly).
+    mw_use_state: HashSet<String>,
 }
 
 impl Default for Resolver {
@@ -75,6 +87,7 @@ impl Resolver {
             event_names: HashSet::new(),
             module_aliases: HashSet::new(),
             state_vars: HashSet::new(),
+            client_names: HashSet::new(),
             route_injected_vars: HashSet::new(),
             parallel_sibling_defs: HashMap::new(),
             next_slot: 0,
@@ -86,12 +99,29 @@ impl Resolver {
             fn_uses_state: HashSet::new(),
             current_route_uses_state: false,
             model_names: HashSet::new(),
+            middleware_names: HashMap::new(),
+            provider_names: HashSet::new(),
+            providers_use_state: HashSet::new(),
+            mw_use_state: HashSet::new(),
         }
     }
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
         self.check_interface_compliance(program)?;
         run_pass(program, self)
+    }
+
+    /// Walk an expression tree to see if the root identifier is `state` or a state variable.
+    /// Handles chains like `state.users`, `state.config["theme"]`, `state.users.something`.
+    fn expr_is_state_root(expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Ident(name) => name == "state",
+            ExprKind::Member(inner, _) | ExprKind::OptMember(inner, _) => {
+                Self::expr_is_state_root(inner)
+            }
+            ExprKind::Index(inner, _) => Self::expr_is_state_root(inner),
+            _ => false,
+        }
     }
 
     /// Validate that every struct which declares `implements [I1, I2, ...]` provides
@@ -218,6 +248,7 @@ impl Resolver {
 
     /// Pre-compute flat indexed arrays from the resolver HashMaps.
     /// Returns `(resolutions, call_resolutions)` as `Arc` slices for zero-copy sharing.
+    #[allow(clippy::type_complexity)]
     pub fn build_flat_arrays(&self) -> (Arc<[Option<VarRef>]>, Arc<[Option<usize>]>) {
         let max_id = self
             .resolutions
@@ -324,6 +355,11 @@ impl AstPass for Resolver {
             self.module_aliases.insert(alias.clone());
         }
 
+        // Register client trait names so `StripeAPI.getCustomer(...)` resolves
+        for c in &p.clients {
+            self.client_names.insert(c.name.clone());
+        }
+
         for (i, f) in p.functions.iter().enumerate() {
             // Optional: prevent redefining builtins
             if matches!(f.name.as_str(), "text" | "json") {
@@ -344,6 +380,18 @@ impl AstPass for Resolver {
 
             self.fn_indices.insert(f.name.clone(), i);
         }
+
+        // Register middleware names → param count
+        for mw in &p.middleware_decls {
+            self.middleware_names
+                .insert(mw.name.clone(), mw.params.len());
+        }
+
+        // Register provider names
+        for prov in &p.providers {
+            self.provider_names.insert(prov.name.clone());
+        }
+
         Ok(())
     }
 
@@ -387,6 +435,58 @@ impl AstPass for Resolver {
         Ok(())
     }
 
+    fn on_middleware_decl_start(
+        &mut self,
+        _mw: &mut crate::compiler::ast::MiddlewareDeclTop,
+    ) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        // Config params and implicit `req`/`next` are already injected as
+        // `let name = null` stmts in the body — they will be allocated
+        // as locals when the Let stmts are walked.
+        Ok(())
+    }
+
+    fn on_middleware_decl_end(
+        &mut self,
+        mw: &mut crate::compiler::ast::MiddlewareDeclTop,
+    ) -> Result<(), Self::Err> {
+        mw.local_count = self.next_slot;
+        if self.current_fn_uses_state {
+            self.mw_use_state.insert(mw.name.clone());
+        }
+        self.current_fn_uses_state = false;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_provider_decl_start(
+        &mut self,
+        _prov: &mut crate::compiler::ast::ProviderDecl,
+    ) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        // `req` is injected as `let req = null` in the body.
+        Ok(())
+    }
+
+    fn on_provider_decl_end(
+        &mut self,
+        prov: &mut crate::compiler::ast::ProviderDecl,
+    ) -> Result<(), Self::Err> {
+        prov.local_count = self.next_slot;
+        if self.current_fn_uses_state {
+            self.providers_use_state.insert(prov.name.clone());
+        }
+        self.current_fn_uses_state = false;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
     fn on_method_decl_start(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
@@ -404,6 +504,48 @@ impl AstPass for Resolver {
 
     fn on_method_decl_end(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
         m.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_test_decl_start(&mut self, t: &mut TestDecl) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        // Case binding gets a slot if parameterized
+        if let Some(ref case_name) = t.case_binding {
+            self.alloc_local(t.span, case_name)?;
+        }
+        // Fixture params get slots
+        for p in &t.params {
+            self.alloc_local(t.span, &p.name)?;
+        }
+        Ok(())
+    }
+
+    fn on_test_decl_end(&mut self, t: &mut TestDecl) -> Result<(), Self::Err> {
+        t.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_fixture_decl_start(&mut self, f: &mut FixtureDecl) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        // Fixture dependency params get slots
+        for p in &f.params {
+            self.alloc_local(f.span, &p.name)?;
+        }
+        Ok(())
+    }
+
+    fn on_fixture_decl_end(&mut self, f: &mut FixtureDecl) -> Result<(), Self::Err> {
+        f.local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
         Ok(())
@@ -488,6 +630,15 @@ impl AstPass for Resolver {
     }
 
     fn on_assign_target(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
+        // State is immutable — cannot reassign state or its variables
+        if !self.state_vars.is_empty() && (name == "state" || self.state_vars.contains(name)) {
+            return Err(sem_err(
+                sp,
+                SemanticErrorCode::ImmutableState,
+                format!("Cannot assign to '{name}': state is immutable"),
+            ));
+        }
+
         // Reserved builtins / function names can't be assignment targets
         if crate::runtime::builtins::is_reserved_builtin(name) || self.fn_indices.contains_key(name)
         {
@@ -570,6 +721,7 @@ impl AstPass for Resolver {
             || self.module_aliases.contains(name)
             || self.route_injected_vars.contains(name)
             || self.model_names.contains(name)
+            || self.client_names.contains(name)
         {
             return Ok(());
         }
@@ -583,6 +735,153 @@ impl AstPass for Resolver {
 
     fn on_state_var(&mut self, name: &str) -> Result<(), Self::Err> {
         self.state_vars.insert(name.to_string());
+        Ok(())
+    }
+
+    fn on_map_entry(&mut self, span: Span, _key: &MapKey, value: &Expr) -> Result<(), Self::Err> {
+        if matches!(value.kind, ExprKind::Lambda(..)) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::FunctionInMap,
+                "Maps cannot contain functions or lambdas. Store data only — use top-level fn declarations for behavior".to_string(),
+            ));
+        }
+        if let ExprKind::Ident(name) = &value.kind {
+            if self.fn_indices.contains_key(name.as_str()) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::FunctionInMap,
+                    format!(
+                        "Maps cannot contain function references. '{}' is a function — store data only",
+                        name
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn on_list_element(&mut self, span: Span, value: &Expr) -> Result<(), Self::Err> {
+        if matches!(value.kind, ExprKind::Lambda(..)) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::FunctionInList,
+                "Lists cannot contain lambdas. Store data only — use top-level fn declarations for behavior".to_string(),
+            ));
+        }
+        if let ExprKind::Ident(name) = &value.kind {
+            if self.fn_indices.contains_key(name.as_str()) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::FunctionInList,
+                    format!(
+                        "Lists cannot contain function references. '{}' is a function — store data only",
+                        name
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn on_struct_init_field(
+        &mut self,
+        span: Span,
+        field: &str,
+        value: &Expr,
+    ) -> Result<(), Self::Err> {
+        if matches!(value.kind, ExprKind::Lambda(..)) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::FunctionInStruct,
+                format!(
+                    "Struct field '{}' cannot contain a lambda. Structs are pure data — declare methods outside with receiver syntax",
+                    field
+                ),
+            ));
+        }
+        if let ExprKind::Ident(name) = &value.kind {
+            if self.fn_indices.contains_key(name.as_str()) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::FunctionInStruct,
+                    format!(
+                        "Struct field '{}' cannot contain function reference '{}'. Structs are pure data",
+                        field, name
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn on_let_init(&mut self, span: Span, name: &str, init: &Expr) -> Result<(), Self::Err> {
+        if matches!(init.kind, ExprKind::Lambda(..)) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::FunctionAsLetBinding,
+                format!(
+                    "Cannot store a lambda in variable '{}'. Extract to a top-level fn declaration",
+                    name
+                ),
+            ));
+        }
+        if let ExprKind::Ident(ref fn_name) = init.kind {
+            if self.fn_indices.contains_key(fn_name.as_str()) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::FunctionAsLetBinding,
+                    format!(
+                        "Cannot store function '{}' in variable '{}'. Functions are not first-class values — call them directly",
+                        fn_name, name
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn on_field_assign(&mut self, span: Span, obj: &Expr, field: &str) -> Result<(), Self::Err> {
+        if !self.state_vars.is_empty() && Self::expr_is_state_root(obj) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::ImmutableState,
+                format!(
+                    "Cannot assign to 'state.{field}': state is immutable. Use a thread-safe type (AtomicInt, SharedMap) for mutable shared data"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn on_index_assign(&mut self, span: Span, obj: &Expr) -> Result<(), Self::Err> {
+        if !self.state_vars.is_empty() && Self::expr_is_state_root(obj) {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::ImmutableState,
+                "Cannot index-assign into state: state is immutable. Use a thread-safe type (SharedMap) for mutable shared data".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn on_method_call(&mut self, span: Span, obj: &Expr, method: &str) -> Result<(), Self::Err> {
+        const MUTATING_METHODS: &[&str] = &[
+            "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "remove", "clear",
+            "insert", "set",
+        ];
+        if !self.state_vars.is_empty()
+            && MUTATING_METHODS.contains(&method)
+            && Self::expr_is_state_root(obj)
+        {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::ImmutableState,
+                format!(
+                    "Cannot call '.{method}()' on state: state is immutable. Use a thread-safe type (SharedMap, AtomicInt) for mutable shared data"
+                ),
+            ));
+        }
         Ok(())
     }
 
@@ -607,14 +906,51 @@ impl AstPass for Resolver {
         if r.cookies_type.is_some() {
             self.route_injected_vars.insert("cookies".to_string());
         }
+        if r.events_type.is_some() {
+            self.route_injected_vars.insert("events".to_string());
+        }
         for name in &r.query_params {
             self.route_injected_vars.insert(name.clone());
+        }
+
+        // Inject provider bindings for routes that use providers
+        for prov_ref in &r.providers {
+            self.route_injected_vars.insert(prov_ref.binding.clone());
         }
         Ok(())
     }
 
     fn on_route_end(&mut self, r: &mut RouteDecl) -> Result<(), Self::Err> {
+        // Propagate state usage from providers/middleware to the route
+        for prov_ref in &r.providers {
+            if self.providers_use_state.contains(&prov_ref.provider) {
+                self.current_route_uses_state = true;
+                break;
+            }
+        }
+
+        // Resolve middleware chain: inherited - without + with
+        let mut chain: Vec<crate::compiler::ast::MiddlewareRef> = r
+            .inherited_mw
+            .iter()
+            .filter(|mw| !r.without_mw.contains(&mw.name))
+            .cloned()
+            .collect();
+        chain.extend(r.with_mw.iter().cloned());
+
+        // Also check if any middleware in the resolved chain uses state
+        if !self.current_route_uses_state {
+            for mw_ref in &chain {
+                if self.mw_use_state.contains(&mw_ref.name) {
+                    self.current_route_uses_state = true;
+                    break;
+                }
+            }
+        }
+
+        r.middleware_chain = chain;
         r.uses_state = self.current_route_uses_state;
+
         self.in_route = false;
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();

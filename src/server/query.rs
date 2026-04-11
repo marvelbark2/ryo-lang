@@ -3,10 +3,13 @@ use std::collections::HashMap;
 /// Parse query string like "a=1&b=hello%20world" into a HashMap.
 /// Minimal percent-decoding (enough for v0.1 DX).
 pub fn parse_query(q: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
     if q.is_empty() {
-        return out;
+        return HashMap::new();
     }
+
+    // Pre-allocate: typical queries have 1-4 params.
+    let estimated = q.as_bytes().iter().filter(|&&b| b == b'&').count() + 1;
+    let mut out = HashMap::with_capacity(estimated.min(8));
 
     for part in q.split('&') {
         if part.is_empty() {

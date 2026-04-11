@@ -11,37 +11,37 @@ fn render_dashboard(db) {
 
   return html {
     <Layout title="Dashboard">
-      <h1>Dashboard</h1>
+    <h1>Dashboard</h1>
 
-      <div class="stats">
-        <StatCard label="Total" value={stats.total}></StatCard>
-        <StatCard label="Pending" value={stats.pending}></StatCard>
-        <StatCard label="In Progress" value={stats.wip}></StatCard>
-        <StatCard label="Done" value={stats.done}></StatCard>
-      </div>
+    <div class="stats">
+    <StatCard label="Total" value={stats.total}></StatCard>
+    <StatCard label="Pending" value={stats.pending}></StatCard>
+    <StatCard label="In Progress" value={stats.wip}></StatCard>
+    <StatCard label="Done" value={stats.done}></StatCard>
+    </div>
 
-      <div class="card">
-        <h3>All Tasks</h3>
-        <table>
-          <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
-          {
-            for task in all {
-              <TaskRow task={task}></TaskRow>
-            }
-          }
-        </table>
-      </div>
+    <div class="card">
+    <h3>All Tasks</h3>
+    <table>
+    <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+    {
+      for task in all {
+        <TaskRow task={task}></TaskRow>
+      }
+    }
+    </table>
+    </div>
 
-      <div class="card">
-        <h3>Priority Legend</h3>
-        <ul>
-          {
-            for lbl in labels {
-              <li><PriorityBadge level={lbl.level}></PriorityBadge> -- Level ${lbl.level}</li>
-            }
-          }
-        </ul>
-      </div>
+    <div class="card">
+    <h3>Priority Legend</h3>
+    <ul>
+    {
+      for lbl in labels {
+        <li><PriorityBadge level={lbl.level}></PriorityBadge> -- Level ${lbl.level}</li>
+      }
+    }
+    </ul>
+    </div>
     </Layout>
   }
 }
@@ -51,45 +51,45 @@ fn render_tasks(db, filter) {
 
   return html {
     <Layout title="Tasks">
-      <h1>Tasks</h1>
+    <h1>Tasks</h1>
 
-      <div class="card">
-        <p>Filter:</p>
-        <p>
-          <a href="/tasks">All</a>
-          <a href="/tasks?status=pending">Pending</a>
-          <a href="/tasks?status=in_progress">In Progress</a>
-          <a href="/tasks?status=done">Done</a>
-        </p>
-      </div>
+    <div class="card">
+    <p>Filter:</p>
+    <p>
+    <a href="/tasks">All</a>
+    <a href="/tasks?status=pending">Pending</a>
+    <a href="/tasks?status=in_progress">In Progress</a>
+    <a href="/tasks?status=done">Done</a>
+    </p>
+    </div>
 
-      <div class="card">
-        <h3>Add Task</h3>
-        <form method="POST" action="/tasks/create">
-          <input type="text" name="title" placeholder="Task title..." />
-          <select name="priority">
-            <option value="1">Low</option>
-            <option value="2">Medium</option>
-            <option value="3">High</option>
-          </select>
-          <button type="submit">Add</button>
-        </form>
-      </div>
+    <div class="card">
+    <h3>Add Task</h3>
+    <form method="POST" action="/tasks/create">
+    <input type="text" name="title" placeholder="Task title..." />
+    <select name="priority">
+    <option value="1">Low</option>
+    <option value="2">Medium</option>
+    <option value="3">High</option>
+    </select>
+    <button type="submit">Add</button>
+    </form>
+    </div>
 
-      {
-        if tasks.len() == 0 {
-          <div class="empty"><p>No tasks found for filter: ${filter}</p></div>
-        } else {
-          <table>
-            <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
-            {
-              for task in tasks {
-                <TaskRow task={task}></TaskRow>
-              }
-            }
-          </table>
+    {
+      if tasks.len() == 0 {
+        <div class="empty"><p>No tasks found for filter: ${filter}</p></div>
+      } else {
+        <table>
+        <tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+        {
+          for task in tasks {
+            <TaskRow task={task}></TaskRow>
+          }
         }
+        </table>
       }
+    }
     </Layout>
   }
 }
@@ -97,11 +97,11 @@ fn render_tasks(db, filter) {
 fn render_missing_title() {
   return html {
     <Layout title="Error">
-      <div class="error">
-        <h3>Missing Title</h3>
-        <p>Task title is required.</p>
-        <p><a class="action" href="/tasks">Back to tasks</a></p>
-      </div>
+    <div class="error">
+    <h3>Missing Title</h3>
+    <p>Task title is required.</p>
+    <p><a class="action" href="/tasks">Back to tasks</a></p>
+    </div>
     </Layout>
   }
 }
@@ -109,12 +109,12 @@ fn render_missing_title() {
 fn render_task_created(title, priority) {
   return html {
     <Layout title="Created">
-      <div class="card">
-        <h3>Task Created</h3>
-        <p>Title: ${title}</p>
-        <p>Priority: <PriorityBadge level={priority}></PriorityBadge></p>
-        <p><a class="action" href="/tasks">Back to tasks</a></p>
-      </div>
+    <div class="card">
+    <h3>Task Created</h3>
+    <p>Title: ${title}</p>
+    <p>Priority: <PriorityBadge level={priority}></PriorityBadge></p>
+    <p><a class="action" href="/tasks">Back to tasks</a></p>
+    </div>
     </Layout>
   }
 }
@@ -122,7 +122,7 @@ fn render_task_created(title, priority) {
 fn render_invalid_task() {
   return html {
     <Layout title="Error">
-      <div class="error"><p>Invalid task ID.</p><p><a class="action" href="/tasks">Back</a></p></div>
+    <div class="error"><p>Invalid task ID.</p><p><a class="action" href="/tasks">Back</a></p></div>
     </Layout>
   }
 }
@@ -130,7 +130,7 @@ fn render_invalid_task() {
 fn render_missing_task(task_id) {
   return html {
     <Layout title="Not Found">
-      <div class="error"><p>Task ${task_id} not found.</p><p><a class="action" href="/tasks">Back</a></p></div>
+    <div class="error"><p>Task ${task_id} not found.</p><p><a class="action" href="/tasks">Back</a></p></div>
     </Layout>
   }
 }
@@ -138,11 +138,11 @@ fn render_missing_task(task_id) {
 fn render_task_completed(task) {
   return html {
     <Layout title="Completed">
-      <div class="card">
-        <h3>Task Completed</h3>
-        <p>${task.title} has been marked as done.</p>
-        <p><a class="action" href="/tasks">Back to tasks</a></p>
-      </div>
+    <div class="card">
+    <h3>Task Completed</h3>
+    <p>${task.title} has been marked as done.</p>
+    <p><a class="action" href="/tasks">Back to tasks</a></p>
+    </div>
     </Layout>
   }
 }
@@ -158,20 +158,20 @@ fn render_task_detail(task) {
 
   return html {
     <Layout title={$"Task {task.id}"}>
-      <h1>Task ${task.id}</h1>
-      <div class="card">
-        <h3>${task.title}</h3>
-        <p>Status: <span class={status_cls}>${task.status}</span></p>
-        <p>Priority: ${pri_text}</p>
-        {
-          if task.status != "done" {
-            <p><a class="action" href={$"/tasks/{task.id}/complete"}>Mark Complete</a></p>
-          } else {
-            <p>This task is already done.</p>
-          }
-        }
-      </div>
-      <p><a class="action" href="/tasks">Back to tasks</a></p>
+    <h1>Task ${task.id}</h1>
+    <div class="card">
+    <h3>${task.title}</h3>
+    <p>Status: <span class={status_cls}>${task.status}</span></p>
+    <p>Priority: ${pri_text}</p>
+    {
+      if task.status != "done" {
+        <p><a class="action" href={$"/tasks/{task.id}/complete"}>Mark Complete</a></p>
+      } else {
+        <p>This task is already done.</p>
+      }
+    }
+    </div>
+    <p><a class="action" href="/tasks">Back to tasks</a></p>
     </Layout>
   }
 }
@@ -179,8 +179,8 @@ fn render_task_detail(task) {
 fn StreamIdsCard(ids) {
   return html {
     <div class="card">
-      <h3>ID Stream (take 10 from 1..20)</h3>
-      <p>${ids}</p>
+    <h3>ID Stream (take 10 from 1..20)</h3>
+    <p>${ids}</p>
     </div>
   }
 }
@@ -188,8 +188,8 @@ fn StreamIdsCard(ids) {
 fn StreamEvensCard(evens) {
   return html {
     <div class="card">
-      <h3>Even Numbers (filter + take 5)</h3>
-      <p>${evens}</p>
+    <h3>Even Numbers (filter + take 5)</h3>
+    <p>${evens}</p>
     </div>
   }
 }
@@ -197,14 +197,14 @@ fn StreamEvensCard(evens) {
 fn StreamPriorityLabelsCard(labels) {
   return html {
     <div class="card">
-      <h3>Priority Labels (stream of objects)</h3>
-      <ul>
-        {
-          for p in labels {
-            <li>Level ${p.level}: ${p.label}</li>
-          }
-        }
-      </ul>
+    <h3>Priority Labels (stream of objects)</h3>
+    <ul>
+    {
+      for p in labels {
+        <li>Level ${p.level}: ${p.label}</li>
+      }
+    }
+    </ul>
     </div>
   }
 }
@@ -216,9 +216,9 @@ fn SlowStreamCard(label, delay_ms) {
 
   return html {
     <div class="card">
-      <h3>${label}</h3>
-      <p>This deferred component slept for about  ${elapsed} ms before rendering.</p>
-      <p><span>Delay requested: </span> ${delay_ms} <span>ms</span></p>
+    <h3>${label}</h3>
+    <p>This deferred component slept for about  ${elapsed} ms before rendering.</p>
+    <p><span>Delay requested: </span> ${delay_ms} <span>ms</span></p>
     </div>
   }
 }
@@ -240,16 +240,16 @@ fn render_stream_demo() {
 
   return html {
     <Layout title="Streams Demo">
-      <h1>Stream Demo</h1>
-      <div class="card">
-        <p>This route keeps the outer shell inline so the deferred cards below can be emitted as separate response frames.</p>
-        <p>The slow card uses blocking sleep(), so it is useful for testing deferred component work, not true async suspense.</p>
-      </div>
-      <@SlowStreamCard label="Slow Deferred Card" delay_ms={1200} />
-      <@SlowStreamCard label="Super Slow Deferred Card" delay_ms={5200} />
-      <StreamIdsCard ids={ids} />
-      <StreamEvensCard evens={evens} />
-      <StreamPriorityLabelsCard labels={labels} />
+    <h1>Stream Demo</h1>
+    <div class="card">
+    <p>This route keeps the outer shell inline so the deferred cards below can be emitted as separate response frames.</p>
+    <p>The slow card uses blocking sleep(), so it is useful for testing deferred component work, not true async suspense.</p>
+    </div>
+    <@SlowStreamCard label="Slow Deferred Card" delay_ms={1200} />
+    <@SlowStreamCard label="Super Slow Deferred Card" delay_ms={5200} />
+    <StreamIdsCard ids={ids} />
+    <StreamEvensCard evens={evens} />
+    <StreamPriorityLabelsCard labels={labels} />
     </Layout>
   }
 }
@@ -275,28 +275,28 @@ fn render_error_demo() {
 
   return html {
     <Layout title="Errors">
-      <h1>Error Handling Demo</h1>
+    <h1>Error Handling Demo</h1>
 
-      <div class="card">
-        <h3>Division by Zero</h3>
-        <p>10 / 0 with catch: ${bad_div}</p>
-      </div>
+    <div class="card">
+    <h3>Division by Zero</h3>
+    <p>10 / 0 with catch: ${bad_div}</p>
+    </div>
 
-      <div class="card">
-        <h3>Null Coalescing</h3>
-        <p>null ?? null ?? "fallback-value": ${chain}</p>
-      </div>
+    <div class="card">
+    <h3>Null Coalescing</h3>
+    <p>null ?? null ?? "fallback-value": ${chain}</p>
+    </div>
 
-      <div class="card">
-        <h3>to_number with catch</h3>
-        <p>to_number("42"): ${parsed_ok}</p>
-        <p>to_number("not_a_number"): ${parsed_bad}</p>
-      </div>
+    <div class="card">
+    <h3>to_number with catch</h3>
+    <p>to_number("42"): ${parsed_ok}</p>
+    <p>to_number("not_a_number"): ${parsed_bad}</p>
+    </div>
 
-      <div class="card">
-        <h3>Match Expression</h3>
-        <p>Status ${status_code}: ${msg}</p>
-      </div>
+    <div class="card">
+    <h3>Match Expression</h3>
+    <p>Status ${status_code}: ${msg}</p>
+    </div>
     </Layout>
   }
 }
@@ -304,31 +304,31 @@ fn render_error_demo() {
 fn render_about() {
   return html {
     <Layout title="About">
-      <h1>About Task Tracker</h1>
-      <div class="card">
-        <p>A full-stack Ryo integration test covering:</p>
-        <ul>
-          <li>SQLite (in-memory) with memo fn for persistence</li>
-          <li>Streams (lazy generators, filter, take, map)</li>
-          <li>Events (TaskCreated, TaskCompleted with handlers)</li>
-          <li>Server-side HTML with components and children</li>
-          <li>Deferred streamed components with deferred component syntax</li>
-          <li>Path parameters and query parameters</li>
-          <li>Error handling (catch, null coalescing ??)</li>
-          <li>Match expressions</li>
-          <li>String interpolation</li>
-          <li>JSON API endpoints</li>
-          <li>Math stdlib (PI, sqrt, sin, cos, pow, clamp, lerp, random)</li>
-          <li>Time stdlib (now, utc, unix timestamps)</li>
-          <li>String methods (len, split, join, trim, to_upper, replace, slice)</li>
-          <li>List methods (first, last, reverse, flat, push, join)</li>
-          <li>Map methods (keys, values, entries, has, len)</li>
-          <li>Number methods (abs, floor, ceil, round)</li>
-          <li>Pipelines (range, reduce, sum, count, map, filter, take)</li>
-          <li>@for streaming (per-row HTML chunk flushing)</li>
-          <li>Structs with receiver methods</li>
-        </ul>
-      </div>
+    <h1>About Task Tracker</h1>
+    <div class="card">
+    <p>A full-stack Ryo integration test covering:</p>
+    <ul>
+    <li>SQLite (in-memory) with memo fn for persistence</li>
+    <li>Streams (lazy generators, filter, take, map)</li>
+    <li>Events (TaskCreated, TaskCompleted with handlers)</li>
+    <li>Server-side HTML with components and children</li>
+    <li>Deferred streamed components with deferred component syntax</li>
+    <li>Path parameters and query parameters</li>
+    <li>Error handling (catch, null coalescing ??)</li>
+    <li>Match expressions</li>
+    <li>String interpolation</li>
+    <li>JSON API endpoints</li>
+    <li>Math stdlib (PI, sqrt, sin, cos, pow, clamp, lerp, random)</li>
+    <li>Time stdlib (now, utc, unix timestamps)</li>
+    <li>String methods (len, split, join, trim, to_upper, replace, slice)</li>
+    <li>List methods (first, last, reverse, flat, push, join)</li>
+    <li>Map methods (keys, values, entries, has, len)</li>
+    <li>Number methods (abs, floor, ceil, round)</li>
+    <li>Pipelines (range, reduce, sum, count, map, filter, take)</li>
+    <li>@for streaming (per-row HTML chunk flushing)</li>
+    <li>Structs with receiver methods</li>
+    </ul>
+    </div>
     </Layout>
   }
 }
@@ -358,45 +358,45 @@ fn render_stdlib_demo() {
 
   return html {
     <Layout title="Stdlib Demo">
-      <h1>Standard Library Demo</h1>
+    <h1>Standard Library Demo</h1>
 
-      <FeatureSection title="Math Constants">
-        <div class="demo-grid">
-          <CodeBlock label="PI()" result={pi_val}></CodeBlock>
-          <CodeBlock label="E()" result={e_val}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Math Constants">
+    <div class="demo-grid">
+    <CodeBlock label="PI()" result={pi_val}></CodeBlock>
+    <CodeBlock label="E()" result={e_val}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Math Functions">
-        <div class="demo-grid">
-          <CodeBlock label="sqrt(144)" result={sqrt_val}></CodeBlock>
-          <CodeBlock label="pow(2, 10)" result={pow_val}></CodeBlock>
-          <CodeBlock label="sin(PI() / 2)" result={sin_val}></CodeBlock>
-          <CodeBlock label="cos(0)" result={cos_val}></CodeBlock>
-          <CodeBlock label="abs(-42)" result={abs_val}></CodeBlock>
-          <CodeBlock label="floor(3.7)" result={floor_val}></CodeBlock>
-          <CodeBlock label="ceil(3.2)" result={ceil_val}></CodeBlock>
-          <CodeBlock label="round(3.14159)" result={round_val}></CodeBlock>
-          <CodeBlock label="hypot(3, 4)" result={hypot_val}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Math Functions">
+    <div class="demo-grid">
+    <CodeBlock label="sqrt(144)" result={sqrt_val}></CodeBlock>
+    <CodeBlock label="pow(2, 10)" result={pow_val}></CodeBlock>
+    <CodeBlock label="sin(PI() / 2)" result={sin_val}></CodeBlock>
+    <CodeBlock label="cos(0)" result={cos_val}></CodeBlock>
+    <CodeBlock label="abs(-42)" result={abs_val}></CodeBlock>
+    <CodeBlock label="floor(3.7)" result={floor_val}></CodeBlock>
+    <CodeBlock label="ceil(3.2)" result={ceil_val}></CodeBlock>
+    <CodeBlock label="round(3.14159)" result={round_val}></CodeBlock>
+    <CodeBlock label="hypot(3, 4)" result={hypot_val}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Clamping and Interpolation">
-        <div class="demo-grid">
-          <CodeBlock label="clamp(150, 0, 100)" result={clamp_val}></CodeBlock>
-          <CodeBlock label="lerp(0, 100, 0.75)" result={lerp_val}></CodeBlock>
-          <CodeBlock label="sign(42)" result={sign_pos}></CodeBlock>
-          <CodeBlock label="sign(-7)" result={sign_neg}></CodeBlock>
-          <CodeBlock label="random_int(1, 100)" result={rand_val}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Clamping and Interpolation">
+    <div class="demo-grid">
+    <CodeBlock label="clamp(150, 0, 100)" result={clamp_val}></CodeBlock>
+    <CodeBlock label="lerp(0, 100, 0.75)" result={lerp_val}></CodeBlock>
+    <CodeBlock label="sign(42)" result={sign_pos}></CodeBlock>
+    <CodeBlock label="sign(-7)" result={sign_neg}></CodeBlock>
+    <CodeBlock label="random_int(1, 100)" result={rand_val}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Time">
-        <div class="demo-grid">
-          <CodeBlock label="now().to_iso()" result={iso}></CodeBlock>
-          <CodeBlock label="now().unix()" result={ts}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Time">
+    <div class="demo-grid">
+    <CodeBlock label="now().to_iso()" result={iso}></CodeBlock>
+    <CodeBlock label="now().unix()" result={ts}></CodeBlock>
+    </div>
+    </FeatureSection>
     </Layout>
   }
 }
@@ -444,57 +444,57 @@ fn render_types_demo() {
 
   return html {
     <Layout title="Types Demo">
-      <h1>Types and Methods Demo</h1>
+    <h1>Types and Methods Demo</h1>
 
-      <FeatureSection title="String Methods">
-        <p>Source: <code>${greeting}</code></p>
-        <div class="demo-grid">
-          <CodeBlock label=".len()" result={str_len}></CodeBlock>
-          <CodeBlock label=".to_upper()" result={str_upper}></CodeBlock>
-          <CodeBlock label=".to_lower()" result={str_lower}></CodeBlock>
-          <CodeBlock label=".trim() on padded" result={str_trim}></CodeBlock>
-          <CodeBlock label=".contains(Ryo)" result={str_contains}></CodeBlock>
-          <CodeBlock label=".starts_with(Hello)" result={str_starts}></CodeBlock>
-          <CodeBlock label=".ends_with(World!)" result={str_ends}></CodeBlock>
-          <CodeBlock label=".replace(Ryo, Rust)" result={str_replace}></CodeBlock>
-          <CodeBlock label=".split(,)" result={str_split}></CodeBlock>
-          <CodeBlock label=".slice(7, 10)" result={str_slice}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="String Methods">
+    <p>Source: <code>${greeting}</code></p>
+    <div class="demo-grid">
+    <CodeBlock label=".len()" result={str_len}></CodeBlock>
+    <CodeBlock label=".to_upper()" result={str_upper}></CodeBlock>
+    <CodeBlock label=".to_lower()" result={str_lower}></CodeBlock>
+    <CodeBlock label=".trim() on padded" result={str_trim}></CodeBlock>
+    <CodeBlock label=".contains(Ryo)" result={str_contains}></CodeBlock>
+    <CodeBlock label=".starts_with(Hello)" result={str_starts}></CodeBlock>
+    <CodeBlock label=".ends_with(World!)" result={str_ends}></CodeBlock>
+    <CodeBlock label=".replace(Ryo, Rust)" result={str_replace}></CodeBlock>
+    <CodeBlock label=".split(,)" result={str_split}></CodeBlock>
+    <CodeBlock label=".slice(7, 10)" result={str_slice}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="List Methods">
-        <p>Source: <code>[10, 20, 30, 40, 50]</code></p>
-        <div class="demo-grid">
-          <CodeBlock label=".len()" result={list_len}></CodeBlock>
-          <CodeBlock label=".first()" result={list_first}></CodeBlock>
-          <CodeBlock label=".last()" result={list_last}></CodeBlock>
-          <CodeBlock label=".contains(30)" result={list_has}></CodeBlock>
-          <CodeBlock label=".reverse()" result={list_rev}></CodeBlock>
-          <CodeBlock label=".slice(1, 3)" result={list_slice}></CodeBlock>
-          <CodeBlock label=".join(\" \")" result={list_joined}></CodeBlock>
-          <CodeBlock label="[[1,2],[3,4],[5]].flat()" result={flat}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="List Methods">
+    <p>Source: <code>[10, 20, 30, 40, 50]</code></p>
+    <div class="demo-grid">
+    <CodeBlock label=".len()" result={list_len}></CodeBlock>
+    <CodeBlock label=".first()" result={list_first}></CodeBlock>
+    <CodeBlock label=".last()" result={list_last}></CodeBlock>
+    <CodeBlock label=".contains(30)" result={list_has}></CodeBlock>
+    <CodeBlock label=".reverse()" result={list_rev}></CodeBlock>
+    <CodeBlock label=".slice(1, 3)" result={list_slice}></CodeBlock>
+    <CodeBlock label=".join(\" \")" result={list_joined}></CodeBlock>
+    <CodeBlock label="[[1,2],[3,4],[5]].flat()" result={flat}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Map Methods">
-        <p>Source: <code>map with host, port, debug</code></p>
-        <div class="demo-grid">
-          <CodeBlock label=".keys()" result={map_keys}></CodeBlock>
-          <CodeBlock label=".values()" result={map_vals}></CodeBlock>
-          <CodeBlock label=".len()" result={map_len}></CodeBlock>
-          <CodeBlock label=".has(port)" result={map_has}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Map Methods">
+    <p>Source: <code>map with host, port, debug</code></p>
+    <div class="demo-grid">
+    <CodeBlock label=".keys()" result={map_keys}></CodeBlock>
+    <CodeBlock label=".values()" result={map_vals}></CodeBlock>
+    <CodeBlock label=".len()" result={map_len}></CodeBlock>
+    <CodeBlock label=".has(port)" result={map_has}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Number Methods">
-        <p>Source: <code>-7.8</code></p>
-        <div class="demo-grid">
-          <CodeBlock label=".abs()" result={n_abs}></CodeBlock>
-          <CodeBlock label=".floor()" result={n_floor}></CodeBlock>
-          <CodeBlock label=".ceil()" result={n_ceil}></CodeBlock>
-          <CodeBlock label=".round()" result={n_round}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Number Methods">
+    <p>Source: <code>-7.8</code></p>
+    <div class="demo-grid">
+    <CodeBlock label=".abs()" result={n_abs}></CodeBlock>
+    <CodeBlock label=".floor()" result={n_floor}></CodeBlock>
+    <CodeBlock label=".ceil()" result={n_ceil}></CodeBlock>
+    <CodeBlock label=".round()" result={n_round}></CodeBlock>
+    </div>
+    </FeatureSection>
     </Layout>
   }
 }
@@ -524,47 +524,47 @@ fn render_pipeline_demo() {
 
   return html {
     <Layout title="Pipelines Demo">
-      <h1>Pipelines and Streams Demo</h1>
+    <h1>Pipelines and Streams Demo</h1>
 
-      <FeatureSection title="Range and Aggregation">
-        <div class="demo-grid">
-          <CodeBlock label="range(1, 11) |> sum()" result={sum_1_to_10}></CodeBlock>
-          <CodeBlock label="range(1, 101) |> count()" result={count_range}></CodeBlock>
-          <CodeBlock label="range(1,21) |> filter(even) |> sum()" result={evens_sum}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Range and Aggregation">
+    <div class="demo-grid">
+    <CodeBlock label="range(1, 11) |> sum()" result={sum_1_to_10}></CodeBlock>
+    <CodeBlock label="range(1, 101) |> count()" result={count_range}></CodeBlock>
+    <CodeBlock label="range(1,21) |> filter(even) |> sum()" result={evens_sum}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Map and Collect">
-        <div class="demo-grid">
-          <CodeBlock label="range(1,6) |> map(n*n) |> collect()" result={squares}></CodeBlock>
-          <CodeBlock label="fibonacci(1000) |> take(5) |> collect()" result={first_5_fib}></CodeBlock>
-          <CodeBlock label="countdown(5) |> collect()" result={countdown_list}></CodeBlock>
-          <@DeferredRepeatedBlock label="repeat_value(\"ryo\", 3) |> collect()">
-            <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={null}></CodeBlock>
-          </@DeferredRepeatedBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Map and Collect">
+    <div class="demo-grid">
+    <CodeBlock label="range(1,6) |> map(n*n) |> collect()" result={squares}></CodeBlock>
+    <CodeBlock label="fibonacci(1000) |> take(5) |> collect()" result={first_5_fib}></CodeBlock>
+    <CodeBlock label="countdown(5) |> collect()" result={countdown_list}></CodeBlock>
+    <@DeferredRepeatedBlock label="repeat_value(\"ryo\", 3) |> collect()">
+    <CodeBlock label="repeat_value(\"ryo\", 3) |> collect()" result={null}></CodeBlock>
+    </@DeferredRepeatedBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="Stream Pipelines">
-        <div class="demo-grid">
-          <CodeBlock label="id_stream(50) |> filter(even) |> take(3)" result={top_3_evens}></CodeBlock>
-        </div>
-      </FeatureSection>
+    <FeatureSection title="Stream Pipelines">
+    <div class="demo-grid">
+    <CodeBlock label="id_stream(50) |> filter(even) |> take(3)" result={top_3_evens}></CodeBlock>
+    </div>
+    </FeatureSection>
 
-      <FeatureSection title="@for Streaming Table">
-        <p>This table uses a deliberately slow stream so you can actually see <code>@for</code> stream rows one by one.</p>
-        <p>The shell above this section should appear first, then a new row should arrive about every 700ms.</p>
-        <table>
-          <tr><th>Index</th><th>Fibonacci Value</th></tr>
-          {
-            @for val in slow_fibonacci(20, 700) {
-              <tr><td>${val[0]}</td><td>${val[1]}</td></tr>
-            } else {
-              <tr><td colspan="2">Loading...</td></tr>
-            }
-          }
-        </table>
-      </FeatureSection>
+    <FeatureSection title="@for Streaming Table">
+    <p>This table uses a deliberately slow stream so you can actually see <code>@for</code> stream rows one by one.</p>
+    <p>The shell above this section should appear first, then a new row should arrive about every 700ms.</p>
+    <table>
+    <tr><th>Index</th><th>Fibonacci Value</th></tr>
+    {
+      @for val in slow_fibonacci(20, 700) {
+        <tr><td>${val[0]}</td><td>${val[1]}</td></tr>
+      } else {
+        <tr><td colspan="2">Loading...</td></tr>
+      }
+    }
+    </table>
+    </FeatureSection>
     </Layout>
   }
 }

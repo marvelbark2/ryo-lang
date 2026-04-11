@@ -1,0 +1,237 @@
+// ─── TechEmpower Framework Benchmark ──────────────────────────
+//
+// Full TFB-compliant benchmark for Ryo using SQLite.
+// Implements all 6 test types:
+//   1. /plaintext  — Plain text serialization
+//   2. /json       — JSON serialization
+//   3. /db         — Single database query
+//   4. /queries    — Multiple database queries
+//   5. /fortunes   — Server-side HTML rendering (html directive)
+//   6. /updates    — Multiple database updates
+//
+// Run:
+//   ryo ryo_test_files/tfb_bench.ryo serve -p 8080
+//
+// Verify:
+//   curl http://localhost:8080/plaintext
+//   curl http://localhost:8080/json
+//   curl http://localhost:8080/db
+//   curl http://localhost:8080/queries?queries=20
+//   curl http://localhost:8080/fortunes
+//   curl http://localhost:8080/updates?queries=20
+//
+// Benchmark:
+//   wrk -t4 -c256 -d15s http://localhost:8080/plaintext
+//   wrk -t4 -c256 -d15s http://localhost:8080/json
+//   wrk -t4 -c256 -d15s http://localhost:8080/db
+//   wrk -t4 -c256 -d15s "http://localhost:8080/queries?queries=20"
+//   wrk -t4 -c256 -d15s http://localhost:8080/fortunes
+//   wrk -t4 -c256 -d15s "http://localhost:8080/updates?queries=20"
+
+import { open } from "std/db/sqlite"
+import { random_int } from "std/math"
+
+// ─── Helpers (pure functions, no hoisting needed) ─────────────
+
+fn clamp_queries(q) {
+  if q == null { return 1 }
+  let n = to_number(q)
+  if n < 1   { return 1 }
+  if n > 500 { return 500 }
+  return n
+}
+
+fn sort_fortunes(rows) {
+  return rows
+}
+
+fn init_db() {
+  let db = open("tfb_bench.db")
+
+  // Performance tuning
+  db.exec("PRAGMA journal_mode=WAL", [])
+  db.exec("PRAGMA synchronous=NORMAL", [])
+  db.exec("PRAGMA cache_size=-64000", [])
+  db.exec("PRAGMA mmap_size=268435456", [])
+  db.exec("PRAGMA temp_store=MEMORY", [])
+
+  // Create tables
+  db.exec("CREATE TABLE IF NOT EXISTS World (
+    id INTEGER PRIMARY KEY,
+    randomNumber INTEGER NOT NULL
+  )", [])
+
+  db.exec("CREATE TABLE IF NOT EXISTS Fortune (
+    id INTEGER PRIMARY KEY,
+    message TEXT NOT NULL
+  )", [])
+
+  // Seed if empty
+  let check = db.query("SELECT COUNT(*) as cnt FROM World", [])
+
+  if check[0].cnt == 0 {
+    let i = 1
+    loop {
+      if i > 10000 { break }
+      db.exec("INSERT INTO World (id, randomNumber) VALUES (?, ?)", [i, random_int(1, 10000)])
+      i = i + 1
+    }
+    db.exec("INSERT INTO Fortune (id, message) VALUES (1, 'fortune: No such file or directory')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (2, 'A computer scientist is someone who fixes things that aren''t broken.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (3, 'After enough decimal places, nobody gives a damn.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (4, 'A bad random number generator: 1, 1, 1, 1, 1, 4.33e+67, 1, 1, 1')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (5, 'A computer program does what you tell it to do, not what you want it to do.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (6, 'Emacs is a nice operating system, but I prefer UNIX. — Tom Strstrstrstrstr')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (7, 'Any program that runs right is obsolete.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (8, 'A list is only as strong as its weakest link. — Donald Knuth')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (9, 'Feature: A bug with seniority.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (10, 'Computers make very fast, very accurate mistakes.')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (11, '<script>alert(\"This should not be displayed in a browser alert box.\");</script>')", [])
+    db.exec("INSERT INTO Fortune (id, message) VALUES (12, 'フレームワークのベンチマーク')", [])
+
+    print("TFB: Seeded 10,000 World rows + 12 Fortune rows.")
+  }
+
+  return db
+}
+
+// ─── Server ───────────────────────────────────────────────────
+
+server {
+
+  // ── App State: init DB + prepare statements once at startup ──
+  state {
+    db         = init_db()
+    find_stmt  = db.prepare("SELECT id, randomNumber FROM World WHERE id = ?")
+    upd_stmt   = db.prepare("UPDATE World SET randomNumber = ? WHERE id = ?")
+    fort_stmt  = db.prepare("SELECT id, message FROM [Fortune]")
+  }
+
+  // ── Test 1: Plaintext ─────────────────────────────────────
+  get prebuilt "/plaintext" {
+    headers {
+      "Server": "Ryo"
+      "Content-Type": "text/plain"
+    }
+    return text("Hello, World!")
+  }
+
+  // ── Test 2: JSON serialization ────────────────────────────
+  get prebuilt "/json" {
+    headers {
+      "Server": "Ryo"
+    }
+    return json({ message: "Hello, World!" })
+  }
+
+  // ── Test 3: Single DB query ───────────────────────────────
+  get "/db" {
+    let id = random_int(1, 10000)
+    let row = find_stmt.get([id])
+
+    headers {
+      "Server": "Ryo"
+    }
+    return json(row)
+  }
+
+  // ── Test 4: Multiple DB queries ───────────────────────────
+  get "/queries?queries" {
+    let n = clamp_queries(queries)
+    let results = []
+
+    for i in range(n) {
+      let id = random_int(1, 10000)
+      let row = find_stmt.get([id])
+      results.push(row)
+    }
+
+    headers {
+      "Server": "Ryo"
+    }
+    return json(results)
+  }
+
+  get "/queries-parallel?queries" {
+    let n = clamp_queries(queries)
+    let results = parallel(range(n), limit: n) { i =>
+      let id = random_int(1, 10000)
+      let row = find_stmt.get([id])
+      emit row
+    }
+
+    headers {
+      "Server": "Ryo"
+    }
+
+    return json(results)
+  }
+
+  // ── Test 5: Fortunes (html directive + auto-escape) ───────
+  get "/fortunes" {
+    let rows = fort_stmt.all([])
+
+    headers {
+      "Server": "Ryo"
+    }
+
+    return html {
+      <!DOCTYPE html>
+      <html>
+      <head><title>Fortunes</title></head>
+      <body>
+        <table>
+          <tr><th>id</th><th>message</th></tr>
+          {
+            for fortune in rows {
+              <tr>
+                <td>${fortune.id}</td>
+                <td>${fortune.message}</td>
+              </tr>
+            }
+          }
+        </table>
+      </body>
+      </html>
+    }
+  }
+
+  // ── Test 6: Database updates ──────────────────────────────
+  get "/updates?queries" {
+    let n = clamp_queries(queries)
+    let results = []
+    let i = 0
+
+    // Fetch random rows
+    loop {
+      if i >= n { break }
+      let id = random_int(1, 10000)
+      let row = find_stmt.get([id])
+      results.push(row)
+      i = i + 1
+    }
+
+    // Assign new random numbers and update
+    i = 0
+    loop {
+      if i >= n { break }
+      let new_num = random_int(1, 10000)
+      results[i].randomNumber = new_num
+      upd_stmt.run([new_num, results[i].id])
+      i = i + 1
+    }
+
+    headers {
+      "Server": "Ryo"
+    }
+    return json(results)
+  }
+
+  // ── Catch-all 404 ─────────────────────────────────────────
+  get "/*" {
+    headers {
+      "Server": "Ryo"
+    }
+    return text("Not Found", 404)
+  }
+}

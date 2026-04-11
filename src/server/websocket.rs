@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
-use tokio::sync::{Mutex, broadcast, mpsc};
+use tokio::sync::{Mutex, mpsc};
 use tokio_tungstenite::tungstenite::{
     self,
     protocol::{CloseFrame, frame::coding::CloseCode},
 };
 
 use crate::compiler::ast::{WsEventKind, WsRouteDecl};
-use crate::runtime::exec::{Executor, WsAction};
+use crate::runtime::exec::{Executor, WsAction, send_fields_to_value};
 use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
 
@@ -56,8 +56,13 @@ fn match_ws_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
 
 // ── Shared State ──────────────────────────────────────────────
 
+pub struct RoomMember {
+    pub cid: u64,
+    pub tx: mpsc::UnboundedSender<String>,
+}
+
 pub struct WsSharedState {
-    pub rooms: Mutex<HashMap<String, broadcast::Sender<BroadcastMsg>>>,
+    pub rooms: std::sync::Mutex<HashMap<String, Vec<RoomMember>>>,
 }
 
 impl Default for WsSharedState {
@@ -69,15 +74,9 @@ impl Default for WsSharedState {
 impl WsSharedState {
     pub fn new() -> Self {
         Self {
-            rooms: Mutex::new(HashMap::new()),
+            rooms: std::sync::Mutex::new(HashMap::new()),
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct BroadcastMsg {
-    pub sender_id: u64,
-    pub text: String,
 }
 
 // ── Connection IDs ────────────────────────────────────────────
@@ -99,6 +98,7 @@ pub fn is_ws_upgrade(req: &hyper::Request<hyper::body::Incoming>) -> bool {
 
 // ── Upgrade handler ───────────────────────────────────────────
 
+#[allow(clippy::too_many_arguments)]
 pub async fn handle_ws_upgrade(
     req: hyper::Request<hyper::body::Incoming>,
     route: Arc<WsRouteDecl>,
@@ -110,6 +110,8 @@ pub async fn handle_ws_upgrade(
     shared: Arc<WsSharedState>,
     server_state: Option<HashMap<String, Value>>,
     module_bindings: Vec<(String, Vec<String>)>,
+    jit_cache: Option<Arc<crate::runtime::jit::JitCache>>,
+    event_bus: Option<crate::runtime::event_bus::EventBus>,
 ) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
     use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, UPGRADE};
 
@@ -144,6 +146,8 @@ pub async fn handle_ws_upgrade(
                     shared,
                     server_state,
                     module_bindings,
+                    jit_cache,
+                    event_bus,
                 )
                 .await;
             }
@@ -177,6 +181,7 @@ type Sink = futures_util::stream::SplitSink<
 
 // ── Main connection loop ──────────────────────────────────────
 
+#[allow(clippy::too_many_arguments)]
 async fn drive(
     ws: tokio_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>,
     cid: u64,
@@ -189,13 +194,46 @@ async fn drive(
     shared: Arc<WsSharedState>,
     srv_state: Option<HashMap<String, Value>>,
     mod_bind: Vec<(String, Vec<String>)>,
+    jit_cache: Option<Arc<crate::runtime::jit::JitCache>>,
+    event_bus: Option<crate::runtime::event_bus::EventBus>,
 ) {
     let (tx, mut rx) = ws.split();
     let tx = Arc::new(Mutex::new(tx));
     let qm = crate::server::query::parse_query(&query.unwrap_or_default());
-    let rooms: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let rooms: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     // Per-connection channel: broadcast forwarder tasks write here; drive() reads and sends to WS.
     let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<String>();
+
+    // ── Event bus subscriptions for `on EventName(e)` handlers ──
+    // Collect all distinct event names from Subscribe handlers, subscribe to
+    // the event bus, and merge into a single receiver for the select loop.
+    let mut event_rx: Option<mpsc::UnboundedReceiver<crate::runtime::exec::PendingEvent>> = None;
+    if let Some(ref bus) = event_bus {
+        let mut subscribed: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for h in &route.handlers {
+            if let WsEventKind::Subscribe(ref name) = h.event {
+                subscribed.insert(name.clone());
+            }
+        }
+        if !subscribed.is_empty() {
+            let (merged_tx, merged_rx) =
+                mpsc::unbounded_channel::<crate::runtime::exec::PendingEvent>();
+            for name in &subscribed {
+                let mut sub_rx = bus.subscribe(name);
+                let fwd_tx = merged_tx.clone();
+                tokio::spawn(async move {
+                    while let Some(ev) = sub_rx.recv().await {
+                        if fwd_tx.send(ev).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            // Drop the original merged_tx so the merged_rx closes when all forwarders stop.
+            drop(merged_tx);
+            event_rx = Some(merged_rx);
+        }
+    }
 
     // ── Upgrade block ──
     if route.upgrade.is_some()
@@ -232,6 +270,7 @@ async fn drive(
         &srv_state,
         &mod_bind,
         &conn_tx,
+        &jit_cache,
     )
     .await;
 
@@ -244,7 +283,7 @@ async fn drive(
                     Some(Ok(msg)) => {
                         if !on_msg(
                             msg, &route, cid, &pp, &qm, &funcs, &res, &call_res, &tx, &shared,
-                            &rooms, &srv_state, &mod_bind, &conn_tx,
+                            &rooms, &srv_state, &mod_bind, &conn_tx, &jit_cache,
                         )
                         .await
                         {
@@ -268,6 +307,7 @@ async fn drive(
                             &srv_state,
                             &mod_bind,
                             &conn_tx,
+                            &jit_cache,
                         )
                         .await;
                         break;
@@ -275,10 +315,44 @@ async fn drive(
                     None => break,
                 }
             }
-            // Drain broadcast messages forwarded by room-subscription tasks
+            // Drain broadcast messages — batch feed + single flush
             Some(text) = conn_rx.recv() => {
                 let mut sink = tx.lock().await;
-                let _ = sink.send(tungstenite::Message::Text(text.into())).await;
+                let _ = sink.feed(tungstenite::Message::Text(text.into())).await;
+                // Drain any additional queued messages without waiting
+                while let Ok(more) = conn_rx.try_recv() {
+                    let _ = sink.feed(tungstenite::Message::Text(more.into())).await;
+                }
+                let _ = sink.flush().await;
+            }
+            // Dispatch events from the event bus to `on EventName(e)` handlers
+            Some(pending) = async {
+                match event_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending::<Option<crate::runtime::exec::PendingEvent>>().await,
+                }
+            } => {
+                let event_name = pending.event_name.clone();
+                let event_val = send_fields_to_value(&pending.fields);
+                fire(
+                    &route,
+                    WsEventKind::Subscribe(event_name),
+                    event_val,
+                    cid,
+                    &pp,
+                    &qm,
+                    &funcs,
+                    &res,
+                    &call_res,
+                    &tx,
+                    &shared,
+                    &rooms,
+                    &srv_state,
+                    &mod_bind,
+                    &conn_tx,
+                    &jit_cache,
+                )
+                .await;
             }
         }
     }
@@ -291,14 +365,15 @@ async fn drive(
         .await;
     }
 
-    // Leave all rooms
-    let my_rooms = rooms.lock().await;
-    let mut room_map = shared.rooms.lock().await;
+    // Leave all rooms — remove this connection from each room's member list
+    let my_rooms = rooms.lock().unwrap();
+    let mut room_map = shared.rooms.lock().unwrap();
     for r in my_rooms.iter() {
-        if let Some(s) = room_map.get(r)
-            && s.receiver_count() == 0
-        {
-            room_map.remove(r);
+        if let Some(members) = room_map.get_mut(r) {
+            members.retain(|m| m.cid != cid);
+            if members.is_empty() {
+                room_map.remove(r);
+            }
         }
     }
 }
@@ -317,15 +392,18 @@ async fn on_msg(
     call_res: &Arc<[Option<usize>]>,
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
-    rooms: &Arc<Mutex<Vec<String>>>,
+    rooms: &Arc<std::sync::Mutex<Vec<String>>>,
     srv: &Option<HashMap<String, Value>>,
     mb: &[(String, Vec<String>)],
     conn_tx: &mpsc::UnboundedSender<String>,
+    jit_cache: &Option<Arc<crate::runtime::jit::JitCache>>,
 ) -> bool {
     match msg {
         tungstenite::Message::Text(t) => {
             let s = t.to_string();
-            if let Ok(j) = serde_json::from_str::<serde_json::Value>(&s) {
+            if route.handlers.iter().any(|h| h.event == WsEventKind::Json)
+                && let Ok(j) = serde_json::from_str::<serde_json::Value>(&s)
+            {
                 fire(
                     route,
                     WsEventKind::Json,
@@ -342,6 +420,7 @@ async fn on_msg(
                     srv,
                     mb,
                     conn_tx,
+                    jit_cache,
                 )
                 .await;
             }
@@ -361,26 +440,34 @@ async fn on_msg(
                 srv,
                 mb,
                 conn_tx,
+                jit_cache,
             )
             .await;
-            fire(
-                route,
-                WsEventKind::Message,
-                msg_val(&s, "text"),
-                cid,
-                pp,
-                qm,
-                funcs,
-                res,
-                call_res,
-                tx,
-                shared,
-                rooms,
-                srv,
-                mb,
-                conn_tx,
-            )
-            .await;
+            if route
+                .handlers
+                .iter()
+                .any(|h| h.event == WsEventKind::Message)
+            {
+                fire(
+                    route,
+                    WsEventKind::Message,
+                    msg_val(&s, "text"),
+                    cid,
+                    pp,
+                    qm,
+                    funcs,
+                    res,
+                    call_res,
+                    tx,
+                    shared,
+                    rooms,
+                    srv,
+                    mb,
+                    conn_tx,
+                    jit_cache,
+                )
+                .await;
+            }
             true
         }
         tungstenite::Message::Binary(d) => {
@@ -401,26 +488,34 @@ async fn on_msg(
                 srv,
                 mb,
                 conn_tx,
+                jit_cache,
             )
             .await;
-            fire(
-                route,
-                WsEventKind::Message,
-                v,
-                cid,
-                pp,
-                qm,
-                funcs,
-                res,
-                call_res,
-                tx,
-                shared,
-                rooms,
-                srv,
-                mb,
-                conn_tx,
-            )
-            .await;
+            if route
+                .handlers
+                .iter()
+                .any(|h| h.event == WsEventKind::Message)
+            {
+                fire(
+                    route,
+                    WsEventKind::Message,
+                    v,
+                    cid,
+                    pp,
+                    qm,
+                    funcs,
+                    res,
+                    call_res,
+                    tx,
+                    shared,
+                    rooms,
+                    srv,
+                    mb,
+                    conn_tx,
+                    jit_cache,
+                )
+                .await;
+            }
             true
         }
         tungstenite::Message::Ping(d) => {
@@ -444,6 +539,7 @@ async fn on_msg(
                 srv,
                 mb,
                 conn_tx,
+                jit_cache,
             )
             .await;
             true
@@ -465,6 +561,7 @@ async fn on_msg(
                 srv,
                 mb,
                 conn_tx,
+                jit_cache,
             )
             .await;
             true
@@ -486,6 +583,7 @@ async fn on_msg(
                 srv,
                 mb,
                 conn_tx,
+                jit_cache,
             )
             .await;
             false
@@ -627,32 +725,116 @@ async fn fire(
     call_res: &Arc<[Option<usize>]>,
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
-    rooms: &Arc<Mutex<Vec<String>>>,
+    rooms: &Arc<std::sync::Mutex<Vec<String>>>,
     srv: &Option<HashMap<String, Value>>,
     mb: &[(String, Vec<String>)],
     conn_tx: &mpsc::UnboundedSender<String>,
+    jit_cache: &Option<Arc<crate::runtime::jit::JitCache>>,
 ) {
     let handlers: Vec<_> = route.handlers.iter().filter(|h| h.event == event).collect();
     if handlers.is_empty() {
         return;
     }
 
+    // Event-bus events (Subscribe) are external — broadcast should include
+    // the processing connection since the event didn't originate from it.
+    let is_event_bus = matches!(event, WsEventKind::Subscribe(_));
+
     for h in handlers {
+        // Build room_size callback once per handler dispatch
+        let shared_for_cb = shared.clone();
+        let room_size_fn: Arc<dyn Fn(&str) -> usize + Send + Sync> = Arc::new(move |room: &str| {
+            shared_for_cb
+                .rooms
+                .try_lock()
+                .ok()
+                .and_then(|rooms| rooms.get(room).map(|members| members.len()))
+                .unwrap_or(0)
+        });
+
+        // ── JIT fast path (inline — no spawn_blocking overhead) ──
+        let jit_fn = jit_cache.as_ref().and_then(|cache| {
+            let key = (h.span.start, h.span.end);
+            cache.ws_handler_fns.get(&key).copied()
+        });
+
+        if let Some(fn_ptr) = jit_fn {
+            let n = funcs.funcs.len();
+            let memo_fn_ptrs = jit_cache
+                .as_ref()
+                .map(|c| c.memo_fn_ptrs.clone())
+                .unwrap_or_default();
+            let mut jit_ctx = crate::runtime::jit::JitContext {
+                funcs: funcs.clone(),
+                resolutions: res.clone(),
+                call_resolutions: call_res.clone(),
+                globals: std::collections::HashMap::new(),
+                path_params: pp.clone(),
+                query_params: qm.clone(),
+                body: Value::null(),
+                state: None,
+                pending_headers: Vec::new(),
+                pending_cookies: Vec::new(),
+                thrown: 0,
+                memo_cache: vec![std::collections::HashMap::new(); n],
+                memo_fn_ptrs,
+                ws_actions: Vec::new(),
+                room_size_fn: Some(room_size_fn.clone()),
+            };
+
+            let mut args: Vec<u64> = Vec::with_capacity(3);
+            args.push(socket_val(cid).to_bits());
+            if route.ctx_param.is_some() {
+                args.push(ctx_val(cid, pp, qm).to_bits());
+            }
+            if !param.is_null() || h.param.is_some() {
+                args.push(param.clone().to_bits());
+            }
+
+            unsafe {
+                fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32);
+            }
+
+            let mut actions = std::mem::take(&mut jit_ctx.ws_actions);
+            if is_event_bus {
+                for a in &mut actions {
+                    if let WsAction::Broadcast(_, _, ps) = a {
+                        *ps = true;
+                    }
+                }
+            }
+            apply_actions(actions, cid, tx, shared, rooms, conn_tx).await;
+            continue;
+        }
+
+        // ── Executor fallback ──
         let (funcs, res, call_res) = (funcs.clone(), res.clone(), call_res.clone());
         let (pp, qm, srv, mb) = (pp.clone(), qm.clone(), srv.clone(), mb.to_vec());
-        let (ctx_name, h_param, h_body) =
-            (route.ctx_param.clone(), h.param.clone(), h.body.clone());
+        let (ctx_name, h_param, h_body, h_guard) = (
+            route.ctx_param.clone(),
+            h.param.clone(),
+            h.body.clone(),
+            h.guard.clone(),
+        );
         let param = param.clone();
+        let room_size_fn = room_size_fn.clone();
 
         let handle = tokio::runtime::Handle::current();
         let result = tokio::task::spawn_blocking(move || {
             let mut exec = mk_exec(&funcs, &res, &call_res, &srv, &mb, &pp, &qm);
+            exec.room_size_fn = Some(room_size_fn);
             exec.env_set("socket", socket_val(cid));
             if let Some(ref n) = ctx_name {
                 exec.env_set(n, ctx_val(cid, &pp, &qm));
             }
             if let Some(ref n) = h_param {
                 exec.env_set(n, param);
+            }
+            // Evaluate where guard (if present) before executing body
+            if let Some(ref guard_expr) = h_guard {
+                if !handle.block_on(exec.eval_guard(guard_expr)) {
+                    return Ok(Vec::new()); // Guard failed — skip handler
+                }
             }
             match handle.block_on(exec.execute_block_pub(&h_body)) {
                 Ok(_) => Ok(exec.take_ws_actions()),
@@ -662,7 +844,16 @@ async fn fire(
         .await;
 
         match result {
-            Ok(Ok(actions)) => apply_actions(actions, cid, tx, shared, rooms, conn_tx).await,
+            Ok(Ok(mut actions)) => {
+                if is_event_bus {
+                    for a in &mut actions {
+                        if let WsAction::Broadcast(_, _, ps) = a {
+                            *ps = true;
+                        }
+                    }
+                }
+                apply_actions(actions, cid, tx, shared, rooms, conn_tx).await;
+            }
             Ok(Err(e)) => eprintln!("ws handler error ({event}): {e}"),
             Err(e) => eprintln!("ws handler panic ({event}): {e}"),
         }
@@ -676,21 +867,35 @@ async fn apply_actions(
     cid: u64,
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
-    rooms: &Arc<Mutex<Vec<String>>>,
+    rooms: &Arc<std::sync::Mutex<Vec<String>>>,
     conn_tx: &mpsc::UnboundedSender<String>,
 ) {
+    let mut needs_flush = false;
+    let mut sink: Option<tokio::sync::MutexGuard<'_, Sink>> = None;
+
     for a in actions {
         match a {
             WsAction::Send(t) => {
-                let mut s = tx.lock().await;
-                let _ = s.send(tungstenite::Message::Text(t.into())).await;
+                let s = match sink.as_mut() {
+                    Some(s) => s,
+                    None => sink.insert(tx.lock().await),
+                };
+                let _ = s.feed(tungstenite::Message::Text(t.into())).await;
+                needs_flush = true;
             }
             WsAction::SendJson(j) => {
-                let mut s = tx.lock().await;
-                let _ = s.send(tungstenite::Message::Text(j.into())).await;
+                let s = match sink.as_mut() {
+                    Some(s) => s,
+                    None => sink.insert(tx.lock().await),
+                };
+                let _ = s.feed(tungstenite::Message::Text(j.into())).await;
+                needs_flush = true;
             }
             WsAction::Close(code, reason) => {
-                let mut s = tx.lock().await;
+                let s = match sink.as_mut() {
+                    Some(s) => s,
+                    None => sink.insert(tx.lock().await),
+                };
                 let _ = s
                     .send(tungstenite::Message::Close(Some(CloseFrame {
                         code: CloseCode::from(code),
@@ -699,62 +904,62 @@ async fn apply_actions(
                     .await;
             }
             WsAction::Join(room) => {
-                // Get-or-create the broadcast sender and subscribe immediately.
-                // Dropping the receiver (as before) means nobody ever receives — fix: keep it.
-                let receiver = {
-                    let mut rm = shared.rooms.lock().await;
-                    let sender = rm.entry(room.clone()).or_insert_with(|| {
-                        let (tx, _) = broadcast::channel(256);
-                        tx
-                    });
-                    sender.subscribe()
-                };
                 {
-                    let mut r = rooms.lock().await;
-                    if !r.contains(&room) {
-                        r.push(room.clone());
+                    let mut rm = shared.rooms.lock().unwrap();
+                    let members = rm.entry(room.clone()).or_default();
+                    if !members.iter().any(|m| m.cid == cid) {
+                        members.push(RoomMember {
+                            cid,
+                            tx: conn_tx.clone(),
+                        });
                     }
                 }
-                // Spawn a forwarder: reads from broadcast, writes to this connection's mpsc.
-                // Self-terminates when conn_tx is dropped (connection closed) or channel closes.
-                let fwd_tx = conn_tx.clone();
-                tokio::spawn(async move {
-                    let mut recv = receiver;
-                    loop {
-                        match recv.recv().await {
-                            Ok(msg) if msg.sender_id != cid => {
-                                if fwd_tx.send(msg.text).is_err() {
-                                    break; // Connection closed
-                                }
-                            }
-                            Ok(_) => {} // Skip own messages
-                            Err(broadcast::error::RecvError::Closed) => break,
-                            Err(broadcast::error::RecvError::Lagged(_)) => {} // Skip lagged
-                        }
+                {
+                    let mut r = rooms.lock().unwrap();
+                    if !r.contains(&room) {
+                        r.push(room);
                     }
-                });
+                }
             }
             WsAction::Leave(room) => {
-                rooms.lock().await.retain(|r| r != &room);
+                {
+                    let mut rm = shared.rooms.lock().unwrap();
+                    if let Some(members) = rm.get_mut(&room) {
+                        members.retain(|m| m.cid != cid);
+                        if members.is_empty() {
+                            rm.remove(&room);
+                        }
+                    }
+                }
+                rooms.lock().unwrap().retain(|r| r != &room);
             }
-            WsAction::Broadcast(room, msg) => {
-                let rm = shared.rooms.lock().await;
-
-                if let Some(s) = rm.get(&room) {
-                    let _ = s.send(BroadcastMsg {
-                        sender_id: cid,
-                        text: msg,
-                    });
-                } else {
-                    eprintln!("ws broadcast error: no such room '{room}'");
+            WsAction::Broadcast(room, msg, publish_self) => {
+                let rm = shared.rooms.lock().unwrap();
+                if let Some(members) = rm.get(&room) {
+                    for member in members {
+                        if publish_self || member.cid != cid {
+                            let _ = member.tx.send(msg.clone());
+                        }
+                    }
                 }
             }
             WsAction::Pong(d) => {
-                let mut s = tx.lock().await;
+                let s = match sink.as_mut() {
+                    Some(s) => s,
+                    None => sink.insert(tx.lock().await),
+                };
                 let _ = s
                     .send(tungstenite::Message::Pong(d.into_bytes().into()))
                     .await;
             }
+            WsAction::RoomSize(_room) => {}
+        }
+    }
+
+    // Single flush for all batched send/sendJson frames
+    if needs_flush {
+        if let Some(ref mut s) = sink {
+            let _ = s.flush().await;
         }
     }
 }

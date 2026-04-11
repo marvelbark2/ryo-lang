@@ -1,0 +1,157 @@
+// ─── 1. The Statement Class ────────────────────────
+struct PgStatement {
+  stmt: any,
+  sql: str,
+  finalized: bool
+}
+
+fn (self: PgStatement) check() {
+  if self.finalized {
+    print("Error: Cannot use a finalized statement")
+  }
+}
+
+// Run: INSERT / UPDATE / DELETE → { changes }
+fn (self: PgStatement) run(params) {
+  if params == null { params = [] }
+  self.check()
+  return __pg_run(self.stmt, params)
+}
+
+// Get: SELECT single row → map | null
+fn (self: PgStatement) get(params) {
+  if params == null { params = [] }
+  self.check()
+  return __pg_get(self.stmt, params)
+}
+
+// All: SELECT all rows → [map]
+fn (self: PgStatement) all(params) {
+  if params == null { params = [] }
+  self.check()
+  return __pg_all(self.stmt, params)
+}
+
+// Iterate: SELECT stream (Cursor)
+// Usage: for row in stmt.iterate(args) { ... }
+fn (self: PgStatement) iterate(params) {
+  if params == null { params = [] }
+  self.check()
+
+  return stream {
+    let cursor = __pg_cursor(self.stmt, params)
+
+    loop {
+      let row = __pg_step(cursor)
+      if row == null { break }
+      emit row
+    }
+
+    __pg_cursor_close(cursor)
+  }
+}
+
+// Finalize: Release resources
+fn (self: PgStatement) finalize() {
+  if !self.finalized {
+    __pg_finalize(self.stmt)
+    self.finalized = true
+  }
+}
+
+
+// ─── 2. The Database Class ─────────────────────────
+struct PgDatabase {
+  handle: any,
+  url: str,
+  open: bool
+}
+
+// Prepare Statement
+fn (self: PgDatabase) prepare(sql) {
+  if !self.open {
+    print("Error: Database is closed")
+    return null
+  }
+
+  let raw_stmt = __pg_prepare(self.handle, sql)
+
+  return PgStatement {
+    stmt: raw_stmt,
+    sql: sql,
+    finalized: false
+  }
+}
+
+// Exec: Helper for INSERT/UPDATE/DELETE
+fn (self: PgDatabase) exec(sql, args) {
+  if args == null { args = [] }
+
+  let stmt = self.prepare(sql)
+  let result = stmt.run(args)
+  stmt.finalize()
+
+  return result
+}
+
+// Query: Helper for SELECT
+fn (self: PgDatabase) query(sql, params) {
+  if params == null { params = [] }
+
+  let stmt = self.prepare(sql)
+  let rows = stmt.all(params)
+  stmt.finalize()
+  return rows
+}
+
+// QueryOne: Helper for single-row SELECT
+fn (self: PgDatabase) query_one(sql, params) {
+  if params == null { params = [] }
+
+  let stmt = self.prepare(sql)
+  let row = stmt.get(params)
+  stmt.finalize()
+  return row
+}
+
+// Transaction Wrapper
+fn (self: PgDatabase) transaction(block) {
+  self.exec("BEGIN", [])
+
+  let result = block() catch(e) {
+    self.exec("ROLLBACK", [])
+    print($"Transaction failed: {e.message}")
+    return null
+  }
+
+  self.exec("COMMIT", [])
+  return result
+}
+
+// Close DB
+fn (self: PgDatabase) close() {
+  if self.open {
+    __pg_close(self.handle)
+    self.open = false
+  }
+}
+
+
+// ─── Public Factory ────────────────────────────────
+
+fn connect(url, max_connections) {
+  if max_connections == null { max_connections = 10 }
+
+  let handle = __pg_connect(url, max_connections)
+
+  if handle == null {
+    print($"Error: Could not connect to PostgreSQL at {url}")
+    return null
+  }
+
+  return PgDatabase {
+    handle: handle,
+    url: url,
+    open: true
+  }
+}

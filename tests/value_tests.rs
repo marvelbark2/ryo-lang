@@ -1,4 +1,4 @@
-use ryo_lang::runtime::value::{Response, Value};
+use ryo::runtime::value::{Response, Value};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // VALUE TESTS

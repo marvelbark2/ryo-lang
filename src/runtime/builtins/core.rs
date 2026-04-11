@@ -25,7 +25,11 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         }
         "text" => {
             if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
-                return Some(Ok(Value::response(Response::text(s))));
+                let mut resp = Response::text(s);
+                if let Some(code) = args.get(1).and_then(|v| v.as_number()) {
+                    resp = resp.with_status(code as u16);
+                }
+                return Some(Ok(Value::response(resp)));
             }
             Some(Err("text() expects string".into()))
         }
@@ -33,17 +37,29 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         "redirect" => {
             if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
                 println!("[Parser] Redirecting to {}", s);
-                return Some(Ok(Value::response(Response::redirect(s))));
+                let mut resp = Response::redirect(s);
+                if let Some(code) = args.get(1).and_then(|v| v.as_number()) {
+                    resp = resp.with_status(code as u16);
+                }
+                return Some(Ok(Value::response(resp)));
             }
             Some(Err("redirect() expects string".into()))
         }
         "json" => {
             if let Some(v) = args.first() {
-                if v.as_lazy_stream().is_some() || v.as_stream().is_some() {
+                if v.as_stream().is_some() {
+                    // True streams (generator-based) need streaming serialization
                     return Some(Ok(v.clone()));
                 }
+                // LazyStream: materialize to list, then serialize eagerly.
+                // This avoids arena use-after-free when stream_json spawns
+                // an async task that reads values after arena_reset().
                 let body = to_json(v).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e));
-                return Some(Ok(Value::response(Response::json(body))));
+                let mut resp = Response::json_owned(body);
+                if let Some(code) = args.get(1).and_then(|v| v.as_number()) {
+                    resp = resp.with_status(code as u16);
+                }
+                return Some(Ok(Value::response(resp)));
             }
             Some(Err("json() expects value".into()))
         }

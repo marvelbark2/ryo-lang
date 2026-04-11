@@ -1,4 +1,4 @@
-import { connect } from "std/net"
+import { connect } from "std/net/tcp"
 
 // ─── 1. The Service Client (Reusable) ────────────────────────
 // Connects to the backend service.

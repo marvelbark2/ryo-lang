@@ -1,4 +1,4 @@
-use ryo_lang::compiler::token::TokenKind;
+use ryo::compiler::token::TokenKind;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // is_route_method() TESTS

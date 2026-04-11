@@ -141,3 +141,135 @@ pub fn concat_strings_signature(pointer_type: ir::Type) -> ir::Signature {
     sig.returns.push(AbiParam::new(types::I64)); // result
     sig
 }
+
+/// Signature for rt_iter_len:
+///   `fn(ctx, iterable: u64) -> i32`
+pub fn iter_len_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // iterable
+    sig.returns.push(AbiParam::new(types::I32)); // length
+    sig
+}
+
+/// Signature for rt_iter_get:
+///   `fn(ctx, iterable: u64, index: i32) -> u64`
+pub fn iter_get_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // iterable
+    sig.params.push(AbiParam::new(types::I32)); // index
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_struct_init:
+///   `fn(ctx, name_ptr, name_len, keys_ptr, vals_ptr, count) -> u64`
+pub fn struct_init_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(pointer_type)); // name_ptr
+    sig.params.push(AbiParam::new(types::I32)); // name_len
+    sig.params.push(AbiParam::new(pointer_type)); // keys_ptr
+    sig.params.push(AbiParam::new(pointer_type)); // vals_ptr
+    sig.params.push(AbiParam::new(types::I32)); // count
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_field_assign:
+///   `fn(ctx, obj: u64, field_ptr, field_len, val: u64) -> u64`
+pub fn field_assign_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // obj
+    sig.params.push(AbiParam::new(pointer_type)); // field_ptr
+    sig.params.push(AbiParam::new(types::I32)); // field_len
+    sig.params.push(AbiParam::new(types::I64)); // val
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_index_assign:
+///   `fn(ctx, obj: u64, idx: u64, val: u64) -> u64`
+pub fn index_assign_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // obj
+    sig.params.push(AbiParam::new(types::I64)); // idx
+    sig.params.push(AbiParam::new(types::I64)); // val
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_set_header:
+///   `fn(ctx, key_ptr, key_len, val: u64) -> u64`
+pub fn set_header_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(pointer_type)); // key_ptr
+    sig.params.push(AbiParam::new(types::I32)); // key_len
+    sig.params.push(AbiParam::new(types::I64)); // val
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_set_cookie:
+///   `fn(ctx, name_ptr, name_len, val: u64) -> u64`
+pub fn set_cookie_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(pointer_type)); // name_ptr
+    sig.params.push(AbiParam::new(types::I32)); // name_len
+    sig.params.push(AbiParam::new(types::I64)); // val
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_throw:
+///   `fn(ctx, val: u64) -> u64`
+pub fn throw_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // val
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_check_thrown / rt_clear_thrown:
+///   `fn(ctx) -> u64`
+pub fn check_thrown_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.returns.push(AbiParam::new(types::I64)); // thrown bits (0 = none)
+    sig
+}
+
+/// Signature for rt_match_eq (same as binary_op):
+///   `fn(ctx, a: u64, b: u64) -> u64`
+pub fn match_eq_signature(pointer_type: ir::Type) -> ir::Signature {
+    binary_op_signature(pointer_type)
+}
+
+/// Signature for rt_lookup_injected (same as make_string):
+///   `fn(ctx, name_ptr: *const u8, name_len: u32) -> u64`
+pub fn lookup_injected_signature(pointer_type: ir::Type) -> ir::Signature {
+    make_string_signature(pointer_type)
+}
+
+/// Direct-argument signature for user functions (JIT→JIT calls only):
+///   `fn(ctx: *mut JitContext, arg0: i64, arg1: i64, ...) -> i64`
+///
+/// Avoids the indirection of passing arguments through a stack array,
+/// keeping values in registers across calls.  Used for non-memo user
+/// functions; a thin generic wrapper is generated separately for
+/// calls from the tree-walk executor.
+pub fn direct_fn_signature(pointer_type: ir::Type, arity: usize) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx: *mut JitContext
+    for _ in 0..arity {
+        sig.params.push(AbiParam::new(types::I64)); // direct arg
+    }
+    sig.returns.push(AbiParam::new(types::I64)); // return: u64 (NaN-boxed Value)
+    sig
+}

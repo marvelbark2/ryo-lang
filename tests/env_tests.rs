@@ -1,5 +1,5 @@
-use ryo_lang::runtime::env::Env;
-use ryo_lang::runtime::value::Value;
+use ryo::runtime::env::Env;
+use ryo::runtime::value::Value;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ENVIRONMENT TESTS

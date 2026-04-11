@@ -1,0 +1,83 @@
+// ── Middleware V2 — named declarations, groups, providers ──
+
+// Named middleware with implicit `req` and `next`
+middleware Logger {
+    print("->", req.method, req.path)
+    let start = clock()
+    next()
+    let duration = clock() - start
+    print("<-", req.method, req.path, $"({duration}ms)")
+}
+
+// Parameterized middleware
+middleware RateLimit(max_requests) {
+    print("Rate limit:", max_requests)
+    next()
+}
+
+// Auth gate middleware — can short-circuit
+middleware AuthGate {
+    if req.headers.authorization == null {
+        return json({ error: "unauthorized" }, 401)
+    }
+    next()
+}
+
+// Provider — dependency injection extractor
+provide AuthContext {
+    let token = req.headers.authorization
+
+    print($"Extracting auth context from token: {req}")
+    if token == null {
+        reject(401, "Missing auth token")
+    }
+    return { user_id: 1, role: "admin" }
+}
+
+server {
+    // Global middleware — applied to all routes
+    use Logger
+    use RateLimit(100)
+
+    // Public routes — no auth needed
+    get "/health" {
+        return json({ status: "ok" })
+    }
+
+    get "/version" {
+        return text("1.0.0")
+    }
+
+    // API group — adds AuthGate to all routes inside
+    group "/api" {
+        use AuthGate
+
+        get "/users" {
+            return json([{ id: 1, name: "Alice" }])
+        }
+
+        // Route with provider injection
+        get "/profile" (ctx: AuthContext) {
+            print(ctx)
+            return json({ user_id: ctx.user_id, role: ctx.role })
+        }
+
+        // Nested admin group
+        group "/admin" {
+
+            get "/stats" {
+                return json({ total_users: 42 })
+            }
+
+            // Route-level override: remove rate limiting for this route
+            get "/config" without [RateLimit] {
+                return json({ debug: false })
+            }
+        }
+    }
+
+    // Route with explicit middleware additions
+    get "/metrics" with [AuthGate] {
+        return json({ requests: 1000 })
+    }
+}

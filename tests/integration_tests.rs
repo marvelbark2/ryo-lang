@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
 use hyper::Method;
-use ryo_lang::compiler::ast::*;
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::pretty::format_program;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::Value;
-use ryo_lang::server::routes::Router;
-use ryo_lang::server::server::{execute_route_with_body, string_to_method};
+use ryo::compiler::ast::*;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::pretty::format_program;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::Value;
+use ryo::server::routes::Router;
+use ryo::server::server::{execute_route_with_body, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // FULL PIPELINE HELPERS
@@ -23,6 +24,7 @@ fn compile(src: &str) -> (Program, Resolver) {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
     (program, resolver)
 }
 

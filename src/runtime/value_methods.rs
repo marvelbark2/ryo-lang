@@ -11,8 +11,7 @@
 // so any method added here is available everywhere automatically.
 // ────────────────────────────────────────────────────────────────────────────
 
-use super::value::Value;
-use std::collections::HashMap;
+use super::value::{RyoMap, Value};
 use std::sync::Arc;
 
 /// Call `method` on `receiver` with the given `args`.
@@ -24,14 +23,26 @@ pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Val
     if is_mutating_list_method(method)
         && let Some(mut list) = receiver.as_list_mut()
     {
-        return call_list_method_mut(&mut list, method, args);
+        let result = call_list_method_mut(&mut list, method, args);
+        // Tier 1 promotion: if we pushed/set a gc-container, register the parent.
+        if needs_promotion_list(method, args) {
+            drop(list);
+            receiver.gc_promote();
+        }
+        return result;
     }
 
     // ── Mutating map methods (in-place) ─────────────────────────────────
     if is_mutating_map_method(method)
         && let Some(mut map) = receiver.as_map_mut()
     {
-        return call_map_method_mut(&mut map, method, args);
+        let result = call_map_method_mut(&mut map, method, args);
+        // Tier 1 promotion: if we inserted a gc-container, register the parent.
+        if needs_promotion_map(method, args) {
+            drop(map);
+            receiver.gc_promote();
+        }
+        return result;
     }
 
     // ── String methods ──────────────────────────────────────────────────
@@ -65,11 +76,22 @@ fn is_mutating_map_method(method: &str) -> bool {
     matches!(method, "insert")
 }
 
-fn call_map_method_mut(
-    map: &mut HashMap<Arc<str>, Value>,
-    method: &str,
-    args: &[Value],
-) -> Result<Value, String> {
+/// Check if a list mutation just inserted a gc-container value.
+fn needs_promotion_list(method: &str, args: &[Value]) -> bool {
+    match method {
+        "push" => args.first().is_some_and(|v| v.is_gc_container_value()),
+        "set" => args.get(1).is_some_and(|v| v.is_gc_container_value()),
+        _ => false,
+    }
+}
+
+/// Check if a map mutation just inserted a gc-container value.
+fn needs_promotion_map(_method: &str, args: &[Value]) -> bool {
+    // "insert" takes (key, value) — check the value (args[1])
+    args.get(1).is_some_and(|v| v.is_gc_container_value())
+}
+
+fn call_map_method_mut(map: &mut RyoMap, method: &str, args: &[Value]) -> Result<Value, String> {
     match method {
         "insert" => {
             arity(method, 2, args)?;
@@ -305,6 +327,25 @@ fn call_list_method(list: &[Value], method: &str, args: &[Value]) -> Result<Valu
             Ok(Value::list(out))
         }
 
+        "remove" => {
+            arity(method, 1, args)?;
+            let mut out = Vec::new();
+            for item in list.iter() {
+                if item != &args[0] {
+                    out.push(item.clone());
+                }
+            }
+            Ok(Value::list(out))
+        }
+
+        "pop" => {
+            arity(method, 0, args)?;
+            if let Some((last, rest)) = list.split_last() {
+                Ok(Value::list(vec![Value::list(rest.to_vec()), last.clone()]))
+            } else {
+                Ok(Value::list(vec![Value::list(vec![]), Value::null()]))
+            }
+        }
         _ => Err(format!("No method '{method}' on List")),
     }
 }
@@ -346,11 +387,7 @@ fn call_list_method_mut(
 // Map methods
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_map_method(
-    map: &HashMap<Arc<str>, Value>,
-    method: &str,
-    args: &[Value],
-) -> Result<Value, String> {
+fn call_map_method(map: &RyoMap, method: &str, args: &[Value]) -> Result<Value, String> {
     match method {
         // ── map.len() → number ──────────────────────────────────────────
         "len" => {

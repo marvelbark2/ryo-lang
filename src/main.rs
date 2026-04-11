@@ -1,9 +1,9 @@
 use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, sync::Arc};
 
-use ryo_lang::compiler::{ast, lexer, loader, parser, pretty, resolver};
-use ryo_lang::core::{diagnostic, error};
-use ryo_lang::server::{routes, server as http_server};
+use ryo::compiler::{ast, fmt, lexer, loader, optimize, parser, pretty, resolver};
+use ryo::core::{diagnostic, error};
+use ryo::server::{routes, server as http_server};
 
 #[derive(Parser)]
 #[command(name = "ryo")]
@@ -41,7 +41,7 @@ enum Commands {
         output: Option<String>,
     },
     /// Send a one-shot HTTP request to a route and print the response
-    Test {
+    Call {
         /// Path to the .ryo source file
         file: String,
         /// HTTP method (GET, POST, …)
@@ -54,6 +54,40 @@ enum Commands {
     PrintAst {
         /// Path to the .ryo source file
         file: String,
+    },
+    /// Format .ryo source files
+    #[command(name = "format")]
+    Format {
+        /// Path to the .ryo source file (omit when using --stdin)
+        file: Option<String>,
+        /// Read from stdin, write formatted output to stdout
+        #[arg(long)]
+        stdin: bool,
+        /// Check if file is already formatted (exit 1 if not)
+        #[arg(long)]
+        check: bool,
+    },
+    /// Start the LSP server (stdin/stdout)
+    Lsp,
+    /// Run tests in .ryo files
+    Test {
+        /// Path to a .ryo file or directory (defaults to current directory)
+        file: Option<String>,
+        /// Only run tests whose name contains the pattern
+        #[arg(long)]
+        filter: Option<String>,
+        /// Disable parallelism, run tests sequentially
+        #[arg(long)]
+        serial: bool,
+        /// Per-test timeout in milliseconds (default: 5000)
+        #[arg(long, default_value = "5000")]
+        timeout: u64,
+        /// Print all test names, not just failures
+        #[arg(long)]
+        verbose: bool,
+        /// Stop on the first failure
+        #[arg(long)]
+        fail_fast: bool,
     },
 }
 
@@ -106,7 +140,7 @@ async fn execute_path(
     .await
     {
         Ok((value, html_chunks, pending)) => {
-            use ryo_lang::runtime::value::ValueKind;
+            use ryo::runtime::value::ValueKind;
             match value.kind() {
                 ValueKind::Response(r) => {
                     println!("HTTP {}", r.status);
@@ -189,7 +223,12 @@ fn get_program_from_file(
 
     let mut res = resolver::Resolver::new();
 
-    res.resolve(&mut program)?;
+    if let Err(e) = res.resolve(&mut program) {
+        diagnostic::print_semantic_error(path, &src, &e);
+        std::process::exit(1);
+    }
+
+    optimize::optimize_program(&mut program);
 
     Ok((program, res))
 }
@@ -227,7 +266,13 @@ fn get_program_for_build(
     }
 
     let mut res = resolver::Resolver::new();
-    res.resolve(&mut program)?;
+
+    if let Err(e) = res.resolve(&mut program) {
+        diagnostic::print_semantic_error(path, &src, &e);
+        std::process::exit(1);
+    }
+
+    optimize::optimize_program(&mut program);
 
     Ok((program, res, module_loader))
 }
@@ -239,8 +284,8 @@ fn build_binary(
     source_file: &str,
     output: Option<&str>,
 ) {
-    use ryo_lang::runtime::functions::build_registry;
-    use ryo_lang::runtime::jit::aot;
+    use ryo::runtime::functions::build_registry;
+    use ryo::runtime::jit::aot;
 
     // Determine output path: -o flag, or stem of source file.
     let out_path = match output {
@@ -310,7 +355,9 @@ fn build_binary(
     }
 
     // Compile entry.c → entry.o
+    let cc_flags = platform_cc_flags();
     let cc_status = std::process::Command::new("cc")
+        .args(&cc_flags)
         .args(["-c", "-o"])
         .arg(&entry_o)
         .arg(&entry_c)
@@ -330,18 +377,19 @@ fn build_binary(
         }
     }
 
-    // Locate libryo_lang.a
-    let lib_path = find_libryo_lang().unwrap_or_else(|| {
-        eprintln!("error: cannot find libryo_lang.a");
+    // Locate libryo.a
+    let lib_path = find_libryo().unwrap_or_else(|| {
+        eprintln!("error: cannot find libryo.a");
         eprintln!("  Build it first with: cargo build --release");
-        eprintln!("  Or set RYOLIB=/path/to/dir/containing/libryo_lang.a");
+        eprintln!("  Or set RYOLIB=/path/to/dir/containing/libryo.a");
         let _ = std::fs::remove_dir_all(&tmpdir);
         std::process::exit(1);
     });
 
-    // Link: entry.o + routes.o + libryo_lang.a → output
+    // Link: entry.o + routes.o + libryo.a → output
     let mut link_cmd = std::process::Command::new("cc");
     link_cmd
+        .args(&cc_flags)
         .arg("-o")
         .arg(&out_path)
         .arg(&entry_o)
@@ -394,7 +442,7 @@ fn build_binary(
 fn generate_entry_c(
     source: &str,
     imports_json: &str,
-    compiled_routes: &[ryo_lang::runtime::jit::aot::CompiledRoute],
+    compiled_routes: &[ryo::runtime::jit::aot::CompiledRoute],
 ) -> String {
     let mut c = String::new();
 
@@ -483,34 +531,62 @@ fn generate_entry_c(
     c
 }
 
-/// Search for libryo_lang.a in standard locations.
-fn find_libryo_lang() -> Option<std::path::PathBuf> {
+/// Detect platform-specific flags for cc/linker invocations.
+/// On macOS: passes -mmacosx-version-min to suppress platform warnings.
+/// On other platforms: returns nothing.
+#[cfg(target_os = "macos")]
+fn platform_cc_flags() -> Vec<String> {
+    if let Ok(v) = std::env::var("MACOSX_DEPLOYMENT_TARGET") {
+        return vec![format!("-mmacosx-version-min={v}")];
+    }
+    // Prefer the SDK version — this matches what `cc` uses when compiling
+    // bundled C code (e.g. sqlite3), so the linker won't warn about a
+    // version mismatch between objects.
+    if let Ok(out) = std::process::Command::new("xcrun")
+        .args(["--show-sdk-version"])
+        .output()
+    {
+        let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !ver.is_empty() {
+            return vec![format!("-mmacosx-version-min={ver}")];
+        }
+    }
+    vec![]
+}
+
+#[cfg(not(target_os = "macos"))]
+fn platform_cc_flags() -> Vec<String> {
+    vec![]
+}
+
+/// Search for libryo.a in standard locations.
+fn find_libryo() -> Option<std::path::PathBuf> {
     // 1. RYOLIB env var
     if let Ok(dir) = std::env::var("RYOLIB") {
-        let p = std::path::PathBuf::from(&dir).join("libryo_lang.a");
+        let p = std::path::PathBuf::from(&dir).join("libryo.a");
         if p.exists() {
             return Some(p);
         }
     }
 
     // 2. Next to the ryo binary
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let p = dir.join("libryo_lang.a");
-            if p.exists() {
-                return Some(p);
-            }
-            // 3. ../lib/ relative to binary
-            let p = dir.join("../lib/libryo_lang.a");
-            if p.exists() {
-                return Some(p);
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let p = dir.join("libryo.a");
+        if p.exists() {
+            return Some(p);
+        }
+        // 3. ../lib/ relative to binary
+        let p = dir.join("../lib/libryo.a");
+        if p.exists() {
+            return Some(p);
         }
     }
 
     // 4. target/release and target/debug in current working dir
     for profile in &["release", "debug"] {
-        let p = std::path::PathBuf::from(format!("target/{profile}/libryo_lang.a"));
+        let p = std::path::PathBuf::from(format!("target/{profile}/libryo.a"));
         if p.exists() {
             return Some(p);
         }
@@ -519,11 +595,11 @@ fn find_libryo_lang() -> Option<std::path::PathBuf> {
     None
 }
 
-// Single-threaded async runtime — Value is !Send (uses Rc), so all request
-// handling must stay on one OS thread. Async I/O still provides full
-// concurrency (like Node.js). The blocking thread-pool remains multi-threaded
-// for spawn_blocking (e.g. EventBus handlers).
-#[tokio::main(flavor = "current_thread")]
+// Multi-threaded runtime — HTTP request handling stays on the main thread
+// via LocalSet + spawn_local (Value is !Send / Rc-based), while WS
+// connections (tokio::spawn) distribute across worker threads for higher
+// throughput.  The blocking thread-pool is also multi-threaded.
+#[tokio::main(flavor = "multi_thread")]
 async fn main() {
     let cli = Cli::parse();
 
@@ -552,7 +628,7 @@ async fn main() {
                 });
             build_binary(program, resolver, module_loader, &file, output.as_deref());
         }
-        Commands::Test { file, method, path } => {
+        Commands::Call { file, method, path } => {
             let (program, resolver) = get_program_from_file(&file).unwrap_or_else(|e| {
                 eprintln!("Semantic error: {}", e.message);
                 std::process::exit(1);
@@ -565,6 +641,173 @@ async fn main() {
                 std::process::exit(1);
             });
             print_program(&program);
+        }
+        Commands::Format { file, stdin, check } => {
+            let (source, path) = if stdin {
+                use std::io::Read;
+                let mut buf = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut buf)
+                    .unwrap_or_else(|e| {
+                        eprintln!("Failed to read stdin: {e}");
+                        std::process::exit(1);
+                    });
+                (buf, None)
+            } else {
+                let p = file.unwrap_or_else(|| {
+                    eprintln!("Either provide a file path or use --stdin");
+                    std::process::exit(1);
+                });
+                let src = std::fs::read_to_string(&p).unwrap_or_else(|e| {
+                    eprintln!("Cannot read {p}: {e}");
+                    std::process::exit(1);
+                });
+                (src, Some(p))
+            };
+            let formatted = fmt::format_source(&source);
+            if check {
+                if formatted != source {
+                    std::process::exit(1);
+                }
+            } else if stdin {
+                print!("{formatted}");
+            } else if let Some(p) = path {
+                std::fs::write(&p, &formatted).unwrap_or_else(|e| {
+                    eprintln!("Cannot write {p}: {e}");
+                    std::process::exit(1);
+                });
+                println!("Formatted {p}");
+            }
+        }
+        Commands::Lsp => {
+            ryo::lsp::run_lsp().unwrap_or_else(|e| {
+                eprintln!("LSP error: {e}");
+                std::process::exit(1);
+            });
+        }
+        Commands::Test {
+            file,
+            filter,
+            serial,
+            timeout,
+            verbose,
+            fail_fast,
+        } => {
+            use ryo::runtime::test_runner::{TestRunConfig, run_tests};
+
+            let target = file.unwrap_or_else(|| ".".to_string());
+
+            // Collect .ryo files to test
+            let paths = collect_test_files(&target);
+            if paths.is_empty() {
+                eprintln!("No .ryo test files found in '{target}'");
+                std::process::exit(1);
+            }
+
+            let config = TestRunConfig {
+                filter,
+                serial,
+                default_timeout_ms: timeout,
+                verbose,
+                fail_fast,
+            };
+
+            let mut total_passed = 0usize;
+            let mut total_failed = 0usize;
+            let mut any_failure = false;
+
+            for path in &paths {
+                let (program, resolver) = get_program_from_file(path).unwrap_or_else(|e| {
+                    eprintln!("Semantic error in {path}: {}", e.message);
+                    std::process::exit(1);
+                });
+
+                if program.tests.is_empty() {
+                    continue;
+                }
+
+                if paths.len() > 1 && verbose {
+                    println!("\n  {path}");
+                }
+
+                let summary = run_tests(&program, &resolver, &config).await;
+                total_passed += summary.passed();
+                total_failed += summary.failed();
+                if !summary.all_passed() {
+                    any_failure = true;
+                    if fail_fast {
+                        break;
+                    }
+                }
+            }
+
+            if paths.len() > 1 {
+                println!();
+                if total_failed == 0 {
+                    println!(
+                        "  \x1b[32m{total_passed} passed\x1b[0m · 0 failed · {} total",
+                        total_passed + total_failed
+                    );
+                } else {
+                    println!(
+                        "  \x1b[32m{total_passed} passed\x1b[0m · \x1b[31m{total_failed} failed\x1b[0m · {} total",
+                        total_passed + total_failed
+                    );
+                }
+            }
+
+            if any_failure {
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
+/// Collect `.ryo` files for testing. If `target` is a file, return it directly.
+/// If a directory, recursively find all `*_test.ryo` files and files in `tests/` dirs.
+fn collect_test_files(target: &str) -> Vec<String> {
+    let path = std::path::Path::new(target);
+    if path.is_file() {
+        return vec![target.to_string()];
+    }
+    if !path.is_dir() {
+        return vec![];
+    }
+
+    let mut files = Vec::new();
+    collect_ryo_files_recursive(path, &mut files);
+    files.sort();
+    files
+}
+
+fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            // Skip target/ and hidden directories
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') || name_str == "target" {
+                continue;
+            }
+            collect_ryo_files_recursive(&path, out);
+        } else if let Some(ext) = path.extension() {
+            if ext == "ryo" {
+                // Include files named *_test.ryo, or any .ryo files in a tests/ directory
+                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                let in_tests_dir = path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n == "tests")
+                    .unwrap_or(false);
+                if file_name.ends_with("_test.ryo") || in_tests_dir {
+                    out.push(path.to_string_lossy().to_string());
+                }
+            }
         }
     }
 }

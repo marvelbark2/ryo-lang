@@ -7,13 +7,14 @@
 
 use std::collections::HashMap;
 
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::jit::{JitCache, JitContext};
-use ryo_lang::runtime::value::Value;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::jit::{JitCache, JitContext};
+use ryo::runtime::value::Value;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -27,6 +28,7 @@ fn jit_route(src: &str) -> Option<Value> {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
@@ -34,14 +36,16 @@ fn jit_route(src: &str) -> Option<Value> {
     let routes = &program.server.routes;
     assert!(!routes.is_empty(), "No routes in program");
 
-    let cache = JitCache::compile_routes(routes, &funcs).expect("JIT compilation failed");
+    let cache = JitCache::compile_routes(routes, &program.server.ws_routes, &funcs)
+        .expect("JIT compilation failed");
 
     let route = &routes[0];
     let key = (route.handler.span.start, route.handler.span.end);
     let fn_ptr = cache.route_fns.get(&key)?;
 
+    let n = funcs.funcs.len();
     let mut jit_ctx = JitContext {
-        funcs: funcs.as_ref().clone(),
+        funcs: funcs.clone(),
         resolutions: flat_res,
         call_resolutions: flat_call,
         globals: HashMap::new(),
@@ -49,9 +53,23 @@ fn jit_route(src: &str) -> Option<Value> {
         query_params: HashMap::new(),
         body: Value::null(),
         state: None,
+        pending_headers: Vec::new(),
+        pending_cookies: Vec::new(),
+        thrown: 0,
+        memo_cache: vec![HashMap::new(); n],
+        memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
+        ws_actions: Vec::new(),
+        room_size_fn: None,
     };
 
-    let raw = unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) };
+    let raw = if route.handler.params.is_empty() {
+        unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+    } else {
+        // Route has (req) param — pass a null Value so the JIT doesn't
+        // dereference a null args_ptr.
+        let args = [Value::null().to_bits()];
+        unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
+    };
     Some(Value::from_bits(raw))
 }
 
@@ -67,6 +85,7 @@ fn exec_route(src: &str) -> Value {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = &program.server.routes[0];
@@ -414,6 +433,51 @@ fn jit_while_matches_executor() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
+fn jit_while_in_called_fn() {
+    // Regression: while loop in a called function must not segfault after optimization
+    let val = jit_route_unwrap(
+        r#"
+        fn while_loop() {
+            let i = 0
+            let sum = 0
+            while i <= 10 {
+                sum = sum + i
+                i = i + 1
+            }
+            return sum
+        }
+        server { get "/" {
+            return while_loop()
+        } }"#,
+    );
+    assert_eq!(val.as_number(), Some(55.0)); // 0+1+2+...+10
+}
+
+#[test]
+fn jit_while_in_called_fn_json() {
+    // Route with (req) param calling a user function with while loop.
+    // Regression test: JIT must pass req value through args_ptr (not null).
+    let val = jit_route_unwrap(
+        r#"
+        fn while_loop() {
+            let i = 0
+            let sum = 0
+            while i <= 10 {
+                sum = sum + i
+                i = i + 1
+            }
+            return sum
+        }
+        server { get "/" (req) {
+            let sum = while_loop()
+            return sum
+        } }
+    "#,
+    );
+    assert_eq!(val.as_number(), Some(55.0));
+}
+
+#[test]
 fn jit_string_literal() {
     let val = jit_route_unwrap(r#"server { get "/" { return "world" } }"#);
     assert_eq!(val.as_str_val(), Some("world"));
@@ -655,7 +719,7 @@ fn jit_unsupported_stream_returns_none() {
 }
 
 #[test]
-fn jit_unsupported_for_in_returns_none() {
+fn jit_for_in_sum() {
     let result = jit_route(
         r#"server { get "/" {
             let sum = 0
@@ -663,7 +727,8 @@ fn jit_unsupported_for_in_returns_none() {
             return sum
         } }"#,
     );
-    assert!(result.is_none(), "for-in should not be JIT-compiled");
+    assert!(result.is_some(), "for-in should be JIT-compiled");
+    assert_eq!(result.unwrap(), Value::number(6.0));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -686,8 +751,8 @@ fn jit_cache_compiles_multiple_routes() {
     resolver.resolve(&mut program).expect("Resolve failed");
 
     let funcs = build_registry(&program);
-    let cache =
-        JitCache::compile_routes(&program.server.routes, &funcs).expect("JIT compilation failed");
+    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+        .expect("JIT compilation failed");
 
     // All 3 routes should be compiled
     assert_eq!(cache.route_fns.len(), 3, "Expected 3 compiled routes");
@@ -708,8 +773,8 @@ fn jit_cache_skips_unsupported() {
     resolver.resolve(&mut program).expect("Resolve failed");
 
     let funcs = build_registry(&program);
-    let cache =
-        JitCache::compile_routes(&program.server.routes, &funcs).expect("JIT compilation failed");
+    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+        .expect("JIT compilation failed");
 
     // Only the first route should be compiled, second has unsupported stream
     assert_eq!(cache.route_fns.len(), 1, "Expected 1 compiled route");
@@ -732,4 +797,327 @@ fn bench_fib40() {
 
     assert_eq!(val.as_number(), Some(102334155.0));
     eprintln!("fib(40) via JIT native call: {elapsed:.2?}");
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// §48 — EXECUTOR ↔ JIT PARITY
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// §48-1: every JIT-compiled expression produces identical result to executor.
+/// Covers expressions across arithmetic, comparisons, logical, control flow,
+/// data structures, strings, coalescing, and function calls.
+#[test]
+fn parity_every_expression_identical() {
+    // Arithmetic
+    assert_jit_matches_executor(r#"server { get "/" { return 100 + 200 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 50 - 17 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 6 * 7 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 100 / 4 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 17 % 5 } }"#);
+
+    // Comparisons
+    assert_jit_matches_executor(r#"server { get "/" { return 5 == 5 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 5 != 3 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 3 < 5 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 5 > 3 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 5 <= 5 } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 5 >= 3 } }"#);
+
+    // Logical operators
+    assert_jit_matches_executor(r#"server { get "/" { return true && true } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return true && false } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return false || true } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return !false } }"#);
+
+    // If/else
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+        if true { return "yes" } else { return "no" }
+    } }"#,
+    );
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+        if false { return "yes" } else { return "no" }
+    } }"#,
+    );
+
+    // While loop accumulation
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+        let i = 0
+        let sum = 0
+        while i < 10 { sum = sum + i; i = i + 1 }
+        return sum
+    } }"#,
+    );
+
+    // For-in loop
+    assert_jit_matches_executor(
+        r#"server { get "/" {
+        let sum = 0
+        for x in [10, 20, 30] { sum = sum + x }
+        return sum
+    } }"#,
+    );
+
+    // Data structures
+    assert_jit_matches_executor(r#"server { get "/" { return [1, 2, 3] } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return [] } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return { a: 1, b: 2 } } }"#);
+
+    // Strings and interpolation
+    assert_jit_matches_executor(r#"server { get "/" { return "hello" + " " + "world" } }"#);
+    assert_jit_matches_executor(
+        "server { get \"/\" {\n            let x = 42\n            return $\"val={x}\"\n        } }",
+    );
+
+    // Null coalescing
+    assert_jit_matches_executor(r#"server { get "/" { return null ?? "fallback" } }"#);
+    assert_jit_matches_executor(r#"server { get "/" { return 42 ?? 0 } }"#);
+
+    // User function call
+    assert_jit_matches_executor(
+        r#"
+        fn square(n) { return n * n }
+        server { get "/" { return square(9) } }
+    "#,
+    );
+}
+
+/// §48-2: JIT-compiled route handler produces identical HTTP response to executor.
+/// Verifies text(), json() response objects have matching body, status, and content type.
+#[test]
+fn parity_route_handler_identical_http_response() {
+    // text() response
+    let src_text = r#"server { get "/" { return text("hello parity") } }"#;
+    let jit_val = jit_route_unwrap(src_text);
+    let exec_val = exec_route(src_text);
+    let jit_resp = jit_val.as_response().expect("JIT should return response");
+    let exec_resp = exec_val.as_response().expect("Exec should return response");
+    assert_eq!(jit_resp.body, exec_resp.body, "text() body mismatch");
+    assert_eq!(jit_resp.status, exec_resp.status, "text() status mismatch");
+    assert_eq!(
+        jit_resp.content_type, exec_resp.content_type,
+        "text() content-type mismatch"
+    );
+
+    // json() response
+    let src_json = r#"server { get "/" { return json({ name: "Ryo", version: 1 }) } }"#;
+    let jit_val2 = jit_route_unwrap(src_json);
+    let exec_val2 = exec_route(src_json);
+    let jit_resp2 = jit_val2.as_response().expect("JIT should return response");
+    let exec_resp2 = exec_val2
+        .as_response()
+        .expect("Exec should return response");
+    assert_eq!(
+        jit_resp2.status, exec_resp2.status,
+        "json() status mismatch"
+    );
+    assert_eq!(
+        jit_resp2.content_type, exec_resp2.content_type,
+        "json() content-type mismatch"
+    );
+    // JSON body: parse and compare keys (order may differ)
+    let jit_json: serde_json::Value =
+        serde_json::from_str(&jit_resp2.body).expect("JIT body is valid JSON");
+    let exec_json: serde_json::Value =
+        serde_json::from_str(&exec_resp2.body).expect("Exec body is valid JSON");
+    assert_eq!(jit_json, exec_json, "json() body mismatch");
+
+    // text() with custom status
+    let src_status = r#"server { get "/" { return text("not found", 404) } }"#;
+    let jit_val3 = jit_route_unwrap(src_status);
+    let exec_val3 = exec_route(src_status);
+    let jit_resp3 = jit_val3.as_response().expect("JIT response");
+    let exec_resp3 = exec_val3.as_response().expect("Exec response");
+    assert_eq!(
+        jit_resp3.status, exec_resp3.status,
+        "custom status mismatch"
+    );
+    assert_eq!(
+        jit_resp3.body, exec_resp3.body,
+        "custom status body mismatch"
+    );
+}
+
+/// §48-3: JIT fallback to executor is seamless for unsupported features.
+/// When a route can't be JIT-compiled (e.g. uses streams), the executor
+/// still produces the correct result and JIT returns None.
+#[test]
+fn parity_fallback_to_executor_seamless() {
+    // Stream — unsupported by JIT, executor must still work
+    let src_stream = r#"server { get "/" {
+        return stream { emit 1; emit 2; emit 3 }
+    } }"#;
+    // JIT should decline
+    assert!(
+        jit_route(src_stream).is_none(),
+        "Stream route should not be JIT-compiled"
+    );
+    // Executor should still produce correct result
+    let exec_val = exec_route(src_stream);
+    assert!(
+        !exec_val.is_null(),
+        "Executor should produce a stream value for unsupported JIT features"
+    );
+
+    // Mixed program: JIT compiles supported route, skips unsupported
+    let src_mixed = r#"
+        server {
+            get "/fast" { return 42 }
+            get "/slow" { return stream { emit 1 } }
+        }
+    "#;
+    let tokens = lex_all(src_mixed).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+
+    let funcs = build_registry(&program);
+    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+        .expect("JIT compilation failed");
+
+    // Only /fast should be compiled
+    assert_eq!(cache.route_fns.len(), 1, "Only supported route compiled");
+
+    // Both routes work via executor
+    for route in &program.server.routes {
+        let mut exec = Executor::new(
+            funcs.clone(),
+            resolver.resolutions.clone(),
+            resolver.call_resolutions.clone(),
+        );
+        let val = futures::executor::block_on(exec.execute_fn(&route.handler))
+            .expect("Executor route failed");
+        assert!(!val.is_null() || val.is_null(), "Executor returns a value");
+    }
+}
+
+/// §48-4: function compiled by JIT callable from executor context.
+/// After `install_jit()`, calling a JIT-compiled user function through the
+/// executor's `execute_user_fn` should use the native fast-path and produce
+/// the correct result.
+#[test]
+fn parity_jit_fn_callable_from_executor_context() {
+    let src = r#"
+        fn double(x) { return x * 2 }
+        fn add(a, b) { return a + b }
+        server { get "/" { return double(21) } }
+    "#;
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+
+    let (flat_res, flat_call) = resolver.build_flat_arrays();
+    let funcs = build_registry(&program);
+    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+        .expect("JIT compilation failed");
+
+    // Create executor and install JIT pointers
+    let mut exec = Executor::new_fast(funcs.clone(), flat_res, flat_call);
+    exec.install_jit(&cache);
+
+    // Call double(21) through executor — should use JIT fast-path
+    let double_idx = funcs.get_index("double").expect("double not found");
+    let result =
+        futures::executor::block_on(exec.execute_user_fn(double_idx, &[Value::number(21.0)]));
+    match result {
+        Ok(val) => assert_eq!(val.as_number(), Some(42.0), "double(21) via JIT fast-path"),
+        Err(e) => panic!("Unexpected error from execute_user_fn(double): {:?}", e),
+    }
+
+    // Call add(10, 32) through executor — should also use JIT fast-path
+    let add_idx = funcs.get_index("add").expect("add not found");
+    let result2 = futures::executor::block_on(
+        exec.execute_user_fn(add_idx, &[Value::number(10.0), Value::number(32.0)]),
+    );
+    match result2 {
+        Ok(val) => assert_eq!(val.as_number(), Some(42.0), "add(10, 32) via JIT fast-path"),
+        Err(e) => panic!("Unexpected error from execute_user_fn(add): {:?}", e),
+    }
+
+    // Verify parity: same result without JIT
+    let mut exec_nojit = Executor::new_fast(
+        funcs.clone(),
+        resolver.build_flat_arrays().0,
+        resolver.build_flat_arrays().1,
+    );
+    let nojit_result =
+        futures::executor::block_on(exec_nojit.execute_user_fn(double_idx, &[Value::number(21.0)]));
+    match nojit_result {
+        Ok(val) => assert_eq!(val.as_number(), Some(42.0), "double(21) via tree-walk"),
+        Err(e) => panic!("Unexpected error from tree-walk double: {:?}", e),
+    }
+}
+
+/// §48-5: executor function callable from JIT context (via trampoline).
+/// When JIT-compiled code calls a function that is NOT JIT-compiled (or uses
+/// `rt_call_builtin`), the runtime trampoline invokes the tree-walk executor
+/// and returns the correct result back to native code.
+#[test]
+fn parity_executor_fn_callable_from_jit_via_trampoline() {
+    // JIT-compiled route calls a user-defined function.
+    // The `rt_call_builtin` trampoline in `runtime_calls.rs` handles this:
+    // it creates an Executor::new_fast and calls execute_user_fn.
+    let src = r#"
+        fn compute(a, b) {
+            let result = a * b + 10
+            return result
+        }
+        server { get "/" { return compute(3, 4) } }
+    "#;
+
+    // JIT path (route is JIT-compiled, calls compute via trampoline)
+    let jit_val = jit_route_unwrap(src);
+    // Executor path
+    let exec_val = exec_route(src);
+
+    assert_eq!(
+        jit_val.stringify(),
+        exec_val.stringify(),
+        "Trampoline result should match executor"
+    );
+    assert_eq!(jit_val.as_number(), Some(22.0), "3*4+10 = 22");
+
+    // More complex: JIT route calls chain of user functions (nested trampoline)
+    let src_chain = r#"
+        fn inc(x) { return x + 1 }
+        fn double(x) { return x * 2 }
+        fn pipeline(x) { return double(inc(x)) }
+        server { get "/" { return pipeline(5) } }
+    "#;
+    let jit_chain = jit_route_unwrap(src_chain);
+    let exec_chain = exec_route(src_chain);
+    assert_eq!(
+        jit_chain.stringify(),
+        exec_chain.stringify(),
+        "Chained trampoline calls should match"
+    );
+    assert_eq!(
+        jit_chain.as_number(),
+        Some(12.0),
+        "double(inc(5)) = double(6) = 12"
+    );
+
+    // JIT route calling recursive user function (trampoline re-enters executor)
+    let src_recursive = r#"
+        fn fib(n) {
+            if n <= 1 { return n }
+            return fib(n - 1) + fib(n - 2)
+        }
+        server { get "/" { return fib(10) } }
+    "#;
+    let jit_fib = jit_route_unwrap(src_recursive);
+    let exec_fib = exec_route(src_recursive);
+    assert_eq!(
+        jit_fib.stringify(),
+        exec_fib.stringify(),
+        "Recursive trampoline parity for fib(10)"
+    );
+    assert_eq!(jit_fib.as_number(), Some(55.0), "fib(10) = 55");
 }

@@ -25,12 +25,57 @@ pub struct Program {
     pub methods: Vec<MethodDecl>,
     pub events: Vec<EventDecl>,
     pub interfaces: Vec<InterfaceDecl>,
+    pub clients: Vec<ClientDecl>,
     pub server: ServerDecl,
     /// Module-level imports: (alias, vec of fn_names exported by the module)
     pub module_bindings: Vec<(String, Vec<String>)>,
     /// Optional top-level `database { url: "..." }` declaration.
     pub database: Option<DatabaseConfig>,
     pub schedule: Option<ScheduleBlock>,
+    /// Test declarations: `test "name" { ... }`
+    pub tests: Vec<TestDecl>,
+    /// Fixture declarations: `fixture Name { ... }`
+    pub fixtures: Vec<FixtureDecl>,
+    /// Top-level middleware declarations: `middleware Name(params) { body }`
+    pub middleware_decls: Vec<MiddlewareDeclTop>,
+    /// Top-level provider declarations: `provide Name { body }`
+    pub providers: Vec<ProviderDecl>,
+}
+
+// ── Testing ───────────────────────────────────────────────────
+
+/// A single parameterized test case entry: `{ input: 100, expected: 105 }`.
+pub type WithCase = Expr;
+
+/// `test "name" (timeout: 5000) (db: TestDB) { ... }`
+#[derive(Debug, Clone)]
+pub struct TestDecl {
+    pub span: Span,
+    /// Descriptive name string.
+    pub name: String,
+    /// Fixture injections: `(db: TestDB, cache: TestCache)`.
+    pub params: Vec<Param>,
+    /// Per-test timeout override in ms (from `(timeout: N)`).
+    pub timeout: Option<u64>,
+    /// Parameterized cases: `with [...]`.
+    pub with_cases: Vec<WithCase>,
+    /// If parameterized, the case binding name (first param before fixtures).
+    pub case_binding: Option<String>,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// `fixture Name { ... }` or `fixture Name (shared) { ... }`
+#[derive(Debug, Clone)]
+pub struct FixtureDecl {
+    pub span: Span,
+    pub name: String,
+    /// Fixture dependencies: `fixture SeededDB (db: TestDB) { ... }`.
+    pub params: Vec<Param>,
+    /// `shared` flag — constructed once per file, shared across tests.
+    pub shared: bool,
+    pub body: Block,
+    pub local_count: u16,
 }
 
 // ── Event-driven ──────────────────────────────────────────────
@@ -254,7 +299,8 @@ pub struct ServerDecl {
     pub routes: Vec<RouteDecl>,
     pub ws_routes: Vec<WsRouteDecl>,
     pub statics: Vec<StaticDir>,
-    pub middlewares: Vec<MiddlewareDecl>,
+    /// Global middleware references (use Name or use Name(args))
+    pub middlewares: Vec<MiddlewareRef>,
 }
 
 /// A `static "/public"` directive inside `server { }`.
@@ -265,11 +311,43 @@ pub struct StaticDir {
     pub path: String,
 }
 
-/// A `use fn(req, next) { ... }` or `use middleware_name` directive.
+// ── Middleware v2 ──────────────────────────────────────────────
+
+/// Top-level `middleware Name(params) { body }` declaration.
+/// `req` and `next()` are implicit inside the body.
 #[derive(Debug, Clone)]
-pub struct MiddlewareDecl {
+pub struct MiddlewareDeclTop {
     pub span: Span,
-    pub handler: FnExpr,
+    pub name: String,
+    pub params: Vec<Param>,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// Top-level `provide Name { body }` declaration.
+/// `req` is implicit inside the body. Use `reject(status, body)` to abort.
+#[derive(Debug, Clone)]
+pub struct ProviderDecl {
+    pub span: Span,
+    pub name: String,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// A reference to a named middleware: `use Name` or `use Name(args)` inside server/group blocks,
+/// or entries in `with [Name, Name(arg)]` on routes.
+#[derive(Debug, Clone)]
+pub struct MiddlewareRef {
+    pub span: Span,
+    pub name: String,
+    pub args: Vec<Expr>,
+}
+
+/// A provider injection in a route handler signature: `(binding: ProviderName)`.
+#[derive(Debug, Clone)]
+pub struct ProviderRef {
+    pub binding: String,
+    pub provider: String,
 }
 
 /// A variable declared inside `server { state { name = expr } }`.
@@ -294,6 +372,28 @@ pub struct RouteDecl {
     /// Set by the resolver: true if this route's handler (or any function it
     /// transitively calls) references a server `state { }` variable.
     pub uses_state: bool,
+    /// When true (`get prebuilt "/..." { ... }`), the route handler is
+    /// evaluated once at startup and the response bytes are cached.
+    pub prebuilt: bool,
+    /// When true (`get sse "/..." { ... }`), the route is an SSE endpoint
+    /// that streams events to the client over a persistent connection.
+    pub sse: bool,
+    /// Optional heartbeat interval in milliseconds for SSE routes.
+    /// Sends `: ping\n\n` keep-alive comments at this interval.
+    pub heartbeat_ms: Option<u64>,
+    /// The event type name injected via `events: EventType`.
+    pub events_type: Option<String>,
+    /// Middleware inherited from enclosing server/group scopes.
+    pub inherited_mw: Vec<MiddlewareRef>,
+    /// Route-specific middleware additions via `with [...]`.
+    pub with_mw: Vec<MiddlewareRef>,
+    /// Middleware names to exclude from inherited via `without [...]`.
+    pub without_mw: Vec<String>,
+    /// Provider injections from the handler signature: `(binding: ProviderName)`.
+    pub providers: Vec<ProviderRef>,
+    /// RESOLVED: final middleware chain to execute (inherited - without + with).
+    /// Populated by the resolver.
+    pub middleware_chain: Vec<MiddlewareRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -305,6 +405,49 @@ pub enum HttpMethod {
     Delete,
     Head,
     Options,
+}
+
+// ── HTTP Client Traits ────────────────────────────────────────
+
+/// `client Name { base: "..." headers { ... } verb method("/path") { ... } }`
+#[derive(Debug, Clone)]
+pub struct ClientDecl {
+    pub span: Span,
+    pub name: String,
+    pub base_url: Expr,
+    pub headers: Vec<(String, Expr)>,
+    pub endpoints: Vec<ClientEndpoint>,
+}
+
+/// A single endpoint inside a `client` block.
+/// `get getCustomer("/customers/{id}") { params: { ... } query: { ... } expect: Type }`
+#[derive(Debug, Clone)]
+pub struct ClientEndpoint {
+    pub span: Span,
+    pub method: HttpMethod,
+    pub name: String,
+    pub path: String,
+    pub path_params: Vec<String>,
+    pub contract: EndpointContract,
+}
+
+/// The contract block inside an endpoint definition.
+#[derive(Debug, Clone, Default)]
+pub struct EndpointContract {
+    pub params: Vec<ContractField>,
+    pub query: Vec<ContractField>,
+    pub body: Vec<ContractField>,
+    pub form: Vec<ContractField>,
+    pub headers: Vec<ContractField>,
+    pub expect_type: Option<String>,
+}
+
+/// A single field inside a contract section (params, query, body, form, headers).
+#[derive(Debug, Clone)]
+pub struct ContractField {
+    pub name: String,
+    pub type_ann: TypeAnnotation,
+    pub optional: bool,
 }
 
 // ── WebSocket route ───────────────────────────────────────────
@@ -339,18 +482,19 @@ pub struct WsUpgradeBlock {
     pub local_count: u16,
 }
 
-/// A single `on <event>(<param>) { body }` handler inside a `ws` route.
+/// A single `on <event>(<param>) [where <guard>] { body }` handler inside a `ws` route.
 #[derive(Debug, Clone)]
 pub struct WsEventHandler {
     pub span: Span,
     pub event: WsEventKind,
     pub param: Option<String>,
+    pub guard: Option<Expr>,
     pub body: Block,
     pub local_count: u16,
 }
 
 /// The built-in WebSocket event names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WsEventKind {
     Open,
     Message,
@@ -361,6 +505,7 @@ pub enum WsEventKind {
     Pong,
     Close,
     Error,
+    Subscribe(String), // on EVENT(iden) { ... }
 }
 
 impl std::fmt::Display for WsEventKind {
@@ -375,6 +520,7 @@ impl std::fmt::Display for WsEventKind {
             WsEventKind::Pong => write!(f, "pong"),
             WsEventKind::Close => write!(f, "close"),
             WsEventKind::Error => write!(f, "error"),
+            WsEventKind::Subscribe(name) => write!(f, "EVENT({})", name),
         }
     }
 }
@@ -475,6 +621,26 @@ pub enum Stmt {
     SetCookies {
         span: Span,
         entries: Vec<CookieEntry>,
+    },
+    /// `assert expr` or `assert expr, "message"`
+    Assert {
+        span: Span,
+        expr: Expr,
+        message: Option<Expr>,
+    },
+    /// `assert throws expr` or `assert throws expr, "message"` or `assert throws expr as name`
+    AssertThrows {
+        span: Span,
+        expr: Expr,
+        expected_msg: Option<Expr>,
+        capture: Option<String>,
+    },
+    /// `assert_approx left, right` or `assert_approx left, right, tolerance: expr`
+    AssertApprox {
+        span: Span,
+        left: Expr,
+        right: Expr,
+        tolerance: Option<Expr>,
     },
 }
 

@@ -1,5 +1,5 @@
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::token::TokenKind;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::token::TokenKind;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // LEXER TESTS

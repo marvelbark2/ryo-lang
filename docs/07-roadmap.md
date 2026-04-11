@@ -2,6 +2,9 @@
 
 Implementation plan for the Ryo language. Ordered by priority.
 
+> Note: This roadmap is planning-oriented and may lag implementation.
+> If a status here conflicts with runtime behavior, trust `tests/` and `ryo_test_files/` first.
+
 ---
 
 ## Phase 1 — Foundation ✅

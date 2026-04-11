@@ -1,5 +1,5 @@
-use ryo_lang::compiler::{lexer::lex_all, parser::Parser, resolver::Resolver};
-use ryo_lang::runtime::{exec::Executor, functions::build_registry};
+use ryo::compiler::{lexer::lex_all, optimize, parser::Parser, resolver::Resolver};
+use ryo::runtime::{exec::Executor, functions::build_registry};
 
 #[test]
 fn debug_component_args_vs_children() {
@@ -29,6 +29,7 @@ server {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
     let funcs = build_registry(&program);
     let route = &program.server.routes[0];
     let mut exec = Executor::new(
@@ -171,6 +172,7 @@ server {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
     let funcs = build_registry(&program);
 
     // /status is route index 2

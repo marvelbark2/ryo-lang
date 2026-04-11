@@ -1,9 +1,10 @@
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::{Value, ValueKind};
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::{Value, ValueKind};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -15,6 +16,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");

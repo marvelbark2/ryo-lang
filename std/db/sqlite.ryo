@@ -137,8 +137,8 @@ fn (self: Database) transaction(block) {
 
 // ─── Public Factory ────────────────────────────────
 
-fn open(path) {
-  let handle = __sqlite_open(path)
+fn open(path, max_connections) {
+  let handle = __sqlite_open(path, max_connections)
   
   if handle == null {
     print($"Error: Could not open database {path}")

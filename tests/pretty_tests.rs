@@ -1,6 +1,6 @@
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::pretty::format_program;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::pretty::format_program;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS

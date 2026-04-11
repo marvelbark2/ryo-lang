@@ -1,0 +1,48 @@
+fn add(a, b) {
+    a + b
+}
+
+fn multiply(a, b) {
+    a * b
+}
+
+test "addition works correctly" {
+    assert add(2, 3) == 5
+    assert add(0, 0) == 0
+    assert add(-1, 1) == 0
+}
+
+test "multiplication works" {
+    assert multiply(3, 4) == 12
+    assert multiply(0, 5) == 0
+}
+
+test "assert with message" {
+    let result = add(10, 20)
+    assert result == 30, "10 + 20 should equal 30"
+}
+
+fn divide(a, b) {
+    if b == 0 {
+        throw "division by zero"
+    }
+    a / b
+}
+
+test "assert throws catches errors" {
+    assert throws divide(10, 0)
+    assert throws divide(10, 0), "division by zero"
+}
+
+test "parameterized addition" with [
+    { a: 1, b: 2, expected: 3 },
+    { a: 10, b: 20, expected: 30 },
+    { a: -5, b: 5, expected: 0 },
+] (case) {
+    assert add(case.a, case.b) == case.expected
+}
+
+test "assert_approx for floats" {
+    assert_approx 0.1 + 0.2, 0.3
+    assert_approx 3.14159, 3.14, tolerance: 0.01
+}

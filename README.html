@@ -856,7 +856,7 @@ hue-6-2: #e6c07b
 </tr>
 <tr>
 <td>Error handling is verbose try/catch</td>
-<td>Inline <code>catch =&gt;</code> and <code>catch |e|</code></td>
+<td>Inline <code>catch =&gt;</code> and <code>catch (e)</code></td>
 </tr>
 </tbody>
 </table>
@@ -869,7 +869,7 @@ hue-6-2: #e6c07b
 <li><strong>SSR HTML</strong> — <code>html { }</code> blocks with <code>if</code>, <code>for</code>, <code>${expr}</code> inside</li>
 <li><strong>Components</strong> — functions that return <code>html { }</code> — no framework needed</li>
 <li><strong>Type validation</strong> — <code>type User { name: string }</code> + <code>post &quot;/users&quot; body: User</code></li>
-<li><strong>Error handling</strong> — <code>catch =&gt; fallback</code> or <code>catch |e| { handle(e) }</code></li>
+<li><strong>Error handling</strong> — <code>catch =&gt; fallback</code> or <code>catch (e) { handle(e) }</code></li>
 <li><strong>Null safety</strong> — <code>??</code> null coalesce operator</li>
 <li><strong>Pattern matching</strong> — <code>match value { &quot;a&quot; =&gt; ... _ =&gt; ... }</code></li>
 <li><strong>Modules</strong> — <code>import { auth } from &quot;./middleware&quot;</code></li>

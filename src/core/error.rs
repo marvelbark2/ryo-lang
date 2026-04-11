@@ -36,4 +36,9 @@ pub enum SemanticErrorCode {
     IllegalParallelDependency,
     InterfaceComplianceError,
     InvalidBodyOnGet,
+    ImmutableState,
+    FunctionInMap,
+    FunctionInList,
+    FunctionInStruct,
+    FunctionAsLetBinding,
 }

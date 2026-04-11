@@ -1,9 +1,10 @@
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::Value;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::Value;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -16,6 +17,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -42,6 +44,7 @@ fn eval_html_with_chunks(src: &str) -> (String, Vec<String>) {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -296,6 +299,7 @@ fn html_deferred_chunks_stream_through_channel_incrementally() {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -304,7 +308,7 @@ fn html_deferred_chunks_stream_through_channel_incrementally() {
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
 
     let funcs_c = funcs.clone();
-    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+    let res_c: std::sync::Arc<[Option<ryo::runtime::exec::VarRef>]> = {
         let max_id = resolver
             .resolutions
             .keys()
@@ -397,6 +401,7 @@ fn html_deferred_channel_shell_arrives_before_slow_component() {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -404,7 +409,7 @@ fn html_deferred_channel_shell_arrives_before_slow_component() {
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
 
     let funcs_c = funcs.clone();
-    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+    let res_c: std::sync::Arc<[Option<ryo::runtime::exec::VarRef>]> = {
         let max_id = resolver
             .resolutions
             .keys()
@@ -1185,6 +1190,7 @@ server {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
     let funcs = build_registry(&program);
     let route = &program.server.routes[2]; // /status
     let mut exec = Executor::new(
@@ -1218,6 +1224,7 @@ fn run_route_n(src: &str, n: usize) -> Value {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = &program.server.routes[n];
@@ -1351,6 +1358,7 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");
@@ -1358,7 +1366,7 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
 
     let funcs_c = funcs.clone();
-    let res_c: std::sync::Arc<[Option<ryo_lang::runtime::exec::VarRef>]> = {
+    let res_c: std::sync::Arc<[Option<ryo::runtime::exec::VarRef>]> = {
         let max_id = resolver
             .resolutions
             .keys()

@@ -1,0 +1,18 @@
+middleware auth_middleware {
+  if req.query.token == null {
+    return json({ error: "missing token" }, 401)
+  }
+
+  print(req)
+
+  req.context.user = { id: 1, name: "Alice" }
+}
+
+server {
+  use auth_middleware
+
+  get "/secure?token" (req) {
+    let user = req.context.user
+    return json({ ok: true, token: req.query.token, user: user })
+  }
+}

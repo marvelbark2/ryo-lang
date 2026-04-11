@@ -5,7 +5,7 @@
 //! cause the function to bail with `JitError::Unsupported`, signaling the
 //! caller to fall back to the tree-walk executor for that route.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlags, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
@@ -36,13 +36,12 @@ pub fn compile_fn_expr(
     let binop_sig = abi::binary_op_signature(pointer_type);
 
     let rt_add_id = module.declare_function("rt_value_add", Linkage::Import, &binop_sig)?;
-    let rt_sub_id = module.declare_function("rt_value_sub", Linkage::Import, &binop_sig)?;
-    let rt_mul_id = module.declare_function("rt_value_mul", Linkage::Import, &binop_sig)?;
-    let rt_div_id = module.declare_function("rt_value_div", Linkage::Import, &binop_sig)?;
-    let rt_mod_id = module.declare_function("rt_value_mod", Linkage::Import, &binop_sig)?;
     let rt_eq_id = module.declare_function("rt_value_eq", Linkage::Import, &binop_sig)?;
-    let rt_lt_id = module.declare_function("rt_value_lt", Linkage::Import, &binop_sig)?;
-    let rt_gt_id = module.declare_function("rt_value_gt", Linkage::Import, &binop_sig)?;
+    let rt_call_memo_id = module.declare_function(
+        "rt_call_memo",
+        Linkage::Import,
+        &abi::call_fn_signature(pointer_type),
+    )?;
 
     let rt_make_string_id = module.declare_function(
         "rt_make_string",
@@ -84,6 +83,66 @@ pub fn compile_fn_expr(
         Linkage::Import,
         &abi::concat_strings_signature(pointer_type),
     )?;
+    let rt_iter_len_id = module.declare_function(
+        "rt_iter_len",
+        Linkage::Import,
+        &abi::iter_len_signature(pointer_type),
+    )?;
+    let rt_iter_get_id = module.declare_function(
+        "rt_iter_get",
+        Linkage::Import,
+        &abi::iter_get_signature(pointer_type),
+    )?;
+    let rt_struct_init_id = module.declare_function(
+        "rt_struct_init",
+        Linkage::Import,
+        &abi::struct_init_signature(pointer_type),
+    )?;
+    let rt_field_assign_id = module.declare_function(
+        "rt_field_assign",
+        Linkage::Import,
+        &abi::field_assign_signature(pointer_type),
+    )?;
+    let rt_index_assign_id = module.declare_function(
+        "rt_index_assign",
+        Linkage::Import,
+        &abi::index_assign_signature(pointer_type),
+    )?;
+    let rt_set_header_id = module.declare_function(
+        "rt_set_header",
+        Linkage::Import,
+        &abi::set_header_signature(pointer_type),
+    )?;
+    let rt_set_cookie_id = module.declare_function(
+        "rt_set_cookie",
+        Linkage::Import,
+        &abi::set_cookie_signature(pointer_type),
+    )?;
+    let rt_throw_id = module.declare_function(
+        "rt_throw",
+        Linkage::Import,
+        &abi::throw_signature(pointer_type),
+    )?;
+    let rt_check_thrown_id = module.declare_function(
+        "rt_check_thrown",
+        Linkage::Import,
+        &abi::check_thrown_signature(pointer_type),
+    )?;
+    let rt_clear_thrown_id = module.declare_function(
+        "rt_clear_thrown",
+        Linkage::Import,
+        &abi::check_thrown_signature(pointer_type),
+    )?;
+    let rt_match_eq_id = module.declare_function(
+        "rt_match_eq",
+        Linkage::Import,
+        &abi::match_eq_signature(pointer_type),
+    )?;
+    let rt_lookup_injected_id = module.declare_function(
+        "rt_lookup_injected",
+        Linkage::Import,
+        &abi::lookup_injected_signature(pointer_type),
+    )?;
 
     let mut ctx = module.make_context();
     ctx.func.signature = sig;
@@ -120,13 +179,7 @@ pub fn compile_fn_expr(
 
     // Import runtime function references into this function.
     let rt_add_ref = module.declare_func_in_func(rt_add_id, builder.func);
-    let rt_sub_ref = module.declare_func_in_func(rt_sub_id, builder.func);
-    let rt_mul_ref = module.declare_func_in_func(rt_mul_id, builder.func);
-    let rt_div_ref = module.declare_func_in_func(rt_div_id, builder.func);
-    let rt_mod_ref = module.declare_func_in_func(rt_mod_id, builder.func);
     let rt_eq_ref = module.declare_func_in_func(rt_eq_id, builder.func);
-    let rt_lt_ref = module.declare_func_in_func(rt_lt_id, builder.func);
-    let rt_gt_ref = module.declare_func_in_func(rt_gt_id, builder.func);
     let rt_make_string_ref = module.declare_func_in_func(rt_make_string_id, builder.func);
     let rt_make_list_ref = module.declare_func_in_func(rt_make_list_id, builder.func);
     let rt_make_map_ref = module.declare_func_in_func(rt_make_map_id, builder.func);
@@ -135,16 +188,23 @@ pub fn compile_fn_expr(
     let rt_call_builtin_ref = module.declare_func_in_func(rt_call_builtin_id, builder.func);
     let rt_call_method_ref = module.declare_func_in_func(rt_call_method_id, builder.func);
     let rt_concat_strings_ref = module.declare_func_in_func(rt_concat_strings_id, builder.func);
+    let rt_iter_len_ref = module.declare_func_in_func(rt_iter_len_id, builder.func);
+    let rt_iter_get_ref = module.declare_func_in_func(rt_iter_get_id, builder.func);
+    let rt_struct_init_ref = module.declare_func_in_func(rt_struct_init_id, builder.func);
+    let rt_field_assign_ref = module.declare_func_in_func(rt_field_assign_id, builder.func);
+    let rt_index_assign_ref = module.declare_func_in_func(rt_index_assign_id, builder.func);
+    let rt_set_header_ref = module.declare_func_in_func(rt_set_header_id, builder.func);
+    let rt_set_cookie_ref = module.declare_func_in_func(rt_set_cookie_id, builder.func);
+    let rt_throw_ref = module.declare_func_in_func(rt_throw_id, builder.func);
+    let rt_check_thrown_ref = module.declare_func_in_func(rt_check_thrown_id, builder.func);
+    let rt_clear_thrown_ref = module.declare_func_in_func(rt_clear_thrown_id, builder.func);
+    let rt_match_eq_ref = module.declare_func_in_func(rt_match_eq_id, builder.func);
+    let rt_call_memo_ref = module.declare_func_in_func(rt_call_memo_id, builder.func);
+    let rt_lookup_injected_ref = module.declare_func_in_func(rt_lookup_injected_id, builder.func);
 
     let rt_refs = RuntimeRefs {
         add: rt_add_ref,
-        sub: rt_sub_ref,
-        mul: rt_mul_ref,
-        div: rt_div_ref,
-        mod_: rt_mod_ref,
         eq: rt_eq_ref,
-        lt: rt_lt_ref,
-        gt: rt_gt_ref,
         make_string: rt_make_string_ref,
         make_list: rt_make_list_ref,
         make_map: rt_make_map_ref,
@@ -153,9 +213,26 @@ pub fn compile_fn_expr(
         call_builtin: rt_call_builtin_ref,
         call_method: rt_call_method_ref,
         concat_strings: rt_concat_strings_ref,
+        iter_len: rt_iter_len_ref,
+        iter_get: rt_iter_get_ref,
+        struct_init: rt_struct_init_ref,
+        field_assign: rt_field_assign_ref,
+        index_assign: rt_index_assign_ref,
+        set_header: rt_set_header_ref,
+        set_cookie: rt_set_cookie_ref,
+        throw: rt_throw_ref,
+        check_thrown: rt_check_thrown_ref,
+        clear_thrown: rt_clear_thrown_ref,
+        match_eq: rt_match_eq_ref,
+        call_memo: rt_call_memo_ref,
+        lookup_injected: rt_lookup_injected_ref,
     };
 
     let empty_user_fns: HashMap<String, ir::FuncRef> = HashMap::new();
+    let empty_user_fn_arities: HashMap<String, usize> = HashMap::new();
+    let empty_memo_fns: HashMap<String, usize> = HashMap::new();
+    let empty_inlinable: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
+    let empty_numeric_fns: HashSet<String> = HashSet::new();
     let mut compiler = FnCompiler {
         builder: &mut builder,
         locals: &mut locals,
@@ -163,6 +240,13 @@ pub fn compile_fn_expr(
         rt: &rt_refs,
         pointer_type,
         user_fn_refs: &empty_user_fns,
+        user_fn_arities: &empty_user_fn_arities,
+        memo_fn_indices: &empty_memo_fns,
+        inlinable_fns: &empty_inlinable,
+        inline_depth: 0,
+        numeric_fns: &empty_numeric_fns,
+        break_block: None,
+        continue_block: None,
     };
 
     // Compile the function body.
@@ -191,13 +275,7 @@ pub fn compile_fn_expr(
 /// References to imported runtime trampoline functions.
 struct RuntimeRefs {
     add: ir::FuncRef,
-    sub: ir::FuncRef,
-    mul: ir::FuncRef,
-    div: ir::FuncRef,
-    mod_: ir::FuncRef,
     eq: ir::FuncRef,
-    lt: ir::FuncRef,
-    gt: ir::FuncRef,
     make_string: ir::FuncRef,
     make_list: ir::FuncRef,
     make_map: ir::FuncRef,
@@ -206,6 +284,19 @@ struct RuntimeRefs {
     call_builtin: ir::FuncRef,
     call_method: ir::FuncRef,
     concat_strings: ir::FuncRef,
+    iter_len: ir::FuncRef,
+    iter_get: ir::FuncRef,
+    struct_init: ir::FuncRef,
+    field_assign: ir::FuncRef,
+    index_assign: ir::FuncRef,
+    set_header: ir::FuncRef,
+    set_cookie: ir::FuncRef,
+    throw: ir::FuncRef,
+    check_thrown: ir::FuncRef,
+    clear_thrown: ir::FuncRef,
+    match_eq: ir::FuncRef,
+    call_memo: ir::FuncRef,
+    lookup_injected: ir::FuncRef,
 }
 
 /// Stateful compiler for a single function body.
@@ -217,6 +308,20 @@ struct FnCompiler<'a, 'b> {
     pointer_type: ir::Type,
     /// JIT-compiled user function refs for direct native calls.
     user_fn_refs: &'a HashMap<String, ir::FuncRef>,
+    /// Non-memo user function name → arity (for direct-arg calling convention).
+    user_fn_arities: &'a HashMap<String, usize>,
+    /// Memo function name → fn_idx (calls routed through rt_call_memo).
+    memo_fn_indices: &'a HashMap<String, usize>,
+    /// Small user functions eligible for inlining: name → (params, body).
+    inlinable_fns: &'a HashMap<String, (Vec<Param>, Block)>,
+    /// Current inlining depth (prevents recursive blowup).
+    inline_depth: u8,
+    /// User functions proven to only return numeric values.
+    numeric_fns: &'a HashSet<String>,
+    /// Target block for `break` statements (exit of enclosing loop).
+    break_block: Option<ir::Block>,
+    /// Target block for `continue` statements (header of enclosing loop).
+    continue_block: Option<ir::Block>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -236,7 +341,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<ir::Value, JitError> {
         match stmt {
             Stmt::Let { name, init, .. } => {
-                let val = self.compile_expr(&init.kind)?;
+                // If init is null, this may be a parser-injected placeholder for
+                // query params, path params, headers, or cookies. Call the runtime
+                // trampoline to look up the real injected value (returns null if
+                // no injection exists for this name).
+                let val = if matches!(init.kind, ExprKind::Null) {
+                    let bytes = name.as_bytes();
+                    let ptr_val = self.emit_static_bytes(bytes);
+                    let len_val = self.builder.ins().iconst(types::I32, bytes.len() as i64);
+                    let call = self
+                        .builder
+                        .ins()
+                        .call(self.rt.lookup_injected, &[self.ctx_ptr, ptr_val, len_val]);
+                    self.builder.inst_results(call)[0]
+                } else {
+                    self.compile_expr(&init.kind)?
+                };
                 let var = self.builder.declare_var(types::I64);
                 self.builder.def_var(var, val);
                 self.locals.insert(name.clone(), var);
@@ -258,21 +378,59 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             } => self.compile_if(cond, then_, else_.as_ref()),
             Stmt::While { cond, body, .. } => self.compile_while(cond, body),
             Stmt::Block(block) => self.compile_block(block),
-            Stmt::Break { .. } | Stmt::Continue { .. } => {
-                // TODO: implement break/continue with block params
-                Err(JitError::Unsupported("break/continue".into()))
+            Stmt::Break { .. } => {
+                if let Some(exit) = self.break_block {
+                    self.builder.ins().jump(exit, &[]);
+                    let after = self.builder.create_block();
+                    self.builder.switch_to_block(after);
+                    self.builder.seal_block(after);
+                    let null_bits = Value::null().to_bits();
+                    Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+                } else {
+                    Err(JitError::Unsupported("break outside loop".into()))
+                }
             }
+            Stmt::Continue { .. } => {
+                if let Some(header) = self.continue_block {
+                    self.builder.ins().jump(header, &[]);
+                    let after = self.builder.create_block();
+                    self.builder.switch_to_block(after);
+                    self.builder.seal_block(after);
+                    let null_bits = Value::null().to_bits();
+                    Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+                } else {
+                    Err(JitError::Unsupported("continue outside loop".into()))
+                }
+            }
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+                ..
+            } => self.compile_for_in(variable, iterable, body),
+            Stmt::Loop { body, .. } => self.compile_loop(body),
+            Stmt::Throw { value, .. } => {
+                let val = self.compile_expr(&value.kind)?;
+                let call = self.builder.ins().call(self.rt.throw, &[self.ctx_ptr, val]);
+                let _discard = self.builder.inst_results(call)[0];
+                self.builder.ins().return_(&[val]);
+                let after = self.builder.create_block();
+                self.builder.switch_to_block(after);
+                self.builder.seal_block(after);
+                let null_bits = Value::null().to_bits();
+                Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+            }
+            Stmt::SetHeaders { fields, .. } => self.compile_set_headers(fields),
+            Stmt::SetCookies { entries, .. } => self.compile_set_cookies(entries),
             // Features that always fall back to executor
             Stmt::Emit { .. }
             | Stmt::EmitFrom { .. }
             | Stmt::EmitEvent { .. }
             | Stmt::Parallel { .. }
             | Stmt::Defer { .. }
-            | Stmt::Throw { .. }
-            | Stmt::ForIn { .. }
-            | Stmt::Loop { .. }
-            | Stmt::SetHeaders { .. }
-            | Stmt::SetCookies { .. } => Err(JitError::Unsupported(format!(
+            | Stmt::Assert { .. }
+            | Stmt::AssertThrows { .. }
+            | Stmt::AssertApprox { .. } => Err(JitError::Unsupported(format!(
                 "statement not supported in JIT: {:?}",
                 std::mem::discriminant(stmt)
             ))),
@@ -303,6 +461,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprKind::Binary(lhs, op, rhs) => {
+                // Fast path: when both sides of Add are provably numeric,
+                // skip the QNAN type guard and do a direct f64 add.
+                if *op == BinOp::Add
+                    && self.is_provably_numeric(&lhs.kind)
+                    && self.is_provably_numeric(&rhs.kind)
+                {
+                    let l = self.compile_expr(&lhs.kind)?;
+                    let r = self.compile_expr(&rhs.kind)?;
+                    return Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fadd(a, c)));
+                }
                 let l = self.compile_expr(&lhs.kind)?;
                 let r = self.compile_expr(&rhs.kind)?;
                 self.compile_binop(l, *op, r)
@@ -335,15 +503,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // Optional member: obj?.field — same as member but returns null on null obj
                 self.compile_member(obj, field)
             }
-            ExprKind::Catch(_, _)
-            | ExprKind::Pipe(_, _)
+            ExprKind::Match { value, arms } => self.compile_match(value, arms),
+            ExprKind::StructInit(name, fields) => self.compile_struct_init(name, fields),
+            ExprKind::FieldAssign(obj, field, val) => self.compile_field_assign(obj, field, val),
+            ExprKind::IndexAssign(obj, idx, val) => self.compile_index_assign(obj, idx, val),
+            ExprKind::Catch(inner, handler) => self.compile_catch(inner, handler),
+            ExprKind::Pipe(_, _)
             | ExprKind::Stream(_)
             | ExprKind::Lambda(_, _)
             | ExprKind::ParallelStream { .. }
-            | ExprKind::Match { .. }
-            | ExprKind::StructInit(_, _)
-            | ExprKind::FieldAssign(_, _, _)
-            | ExprKind::IndexAssign(_, _, _)
             | ExprKind::Html(_) => Err(JitError::Unsupported(format!(
                 "expression not supported in JIT: {:?}",
                 std::mem::discriminant(kind)
@@ -357,46 +525,126 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         op: BinOp,
         r: ir::Value,
     ) -> Result<ir::Value, JitError> {
-        let func_ref = match op {
-            BinOp::Add => self.rt.add,
-            BinOp::Sub => self.rt.sub,
-            BinOp::Mul => self.rt.mul,
-            BinOp::Div => self.rt.div,
-            BinOp::Eq => self.rt.eq,
-            BinOp::Lt => self.rt.lt,
-            BinOp::Gt => self.rt.gt,
-            // Ne, Lte, Gte, And, Or — use combinations of base ops
+        // ── Inline f64 arithmetic: bitcast NaN-boxed i64 → f64, operate, bitcast back ──
+        // Since NaN-boxed numbers ARE raw f64 bits, bitcast is zero-cost.
+        match op {
+            BinOp::Sub => Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fsub(a, c))),
+            BinOp::Mul => Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fmul(a, c))),
+            BinOp::Div => Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fdiv(a, c))),
+            BinOp::Mod => {
+                Ok(self.inline_f64_arith(l, r, |b, a, c| {
+                    // fmod: a - trunc(a/b) * b
+                    let div = b.ins().fdiv(a, c);
+                    let trunc = b.ins().trunc(div);
+                    let prod = b.ins().fmul(trunc, c);
+                    b.ins().fsub(a, prod)
+                }))
+            }
+            BinOp::Add => self.compile_add_inline(l, r),
+            // Inline comparisons: single fcmp instead of trampoline calls
+            BinOp::Lt => Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::LessThan)),
+            BinOp::Gt => Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::GreaterThan)),
+            BinOp::Lte => Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::LessThanOrEqual)),
+            BinOp::Gte => Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::GreaterThanOrEqual)),
+            BinOp::Eq => Ok(self.call_binary_rt(self.rt.eq, l, r)),
             BinOp::Ne => {
                 let eq_result = self.call_binary_rt(self.rt.eq, l, r);
-                // Negate: if eq_result == TAG_TRUE → TAG_FALSE and vice versa
-                return self.compile_not(eq_result);
+                self.compile_not(eq_result)
             }
-            BinOp::Lte => {
-                // a <= b  ≡  a < b || a == b
-                let lt = self.call_binary_rt(self.rt.lt, l, r);
-                let eq = self.call_binary_rt(self.rt.eq, l, r);
-                return self.compile_or(lt, eq);
-            }
-            BinOp::Gte => {
-                // a >= b  ≡  a > b || a == b
-                let gt = self.call_binary_rt(self.rt.gt, l, r);
-                let eq = self.call_binary_rt(self.rt.eq, l, r);
-                return self.compile_or(gt, eq);
-            }
-            BinOp::And => {
-                // Short-circuit: if !truthy(l) → l, else → r
-                // For now, use simple non-short-circuit version
-                return self.compile_and(l, r);
-            }
-            BinOp::Or => {
-                return self.compile_or(l, r);
-            }
-            BinOp::Mod => {
-                return Ok(self.call_binary_rt(self.rt.mod_, l, r));
-            }
-        };
+            BinOp::And => self.compile_and(l, r),
+            BinOp::Or => self.compile_or(l, r),
+        }
+    }
 
-        Ok(self.call_binary_rt(func_ref, l, r))
+    /// Inline f64 arithmetic: bitcast both operands i64→f64, apply op, bitcast back f64→i64.
+    fn inline_f64_arith(
+        &mut self,
+        l: ir::Value,
+        r: ir::Value,
+        op: impl FnOnce(&mut FunctionBuilder, ir::Value, ir::Value) -> ir::Value,
+    ) -> ir::Value {
+        let a = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
+        let b = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+        let result = op(self.builder, a, b);
+        self.builder
+            .ins()
+            .bitcast(types::I64, MemFlags::new(), result)
+    }
+
+    /// Inline f64 comparison: bitcast both i64→f64, fcmp, select TAG_TRUE/TAG_FALSE.
+    fn inline_f64_cmp(
+        &mut self,
+        l: ir::Value,
+        r: ir::Value,
+        cc: ir::condcodes::FloatCC,
+    ) -> ir::Value {
+        let a = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
+        let b = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+        let cmp = self.builder.ins().fcmp(cc, a, b);
+        let tag_true = self
+            .builder
+            .ins()
+            .iconst(types::I64, Value::bool_(true).to_bits() as i64);
+        let tag_false = self
+            .builder
+            .ins()
+            .iconst(types::I64, Value::bool_(false).to_bits() as i64);
+        self.builder.ins().select(cmp, tag_true, tag_false)
+    }
+
+    /// Inline add with guard: number+number → inline f64 add, otherwise → trampoline (string concat).
+    fn compile_add_inline(&mut self, l: ir::Value, r: ir::Value) -> Result<ir::Value, JitError> {
+        // QNAN = 0x7FFC_0000_0000_0000. A value is a number iff (bits & QNAN) != QNAN.
+        let qnan = self
+            .builder
+            .ins()
+            .iconst(types::I64, 0x7FFC_0000_0000_0000_i64);
+        let a_tag = self.builder.ins().band(l, qnan);
+        let a_is_num = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::NotEqual, a_tag, qnan);
+        let b_tag = self.builder.ins().band(r, qnan);
+        let b_is_num = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::NotEqual, b_tag, qnan);
+        let both_num = self.builder.ins().band(a_is_num, b_is_num);
+
+        let inline_block = self.builder.create_block();
+        let fallback_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        self.builder
+            .ins()
+            .brif(both_num, inline_block, &[], fallback_block, &[]);
+
+        // Inline path: f64 add
+        self.builder.switch_to_block(inline_block);
+        self.builder.seal_block(inline_block);
+        let a_f64 = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
+        let b_f64 = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+        let sum_f64 = self.builder.ins().fadd(a_f64, b_f64);
+        let inline_result = self
+            .builder
+            .ins()
+            .bitcast(types::I64, MemFlags::new(), sum_f64);
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(inline_result)]);
+
+        // Fallback path: string concat via trampoline
+        self.builder.switch_to_block(fallback_block);
+        self.builder.seal_block(fallback_block);
+        let fallback_result = self.call_binary_rt(self.rt.add, l, r);
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(fallback_result)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        Ok(self.builder.block_params(merge_block)[0])
     }
 
     /// Call a binary runtime trampoline: fn(ctx, a, b) -> u64
@@ -488,36 +736,40 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         then_: &Block,
         else_: Option<&Block>,
     ) -> Result<ir::Value, JitError> {
-        let cond_val = self.compile_expr(&cond.kind)?;
-
-        // Check if cond is truthy (not null and not false)
-        let tag_false = self
-            .builder
-            .ins()
-            .iconst(types::I64, Value::bool_(false).to_bits() as i64);
-        let tag_null = self
-            .builder
-            .ins()
-            .iconst(types::I64, Value::null().to_bits() as i64);
-
-        let is_false = self
-            .builder
-            .ins()
-            .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_false);
-        let is_null = self
-            .builder
-            .ins()
-            .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_null);
-        let is_falsy = self.builder.ins().bor(is_false, is_null);
-
         let then_block = self.builder.create_block();
         let else_block = self.builder.create_block();
         let merge_block = self.builder.create_block();
         self.builder.append_block_param(merge_block, types::I64);
 
-        self.builder
-            .ins()
-            .brif(is_falsy, else_block, &[], then_block, &[]);
+        // Fast path: when the condition is a comparison, branch directly on the
+        // fcmp result instead of materializing a boolean tag and re-testing it.
+        // Saves ~6 instructions per comparison-conditioned branch.
+        if !self.try_compile_direct_branch(&cond.kind, then_block, else_block)? {
+            // Fallback: compile condition to a value and test for truthiness.
+            let cond_val = self.compile_expr(&cond.kind)?;
+            let tag_false = self
+                .builder
+                .ins()
+                .iconst(types::I64, Value::bool_(false).to_bits() as i64);
+            let tag_null = self
+                .builder
+                .ins()
+                .iconst(types::I64, Value::null().to_bits() as i64);
+
+            let is_false =
+                self.builder
+                    .ins()
+                    .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_false);
+            let is_null = self
+                .builder
+                .ins()
+                .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_null);
+            let is_falsy = self.builder.ins().bor(is_false, is_null);
+
+            self.builder
+                .ins()
+                .brif(is_falsy, else_block, &[], then_block, &[]);
+        }
 
         // Then branch
         self.builder.switch_to_block(then_block);
@@ -551,34 +803,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let body_block = self.builder.create_block();
         let exit_block = self.builder.create_block();
 
+        // Save and set loop control targets.
+        let prev_break = self.break_block.replace(exit_block);
+        let prev_continue = self.continue_block.replace(header_block);
+
         self.builder.ins().jump(header_block, &[]);
 
         // Header: evaluate condition
         self.builder.switch_to_block(header_block);
-        let cond_val = self.compile_expr(&cond.kind)?;
 
-        let tag_false = self
-            .builder
-            .ins()
-            .iconst(types::I64, Value::bool_(false).to_bits() as i64);
-        let tag_null = self
-            .builder
-            .ins()
-            .iconst(types::I64, Value::null().to_bits() as i64);
+        // Fast path: direct branch on comparison conditions.
+        if !self.try_compile_direct_branch(&cond.kind, body_block, exit_block)? {
+            let cond_val = self.compile_expr(&cond.kind)?;
 
-        let is_false = self
-            .builder
-            .ins()
-            .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_false);
-        let is_null = self
-            .builder
-            .ins()
-            .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_null);
-        let is_falsy = self.builder.ins().bor(is_false, is_null);
+            let tag_false = self
+                .builder
+                .ins()
+                .iconst(types::I64, Value::bool_(false).to_bits() as i64);
+            let tag_null = self
+                .builder
+                .ins()
+                .iconst(types::I64, Value::null().to_bits() as i64);
 
-        self.builder
-            .ins()
-            .brif(is_falsy, exit_block, &[], body_block, &[]);
+            let is_false =
+                self.builder
+                    .ins()
+                    .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_false);
+            let is_null = self
+                .builder
+                .ins()
+                .icmp(ir::condcodes::IntCC::Equal, cond_val, tag_null);
+            let is_falsy = self.builder.ins().bor(is_false, is_null);
+
+            self.builder
+                .ins()
+                .brif(is_falsy, exit_block, &[], body_block, &[]);
+        }
 
         // Body
         self.builder.switch_to_block(body_block);
@@ -589,11 +849,66 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // Seal header after both predecessors (entry jump + back-edge) are known
         self.builder.seal_block(header_block);
 
+        // Restore loop control targets.
+        self.break_block = prev_break;
+        self.continue_block = prev_continue;
+
         // Exit
         self.builder.switch_to_block(exit_block);
         self.builder.seal_block(exit_block);
         let null_bits = Value::null().to_bits();
         Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    /// Try to compile a condition expression directly to a branch
+    /// instruction, avoiding the intermediate boolean tag + truthiness test.
+    /// Returns `true` if a branch was emitted, `false` if the caller must
+    /// fall back to the generic truthiness path.
+    fn try_compile_direct_branch(
+        &mut self,
+        cond: &ExprKind,
+        true_block: ir::Block,
+        false_block: ir::Block,
+    ) -> Result<bool, JitError> {
+        match cond {
+            ExprKind::Binary(lhs, op, rhs) => {
+                let cc = match op {
+                    BinOp::Lt => ir::condcodes::FloatCC::LessThan,
+                    BinOp::Gt => ir::condcodes::FloatCC::GreaterThan,
+                    BinOp::Lte => ir::condcodes::FloatCC::LessThanOrEqual,
+                    BinOp::Gte => ir::condcodes::FloatCC::GreaterThanOrEqual,
+                    _ => return Ok(false),
+                };
+                let l = self.compile_expr(&lhs.kind)?;
+                let r = self.compile_expr(&rhs.kind)?;
+                let a = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
+                let b = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+                let cmp = self.builder.ins().fcmp(cc, a, b);
+                self.builder
+                    .ins()
+                    .brif(cmp, true_block, &[], false_block, &[]);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Check if an expression is guaranteed to produce a numeric (f64) value.
+    /// Covers: number literals, arithmetic results, negation, and calls to
+    /// functions proven numeric by `compute_numeric_fns` analysis.
+    fn is_provably_numeric(&self, kind: &ExprKind) -> bool {
+        match kind {
+            ExprKind::Number(_) => true,
+            ExprKind::Binary(_, op, _) => {
+                matches!(op, BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod)
+            }
+            ExprKind::Unary(UnOp::Neg, _) => true,
+            ExprKind::Call(callee, _) => matches!(
+                &callee.kind,
+                ExprKind::Ident(name) if self.numeric_fns.contains(name.as_str())
+            ),
+            _ => false,
+        }
     }
 
     // ── String literal ──────────────────────────────────────────────
@@ -654,8 +969,79 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         match &callee.kind {
             ExprKind::Ident(name) => {
+                // Memo function → route through rt_call_memo trampoline
+                if let Some(&fn_idx) = self.memo_fn_indices.get(name.as_str()) {
+                    let fn_idx_val = self.builder.ins().iconst(types::I32, fn_idx as i64);
+                    let args_ptr = self.emit_stack_array(&arg_vals);
+                    let nargs = self.builder.ins().iconst(types::I32, arg_vals.len() as i64);
+                    let call = self.builder.ins().call(
+                        self.rt.call_memo,
+                        &[self.ctx_ptr, fn_idx_val, args_ptr, nargs],
+                    );
+                    return Ok(self.builder.inst_results(call)[0]);
+                }
                 // Check if this is a JIT-compiled user function → direct native call
+                // Try inlining small functions first (avoids call overhead + enables
+                // Cranelift to optimise across call boundary).
+                // Only inline functions without early-return statements, since the
+                // Cranelift `return` instruction would return from the caller.
+                if self.inline_depth < 3 {
+                    if let Some((fn_params, fn_body)) = self.inlinable_fns.get(name.as_str()) {
+                        if fn_body.stmts.len() <= 5
+                            && !body_calls_fn(fn_body, name)
+                            && !body_has_return(fn_body)
+                        {
+                            let fn_params = fn_params.clone();
+                            let fn_body = fn_body.clone();
+
+                            // Save any caller locals that the inlined params would shadow.
+                            let mut saved: Vec<(String, Variable)> = Vec::new();
+                            for (i, param) in fn_params.iter().enumerate() {
+                                if let Some(&old_var) = self.locals.get(&param.name) {
+                                    saved.push((param.name.clone(), old_var));
+                                }
+                                let var = self.builder.declare_var(types::I64);
+                                let val = arg_vals.get(i).copied().unwrap_or_else(|| {
+                                    let null_bits = Value::null().to_bits();
+                                    self.builder.ins().iconst(types::I64, null_bits as i64)
+                                });
+                                self.builder.def_var(var, val);
+                                self.locals.insert(param.name.clone(), var);
+                            }
+
+                            self.inline_depth += 1;
+                            let result = self.compile_block(&fn_body)?;
+                            self.inline_depth -= 1;
+
+                            // Restore shadowed locals.
+                            for (n, v) in saved {
+                                self.locals.insert(n, v);
+                            }
+
+                            return Ok(result);
+                        }
+                    }
+                }
                 if let Some(&fn_ref) = self.user_fn_refs.get(name.as_str()) {
+                    // Direct-arg calling convention: pass args in registers
+                    // instead of through a stack array.
+                    if let Some(&arity) = self.user_fn_arities.get(name.as_str()) {
+                        let mut call_args = vec![self.ctx_ptr];
+                        for (i, val) in arg_vals.iter().enumerate() {
+                            if i < arity {
+                                call_args.push(*val);
+                            }
+                        }
+                        // Pad missing args with null
+                        let null_bits = Value::null().to_bits();
+                        while call_args.len() < arity + 1 {
+                            call_args.push(self.builder.ins().iconst(types::I64, null_bits as i64));
+                        }
+                        let call = self.builder.ins().call(fn_ref, &call_args);
+                        return Ok(self.builder.inst_results(call)[0]);
+                    }
+                    // Generic calling convention fallback (memo fns excluded
+                    // from user_fn_refs, so this path is normally unreachable).
                     let args_ptr = self.emit_stack_array(&arg_vals);
                     let nargs = self.builder.ins().iconst(types::I32, arg_vals.len() as i64);
                     let call = self
@@ -821,6 +1207,412 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(self.builder.block_params(merge_block)[0])
     }
 
+    // ── For-in loop ───────────────────────────────────────────────
+
+    fn compile_for_in(
+        &mut self,
+        variable: &Expr,
+        iterable: &Expr,
+        body: &Block,
+    ) -> Result<ir::Value, JitError> {
+        // Extract the loop variable name from the Ident expression.
+        let var_name = match &variable.kind {
+            ExprKind::Ident(name) => name.clone(),
+            _ => {
+                return Err(JitError::Unsupported(
+                    "for-in with non-ident variable".into(),
+                ));
+            }
+        };
+
+        // Evaluate the iterable once.
+        let iterable_val = self.compile_expr(&iterable.kind)?;
+
+        // Get length: rt_iter_len(ctx, iterable) → i32
+        let len_call = self
+            .builder
+            .ins()
+            .call(self.rt.iter_len, &[self.ctx_ptr, iterable_val]);
+        let len = self.builder.inst_results(len_call)[0]; // i32
+
+        // Counter variable.
+        let counter_var = self.builder.declare_var(types::I32);
+        let zero = self.builder.ins().iconst(types::I32, 0);
+        self.builder.def_var(counter_var, zero);
+
+        // Loop variable.
+        let loop_var = self.builder.declare_var(types::I64);
+        let null_bits = Value::null().to_bits();
+        let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+        self.builder.def_var(loop_var, null_val);
+        self.locals.insert(var_name.clone(), loop_var);
+
+        let header_block = self.builder.create_block();
+        let body_block = self.builder.create_block();
+        let exit_block = self.builder.create_block();
+
+        let prev_break = self.break_block.replace(exit_block);
+        let prev_continue = self.continue_block.replace(header_block);
+
+        self.builder.ins().jump(header_block, &[]);
+
+        // Header: check counter < len
+        self.builder.switch_to_block(header_block);
+        let i = self.builder.use_var(counter_var);
+        let done = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::SignedGreaterThanOrEqual, i, len);
+        self.builder
+            .ins()
+            .brif(done, exit_block, &[], body_block, &[]);
+
+        // Body: get element, set loop var, compile body, increment counter
+        self.builder.switch_to_block(body_block);
+        self.builder.seal_block(body_block);
+        let i_body = self.builder.use_var(counter_var);
+        let elem_call = self
+            .builder
+            .ins()
+            .call(self.rt.iter_get, &[self.ctx_ptr, iterable_val, i_body]);
+        let elem = self.builder.inst_results(elem_call)[0];
+        self.builder.def_var(loop_var, elem);
+        let _ = self.compile_block(body)?;
+        let i_after = self.builder.use_var(counter_var);
+        let one = self.builder.ins().iconst(types::I32, 1);
+        let next_i = self.builder.ins().iadd(i_after, one);
+        self.builder.def_var(counter_var, next_i);
+        self.builder.ins().jump(header_block, &[]);
+
+        self.builder.seal_block(header_block);
+
+        self.break_block = prev_break;
+        self.continue_block = prev_continue;
+
+        self.builder.switch_to_block(exit_block);
+        self.builder.seal_block(exit_block);
+        let null_bits2 = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits2 as i64))
+    }
+
+    // ── Infinite loop ───────────────────────────────────────────────
+
+    fn compile_loop(&mut self, body: &Block) -> Result<ir::Value, JitError> {
+        let header_block = self.builder.create_block();
+        let exit_block = self.builder.create_block();
+
+        let prev_break = self.break_block.replace(exit_block);
+        let prev_continue = self.continue_block.replace(header_block);
+
+        self.builder.ins().jump(header_block, &[]);
+
+        self.builder.switch_to_block(header_block);
+        let _ = self.compile_block(body)?;
+        self.builder.ins().jump(header_block, &[]);
+
+        self.builder.seal_block(header_block);
+
+        self.break_block = prev_break;
+        self.continue_block = prev_continue;
+
+        self.builder.switch_to_block(exit_block);
+        self.builder.seal_block(exit_block);
+        let null_bits = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    // ── Match expression ────────────────────────────────────────────
+
+    fn compile_match(
+        &mut self,
+        value: &Expr,
+        arms: &[(Pattern, Expr)],
+    ) -> Result<ir::Value, JitError> {
+        let scrutinee = self.compile_expr(&value.kind)?;
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        let mut has_wildcard = false;
+
+        for (i, (pattern, body)) in arms.iter().enumerate() {
+            let is_last = i == arms.len() - 1;
+
+            match pattern {
+                Pattern::Wildcard => {
+                    // Wildcard always matches — compile body and jump to merge.
+                    let val = self.compile_expr(&body.kind)?;
+                    self.builder
+                        .ins()
+                        .jump(merge_block, &[BlockArg::Value(val)]);
+                    has_wildcard = true;
+                    break;
+                }
+                _ => {
+                    // Build the pattern literal value.
+                    let pat_val = match pattern {
+                        Pattern::Null => {
+                            let bits = Value::null().to_bits();
+                            self.builder.ins().iconst(types::I64, bits as i64)
+                        }
+                        Pattern::Bool(b) => {
+                            let bits = Value::bool_(*b).to_bits();
+                            self.builder.ins().iconst(types::I64, bits as i64)
+                        }
+                        Pattern::Number(n) => {
+                            let bits = Value::number(*n).to_bits();
+                            self.builder.ins().iconst(types::I64, bits as i64)
+                        }
+                        Pattern::Str(s) | Pattern::IStr(s) => self.compile_str_literal(s)?,
+                        Pattern::Wildcard => unreachable!(),
+                    };
+
+                    // Compare: rt_match_eq(ctx, scrutinee, pat_val) → u64 (bool bits)
+                    let eq_call = self
+                        .builder
+                        .ins()
+                        .call(self.rt.match_eq, &[self.ctx_ptr, scrutinee, pat_val]);
+                    let eq_result = self.builder.inst_results(eq_call)[0];
+
+                    let tag_true = self
+                        .builder
+                        .ins()
+                        .iconst(types::I64, Value::bool_(true).to_bits() as i64);
+                    let is_match =
+                        self.builder
+                            .ins()
+                            .icmp(ir::condcodes::IntCC::Equal, eq_result, tag_true);
+
+                    let match_block = self.builder.create_block();
+                    let next_block = self.builder.create_block();
+
+                    self.builder
+                        .ins()
+                        .brif(is_match, match_block, &[], next_block, &[]);
+
+                    // Match body.
+                    self.builder.switch_to_block(match_block);
+                    self.builder.seal_block(match_block);
+                    let body_val = self.compile_expr(&body.kind)?;
+                    self.builder
+                        .ins()
+                        .jump(merge_block, &[BlockArg::Value(body_val)]);
+
+                    // Continue to next arm.
+                    self.builder.switch_to_block(next_block);
+                    self.builder.seal_block(next_block);
+
+                    if is_last {
+                        // Last non-wildcard arm missed — fall through with null.
+                        let null_bits = Value::null().to_bits();
+                        let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+                        self.builder
+                            .ins()
+                            .jump(merge_block, &[BlockArg::Value(null_val)]);
+                    }
+                }
+            }
+        }
+
+        // If no arms at all, jump to merge with null.
+        if arms.is_empty() || (!has_wildcard && arms.is_empty()) {
+            let null_bits = Value::null().to_bits();
+            let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+            self.builder
+                .ins()
+                .jump(merge_block, &[BlockArg::Value(null_val)]);
+        }
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        Ok(self.builder.block_params(merge_block)[0])
+    }
+
+    // ── Struct init ─────────────────────────────────────────────────
+
+    fn compile_struct_init(
+        &mut self,
+        name: &str,
+        fields: &[(String, Expr)],
+    ) -> Result<ir::Value, JitError> {
+        // Compile field names as string values and field values.
+        let mut key_vals = Vec::with_capacity(fields.len());
+        let mut val_vals = Vec::with_capacity(fields.len());
+        for (key, expr) in fields {
+            key_vals.push(self.compile_str_literal(key)?);
+            val_vals.push(self.compile_expr(&expr.kind)?);
+        }
+
+        let name_bytes = name.as_bytes();
+        let name_ptr = self.emit_static_bytes(name_bytes);
+        let name_len = self
+            .builder
+            .ins()
+            .iconst(types::I32, name_bytes.len() as i64);
+        let keys_ptr = self.emit_stack_array(&key_vals);
+        let vals_ptr = self.emit_stack_array(&val_vals);
+        let count = self.builder.ins().iconst(types::I32, fields.len() as i64);
+
+        let call = self.builder.ins().call(
+            self.rt.struct_init,
+            &[self.ctx_ptr, name_ptr, name_len, keys_ptr, vals_ptr, count],
+        );
+        Ok(self.builder.inst_results(call)[0])
+    }
+
+    // ── Field assign ────────────────────────────────────────────────
+
+    fn compile_field_assign(
+        &mut self,
+        obj: &Expr,
+        field: &str,
+        val: &Expr,
+    ) -> Result<ir::Value, JitError> {
+        let obj_val = self.compile_expr(&obj.kind)?;
+        let val_val = self.compile_expr(&val.kind)?;
+        let field_bytes = field.as_bytes();
+        let field_ptr = self.emit_static_bytes(field_bytes);
+        let field_len = self
+            .builder
+            .ins()
+            .iconst(types::I32, field_bytes.len() as i64);
+        let call = self.builder.ins().call(
+            self.rt.field_assign,
+            &[self.ctx_ptr, obj_val, field_ptr, field_len, val_val],
+        );
+        Ok(self.builder.inst_results(call)[0])
+    }
+
+    // ── Index assign ────────────────────────────────────────────────
+
+    fn compile_index_assign(
+        &mut self,
+        obj: &Expr,
+        idx: &Expr,
+        val: &Expr,
+    ) -> Result<ir::Value, JitError> {
+        let obj_val = self.compile_expr(&obj.kind)?;
+        let idx_val = self.compile_expr(&idx.kind)?;
+        let val_val = self.compile_expr(&val.kind)?;
+        let call = self.builder.ins().call(
+            self.rt.index_assign,
+            &[self.ctx_ptr, obj_val, idx_val, val_val],
+        );
+        Ok(self.builder.inst_results(call)[0])
+    }
+
+    // ── Set headers ─────────────────────────────────────────────────
+
+    fn compile_set_headers(&mut self, fields: &[(String, Expr)]) -> Result<ir::Value, JitError> {
+        for (key, expr) in fields {
+            let val = self.compile_expr(&expr.kind)?;
+            let key_bytes = key.as_bytes();
+            let key_ptr = self.emit_static_bytes(key_bytes);
+            let key_len = self
+                .builder
+                .ins()
+                .iconst(types::I32, key_bytes.len() as i64);
+            let _call = self
+                .builder
+                .ins()
+                .call(self.rt.set_header, &[self.ctx_ptr, key_ptr, key_len, val]);
+        }
+        let null_bits = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    // ── Set cookies ─────────────────────────────────────────────────
+
+    fn compile_set_cookies(&mut self, entries: &[CookieEntry]) -> Result<ir::Value, JitError> {
+        for entry in entries {
+            let val = self.compile_expr(&entry.value.kind)?;
+            let name_bytes = entry.name.as_bytes();
+            let name_ptr = self.emit_static_bytes(name_bytes);
+            let name_len = self
+                .builder
+                .ins()
+                .iconst(types::I32, name_bytes.len() as i64);
+            let _call = self
+                .builder
+                .ins()
+                .call(self.rt.set_cookie, &[self.ctx_ptr, name_ptr, name_len, val]);
+        }
+        let null_bits = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    // ── Catch expression ────────────────────────────────────────────
+
+    fn compile_catch(
+        &mut self,
+        inner: &Expr,
+        handler: &CatchHandler,
+    ) -> Result<ir::Value, JitError> {
+        // Compile the inner expression.
+        let inner_val = self.compile_expr(&inner.kind)?;
+
+        // Check if a throw occurred: rt_check_thrown(ctx) → u64
+        let check_call = self
+            .builder
+            .ins()
+            .call(self.rt.check_thrown, &[self.ctx_ptr]);
+        let thrown_bits = self.builder.inst_results(check_call)[0];
+
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let has_thrown = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::NotEqual, thrown_bits, zero);
+
+        let catch_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        self.builder.ins().brif(
+            has_thrown,
+            catch_block,
+            &[],
+            merge_block,
+            &[BlockArg::Value(inner_val)],
+        );
+
+        // Catch block: clear thrown, bind error var, compile handler body.
+        self.builder.switch_to_block(catch_block);
+        self.builder.seal_block(catch_block);
+
+        // Clear the thrown state.
+        let _clear_call = self
+            .builder
+            .ins()
+            .call(self.rt.clear_thrown, &[self.ctx_ptr]);
+
+        let handler_val = match handler {
+            CatchHandler::Block(var_name, block) => {
+                if let Some(name) = var_name {
+                    let err_var = self.builder.declare_var(types::I64);
+                    self.builder.def_var(err_var, thrown_bits);
+                    self.locals.insert(name.clone(), err_var);
+                }
+                self.compile_block(block)?
+            }
+            CatchHandler::Arrow(var_name, expr) => {
+                if let Some(name) = var_name {
+                    let err_var = self.builder.declare_var(types::I64);
+                    self.builder.def_var(err_var, thrown_bits);
+                    self.locals.insert(name.clone(), err_var);
+                }
+                self.compile_expr(&expr.kind)?
+            }
+        };
+
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(handler_val)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        Ok(self.builder.block_params(merge_block)[0])
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────
 
     /// Emit a stack-allocated array of u64 values and return a pointer to it.
@@ -902,10 +1694,115 @@ fn can_jit_stmt(stmt: &Stmt) -> bool {
         } => {
             can_jit_expr(&cond.kind)
                 && can_jit_block(then_)
-                && else_.as_ref().map_or(true, |b| can_jit_block(b))
+                && else_.as_ref().is_none_or(can_jit_block)
         }
         Stmt::While { cond, body, .. } => can_jit_expr(&cond.kind) && can_jit_block(body),
         Stmt::Block(block) => can_jit_block(block),
+        Stmt::Break { .. } | Stmt::Continue { .. } => true,
+        Stmt::ForIn {
+            variable,
+            iterable,
+            body,
+            ..
+        } => {
+            matches!(variable.kind, ExprKind::Ident(_))
+                && can_jit_expr(&iterable.kind)
+                && can_jit_block(body)
+        }
+        Stmt::Loop { body, .. } => can_jit_block(body),
+        Stmt::Throw { value, .. } => can_jit_expr(&value.kind),
+        Stmt::SetHeaders { fields, .. } => fields.iter().all(|(_, e)| can_jit_expr(&e.kind)),
+        Stmt::SetCookies { entries, .. } => entries.iter().all(|e| can_jit_expr(&e.value.kind)),
+        _ => false,
+    }
+}
+
+/// Returns `true` if `body` calls any of the given parameter names as a function.
+/// Functions that do this (e.g. `fn call_it(cb) { cb("hi") }`) cannot be
+/// JIT-compiled because the JIT trampoline can't resolve local lambda values.
+pub fn body_calls_any_param(body: &Block, params: &[Param]) -> bool {
+    params.iter().any(|p| body_calls_fn(body, &p.name))
+}
+
+/// Returns `true` if `body` contains a direct call to `name` (simple recursion check).
+fn body_calls_fn(body: &Block, name: &str) -> bool {
+    for stmt in &body.stmts {
+        if stmt_calls_fn(stmt, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns `true` if `body` contains a `return` statement at any nesting depth.
+/// Functions with returns can't be safely inlined because the Cranelift `return`
+/// instruction would return from the *caller*, not just the inlined body.
+fn body_has_return(body: &Block) -> bool {
+    body.stmts.iter().any(|s| stmt_has_return(s))
+}
+
+fn stmt_has_return(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Return { .. } => true,
+        Stmt::If { then_, else_, .. } => {
+            then_.stmts.iter().any(|s| stmt_has_return(s))
+                || else_
+                    .as_ref()
+                    .map_or(false, |b| b.stmts.iter().any(|s| stmt_has_return(s)))
+        }
+        Stmt::While { body, .. } | Stmt::ForIn { body, .. } => {
+            body.stmts.iter().any(|s| stmt_has_return(s))
+        }
+        _ => false,
+    }
+}
+
+fn stmt_calls_fn(stmt: &Stmt, name: &str) -> bool {
+    match stmt {
+        Stmt::Let { init, .. } => expr_calls_fn(&init.kind, name),
+        Stmt::Return { value, .. } => expr_calls_fn(&value.kind, name),
+        Stmt::Expr { expr, .. } => expr_calls_fn(&expr.kind, name),
+        Stmt::If {
+            cond, then_, else_, ..
+        } => {
+            expr_calls_fn(&cond.kind, name)
+                || then_.stmts.iter().any(|s| stmt_calls_fn(s, name))
+                || else_
+                    .as_ref()
+                    .map_or(false, |b| b.stmts.iter().any(|s| stmt_calls_fn(s, name)))
+        }
+        Stmt::While { cond, body, .. } => {
+            expr_calls_fn(&cond.kind, name) || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        Stmt::ForIn { iterable, body, .. } => {
+            expr_calls_fn(&iterable.kind, name) || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        _ => false,
+    }
+}
+
+fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
+    match kind {
+        ExprKind::Call(callee, args) => {
+            if let ExprKind::Ident(n) = &callee.kind {
+                if n == name {
+                    return true;
+                }
+            }
+            expr_calls_fn(&callee.kind, name) || args.iter().any(|a| expr_calls_fn(&a.kind, name))
+        }
+        ExprKind::Binary(l, _, r) => expr_calls_fn(&l.kind, name) || expr_calls_fn(&r.kind, name),
+        ExprKind::Unary(_, e) | ExprKind::Assign(_, e) => expr_calls_fn(&e.kind, name),
+        ExprKind::List(elems) => elems.iter().any(|e| expr_calls_fn(&e.kind, name)),
+        ExprKind::Map(entries) => entries.iter().any(|(_, v)| expr_calls_fn(&v.kind, name)),
+        ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => expr_calls_fn(&obj.kind, name),
+        ExprKind::Index(obj, idx) => {
+            expr_calls_fn(&obj.kind, name) || expr_calls_fn(&idx.kind, name)
+        }
+        ExprKind::InterpolatedStr(parts) => parts.iter().any(|p| expr_calls_fn(&p.kind, name)),
+        ExprKind::Coalesce(l, r) | ExprKind::Pipe(l, r) => {
+            expr_calls_fn(&l.kind, name) || expr_calls_fn(&r.kind, name)
+        }
         _ => false,
     }
 }
@@ -926,6 +1823,21 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
         ExprKind::List(items) => items.iter().all(|i| can_jit_expr(&i.kind)),
         ExprKind::Map(entries) => entries.iter().all(|(_, v)| can_jit_expr(&v.kind)),
         ExprKind::Coalesce(a, b) => can_jit_expr(&a.kind) && can_jit_expr(&b.kind),
+        ExprKind::Match { value, arms } => {
+            can_jit_expr(&value.kind) && arms.iter().all(|(_, body)| can_jit_expr(&body.kind))
+        }
+        ExprKind::StructInit(_, fields) => fields.iter().all(|(_, e)| can_jit_expr(&e.kind)),
+        ExprKind::FieldAssign(obj, _, val) => can_jit_expr(&obj.kind) && can_jit_expr(&val.kind),
+        ExprKind::IndexAssign(obj, idx, val) => {
+            can_jit_expr(&obj.kind) && can_jit_expr(&idx.kind) && can_jit_expr(&val.kind)
+        }
+        ExprKind::Catch(inner, handler) => {
+            can_jit_expr(&inner.kind)
+                && match handler {
+                    CatchHandler::Block(_, block) => can_jit_block(block),
+                    CatchHandler::Arrow(_, expr) => can_jit_expr(&expr.kind),
+                }
+        }
         _ => false,
     }
 }
@@ -943,21 +1855,24 @@ pub fn define_fn_body(
     params: &[Param],
     body: &Block,
     user_fn_ids: &HashMap<String, FuncId>,
+    user_fn_arities: &HashMap<String, usize>,
+    memo_fn_indices: &HashMap<String, usize>,
+    inlinable_fns: &HashMap<String, (Vec<Param>, Block)>,
+    direct_args: bool,
+    numeric_fns: &HashSet<String>,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
-    let sig = abi::jit_fn_signature(pointer_type);
 
     // Declare runtime trampoline imports.
     let binop_sig = abi::binary_op_signature(pointer_type);
 
     let rt_add_id = module.declare_function("rt_value_add", Linkage::Import, &binop_sig)?;
-    let rt_sub_id = module.declare_function("rt_value_sub", Linkage::Import, &binop_sig)?;
-    let rt_mul_id = module.declare_function("rt_value_mul", Linkage::Import, &binop_sig)?;
-    let rt_div_id = module.declare_function("rt_value_div", Linkage::Import, &binop_sig)?;
-    let rt_mod_id = module.declare_function("rt_value_mod", Linkage::Import, &binop_sig)?;
     let rt_eq_id = module.declare_function("rt_value_eq", Linkage::Import, &binop_sig)?;
-    let rt_lt_id = module.declare_function("rt_value_lt", Linkage::Import, &binop_sig)?;
-    let rt_gt_id = module.declare_function("rt_value_gt", Linkage::Import, &binop_sig)?;
+    let rt_call_memo_id = module.declare_function(
+        "rt_call_memo",
+        Linkage::Import,
+        &abi::call_fn_signature(pointer_type),
+    )?;
 
     let rt_make_string_id = module.declare_function(
         "rt_make_string",
@@ -999,9 +1914,73 @@ pub fn define_fn_body(
         Linkage::Import,
         &abi::concat_strings_signature(pointer_type),
     )?;
+    let rt_iter_len_id = module.declare_function(
+        "rt_iter_len",
+        Linkage::Import,
+        &abi::iter_len_signature(pointer_type),
+    )?;
+    let rt_iter_get_id = module.declare_function(
+        "rt_iter_get",
+        Linkage::Import,
+        &abi::iter_get_signature(pointer_type),
+    )?;
+    let rt_struct_init_id = module.declare_function(
+        "rt_struct_init",
+        Linkage::Import,
+        &abi::struct_init_signature(pointer_type),
+    )?;
+    let rt_field_assign_id = module.declare_function(
+        "rt_field_assign",
+        Linkage::Import,
+        &abi::field_assign_signature(pointer_type),
+    )?;
+    let rt_index_assign_id = module.declare_function(
+        "rt_index_assign",
+        Linkage::Import,
+        &abi::index_assign_signature(pointer_type),
+    )?;
+    let rt_set_header_id = module.declare_function(
+        "rt_set_header",
+        Linkage::Import,
+        &abi::set_header_signature(pointer_type),
+    )?;
+    let rt_set_cookie_id = module.declare_function(
+        "rt_set_cookie",
+        Linkage::Import,
+        &abi::set_cookie_signature(pointer_type),
+    )?;
+    let rt_throw_id = module.declare_function(
+        "rt_throw",
+        Linkage::Import,
+        &abi::throw_signature(pointer_type),
+    )?;
+    let rt_check_thrown_id = module.declare_function(
+        "rt_check_thrown",
+        Linkage::Import,
+        &abi::check_thrown_signature(pointer_type),
+    )?;
+    let rt_clear_thrown_id = module.declare_function(
+        "rt_clear_thrown",
+        Linkage::Import,
+        &abi::check_thrown_signature(pointer_type),
+    )?;
+    let rt_match_eq_id = module.declare_function(
+        "rt_match_eq",
+        Linkage::Import,
+        &abi::match_eq_signature(pointer_type),
+    )?;
+    let rt_lookup_injected_id = module.declare_function(
+        "rt_lookup_injected",
+        Linkage::Import,
+        &abi::lookup_injected_signature(pointer_type),
+    )?;
 
     let mut ctx = module.make_context();
-    ctx.func.signature = sig;
+    if direct_args {
+        ctx.func.signature = abi::direct_fn_signature(pointer_type, params.len());
+    } else {
+        ctx.func.signature = abi::jit_fn_signature(pointer_type);
+    }
 
     let mut fb_ctx = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
@@ -1012,30 +1991,35 @@ pub fn define_fn_body(
     builder.seal_block(entry);
 
     let ctx_ptr = builder.block_params(entry)[0];
-    let args_ptr = builder.block_params(entry)[1];
-    let _nargs = builder.block_params(entry)[2];
 
-    // Set up local variables for function params (loaded from args array).
+    // Set up local variables for function params.
     let mut locals: HashMap<String, Variable> = HashMap::new();
-    for (i, param) in params.iter().enumerate() {
-        let var = builder.declare_var(types::I64);
-        let offset = (i * 8) as i32;
-        let val = builder
-            .ins()
-            .load(types::I64, MemFlags::trusted(), args_ptr, offset);
-        builder.def_var(var, val);
-        locals.insert(param.name.clone(), var);
+    if direct_args {
+        // Direct-arg mode: params arrive as block params [1..=arity].
+        for (i, param) in params.iter().enumerate() {
+            let var = builder.declare_var(types::I64);
+            let val = builder.block_params(entry)[i + 1];
+            builder.def_var(var, val);
+            locals.insert(param.name.clone(), var);
+        }
+    } else {
+        // Generic mode: params loaded from args array pointer.
+        let args_ptr = builder.block_params(entry)[1];
+        let _nargs = builder.block_params(entry)[2];
+        for (i, param) in params.iter().enumerate() {
+            let var = builder.declare_var(types::I64);
+            let offset = (i * 8) as i32;
+            let val = builder
+                .ins()
+                .load(types::I64, MemFlags::trusted(), args_ptr, offset);
+            builder.def_var(var, val);
+            locals.insert(param.name.clone(), var);
+        }
     }
 
     // Import runtime function references.
     let rt_add_ref = module.declare_func_in_func(rt_add_id, builder.func);
-    let rt_sub_ref = module.declare_func_in_func(rt_sub_id, builder.func);
-    let rt_mul_ref = module.declare_func_in_func(rt_mul_id, builder.func);
-    let rt_div_ref = module.declare_func_in_func(rt_div_id, builder.func);
-    let rt_mod_ref = module.declare_func_in_func(rt_mod_id, builder.func);
     let rt_eq_ref = module.declare_func_in_func(rt_eq_id, builder.func);
-    let rt_lt_ref = module.declare_func_in_func(rt_lt_id, builder.func);
-    let rt_gt_ref = module.declare_func_in_func(rt_gt_id, builder.func);
     let rt_make_string_ref = module.declare_func_in_func(rt_make_string_id, builder.func);
     let rt_make_list_ref = module.declare_func_in_func(rt_make_list_id, builder.func);
     let rt_make_map_ref = module.declare_func_in_func(rt_make_map_id, builder.func);
@@ -1044,16 +2028,23 @@ pub fn define_fn_body(
     let rt_call_builtin_ref = module.declare_func_in_func(rt_call_builtin_id, builder.func);
     let rt_call_method_ref = module.declare_func_in_func(rt_call_method_id, builder.func);
     let rt_concat_strings_ref = module.declare_func_in_func(rt_concat_strings_id, builder.func);
+    let rt_iter_len_ref = module.declare_func_in_func(rt_iter_len_id, builder.func);
+    let rt_iter_get_ref = module.declare_func_in_func(rt_iter_get_id, builder.func);
+    let rt_struct_init_ref = module.declare_func_in_func(rt_struct_init_id, builder.func);
+    let rt_field_assign_ref = module.declare_func_in_func(rt_field_assign_id, builder.func);
+    let rt_index_assign_ref = module.declare_func_in_func(rt_index_assign_id, builder.func);
+    let rt_set_header_ref = module.declare_func_in_func(rt_set_header_id, builder.func);
+    let rt_set_cookie_ref = module.declare_func_in_func(rt_set_cookie_id, builder.func);
+    let rt_throw_ref = module.declare_func_in_func(rt_throw_id, builder.func);
+    let rt_check_thrown_ref = module.declare_func_in_func(rt_check_thrown_id, builder.func);
+    let rt_clear_thrown_ref = module.declare_func_in_func(rt_clear_thrown_id, builder.func);
+    let rt_match_eq_ref = module.declare_func_in_func(rt_match_eq_id, builder.func);
+    let rt_call_memo_ref = module.declare_func_in_func(rt_call_memo_id, builder.func);
+    let rt_lookup_injected_ref = module.declare_func_in_func(rt_lookup_injected_id, builder.func);
 
     let rt_refs = RuntimeRefs {
         add: rt_add_ref,
-        sub: rt_sub_ref,
-        mul: rt_mul_ref,
-        div: rt_div_ref,
-        mod_: rt_mod_ref,
         eq: rt_eq_ref,
-        lt: rt_lt_ref,
-        gt: rt_gt_ref,
         make_string: rt_make_string_ref,
         make_list: rt_make_list_ref,
         make_map: rt_make_map_ref,
@@ -1062,13 +2053,28 @@ pub fn define_fn_body(
         call_builtin: rt_call_builtin_ref,
         call_method: rt_call_method_ref,
         concat_strings: rt_concat_strings_ref,
+        iter_len: rt_iter_len_ref,
+        iter_get: rt_iter_get_ref,
+        struct_init: rt_struct_init_ref,
+        field_assign: rt_field_assign_ref,
+        index_assign: rt_index_assign_ref,
+        set_header: rt_set_header_ref,
+        set_cookie: rt_set_cookie_ref,
+        throw: rt_throw_ref,
+        check_thrown: rt_check_thrown_ref,
+        clear_thrown: rt_clear_thrown_ref,
+        match_eq: rt_match_eq_ref,
+        call_memo: rt_call_memo_ref,
+        lookup_injected: rt_lookup_injected_ref,
     };
 
-    // Import user function references for direct calls.
+    // Import user function references for direct calls (excluding memo fns).
     let mut user_fn_refs: HashMap<String, ir::FuncRef> = HashMap::new();
     for (name, &uid) in user_fn_ids {
-        let fref = module.declare_func_in_func(uid, builder.func);
-        user_fn_refs.insert(name.clone(), fref);
+        if !memo_fn_indices.contains_key(name) {
+            let fref = module.declare_func_in_func(uid, builder.func);
+            user_fn_refs.insert(name.clone(), fref);
+        }
     }
 
     let mut compiler = FnCompiler {
@@ -1078,6 +2084,13 @@ pub fn define_fn_body(
         rt: &rt_refs,
         pointer_type,
         user_fn_refs: &user_fn_refs,
+        user_fn_arities,
+        memo_fn_indices,
+        inlinable_fns,
+        inline_depth: 0,
+        numeric_fns,
+        break_block: None,
+        continue_block: None,
     };
 
     let result = compiler.compile_block(body)?;
@@ -1090,4 +2103,156 @@ pub fn define_fn_body(
     module.clear_context(&mut ctx);
 
     Ok(())
+}
+
+/// Generate a thin wrapper with the generic JitFnPtr signature that
+/// loads args from the array pointer and tail-calls the direct-arg version.
+/// This keeps exec.rs compatibility while JIT→JIT calls use the fast path.
+pub fn define_generic_wrapper(
+    module: &mut impl Module,
+    wrapper_id: FuncId,
+    direct_id: FuncId,
+    arity: usize,
+) -> Result<(), JitError> {
+    let pointer_type = module.target_config().pointer_type();
+
+    let mut ctx = module.make_context();
+    ctx.func.signature = abi::jit_fn_signature(pointer_type);
+
+    let mut fb_ctx = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    builder.seal_block(entry);
+
+    let ctx_ptr = builder.block_params(entry)[0];
+    let args_ptr = builder.block_params(entry)[1];
+    // _nargs ignored — arity is known at compile time.
+
+    // Import the direct-arg function.
+    let direct_ref = module.declare_func_in_func(direct_id, builder.func);
+
+    // Load args from the array and forward to the direct-arg version.
+    let mut call_args = vec![ctx_ptr];
+    for i in 0..arity {
+        let offset = (i * 8) as i32;
+        let val = builder
+            .ins()
+            .load(types::I64, MemFlags::trusted(), args_ptr, offset);
+        call_args.push(val);
+    }
+
+    let call = builder.ins().call(direct_ref, &call_args);
+    let result = builder.inst_results(call)[0];
+    builder.ins().return_(&[result]);
+
+    builder.finalize();
+
+    module
+        .define_function(wrapper_id, &mut ctx)
+        .map_err(|e| JitError::Codegen(e.to_string()))?;
+    module.clear_context(&mut ctx);
+
+    Ok(())
+}
+
+/// Analyze user function bodies and return the set of function names that
+/// are proven to never return non-numeric values. A function qualifies if
+/// its body contains no string literals, no list/map/struct constructors,
+/// and only calls JIT-compiled user functions (not arbitrary builtins).
+/// Self-recursive calls are assumed numeric (consistent by induction).
+pub fn compute_numeric_fns(
+    funcs: &crate::runtime::functions::FunctionRegistry,
+    user_fn_ids: &HashMap<String, cranelift_module::FuncId>,
+) -> HashSet<String> {
+    let mut result = HashSet::new();
+    for fn_decl in &funcs.funcs {
+        if user_fn_ids.contains_key(&fn_decl.name)
+            && block_is_numeric_safe(&fn_decl.body, user_fn_ids)
+        {
+            result.insert(fn_decl.name.clone());
+        }
+    }
+    result
+}
+
+fn block_is_numeric_safe(
+    block: &Block,
+    user_fns: &HashMap<String, cranelift_module::FuncId>,
+) -> bool {
+    block
+        .stmts
+        .iter()
+        .all(|s| stmt_is_numeric_safe(s, user_fns))
+}
+
+fn stmt_is_numeric_safe(stmt: &Stmt, user_fns: &HashMap<String, cranelift_module::FuncId>) -> bool {
+    match stmt {
+        Stmt::Let { init, .. } => expr_is_numeric_safe(&init.kind, user_fns),
+        Stmt::Return { value, .. } => expr_is_numeric_safe(&value.kind, user_fns),
+        Stmt::Expr { expr, .. } => expr_is_numeric_safe(&expr.kind, user_fns),
+        Stmt::If {
+            cond, then_, else_, ..
+        } => {
+            expr_is_numeric_safe(&cond.kind, user_fns)
+                && block_is_numeric_safe(then_, user_fns)
+                && else_
+                    .as_ref()
+                    .map_or(true, |e| block_is_numeric_safe(e, user_fns))
+        }
+        Stmt::While { cond, body, .. } => {
+            expr_is_numeric_safe(&cond.kind, user_fns) && block_is_numeric_safe(body, user_fns)
+        }
+        Stmt::Block(b) => block_is_numeric_safe(b, user_fns),
+        Stmt::ForIn { iterable, body, .. } => {
+            expr_is_numeric_safe(&iterable.kind, user_fns) && block_is_numeric_safe(body, user_fns)
+        }
+        Stmt::Loop { body, .. } => block_is_numeric_safe(body, user_fns),
+        Stmt::Break { .. } | Stmt::Continue { .. } => true,
+        _ => false,
+    }
+}
+
+fn expr_is_numeric_safe(
+    kind: &ExprKind,
+    user_fns: &HashMap<String, cranelift_module::FuncId>,
+) -> bool {
+    match kind {
+        ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Null => true,
+        ExprKind::Ident(_) => true, // variables — analysis is conservative elsewhere
+        ExprKind::Binary(l, _, r) => {
+            expr_is_numeric_safe(&l.kind, user_fns) && expr_is_numeric_safe(&r.kind, user_fns)
+        }
+        ExprKind::Unary(_, e) => expr_is_numeric_safe(&e.kind, user_fns),
+        ExprKind::Assign(_, e) => expr_is_numeric_safe(&e.kind, user_fns),
+        ExprKind::Call(callee, args) => {
+            // Only calls to known JIT-compiled user functions are safe
+            let callee_ok = matches!(&callee.kind, ExprKind::Ident(name)
+                if user_fns.contains_key(name.as_str()));
+            callee_ok && args.iter().all(|a| expr_is_numeric_safe(&a.kind, user_fns))
+        }
+        // These produce non-numeric values → function is NOT numeric-safe
+        ExprKind::Str(_)
+        | ExprKind::InterpolatedStr(_)
+        | ExprKind::List(_)
+        | ExprKind::Map(_)
+        | ExprKind::StructInit(_, _)
+        | ExprKind::Html(_) => false,
+        // Member/index access might return non-numeric
+        ExprKind::Member(_, _) | ExprKind::Index(_, _) => false,
+        // For other patterns, be conservative
+        ExprKind::Match { value, arms } => {
+            expr_is_numeric_safe(&value.kind, user_fns)
+                && arms
+                    .iter()
+                    .all(|arm| expr_is_numeric_safe(&arm.1.kind, user_fns))
+        }
+        ExprKind::Coalesce(a, b) => {
+            expr_is_numeric_safe(&a.kind, user_fns) && expr_is_numeric_safe(&b.kind, user_fns)
+        }
+        ExprKind::Catch(inner, _) => expr_is_numeric_safe(&inner.kind, user_fns),
+        _ => false,
+    }
 }

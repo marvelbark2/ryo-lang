@@ -1,19 +1,21 @@
-use ryo_lang::compiler::ast::*;
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::core::error::SemanticErrorCode;
+use ryo::compiler::ast::*;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::core::error::SemanticErrorCode;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // RESOLVER TESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn resolve(src: &str) -> Result<(Program, Resolver), ryo_lang::core::error::SemanticError> {
+fn resolve(src: &str) -> Result<(Program, Resolver), ryo::core::error::SemanticError> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut p = Parser::new(tokens);
     let mut program = p.parse_program().expect("Parse failed");
     let mut res = Resolver::new();
     res.resolve(&mut program)?;
+    optimize::optimize_program(&mut program);
     Ok((program, res))
 }
 
@@ -21,7 +23,7 @@ fn resolve_ok(src: &str) -> (Program, Resolver) {
     resolve(src).expect(&format!("Resolve failed for: {}", src))
 }
 
-fn resolve_err(src: &str) -> ryo_lang::core::error::SemanticError {
+fn resolve_err(src: &str) -> ryo::core::error::SemanticError {
     resolve(src).unwrap_err()
 }
 

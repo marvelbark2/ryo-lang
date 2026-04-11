@@ -52,4 +52,16 @@ impl Env {
         }
         None
     }
+
+    /// Reset for reuse: keep the outermost scope's allocated HashMap but clear it.
+    pub fn reset(&mut self) {
+        // Pop all inner scopes (drop their HashMaps)
+        self.scopes.truncate(1);
+        // Clear the root scope but keep its allocated capacity
+        if let Some(root) = self.scopes.first_mut() {
+            root.clear();
+        } else {
+            self.scopes.push(HashMap::new());
+        }
+    }
 }

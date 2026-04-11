@@ -68,7 +68,7 @@ Prototype  Core    Language  Runtime  Runtime  Tooling  Ecosystem  Stability  Pr
 
 | Feature                                    | Priority | Notes                                                                  |
 | ------------------------------------------ | -------- | ---------------------------------------------------------------------- |
-| `catch \|e\|` block form with error access | P0       | `let x = expr catch \|e\| { log(e); null }`                            |
+| `catch (e)` block form with error access   | P0       | `let x = expr catch (e) { log(e); null }`                              |
 | Ternary shorthand `a ? b : c`              | P0       | Final syntax decision — consider adopting `if/else` expression instead |
 | Compound assignment `-=`, `*=`, `/=`, `%=` | P0       | Already have `+=`                                                      |
 | `type` aliases `type ID = number`          | P0       | Structural alias, not new type                                         |
@@ -116,7 +116,7 @@ Prototype  Core    Language  Runtime  Runtime  Tooling  Ecosystem  Stability  Pr
 
 ### Breaking Changes
 - String interpolation syntax finalized: `$"..."` with `{expr}` inside. The `"${expr}"` variant is deprecated.
-- `catch =>` and `catch |e| =>` arrow form only. Block form `catch |e| { }` added.
+- `catch =>` and `catch (e) =>` arrow form only. Block form `catch (e) { }` added.
 
 ### Migration Strategy
 - `ryo migrate 0.2` command scans `.ryo` files and suggests automated fixes.

@@ -1,4 +1,4 @@
-use ryo_lang::core::span::Span;
+use ryo::core::span::Span;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SPAN TESTS
@@ -98,7 +98,7 @@ fn span_debug_format() {
 // ERROR TYPE TESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
-use ryo_lang::core::error::{LexError, ParseError, SemanticError, SemanticErrorCode};
+use ryo::core::error::{LexError, ParseError, SemanticError, SemanticErrorCode};
 
 #[test]
 fn lex_error_fields() {

@@ -8,3 +8,8 @@
 **/spec/*.md
 **/spec/*.pseudo
 **/*.db
+**/*.db-*
+**/*.bin
+**/*.log
+**/*.tmp
+**/*.vsix

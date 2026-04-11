@@ -1,0 +1,335 @@
+// fib_scale_test.ryo
+// Stress test: 50 routes + 80+ functions
+
+// --- Math Utilities ---
+
+fn add(a, b) { return a + b }
+fn sub(a, b) { return a - b }
+fn mul(a, b) { return a * b }
+fn div(a, b) { return a / b }
+fn mod(a, b) { return a % b }
+
+fn clamp(val, min, max) {
+  if val < min {
+    return min
+  }
+  if val > max {
+    return max
+  }
+  return val
+}
+
+fn abs(n) {
+  if n < 0 {
+    return -n
+  }
+  return n
+}
+
+fn max(a, b) {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+fn min(a, b) {
+  if a < b {
+    return a
+  }
+  return b
+}
+
+fn square(n) { return n * n }
+fn cube(n) { return n * n * n }
+fn double(n) { return n * 2 }
+fn half(n) { return n / 2 }
+fn negate(n) { return -n }
+fn increment(n) { return n + 1 }
+fn decrement(n) { return n - 1 }
+
+fn is_even(n) { return n % 2 == 0 }
+fn is_odd(n) { return n % 2 != 0 }
+fn is_positive(n) { return n > 0 }
+fn is_negative(n) { return n < 0 }
+fn is_zero(n) { return n == 0 }
+
+fn factorial(n) {
+  if n <= 1 {
+    return 1
+  }
+  return n * factorial(n - 1)
+}
+
+fn power(base, exp) {
+  if exp == 0 {
+    return 1
+  }
+  return base * power(base, exp - 1)
+}
+
+fn gcd(a, b) {
+  if b == 0 {
+    return a
+  }
+  return gcd(b, a % b)
+}
+
+fn lcm(a, b) { return (a * b) / gcd(a, b) }
+
+fn sum_to(n) {
+  if n <= 0 {
+    return 0
+  }
+  return n + sum_to(n - 1)
+}
+
+fn count_digits(n) {
+  if n < 10 {
+    return 1
+  }
+  return 1 + count_digits(n / 10)
+}
+
+fn reverse_num(n) {
+  if n < 10 {
+    return n
+  }
+  return (n % 10) * power(10, count_digits(n) - 1) + reverse_num(n / 10)
+}
+
+fn is_palindrome(n) { return n == reverse_num(n) }
+
+fn collatz(n) {
+  if n == 1 {
+    return 0
+  }
+  if is_even(n) {
+    return 1 + collatz(n / 2)
+  }
+  return 1 + collatz(n * 3 + 1)
+}
+
+fn nth_triangle(n) { return (n * (n + 1)) / 2 }
+fn nth_square(n) { return n * n }
+fn nth_pentagonal(n) { return (n * (3 * n - 1)) / 2 }
+fn nth_hexagonal(n) { return n * (2 * n - 1) }
+
+fn check_prime(n, i) {
+  if i * i > n {
+    return true
+  }
+  if n % i == 0 {
+    return false
+  }
+  return check_prime(n, i + 2)
+}
+
+fn is_prime(n) {
+  if n < 2 {
+    return false
+  }
+  if n == 2 {
+    return true
+  }
+  if is_even(n) {
+    return false
+  }
+  return check_prime(n, 3)
+}
+
+fn next_prime(n) {
+  if is_prime(n + 1) {
+    return n + 1
+  }
+  return next_prime(n + 1)
+}
+
+fn digital_root(n) {
+  if n < 10 {
+    return n
+  }
+  if n % 9 == 0 {
+    return 9
+  }
+  return digital_root(n % 9)
+}
+
+fn binomial(n, k) {
+  if k == 0 {
+    return 1
+  }
+  if k == n {
+    return 1
+  }
+  return binomial(n - 1, k - 1) + binomial(n - 1, k)
+}
+
+fn catalan(n) {
+  if n <= 1 {
+    return 1
+  }
+  return (2 * (2 * n - 1) * catalan(n - 1)) / (n + 1)
+}
+
+fn tribonacci(n) {
+  if n <= 0 {
+    return 0
+  }
+  if n == 1 {
+    return 1
+  }
+  if n == 2 {
+    return 1
+  }
+  return tribonacci(n - 1) + tribonacci(n - 2) + tribonacci(n - 3)
+}
+
+// --- Fib Suite (from original) ---
+
+fn fib(n) {
+  if n <= 1 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+memo fn fib_memo(n) {
+  if n <= 1 {
+    return n
+  }
+  return fib_memo(n - 1) + fib_memo(n - 2)
+}
+
+fn fib_fast(n: int) {
+  let a = 0
+  let b = 1
+  for i in range(0, n) {
+    let temp = a
+    a = b
+    b = temp + b
+  }
+  return a
+}
+
+fn fib_worker(n, cache) {
+  if cache.len() > n {
+    return cache[n]
+  }
+  let result = fib_worker(n - 1, cache) + fib_worker(n - 2, cache)
+  cache.set(n, result)
+  return result
+}
+
+fn fib_cached(n) {
+  let cache = []
+  cache.set(0, 0)
+  cache.set(1, 1)
+  return fib_worker(n, cache)
+}
+
+stream fn _fib_stream_inner(a: int, b: int) {
+  emit a
+  emit from _fib_stream_inner(b, a + b)
+}
+
+fn fib_stream() {
+  return _fib_stream_inner(1, 1)
+}
+
+// --- Server ---
+
+server {
+
+  // Fib suite
+  get "/fib" {
+    let now = clock()
+    let result = fib(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_fast" {
+    let now = clock()
+    let result = fib_fast(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_memo" {
+    let now = clock()
+    let result = fib_memo(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream" {
+    let now = clock()
+    let result = fib_stream() |> take(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_cache" {
+    let now = clock()
+    let result = fib_cached(40)
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  // Math routes — dynamic params
+  get "/math/add/{a}/{b}"         { return json({ result: add(a, b) }) }
+  get "/math/sub/{a}/{b}"         { return json({ result: sub(a, b) }) }
+  get "/math/mul/{a}/{b}"         { return json({ result: mul(a, b) }) }
+  get "/math/div/{a}/{b}"         { return json({ result: div(a, b) }) }
+  get "/math/mod/{a}/{b}"         { return json({ result: mod(a, b) }) }
+  get "/math/power/{a}/{b}"       { return json({ result: power(a, b) }) }
+  get "/math/gcd/{a}/{b}"         { return json({ result: gcd(a, b) }) }
+  get "/math/lcm/{a}/{b}"         { return json({ result: lcm(a, b) }) }
+  get "/math/clamp/{v}/{lo}/{hi}" { return json({ result: clamp(v, lo, hi) }) }
+  get "/math/abs/{n}"             { return json({ result: abs(n) }) }
+  get "/math/square/{n}"          { return json({ result: square(n) }) }
+  get "/math/cube/{n}"            { return json({ result: cube(n) }) }
+  get "/math/double/{n}"          { return json({ result: double(n) }) }
+  get "/math/half/{n}"            { return json({ result: half(n) }) }
+  get "/math/negate/{n}"          { return json({ result: negate(n) }) }
+  get "/math/increment/{n}"       { return json({ result: increment(n) }) }
+  get "/math/decrement/{n}"       { return json({ result: decrement(n) }) }
+  get "/math/factorial/{n}"       { return json({ result: factorial(n) }) }
+  get "/math/sum_to/{n}"          { return json({ result: sum_to(n) }) }
+  get "/math/collatz/{n}"         { return json({ result: collatz(n) }) }
+  get "/math/binomial/{n}/{k}"    { return json({ result: binomial(n, k) }) }
+  get "/math/catalan/{n}"         { return json({ result: catalan(n) }) }
+  get "/math/tribonacci/{n}"      { return json({ result: tribonacci(n) }) }
+
+  // Check routes
+  get "/check/is_even/{n}"        { return json({ result: is_even(n) }) }
+  get "/check/is_odd/{n}"         { return json({ result: is_odd(n) }) }
+  get "/check/is_positive/{n}"    { return json({ result: is_positive(n) }) }
+  get "/check/is_negative/{n}"    { return json({ result: is_negative(n) }) }
+  get "/check/is_zero/{n}"        { return json({ result: is_zero(n) }) }
+  get "/check/is_prime/{n}"       { return json({ result: is_prime(n) }) }
+  get "/check/is_palindrome/{n}"  { return json({ result: is_palindrome(n) }) }
+
+  // Number routes
+  get "/number/digits/{n}"        { return json({ result: count_digits(n) }) }
+  get "/number/reverse/{n}"       { return json({ result: reverse_num(n) }) }
+  get "/number/digital_root/{n}"  { return json({ result: digital_root(n) }) }
+  get "/number/next_prime/{n}"    { return json({ result: next_prime(n) }) }
+
+  // Sequence routes
+  get "/sequence/triangle/{n}"    { return json({ result: nth_triangle(n) }) }
+  get "/sequence/square/{n}"      { return json({ result: nth_square(n) }) }
+  get "/sequence/pentagonal/{n}"  { return json({ result: nth_pentagonal(n) }) }
+  get "/sequence/hexagonal/{n}"   { return json({ result: nth_hexagonal(n) }) }
+
+  // Util routes
+  get "/util/max/{a}/{b}"         { return json({ result: max(a, b) }) }
+  get "/util/min/{a}/{b}"         { return json({ result: min(a, b) }) }
+  get "/util/min_max/{a}/{b}"     { return json({ result: { min: min(a, b), max: max(a, b) } }) }
+
+  // Canary routes — cheapest possible handlers, isolate compiler cost
+  get "/health"   { return json({ status: "ok" }) }
+  get "/ping"     { return json({ pong: true }) }
+  get "/version"  { return json({ version: "1.0.0" }) }
+}

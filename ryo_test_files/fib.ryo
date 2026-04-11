@@ -1,15 +1,15 @@
-memo fn fib_memo(n) { 
-  if n <= 1 {
-    return n
-  }
-  return fib_memo(n - 1) + fib_memo(n - 2)
-}
-
 fn fib(n) {
   if n <= 1 {
     return n
   }
   return fib(n - 1) + fib(n - 2)
+}
+
+memo fn fib_memo(n) { 
+  if n <= 1 {
+    return n
+  }
+  return fib_memo(n - 1) + fib_memo(n - 2)
 }
 
 fn _fib_recursive(a: int, b: int) {
@@ -54,15 +54,12 @@ fn fib_fast(n: int) {
 }
 
 fn fib_worker(n, cache) {
-  // if already computed → return cached value
   if cache.len() > n {
     return cache[n]
   }
 
-  // compute recursively (cache is shared by reference)
   let result = fib_worker(n - 1, cache) + fib_worker(n - 2, cache)
 
-  // store in cache in place
   cache.set(n, result)
   return result
 }
@@ -127,5 +124,19 @@ server {
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
-  
+}
+
+test "fib correctness" {
+  assert fib(0) == 0
+  assert fib(1) == 1
+  assert fib(10) == 55
+  assert fib(20) == 6765
+}
+
+test "large fib performance" {
+  let now = clock()
+  let result = fib(40)
+  let elapsed = clock() - now
+  print("fib(40) =", result, "elapsed:", elapsed, "ms")
+  assert elapsed < 1000, "Expected fast performance for naive recursion"
 }

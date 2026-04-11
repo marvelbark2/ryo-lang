@@ -1,0 +1,46 @@
+struct Counter {
+  count: num
+}
+
+
+fn (counter: Counter) increment() {
+  // TODO: Allow += operator later
+  counter.count = counter.count + 1
+}
+
+fn (counter: Counter) decrement() {
+  counter.count = counter.count - 1
+}
+
+fn (counter: Counter) reset() {
+  counter.count = 0
+}
+
+fn new_counter() {
+  return Counter { count: 0 }
+}
+
+server {
+  state {
+    counter = new_counter()
+  }
+
+  get "/" {
+    return json({ count: state.counter.count })
+  }
+
+  get "/increment" {
+    state.counter.increment()
+    return json({ count: state.counter.count })
+  }
+
+  get "/decrement" {
+    state.counter.decrement()
+    return json({ count: state.counter.count })
+  }
+
+  get "/reset" {
+    state.counter.reset()
+    return json({ count: state.counter.count })
+  }
+}

@@ -4,6 +4,18 @@ Ryo is a **web-first language**. Every design decision optimizes for one workflo
 
 ---
 
+## Accuracy Notice
+
+Ryo changes quickly. If this document differs from runtime behavior, use this precedence:
+
+1. `tests/` (Rust test suite)
+2. `ryo_test_files/` (end-to-end `.ryo` scenarios)
+3. `docs/` (reference prose)
+
+For day-to-day usage, treat docs as guidance and tests/examples as the executable spec.
+
+---
+
 ## Philosophy
 
 1. **Business logic, not language mechanics** — You think about users and data, not async/await, lifetimes, or build tools.

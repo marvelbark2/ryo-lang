@@ -20,13 +20,13 @@ That's a complete, running web server with SSR. One file. No dependencies.
 
 ## Why Ryo?
 
-| Pain point                                     | How Ryo solves it                            |
-| ---------------------------------------------- | -------------------------------------------- |
-| Express needs 40 lines before your first route | Your first route IS line 1                   |
-| PHP mixes `<?php ?>` tags into HTML            | Clean `html { }` blocks with native logic    |
-| React SSR needs Node, Webpack, hydration       | Server-side HTML. No build step.             |
-| Request validation is 30% of your code         | `type` declarations auto-validate `req.body` |
-| Error handling is verbose try/catch            | Inline `catch =>` and `catch \|e\|`          |
+| Pain point                                     | How Ryo solves it                               |
+| ---------------------------------------------- | ----------------------------------------------- |
+| Express needs 40 lines before your first route | Your first route IS line 1                      |
+| PHP mixes `<?php ?>` tags into HTML            | Clean `html { }` blocks with native logic       |
+| React SSR needs Node, Webpack, hydration       | Server-side HTML. No build step.                |
+| Request validation is 30% of your code         | `type` declarations auto-validate `req.body`    |
+| Error handling is verbose try/catch            | Inline `catch =>` and `catch (e) { handle(e) }` |
 
 ---
 
@@ -38,7 +38,7 @@ That's a complete, running web server with SSR. One file. No dependencies.
 - **SSR HTML** — `html { }` blocks with `if`, `for`, `${expr}` inside
 - **Components** — functions that return `html { }` — no framework needed
 - **Type validation** — `type User { name: string }` + `post "/users" body: User`
-- **Error handling** — `catch => fallback` or `catch |e| { handle(e) }`
+- **Error handling** — `catch => fallback` or `catch (e) { handle(e) }`
 - **Null safety** — `??` null coalesce operator
 - **Pattern matching** — `match value { "a" => ... _ => ... }`
 - **Modules** — `import { auth } from "./middleware"`
@@ -63,15 +63,30 @@ cargo build --release
 
 ## Documentation
 
-| Document                                 | Description                     |
-| ---------------------------------------- | ------------------------------- |
-| [Language Overview](docs/01-overview.md) | Core concepts and philosophy    |
-| [Syntax Reference](docs/02-syntax.md)    | Complete syntax guide           |
-| [HTTP & Server](docs/03-server.md)       | Routes, params, responses       |
-| [HTML & SSR](docs/04-html.md)            | Server-side rendering           |
-| [Error Handling](docs/05-errors.md)      | catch, ??, error objects        |
-| [Types & Validation](docs/06-types.md)   | Type system and auto-validation |
-| [Roadmap](docs/07-roadmap.md)            | What's done, what's next        |
+| Document                                      | Description                       |
+| --------------------------------------------- | --------------------------------- |
+| [Source of Truth](docs/00-source-of-truth.md) | Which artifacts are authoritative |
+| [Language Overview](docs/01-overview.md)      | Core concepts and philosophy      |
+| [Syntax Reference](docs/02-syntax.md)         | Complete syntax guide             |
+| [HTTP & Server](docs/03-server.md)            | Routes, params, responses         |
+| [HTML & SSR](docs/04-html.md)                 | Server-side rendering             |
+| [Error Handling](docs/05-errors.md)           | catch, ??, error objects          |
+| [Types & Validation](docs/06-types.md)        | Type system and auto-validation   |
+| [Roadmap](docs/07-roadmap.md)                 | What's done, what's next          |
+
+---
+
+## Source of Truth
+
+Ryo evolves quickly, so prose docs can lag behind behavior.
+
+When artifacts disagree, trust this order:
+
+1. `tests/` (Rust integration/unit tests)
+2. `ryo_test_files/` (end-to-end language scenarios)
+3. `docs/` (human-written reference and roadmap)
+
+Contributors should update docs in the same change whenever behavior changes, but until strict enforcement is in place, tests and `.ryo` scenarios are the canonical runtime contract.
 
 ---
 
@@ -96,7 +111,7 @@ The formal EBNF grammar is at [`spec/grammar/ryo.ebnf`](spec/grammar/ryo.ebnf).
 
 ## Status
 
-**Active development.** The lexer, parser, resolver, and tree-walk executor handle expressions, functions, control flow, streams, lazy pipelines, lambdas, pipeline builtins (`map`, `filter`, `collect`, `reduce`, `sum`, `count`), and HTTP serving. 566 tests passing. Grammar and design are being finalized before building out the full feature set.
+**Active development.** The lexer, parser, resolver, and tree-walk executor handle expressions, functions, control flow, streams, lazy pipelines, lambdas, pipeline builtins (`map`, `filter`, `collect`, `reduce`, `sum`, `count`), and HTTP serving. Grammar and design are being finalized before building out the full feature set.
 
 ---
 

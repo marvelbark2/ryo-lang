@@ -1,17 +1,18 @@
-use ryo_lang::compiler::ast::*;
-use ryo_lang::compiler::lexer::lex_all;
-use ryo_lang::compiler::parser::Parser;
-use ryo_lang::compiler::resolver::Resolver;
-use ryo_lang::core::error::SemanticErrorCode;
-use ryo_lang::runtime::exec::Executor;
-use ryo_lang::runtime::functions::build_registry;
-use ryo_lang::runtime::value::{Value, ValueKind};
+use ryo::compiler::ast::*;
+use ryo::compiler::lexer::lex_all;
+use ryo::compiler::optimize;
+use ryo::compiler::parser::Parser;
+use ryo::compiler::resolver::Resolver;
+use ryo::core::error::SemanticErrorCode;
+use ryo::runtime::exec::Executor;
+use ryo::runtime::functions::build_registry;
+use ryo::runtime::value::{Value, ValueKind};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn parse(src: &str) -> Result<Program, ryo_lang::core::error::ParseError> {
+fn parse(src: &str) -> Result<Program, ryo::core::error::ParseError> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut p = Parser::new(tokens);
     p.parse_program()
@@ -21,12 +22,13 @@ fn parse_ok(src: &str) -> Program {
     parse(src).expect(&format!("Parse failed for: {src}"))
 }
 
-fn resolve(src: &str) -> Result<(Program, Resolver), ryo_lang::core::error::SemanticError> {
+fn resolve(src: &str) -> Result<(Program, Resolver), ryo::core::error::SemanticError> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut p = Parser::new(tokens);
     let mut program = p.parse_program().expect("Parse failed");
     let mut res = Resolver::new();
     res.resolve(&mut program)?;
+    optimize::optimize_program(&mut program);
     Ok((program, res))
 }
 
@@ -34,7 +36,7 @@ fn resolve_ok(src: &str) -> (Program, Resolver) {
     resolve(src).expect(&format!("Resolve failed for: {src}"))
 }
 
-fn resolve_err(src: &str) -> ryo_lang::core::error::SemanticError {
+fn resolve_err(src: &str) -> ryo::core::error::SemanticError {
     resolve(src).unwrap_err()
 }
 
@@ -44,6 +46,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program);
     let route = program.server.routes.first().expect("No routes");

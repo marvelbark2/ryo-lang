@@ -618,7 +618,7 @@ await queue.enqueue("send_email", { to: user.email, template: "welcome" })
 // Worker
 server {
   worker "send_email" {
-    let result = email.send(job.to, job.template) catch |e| {
+    let result = email.send(job.to, job.template) catch (e) {
       log.error("Email failed", { error: e.message })
       return job.retry(e.message)   // will retry after backoff
     }
