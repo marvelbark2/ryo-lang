@@ -1,0 +1,124 @@
+// ─── std/encoding ────────────────────────────────────────────────────────────
+// Encoding, serialization and JWT standard library for Ryo.
+//
+// ── Base64 ──────────────────────────────────────────────────────────────────
+//   b64_encode(s)                    → standard Base64 string
+//   b64_decode(s)                    → original string
+//   b64url_encode(s)                 → URL-safe Base64, no padding
+//   b64url_decode(s)                 → original string
+//
+// ── Hex ─────────────────────────────────────────────────────────────────────
+//   hex_encode(s)                    → lowercase hex string
+//   hex_decode(hex)                  → original string
+//
+// ── JSON ────────────────────────────────────────────────────────────────────
+//   json_encode(value)               → JSON string
+//   json_decode(s)                   → Ryo value (map / list / string / number)
+//
+// ── URL ─────────────────────────────────────────────────────────────────────
+//   percent_encode(s)                → RFC 3986 percent-encoded string
+//   percent_decode(s)                → decoded string (handles + as space)
+//
+// ── JWT (HS256) ──────────────────────────────────────────────────────────────
+//   jwt_sign(payload, secret, ttl)   → signed JWT string (auto-injects exp)
+//   jwt_verify(token, secret)        → claims map  (validates sig + exp)
+//   jwt_decode(token)                → { header, payload }  ⚠ no sig check
+//   jwt_claims(token)                → payload map only     ⚠ no sig check
+//   jwt_exp_in(token)                → seconds until expiry (negative = expired)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── Base64 ───────────────────────────────────────────────────────────────────
+
+// b64_encode(s) — standard Base64 with padding (=)
+fn b64_encode(s)        { return __encoding_b64_encode(s) }
+
+// b64_decode(s) — decode standard Base64
+fn b64_decode(s)        { return __encoding_b64_decode(s) }
+
+// b64url_encode(s) — URL-safe Base64, no padding. Safe in URLs, cookies, headers.
+fn b64url_encode(s)     { return __encoding_b64url_encode(s) }
+
+// b64url_decode(s) — decode URL-safe Base64 (no padding required)
+fn b64url_decode(s)     { return __encoding_b64url_decode(s) }
+
+// ── Hex ──────────────────────────────────────────────────────────────────────
+
+// hex_encode(s) — encode string bytes as lowercase hex. Good for checksums.
+fn hex_encode(s)        { return __encoding_hex_encode(s) }
+
+// hex_decode(hex) — decode a hex string back to its original string value.
+fn hex_decode(hex)      { return __encoding_hex_decode(hex) }
+
+// ── JSON ─────────────────────────────────────────────────────────────────────
+
+// json_encode(value) — serialize any Ryo value to a JSON string.
+//   Supports maps, lists, strings, numbers, bools, and null.
+//   Use for building API payloads, storing structured data, or logging.
+fn json_encode(value)   { return __encoding_json_encode(value) }
+
+// json_decode(s) — parse a JSON string into a Ryo value.
+//   JSON objects become maps, arrays become lists.
+//   Throws if the string is not valid JSON.
+fn json_decode(s)       { return __encoding_json_decode(s) }
+
+// ── URL encoding ─────────────────────────────────────────────────────────────
+
+// percent_encode(s) — RFC 3986 percent-encoding (unreserved chars pass through).
+//   Use for encoding query parameters or path segments in URLs.
+//   Example: percent_encode("hello world") → "hello%20world"
+fn percent_encode(s)    { return __encoding_percent_encode(s) }
+
+// percent_decode(s) — decode a percent-encoded string.
+//   Also decodes '+' as space (form-data convention).
+fn percent_decode(s)    { return __encoding_percent_decode(s) }
+
+// ── JWT (HS256) ───────────────────────────────────────────────────────────────
+
+// jwt_sign(payload, secret, expires_in_secs)
+//   Signs a map of claims with HMAC-SHA256.
+//   payload       — map  { user_id: 42, role: "admin", ... }
+//   secret        — HMAC signing key (keep in env vars, never hardcode)
+//   expires_in    — TTL in seconds (e.g. 3600 = 1 hour; 0 = no expiry)
+//
+//   jwt.exp is automatically injected; do not pass it manually.
+//   Returns the signed JWT string ("eyJ...").
+fn jwt_sign(payload, secret, expires_in) {
+  return __encoding_jwt_sign(payload, secret, expires_in)
+}
+
+// jwt_verify(token, secret)
+//   Validates the HS256 signature AND the exp claim.
+//   Returns the claims map on success.
+//   Throws if the token is invalid, tampered, or expired.
+//   ✓ Always use this for authentication paths.
+fn jwt_verify(token, secret) {
+  return __encoding_jwt_verify(token, secret)
+}
+
+// jwt_decode(token)
+//   Decodes WITHOUT verifying the signature or expiry.
+//   Returns { header: map, payload: map }.
+//   ⚠ Use only for inspecting token structure. Never for auth.
+fn jwt_decode(token) {
+  return __encoding_jwt_decode(token)
+}
+
+// jwt_claims(token)
+//   Returns just the payload map, without signature verification.
+//   Slightly lighter than jwt_decode when you only need the claims.
+//   ⚠ Unsafe — use jwt_verify for auth.
+fn jwt_claims(token) {
+  return __encoding_jwt_claims(token)
+}
+
+// jwt_exp_in(token)
+//   Returns the number of seconds until this token expires.
+//   Negative value means the token is already expired.
+//   Does not verify the signature — use with jwt_verify first.
+//
+//   Example:
+//     let secs = jwt_exp_in(token)
+//     if secs < 60 { /* refresh soon */ }
+fn jwt_exp_in(token) {
+  return __encoding_jwt_exp_in(token)
+}

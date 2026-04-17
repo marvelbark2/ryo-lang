@@ -6,6 +6,7 @@
 **/out
 .DS_Store
 **/spec/*.md
+**/spec/**/*.md
 **/spec/*.pseudo
 **/*.db
 **/*.db-*

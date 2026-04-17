@@ -1,5 +1,8 @@
 # Production Hardening Plan
 
+> **Historical planning document.** This document captures the original production readiness plan.
+> For current status see [docs/00-source-of-truth.md](00-source-of-truth.md) and the `roadmap/` directory.
+
 This document defines the execution plan to move Ryo from active development to a production-hardened 1.0 line.
 
 The plan favors reliability over feature velocity.

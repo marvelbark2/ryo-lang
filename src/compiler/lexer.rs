@@ -34,6 +34,8 @@ pub struct Lexer<'a> {
     src: &'a str,
     bytes: &'a [u8],
     i: usize,
+    /// Current 1-based source line number (incremented on each '\n' consumed).
+    line: u32,
 }
 
 impl<'a> Lexer<'a> {
@@ -42,6 +44,7 @@ impl<'a> Lexer<'a> {
             src,
             bytes: src.as_bytes(),
             i: 0,
+            line: 1,
         }
     }
 
@@ -72,8 +75,14 @@ impl<'a> Lexer<'a> {
     fn skip_ws_and_comments(&mut self) {
         loop {
             // whitespace
-            while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            while matches!(self.peek(), Some(b' ' | b'\t' | b'\r')) {
                 self.i += 1;
+            }
+            // newline — track line number
+            if self.peek() == Some(b'\n') {
+                self.i += 1;
+                self.line += 1;
+                continue;
             }
             // line comment //
             if self.peek() == Some(b'/') && self.peek2() == Some(b'/') {
@@ -81,6 +90,7 @@ impl<'a> Lexer<'a> {
                 while let Some(c) = self.peek() {
                     self.i += 1;
                     if c == b'\n' {
+                        self.line += 1;
                         break;
                     }
                 }
@@ -105,11 +115,13 @@ impl<'a> Lexer<'a> {
     pub fn next_token(&mut self) -> Result<Token, LexError> {
         self.skip_ws_and_comments();
         let start = self.i;
+        let token_line = self.line;
 
         let Some(c) = self.bump() else {
             return Ok(Token {
                 kind: TokenKind::Eof,
                 span: Span { start, end: start },
+                line: token_line,
             });
         };
 
@@ -125,6 +137,7 @@ impl<'a> Lexer<'a> {
             b';' => TokenKind::Semi,
             b'.' => TokenKind::Dot,
             b'@' => TokenKind::At,
+            b'#' => TokenKind::Hash,
 
             b'?' => {
                 if self.peek() == Some(b'.') {
@@ -221,6 +234,7 @@ impl<'a> Lexer<'a> {
                         return Ok(Token {
                             kind: TokenKind::Dollar,
                             span: self.span_from(start),
+                            line: token_line,
                         });
                     }
                     _ => {
@@ -380,6 +394,7 @@ impl<'a> Lexer<'a> {
         Ok(Token {
             kind,
             span: self.span_from(start),
+            line: token_line,
         })
     }
 }
@@ -460,6 +475,13 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "group" => KwGroup,
         "with" => KwWith,
         "without" => KwWithout,
+        "store" => KwStore,
+        "resource" => KwResource,
+        "is" => KwIs,
+        "telemetry" => KwTelemetry,
+        "trace" => KwTrace,
+        "sh" => KwSh,
+        "shell" => KwShell,
         "_" => Underscore,
 
         _ => Ident(s.to_string()),

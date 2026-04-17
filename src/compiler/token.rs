@@ -4,6 +4,8 @@ use crate::core::span::Span;
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+    /// 1-based source line (used by the shell block parser to group commands)
+    pub line: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +32,7 @@ pub enum TokenKind {
     KwFor,
     KwIn,
     KwMatch,
+    KwIs,
 
     KwGet,
     KwPost,
@@ -89,6 +92,20 @@ pub enum TokenKind {
     KwWith,
     KwWithout,
 
+    // Store
+    KwStore,
+
+    // Telemetry
+    KwTelemetry,
+    KwTrace,
+
+    // Lifecycle
+    KwResource,
+
+    // Shell execution
+    KwSh,
+    KwShell,
+
     // punctuation / operators
     LBrace,
     RBrace,
@@ -128,6 +145,7 @@ pub enum TokenKind {
     PlusEq,   // +=
     Question, // ?
     Dollar,   // $ (used for ${expr} in html blocks)
+    Hash,     // # (used for #[test] attributes)
     Eof,
 }
 
@@ -187,6 +205,11 @@ impl TokenKind {
             TokenKind::KwGroup => Some("group"),
             TokenKind::KwWith => Some("with"),
             TokenKind::KwWithout => Some("without"),
+            TokenKind::KwTelemetry => Some("telemetry"),
+            TokenKind::KwTrace => Some("trace"),
+            TokenKind::KwShell => Some("shell"),
+            TokenKind::KwSh => Some("sh"),
+            TokenKind::KwResource => Some("resource"),
             _ => None,
         }
     }

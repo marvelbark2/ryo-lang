@@ -1,5 +1,9 @@
 # Ryo Standard Library — Full Module Plan
 
+> **Historical planning document.** Feature status listed here may be out of date.
+> For the current canonical reference see [docs/00-source-of-truth.md](00-source-of-truth.md),
+> [docs/08-stdlib.md](08-stdlib.md), and runnable scenarios in `ryo_test_files/`.
+
 > Comprehensive list of all standard library modules needed for Ryo.
 > Modules marked ✅ are already implemented; ❌ are planned.
 

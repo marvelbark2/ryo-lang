@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::cell::UnsafeCell;
+use std::cell::{Cell, UnsafeCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -16,7 +16,10 @@ use crate::runtime::env::Env;
 // GcCell wraps UnsafeCell with a Mutex-compatible API (`.lock().unwrap()`)
 // so every call site works unchanged, but the cost drops from ~25ns to ~0ns.
 
-pub struct GcCell<T>(UnsafeCell<T>);
+pub struct GcCell<T> {
+    inner: UnsafeCell<T>,
+    frozen: Cell<bool>,
+}
 
 // SAFETY: Values are only accessed from a single-threaded LocalSet.
 // The existing `unsafe impl Send/Sync for Value` already asserts this.
@@ -25,7 +28,7 @@ unsafe impl<T> Sync for GcCell<T> {}
 
 impl<T: fmt::Debug> fmt::Debug for GcCell<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let val = unsafe { &*self.0.get() };
+        let val = unsafe { &*self.inner.get() };
         f.debug_tuple("GcCell").field(val).finish()
     }
 }
@@ -33,19 +36,45 @@ impl<T: fmt::Debug> fmt::Debug for GcCell<T> {
 impl<T> GcCell<T> {
     #[inline(always)]
     pub fn new(val: T) -> Self {
-        GcCell(UnsafeCell::new(val))
+        GcCell {
+            inner: UnsafeCell::new(val),
+            frozen: Cell::new(false),
+        }
     }
 
     /// API-compatible with `Mutex::lock()` so `.lock().unwrap()` works unchanged.
+    /// Returns a guard with read/write access (used for both reads and legacy writes).
     #[inline(always)]
     pub fn lock(&self) -> Result<GcCellGuard<'_, T>, GcPoisonError> {
-        Ok(GcCellGuard(&self.0))
+        Ok(GcCellGuard(&self.inner))
+    }
+
+    /// Mutable access that respects the frozen flag.
+    /// Returns `Err` if this cell has been frozen (e.g. server state).
+    #[inline(always)]
+    pub fn lock_mut(&self) -> Result<GcCellGuard<'_, T>, GcFrozenError> {
+        if self.frozen.get() {
+            return Err(GcFrozenError);
+        }
+        Ok(GcCellGuard(&self.inner))
+    }
+
+    /// Mark this cell as frozen. Once frozen, `lock_mut()` will always fail.
+    #[inline(always)]
+    pub fn freeze(&self) {
+        self.frozen.set(true);
+    }
+
+    /// Returns true if this cell is frozen.
+    #[inline(always)]
+    pub fn is_frozen(&self) -> bool {
+        self.frozen.get()
     }
 
     /// Direct mutable access (no guard). Used in Drop path.
     #[inline(always)]
     pub fn get_mut(&mut self) -> &mut T {
-        self.0.get_mut()
+        self.inner.get_mut()
     }
 }
 
@@ -83,6 +112,19 @@ impl<T> Drop for GcCellGuard<'_, T> {
 /// Placeholder error type — never produced, but lets `.lock().unwrap()` compile.
 #[derive(Debug)]
 pub struct GcPoisonError;
+
+/// Error returned when attempting to mutate a frozen GcCell (e.g. server state).
+#[derive(Debug)]
+pub struct GcFrozenError;
+
+impl fmt::Display for GcFrozenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Cannot mutate: value belongs to immutable server state. Use a Store for mutable shared data"
+        )
+    }
+}
 
 /// Shared reference-counted string, used as map keys.
 pub type RcStr = Arc<str>;
@@ -219,6 +261,20 @@ impl RyoMap {
         match self {
             RyoMap::Small(v) => RyoMapIter::Small(v.iter()),
             RyoMap::Large(m) => RyoMapIter::Large(m.iter()),
+        }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, key: &str) {
+        match self {
+            RyoMap::Small(v) => {
+                if let Some(pos) = v.iter().position(|(k, _)| k.as_ref() == key) {
+                    v.remove(pos);
+                }
+            }
+            RyoMap::Large(m) => {
+                m.remove(key);
+            }
         }
     }
 
@@ -435,11 +491,21 @@ const PTR_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 /// Bit 48: marks a heap Value as arena-allocated (no Arc refcount).
 const ARENA_BIT: u64 = 1 << 48;
 
+/// Result of a shell command execution
+#[derive(Debug, Clone)]
+pub struct ShellResultData {
+    pub ok: bool,
+    pub code: i64,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 // Heap object behind a single Arc<Heap>
 
 #[derive(Debug)]
 pub enum Heap {
     Str(String),
+    Bytes(Vec<u8>),
     List(GcCell<Vec<Value>>),
     Map(GcCell<RyoMap>),
     Response(Response),
@@ -450,6 +516,8 @@ pub enum Heap {
     Module(ModuleDef),
     Html(String),
     Resource(ResourceDef),
+    Store(StoreHandle),
+    ShellResult(ShellResultData),
 }
 
 impl Clone for Heap {
@@ -460,12 +528,15 @@ impl Clone for Heap {
             Heap::StructInstance(si) => Heap::StructInstance(si.clone()),
             Heap::Resource(r) => Heap::Resource(r.clone()),
             Heap::Str(s) => Heap::Str(s.clone()),
+            Heap::Bytes(b) => Heap::Bytes(b.clone()),
             Heap::Response(r) => Heap::Response(r.clone()),
             Heap::Stream(s) => Heap::Stream(s.clone()),
             Heap::Lambda(l) => Heap::Lambda(l.clone()),
             Heap::LazyStream(ls) => Heap::LazyStream(ls.clone()),
             Heap::Module(m) => Heap::Module(m.clone()),
             Heap::Html(s) => Heap::Html(s.clone()),
+            Heap::Store(s) => Heap::Store(s.clone()),
+            Heap::ShellResult(r) => Heap::ShellResult(r.clone()),
         }
     }
 }
@@ -614,6 +685,29 @@ impl Clone for ResourceDef {
     }
 }
 
+/// A store instance: shared across worker threads via `Arc`.
+/// The inner state is protected by a real `std::sync::Mutex` (not GcCell)
+/// because stores are accessed from multiple OS threads concurrently.
+#[derive(Debug, Clone)]
+pub struct StoreHandle {
+    pub inner: Arc<StoreInner>,
+}
+
+/// The shared interior of a store: private state + reference to the AST.
+pub struct StoreInner {
+    pub name: String,
+    /// The private state variables, protected by Mutex for cross-thread access.
+    pub state: Mutex<HashMap<String, Value>>,
+    /// The full store declaration (queries, actions, state_vars for name lookup).
+    pub decl: Arc<crate::compiler::ast::StoreDecl>,
+}
+
+impl fmt::Debug for StoreInner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "StoreInner({})", self.name)
+    }
+}
+
 /// A loaded module's exported functions: name → fn_index in the FunctionRegistry.
 #[derive(Debug, Clone)]
 pub struct ModuleDef {
@@ -722,6 +816,24 @@ impl Value {
         }
     }
 
+    /// Construct an immutable byte-buffer Value from a `Vec<u8>`.
+    #[inline]
+    pub fn bytes(b: Vec<u8>) -> Self {
+        Self::from_heap(Heap::Bytes(b))
+    }
+
+    /// Extract the raw bytes slice if this is a `bytes` Value.
+    #[inline]
+    pub fn as_bytes_val(&self) -> Option<&[u8]> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Bytes(b) => Some(b.as_slice()),
+            _ => None,
+        }
+    }
+
     #[inline]
     pub fn list(v: Vec<Value>) -> Self {
         let heap = Heap::List(GcCell::new(v));
@@ -780,6 +892,28 @@ impl Value {
     #[inline]
     pub fn resource(def: ResourceDef) -> Self {
         Self::from_heap(Heap::Resource(def))
+    }
+
+    #[inline]
+    pub fn store(handle: StoreHandle) -> Self {
+        Self::from_heap(Heap::Store(handle))
+    }
+
+    #[inline]
+    pub fn shell_result(data: ShellResultData) -> Self {
+        Self::from_heap(Heap::ShellResult(data))
+    }
+
+    #[inline]
+    pub fn as_shell_result(&self) -> Option<&ShellResultData> {
+        if !self.is_heap() {
+            return None;
+        }
+        if let Heap::ShellResult(r) = self.heap_ref() {
+            Some(r)
+        } else {
+            None
+        }
     }
 
     /// Take a recycled `HashMap` from the thread-local pool (Tier 3).
@@ -874,6 +1008,58 @@ impl Value {
             gc::register(Arc::downgrade(&arc));
         }
         std::mem::forget(arc);
+    }
+
+    /// Recursively freeze this value and all nested containers.
+    /// After freezing, any attempt to mutate through `lock_mut()` will fail.
+    /// Used to make server state truly immutable at runtime.
+    pub fn deep_freeze(&self) {
+        if !self.is_heap() {
+            return;
+        }
+        match self.heap_ref() {
+            Heap::List(cell) => {
+                if cell.is_frozen() {
+                    return; // already frozen — avoid infinite recursion on cycles
+                }
+                cell.freeze();
+                let list = cell.lock().unwrap();
+                for v in list.iter() {
+                    v.deep_freeze();
+                }
+            }
+            Heap::Map(cell) => {
+                if cell.is_frozen() {
+                    return;
+                }
+                cell.freeze();
+                let map = cell.lock().unwrap();
+                for v in map.values() {
+                    v.deep_freeze();
+                }
+            }
+            Heap::StructInstance(si) => {
+                if si.fields.is_frozen() {
+                    return;
+                }
+                si.fields.freeze();
+                let fields = si.fields.lock().unwrap();
+                for v in fields.values() {
+                    v.deep_freeze();
+                }
+            }
+            Heap::Resource(r) => {
+                if r.fields.is_frozen() {
+                    return;
+                }
+                r.fields.freeze();
+                let fields = r.fields.lock().unwrap();
+                for v in fields.values() {
+                    v.deep_freeze();
+                }
+            }
+            _ => {} // non-container types (Str, Lambda, etc.) are inherently immutable
+        }
     }
 }
 
@@ -974,6 +1160,52 @@ impl Value {
         }
     }
 
+    // ── Checked mutation accessors (respect frozen flag) ────────────
+
+    /// Like `as_list_mut` but checks the frozen flag.
+    /// Returns `None` if not a list, `Some(Err)` if frozen, `Some(Ok)` if mutable.
+    #[inline]
+    pub fn as_list_mut_checked(
+        &self,
+    ) -> Option<Result<GcCellGuard<'_, Vec<Value>>, GcFrozenError>> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::List(m) => Some(m.lock_mut()),
+            _ => None,
+        }
+    }
+
+    /// Like `as_map_mut` but checks the frozen flag.
+    /// Returns `None` if not a map, `Some(Err)` if frozen, `Some(Ok)` if mutable.
+    #[inline]
+    pub fn as_map_mut_checked(&self) -> Option<Result<GcCellGuard<'_, RyoMap>, GcFrozenError>> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Map(m) => Some(m.lock_mut()),
+            _ => None,
+        }
+    }
+
+    /// Mutable access to struct instance fields, respecting frozen flag.
+    #[inline]
+    pub fn struct_fields_mut_checked(
+        inst: &StructInstance,
+    ) -> Result<GcCellGuard<'_, HashMap<RcStr, Value>>, GcFrozenError> {
+        inst.fields.lock_mut()
+    }
+
+    /// Mutable access to resource fields, respecting frozen flag.
+    #[inline]
+    pub fn resource_fields_mut_checked(
+        res: &ResourceDef,
+    ) -> Result<GcCellGuard<'_, HashMap<RcStr, Value>>, GcFrozenError> {
+        res.fields.lock_mut()
+    }
+
     #[inline]
     pub fn as_response(&self) -> Option<&Response> {
         if !self.is_heap() {
@@ -1061,6 +1293,17 @@ impl Value {
             _ => None,
         }
     }
+
+    #[inline]
+    pub fn as_store(&self) -> Option<&StoreHandle> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Store(s) => Some(s),
+            _ => None,
+        }
+    }
 }
 
 // ValueKind for ergonomic pattern matching
@@ -1070,6 +1313,7 @@ pub enum ValueKind<'a> {
     Bool(bool),
     Number(f64),
     Str(&'a str),
+    Bytes(&'a [u8]),
     List(GcCellGuard<'a, Vec<Value>>),
     Map(GcCellGuard<'a, RyoMap>),
     Response(&'a Response),
@@ -1080,6 +1324,8 @@ pub enum ValueKind<'a> {
     Module(&'a ModuleDef),
     Html(&'a str),
     Resource(&'a ResourceDef),
+    Store(&'a StoreHandle),
+    ShellResult(&'a ShellResultData),
 }
 
 impl Value {
@@ -1094,6 +1340,7 @@ impl Value {
             TAG_FALSE => ValueKind::Bool(false),
             _ => match self.heap_ref() {
                 Heap::Str(s) => ValueKind::Str(s.as_str()),
+                Heap::Bytes(b) => ValueKind::Bytes(b.as_slice()),
                 Heap::List(l) => ValueKind::List(l.lock().unwrap()),
                 Heap::Map(m) => ValueKind::Map(m.lock().unwrap()),
                 Heap::Response(r) => ValueKind::Response(r),
@@ -1104,6 +1351,8 @@ impl Value {
                 Heap::Module(m) => ValueKind::Module(m),
                 Heap::Html(s) => ValueKind::Html(s.as_str()),
                 Heap::Resource(r) => ValueKind::Resource(r),
+                Heap::Store(s) => ValueKind::Store(s),
+                Heap::ShellResult(r) => ValueKind::ShellResult(r),
             },
         }
     }
@@ -1118,6 +1367,7 @@ impl Value {
             ValueKind::Bool(b) => b.to_string(),
             ValueKind::Number(n) => n.to_string(),
             ValueKind::Str(s) => s.to_string(),
+            ValueKind::Bytes(b) => format!("<bytes len={}>", b.len()),
             ValueKind::List(list) => {
                 let items: Vec<String> = list.iter().map(|v| v.stringify()).collect();
                 format!("[{}]", items.join(", "))
@@ -1146,6 +1396,8 @@ impl Value {
             ValueKind::Module(m) => format!("<module {}>", m.name),
             ValueKind::Html(s) => s.to_string(),
             ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
+            ValueKind::Store(s) => format!("<store {}>", s.inner.name),
+            ValueKind::ShellResult(r) => format!("<shell-result code={}>", r.code),
         }
     }
 
@@ -1155,6 +1407,7 @@ impl Value {
             ValueKind::Bool(_) => "bool",
             ValueKind::Number(_) => "num",
             ValueKind::Str(_) => "str",
+            ValueKind::Bytes(_) => "bytes",
             ValueKind::List(_) => "list",
             ValueKind::Map(_) => "map",
             ValueKind::Response(_) => "response",
@@ -1170,6 +1423,8 @@ impl Value {
             ValueKind::Module(_) => "module",
             ValueKind::Html(_) => "html",
             ValueKind::Resource(_) => "resource",
+            ValueKind::Store(_) => "store",
+            ValueKind::ShellResult(_) => "shell_result",
         }
     }
 }
@@ -1222,6 +1477,7 @@ impl fmt::Debug for Value {
             ValueKind::Bool(b) => write!(f, "Bool({b})"),
             ValueKind::Number(n) => write!(f, "Number({n})"),
             ValueKind::Str(s) => write!(f, "Str({s:?})"),
+            ValueKind::Bytes(b) => write!(f, "Bytes(len={})", b.len()),
             ValueKind::List(l) => write!(f, "List({l:?})"),
             ValueKind::Map(m) => write!(f, "Map({m:?})"),
             ValueKind::Response(r) => write!(f, "Response({r:?})"),
@@ -1234,6 +1490,8 @@ impl fmt::Debug for Value {
             ValueKind::Module(m) => write!(f, "Module({})", m.name),
             ValueKind::Html(s) => write!(f, "Html({s:?})"),
             ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
+            ValueKind::Store(s) => write!(f, "Store({})", s.inner.name),
+            ValueKind::ShellResult(r) => write!(f, "ShellResult(code={})", r.code),
         }
     }
 }
@@ -1250,6 +1508,7 @@ impl PartialEq for Value {
             (ValueKind::Bool(a), ValueKind::Bool(b)) => a == b,
             (ValueKind::Number(a), ValueKind::Number(b)) => a.to_bits() == b.to_bits(),
             (ValueKind::Str(a), ValueKind::Str(b)) => a == b,
+            (ValueKind::Bytes(a), ValueKind::Bytes(b)) => a == b,
             (ValueKind::List(a), ValueKind::List(b)) => *a == *b,
             (ValueKind::Lambda(_), ValueKind::Lambda(_)) => false,
             (ValueKind::LazyStream(_), ValueKind::LazyStream(_)) => false,
@@ -1282,6 +1541,10 @@ impl Hash for Value {
                 3u8.hash(state);
                 s.hash(state);
             }
+            ValueKind::Bytes(b) => {
+                16u8.hash(state);
+                b.hash(state);
+            }
             ValueKind::List(list) => {
                 4u8.hash(state);
                 list.len().hash(state);
@@ -1309,6 +1572,14 @@ impl Hash for Value {
             ValueKind::Module(m) => {
                 13u8.hash(state);
                 m.name.hash(state);
+            }
+            ValueKind::Store(s) => {
+                14u8.hash(state);
+                s.inner.name.hash(state);
+            }
+            ValueKind::ShellResult(r) => {
+                15u8.hash(state);
+                r.code.hash(state);
             }
         }
     }

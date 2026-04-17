@@ -142,6 +142,21 @@ fn hint_for_semantic_error(err: &SemanticError) -> Option<String> {
         InvalidBodyOnGet => Some(
             "GET requests have no body. Use query parameters or path params instead".into(),
         ),
+        StoreRuleViolation => Some(
+            "stores are pure computation — they cannot call other stores, perform I/O, or access databases".into(),
+        ),
+        UndefinedTypeMember => Some(
+            "check the type declaration for the list of valid fields".into(),
+        ),
+        BareStoreName => Some(
+            "access state variables through the 'state' object: state.counter, state.users, etc.".into(),
+        ),
+        MissingReqParam => Some(
+            "declare a (req) param on the route: `get \"/path\" (req) { req.body }`, or use a typed annotation: `post \"/path\" body: TypeName { body.field }`.".into(),
+        ),
+        EmitOutsideSse => Some(
+            "SSE emission only works in routes declared with the 'sse' modifier: `get sse \"/stream\" { emit value }`.".into(),
+        ),
     }
 }
 

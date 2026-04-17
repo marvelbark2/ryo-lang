@@ -1,8 +1,10 @@
-use std::{collections::HashMap, convert::Infallible, net::SocketAddr, sync::Arc};
+use std::{
+    collections::HashMap, convert::Infallible, net::SocketAddr, panic::AssertUnwindSafe, sync::Arc,
+};
 
 use bytes::Bytes;
-use futures_util::stream;
-use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
+use futures_util::{FutureExt, stream};
+use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::{
     Request, Response,
     body::{Frame, Incoming},
@@ -17,12 +19,25 @@ use crate::{
     compiler::ast::Program,
     runtime::{
         self,
+        builtins::telemetry::AutoSpanEntry,
         event_bus::{EventBus, SharedExecutorState},
         exec::{Executor, PendingCookie, PendingEvent},
         value::{Value, ValueKind},
     },
     server::routes::{RouteMatch, Router},
 };
+
+// Thread-local storage for auto-telemetry span entries within a single request.
+thread_local! {
+    static TELEMETRY_ENTRIES: std::cell::RefCell<Vec<AutoSpanEntry>> =
+        std::cell::RefCell::new(Vec::new());
+    /// Per-request trace ID (128-bit hex string) for trace-correlated logging.
+    static TELEMETRY_TRACE_ID: std::cell::RefCell<Option<String>> =
+        std::cell::RefCell::new(None);
+    /// Per-request unique identifier (injected as X-Request-Id).
+    static REQUEST_ID: std::cell::RefCell<Option<String>> =
+        std::cell::RefCell::new(None);
+}
 
 /// Pre-computed, immutable state shared across all requests (zero per-request alloc).
 struct ServerContext {
@@ -47,6 +62,16 @@ struct ServerContext {
     /// Pre-built HTTP responses for pure static routes (no params, no state, no DB).
     /// Key: (Method, path). Value: (status, content_type, body_bytes).
     prebuilt_responses: HashMap<(Method, String), PrebuiltResponse>,
+    /// Telemetry auto-instrumentation config. When Some, every request is
+    /// automatically traced with zero user code.
+    telemetry_service_name: Option<Arc<str>>,
+    /// Per-IP rate limiter shared across all workers.
+    rate_limiter: Arc<RateLimiter>,
+    /// Global + per-IP connection tracker shared across all workers.
+    conn_tracker: Arc<ConnectionTracker>,
+    /// Resource handle values, keyed by resource name. Populated at boot by
+    /// evaluating each resource's `start` block. Injected into every request executor.
+    resource_values: Arc<Vec<(String, Value)>>,
 }
 
 /// A fully-serialized HTTP response cached at startup for zero-compute serving.
@@ -64,7 +89,7 @@ struct PrebuiltResponse {
 /// request after request are kept alive as long as they finish within this
 /// window.  60 s is long enough for any realistic benchmark or client
 /// session, while still reclaiming abandoned sockets.
-const CONN_LIFETIME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const CONN_LIFETIME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Maximum concurrent TCP connections per worker thread.
 const MAX_CONNS_PER_WORKER: usize = 1024;
@@ -78,6 +103,137 @@ const MAX_CONNS_PER_WORKER: usize = 1024;
 /// 4× keeps tail latency low at 3000 VUs on an 8-core machine:
 /// ~94 connections per worker instead of ~188.
 const WORKER_MULTIPLIER: usize = 4;
+
+/// Maximum request body size in bytes (1 MiB).  Requests exceeding this
+/// limit are rejected with 413 Payload Too Large.
+const MAX_REQUEST_BODY_SIZE: usize = 1_048_576;
+
+/// Per-request processing timeout.  If a route handler takes longer,
+/// the response is 504 Gateway Timeout.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Timeout for reading the full request body.
+/// Protects against slow-loris / trickle attacks.
+const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Maximum number of HTTP headers per request.
+const MAX_HEADER_COUNT: usize = 100;
+
+/// Maximum total concurrent TCP connections server-wide.
+/// When exceeded, new connections are dropped at the accept loop.
+const MAX_TOTAL_CONNECTIONS: usize = 65_536;
+
+/// Maximum concurrent TCP connections from a single IP address.
+const MAX_CONNS_PER_IP: usize = 256;
+
+/// In-memory per-IP rate limiter: max requests per window.
+const RATE_LIMIT_MAX: u32 = 1000;
+
+/// Rate-limit sliding window duration.
+const RATE_LIMIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+// ── Rate limiter ──────────────────────────────────────────────
+
+/// Simple in-memory per-IP token-bucket rate limiter.
+struct RateLimiter {
+    buckets: std::sync::Mutex<HashMap<std::net::IpAddr, (u32, std::time::Instant)>>,
+    max_requests: u32,
+    window: std::time::Duration,
+}
+
+impl RateLimiter {
+    fn new(max_requests: u32, window: std::time::Duration) -> Self {
+        Self {
+            buckets: std::sync::Mutex::new(HashMap::new()),
+            max_requests,
+            window,
+        }
+    }
+
+    /// Returns `true` if the request is allowed, `false` if rate-limited.
+    fn check(&self, ip: std::net::IpAddr) -> bool {
+        let now = std::time::Instant::now();
+        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = buckets.entry(ip).or_insert((0, now));
+        if now.duration_since(entry.1) >= self.window {
+            // Window expired — reset.
+            entry.0 = 1;
+            entry.1 = now;
+            true
+        } else if entry.0 < self.max_requests {
+            entry.0 += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Remove stale entries older than 2× window.
+    fn cleanup(&self) {
+        let cutoff = std::time::Instant::now() - self.window * 2;
+        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        buckets.retain(|_, (_, ts)| *ts > cutoff);
+    }
+}
+
+// ── Connection tracker ────────────────────────────────────────
+
+/// Tracks active connections globally and per-IP for back-pressure.
+struct ConnectionTracker {
+    total: std::sync::atomic::AtomicUsize,
+    per_ip: std::sync::Mutex<HashMap<std::net::IpAddr, usize>>,
+}
+
+impl ConnectionTracker {
+    fn new() -> Self {
+        Self {
+            total: std::sync::atomic::AtomicUsize::new(0),
+            per_ip: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Try to admit a connection. Returns false if limits exceeded.
+    fn try_admit(&self, ip: std::net::IpAddr) -> bool {
+        let current = self.total.load(std::sync::atomic::Ordering::Relaxed);
+        if current >= MAX_TOTAL_CONNECTIONS {
+            return false;
+        }
+        let mut per_ip = self.per_ip.lock().unwrap_or_else(|e| e.into_inner());
+        let count = per_ip.entry(ip).or_insert(0);
+        if *count >= MAX_CONNS_PER_IP {
+            return false;
+        }
+        *count += 1;
+        self.total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Release a connection slot.
+    fn release(&self, ip: std::net::IpAddr) {
+        self.total
+            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        let mut per_ip = self.per_ip.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = per_ip.get_mut(&ip) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                per_ip.remove(&ip);
+            }
+        }
+    }
+}
+
+/// Generate a short request ID (16 hex chars) for X-Request-Id.
+fn generate_request_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{:08x}{:08x}", (ts >> 16) as u32, seq as u32)
+}
 
 /// Raise the process file-descriptor limit as high as the OS allows.
 /// Similar to what Bun / Node do at startup.
@@ -138,6 +294,14 @@ pub async fn serve(
             .evaluate_state(&program.server.state)
             .await
             .map_err(|e| format!("State init error: {}", e))?;
+
+        // Deep-freeze all state values: marks every nested container as immutable.
+        // Any runtime attempt to mutate (field assign, index assign, push, insert, etc.)
+        // will fail with a clear error pointing the user to Store.
+        for value in state.values() {
+            value.deep_freeze();
+        }
+
         Some(Arc::new(state))
     } else {
         None
@@ -150,7 +314,9 @@ pub async fn serve(
             .iter()
             .map(|(k, v)| (Arc::<str>::from(k.as_str()), v.clone()))
             .collect();
-        Value::map(map)
+        let val = Value::map(map);
+        val.deep_freeze(); // freeze the `state` map itself too
+        val
     });
 
     // Initialize ORM: open the database connection and register all model structs.
@@ -249,6 +415,87 @@ pub async fn serve(
     // Freeze ORM registry into an immutable snapshot for lock-free reads.
     crate::runtime::orm::freeze();
 
+    // Process mail configs — evaluate declarative config entries and register SMTP clients.
+    for cfg in &program.configs {
+        if cfg.kind == "mail" {
+            let config_name = cfg.name.clone().unwrap_or_else(|| "default".to_string());
+
+            // Lightweight expression evaluator for declarative config values.
+            // Handles: string literals, number literals, bool literals,
+            // env("KEY") calls, and secret("KEY") calls.
+            let eval_str = |expr: &crate::compiler::ast::Expr| -> Option<String> {
+                use crate::compiler::ast::ExprKind;
+                match &expr.kind {
+                    ExprKind::Str(s) => Some(s.clone()),
+                    ExprKind::Call(callee, args) => {
+                        if let ExprKind::Ident(fn_name) = &callee.kind {
+                            if matches!(fn_name.as_str(), "env" | "secret") {
+                                let key = args.first().and_then(|a| {
+                                    if let ExprKind::Str(s) = &a.kind {
+                                        Some(s.clone())
+                                    } else {
+                                        None
+                                    }
+                                })?;
+                                return std::env::var(&key).ok();
+                            }
+                        }
+                        None
+                    }
+                    _ => None,
+                }
+            };
+            let eval_num = |expr: &crate::compiler::ast::Expr| -> Option<f64> {
+                if let crate::compiler::ast::ExprKind::Number(n) = &expr.kind {
+                    Some(*n)
+                } else {
+                    None
+                }
+            };
+            let eval_bool = |expr: &crate::compiler::ast::Expr| -> Option<bool> {
+                if let crate::compiler::ast::ExprKind::Bool(b) = &expr.kind {
+                    Some(*b)
+                } else {
+                    None
+                }
+            };
+
+            let mail_cfg = crate::runtime::builtins::mail::extract_config(
+                &config_name,
+                &cfg.entries,
+                &eval_str,
+                &eval_num,
+                &eval_bool,
+            );
+            crate::runtime::builtins::mail::register(mail_cfg);
+        }
+    }
+
+    // ── Register all config services into the central config registry ──
+    // This evaluates config declarations at boot time, resolving env()/secret()
+    // and making config services available at runtime.
+    crate::runtime::config_registry::clear(); // reset between runs
+    for cfg in &program.configs {
+        match crate::runtime::config_registry::build_from_decl(cfg) {
+            Ok(svc) => {
+                eprintln!(
+                    "[config] Registered {} '{}' (test_only={})",
+                    svc.kind, svc.name, svc.test_only
+                );
+                crate::runtime::config_registry::register(svc);
+            }
+            Err(e) => {
+                eprintln!(
+                    "[config] FATAL: failed to boot config {} '{}': {}",
+                    cfg.kind,
+                    cfg.name.as_deref().unwrap_or("default"),
+                    e
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+
     // Register HTTP client declarations.
     for client in &program.clients {
         use crate::runtime::builtins::http_client::{EndpointMeta, HttpClientMeta};
@@ -305,6 +552,83 @@ pub async fn serve(
                 endpoints,
             },
         );
+    }
+
+    // ── Lifecycle: resource start blocks (declaration order) ────────
+    // Each resource's `start` block is evaluated. The returned value is
+    // stored so it can be passed to the `stop` block during teardown.
+    // If any resource start fails, already-started resources are torn
+    // down in reverse order and the server exits.
+    let mut resource_values: Vec<(String, Value)> = Vec::new();
+    for res in &program.resources {
+        let mut res_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        res_exec.define_module_bindings(&program.module_bindings);
+        match res_exec.execute_block_pub(&res.start_body).await {
+            Ok(val) => {
+                eprintln!("[lifecycle] resource '{}' started", res.name);
+                resource_values.push((res.name.clone(), val));
+            }
+            Err(e) => {
+                eprintln!(
+                    "[lifecycle] FATAL: resource '{}' start failed: {}",
+                    res.name, e
+                );
+                // Rollback: stop already-started resources in reverse order.
+                for (rname, rval) in resource_values.iter().rev() {
+                    // Find the matching ResourceDecl to get the stop block.
+                    if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
+                        if let Some(ref stop_block) = rdecl.stop {
+                            let mut stop_exec = Executor::new_fast(
+                                funcs.clone(),
+                                flat_res.clone(),
+                                flat_call.clone(),
+                            );
+                            stop_exec.define_module_bindings(&program.module_bindings);
+                            stop_exec.env_set(&stop_block.param, rval.clone());
+                            if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
+                                eprintln!(
+                                    "[lifecycle] resource '{}' rollback stop error: {}",
+                                    rname, se
+                                );
+                            }
+                        }
+                    }
+                }
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // ── Lifecycle: on start handlers (fatal on error) ────────────────
+    for handler in program
+        .server
+        .lifecycle_handlers
+        .iter()
+        .filter(|h| h.event == crate::compiler::ast::LifecycleEvent::Start)
+    {
+        let mut start_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        start_exec.define_module_bindings(&program.module_bindings);
+        if let Err(e) = start_exec.execute_block_pub(&handler.body).await {
+            eprintln!("[lifecycle] FATAL: on start handler failed: {}", e);
+            // Tear down resources in reverse order.
+            for (rname, rval) in resource_values.iter().rev() {
+                if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
+                    if let Some(ref stop_block) = rdecl.stop {
+                        let mut stop_exec =
+                            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+                        stop_exec.define_module_bindings(&program.module_bindings);
+                        stop_exec.env_set(&stop_block.param, rval.clone());
+                        if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
+                            eprintln!(
+                                "[lifecycle] resource '{}' rollback stop error: {}",
+                                rname, se
+                            );
+                        }
+                    }
+                }
+            }
+            std::process::exit(1);
+        }
     }
 
     let static_dirs: Vec<String> = program
@@ -385,6 +709,9 @@ pub async fn serve(
             // Try evaluating the route handler at startup.
             let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
             exec.define_module_bindings(&program.module_bindings);
+            for (rname, rval) in &resource_values {
+                exec.env_set(rname, rval.clone());
+            }
             exec.set_async_events(true);
             exec.enable_html_chunk_recording();
 
@@ -423,6 +750,95 @@ pub async fn serve(
         cache
     };
 
+    // ── Telemetry auto-instrumentation init ─────────────────────────
+    let telemetry_service_name: Option<Arc<str>> = if let Some(ref telem) = program.server.telemetry
+    {
+        // Check enabled flag (defaults to true)
+        if telem.enabled.unwrap_or(true) {
+            let silent = telem.silent.unwrap_or(false);
+            // Initialize exporters based on config
+            let exporter_desc = match &telem.exporter {
+                crate::compiler::ast::TelemetryExporter::Console => {
+                    crate::runtime::builtins::telemetry::auto_init_console(None, silent);
+                    "console()".to_string()
+                }
+                crate::compiler::ast::TelemetryExporter::ConsoleFile(f) => {
+                    crate::runtime::builtins::telemetry::auto_init_console(
+                        Some(f.as_str()),
+                        silent,
+                    );
+                    format!("console({{file: \"{}\"}})", f)
+                }
+                crate::compiler::ast::TelemetryExporter::Otlp(cfg) => {
+                    // Initialize console as fallback display + OTLP sender
+                    crate::runtime::builtins::telemetry::auto_init_console(
+                        telem.file_path.as_deref(),
+                        silent,
+                    );
+                    crate::runtime::builtins::telemetry::init_otlp_exporter(cfg, false);
+                    format!("otlp(\"{}\")", cfg.endpoint)
+                }
+                crate::compiler::ast::TelemetryExporter::OtlpGrpc(cfg) => {
+                    crate::runtime::builtins::telemetry::auto_init_console(
+                        telem.file_path.as_deref(),
+                        silent,
+                    );
+                    crate::runtime::builtins::telemetry::init_otlp_exporter(cfg, true);
+                    format!("otlp_grpc(\"{}\")", cfg.endpoint)
+                }
+                crate::compiler::ast::TelemetryExporter::Prometheus(cfg) => {
+                    crate::runtime::builtins::telemetry::auto_init_console(
+                        telem.file_path.as_deref(),
+                        silent,
+                    );
+                    crate::runtime::builtins::telemetry::init_prometheus_endpoint(cfg.port);
+                    format!("prometheus({{port: {}}})", cfg.port)
+                }
+            };
+
+            // Initialize per-signal exporters if configured
+            if let Some(ref traces_exp) = telem.traces_exporter {
+                crate::runtime::builtins::telemetry::init_signal_exporter("traces", traces_exp);
+            }
+            if let Some(ref metrics_exp) = telem.metrics_exporter {
+                crate::runtime::builtins::telemetry::init_signal_exporter("metrics", metrics_exp);
+            }
+            if let Some(ref logs_exp) = telem.logs_exporter {
+                crate::runtime::builtins::telemetry::init_signal_exporter("logs", logs_exp);
+            }
+
+            // Store resource attributes
+            if let Some(ref resource) = telem.resource {
+                crate::runtime::builtins::telemetry::set_resource_attributes(resource.clone());
+            }
+
+            println!(
+                "Telemetry enabled: service={}, exporter={}",
+                telem.service_name, exporter_desc
+            );
+            Some(Arc::from(telem.service_name.as_str()))
+        } else {
+            println!("Telemetry configured but disabled");
+            None
+        }
+    } else {
+        None
+    };
+
+    let rate_limiter = Arc::new(RateLimiter::new(RATE_LIMIT_MAX, RATE_LIMIT_WINDOW));
+    let conn_tracker = Arc::new(ConnectionTracker::new());
+
+    // Periodic cleanup of stale rate-limiter entries (every 2 min).
+    {
+        let rl = rate_limiter.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(120));
+                rl.cleanup();
+            }
+        });
+    }
+
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
         router: router.clone(),
@@ -438,6 +854,10 @@ pub async fn serve(
         ws_router,
         ws_shared_state,
         prebuilt_responses,
+        telemetry_service_name,
+        rate_limiter,
+        conn_tracker,
+        resource_values: Arc::new(resource_values),
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -455,6 +875,35 @@ pub async fn serve(
 
     let listener = TcpListener::bind(addr).await?;
 
+    // ── Lifecycle: on listening handlers (non-fatal) ─────────────────
+    for handler in program
+        .server
+        .lifecycle_handlers
+        .iter()
+        .filter(|h| h.event == crate::compiler::ast::LifecycleEvent::Listening)
+    {
+        let mut listen_exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+        listen_exec.define_module_bindings(&program.module_bindings);
+        if let Some(ref param_name) = handler.param {
+            // Build info object: { addr, workers, pid }
+            let mut info_map: HashMap<crate::runtime::value::RcStr, Value> = HashMap::new();
+            info_map.insert(Arc::from("addr"), Value::str(&addr.to_string()));
+            let num_cpus = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4);
+            info_map.insert(Arc::from("workers"), Value::number(num_cpus as f64));
+            info_map.insert(Arc::from("pid"), Value::number(std::process::id() as f64));
+            listen_exec.env_set(param_name, Value::map(info_map));
+        }
+        if let Err(e) = listen_exec.execute_block_pub(&handler.body).await {
+            eprintln!("[lifecycle] on listening handler error (non-fatal): {}", e);
+        }
+    }
+
     // ── Multi-core reactor ─────────────────────────────────────────────
     // Spawn N worker threads (one per CPU core), each with a dedicated
     // single-threaded tokio runtime + LocalSet.  The main thread runs the
@@ -467,15 +916,12 @@ pub async fn serve(
 
     println!("Spawning {num_workers} worker core(s)");
 
-    // Channels carry *std* TcpStreams (raw OS fds, not tokio-registered).
-    // Each worker converts them back to tokio::net::TcpStream AFTER binding
-    // to its own current_thread runtime's IO driver, so IO events are
-    // delivered to the correct reactor.
-    let mut worker_txs: Vec<tokio::sync::mpsc::UnboundedSender<std::net::TcpStream>> =
+    // Channels carry (TcpStream, peer IpAddr).
+    let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
         Vec::with_capacity(num_workers);
 
     for worker_id in 0..num_workers {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<std::net::TcpStream>();
+        let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, std::net::IpAddr)>(1024);
         worker_txs.push(tx);
 
         let ctx = ctx.clone();
@@ -499,16 +945,16 @@ pub async fn serve(
 
                     // Per-worker semaphore: limits concurrent connections
                     // to prevent fd exhaustion under sustained load.
-                    let conn_sem = std::sync::Arc::new(
-                        tokio::sync::Semaphore::new(MAX_CONNS_PER_WORKER),
-                    );
+                    let conn_sem =
+                        std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONNS_PER_WORKER));
 
-                    while let Some(std_stream) = rx.recv().await {
+                    while let Some((std_stream, peer_ip)) = rx.recv().await {
                         let permit = match conn_sem.clone().try_acquire_owned() {
                             Ok(p) => p,
                             Err(_) => {
                                 // At capacity — drop the TCP stream immediately.
                                 // The client sees a connection-reset and retries.
+                                ctx.conn_tracker.release(peer_ip);
                                 drop(std_stream);
                                 continue;
                             }
@@ -519,6 +965,7 @@ pub async fn serve(
                         let stream = match tokio::net::TcpStream::from_std(std_stream) {
                             Ok(s) => s,
                             Err(e) => {
+                                ctx.conn_tracker.release(peer_ip);
                                 eprintln!("worker: from_std failed: {e}");
                                 continue;
                             }
@@ -528,61 +975,252 @@ pub async fn serve(
 
                         let ctx = ctx.clone();
                         let event_bus = event_bus.clone();
+                        let conn_tracker = ctx.conn_tracker.clone();
+                        let conn_peer_ip = peer_ip;
 
-                        let svc = service_fn(move |req: Request<Incoming>| {
+                        let svc = service_fn(move |mut req: Request<Incoming>| {
                             let ctx = ctx.clone();
                             let event_bus = event_bus.clone();
+                            // Inject peer IP into request extensions for rate limiting.
+                            req.extensions_mut().insert(conn_peer_ip);
                             async move {
-                                Ok::<_, Infallible>(handle_fast(&ctx, event_bus, req).await)
+                                // ── Per-request rate limit check ──
+                                if !ctx.rate_limiter.check(conn_peer_ip) {
+                                    return Ok::<_, Infallible>(
+                                        Response::builder()
+                                            .status(StatusCode::TOO_MANY_REQUESTS)
+                                            .header("retry-after", "60")
+                                            .header("content-type", "text/plain; charset=utf-8")
+                                            .body(full_body(Bytes::from("Rate limit exceeded")))
+                                            .unwrap_or_else(|_| {
+                                                Response::new(full_body(Bytes::from(
+                                                    "Rate limit exceeded",
+                                                )))
+                                            }),
+                                    );
+                                }
+
+                                let result = AssertUnwindSafe(async {
+                                    match tokio::time::timeout(
+                                        REQUEST_TIMEOUT,
+                                        handle_fast(&ctx, event_bus, req),
+                                    )
+                                    .await
+                                    {
+                                        Ok(resp) => resp,
+                                        Err(_) => text_response(
+                                            StatusCode::GATEWAY_TIMEOUT,
+                                            "Request timed out",
+                                        ),
+                                    }
+                                })
+                                .catch_unwind()
+                                .await;
+                                Ok::<_, Infallible>(match result {
+                                    Ok(resp) => resp,
+                                    Err(_) => {
+                                        eprintln!(
+                                            "Panic caught in request handler — returning 500"
+                                        );
+                                        text_response(
+                                            StatusCode::INTERNAL_SERVER_ERROR,
+                                            "Internal Server Error",
+                                        )
+                                    }
+                                })
                             }
                         });
 
                         let http_clone = http.clone();
                         tokio::task::spawn_local(async move {
-                            // Wrap serve_connection with an idle timeout.
-                            // If the connection is idle (keep-alive, no new
-                            // request) for CONN_IDLE_TIMEOUT, we drop it.
-                            // This prevents fd accumulation from idle clients.
                             let conn = http_clone.serve_connection(io, svc).with_upgrades();
                             let _ = tokio::time::timeout(CONN_LIFETIME_TIMEOUT, conn).await;
-                            // Permit drops here → frees a slot in conn_sem.
+                            // Release connection tracking slot + semaphore permit.
+                            conn_tracker.release(conn_peer_ip);
                             drop(permit);
                         });
                     }
+                    // Channel closed (shutdown). Give in-flight connections
+                    // time to drain — spawn_local tasks are still polled.
+                    tokio::time::sleep(CONN_LIFETIME_TIMEOUT).await;
                 });
             })
             .expect("failed to spawn worker thread");
     }
 
+    // ── Shutdown signal ──────────────────────────────────────────────
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            let mut sigterm =
+                signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {},
+                _ = sigterm.recv() => {},
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            tokio::signal::ctrl_c().await.ok();
+        }
+        eprintln!("\nShutdown signal received, draining connections...");
+        let _ = shutdown_tx.send(true);
+    });
+
     // Accept loop: round-robin connections to worker cores.
     let mut next_worker: usize = 0;
     loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
-                // Round-robin: send to the next worker.  If a worker's
-                // channel is closed (thread crashed), skip to the next.
-                let idx = next_worker % num_workers;
-                next_worker = next_worker.wrapping_add(1);
-                // Convert to std TcpStream (raw fd) before crossing the
-                // runtime boundary — the worker re-registers it with its
-                // own IO driver via TcpStream::from_std().
-                match stream.into_std() {
-                    Ok(std_stream) => {
-                        let _ = worker_txs[idx].send(std_stream);
+        tokio::select! {
+            result = listener.accept() => {
+                match result {
+                    Ok((stream, peer_addr)) => {
+                        let peer_ip = peer_addr.ip();
+
+                        // ── Global + per-IP connection limit (#18, #19) ──
+                        if !ctx.conn_tracker.try_admit(peer_ip) {
+                            drop(stream);
+                            continue;
+                        }
+
+                        let idx = next_worker % num_workers;
+                        next_worker = next_worker.wrapping_add(1);
+                        match stream.into_std() {
+                            Ok(std_stream) => {
+                                // Bounded channel (#20): if full, back-pressure →
+                                // drop connection and release tracker slot.
+                                if worker_txs[idx]
+                                    .try_send((std_stream, peer_ip))
+                                    .is_err()
+                                {
+                                    ctx.conn_tracker.release(peer_ip);
+                                }
+                            }
+                            Err(e) => {
+                                ctx.conn_tracker.release(peer_ip);
+                                eprintln!("accept: into_std failed: {e}");
+                            }
+                        }
                     }
-                    Err(e) => eprintln!("accept: into_std failed: {e}"),
+                    Err(e) => {
+                        eprintln!("accept error: {e}");
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
                 }
             }
-            Err(e) => {
-                eprintln!("accept error: {e}");
-                // Back off on fd exhaustion (EMFILE / ENFILE) to let
-                // existing connections drain before retrying accept().
-                // Without this, the loop spins at 100% CPU and starves
-                // worker threads that could be closing connections.
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            _ = shutdown_rx.changed() => {
+                break;
             }
         }
     }
+
+    // ── Lifecycle: on shutdown handlers (non-fatal) ────────────────
+    for handler in program
+        .server
+        .lifecycle_handlers
+        .iter()
+        .filter(|h| h.event == crate::compiler::ast::LifecycleEvent::Shutdown)
+    {
+        let mut sd_exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+        sd_exec.define_module_bindings(&program.module_bindings);
+        if let Some(ref param_name) = handler.param {
+            let mut ctx_map: HashMap<crate::runtime::value::RcStr, Value> = HashMap::new();
+            ctx_map.insert(Arc::from("reason"), Value::str("signal"));
+            sd_exec.env_set(param_name, Value::map(ctx_map));
+        }
+        if let Err(e) = sd_exec.execute_block_pub(&handler.body).await {
+            eprintln!("[lifecycle] on shutdown handler error (non-fatal): {}", e);
+        }
+    }
+
+    // Graceful drain: drop worker channels so workers finish in-flight
+    // requests, then exit when rx.recv() returns None.
+    drop(worker_txs);
+
+    // Signal WebSocket connections to send close frames.
+    if let Some(ref ws_state) = ctx.ws_shared_state {
+        ws_state.signal_shutdown();
+    }
+
+    eprintln!("Waiting up to {CONN_LIFETIME_TIMEOUT:?} for in-flight requests...");
+    tokio::time::sleep(CONN_LIFETIME_TIMEOUT).await;
+
+    // ── Lifecycle: on drained handlers (non-fatal) ───────────────────
+    for handler in program
+        .server
+        .lifecycle_handlers
+        .iter()
+        .filter(|h| h.event == crate::compiler::ast::LifecycleEvent::Drained)
+    {
+        let mut dr_exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+        dr_exec.define_module_bindings(&program.module_bindings);
+        if let Some(ref param_name) = handler.param {
+            let mut ctx_map: HashMap<crate::runtime::value::RcStr, Value> = HashMap::new();
+            ctx_map.insert(Arc::from("cleanly"), Value::bool_(true));
+            ctx_map.insert(Arc::from("aborted"), Value::number(0.0));
+            dr_exec.env_set(param_name, Value::map(ctx_map));
+        }
+        if let Err(e) = dr_exec.execute_block_pub(&handler.body).await {
+            eprintln!("[lifecycle] on drained handler error (non-fatal): {}", e);
+        }
+    }
+
+    // ── Lifecycle: resource stop blocks (reverse declaration order) ──
+    for (rname, rval) in ctx.resource_values.iter().rev() {
+        if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
+            if let Some(ref stop_block) = rdecl.stop {
+                let mut stop_exec = Executor::new_fast(
+                    ctx.funcs.clone(),
+                    ctx.resolutions.clone(),
+                    ctx.call_resolutions.clone(),
+                );
+                stop_exec.define_module_bindings(&program.module_bindings);
+                stop_exec.env_set(&stop_block.param, rval.clone());
+                if let Err(e) = stop_exec.execute_block_pub(&stop_block.body).await {
+                    eprintln!(
+                        "[lifecycle] resource '{}' stop error (non-fatal): {}",
+                        rname, e
+                    );
+                } else {
+                    eprintln!("[lifecycle] resource '{}' stopped", rname);
+                }
+            }
+        }
+    }
+
+    // ── Lifecycle: config cleanup (auto-closure) ─────────────────────
+    crate::runtime::config_registry::shutdown_all();
+    eprintln!("[lifecycle] config services shut down");
+
+    // ── Lifecycle: on stop handlers (non-fatal) ──────────────────────
+    for handler in program
+        .server
+        .lifecycle_handlers
+        .iter()
+        .filter(|h| h.event == crate::compiler::ast::LifecycleEvent::Stop)
+    {
+        let mut stop_exec = Executor::new_fast(
+            ctx.funcs.clone(),
+            ctx.resolutions.clone(),
+            ctx.call_resolutions.clone(),
+        );
+        stop_exec.define_module_bindings(&program.module_bindings);
+        if let Err(e) = stop_exec.execute_block_pub(&handler.body).await {
+            eprintln!("[lifecycle] on stop handler error (non-fatal): {}", e);
+        }
+    }
+
+    eprintln!("Server shut down.");
+    Ok(())
 }
 pub fn string_to_method(s: &str) -> Option<Method> {
     match s.to_uppercase().as_str() {
@@ -691,6 +1329,12 @@ pub async fn execute_route_for_test(
             .evaluate_state(&program.server.state)
             .await
             .map_err(|e| format!("State init error: {e}"))?;
+
+        // Deep-freeze all state values for runtime immutability enforcement.
+        for value in state.values() {
+            value.deep_freeze();
+        }
+
         Some(Arc::new(state))
     } else {
         None
@@ -769,7 +1413,13 @@ pub async fn execute_route_for_test(
             {
                 exec.inject_binding("req", req_val.clone());
                 exec.inject_binding("next", Value::null());
-                for (param, arg_expr) in mw_decl.params.iter().zip(mw_ref.args.iter()) {
+                // Skip `req`/`next` in params: they are always bound above; call-site args
+                // correspond only to the extra declared params.
+                let extra_params = mw_decl
+                    .params
+                    .iter()
+                    .filter(|p| p.name != "req" && p.name != "next");
+                for (param, arg_expr) in extra_params.zip(mw_ref.args.iter()) {
                     let arg_val = exec
                         .eval_expr(arg_expr)
                         .await
@@ -911,6 +1561,12 @@ pub fn execute_route_with_body(
         );
         init_exec.define_module_bindings(&program.module_bindings);
         let state = futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
+
+        // Deep-freeze all state values for runtime immutability enforcement.
+        for value in state.values() {
+            value.deep_freeze();
+        }
+
         exec.inject_state(&state);
     }
     exec.define_body(body_value.clone());
@@ -973,13 +1629,13 @@ impl ImmediateResponse {
                 .header("content-type", ct)
                 .header("location", loc.as_str())
                 .body(Full::from(self.body).boxed())
-                .unwrap()
+                .unwrap_or_else(|_| Response::new(Full::from("Internal Server Error").boxed()))
         } else {
             Response::builder()
                 .status(status)
                 .header("content-type", self.content_type)
                 .body(Full::from(self.body).boxed())
-                .unwrap()
+                .unwrap_or_else(|_| Response::new(Full::from("Internal Server Error").boxed()))
         }
     }
 }
@@ -1147,6 +1803,9 @@ async fn handle_sse(
             if ctx.has_state && route.uses_state {
                 exec.inject_state(ctx.state.as_ref().unwrap());
             }
+            for (rname, rval) in ctx.resource_values.iter() {
+                exec.env_set(rname, rval.clone());
+            }
 
             exec.set_async_events(true);
 
@@ -1225,7 +1884,7 @@ async fn handle_sse(
         .header("connection", "keep-alive")
         .header("x-accel-buffering", "no") // Disable Nginx buffering
         .body(StreamBody::new(body_stream).boxed())
-        .unwrap();
+        .unwrap_or_else(|_| Response::new(Full::from("SSE error").boxed()));
 
     // Clean up heartbeat when the response stream ends
     if let Some(handle) = heartbeat_handle {
@@ -1326,6 +1985,9 @@ async fn handle_streaming(
             if ctx.has_state && route.uses_state {
                 exec.inject_state(ctx.state.as_ref().unwrap());
             }
+            for (rname, rval) in ctx.resource_values.iter() {
+                exec.env_set(rname, rval.clone());
+            }
 
             exec.set_async_events(true);
             exec.enable_html_chunk_recording();
@@ -1356,7 +2018,12 @@ async fn handle_streaming(
                     {
                         exec.inject_binding("req", req_val.clone());
                         exec.inject_binding("next", Value::null());
-                        for (param, arg_expr) in mw_decl.params.iter().zip(mw_ref.args.iter()) {
+                        // Skip `req`/`next` in params: they are always bound above.
+                        let extra_params = mw_decl
+                            .params
+                            .iter()
+                            .filter(|p| p.name != "req" && p.name != "next");
+                        for (param, arg_expr) in extra_params.zip(mw_ref.args.iter()) {
                             match exec.eval_expr(arg_expr).await {
                                 Ok(arg_val) => exec.inject_binding(&param.name, arg_val),
                                 Err(e) => {
@@ -1448,7 +2115,7 @@ async fn handle_streaming(
                 .status(StatusCode::OK)
                 .header("content-type", "text/html; charset=utf-8")
                 .body(StreamBody::new(body_stream).boxed())
-                .unwrap()
+                .unwrap_or_else(|_| Response::new(Full::from("Streaming error").boxed()))
         }
         None => {
             // Channel closed without data — route returned non-HTML or
@@ -1468,6 +2135,33 @@ async fn handle_fast(
     event_bus: EventBus,
     req: Request<Incoming>,
 ) -> Response<HttpBody> {
+    // ── Request ID (#13) ─────────────────────────────────────────────
+    let req_id = generate_request_id();
+    REQUEST_ID.with(|r| *r.borrow_mut() = Some(req_id.clone()));
+
+    let request_start = std::time::Instant::now();
+
+    // ── CORS preflight (#21) ─────────────────────────────────────────
+    if req.method() == Method::OPTIONS {
+        let mut resp = Response::builder()
+            .status(StatusCode::NO_CONTENT)
+            .header("access-control-allow-origin", "*")
+            .header(
+                "access-control-allow-methods",
+                "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+            )
+            .header(
+                "access-control-allow-headers",
+                "Content-Type, Authorization, X-Request-Id, X-CSRF-Token",
+            )
+            .header("access-control-max-age", "86400")
+            .header("x-request-id", req_id.as_str())
+            .body(full_body(Bytes::new()))
+            .unwrap_or_else(|_| Response::new(full_body(Bytes::new())));
+        inject_security_headers(&mut resp);
+        return resp;
+    }
+
     // ── WebSocket upgrade: must check before consuming body ──
     if let Some(ref ws_router) = ctx.ws_router
         && crate::server::websocket::is_ws_upgrade(&req)
@@ -1475,7 +2169,12 @@ async fn handle_fast(
         let path = req.uri().path().to_string();
         let query = req.uri().query().map(|q| q.to_string());
         if let Some((route, path_params)) = ws_router.find(&path) {
-            let ws_state = ctx.ws_shared_state.clone().unwrap();
+            let Some(ws_state) = ctx.ws_shared_state.clone() else {
+                return text_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "WebSocket state not initialized",
+                );
+            };
             let server_state = if ctx.has_state {
                 ctx.state.as_ref().map(|arc| (**arc).clone())
             } else {
@@ -1502,6 +2201,62 @@ async fn handle_fast(
     }
 
     let (parts, body) = req.into_parts();
+
+    // ── Header count check (defense against header-bombing) ──
+    if parts.headers.len() > MAX_HEADER_COUNT {
+        return text_response(
+            StatusCode::from_u16(431).unwrap_or(StatusCode::BAD_REQUEST),
+            "Too many headers",
+        );
+    }
+
+    // ── CSRF double-submit cookie check (#24) ────────────────────────
+    // State-changing methods must present X-CSRF-Token matching the __csrf cookie.
+    let is_state_changing = matches!(
+        parts.method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+    let has_csrf_cookie = parts
+        .headers
+        .get_all(hyper::header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .any(|pair| {
+            pair.trim()
+                .split_once('=')
+                .map_or(false, |(k, _)| k.trim() == "__csrf")
+        });
+    if is_state_changing {
+        let csrf_cookie = parts
+            .headers
+            .get_all(hyper::header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|s| s.split(';'))
+            .find_map(|pair| {
+                let pair = pair.trim();
+                pair.split_once('=')
+                    .filter(|(k, _)| k.trim() == "__csrf")
+                    .map(|(_, v)| v.trim().to_string())
+            });
+        let csrf_header = parts
+            .headers
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+
+        match (csrf_cookie, csrf_header) {
+            (Some(cookie_val), Some(header_val)) if cookie_val == header_val => { /* OK */ }
+            (None, _) => {
+                // No CSRF cookie set yet — allow (first request bootstrapping).
+            }
+            _ => {
+                return text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
+            }
+        }
+    }
+
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().map(|q| q.to_string());
@@ -1509,9 +2264,17 @@ async fn handle_fast(
         .headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
-    let body_bytes = match body.collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(_) => return text_response(StatusCode::BAD_REQUEST, "Invalid request body"),
+    let body_bytes = match tokio::time::timeout(
+        BODY_READ_TIMEOUT,
+        Limited::new(body, MAX_REQUEST_BODY_SIZE).collect(),
+    )
+    .await
+    {
+        Ok(Ok(collected)) => collected.to_bytes(),
+        Ok(Err(_)) => {
+            return text_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+        }
+        Err(_) => return text_response(StatusCode::REQUEST_TIMEOUT, "Body read timed out"),
     };
     let body_value = match parse_request_body(&body_bytes, content_type) {
         Ok(value) => value,
@@ -1536,7 +2299,7 @@ async fn handle_fast(
             .status(cached.status)
             .header("content-type", cached.content_type)
             .body(full_body(cached.body.clone()))
-            .unwrap();
+            .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
         for (name, value) in &cached.extra_headers {
             if let (Ok(hn), Ok(hv)) = (
                 hyper::header::HeaderName::from_bytes(name.as_bytes()),
@@ -1546,6 +2309,92 @@ async fn handle_fast(
             }
         }
         return response;
+    }
+
+    // ── Incoming mail webhook intercept ──────────────────────────────
+    // If a POST matches a registered mail incoming webhook path, handle it
+    // without going through the normal router.  Verify HMAC signature,
+    // store the message, and emit the configured event.
+    if method_h == Method::POST {
+        use crate::runtime::builtins::mail;
+        let incoming_cfgs = mail::all_incoming_configs();
+        for (config_name, inc) in &incoming_cfgs {
+            if inc.mode != "webhook" {
+                continue;
+            }
+            let webhook_path = inc.path.as_deref().unwrap_or_else(|| "").to_string();
+            let effective_path = if webhook_path.is_empty() {
+                format!("/_mail/{}", inc.source)
+            } else {
+                webhook_path
+            };
+            if path != effective_path {
+                continue;
+            }
+
+            // ── Signature verification (HMAC-SHA256) ──
+            if let Some(ref secret) = inc.secret {
+                let sig_header = inc.signature_header.as_deref().unwrap_or("x-signature");
+                let provided_sig = parts
+                    .headers
+                    .get(sig_header)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+
+                use hmac::{Hmac, Mac};
+                use sha2::Sha256;
+                type HmacSha256 = Hmac<Sha256>;
+
+                let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
+                    Ok(m) => m,
+                    Err(_) => {
+                        return text_response(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Mail webhook: invalid HMAC key",
+                        );
+                    }
+                };
+                mac.update(&body_bytes);
+
+                // Accept both raw hex and `sha256=<hex>` prefix forms.
+                let cleaned = provided_sig.strip_prefix("sha256=").unwrap_or(provided_sig);
+                let sig_bytes = match hex::decode(cleaned) {
+                    Ok(b) => b,
+                    Err(_) => {
+                        return text_response(StatusCode::UNAUTHORIZED, "Invalid signature format");
+                    }
+                };
+                if mac.verify_slice(&sig_bytes).is_err() {
+                    return text_response(StatusCode::UNAUTHORIZED, "Invalid signature");
+                }
+            }
+
+            // ── Store the inbound message ──
+            let msg = body_value.clone();
+            mail::inject_incoming(config_name, &inc.source, msg.clone());
+
+            // ── Emit event ──
+            use crate::runtime::exec::{SendValue, value_to_send};
+            let fields = vec![
+                ("source".to_string(), SendValue::Str(inc.source.clone())),
+                ("config".to_string(), SendValue::Str(config_name.clone())),
+                ("body".to_string(), value_to_send(&msg)),
+            ];
+            let pending = crate::runtime::exec::PendingEvent {
+                event_name: inc.emit_event.clone(),
+                fields,
+            };
+            event_bus.emit(pending);
+
+            let mut resp = Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/json")
+                .header("x-request-id", req_id.as_str())
+                .body(full_body(Bytes::from(r#"{"ok":true}"#)))
+                .unwrap_or_else(|_| Response::new(full_body(Bytes::new())));
+            inject_security_headers(&mut resp);
+            return resp;
+        }
     }
 
     // ── SSE route detection ──────────────────────────────────────────
@@ -1586,18 +2435,83 @@ async fn handle_fast(
     // then all arena memory is freed in one shot.
     crate::runtime::value::ARENA_ACTIVE.with(|a| a.set(true));
 
-    let route_result =
-        execute_route_fast(ctx, path, method_h, query, body_value, &parts.headers).await;
+    // ── Auto-telemetry: start request timing ──────────────────────────
+    let telem_service = ctx.telemetry_service_name.clone();
+    let telem_start = if telem_service.is_some() {
+        // Clear thread-local telemetry entries for this request
+        TELEMETRY_ENTRIES.with(|e| e.borrow_mut().clear());
+        // Generate a unique trace_id for this request (128-bit hex)
+        let trace_id = crate::runtime::builtins::telemetry::generate_trace_id();
+        TELEMETRY_TRACE_ID.with(|t| *t.borrow_mut() = Some(trace_id.clone()));
+        // Also set in the telemetry module's thread-local for log injection
+        crate::runtime::builtins::telemetry::set_current_trace_id(Some(trace_id));
+        Some(std::time::Instant::now())
+    } else {
+        None
+    };
+
+    let telem_method = method_h.to_string();
+    let telem_path = path.clone();
+
+    let body_len = body_bytes.len();
+
+    // ── Per-route timeout (#17) ───────────────────────────────────────
+    let route_timeout = to_http_method(&method_h)
+        .and_then(|m| ctx.router.find(m, &telem_path))
+        .and_then(|rm| rm.route.timeout_ms);
+
+    let route_result = if let Some(ms) = route_timeout {
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(ms),
+            execute_route_fast(
+                ctx,
+                path,
+                method_h,
+                query,
+                body_value,
+                &parts.headers,
+                body_len,
+            ),
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(_) => Err("__408__".into()),
+        }
+    } else {
+        execute_route_fast(
+            ctx,
+            path,
+            method_h,
+            query,
+            body_value,
+            &parts.headers,
+            body_len,
+        )
+        .await
+    };
 
     // Inline GC check (~1ns atomic load when under threshold).
     // Lock-free swap pattern means this never blocks register() or other requests.
     crate::runtime::gc::collect_if_needed();
 
-    let response = match route_result {
+    let mut response = match route_result {
         Ok((v, pending_events, html_chunks, resp_headers, resp_cookies)) => {
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
+
+            // Extract status code for telemetry before building response
+            let telem_status = if telem_service.is_some() {
+                match v.kind() {
+                    ValueKind::Response(r) => r.status,
+                    ValueKind::Null => 204,
+                    _ => 200,
+                }
+            } else {
+                0
+            };
+
             let mut response = normalize_value_to_http(ctx, v, html_chunks).await;
             // Apply response headers from `headers { }` blocks
             for (name, value) in resp_headers {
@@ -1615,14 +2529,132 @@ async fn handle_fast(
                     response.headers_mut().append(hyper::header::SET_COOKIE, hv);
                 }
             }
+
+            // ── Auto-telemetry: print request trace tree ──────────────
+            if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
+                let total_dur = start.elapsed().as_micros();
+                let mut entries = TELEMETRY_ENTRIES.with(|e| std::mem::take(&mut *e.borrow_mut()));
+                let trace_id = TELEMETRY_TRACE_ID.with(|t| t.borrow().clone());
+
+                // Merge trace block entries from user trace "Name" { ... } blocks
+                for (label, dur_us) in
+                    crate::runtime::builtins::telemetry::drain_trace_block_entries()
+                {
+                    entries.push(crate::runtime::builtins::telemetry::AutoSpanEntry {
+                        label,
+                        duration_us: dur_us,
+                        detail: "(custom trace block)".to_string(),
+                    });
+                }
+
+                // Compute overhead: total minus sum of children
+                let children_sum: u128 = entries.iter().map(|e| e.duration_us).sum();
+                if total_dur > children_sum {
+                    let overhead = total_dur - children_sum;
+                    if overhead > 10 {
+                        // Only show if > 0.01ms to avoid noise
+                        entries.push(crate::runtime::builtins::telemetry::AutoSpanEntry {
+                            label: "⚙ Framework Overhead".to_string(),
+                            duration_us: overhead,
+                            detail: "router + serialization".to_string(),
+                        });
+                    }
+                }
+
+                crate::runtime::builtins::telemetry::auto_print_request_tree(
+                    &telem_method,
+                    &telem_path,
+                    telem_status,
+                    total_dur,
+                    &entries,
+                    svc,
+                    trace_id.as_deref(),
+                );
+            }
+
             response
         }
-        Err(e) if e == "Not Found" => text_response(StatusCode::NOT_FOUND, "Not Found"),
-        Err(e) => text_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Runtime error: {e}"),
+        Err(e) if e == "Not Found" => {
+            // ── Auto-telemetry for 404 ──
+            if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
+                let total_dur = start.elapsed().as_micros();
+                let trace_id = TELEMETRY_TRACE_ID.with(|t| t.borrow().clone());
+                crate::runtime::builtins::telemetry::auto_print_request_tree(
+                    &telem_method,
+                    &telem_path,
+                    404,
+                    total_dur,
+                    &[],
+                    svc,
+                    trace_id.as_deref(),
+                );
+            }
+            text_response(StatusCode::NOT_FOUND, "Not Found")
+        }
+        Err(e) if e == "__413__" => text_response(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Request body exceeds route limit",
         ),
+        Err(e) if e == "__408__" => {
+            text_response(StatusCode::REQUEST_TIMEOUT, "Route handler timed out")
+        }
+        Err(e) => {
+            // ── Auto-telemetry for 500 ──
+            if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
+                let total_dur = start.elapsed().as_micros();
+                let trace_id = TELEMETRY_TRACE_ID.with(|t| t.borrow().clone());
+                crate::runtime::builtins::telemetry::auto_print_request_tree(
+                    &telem_method,
+                    &telem_path,
+                    500,
+                    total_dur,
+                    &[],
+                    svc,
+                    trace_id.as_deref(),
+                );
+            }
+            text_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Runtime error: {e}"),
+            )
+        }
     };
+
+    // ── Inject standard response headers (#13, #21, #22) ──────────────
+    // X-Request-Id
+    if let Ok(hv) = hyper::header::HeaderValue::from_str(&req_id) {
+        response
+            .headers_mut()
+            .insert(hyper::header::HeaderName::from_static("x-request-id"), hv);
+    }
+    // CORS headers
+    inject_cors_headers(&mut response);
+    // Security headers
+    inject_security_headers(&mut response);
+
+    // ── CSRF cookie bootstrap (#24) ──────────────────────────────────
+    // If client had no __csrf cookie, issue one so subsequent POSTs can
+    // include it in the X-CSRF-Token header (double-submit pattern).
+    if !has_csrf_cookie {
+        let csrf_token = generate_request_id(); // reuse unique-ID generator
+        let cookie_val = format!("__csrf={}; Path=/; HttpOnly; SameSite=Lax", csrf_token);
+        if let Ok(hv) = hyper::header::HeaderValue::from_str(&cookie_val) {
+            response.headers_mut().append(hyper::header::SET_COOKIE, hv);
+        }
+    }
+
+    // ── Structured request log (#15) ──────────────────────────────────
+    let elapsed = request_start.elapsed();
+    let status = response.status().as_u16();
+    eprintln!(
+        "{{\"ts\":\"{}\",\"method\":\"{}\",\"path\":\"{}\",\"status\":{},\"dur_ms\":{:.2},\"req_id\":\"{}\"}}",
+        chrono_now_iso(),
+        telem_method,
+        telem_path,
+        status,
+        elapsed.as_secs_f64() * 1000.0,
+        req_id,
+    );
 
     // ── Arena reset: all data has been serialized into the hyper Response.
     // Free all arena memory in one shot.
@@ -1640,6 +2672,7 @@ async fn execute_route_fast(
     query: Option<String>,
     body: Value,
     req_headers: &hyper::HeaderMap,
+    body_len: usize,
 ) -> Result<
     (
         Value,
@@ -1664,6 +2697,13 @@ async fn execute_route_fast(
         return Err("Not Found".into());
     };
 
+    // ── Per-route body-size limit (#16) ──────────────────────────
+    if let Some(max) = route.max_body_size {
+        if body_len > max {
+            return Err("__413__".into());
+        }
+    }
+
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
     let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
         Ok(value) => value,
@@ -1677,6 +2717,9 @@ async fn execute_route_fast(
             ctx.resolutions.clone(),
             ctx.call_resolutions.clone(),
         );
+        if let Some(ref cache) = ctx.jit_cache {
+            exec.install_jit(cache);
+        }
         exec.define_module_bindings(&ctx.program.module_bindings);
         if ctx.has_state && route.uses_state {
             if let Some(ref sv) = ctx.state_value {
@@ -1685,8 +2728,13 @@ async fn execute_route_fast(
                 exec.inject_state(ctx.state.as_ref().unwrap());
             }
         }
+        for (rname, rval) in ctx.resource_values.iter() {
+            exec.env_set(rname, rval.clone());
+        }
         exec.set_async_events(true);
         let req_val = build_request_value(&method_h, &path, &query_map, &body, req_headers);
+
+        let telem_active = ctx.telemetry_service_name.is_some();
 
         // Execute each middleware by name lookup. If it returns non-null, short-circuit.
         for mw_ref in &route.middleware_chain {
@@ -1698,7 +2746,13 @@ async fn execute_route_fast(
             {
                 exec.inject_binding("req", req_val.clone());
                 exec.inject_binding("next", Value::null());
-                for (param, arg_expr) in mw_decl.params.iter().zip(mw_ref.args.iter()) {
+                // Skip `req`/`next` in params: they are always bound above; call-site args
+                // correspond only to the extra declared params.
+                let extra_params = mw_decl
+                    .params
+                    .iter()
+                    .filter(|p| p.name != "req" && p.name != "next");
+                for (param, arg_expr) in extra_params.zip(mw_ref.args.iter()) {
                     let arg_val = exec
                         .eval_expr(arg_expr)
                         .await
@@ -1706,7 +2760,31 @@ async fn execute_route_fast(
                     exec.inject_binding(&param.name, arg_val);
                 }
                 let mw_fn = mw_decl_to_fn_expr(mw_decl);
+
+                let mw_start = if telem_active {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+
                 let mw_result = exec.execute_fn(&mw_fn).await?;
+
+                if telem_active {
+                    let dur = mw_start.unwrap().elapsed().as_micros();
+                    let short_circuited = !mw_result.is_null();
+                    TELEMETRY_ENTRIES.with(|e| {
+                        e.borrow_mut().push(AutoSpanEntry {
+                            label: format!("MW: {}", mw_ref.name),
+                            duration_us: dur,
+                            detail: if short_circuited {
+                                "short-circuit".to_string()
+                            } else {
+                                String::new()
+                            },
+                        });
+                    });
+                }
+
                 if !mw_result.is_null() {
                     let pending = exec.take_pending_events();
                     let chunks = exec.take_html_chunks();
@@ -1728,8 +2806,33 @@ async fn execute_route_fast(
             {
                 exec.inject_binding("req", req_val.clone());
                 let prov_fn = provider_decl_to_fn_expr(prov_decl);
+
+                let prov_start = if telem_active {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+
                 let prov_result = exec.execute_fn(&prov_fn).await.map_err(|e| e.to_string())?;
-                if prov_result.as_response().is_some() {
+
+                let rejected = prov_result.as_response().is_some();
+
+                if telem_active {
+                    let dur = prov_start.unwrap().elapsed().as_micros();
+                    TELEMETRY_ENTRIES.with(|e| {
+                        e.borrow_mut().push(AutoSpanEntry {
+                            label: format!("Provider: {}", pref.provider),
+                            duration_us: dur,
+                            detail: if rejected {
+                                "✗ rejected".to_string()
+                            } else {
+                                "✓".to_string()
+                            },
+                        });
+                    });
+                }
+
+                if rejected {
                     // Provider called reject() — short-circuit
                     let pending = exec.take_pending_events();
                     let chunks = exec.take_html_chunks();
@@ -1761,12 +2864,82 @@ async fn execute_route_fast(
         inject_request_headers_into_exec(&mut exec, req_headers, &route);
         inject_request_cookies_into_exec(&mut exec, req_headers, &route);
 
-        let result = if let Some(req_arg) = req_arg {
+        let handler_start = if telem_active {
+            Some(std::time::Instant::now())
+        } else {
+            None
+        };
+
+        // Prefer the JIT-compiled route handler when available.
+        let jit_key = (route.handler.span.start, route.handler.span.end);
+        let result = if let Some(ref cache) = ctx.jit_cache {
+            if let Some(&fn_ptr) = cache.route_fns.get(&jit_key) {
+                let mut jit_ctx = crate::runtime::jit::JitContext {
+                    funcs: ctx.funcs.clone(),
+                    resolutions: ctx.resolutions.clone(),
+                    call_resolutions: ctx.call_resolutions.clone(),
+                    globals: std::collections::HashMap::new(),
+                    path_params: path_params.iter().cloned().collect(),
+                    query_params: query_map.clone(),
+                    body: body.clone(),
+                    state: ctx.state.clone(),
+                    pending_headers: Vec::new(),
+                    pending_cookies: Vec::new(),
+                    thrown: 0,
+                    memo_cache: if cache.has_memo_fns {
+                        vec![std::collections::HashMap::new(); ctx.funcs.funcs.len()]
+                    } else {
+                        Vec::new()
+                    },
+                    memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
+                    ws_actions: Vec::new(),
+                    room_size_fn: None,
+                };
+                let raw = if route.handler.params.is_empty() {
+                    unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+                } else {
+                    let req_val = req_arg.unwrap_or_else(|| {
+                        build_request_value(&method_h, &path, &query_map, &body, req_headers)
+                    });
+                    let args = [req_val.to_bits()];
+                    unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
+                };
+                // Collect pending headers from JIT context.
+                let jit_headers = std::mem::take(&mut jit_ctx.pending_headers);
+                let pending = exec.take_pending_events();
+                let chunks = exec.take_html_chunks();
+                exec.release();
+                return Ok((
+                    Value::from_bits(raw),
+                    pending,
+                    chunks,
+                    jit_headers,
+                    Vec::new(),
+                ));
+            }
+            // Fall through to executor if route wasn't JIT-compiled.
+            if let Some(req_arg) = req_arg {
+                exec.execute_fn_with_args(&route.handler, &[req_arg]).await
+            } else {
+                exec.execute_fn(&route.handler).await
+            }
+        } else if let Some(req_arg) = req_arg {
             exec.execute_fn_with_args(&route.handler, &[req_arg]).await
         } else {
             exec.execute_fn(&route.handler).await
         }
         .map_err(|e| e.to_string())?;
+
+        if telem_active {
+            let dur = handler_start.unwrap().elapsed().as_micros();
+            TELEMETRY_ENTRIES.with(|e| {
+                e.borrow_mut().push(AutoSpanEntry {
+                    label: "Route Handler".to_string(),
+                    duration_us: dur,
+                    detail: String::new(),
+                });
+            });
+        }
 
         let pending = exec.take_pending_events();
         let resp_headers = exec.take_response_headers();
@@ -1835,6 +3008,9 @@ async fn execute_route_fast(
             exec.inject_state(ctx.state.as_ref().unwrap());
         }
     }
+    for (rname, rval) in ctx.resource_values.iter() {
+        exec.env_set(rname, rval.clone());
+    }
     exec.define_body(body.clone());
 
     exec.set_async_events(true);
@@ -1851,6 +3027,14 @@ async fn execute_route_fast(
         }
     }
 
+    let telem_active_fb = ctx.telemetry_service_name.is_some();
+
+    let handler_start_fb = if telem_active_fb {
+        Some(std::time::Instant::now())
+    } else {
+        None
+    };
+
     let result = if route.handler.params.len() == 1 {
         let req_val = build_request_value(&method_h, &path, &query_map, &body, req_headers);
         exec.execute_fn_with_args(&route.handler, &[req_val]).await
@@ -1858,6 +3042,18 @@ async fn execute_route_fast(
         exec.execute_fn(&route.handler).await
     }
     .map_err(|e| e.to_string())?;
+
+    if telem_active_fb {
+        let dur = handler_start_fb.unwrap().elapsed().as_micros();
+        TELEMETRY_ENTRIES.with(|e| {
+            e.borrow_mut().push(AutoSpanEntry {
+                label: "Route Handler".to_string(),
+                duration_us: dur,
+                detail: String::new(),
+            });
+        });
+    }
+
     let pending = exec.take_pending_events();
     let resp_headers = exec.take_response_headers();
     let resp_cookies = exec.take_response_cookies();
@@ -1935,8 +3131,9 @@ fn build_set_cookie_header(cookie: &PendingCookie) -> String {
     if cookie.secure {
         s.push_str("; Secure");
     }
-    if let Some(ref same_site) = cookie.same_site {
-        s.push_str(&format!("; SameSite={}", same_site));
+    match cookie.same_site {
+        Some(ref same_site) => s.push_str(&format!("; SameSite={}", same_site)),
+        None => s.push_str("; SameSite=Lax"),
     }
     s
 }
@@ -1972,7 +3169,9 @@ fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<H
                             .status(StatusCode::OK)
                             .header("content-type", mime)
                             .body(full_body(Bytes::from(contents)))
-                            .unwrap();
+                            .unwrap_or_else(|_| {
+                                Response::new(full_body(Bytes::from("Internal Server Error")))
+                            });
                         return Some(resp);
                     }
                     Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
@@ -2463,6 +3662,7 @@ fn stmt_uses_deferred_html(stmt: &crate::compiler::ast::Stmt) -> bool {
                     .as_ref()
                     .map_or(false, |t| expr_uses_deferred_html(t))
         }
+        Stmt::Is { cond, .. } => expr_uses_deferred_html(cond),
     }
 }
 
@@ -2518,6 +3718,14 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
             .iter()
             .any(|(_, value)| expr_uses_deferred_html(value)),
         ExprKind::Html(nodes) => html_nodes_use_deferred(nodes),
+        ExprKind::IsType(inner, _) => expr_uses_deferred_html(inner),
+        ExprKind::TraceBlock { name, body } => {
+            expr_uses_deferred_html(name) || body.stmts.iter().any(|s| stmt_uses_deferred_html(s))
+        }
+        ExprKind::ShCmd { parts, opts: _ } => parts.iter().any(expr_uses_deferred_html),
+        ExprKind::ShBlock { lines, opts: _ } => {
+            lines.iter().any(|l| l.iter().any(expr_uses_deferred_html))
+        }
     }
 }
 
@@ -2711,7 +3919,7 @@ async fn normalize_value_to_http(
         ValueKind::Null => Response::builder()
             .status(StatusCode::NO_CONTENT) // 204
             .body(full_body(Bytes::new()))
-            .unwrap(),
+            .unwrap_or_else(|_| Response::new(full_body(Bytes::new()))),
 
         ValueKind::Str(s) => text_response(StatusCode::OK, s),
 
@@ -2742,6 +3950,25 @@ async fn normalize_value_to_http(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return a closure as HTTP response",
         ),
+        ValueKind::Store(_) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot return a store as HTTP response",
+        ),
+        ValueKind::ShellResult(r) => {
+            if r.ok {
+                text_response(StatusCode::OK, &r.stdout)
+            } else {
+                let status = match r.code {
+                    124 => StatusCode::GATEWAY_TIMEOUT,
+                    _ => StatusCode::BAD_GATEWAY,
+                };
+                text_response(status, "Command failed")
+            }
+        }
+        ValueKind::Bytes(_) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot return raw bytes as HTTP response; use .to_hex() or .to_b64()",
+        ),
     }
 }
 
@@ -2763,6 +3990,9 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
             && let Some(state) = ctx_clone.state.as_ref()
         {
             exec.inject_state(state);
+        }
+        for (rname, rval) in ctx_clone.resource_values.iter() {
+            exec.env_set(rname, rval.clone());
         }
 
         let mut first = true;
@@ -2807,7 +4037,7 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
         .header("content-type", "application/json; charset=utf-8")
         .header("transfer-encoding", "chunked")
         .body(StreamBody::new(body_stream).boxed())
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(Full::from("Streaming error").boxed()))
 }
 
 async fn serialize_json_response(v: Value) -> Response<HttpBody> {
@@ -2823,7 +4053,70 @@ fn redirect_response(location: &str) -> Response<HttpBody> {
         .status(StatusCode::FOUND) // 302
         .header("location", location)
         .body(full_body(Bytes::new()))
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::new())))
+}
+
+// ── CORS response header injection (#21) ────────────────────────
+fn inject_cors_headers(response: &mut Response<HttpBody>) {
+    let headers = response.headers_mut();
+    headers.insert(
+        hyper::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        hyper::header::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        hyper::header::HeaderName::from_static("access-control-expose-headers"),
+        hyper::header::HeaderValue::from_static("X-Request-Id"),
+    );
+}
+
+// ── Security response headers (#22) ─────────────────────────────
+fn inject_security_headers(response: &mut Response<HttpBody>) {
+    let headers = response.headers_mut();
+    headers
+        .entry(hyper::header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert(hyper::header::HeaderValue::from_static("nosniff"));
+    headers
+        .entry(hyper::header::X_FRAME_OPTIONS)
+        .or_insert(hyper::header::HeaderValue::from_static("DENY"));
+    headers
+        .entry(hyper::header::HeaderName::from_static("x-xss-protection"))
+        .or_insert(hyper::header::HeaderValue::from_static("0"));
+    headers
+        .entry(hyper::header::HeaderName::from_static("referrer-policy"))
+        .or_insert(hyper::header::HeaderValue::from_static(
+            "strict-origin-when-cross-origin",
+        ));
+    headers
+        .entry(hyper::header::HeaderName::from_static(
+            "cross-origin-opener-policy",
+        ))
+        .or_insert(hyper::header::HeaderValue::from_static("same-origin"));
+}
+
+/// Compact ISO-8601 timestamp for structured log lines (no external crate).
+fn chrono_now_iso() -> String {
+    let dur = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = dur.as_secs();
+    // Seconds since epoch → broken-down UTC (manual, no libc).
+    let days = secs / 86400;
+    let time_of_day = secs % 86400;
+    let h = time_of_day / 3600;
+    let m = (time_of_day % 3600) / 60;
+    let s = time_of_day % 60;
+    // Day count → year/month/day using the civil-from-days algorithm.
+    let z = days as i64 + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mon = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if mon <= 2 { y + 1 } else { y };
+    format!("{yr:04}-{mon:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
 fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
@@ -2831,7 +4124,7 @@ fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
         .status(status)
         .header("content-type", "text/plain; charset=utf-8")
         .body(full_body(Bytes::from(body.to_string())))
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
 }
 
 fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
@@ -2839,7 +4132,7 @@ fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
         .status(status)
         .header("content-type", "application/json; charset=utf-8")
         .body(full_body(Bytes::from(body.to_string())))
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
 fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
@@ -2847,7 +4140,7 @@ fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
         .status(status)
         .header("content-type", "application/json; charset=utf-8")
         .body(full_body(Bytes::from(body)))
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
 fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Response<HttpBody> {
@@ -2855,7 +4148,7 @@ fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Re
         .status(status)
         .header("content-type", "text/html; charset=utf-8")
         .body(html_body(body, html_chunks))
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
 }
 
 fn full_body(body: Bytes) -> HttpBody {

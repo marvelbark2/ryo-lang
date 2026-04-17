@@ -1,0 +1,27 @@
+// Shell execution tests
+
+test "sh basic command" {
+  let result = sh$"echo hello"
+  assert result.ok == true
+  assert result.code == 0
+  assert result.stdout == "hello\n"
+}
+
+test "sh interpolation" {
+  let name = "world"
+  let result = sh$"echo hello {name}"
+  assert result.ok == true
+  assert result.stdout == "hello world\n"
+}
+
+test "sh failed command" {
+  let result = sh$"false"
+  assert result.ok == false
+  assert result.code == 1
+}
+
+test "sh.exec api" {
+  let result = sh.exec("echo from exec")
+  assert result.ok == true
+  assert result.stdout == "from exec\n"
+}

@@ -1,0 +1,49 @@
+// Lifecycle events & resource blocks test
+// Resources are top-level, lifecycle handlers inside server block
+
+resource demo_resource {
+  start {
+    print("resource demo_resource: started")
+    let handle = { status: "open", name: "demo" }
+    return handle
+  }
+  stop(conn) {
+    print($"resource demo_resource: stopping (name={conn.name})")
+  }
+}
+
+server {
+  get "/test" {
+    let status = demo_resource.status
+    return json({ resource_status: status })
+  }
+
+  get "/test2" {
+    // TODO: Forbidden syntax!
+    demo_resource.status = "updated"
+    return json({ updated: true })
+  }
+  on start {
+    print("lifecycle: on start fired")
+  }
+
+  on listening(info) {
+    print($"lifecycle: on listening — addr={info.addr}, workers={info.workers}, pid={info.pid}")
+  }
+
+  on shutdown(ctx) {
+    print($"lifecycle: on shutdown — reason={ctx.reason}")
+  }
+
+  on drained(ctx) {
+    print($"lifecycle: on drained — cleanly={ctx.cleanly}")
+  }
+
+  on stop {
+    print("lifecycle: on stop — goodbye!")
+  }
+
+  get "/health" {
+    return json({ status: "ok" })
+  }
+}

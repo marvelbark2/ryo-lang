@@ -1,0 +1,258 @@
+// ─── std/telemetry ────────────────────────────────────────────
+// Observability & Telemetry standard library for Ryo.
+// Provides tracing (spans), metrics (counter/histogram/gauge),
+// structured logging, and console exporter with optional file output.
+//
+// Uses native intrinsics (__telemetry_*) for all operations.
+// ──────────────────────────────────────────────────────────────
+
+// ═════════════════════════════════════════════════════════════════
+//  Tracing — Span lifecycle
+// ═════════════════════════════════════════════════════════════════
+
+// Start a named span. Returns a Span resource handle.
+//
+//   let span = trace.start("Parse CSV")
+//   // ... do work ...
+//   let result = trace.end(span)
+//   // result = { name, duration_ms, duration_us, attributes, events, status }
+//
+fn start(name) {
+  return __telemetry_span_start(name)
+}
+
+// End a span and return its result map.
+// Automatically prints to console exporter if active.
+fn end(span) {
+  return __telemetry_span_end(span)
+}
+
+// Set a key-value attribute on an active span.
+//
+//   trace.set_attribute(span, "csv.row_count", 5000)
+//
+fn set_attribute(span, key, value) {
+  __telemetry_span_set_attribute(span, key, value)
+}
+
+// Record a named event (annotation) on an active span.
+//
+//   trace.add_event(span, "validation_complete", { valid_rows: 4800 })
+//
+fn add_event(span, name, attrs) {
+  if attrs == null {
+    __telemetry_span_add_event(span, name, {})
+  } else {
+    __telemetry_span_add_event(span, name, attrs)
+  }
+}
+
+// Set span status: "ok", "error", or "unset".
+//
+//   trace.set_status(span, "error", "Payment declined")
+//
+fn set_status(span, status, message) {
+  if message == null {
+    __telemetry_span_set_status(span, status)
+  } else {
+    __telemetry_span_set_status(span, status, message)
+  }
+}
+
+// Link a child span result to a parent span (for tree rendering).
+//
+//   let child = trace.start("Validate")
+//   // ... work ...
+//   let child_result = trace.end(child)
+//   trace.add_child(parent_span, child_result)
+//
+fn add_child(parent_span, child_result) {
+  __telemetry_span_add_child(parent_span, child_result)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Tracing — Convenience: trace block wrapper
+// ═════════════════════════════════════════════════════════════════
+
+// Wrap a function call in a traced span. Returns the function result.
+//
+//   let data = trace.wrap("Fetch Users", fn() { User.all() })
+//
+fn wrap(name, work_fn) {
+  let span = __telemetry_span_start(name)
+  let result = work_fn()
+  __telemetry_span_end(span)
+  return result
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Metrics — Counter
+// ═════════════════════════════════════════════════════════════════
+
+struct Counter {
+  name: str
+}
+
+// Create a counter handle.
+//
+//   let c = metric.counter("app.orders.total")
+//   c.inc()
+//   c.inc(5)
+//   c.inc(1, { region: "us-east" })
+//
+fn counter(name) {
+  return Counter { name: name }
+}
+
+// Increment a counter by 1 or a given amount.
+fn (self: Counter) inc(amount, labels) {
+  if amount == null {
+    return __telemetry_counter_inc(self.name, 1)
+  }
+  if labels == null {
+    return __telemetry_counter_inc(self.name, amount)
+  }
+  return __telemetry_counter_inc(self.name, amount, labels)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Metrics — Histogram
+// ═════════════════════════════════════════════════════════════════
+
+struct Histogram {
+  name: str
+}
+
+// Create a histogram handle.
+//
+//   let h = metric.histogram("app.order_value")
+//   h.record(99.99)
+//   h.record(42, { tier: "premium" })
+//
+fn histogram(name) {
+  return Histogram { name: name }
+}
+
+// Record a value in the histogram.
+fn (self: Histogram) record(value, labels) {
+  if labels == null {
+    return __telemetry_histogram_record(self.name, value)
+  }
+  return __telemetry_histogram_record(self.name, value, labels)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Metrics — Gauge
+// ═════════════════════════════════════════════════════════════════
+
+struct Gauge {
+  name: str
+}
+
+// Create a gauge handle.
+//
+//   let g = metric.gauge("app.inventory.remaining")
+//   g.set(42)
+//
+fn gauge(name) {
+  return Gauge { name: name }
+}
+
+// Set the gauge to a specific value.
+fn (self: Gauge) set(value, labels) {
+  if labels == null {
+    return __telemetry_gauge_set(self.name, value)
+  }
+  return __telemetry_gauge_set(self.name, value, labels)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Structured Logging
+// ═════════════════════════════════════════════════════════════════
+
+// Log at DEBUG level.
+//   log.debug("Cache state", { size: 42 })
+fn debug(message, context) {
+  __telemetry_log("debug", message, context)
+}
+
+// Log at INFO level.
+//   log.info("Order created", { order_id: "ord_123" })
+fn info(message, context) {
+  __telemetry_log("info", message, context)
+}
+
+// Log at WARN level.
+//   log.warn("Inventory low", { sku: "SKU-42", remaining: 3 })
+fn warn(message, context) {
+  __telemetry_log("warn", message, context)
+}
+
+// Log at ERROR level.
+//   log.error("Payment failed", { provider: "stripe", code: "declined" })
+fn error(message, context) {
+  __telemetry_log("error", message, context)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Console Exporter
+// ═════════════════════════════════════════════════════════════════
+
+// Initialize the console exporter for local development.
+// All spans, metrics, and logs will be pretty-printed to stdout.
+//
+// Options:
+//   console()                             — stdout only
+//   console({ file: "telemetry.log" })    — stdout + append to file
+//   console({ file: "traces.jsonl" })     — stdout + JSONL file output
+//
+fn console(config) {
+  if config == null {
+    return __telemetry_console_init()
+  }
+  return __telemetry_console_init(config)
+}
+
+// Print a formatted span to console (manual control).
+//
+//   console_span("POST /api/orders", 12.4, 201)
+//
+fn console_span(name, duration_ms, status_code) {
+  __telemetry_console_print_span(name, duration_ms, status_code)
+}
+
+// Print a formatted metric to console.
+//
+//   console_metric("app.orders.total", 1, "counter")
+//
+fn console_metric(name, value, kind) {
+  __telemetry_console_print_metric(name, value, kind)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Timing helpers
+// ═════════════════════════════════════════════════════════════════
+
+// Get current timestamp in microseconds (epoch).
+fn now_us() {
+  return __telemetry_now_us()
+}
+
+// Get elapsed microseconds since a start timestamp.
+fn elapsed_us(start_us) {
+  return __telemetry_duration_us(start_us)
+}
+
+// ═════════════════════════════════════════════════════════════════
+//  Metrics Snapshot
+// ═════════════════════════════════════════════════════════════════
+
+// Return a snapshot of all current metrics as a map.
+// Returns: { counters: { ... }, gauges: { ... }, histograms: { ... } }
+//
+//   let snap = metrics_snapshot()
+//   print(snap.counters)
+//
+fn metrics_snapshot() {
+  return __telemetry_metrics_snapshot()
+}

@@ -447,6 +447,10 @@ fn collect_stmt_dependencies(
             collect_expr_dependencies(iterable, module, closure, pending_functions, pending_events);
             collect_block_dependencies(body, module, closure, pending_functions, pending_events);
         }
+
+        Stmt::Is { cond, .. } => {
+            collect_expr_dependencies(cond, module, closure, pending_functions, pending_events);
+        }
         Stmt::EmitEvent {
             event_name, fields, ..
         } => {
@@ -516,13 +520,20 @@ fn collect_stmt_dependencies(
                 collect_expr_dependencies(msg, module, closure, pending_functions, pending_events);
             }
         }
-        Stmt::AssertThrows { expr, expected_msg, .. } => {
+        Stmt::AssertThrows {
+            expr, expected_msg, ..
+        } => {
             collect_expr_dependencies(expr, module, closure, pending_functions, pending_events);
             if let Some(msg) = expected_msg {
                 collect_expr_dependencies(msg, module, closure, pending_functions, pending_events);
             }
         }
-        Stmt::AssertApprox { left, right, tolerance, .. } => {
+        Stmt::AssertApprox {
+            left,
+            right,
+            tolerance,
+            ..
+        } => {
             collect_expr_dependencies(left, module, closure, pending_functions, pending_events);
             collect_expr_dependencies(right, module, closure, pending_functions, pending_events);
             if let Some(tol) = tolerance {
@@ -664,6 +675,27 @@ fn collect_expr_dependencies(
         }
         ExprKind::Html(nodes) => {
             collect_html_dependencies(nodes, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::IsType(inner, _) => {
+            collect_expr_dependencies(inner, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::TraceBlock { name, body } => {
+            collect_expr_dependencies(name, module, closure, pending_functions, pending_events);
+            for stmt in &body.stmts {
+                collect_stmt_dependencies(stmt, module, closure, pending_functions, pending_events);
+            }
+        }
+        ExprKind::ShCmd { parts, opts: _ } => {
+            for p in parts {
+                collect_expr_dependencies(p, module, closure, pending_functions, pending_events);
+            }
+        }
+        ExprKind::ShBlock { lines, opts: _ } => {
+            for line in lines {
+                for p in line {
+                    collect_expr_dependencies(p, module, closure, pending_functions, pending_events);
+                }
+            }
         }
     }
 }

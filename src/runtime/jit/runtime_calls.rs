@@ -287,14 +287,16 @@ pub unsafe extern "C" fn rt_call_builtin(
 
     // Fast path: call sync builtins directly without block_on overhead.
     // core::call handles: print, json, text, range, clock, to_number, etc.
-    if let result @ Some(_) = crate::runtime::builtins::core::call(name, &args) {
-        match result.unwrap() {
-            Ok(v) => {
-                let bits = v.to_bits();
-                std::mem::forget(v);
-                return bits;
+    if let Some(b) = crate::runtime::builtins::Builtin::from_name(name) {
+        if let result @ Some(_) = crate::runtime::builtins::core::call(b, &args) {
+            match result.unwrap() {
+                Ok(v) => {
+                    let bits = v.to_bits();
+                    std::mem::forget(v);
+                    return bits;
+                }
+                Err(_e) => return Value::null().to_bits(),
             }
-            Err(_e) => return Value::null().to_bits(),
         }
     }
     // Math builtins are also sync
@@ -326,6 +328,19 @@ pub unsafe extern "C" fn rt_call_builtin(
     // File builtins are sync
     if name.starts_with("__file_")
         && let Some(res) = crate::runtime::builtins::file::call(name, &args)
+    {
+        match res {
+            Ok(v) => {
+                let bits = v.to_bits();
+                std::mem::forget(v);
+                return bits;
+            }
+            Err(_e) => return Value::null().to_bits(),
+        }
+    }
+    // Telemetry builtins are sync
+    if name.starts_with("__telemetry_")
+        && let Some(res) = crate::runtime::builtins::telemetry::call(name, &args)
     {
         match res {
             Ok(v) => {
@@ -614,7 +629,7 @@ pub unsafe extern "C" fn rt_struct_init(
 /// Signature: `fn(ctx, obj: u64, field_ptr, field_len, val: u64) -> u64`
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_field_assign(
-    _ctx: *mut JitContext,
+    ctx: *mut JitContext,
     obj: u64,
     field_ptr: *const u8,
     field_len: u32,
@@ -627,22 +642,40 @@ pub unsafe extern "C" fn rt_field_assign(
     let value = ManuallyDrop::new(Value::from_bits(val));
 
     if let Some(inst) = base.as_struct_instance() {
-        inst.fields
-            .lock()
-            .unwrap()
-            .insert(std::sync::Arc::from(field), (*value).clone());
-        if value.is_gc_container_value() {
-            base.gc_promote();
+        match Value::struct_fields_mut_checked(inst) {
+            Ok(mut fields) => {
+                fields.insert(std::sync::Arc::from(field), (*value).clone());
+                if value.is_gc_container_value() {
+                    drop(fields);
+                    base.gc_promote();
+                }
+                return val;
+            }
+            Err(_) => {
+                let msg = format!("Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data", field);
+                let ctx_ref = unsafe { &mut *ctx };
+                ctx_ref.thrown = Value::str(&msg).to_bits();
+                return Value::null().to_bits();
+            }
         }
-        return val;
     }
-    if let Some(mut map) = base.as_map_mut() {
-        map.insert(std::sync::Arc::from(field), (*value).clone());
-        if value.is_gc_container_value() {
-            drop(map);
-            base.gc_promote();
+    if let Some(check) = base.as_map_mut_checked() {
+        match check {
+            Ok(mut map) => {
+                map.insert(std::sync::Arc::from(field), (*value).clone());
+                if value.is_gc_container_value() {
+                    drop(map);
+                    base.gc_promote();
+                }
+                return val;
+            }
+            Err(_) => {
+                let msg = format!("Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data", field);
+                let ctx_ref = unsafe { &mut *ctx };
+                ctx_ref.thrown = Value::str(&msg).to_bits();
+                return Value::null().to_bits();
+            }
         }
-        return val;
     }
     val
 }
@@ -651,7 +684,7 @@ pub unsafe extern "C" fn rt_field_assign(
 /// Signature: `fn(ctx, obj: u64, idx: u64, val: u64) -> u64`
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_index_assign(
-    _ctx: *mut JitContext,
+    ctx: *mut JitContext,
     obj: u64,
     idx: u64,
     val: u64,
@@ -660,28 +693,46 @@ pub unsafe extern "C" fn rt_index_assign(
     let index = ManuallyDrop::new(Value::from_bits(idx));
     let value = ManuallyDrop::new(Value::from_bits(val));
 
-    if let Some(mut list) = base.as_list_mut() {
-        if let Some(n) = index.as_number() {
-            let i = n as usize;
-            if i < list.len() {
-                list[i] = (*value).clone();
-                if value.is_gc_container_value() {
-                    drop(list);
-                    base.gc_promote();
+    if let Some(check) = base.as_list_mut_checked() {
+        match check {
+            Ok(mut list) => {
+                if let Some(n) = index.as_number() {
+                    let i = n as usize;
+                    if i < list.len() {
+                        list[i] = (*value).clone();
+                        if value.is_gc_container_value() {
+                            drop(list);
+                            base.gc_promote();
+                        }
+                    }
                 }
+                return val;
+            }
+            Err(_) => {
+                let ctx_ref = unsafe { &mut *ctx };
+                ctx_ref.thrown = Value::str("Cannot index-assign: value belongs to immutable server state. Use a Store for mutable shared data").to_bits();
+                return Value::null().to_bits();
             }
         }
-        return val;
     }
-    if let Some(mut map) = base.as_map_mut() {
-        if let Some(key) = index.as_str_val() {
-            map.insert(std::sync::Arc::from(key), (*value).clone());
-            if value.is_gc_container_value() {
-                drop(map);
-                base.gc_promote();
+    if let Some(check) = base.as_map_mut_checked() {
+        match check {
+            Ok(mut map) => {
+                if let Some(key) = index.as_str_val() {
+                    map.insert(std::sync::Arc::from(key), (*value).clone());
+                    if value.is_gc_container_value() {
+                        drop(map);
+                        base.gc_promote();
+                    }
+                }
+                return val;
+            }
+            Err(_) => {
+                let ctx_ref = unsafe { &mut *ctx };
+                ctx_ref.thrown = Value::str("Cannot index-assign: value belongs to immutable server state. Use a Store for mutable shared data").to_bits();
+                return Value::null().to_bits();
             }
         }
-        return val;
     }
     val
 }
@@ -771,8 +822,9 @@ pub unsafe extern "C" fn rt_lookup_injected(
     name_ptr: *const u8,
     name_len: u32,
 ) -> u64 {
-    let name =
-        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(name_ptr, name_len as usize)) };
+    let name = unsafe {
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(name_ptr, name_len as usize))
+    };
     let ctx = unsafe { &*ctx };
     // Check query params first, then path params.
     if let Some(value) = ctx.query_params.get(name) {

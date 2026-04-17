@@ -6,10 +6,10 @@ fn fib() {
     let a = 0
     let b = 1
     let count = 0
-    
+
     while count < 10 {
       emit a
-      
+
       let temp = a
       a = b
       b = temp + b
@@ -71,10 +71,10 @@ fn retry_delays() {
     let delay = 100
     let max = 5000
     let count = 0
-    
+
     while count < 20 {
       emit delay
-      
+
       let next = delay * 2
       if next > max {
         delay = max

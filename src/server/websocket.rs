@@ -63,6 +63,8 @@ pub struct RoomMember {
 
 pub struct WsSharedState {
     pub rooms: std::sync::Mutex<HashMap<String, Vec<RoomMember>>>,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
 
 impl Default for WsSharedState {
@@ -73,9 +75,22 @@ impl Default for WsSharedState {
 
 impl WsSharedState {
     pub fn new() -> Self {
+        let (tx, rx) = tokio::sync::watch::channel(false);
         Self {
             rooms: std::sync::Mutex::new(HashMap::new()),
+            shutdown_tx: tx,
+            shutdown_rx: rx,
         }
+    }
+
+    /// Signal all active WebSocket connections to send close frames.
+    pub fn signal_shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    /// Clone a receiver to watch for shutdown inside a connection loop.
+    pub fn subscribe_shutdown(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown_rx.clone()
     }
 }
 
@@ -165,7 +180,16 @@ pub async fn handle_ws_upgrade(
                 .map_err(|n| match n {})
                 .boxed(),
         )
-        .unwrap()
+        .unwrap_or_else(|_| {
+            hyper::Response::builder()
+                .status(hyper::StatusCode::INTERNAL_SERVER_ERROR)
+                .body(
+                    http_body_util::Full::new(bytes::Bytes::from("WebSocket upgrade failed"))
+                        .map_err(|n| match n {})
+                        .boxed(),
+                )
+                .expect("fallback response")
+        })
 }
 
 fn accept_key(key: &str) -> String {
@@ -203,6 +227,7 @@ async fn drive(
     let rooms: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     // Per-connection channel: broadcast forwarder tasks write here; drive() reads and sends to WS.
     let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<String>();
+    let mut shutdown_rx = shared.subscribe_shutdown();
 
     // ── Event bus subscriptions for `on EventName(e)` handlers ──
     // Collect all distinct event names from Subscribe handlers, subscribe to
@@ -353,6 +378,15 @@ async fn drive(
                     &jit_cache,
                 )
                 .await;
+            }
+            // Server shutdown — send close frame and exit
+            _ = shutdown_rx.changed() => {
+                let mut sink = tx.lock().await;
+                let _ = sink.send(tungstenite::Message::Close(Some(CloseFrame {
+                    code: CloseCode::Away,
+                    reason: "server shutting down".into(),
+                }))).await;
+                break;
             }
         }
     }

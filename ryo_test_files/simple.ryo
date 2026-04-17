@@ -19,7 +19,19 @@ fn call_it(cb) {
   print($"Doing some work in call_it... Got callback message: {msg}")
 }
 
+fn on_launch() {
+  print("Server is launching...")
+
+  defer {
+    print("This runs after the server has launched")
+  }
+}
+
+
 server {
+  state {
+    x = on_launch()
+  }
   get "/" {
     let name = "Ryo"
     html { <Greeting name={name}></Greeting> }
@@ -64,7 +76,7 @@ server {
 
   get "/division" {
     let e = "";
-    let result = (10 / 0) catch { 
+    let result = (10 / 0) catch {
       print("Caught division by zero error")
       0
     }
@@ -78,8 +90,8 @@ server {
 
   get "/users" (req) {
     return json([
-      { id: 1, name: "Ada" },
-      { id: 2, name: "Linus" }
+        { id: 1, name: "Ada" },
+        { id: 2, name: "Linus" }
     ])
   }
 

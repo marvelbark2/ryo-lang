@@ -1,0 +1,109 @@
+// ─── HTTP Client ───────────────────────────────────────────────
+// Demonstrates the client block: named endpoints with typed
+// params, query, and body; plus dynamic verb methods.
+//
+// The client declaration compiles into a typed HTTP client bound
+// to a base URL. Named endpoints validate inputs at call time.
+// Dynamic methods (client.get / client.post) work without a
+// pre-declared endpoint.
+//
+// Run:  ryo run examples/server/http_client.ryo
+// Test: curl http://localhost:8080/posts/1
+//       curl http://localhost:8080/recent
+//       curl -X POST http://localhost:8080/posts \
+//            -H "Content-Type: application/json" \
+//            -d '{"title":"Hello","body":"World","userId":1}'
+
+// ── Client declaration ────────────────────────────────────────
+// base    — root URL prepended to every endpoint path
+// headers — sent with every request from this client
+
+client JsonPlaceholder {
+  base: "https://jsonplaceholder.typicode.com"
+
+  headers {
+    "Accept": "application/json"
+  }
+
+  // Named endpoint — GET with a path param
+  get getPost("/posts/{id}") {
+    params: {
+      id: number
+    }
+  }
+
+  // Named endpoint — GET with an optional query param
+  get listPosts("/posts") {
+    query: {
+      _limit: number?
+    }
+  }
+
+  // Named endpoint — POST with a typed body
+  post createPost("/posts") {
+    body: {
+      title: string
+      body: string
+      userId: number
+    }
+  }
+
+  // Named endpoint — DELETE with a path param
+  delete deletePost("/posts/{id}") {
+    params: {
+      id: number
+    }
+  }
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  // Fetch a single post — named endpoint with path param
+  get "/posts/{id}" {
+    let post = JsonPlaceholder.getPost({ params: { id: id } })
+    return json(post)
+  }
+
+  // Fetch latest 5 posts — named endpoint with query param
+  get "/recent" {
+    let posts = JsonPlaceholder.listPosts({ query: { _limit: 5 } })
+    return json(posts)
+  }
+
+  // Create a post — named endpoint with typed body
+  post "/posts" (req) {
+    let result = JsonPlaceholder.createPost( {
+        body: {
+          title: req.body.title ?? "Untitled",
+          body: req.body.body ?? "",
+          userId: req.body.userId ?? 1
+        }
+    })
+    return json(result, 201)
+  }
+
+  // Delete a post — named endpoint with path param
+  delete "/posts/{id}" {
+    JsonPlaceholder.deletePost({ params: { id: id } })
+    return json({ ok: true })
+  }
+
+  // Dynamic GET — use any path without a named endpoint
+  get "/raw" {
+    let post = JsonPlaceholder.get("/posts/1")
+    return json(post)
+  }
+
+  // Dynamic POST — explicit method with an inline body
+  get "/echo" {
+    let result = JsonPlaceholder.post("/posts", {
+        body: {
+          title: "Echo",
+          body: "sent via dynamic method",
+          userId: 99
+        }
+    })
+    return json(result)
+  }
+}

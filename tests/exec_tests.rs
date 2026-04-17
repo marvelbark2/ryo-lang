@@ -3153,3 +3153,39 @@ fn parse_global_let_rejected() {
         err
     );
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TYPE MEMBER VALIDATION TESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn undefined_type_member_on_body() {
+    let err = resolve_err(
+        r#"
+        type CreateTodo { title: str }
+        server { post "/todos" body: CreateTodo {
+            let x = body.bogus
+            return text("ok")
+        } }
+    "#,
+    );
+    assert!(
+        err.contains("has no field 'bogus'"),
+        "Expected undefined member error, got: {}",
+        err
+    );
+}
+
+#[test]
+fn valid_type_member_on_body() {
+    // Should not error — accessing a valid field
+    let _result = run_route(
+        r#"
+        type CreateTodo { title: str }
+        server { post "/todos" body: CreateTodo {
+            let x = body.title
+            return text(x)
+        } }
+    "#,
+    );
+}

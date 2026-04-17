@@ -179,20 +179,14 @@ let first_10 = fibonacci() |> take(10)
 
 ## Lambdas (Arrow Functions)
 
+Lambdas (`x => expr`) are inline callbacks for pipeline builtins such as `map`, `filter`, `reduce`, and `each`. They cannot be assigned to `let` bindings.
+
 ```ryo
-// Single parameter — no parentheses needed
-let double = x => x * 2
-
-// Multiple parameters
-let add = (a, b) => a + b
-
-// Lambdas as arguments to pipeline builtins
-let squares = [1, 2, 3] |> map(x => x * x)       // [1, 4, 9]
+// Inline in pipeline expressions
+let squares = [1, 2, 3] |> map(x => x * x)         // [1, 4, 9]
 let evens = [1, 2, 3, 4] |> filter(x => x % 2 == 0)  // [2, 4]
+let total = [1, 2, 3, 4] |> reduce(0, (acc, x) => acc + x)  // 10
 ```
-
-Lambdas are currently intended for pipeline callbacks (`map`, `filter`, `reduce`, `each`).
-Direct invocation of lambda values like `f(21)` is not part of the supported surface yet.
 
 ---
 

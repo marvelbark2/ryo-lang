@@ -1,0 +1,134 @@
+
+// ─── Security Features Showcase ───────────────────────────────
+//
+// Demonstrates built-in production-hardening features:
+//   1. CORS          — automatic preflight + response headers
+//   2. Rate limiting — per-IP token bucket (1000 req/60s)
+//   3. CSRF          — double-submit cookie pattern
+//   4. Security headers — X-Content-Type-Options, X-Frame-Options, etc.
+//   5. Request ID    — X-Request-Id on every response
+//   6. Per-route timeout & body size overrides
+//   7. Connection limits — per-IP (256) + global (65536)
+//   8. Cookie SameSite default — Lax when not specified
+//
+// All features are native (zero config needed). This file shows
+// how they behave and how per-route overrides work.
+//
+// Run:
+//   cargo run -- ryo_test_files/security_features.ryo serve --port 8080
+//
+// ── Test CORS ───────────────────────────────────────────────────
+//   curl -v -X OPTIONS http://localhost:8080/api/data
+//     → 204 No Content
+//     → access-control-allow-origin: *
+//     → access-control-allow-methods: GET, POST, PUT, PATCH, DELETE, OPTIONS
+//     → access-control-allow-headers: Content-Type, Authorization, X-Request-Id, X-CSRF-Token
+//
+//   curl -v http://localhost:8080/api/data
+//     → access-control-allow-origin: *
+//     → x-request-id: <hex>
+//     → x-content-type-options: nosniff
+//     → x-frame-options: DENY
+//
+// ── Test Rate Limiting ──────────────────────────────────────────
+//   for i in $(seq 1 5); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/data; done
+//     → 200 × 5 (well within 1000/min)
+//
+// ── Test CSRF ───────────────────────────────────────────────────
+//   # First GET to receive the __csrf cookie:
+//   curl -v http://localhost:8080/api/data -c cookies.txt
+//
+//   # POST without CSRF token → 403:
+//   curl -v -X POST http://localhost:8080/api/submit -b cookies.txt \
+//        -H "Content-Type: application/json" -d '{"name":"test"}'
+//
+//   # POST with correct CSRF token → 200:
+//   CSRF=$(grep __csrf cookies.txt | awk '{print $NF}')
+//   curl -v -X POST http://localhost:8080/api/submit -b cookies.txt \
+//        -H "Content-Type: application/json" \
+//        -H "X-CSRF-Token: $CSRF" \
+//        -d '{"name":"test"}'
+//
+// ── Test Per-Route Timeout ──────────────────────────────────────
+//   curl -v http://localhost:8080/slow
+//     → 408 Request Timeout (handler sleeps 3s, timeout is 1s)
+//
+// ── Test Per-Route Body Size ────────────────────────────────────
+//   curl -v -X POST http://localhost:8080/upload \
+//        -H "Content-Type: application/json" \
+//        -d '{"data":"x"}'
+//     → 200 (small body, under 1024 limit)
+//
+//   python3 -c "print('{\"data\":\"' + 'x'*2000 + '\"}')" | \
+//     curl -v -X POST http://localhost:8080/upload \
+//        -H "Content-Type: application/json" -d @-
+//     → 413 Payload Too Large (exceeds 1024-byte route limit)
+
+server {
+
+  // ── Basic API route ─────────────────────────────────────────
+  // Every response automatically gets:
+  //   • X-Request-Id       (unique per request)
+  //   • CORS headers       (Access-Control-Allow-Origin: *)
+  //   • Security headers   (nosniff, DENY, referrer-policy, COOP)
+  //   • __csrf cookie      (on first visit, for CSRF protection)
+  //   • Structured log     (JSON to stderr)
+  get "/api/data" {
+    return json( {
+        items: [
+          { id: 1, name: "Alpha" },
+          { id: 2, name: "Beta" },
+          { id: 3, name: "Gamma" }
+        ]
+    })
+  }
+
+  // ── CSRF-protected mutation endpoint ────────────────────────
+  // POST/PUT/PATCH/DELETE require X-CSRF-Token header matching
+  // the __csrf cookie value (double-submit pattern).
+  post "/api/submit" (req) {
+    return json({ ok: true, received: req.body })
+  }
+
+  // ── Per-route timeout override ──────────────────────────────
+  // This route has a 1-second timeout. The handler sleeps 3s,
+  // so it will always return 408 Request Timeout.
+  get "/slow" timeout 1s {
+    sleep(3000)
+    return json({ message: "you will never see this" })
+  }
+
+  // ── Per-route with generous timeout ─────────────────────────
+  // 10-second timeout for a legitimately slow operation.
+  get "/report" timeout 10s {
+    sleep(2000)
+    return json({ report: "generated", rows: 42 })
+  }
+
+  // ── Per-route body size limit ───────────────────────────────
+  // Only accepts bodies up to 1024 bytes. Larger → 413.
+  post "/upload" max_body 1024 {
+    return json({ ok: true, message: "uploaded" })
+  }
+
+  // ── Combined modifiers ──────────────────────────────────────
+  // Both timeout and body size on the same route.
+  post "/api/process" timeout 5s max_body 4096 (req) {
+    return json({ processed: true, body: req.body })
+  }
+
+  // ── Cookie with automatic SameSite=Lax default ──────────────
+  // When no SameSite is specified, Ryo defaults to Lax.
+  post "/login" {
+    cookies {
+      session: "tok_abc123" (http_only: true, secure: true, path: "/")
+      // no same_site → defaults to SameSite=Lax automatically
+    }
+    return json({ ok: true, message: "logged in" })
+  }
+
+  // ── Health check ────────────────────────────────────────────
+  get "/health" {
+    return json({ status: "ok" })
+  }
+}

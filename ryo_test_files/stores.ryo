@@ -1,0 +1,195 @@
+// ─── Test: Store primitive ───────────────────────────────────
+
+store Counter {
+  let count = 0
+
+  query get() {
+    return count
+  }
+
+  query is_positive() {
+    return count > 0
+  }
+
+  action increment() {
+    count = count + 1
+  }
+
+  action decrement() {
+    count = count - 1
+  }
+
+  action add(n: num) {
+    count = count + n
+  }
+
+  action reset() {
+    count = 0
+  }
+}
+
+fn toggle_done(item: map, id: num) {
+  if item.id == id {
+    return { id: item.id, title: item.title, done: !item.done }
+  }
+  return item
+}
+
+store TodoList {
+  let items = []
+  let next_id = 1
+
+  query all() {
+    return items
+  }
+
+  query count() {
+    let n = items.len()
+    return n
+  }
+
+  action add(title: str) {
+    let item = { id: next_id, title: title, done: false }
+    items.push(item)
+    next_id = next_id + 1
+  }
+
+  action toggle(id) {
+    let updated = items |> map(item => toggle_done(item, id))
+    items = updated
+  }
+}
+
+type CreateTodo { title: str }
+type ToggleTodo { id: num }
+
+server {
+  state {
+    counter = Counter()
+    todos = TodoList()
+  }
+
+  // ── Counter routes ──
+
+  get "/" {
+    let val = state.counter.get()
+    return json({ count: val })
+  }
+
+  get "/increment" {
+    state.counter.increment()
+    let val = state.counter.get()
+    return json({ count: val })
+  }
+
+  get "/decrement" {
+    state.counter.decrement()
+    let val = state.counter.get()
+    return json({ count: val })
+  }
+
+  post "/add" (req) {
+    let body = req.body
+    let n = body.n
+    state.counter.add(n)
+    let val = state.counter.get()
+    return json({ count: val })
+  }
+
+  get "/reset" {
+    state.counter.reset()
+    let val = state.counter.get()
+    return json({ count: val })
+  }
+
+  get "/positive" {
+    let result = state.counter.is_positive()
+    return json({ positive: result })
+  }
+
+  // ── TodoList routes ──
+
+  get "/todos" {
+    let items = state.todos.all()
+    return html {
+      <h1>Todos (${state.todos.count()})</h1>
+      <ul>
+      {
+        for item in items {
+          <li>
+          {
+            if item.done {
+              <s>${item.title}</s>
+            } else {
+              <span>${item.title}</span>
+            }
+          }
+          </li>
+        }
+      }
+      </ul>
+      <form method="post" action="/todos">
+      <input type="text" name="title" placeholder="New todo" />
+      <button type="submit">Add</button>
+      </form>
+    }
+  }
+
+  post "/todos" body: CreateTodo {
+    let todos = state.todos
+    let title = body.title
+    state.todos.add(title)
+    let items = state.todos.all()
+    return html {
+      <h1>Todos (${state.todos.count()})</h1>
+      <ul>
+      {
+        for item in items {
+          <li>
+          {
+            if item.done {
+              <s>${item.title}</s>
+            } else {
+              <span>${item.title}</span>
+            }
+          }
+          </li>
+        }
+      }
+      </ul>
+      <form method="post" action="/todos">
+      <input type="text" name="title" placeholder="New todo" />
+      <button type="submit">Add</button>
+      </form>
+    }
+  }
+
+  post "/todos/toggle" body: ToggleTodo {
+    let id = body.id
+    let todos = state.todos
+    state.todos.toggle(id)
+    let items = state.todos.all()
+    return html {
+      <h1>Todos (${state.todos.count()})</h1>
+      <ul>
+      {
+        for item in items {
+          <li>
+          {
+            if item.done {
+              <s>${item.title}</s>
+            } else {
+              <span>${item.title}</span>
+            }
+          }
+          </li>
+        }
+      }
+      </ul>
+      <form method="post" action="/todos">
+      <input type="text" name="title" placeholder="New todo" />
+      <button type="submit">Add</button>
+      </form>
+    }
+  }
+}

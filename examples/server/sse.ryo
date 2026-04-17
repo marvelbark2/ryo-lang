@@ -1,0 +1,97 @@
+// ─── Server-Sent Events (SSE) ─────────────────────────────────
+// Demonstrates SSE routes with heartbeat, event-type filtering,
+// and HTTP publisher endpoints.
+//
+// Clients connect to /feed for a live stream.
+// POST /publish pushes an update they receive in real time.
+//
+// Run:  ryo run examples/server/sse.ryo
+// Test: curl -N http://localhost:8080/feed
+
+// ── Event declarations ────────────────────────────────────────
+
+event FeedEvent {
+  id: string
+  type: string
+  payload: string
+
+  on (e) {
+    print($"[feed] {e.type} — {e.id}")
+  }
+}
+
+event StockTick {
+  symbol: string
+  price: number
+  change: number
+
+  on (t) {
+    print($"[stock] {t.symbol} = {t.price} ({t.change})")
+  }
+}
+
+// ── Types ─────────────────────────────────────────────────────
+
+type PublishBody {
+  id: string?
+  type: string?
+  payload: string?
+}
+
+type StockBody {
+  symbol: string
+  price: number
+  change: number?
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  // Publisher — emits a FeedEvent that SSE subscribers receive
+  post "/publish" body: PublishBody {
+    emit FeedEvent {
+      id: body.id ?? "evt_unknown",
+      type: body.type ?? "update",
+      payload: body.payload ?? ""
+    }
+    return json({ ok: true })
+  }
+
+  // Publisher — emits a StockTick
+  post "/stocks/tick" body: StockBody {
+    emit StockTick {
+      symbol: body.symbol,
+      price: body.price,
+      change: body.change ?? 0
+    }
+    return json({ ok: true })
+  }
+
+  // ── SSE: general feed ──────────────────────────────────────
+  // heartbeat 20s keeps the connection alive through proxies.
+  // events: FeedEvent — only this event type is forwarded.
+  get sse "/feed" heartbeat 20s events: FeedEvent {
+    for e in events {
+      emit {
+        event: e.type,
+        id: e.id,
+        data: { id: e.id, payload: e.payload }
+      }
+    }
+  }
+
+  // ── SSE: stock tickers ─────────────────────────────────────
+  get sse "/stocks/live" heartbeat 10s events: StockTick {
+    for tick in events {
+      emit {
+        event: "tick",
+        id: tick.symbol,
+        data: { symbol: tick.symbol, price: tick.price, change: tick.change }
+      }
+    }
+  }
+
+  get "/health" {
+    return json({ status: "ok" })
+  }
+}

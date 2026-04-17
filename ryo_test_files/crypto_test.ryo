@@ -1,0 +1,71 @@
+import { sha256, sha512, sha1, sha224, sha384, hmac_sha256, hmac_sha512, constant_eq } from "std/crypto"
+
+// ── SHA family ────────────────────────────────────────────────
+
+test "sha256 produces 64-char hex" {
+  let h = sha256("hello")
+  assert h == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+}
+
+test "sha512 produces 128-char hex" {
+  let h = sha512("hello")
+  assert h == "9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043"
+}
+
+test "sha1 produces 40-char hex" {
+  let h = sha1("hello")
+  assert h == "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+}
+
+test "sha256 empty string" {
+  let h = sha256("")
+  assert h == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}
+
+test "sha256 deterministic - same input same output" {
+  let h1 = sha256("ryo-lang")
+  let h2 = sha256("ryo-lang")
+  assert h1 == h2
+}
+
+test "sha256 different inputs produce different hashes" {
+  let h1 = sha256("password123")
+  let h2 = sha256("password124")
+  assert h1 != h2
+}
+
+// ── HMAC ─────────────────────────────────────────────────────
+
+test "hmac_sha256 produces consistent output" {
+  let mac = hmac_sha256("secret-key", "message")
+  assert mac == hmac_sha256("secret-key", "message")
+}
+
+test "hmac_sha256 different keys produce different MACs" {
+  let mac1 = hmac_sha256("key1", "data")
+  let mac2 = hmac_sha256("key2", "data")
+  assert mac1 != mac2
+}
+
+test "hmac_sha512 produces consistent output" {
+  let mac = hmac_sha512("secret-key", "message")
+  assert mac == hmac_sha512("secret-key", "message")
+}
+
+// ── Constant-time comparison ──────────────────────────────────
+
+test "constant_eq returns true for equal strings" {
+  assert constant_eq("hello", "hello") == true
+}
+
+test "constant_eq returns false for different strings" {
+  assert constant_eq("hello", "world") == false
+}
+
+test "constant_eq is case-sensitive" {
+  assert constant_eq("Hello", "hello") == false
+}
+
+test "constant_eq different lengths returns false" {
+  assert constant_eq("short", "longer-string") == false
+}

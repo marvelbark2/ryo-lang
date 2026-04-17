@@ -41,6 +41,7 @@ pub struct Parser {
     interface_names: HashSet<String>,
     middleware_names: HashSet<String>,
     provider_names: HashSet<String>,
+    store_names: HashSet<String>,
 }
 
 impl Parser {
@@ -55,6 +56,7 @@ impl Parser {
             interface_names: HashSet::new(),
             middleware_names: HashSet::new(),
             provider_names: HashSet::new(),
+            store_names: HashSet::new(),
         }
     }
 
@@ -174,6 +176,8 @@ impl Parser {
         self.prescan_middleware_names();
         // Pre-scan for provider names (so `(ctx: ProviderName)` resolves in route handlers)
         self.prescan_provider_names();
+        // Pre-scan for store names (so `Counter()` resolves in state init)
+        self.prescan_store_names();
 
         // Parse imports first: import { x, y } from "path"
         let mut imports = Vec::new();
@@ -195,6 +199,9 @@ impl Parser {
         let mut fixtures = Vec::new();
         let mut middleware_decls = Vec::new();
         let mut providers = Vec::new();
+        let mut stores = Vec::new();
+        let mut configs: Vec<crate::compiler::ast::ConfigDecl> = Vec::new();
+        let mut resources: Vec<crate::compiler::ast::ResourceDecl> = Vec::new();
 
         loop {
             match &self.peek().kind {
@@ -257,6 +264,42 @@ impl Parser {
                     providers.push(self.parse_provider_decl()?);
                     self.consume_opt_semi();
                 }
+                TokenKind::KwStore => {
+                    stores.push(self.parse_store_decl()?);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwConfig => {
+                    // Top-level `config <kind> [<name>] { ... }` block.
+                    // Note: inside ws routes another KwConfig is used for `config { }` sub-blocks
+                    // but that arm is handled by parse_ws_route_decl(), so this arm is only
+                    // reached at the top level.
+                    self.next(); // consume 'config'
+                    let mut decl = self.parse_config_decl()?;
+                    decl.test_only = false;
+                    configs.push(decl);
+                    self.consume_opt_semi();
+                }
+                TokenKind::Hash => {
+                    // `#[test] config <kind> [<name>] { ... }` — test-only config override.
+                    self.next(); // consume '#'
+                    self.expect(&TokenKind::LBracket, "Expected '[' after '#'")?;
+                    let (_, attr) = self.expect_ident()?;
+                    if attr != "test" {
+                        return Err(self.error(&format!(
+                            "Unknown attribute '#[{attr}]'. Only '#[test]' is supported on config blocks."
+                        )));
+                    }
+                    self.expect(&TokenKind::RBracket, "Expected ']' after attribute name")?;
+                    self.expect(&TokenKind::KwConfig, "Expected 'config' after '#[test]'")?;
+                    let mut decl = self.parse_config_decl()?;
+                    decl.test_only = true;
+                    configs.push(decl);
+                    self.consume_opt_semi();
+                }
+                TokenKind::KwResource => {
+                    resources.push(self.parse_resource_decl()?);
+                    self.consume_opt_semi();
+                }
                 TokenKind::KwLet => {
                     return Err(self.error(
                         "Variables cannot be declared at the top level. \
@@ -279,6 +322,8 @@ impl Parser {
                 ws_routes: Vec::new(),
                 statics: Vec::new(),
                 middlewares: Vec::new(),
+                telemetry: None,
+                lifecycle_handlers: Vec::new(),
             }
         };
 
@@ -323,6 +368,9 @@ impl Parser {
             fixtures,
             middleware_decls,
             providers,
+            stores,
+            configs,
+            resources,
         })
     }
 
@@ -842,6 +890,90 @@ impl Parser {
         }
     }
 
+    /// Pre-scan tokens for store names so `Counter()` resolves in state init.
+    fn prescan_store_names(&mut self) {
+        for i in 0..self.tokens.len() {
+            if matches!(self.tokens[i].kind, TokenKind::KwStore)
+                && let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    ..
+                }) = self.tokens.get(i + 1)
+            {
+                self.store_names.insert(name.clone());
+            }
+        }
+    }
+
+    /// Parse `store Name { let x = expr  query name(params) { body }  action name(params) { body } }`
+    fn parse_store_decl(&mut self) -> Result<StoreDecl, ParseError> {
+        let start = self.expect(&TokenKind::KwStore, "Expected 'store'")?.span;
+        let (_, name) = self.expect_ident()?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after store name")?;
+
+        let mut state_vars = Vec::new();
+        let mut queries = Vec::new();
+        let mut actions = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            match &self.peek().kind {
+                TokenKind::KwLet => {
+                    // let name = expr
+                    self.next(); // consume 'let'
+                    let (_, var_name) = self.expect_ident()?;
+                    self.expect(&TokenKind::Eq, "Expected '=' after store let binding")?;
+                    let init = self.parse_expr(0)?;
+                    self.consume_opt_semi();
+                    state_vars.push(StoreStateVar {
+                        name: var_name,
+                        init,
+                    });
+                }
+                TokenKind::Ident(s) if s == "query" => {
+                    let q_start = self.next().span; // consume 'query'
+                    let (_, q_name) = self.expect_ident()?;
+                    let params = self.parse_paren_params()?;
+                    let body = self.parse_block()?;
+                    queries.push(StoreFnDecl {
+                        span: Span::join(q_start, body.span),
+                        name: q_name,
+                        params,
+                        body,
+                        local_count: 0,
+                    });
+                }
+                TokenKind::Ident(s) if s == "action" => {
+                    let a_start = self.next().span; // consume 'action'
+                    let (_, a_name) = self.expect_ident()?;
+                    let params = self.parse_paren_params()?;
+                    let body = self.parse_block()?;
+                    actions.push(StoreFnDecl {
+                        span: Span::join(a_start, body.span),
+                        name: a_name,
+                        params,
+                        body,
+                        local_count: 0,
+                    });
+                }
+                _ => {
+                    return Err(
+                        self.error("Expected 'let', 'query', or 'action' inside store body")
+                    );
+                }
+            }
+        }
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close store")?
+            .span;
+        Ok(StoreDecl {
+            span: Span::join(start, end),
+            name,
+            state_vars,
+            queries,
+            actions,
+        })
+    }
+
     /// Parse `interface Name { method(params) { optional_body } ... }`
     fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ParseError> {
         let start = self
@@ -1297,6 +1429,186 @@ impl Parser {
         })
     }
 
+    // ── Generic config system ─────────────────────────────────────────────
+
+    /// Parse a top-level `config <kind> [<name>] { ... }` declaration.
+    /// The `config` keyword has already been consumed by the caller.
+    fn parse_config_decl(&mut self) -> Result<crate::compiler::ast::ConfigDecl, ParseError> {
+        use crate::compiler::ast::ConfigDecl;
+
+        let start = self.peek().span;
+
+        // Expect the config kind (mail, database, cache, …)
+        let (_, kind) = self.expect_ident()?;
+
+        // Optional name — present when the next token is an ident/contextual ident
+        // and NOT a `{`.
+        let name: Option<String> = if !self.check(&TokenKind::LBrace) {
+            // Next token is not '{', try to parse an optional label ident.
+            // Must be a plain ident or contextual ident.
+            let is_ident = matches!(&self.peek().kind, TokenKind::Ident(_))
+                || self.peek().kind.as_contextual_ident().is_some();
+            if is_ident {
+                let (_, n) = self.expect_ident()?;
+                const RESERVED_CONFIG_NAMES: &[&str] = &["default", "test", "memory", "mock"];
+                if RESERVED_CONFIG_NAMES.contains(&n.as_str()) {
+                    return Err(ParseError {
+                        span: start,
+                        message: format!(
+                            "E-CONFIG-011: '{}' is a reserved config name and cannot be used",
+                            n
+                        ),
+                    });
+                }
+                Some(n)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        self.expect(&TokenKind::LBrace, "Expected '{' after config declaration")?;
+        let entries = self.parse_config_body()?;
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close config block")?
+            .span;
+
+        Ok(ConfigDecl {
+            span: Span::join(start, end),
+            kind,
+            name,
+            entries,
+            test_only: false, // set by caller for #[test] config
+        })
+    }
+
+    /// Parse the body of a `config { }` block: a sequence of fields and sub-blocks.
+    ///
+    /// Fields:    `key: <expr>`
+    /// Sub-blocks: `<name> { <entries>* }` or `<name> <label> { <entries>* }`
+    fn parse_config_body(&mut self) -> Result<Vec<crate::compiler::ast::ConfigEntry>, ParseError> {
+        use crate::compiler::ast::ConfigEntry;
+
+        let mut entries = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // Consume optional semicolons between entries
+            if self.match_kind(&TokenKind::Semi) {
+                continue;
+            }
+
+            // Each entry starts with a key identifier (or contextual keyword like `from`).
+            let (_, key) = self.expect_ident()?;
+
+            if self.check(&TokenKind::Colon) {
+                // ── Field: key: <expr> ──────────────────────────────
+                self.next(); // consume ':'
+                let value = self.parse_expr(0)?;
+                Self::validate_config_value(&value)?;
+                entries.push(ConfigEntry::Field { key, value });
+                self.consume_opt_semi();
+            } else if self.check(&TokenKind::LBrace) {
+                // ── Sub-block without label: smtp { ... } ───────────
+                self.next(); // consume '{'
+                let sub_entries = self.parse_config_body()?;
+                self.expect(&TokenKind::RBrace, "Expected '}' to close sub-block")?;
+                entries.push(ConfigEntry::Block {
+                    name: key,
+                    label: None,
+                    entries: sub_entries,
+                });
+                self.consume_opt_semi();
+            } else {
+                // ── Sub-block with optional label: incoming support { ... } ──
+                let is_ident = matches!(&self.peek().kind, TokenKind::Ident(_))
+                    || self.peek().kind.as_contextual_ident().is_some();
+                if is_ident {
+                    let (_, label) = self.expect_ident()?;
+                    self.expect(
+                        &TokenKind::LBrace,
+                        "Expected '{' after sub-block label in config",
+                    )?;
+                    let sub_entries = self.parse_config_body()?;
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close sub-block")?;
+                    entries.push(ConfigEntry::Block {
+                        name: key,
+                        label: Some(label),
+                        entries: sub_entries,
+                    });
+                    self.consume_opt_semi();
+                } else {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: format!(
+                            "Expected ':', '{{', or a sub-block label after config key '{key}'"
+                        ),
+                    });
+                }
+            }
+        }
+
+        Ok(entries)
+    }
+
+    /// Validate that an expression inside a `config` block is purely declarative.
+    /// Only string/number/bool/null literals, array/object literals,
+    /// env() and secret() calls are permitted. (E-CONFIG-010)
+    fn validate_config_value(expr: &crate::compiler::ast::Expr) -> Result<(), ParseError> {
+        use crate::compiler::ast::ExprKind;
+        match &expr.kind {
+            ExprKind::Str(_) | ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Null => Ok(()),
+
+            // env("KEY") / env("KEY", "fallback") / secret("KEY")
+            ExprKind::Call(callee, args) => {
+                if let ExprKind::Ident(name) = &callee.kind {
+                    if name == "env" || name == "secret" {
+                        // Validate that all arguments are also declarative
+                        for arg in args {
+                            Self::validate_config_value(arg)?;
+                        }
+                        return Ok(());
+                    }
+                }
+                Err(ParseError {
+                    span: expr.span,
+                    message: "E-CONFIG-010: non-declarative expression in config block. \
+                              Only literals, env(), and secret() are allowed."
+                        .into(),
+                })
+            }
+
+            // Array literal: [item, item, ...]
+            ExprKind::List(items) => {
+                for item in items {
+                    Self::validate_config_value(item)?;
+                }
+                Ok(())
+            }
+
+            // Map / object literal: { key: value, ... }
+            ExprKind::Map(pairs) => {
+                for (_, v) in pairs {
+                    Self::validate_config_value(v)?;
+                }
+                Ok(())
+            }
+
+            // Negation is allowed for negative numbers
+            ExprKind::Unary(crate::compiler::ast::UnOp::Neg, inner) => {
+                Self::validate_config_value(inner)
+            }
+
+            // Anything else is non-declarative
+            _ => Err(ParseError {
+                span: expr.span,
+                message: "E-CONFIG-010: non-declarative expression in config block. \
+                          Only literals, env(), and secret() are allowed."
+                    .into(),
+            }),
+        }
+    }
+
     /// Parse `fn (receiver: Type) method_name(params...) { body }`
     fn parse_method_decl(&mut self) -> Result<MethodDecl, ParseError> {
         let start = self.expect(&TokenKind::KwFn, "Expected 'fn'")?.span;
@@ -1372,6 +1684,23 @@ impl Parser {
             None
         };
         Ok(Param { name, type_ann })
+    }
+
+    /// Parse a parenthesised  parameter list: `(a, b: int, c)` → `Vec<Param>`.
+    fn parse_paren_params(&mut self) -> Result<Vec<Param>, ParseError> {
+        self.expect(&TokenKind::LParen, "Expected '(' before parameters")?;
+        let mut params = Vec::new();
+        if !self.check(&TokenKind::RParen) {
+            loop {
+                params.push(self.parse_param()?);
+                if self.match_kind(&TokenKind::Comma) {
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RParen, "Expected ')' after parameters")?;
+        Ok(params)
     }
 
     /// Parse a type annotation keyword: str | string | int | float | num | number |
@@ -1649,10 +1978,17 @@ impl Parser {
             self.expect(&TokenKind::RBrace, "Expected '}' to close state block")?;
         }
 
+        // Optional telemetry block: telemetry { service_name: "...", exporter: console(), ... }
+        let mut telemetry = None;
+        if self.match_kind(&TokenKind::KwTelemetry) {
+            telemetry = Some(self.parse_telemetry_config()?);
+        }
+
         let mut routes = Vec::new();
         let mut ws_routes = Vec::new();
         let mut statics = Vec::new();
         let mut middlewares = Vec::new();
+        let mut lifecycle_handlers = Vec::new();
 
         // Parse server items, flattening groups into the top-level lists
         self.parse_server_items(
@@ -1662,6 +1998,7 @@ impl Parser {
             &mut ws_routes,
             &mut statics,
             &mut middlewares,
+            &mut lifecycle_handlers,
         )?;
 
         let end = self
@@ -1674,6 +2011,355 @@ impl Parser {
             ws_routes,
             statics,
             middlewares,
+            telemetry,
+            lifecycle_handlers,
+        })
+    }
+
+    /// Parse `telemetry { service_name: "...", exporter: console(), ... }` config block.
+    fn parse_telemetry_config(
+        &mut self,
+    ) -> Result<crate::compiler::ast::TelemetryConfig, ParseError> {
+        use crate::compiler::ast::{TelemetryConfig, TelemetryExporter};
+
+        self.expect(&TokenKind::LBrace, "Expected '{' after telemetry")?;
+
+        let mut service_name = String::from("ryo-app");
+        let mut exporter = TelemetryExporter::Console;
+        let mut sampling: Option<f64> = None;
+        let mut file_path: Option<String> = None;
+        let mut traces_exporter: Option<TelemetryExporter> = None;
+        let mut metrics_exporter: Option<TelemetryExporter> = None;
+        let mut logs_exporter: Option<TelemetryExporter> = None;
+        let mut resource: Option<Vec<(String, String)>> = None;
+        let mut enabled: Option<bool> = None;
+        let mut silent: Option<bool> = None;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, key) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, &format!("Expected ':' after '{}'", key))?;
+
+            match key.as_str() {
+                "service_name" => {
+                    if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                        service_name = s.clone();
+                        self.next();
+                    } else {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected string for service_name".into(),
+                        });
+                    }
+                }
+                "sampling" => {
+                    if let TokenKind::Number(n) = self.peek().kind {
+                        sampling = Some(n);
+                        self.next();
+                    } else {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected number for sampling".into(),
+                        });
+                    }
+                }
+                "enabled" => match &self.peek().kind {
+                    TokenKind::KwTrue => {
+                        enabled = Some(true);
+                        self.next();
+                    }
+                    TokenKind::KwFalse => {
+                        enabled = Some(false);
+                        self.next();
+                    }
+                    _ => {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected true or false for enabled".into(),
+                        });
+                    }
+                },
+                "silent" => match &self.peek().kind {
+                    TokenKind::KwTrue => {
+                        silent = Some(true);
+                        self.next();
+                    }
+                    TokenKind::KwFalse => {
+                        silent = Some(false);
+                        self.next();
+                    }
+                    _ => {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected true or false for silent".into(),
+                        });
+                    }
+                },
+                "resource" => {
+                    // Parse resource: { "key": "value", ... }
+                    self.expect(&TokenKind::LBrace, "Expected '{' for resource")?;
+                    let mut attrs = Vec::new();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let rk = if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                            let s = s.clone();
+                            self.next();
+                            s
+                        } else {
+                            let (_, ident) = self.expect_ident()?;
+                            ident
+                        };
+                        self.expect(&TokenKind::Colon, "Expected ':' in resource attribute")?;
+                        if let TokenKind::Str(rv) = &self.peek().kind.clone() {
+                            attrs.push((rk, rv.clone()));
+                            self.next();
+                        } else {
+                            // Skip non-string values
+                            self.parse_expr(0)?;
+                        }
+                        self.match_kind(&TokenKind::Comma);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close resource")?;
+                    resource = Some(attrs);
+                }
+                "exporter" | "traces" | "metrics" | "logs" => {
+                    let parsed_exporter = self.parse_exporter_value(&mut file_path, &mut silent)?;
+                    match key.as_str() {
+                        "exporter" => exporter = parsed_exporter,
+                        "traces" => traces_exporter = Some(parsed_exporter),
+                        "metrics" => metrics_exporter = Some(parsed_exporter),
+                        "logs" => logs_exporter = Some(parsed_exporter),
+                        _ => unreachable!(),
+                    }
+                }
+                _ => {
+                    // Skip unknown keys
+                    self.parse_expr(0)?;
+                }
+            }
+            self.consume_opt_semi();
+            // Optional comma between fields
+            self.match_kind(&TokenKind::Comma);
+        }
+
+        self.expect(&TokenKind::RBrace, "Expected '}' to close telemetry")?;
+
+        Ok(TelemetryConfig {
+            service_name,
+            exporter,
+            sampling,
+            file_path,
+            traces_exporter,
+            metrics_exporter,
+            logs_exporter,
+            resource,
+            enabled,
+            silent,
+        })
+    }
+
+    /// Parse a single exporter value: `console()`, `otlp("url")`, `otlp_grpc("url")`, `prometheus({ port: N })`
+    fn parse_exporter_value(
+        &mut self,
+        file_path: &mut Option<String>,
+        silent: &mut Option<bool>,
+    ) -> Result<crate::compiler::ast::TelemetryExporter, ParseError> {
+        use crate::compiler::ast::{PrometheusConfig, TelemetryExporter};
+
+        let (_, exp_name) = self.expect_ident()?;
+        self.expect(&TokenKind::LParen, "Expected '(' after exporter name")?;
+
+        let result = match exp_name.as_str() {
+            "console" => {
+                if self.check(&TokenKind::LBrace) {
+                    self.next();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, cfg_key) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' in exporter config")?;
+                        if cfg_key == "file" {
+                            if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                                *file_path = Some(s.clone());
+                                self.next();
+                            }
+                        } else if cfg_key == "silent" {
+                            match &self.peek().kind {
+                                TokenKind::KwTrue => {
+                                    *silent = Some(true);
+                                    self.next();
+                                }
+                                TokenKind::KwFalse => {
+                                    *silent = Some(false);
+                                    self.next();
+                                }
+                                _ => {
+                                    self.parse_expr(0)?;
+                                }
+                            }
+                        } else {
+                            self.parse_expr(0)?;
+                        }
+                        self.match_kind(&TokenKind::Comma);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close exporter config")?;
+                    TelemetryExporter::ConsoleFile(file_path.clone().unwrap_or_default())
+                } else {
+                    TelemetryExporter::Console
+                }
+            }
+            "otlp" | "otlp_grpc" => {
+                let is_grpc = exp_name == "otlp_grpc";
+                let config = self.parse_otlp_config()?;
+                if is_grpc {
+                    TelemetryExporter::OtlpGrpc(config)
+                } else {
+                    TelemetryExporter::Otlp(config)
+                }
+            }
+            "prometheus" => {
+                // Parse prometheus({ port: 9090 })
+                self.expect(&TokenKind::LBrace, "Expected '{' for prometheus config")?;
+                let mut port: u16 = 9090;
+                while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                    let (_, cfg_key) = self.expect_ident()?;
+                    self.expect(&TokenKind::Colon, "Expected ':' in prometheus config")?;
+                    if cfg_key == "port" {
+                        if let TokenKind::Number(n) = self.peek().kind {
+                            port = n as u16;
+                            self.next();
+                        }
+                    } else {
+                        self.parse_expr(0)?;
+                    }
+                    self.match_kind(&TokenKind::Comma);
+                }
+                self.expect(
+                    &TokenKind::RBrace,
+                    "Expected '}' to close prometheus config",
+                )?;
+                TelemetryExporter::Prometheus(PrometheusConfig { port })
+            }
+            _ => {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: format!(
+                        "Unknown exporter '{}'. Supported: console, otlp, otlp_grpc, prometheus",
+                        exp_name
+                    ),
+                });
+            }
+        };
+
+        self.expect(&TokenKind::RParen, "Expected ')' after exporter")?;
+        Ok(result)
+    }
+
+    /// Parse OTLP config: either a simple URL string or a config object.
+    /// `otlp("http://localhost:4318")` or `otlp({ endpoint: "...", headers: { ... }, ... })`
+    fn parse_otlp_config(&mut self) -> Result<crate::compiler::ast::OtlpConfig, ParseError> {
+        use crate::compiler::ast::OtlpConfig;
+
+        if let TokenKind::Str(url) = &self.peek().kind.clone() {
+            // Simple URL form: otlp("http://localhost:4318")
+            let endpoint = url.clone();
+            self.next();
+            return Ok(OtlpConfig {
+                endpoint,
+                headers: None,
+                timeout_ms: None,
+                batch_size: None,
+                flush_interval_ms: None,
+                compression: None,
+            });
+        }
+
+        // Object form: otlp({ endpoint: "...", headers: { ... }, timeout: N, ... })
+        self.expect(
+            &TokenKind::LBrace,
+            "Expected string URL or '{' for otlp config",
+        )?;
+
+        let mut endpoint = String::new();
+        let mut headers: Option<Vec<(String, String)>> = None;
+        let mut timeout_ms: Option<u64> = None;
+        let mut batch_size: Option<u32> = None;
+        let mut flush_interval_ms: Option<u64> = None;
+        let mut compression: Option<String> = None;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, cfg_key) = self.expect_ident()?;
+            self.expect(
+                &TokenKind::Colon,
+                &format!("Expected ':' after '{}'", cfg_key),
+            )?;
+
+            match cfg_key.as_str() {
+                "endpoint" => {
+                    if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                        endpoint = s.clone();
+                        self.next();
+                    }
+                }
+                "headers" => {
+                    self.expect(&TokenKind::LBrace, "Expected '{' for headers")?;
+                    let mut hdrs = Vec::new();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let hk = if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                            let s = s.clone();
+                            self.next();
+                            s
+                        } else {
+                            let (_, ident) = self.expect_ident()?;
+                            ident
+                        };
+                        self.expect(&TokenKind::Colon, "Expected ':' in header")?;
+                        if let TokenKind::Str(hv) = &self.peek().kind.clone() {
+                            hdrs.push((hk, hv.clone()));
+                            self.next();
+                        } else {
+                            self.parse_expr(0)?;
+                        }
+                        self.match_kind(&TokenKind::Comma);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close headers")?;
+                    headers = Some(hdrs);
+                }
+                "timeout" => {
+                    if let TokenKind::Number(n) = self.peek().kind {
+                        timeout_ms = Some(n as u64);
+                        self.next();
+                    }
+                }
+                "batch_size" => {
+                    if let TokenKind::Number(n) = self.peek().kind {
+                        batch_size = Some(n as u32);
+                        self.next();
+                    }
+                }
+                "flush_interval" => {
+                    if let TokenKind::Number(n) = self.peek().kind {
+                        flush_interval_ms = Some(n as u64);
+                        self.next();
+                    }
+                }
+                "compression" => {
+                    if let TokenKind::Str(s) = &self.peek().kind.clone() {
+                        compression = Some(s.clone());
+                        self.next();
+                    }
+                }
+                _ => {
+                    self.parse_expr(0)?;
+                }
+            }
+            self.match_kind(&TokenKind::Comma);
+        }
+        self.expect(&TokenKind::RBrace, "Expected '}' to close otlp config")?;
+
+        Ok(OtlpConfig {
+            endpoint,
+            headers,
+            timeout_ms,
+            batch_size,
+            flush_interval_ms,
+            compression,
         })
     }
 
@@ -1687,6 +2373,7 @@ impl Parser {
         ws_routes: &mut Vec<WsRouteDecl>,
         statics: &mut Vec<StaticDir>,
         global_mw: &mut Vec<MiddlewareRef>,
+        lifecycle_handlers: &mut Vec<crate::compiler::ast::LifecycleHandler>,
     ) -> Result<(), ParseError> {
         // Track middleware accumulated in this scope (inherited + local `use`s)
         let mut scope_mw: Vec<MiddlewareRef> = inherited_mw.to_vec();
@@ -1719,6 +2406,9 @@ impl Parser {
             } else if self.check(&TokenKind::KwGroup) {
                 self.parse_group_block(prefix, &scope_mw, routes, ws_routes, statics, global_mw)?;
                 self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwOn) {
+                lifecycle_handlers.push(self.parse_lifecycle_handler()?);
+                self.consume_opt_semi();
             } else if self.match_kind(&TokenKind::Semi) {
                 continue;
             } else {
@@ -1729,6 +2419,103 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    /// Parse `on <event> { ... }` or `on <event>(param) { ... }` lifecycle handler.
+    fn parse_lifecycle_handler(
+        &mut self,
+    ) -> Result<crate::compiler::ast::LifecycleHandler, ParseError> {
+        use crate::compiler::ast::{LifecycleEvent, LifecycleHandler};
+
+        let start = self.expect(&TokenKind::KwOn, "Expected 'on'")?.span;
+        let (name_span, event_name) = self.expect_ident()?;
+
+        let event = LifecycleEvent::from_str(&event_name).ok_or_else(|| ParseError {
+            span: name_span,
+            message: format!(
+                "Unknown lifecycle event '{}'. Expected: start, listening, shutdown, drained, stop, reload, error",
+                event_name
+            ),
+        })?;
+
+        // Optional parameter: (ctx)
+        let param = if self.check(&TokenKind::LParen) {
+            self.next();
+            let (_, name) = self.expect_ident()?;
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after lifecycle event parameter",
+            )?;
+            Some(name)
+        } else {
+            None
+        };
+
+        let body = self.parse_block()?;
+
+        Ok(LifecycleHandler {
+            span: Span::join(start, body.span),
+            event,
+            param,
+            body,
+            local_count: 0,
+        })
+    }
+
+    /// Parse `resource <name> { start { ... } stop(<param>) { ... } }` declaration.
+    fn parse_resource_decl(&mut self) -> Result<crate::compiler::ast::ResourceDecl, ParseError> {
+        use crate::compiler::ast::{ResourceDecl, ResourceStopBlock};
+
+        let start = self
+            .expect(&TokenKind::KwResource, "Expected 'resource'")?
+            .span;
+        let (_, name) = self.expect_ident()?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after resource name")?;
+
+        // Must have `start { ... }`
+        let start_ident_span = self.peek().span;
+        let (_, start_kw) = self.expect_ident()?;
+        if start_kw != "start" {
+            return Err(ParseError {
+                span: start_ident_span,
+                message: format!(
+                    "Expected 'start' block inside resource, found '{}'",
+                    start_kw
+                ),
+            });
+        }
+        let start_body = self.parse_block()?;
+
+        // Optional `stop(<param>) { ... }`
+        let stop = if self.check_ident("stop") {
+            self.next(); // consume 'stop'
+            self.expect(&TokenKind::LParen, "Expected '(' after stop")?;
+            let (_, stop_param) = self.expect_ident()?;
+            self.expect(
+                &TokenKind::RParen,
+                "Expected ')' after stop parameter name",
+            )?;
+            let stop_body = self.parse_block()?;
+            Some(ResourceStopBlock {
+                param: stop_param,
+                body: stop_body,
+                local_count: 0,
+            })
+        } else {
+            None
+        };
+
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close resource")?
+            .span;
+
+        Ok(ResourceDecl {
+            span: Span::join(start, end),
+            name,
+            start_body,
+            start_local_count: 0,
+            stop,
+        })
     }
 
     /// Parse `group "/prefix" { ... }` inside server block.
@@ -1746,6 +2533,8 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "Expected '{' after group path")?;
 
         let new_prefix = join_path(parent_prefix, &group_path);
+        // lifecycle/resource vecs are not used in groups, but we need to pass them
+        let mut ignored_lc = Vec::new();
         self.parse_server_items(
             &new_prefix,
             parent_mw,
@@ -1753,6 +2542,7 @@ impl Parser {
             ws_routes,
             statics,
             global_mw,
+            &mut ignored_lc,
         )?;
 
         self.expect(&TokenKind::RBrace, "Expected '}' to close group")?;
@@ -1891,6 +2681,47 @@ impl Parser {
                     return Err(ParseError {
                         span: self.peek().span,
                         message: "Expected duration after 'heartbeat' (e.g. 15s, 500ms)".into(),
+                    });
+                }
+            }
+        }
+
+        // Optional `timeout <duration>` for per-route handler timeout
+        let mut timeout_ms: Option<u64> = None;
+        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "timeout") {
+            self.next(); // consume 'timeout'
+            match self.peek().kind.clone() {
+                TokenKind::Duration(v, unit) => {
+                    self.next();
+                    timeout_ms = Some(duration_to_ms(v, &unit));
+                }
+                TokenKind::Number(v) => {
+                    // bare number defaults to seconds
+                    self.next();
+                    timeout_ms = Some((v * 1000.0) as u64);
+                }
+                _ => {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "Expected duration after 'timeout' (e.g. 5s, 500ms)".into(),
+                    });
+                }
+            }
+        }
+
+        // Optional `max_body <number>` for per-route body size limit (bytes)
+        let mut max_body_size: Option<usize> = None;
+        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "max_body") {
+            self.next(); // consume 'max_body'
+            match self.peek().kind.clone() {
+                TokenKind::Number(v) => {
+                    self.next();
+                    max_body_size = Some(v as usize);
+                }
+                _ => {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "Expected number after 'max_body' (bytes)".into(),
                     });
                 }
             }
@@ -2038,6 +2869,8 @@ impl Parser {
             without_mw,
             providers,
             middleware_chain: Vec::new(), // populated by resolver
+            max_body_size,
+            timeout_ms,
         })
     }
 
@@ -2315,7 +3148,11 @@ impl Parser {
         }
 
         // Inject config params as `let param_name = null;`
+        // Skip `req` — it is always injected implicitly above.
         for p in params.iter().rev() {
+            if p.name == "req" {
+                continue;
+            }
             let stmt = Stmt::Let {
                 id: self.fresh_expr_id(),
                 span: body.span,
@@ -2336,17 +3173,33 @@ impl Parser {
         })
     }
 
-    /// Parse top-level `provide Name { body }` declaration.
-    /// `req` is implicitly available inside the body.
+    /// Parse top-level `provide Name { body }` or `provide Name(req) { body }` declaration.
+    /// `req` is implicitly available inside the body; an explicit `(req)` param is allowed for clarity.
     fn parse_provider_decl(&mut self) -> Result<ProviderDecl, ParseError> {
         let start = self
             .expect(&TokenKind::KwProvide, "Expected 'provide'")?
             .span;
         let (_, name) = self.expect_ident()?;
 
+        // Optional parameters: (req, ...)
+        let mut params = Vec::new();
+        if self.check(&TokenKind::LParen) {
+            self.next(); // consume '('
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    params.push(self.parse_param()?);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(&TokenKind::RParen, "Expected ')' after provider parameters")?;
+        }
+
         let mut body = self.parse_block()?;
 
-        // Inject implicit `req` as `let req = null;`
+        // Always inject `req` as `let req = null;` — it is filled by the runtime.
+        // The explicit `(req)` param is decorative only; `req` is always available.
         let stmt = Stmt::Let {
             id: self.fresh_expr_id(),
             span: body.span,
@@ -2640,6 +3493,11 @@ impl Parser {
                     message: "Functions cannot be declared inside another function or block. Define all functions at the top level".to_string(),
                 })
             }
+
+            TokenKind::KwIs => {
+                let stmt = self.parse_is_stmt()?;
+                Ok(stmt)
+            }
             _ => {
                 let start = self.peek().span;
                 let expr = self.parse_expr(0)?;
@@ -2700,6 +3558,16 @@ impl Parser {
             }
         };
         Ok(pattern)
+    }
+
+    fn parse_is_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let start = self.expect(&TokenKind::KwIs, "Expected 'is'")?.span;
+        let bool_expr = self.parse_expr(0)?;
+
+        Ok(Stmt::Is {
+            span: Span::join(start, bool_expr.span),
+            cond: bool_expr,
+        })
     }
 
     fn parse_match_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -3157,6 +4025,25 @@ impl Parser {
                 continue;
             }
 
+            // `expr is TypeName` — runtime type-check expression
+            if matches!(op, TokenKind::KwIs) {
+                let start = span_of(&left);
+                self.next(); // consume 'is'
+                // Accept identifiers and keywords that serve as type names
+                let t = self.next();
+                let (end, type_name) = match &t.kind {
+                    TokenKind::Ident(s) => (t.span, s.clone()),
+                    TokenKind::KwNull => (t.span, "null".to_string()),
+                    kind if kind.as_contextual_ident().is_some() => {
+                        (t.span, kind.as_contextual_ident().unwrap().to_string())
+                    }
+                    _ => return Err(self.error("Expected type name after 'is'")),
+                };
+                let span = Span::join(start, end);
+                left = self.mk_expr(span, ExprKind::IsType(Box::new(left), type_name));
+                continue;
+            }
+
             // consume operator and parse right
             let op_tok = self.next();
             let right = self.parse_expr(rbp)?;
@@ -3513,6 +4400,111 @@ impl Parser {
                     .span;
                 let span = Span::join(t.span, end);
                 Ok(self.mk_expr(span, ExprKind::Html(nodes)))
+            }
+
+            TokenKind::KwTrace => {
+                // trace.set_attribute(...) / trace.add_event(...) → treat as Ident
+                if self.check(&TokenKind::Dot) {
+                    Ok(self.mk_expr(t.span, ExprKind::Ident("trace".to_string())))
+                } else {
+                    // trace "Name" { body } → trace block (lexically-scoped span)
+                    let name = self.parse_expr(0)?;
+                    self.expect(&TokenKind::LBrace, "Expected '{' after trace block name")?;
+                    let mut stmts = Vec::new();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        stmts.push(self.parse_stmt()?);
+                    }
+                    let end = self
+                        .expect(&TokenKind::RBrace, "Expected '}' to close trace block")?
+                        .span;
+                    let body = Block {
+                        span: Span::join(t.span, end),
+                        stmts,
+                    };
+                    let span = Span::join(t.span, end);
+                    Ok(self.mk_expr(
+                        span,
+                        ExprKind::TraceBlock {
+                            name: Box::new(name),
+                            body,
+                        },
+                    ))
+                }
+            }
+
+            // `sh$"cmd {expr}"` — run-and-capture shell command
+            TokenKind::KwSh => {
+                if self.check(&TokenKind::Dot) {
+                    // sh.exec(...) — resolve as Ident so the Resource dispatch fires
+                    Ok(self.mk_expr(t.span, ExprKind::Ident("sh".to_string())))
+                } else if let TokenKind::IStr(_) = self.peek().kind.clone() {
+                    let istr_tok = self.next();
+                    if let TokenKind::IStr(s) = istr_tok.kind {
+                        // Parse as interpolated parts, then wrap as ShCmd
+                        let interp = self.parse_interp_str_expr(istr_tok.span, s)?;
+                        let parts = match interp.kind {
+                            ExprKind::InterpolatedStr(ps) => ps,
+                            other => vec![self.mk_expr(interp.span, other)],
+                        };
+                        let span = Span::join(t.span, istr_tok.span);
+                        Ok(self.mk_expr(
+                            span,
+                            ExprKind::ShCmd {
+                                parts,
+                                opts: crate::compiler::ast::ShCmdOpts::default(),
+                            },
+                        ))
+                    } else {
+                        unreachable!()
+                    }
+                } else {
+                    Err(ParseError {
+                        span: t.span,
+                        message: "Expected '$\"...\"' after 'sh' (e.g. sh$\"git status\")".into(),
+                    })
+                }
+            }
+
+            // `shell { cmd1; cmd2; }` — fail-fast sequential block
+            TokenKind::KwShell => {
+                self.expect(&TokenKind::LBrace, "Expected '{' after 'shell'")?;
+                let mut lines: Vec<Vec<crate::compiler::ast::Expr>> = Vec::new();
+                while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                    // Each command is an IStr (possibly with interpolations)
+                    if let TokenKind::IStr(_) = self.peek().kind.clone() {
+                        let istr_tok = self.next();
+                        if let TokenKind::IStr(s) = istr_tok.kind {
+                            let interp = self.parse_interp_str_expr(istr_tok.span, s)?;
+                            let parts = match interp.kind {
+                                ExprKind::InterpolatedStr(ps) => ps,
+                                other => vec![self.mk_expr(interp.span, other)],
+                            };
+                            lines.push(parts);
+                        }
+                    } else {
+                        // skip any non-IStr tokens (e.g., Str used as plain command)
+                        // Also handle plain Str tokens for commands without interpolation
+                        if let TokenKind::Str(s) = self.peek().kind.clone() {
+                            let str_tok = self.next();
+                            let part = self.mk_expr(str_tok.span, ExprKind::Str(s));
+                            lines.push(vec![part]);
+                        } else {
+                            // Unknown token in shell block — skip it
+                            self.next();
+                        }
+                    }
+                }
+                let end = self
+                    .expect(&TokenKind::RBrace, "Expected '}' to close shell block")?
+                    .span;
+                let span = Span::join(t.span, end);
+                Ok(self.mk_expr(
+                    span,
+                    ExprKind::ShBlock {
+                        lines,
+                        opts: crate::compiler::ast::ShCmdOpts::default(),
+                    },
+                ))
             }
 
             TokenKind::Bang => {
@@ -4270,6 +5262,9 @@ fn infix_bp(k: &TokenKind) -> Option<(u8, u8)> {
 
         // comparison
         TokenKind::Lt | TokenKind::Lte | TokenKind::Gt | TokenKind::Gte => Some((50, 51)),
+
+        // type check: expr is TypeName
+        TokenKind::KwIs => Some((45, 46)),
 
         // additive
         TokenKind::Plus | TokenKind::Minus => Some((60, 61)),

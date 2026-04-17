@@ -296,19 +296,19 @@ server {
   get "/customers?limit&offset" {
     let lim = to_number(limit ?? "20")
     let off = to_number(offset ?? "0")
-    let rows = customers_stmt.all([lim, off])
+    let rows = state.customers_stmt.all([lim, off])
     return json(rows)
   }
 
   get "/customer-by-id?id" {
-    let row = customer_by_id.get([id])
+    let row = state.customer_by_id.get([id])
     return json(row)
   }
 
   get "/search-customer?term" {
     let t = term ?? ""
     let pattern = $"%{t}%"
-    let rows = search_customer.all([pattern])
+    let rows = state.search_customer.all([pattern])
     return json(rows)
   }
 
@@ -317,7 +317,7 @@ server {
   get "/employees?limit&offset" {
     let lim = to_number(limit ?? "20")
     let off = to_number(offset ?? "0")
-    let rows = employees_stmt.all([lim, off])
+    let rows = state.employees_stmt.all([lim, off])
     return json(rows)
   }
 
@@ -334,12 +334,12 @@ server {
   get "/suppliers?limit&offset" {
     let lim = to_number(limit ?? "20")
     let off = to_number(offset ?? "0")
-    let rows = suppliers_stmt.all([lim, off])
+    let rows = state.suppliers_stmt.all([lim, off])
     return json(rows)
   }
 
   get "/supplier-by-id?id" {
-    let row = supplier_by_id.get([id])
+    let row = state.supplier_by_id.get([id])
     return json(row)
   }
 
@@ -348,7 +348,7 @@ server {
   get "/products?limit&offset" {
     let lim = to_number(limit ?? "20")
     let off = to_number(offset ?? "0")
-    let rows = products_stmt.all([lim, off])
+    let rows = state.products_stmt.all([lim, off])
     return json(rows)
   }
 
@@ -363,7 +363,7 @@ server {
   get "/search-product?term" {
     let t = term ?? ""
     let pattern = $"%{t}%"
-    let rows = search_product.all([pattern])
+    let rows = state.search_product.all([pattern])
     return json(rows)
   }
 
@@ -372,23 +372,23 @@ server {
   get "/orders-with-details?limit&offset" {
     let lim = to_number(limit ?? "20")
     let off = to_number(offset ?? "0")
-    let rows = orders_with_details.all([lim, off])
+    let rows = state.orders_with_details.all([lim, off])
     return json(rows)
   }
 
   get "/order-with-details?id" {
-    let rows = order_by_id.all([id])
+    let rows = state.order_by_id.all([id])
     return json(rows)
   }
 
   get "/order-with-details-and-products?id" {
-    let order_rows = order_by_id.all([id])
+    let order_rows = state.order_by_id.all([id])
     if order_rows.len() == 0 {
       return json({ error: "Not found" })
     }
     let order = order_rows[0]
 
-    let rows = order_details_with_products.all([id])
+    let rows = state.order_details_with_products.all([id])
     let enriched = []
     for r in rows {
       enriched.push({

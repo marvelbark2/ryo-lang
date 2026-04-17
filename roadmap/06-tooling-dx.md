@@ -460,23 +460,26 @@ ryo debug app.ryo       # Start with debugger attached
 
 ### 8.2 Language Server Protocol (LSP)
 
-`ryo lsp` implements LSP 3.17. All LSP features:
+`ryo lsp` implements LSP 3.17. Capability status:
 
-| Feature           | Implementation                                             |
-| ----------------- | ---------------------------------------------------------- |
-| Diagnostics       | Type errors, lint warnings pushed on every save            |
-| Completions       | Context-aware: local vars, imports, stdlib, route patterns |
-| Hover             | Type information, documentation                            |
-| Go-to-definition  | Cross-file navigation                                      |
-| Find references   | All usages of a symbol                                     |
-| Rename            | Safe cross-file rename                                     |
-| Code actions      | Quick fixes for common errors                              |
-| Signature help    | Function parameter hints                                   |
-| Document symbols  | Outline view (functions, types, routes)                    |
-| Workspace symbols | Cross-file symbol search                                   |
-| Semantic tokens   | Rich syntax highlighting                                   |
-| Formatting        | Full file or range formatting                              |
-| Inlay hints       | Inferred types inline                                      |
+| Feature               | Status    | Notes                                                                |
+| --------------------- | --------- | -------------------------------------------------------------------- |
+| Diagnostics           | ✅ Shipped | Lex/parse/resolve errors pushed on every save                        |
+| Completions           | ✅ Shipped | Context-aware: locals, imports, stdlib, dot-chains, stores, snippets |
+| Hover                 | ✅ Shipped | Keywords, builtins, variables with type hints                        |
+| Go-to-definition      | ✅ Shipped | Functions, structs, variables, stores, middleware, providers         |
+| Find references       | ✅ Shipped | Scope-aware, skips strings/comments                                  |
+| Rename                | ✅ Shipped | Scope-aware with prepare-rename validation                           |
+| Signature help        | ✅ Shipped | Nested call + multiline aware, builtins + user functions + stores    |
+| Document symbols      | ✅ Shipped | Functions, structs, routes, stores (queries/actions), schedules      |
+| Document highlight    | ✅ Shipped | Write/read distinction at definition vs usage sites                  |
+| Semantic tokens       | ✅ Shipped | Keywords, functions, variables, strings, numbers, operators          |
+| Formatting            | ✅ Shipped | Full file formatting with UTF-16 correctness                         |
+| Folding ranges        | ✅ Shipped | Brace-based, string/comment aware                                    |
+| Inlay hints           | ✅ Shipped | Parameter name hints at call sites, variable type hints              |
+| Code actions          | 🔜 Planned | Server-side quick fixes                                              |
+| Workspace symbols     | 🔜 Planned | Cross-file symbol search                                             |
+| Cross-file references | 🔜 Planned | Requires workspace symbol index                                      |
 
 ### 8.3 Neovim
 

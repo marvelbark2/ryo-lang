@@ -110,6 +110,11 @@ fn write(path, content) {
   __file_write_all(path, content)
 }
 
+// Write raw bytes to a file (overwrites if it exists).
+fn write_bytes(path, b) {
+  __file_write_bytes(path, b)
+}
+
 // Append to file (creates if missing).
 fn append(path, content) {
   __file_append_all(path, content)

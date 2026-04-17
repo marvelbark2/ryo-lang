@@ -2,291 +2,214 @@
 //
 // Central dispatch for `receiver.method(args…)` calls on Ryo values.
 //
-// To add a new method:
-//   1. Pick the right section (string / list / map / number).
-//   2. Add a match arm with the method name.
-//   3. Validate arity, extract args, return Ok(Value) or Err(String).
+// Method metadata (names, arity, docs, signatures) lives in `method.rs`.
+// This file contains only the execution logic.
 //
-// The dispatcher is used by both the tree-walk executor and the bytecode VM,
-// so any method added here is available everywhere automatically.
+// To add a new method:
+//   1. Add a variant + metadata in method.rs (the enum table).
+//   2. Add the execution arm in the right `exec_*` function below.
+//   That's it — resolver + LSP pick it up automatically.
 // ────────────────────────────────────────────────────────────────────────────
 
+use super::method::{self, BytesMethod, ListMethod, MapMethod, NumberMethod, StrMethod};
 use super::value::{RyoMap, Value};
+use base64::{Engine as _, engine::general_purpose};
 use std::sync::Arc;
 
 /// Call `method` on `receiver` with the given `args`.
 ///
 /// Returns `Ok(value)` on success, `Err(message)` on failure.
-/// Mutating list methods (push, set) modify the list in place and return Null.
-pub fn call_method(receiver: &Value, method: &str, args: &[Value]) -> Result<Value, String> {
+/// Mutating methods modify the receiver in place and return Null.
+pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Result<Value, String> {
     // ── Mutating list methods (in-place) ────────────────────────────────
-    if is_mutating_list_method(method)
-        && let Some(mut list) = receiver.as_list_mut()
-    {
-        let result = call_list_method_mut(&mut list, method, args);
-        // Tier 1 promotion: if we pushed/set a gc-container, register the parent.
-        if needs_promotion_list(method, args) {
-            drop(list);
-            receiver.gc_promote();
+    if let Some(m) = ListMethod::from_name(method_name) {
+        if m.is_mutating() {
+            // Use checked accessor: fails on frozen (server state) values
+            if let Some(check) = receiver.as_list_mut_checked() {
+                match check {
+                    Ok(mut list) => {
+                        let result = exec_list_mut(&mut list, m, args);
+                        if needs_gc_promotion_list(m, args) {
+                            drop(list);
+                            receiver.gc_promote();
+                        }
+                        return result;
+                    }
+                    Err(_frozen) => {
+                        return Err(format!(
+                            "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
+                        ));
+                    }
+                }
+            }
         }
-        return result;
     }
 
     // ── Mutating map methods (in-place) ─────────────────────────────────
-    if is_mutating_map_method(method)
-        && let Some(mut map) = receiver.as_map_mut()
-    {
-        let result = call_map_method_mut(&mut map, method, args);
-        // Tier 1 promotion: if we inserted a gc-container, register the parent.
-        if needs_promotion_map(method, args) {
-            drop(map);
-            receiver.gc_promote();
+    if let Some(m) = MapMethod::from_name(method_name) {
+        if m.is_mutating() {
+            // Use checked accessor: fails on frozen (server state) values
+            if let Some(check) = receiver.as_map_mut_checked() {
+                match check {
+                    Ok(mut map) => {
+                        let result = exec_map_mut(&mut map, m, args);
+                        if needs_gc_promotion_map(m, args) {
+                            drop(map);
+                            receiver.gc_promote();
+                        }
+                        return result;
+                    }
+                    Err(_frozen) => {
+                        return Err(format!(
+                            "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
+                        ));
+                    }
+                }
+            }
         }
-        return result;
     }
 
     // ── String methods ──────────────────────────────────────────────────
     if let Some(s) = receiver.as_str_val() {
-        return call_str_method(s, method, args);
+        return match StrMethod::from_name(method_name) {
+            Some(m) => exec_str(s, m, args),
+            None => Err(format!("No method '{method_name}' on String")),
+        };
     }
 
     // ── List methods (read-only) ────────────────────────────────────────
     if let Some(list) = receiver.as_list() {
-        return call_list_method(&list, method, args);
+        return match ListMethod::from_name(method_name) {
+            Some(m) => exec_list(&list, m, args),
+            None => Err(format!("No method '{method_name}' on List")),
+        };
     }
 
-    // ── Map methods ─────────────────────────────────────────────────────
+    // ── Map methods (read-only) ─────────────────────────────────────────
     if let Some(map) = receiver.as_map() {
-        return call_map_method(&map, method, args);
+        return match MapMethod::from_name(method_name) {
+            Some(m) => exec_map(&map, m, args),
+            None => Err(format!("No method '{method_name}' on Map")),
+        };
     }
 
     // ── Number methods ──────────────────────────────────────────────────
     if let Some(n) = receiver.as_number() {
-        return call_number_method(n, method, args);
+        return match NumberMethod::from_name(method_name) {
+            Some(m) => exec_number(n, m, args),
+            None => Err(format!("No method '{method_name}' on Number")),
+        };
     }
 
-    Err(format!("No method '{method}' on value {:?}", receiver))
+    // ── Bytes methods ────────────────────────────────────────────────────
+    if let Some(b) = receiver.as_bytes_val() {
+        return match BytesMethod::from_name(method_name) {
+            Some(m) => exec_bytes(b, m, args),
+            None => Err(format!("No method '{method_name}' on Bytes")),
+        };
+    }
+
+    Err(format!("No method '{method_name}' on value {:?}", receiver))
 }
 
-fn is_mutating_list_method(method: &str) -> bool {
-    matches!(method, "push" | "set")
-}
+// ─── GC promotion checks ───────────────────────────────────────────────────
 
-fn is_mutating_map_method(method: &str) -> bool {
-    matches!(method, "insert")
-}
-
-/// Check if a list mutation just inserted a gc-container value.
-fn needs_promotion_list(method: &str, args: &[Value]) -> bool {
-    match method {
-        "push" => args.first().is_some_and(|v| v.is_gc_container_value()),
-        "set" => args.get(1).is_some_and(|v| v.is_gc_container_value()),
+fn needs_gc_promotion_list(m: ListMethod, args: &[Value]) -> bool {
+    match m {
+        ListMethod::Push => args.first().is_some_and(|v| v.is_gc_container_value()),
+        ListMethod::Set => args.get(1).is_some_and(|v| v.is_gc_container_value()),
         _ => false,
     }
 }
 
-/// Check if a map mutation just inserted a gc-container value.
-fn needs_promotion_map(_method: &str, args: &[Value]) -> bool {
-    // "insert" takes (key, value) — check the value (args[1])
-    args.get(1).is_some_and(|v| v.is_gc_container_value())
-}
-
-fn call_map_method_mut(map: &mut RyoMap, method: &str, args: &[Value]) -> Result<Value, String> {
-    match method {
-        "insert" => {
-            arity(method, 2, args)?;
-            let key = require_str("insert", &args[0])?;
-            map.insert(Arc::from(key), args[1].clone());
-            Ok(Value::null())
-        }
-        _ => Err(format!("No mutating method '{method}' on Map")),
+fn needs_gc_promotion_map(m: MapMethod, args: &[Value]) -> bool {
+    match m {
+        MapMethod::Insert => args.get(1).is_some_and(|v| v.is_gc_container_value()),
+        _ => false,
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// String methods
+// String method execution
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_str_method(s: &str, method: &str, args: &[Value]) -> Result<Value, String> {
-    match method {
-        // ── str.len() → number ──────────────────────────────────────────
-        "len" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(s.chars().count() as f64))
+fn exec_str(s: &str, m: StrMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        StrMethod::Len => Ok(Value::number(s.chars().count() as f64)),
+        StrMethod::IsEmpty => Ok(Value::bool_(s.is_empty())),
+        StrMethod::Contains => Ok(Value::bool_(s.contains(require_str(m.name(), &args[0])?))),
+        StrMethod::StartsWith => Ok(Value::bool_(
+            s.starts_with(require_str(m.name(), &args[0])?),
+        )),
+        StrMethod::EndsWith => Ok(Value::bool_(s.ends_with(require_str(m.name(), &args[0])?))),
+        StrMethod::Trim => Ok(Value::str(s.trim())),
+        StrMethod::ToUpper => Ok(Value::str(s.to_uppercase())),
+        StrMethod::ToLower => Ok(Value::str(s.to_lowercase())),
+        StrMethod::Split => {
+            let delim = require_str(m.name(), &args[0])?;
+            Ok(Value::list(s.split(delim).map(Value::str).collect()))
         }
-
-        // ── str.is_empty() → bool ──────────────────────────────────────
-        "is_empty" => {
-            arity(method, 0, args)?;
-            Ok(Value::bool_(s.is_empty()))
-        }
-
-        // ── str.contains(sub) → bool ───────────────────────────────────
-        "contains" => {
-            arity(method, 1, args)?;
-            let sub = require_str("contains", &args[0])?;
-            Ok(Value::bool_(s.contains(sub)))
-        }
-
-        // ── str.starts_with(prefix) → bool ─────────────────────────────
-        "starts_with" => {
-            arity(method, 1, args)?;
-            let pfx = require_str("starts_with", &args[0])?;
-            Ok(Value::bool_(s.starts_with(pfx)))
-        }
-
-        // ── str.ends_with(suffix) → bool ───────────────────────────────
-        "ends_with" => {
-            arity(method, 1, args)?;
-            let sfx = require_str("ends_with", &args[0])?;
-            Ok(Value::bool_(s.ends_with(sfx)))
-        }
-
-        // ── str.trim() → string ────────────────────────────────────────
-        "trim" => {
-            arity(method, 0, args)?;
-            Ok(Value::str(s.trim()))
-        }
-
-        // ── str.to_upper() → string ────────────────────────────────────
-        "to_upper" => {
-            arity(method, 0, args)?;
-            Ok(Value::str(s.to_uppercase()))
-        }
-
-        // ── str.to_lower() → string ────────────────────────────────────
-        "to_lower" => {
-            arity(method, 0, args)?;
-            Ok(Value::str(s.to_lowercase()))
-        }
-
-        // ── str.split(delim) → [string] ────────────────────────────────
-        "split" => {
-            arity(method, 1, args)?;
-            let delim = require_str("split", &args[0])?;
-            let parts: Vec<Value> = s.split(delim).map(Value::str).collect();
-            Ok(Value::list(parts))
-        }
-
-        // ── str.replace(from, to) → string ─────────────────────────────
-        "replace" => {
-            arity(method, 2, args)?;
-            let from = require_str("replace", &args[0])?;
-            let to = require_str("replace", &args[1])?;
+        StrMethod::Replace => {
+            let from = require_str(m.name(), &args[0])?;
+            let to = require_str(m.name(), &args[1])?;
             Ok(Value::str(s.replace(from, to)))
         }
-
-        // ── str.slice(start, end?) → string ────────────────────────────
-        "slice" => {
-            if args.is_empty() || args.len() > 2 {
-                return Err("slice() expects 1 or 2 arguments".into());
-            }
-            let start = require_usize("slice", &args[0])?;
+        StrMethod::Slice => {
+            let start = require_usize(m.name(), &args[0])?;
             let chars: Vec<char> = s.chars().collect();
             let end = if args.len() == 2 {
-                require_usize("slice", &args[1])?.min(chars.len())
+                require_usize(m.name(), &args[1])?.min(chars.len())
             } else {
                 chars.len()
             };
             if start > end || start > chars.len() {
                 return Ok(Value::str(""));
             }
-            let result: String = chars[start..end].iter().collect();
-            Ok(Value::str(result))
+            Ok(Value::str(chars[start..end].iter().collect::<String>()))
         }
-
-        // ── str.index_of(sub) → number | null ──────────────────────────
-        "index_of" => {
-            arity(method, 1, args)?;
-            let sub = require_str("index_of", &args[0])?;
+        StrMethod::IndexOf => {
+            let sub = require_str(m.name(), &args[0])?;
             match s.find(sub) {
-                Some(byte_pos) => {
-                    let char_pos = s[..byte_pos].chars().count();
-                    Ok(Value::number(char_pos as f64))
-                }
+                Some(byte_pos) => Ok(Value::number(s[..byte_pos].chars().count() as f64)),
                 None => Ok(Value::null()),
             }
         }
-
-        // ── str.to_int() → number ──────────────────────────────────────
-        "to_int" => {
-            arity(method, 0, args)?;
-            s.parse::<i64>()
-                .map(|n| Value::number(n as f64))
-                .map_err(|_| "Cannot convert string to integer".into())
-        }
-
-        // ── str.to_float() → number ────────────────────────────────────
-        "to_float" => {
-            arity(method, 0, args)?;
-            s.parse::<f64>()
-                .map(Value::number)
-                .map_err(|_| "Cannot convert string to float".into())
-        }
-
-        // ── str.chars() → [string] ─────────────────────────────────────
-        "chars" => {
-            arity(method, 0, args)?;
-            let chars: Vec<Value> = s.chars().map(|c| Value::str(c.to_string())).collect();
-            Ok(Value::list(chars))
-        }
-
-        _ => Err(format!("No method '{method}' on String")),
+        StrMethod::ToInt => s
+            .parse::<i64>()
+            .map(|n| Value::number(n as f64))
+            .map_err(|_| "Cannot convert string to integer".into()),
+        StrMethod::ToFloat => s
+            .parse::<f64>()
+            .map(Value::number)
+            .map_err(|_| "Cannot convert string to float".into()),
+        StrMethod::Chars => Ok(Value::list(
+            s.chars().map(|c| Value::str(c.to_string())).collect(),
+        )),
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// List methods
+// List method execution (read-only)
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_list_method(list: &[Value], method: &str, args: &[Value]) -> Result<Value, String> {
-    match method {
-        // ── list.len() → number ─────────────────────────────────────────
-        "len" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(list.len() as f64))
-        }
-
-        // ── list.is_empty() → bool ─────────────────────────────────────
-        "is_empty" => {
-            arity(method, 0, args)?;
-            Ok(Value::bool_(list.is_empty()))
-        }
-
-        // ── list.first() → value | null ─────────────────────────────────
-        "first" => {
-            arity(method, 0, args)?;
-            Ok(list.first().cloned().unwrap_or(Value::null()))
-        }
-
-        // ── list.last() → value | null ──────────────────────────────────
-        "last" => {
-            arity(method, 0, args)?;
-            Ok(list.last().cloned().unwrap_or(Value::null()))
-        }
-
-        // ── list.contains(value) → bool ─────────────────────────────────
-        "contains" => {
-            arity(method, 1, args)?;
-            Ok(Value::bool_(list.contains(&args[0])))
-        }
-
-        // ── list.reverse() → [value] ───────────────────────────────────
-        "reverse" => {
-            arity(method, 0, args)?;
+fn exec_list(list: &[Value], m: ListMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        ListMethod::Len => Ok(Value::number(list.len() as f64)),
+        ListMethod::IsEmpty => Ok(Value::bool_(list.is_empty())),
+        ListMethod::First => Ok(list.first().cloned().unwrap_or(Value::null())),
+        ListMethod::Last => Ok(list.last().cloned().unwrap_or(Value::null())),
+        ListMethod::Contains => Ok(Value::bool_(list.contains(&args[0]))),
+        ListMethod::Reverse => {
             let mut rev = list.to_vec();
             rev.reverse();
             Ok(Value::list(rev))
         }
-
-        // ── list.slice(start, end?) → [value] ──────────────────────────
-        "slice" => {
-            if args.is_empty() || args.len() > 2 {
-                return Err("slice() expects 1 or 2 arguments".into());
-            }
-            let start = require_usize("slice", &args[0])?;
+        ListMethod::Slice => {
+            let start = require_usize(m.name(), &args[0])?;
             let end = if args.len() == 2 {
-                require_usize("slice", &args[1])?.min(list.len())
+                require_usize(m.name(), &args[1])?.min(list.len())
             } else {
                 list.len()
             };
@@ -295,29 +218,18 @@ fn call_list_method(list: &[Value], method: &str, args: &[Value]) -> Result<Valu
             }
             Ok(Value::list(list[start..end].to_vec()))
         }
-
-        // ── list.join(sep) → string ────────────────────────────────────
-        "join" => {
-            arity(method, 1, args)?;
-            let sep = require_str("join", &args[0])?;
+        ListMethod::Join => {
+            let sep = require_str(m.name(), &args[0])?;
             let parts: Vec<String> = list.iter().map(|v| v.stringify()).collect();
             Ok(Value::str(parts.join(sep)))
         }
-
-        // ── list.index_of(value) → number | null ───────────────────────
-        "index_of" => {
-            arity(method, 1, args)?;
-            match list.iter().position(|v| v == &args[0]) {
-                Some(i) => Ok(Value::number(i as f64)),
-                None => Ok(Value::null()),
-            }
-        }
-
-        // ── list.flat() → [value] ─────────────────────────────────────
-        "flat" => {
-            arity(method, 0, args)?;
+        ListMethod::IndexOf => match list.iter().position(|v| v == &args[0]) {
+            Some(i) => Ok(Value::number(i as f64)),
+            None => Ok(Value::null()),
+        },
+        ListMethod::Flat => {
             let mut out = Vec::new();
-            for item in list.iter() {
+            for item in list {
                 if let Some(inner) = item.as_list() {
                     out.extend(inner.iter().cloned());
                 } else {
@@ -326,168 +238,214 @@ fn call_list_method(list: &[Value], method: &str, args: &[Value]) -> Result<Valu
             }
             Ok(Value::list(out))
         }
-
-        "remove" => {
-            arity(method, 1, args)?;
-            let mut out = Vec::new();
-            for item in list.iter() {
-                if item != &args[0] {
-                    out.push(item.clone());
-                }
-            }
+        ListMethod::Remove => {
+            let out: Vec<Value> = list.iter().filter(|v| *v != &args[0]).cloned().collect();
             Ok(Value::list(out))
         }
-
-        "pop" => {
-            arity(method, 0, args)?;
+        ListMethod::Pop => {
             if let Some((last, rest)) = list.split_last() {
                 Ok(Value::list(vec![Value::list(rest.to_vec()), last.clone()]))
             } else {
                 Ok(Value::list(vec![Value::list(vec![]), Value::null()]))
             }
         }
-        _ => Err(format!("No method '{method}' on List")),
+        // Mutating variants handled by exec_list_mut; unreachable here.
+        ListMethod::Push | ListMethod::Set | ListMethod::Clear => {
+            Err(format!("'{name}' requires a mutable list", name = m.name()))
+        }
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// List methods (mutating — modify in place, return Null)
+// List method execution (mutating — modify in place, return Null)
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_list_method_mut(
-    list: &mut Vec<Value>,
-    method: &str,
-    args: &[Value],
-) -> Result<Value, String> {
-    match method {
-        // ── list.push(value) → null (appends in place) ──────────────────
-        "push" => {
-            arity(method, 1, args)?;
+fn exec_list_mut(list: &mut Vec<Value>, m: ListMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        ListMethod::Push => {
             list.push(args[0].clone());
             Ok(Value::null())
         }
-
-        // ── list.set(index, value) → null (sets/extends in place) ───────
-        "set" => {
-            arity(method, 2, args)?;
-            let index = require_usize("set", &args[0])?;
-            // Extend with nulls if needed
+        ListMethod::Set => {
+            let index = require_usize(m.name(), &args[0])?;
             if index >= list.len() {
                 list.resize(index + 1, Value::null());
             }
             list[index] = args[1].clone();
             Ok(Value::null())
         }
-
-        _ => Err(format!("No mutating method '{method}' on List")),
+        ListMethod::Clear => {
+            list.clear();
+            Ok(Value::null())
+        }
+        _ => Err(format!("No mutating method '{}' on List", m.name())),
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Map methods
+// Map method execution (read-only)
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_map_method(map: &RyoMap, method: &str, args: &[Value]) -> Result<Value, String> {
-    match method {
-        // ── map.len() → number ──────────────────────────────────────────
-        "len" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(map.len() as f64))
-        }
-
-        // ── map.is_empty() → bool ──────────────────────────────────────
-        "is_empty" => {
-            arity(method, 0, args)?;
-            Ok(Value::bool_(map.is_empty()))
-        }
-
-        // ── map.keys() → [string] ──────────────────────────────────────
-        "keys" => {
-            arity(method, 0, args)?;
-            let keys: Vec<Value> = map
-                .keys()
+fn exec_map(map: &RyoMap, m: MapMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        MapMethod::Len => Ok(Value::number(map.len() as f64)),
+        MapMethod::IsEmpty => Ok(Value::bool_(map.is_empty())),
+        MapMethod::Keys => Ok(Value::list(
+            map.keys()
                 .map(|k: &Arc<str>| Value::str(k.as_ref()))
-                .collect();
-            Ok(Value::list(keys))
-        }
-
-        // ── map.values() → [value] ─────────────────────────────────────
-        "values" => {
-            arity(method, 0, args)?;
-            let vals: Vec<Value> = map.values().cloned().collect();
-            Ok(Value::list(vals))
-        }
-
-        // ── map.has(key) → bool ─────────────────────────────────────────
-        "has" => {
-            arity(method, 1, args)?;
-            let key = require_str("has", &args[0])?;
+                .collect(),
+        )),
+        MapMethod::Values => Ok(Value::list(map.values().cloned().collect())),
+        MapMethod::Has => {
+            let key = require_str(m.name(), &args[0])?;
             Ok(Value::bool_(map.contains_key(key)))
         }
-
-        // ── map.get(key, default?) → value ──────────────────────────────
-        "get_key" => {
-            if args.is_empty() || args.len() > 2 {
-                return Err("get() expects 1 or 2 arguments".into());
-            }
-            let key = require_str("get_key", &args[0])?;
+        MapMethod::GetKey => {
+            let key = require_str(m.name(), &args[0])?;
             let default = args.get(1).cloned().unwrap_or(Value::null());
             Ok(map.get(key).cloned().unwrap_or(default))
         }
-
-        // ── map.entries() → [[key, value]] ──────────────────────────────
-        "entries" => {
-            arity(method, 0, args)?;
-            let entries: Vec<Value> = map
-                .iter()
+        MapMethod::Entries => Ok(Value::list(
+            map.iter()
                 .map(|(k, v): (&Arc<str>, &Value)| {
                     Value::list(vec![Value::str(k.as_ref()), v.clone()])
                 })
-                .collect();
-            Ok(Value::list(entries))
+                .collect(),
+        )),
+        // Mutating variants handled by exec_map_mut; unreachable here.
+        MapMethod::Insert | MapMethod::Remove => {
+            Err(format!("'{name}' requires a mutable map", name = m.name()))
         }
-
-        _ => Err(format!("No method '{method}' on Map")),
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Number methods
+// Map method execution (mutating)
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn call_number_method(n: f64, method: &str, args: &[Value]) -> Result<Value, String> {
-    match method {
-        // ── num.abs() → number ──────────────────────────────────────────
-        "abs" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(n.abs()))
+fn exec_map_mut(map: &mut RyoMap, m: MapMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        MapMethod::Insert => {
+            let key = require_str(m.name(), &args[0])?;
+            map.insert(Arc::from(key), args[1].clone());
+            Ok(Value::null())
+        }
+        MapMethod::Remove => {
+            let key = require_str(m.name(), &args[0])?;
+            map.remove(key);
+            Ok(Value::null())
+        }
+        _ => Err(format!("No mutating method '{}' on Map", m.name())),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Number method execution
+// ═══════════════════════════════════════════════════════════════════════════
+
+fn exec_number(n: f64, m: NumberMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        NumberMethod::Abs => Ok(Value::number(n.abs())),
+        NumberMethod::Floor => Ok(Value::number(n.floor())),
+        NumberMethod::Ceil => Ok(Value::number(n.ceil())),
+        NumberMethod::Round => Ok(Value::number(n.round())),
+        NumberMethod::ToStr => Ok(Value::str(n.to_string())),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Bytes method execution
+// ═══════════════════════════════════════════════════════════════════════════
+
+fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String> {
+    ck(m.name(), m.arity(), args)?;
+    match m {
+        BytesMethod::Len => Ok(Value::number(b.len() as f64)),
+
+        BytesMethod::IsEmpty => Ok(Value::bool_(b.is_empty())),
+
+        BytesMethod::At => {
+            let len = b.len() as isize;
+            let i = args[0].as_number().map(|n| n as isize).unwrap_or(0);
+            let idx = if i < 0 {
+                (len + i).max(0) as usize
+            } else {
+                i as usize
+            };
+            Ok(match b.get(idx) {
+                Some(&byte) => Value::number(byte as f64),
+                None => Value::null(),
+            })
         }
 
-        // ── num.floor() → number ────────────────────────────────────────
-        "floor" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(n.floor()))
+        BytesMethod::Slice => {
+            let len = b.len() as isize;
+            let start = args[0].as_number().map(|n| n as isize).unwrap_or(0);
+            let end = args
+                .get(1)
+                .and_then(|v| v.as_number())
+                .map(|n| n as isize)
+                .unwrap_or(len);
+            let start = clamp_idx(start, len);
+            let end = clamp_idx(end, len).max(start);
+            Ok(Value::bytes(b[start..end].to_vec()))
         }
 
-        // ── num.ceil() → number ─────────────────────────────────────────
-        "ceil" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(n.ceil()))
+        BytesMethod::Concat => {
+            let other = args[0]
+                .as_bytes_val()
+                .ok_or_else(|| "concat() expects a bytes argument".to_string())?;
+            let mut out = b.to_vec();
+            out.extend_from_slice(other);
+            Ok(Value::bytes(out))
         }
 
-        // ── num.round() → number ────────────────────────────────────────
-        "round" => {
-            arity(method, 0, args)?;
-            Ok(Value::number(n.round()))
+        BytesMethod::StartsWith => {
+            let prefix = args[0]
+                .as_bytes_val()
+                .ok_or_else(|| "starts_with() expects a bytes argument".to_string())?;
+            Ok(Value::bool_(b.starts_with(prefix)))
         }
 
-        // ── num.to_str() → string ──────────────────────────────────────
-        "to_str" => {
-            arity(method, 0, args)?;
-            Ok(Value::str(n.to_string()))
+        BytesMethod::EndsWith => {
+            let suffix = args[0]
+                .as_bytes_val()
+                .ok_or_else(|| "ends_with() expects a bytes argument".to_string())?;
+            Ok(Value::bool_(b.ends_with(suffix)))
         }
 
-        _ => Err(format!("No method '{method}' on Number")),
+        BytesMethod::Eq => {
+            let other = args[0]
+                .as_bytes_val()
+                .ok_or_else(|| "eq() expects a bytes argument".to_string())?;
+            if b.len() != other.len() {
+                return Ok(Value::bool_(false));
+            }
+            // Constant-time comparison
+            let diff = b
+                .iter()
+                .zip(other.iter())
+                .fold(0u8, |acc, (x, y)| acc | (x ^ y));
+            Ok(Value::bool_(diff == 0))
+        }
+
+        BytesMethod::ToHex => Ok(Value::str(hex::encode(b))),
+
+        BytesMethod::ToB64 => Ok(Value::str(general_purpose::STANDARD.encode(b))),
+
+        BytesMethod::ToB64Url => Ok(Value::str(general_purpose::URL_SAFE_NO_PAD.encode(b))),
+
+        BytesMethod::ToStr => std::str::from_utf8(b)
+            .map(|s| Value::str(s))
+            .map_err(|e| format!("to_str(): not valid UTF-8: {e}")),
+
+        BytesMethod::ToList => Ok(Value::list(
+            b.iter().map(|&byte| Value::number(byte as f64)).collect(),
+        )),
     }
 }
 
@@ -495,16 +453,9 @@ fn call_number_method(n: f64, method: &str, args: &[Value]) -> Result<Value, Str
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Validate exact argument count.
-fn arity(method: &str, expected: usize, args: &[Value]) -> Result<(), String> {
-    if args.len() != expected {
-        Err(format!(
-            "{method}() expects {expected} argument(s), got {}",
-            args.len()
-        ))
-    } else {
-        Ok(())
-    }
+/// Validate argument count using the enum's arity.
+fn ck(name: &str, arity: (usize, usize), args: &[Value]) -> Result<(), String> {
+    method::check_arity(name, arity, args.len())
 }
 
 /// Extract a &str from a Value, or error.
@@ -518,4 +469,14 @@ fn require_usize(method: &str, val: &Value) -> Result<usize, String> {
     val.as_number()
         .map(|n| n as usize)
         .ok_or_else(|| format!("{method}() expects a number argument"))
+}
+
+/// Clamp a possibly-negative slice index into `[0, len]`.
+#[inline]
+fn clamp_idx(i: isize, len: isize) -> usize {
+    if i < 0 {
+        (len + i).max(0) as usize
+    } else {
+        i.min(len) as usize
+    }
 }

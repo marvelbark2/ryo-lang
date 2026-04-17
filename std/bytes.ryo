@@ -1,0 +1,43 @@
+// ─── std/bytes ────────────────────────────────────────────────
+// Factory functions for constructing bytes values.
+// Import as a module alias to get the bytes.from_*() namespace:
+//
+//   import bytes from "std/bytes"
+//   let b = bytes.from_hex("deadbeef")
+//   let c = bytes.from_b64("aGVsbG8=")
+//
+// The bytes() builtin constructor still works as before:
+//   let b = bytes("hello")      // str → UTF-8
+//   let b = bytes([0, 1, 2])    // list of 0–255
+//   let b = bytes(8)            // zero-filled buffer
+// ──────────────────────────────────────────────────────────────
+
+// Decode a hex string into bytes.
+//   bytes.from_hex("deadbeef") → <bytes len=4>
+fn from_hex(s) {
+  return __bytes_from_hex(s)
+}
+
+// Decode standard Base64 (with padding) into bytes.
+//   bytes.from_b64("aGVsbG8=") → <bytes len=5>
+fn from_b64(s) {
+  return __bytes_from_b64(s)
+}
+
+// Decode URL-safe Base64 (no padding) into bytes.
+//   bytes.from_b64url("aGVsbG8gd29ybGQ") → <bytes len=11>
+fn from_b64url(s) {
+  return __bytes_from_b64url(s)
+}
+
+// UTF-8 encode a string into bytes.
+//   bytes.from_str("hello") → <bytes len=5>
+fn from_str(s) {
+  return __bytes_from_str(s)
+}
+
+// Build bytes from a list of integers (0–255).
+//   bytes.from_list([104, 105]) → <bytes len=2>
+fn from_list(lst) {
+  return __bytes_from_list(lst)
+}

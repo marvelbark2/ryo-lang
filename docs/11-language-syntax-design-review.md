@@ -1,5 +1,8 @@
 # Whole-Language Syntax and DX Review for Ryo
 
+> **Historical design review.** This document captures the original syntax review and discussion.
+> Actual implemented behavior is defined by `ryo_test_files/` and `tests/` — see [docs/00-source-of-truth.md](00-source-of-truth.md).
+
 ## Abstract
 
 Ryo has a strong identity: it is clearly trying to be a web-first language rather than a general-purpose language with a web framework bolted on. That is visible in the presence of first-class server blocks, HTML blocks, streams, events, route declarations, typed request validation, and domain-oriented syntax for common web tasks.

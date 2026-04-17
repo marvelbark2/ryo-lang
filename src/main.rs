@@ -123,6 +123,14 @@ async fn execute_path(
     let resolver = Arc::new(resolver);
     let router = Arc::new(routes::Router::compile(&program));
 
+    // Boot config services for the call context
+    ryo::runtime::config_registry::clear();
+    for cfg in &program.configs {
+        if let Ok(svc) = ryo::runtime::config_registry::build_from_decl(cfg) {
+            ryo::runtime::config_registry::register(svc);
+        }
+    }
+
     let method_h = http_server::string_to_method(&method).unwrap_or_else(|| {
         eprintln!("Unsupported HTTP method: {method}");
         std::process::exit(1);
@@ -228,6 +236,11 @@ fn get_program_from_file(
         std::process::exit(1);
     }
 
+    // Print any non-fatal resolver warnings.
+    for w in &res.warnings {
+        eprintln!("{w}");
+    }
+
     optimize::optimize_program(&mut program);
 
     Ok((program, res))
@@ -270,6 +283,10 @@ fn get_program_for_build(
     if let Err(e) = res.resolve(&mut program) {
         diagnostic::print_semantic_error(path, &src, &e);
         std::process::exit(1);
+    }
+
+    for w in &res.warnings {
+        eprintln!("{w}");
     }
 
     optimize::optimize_program(&mut program);

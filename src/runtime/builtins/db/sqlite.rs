@@ -1,8 +1,40 @@
 use sqlite::{Connection, State, Type, Value as SqliteValue};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::runtime::value::{GcCell, RcStr, ResourceDef, Value};
+
+// ── Persistent config-database connections ─────────────────────
+// Keyed by config name (e.g. "default", "reports").
+// Keeps a single Connection alive so :memory: databases persist.
+fn config_connections() -> &'static Mutex<HashMap<String, Arc<Mutex<Connection>>>> {
+    static CONNS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Connection>>>>> = OnceLock::new();
+    CONNS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn get_or_open_config_conn(
+    config_name: &str,
+    db_path: &str,
+) -> Result<Arc<Mutex<Connection>>, String> {
+    let mut map = config_connections()
+        .lock()
+        .map_err(|e| format!("config conn lock: {e}"))?;
+    if let Some(conn) = map.get(config_name) {
+        return Ok(Arc::clone(conn));
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Failed to open database: {e}"))?;
+    let arc = Arc::new(Mutex::new(conn));
+    map.insert(config_name.to_string(), Arc::clone(&arc));
+    Ok(arc)
+}
+
+/// Close all persistent config-database connections.
+/// Called during server shutdown to release resources.
+pub fn close_all_config_connections() {
+    if let Ok(mut map) = config_connections().lock() {
+        map.clear(); // Drop all Arc<Mutex<Connection>>; connections close when last Arc drops
+    }
+}
 
 // ── Resource Handles ───────────────────────────────────────────
 
@@ -1037,4 +1069,119 @@ fn sqlite_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
     };
     *res.handle.lock().unwrap() = None;
     Some(Ok(Value::null()))
+}
+
+// ── Config-driven database access ─────────────────────────────
+//
+// These functions are used by `config database { ... }` to provide
+// `database.query(sql, params)` and `database.execute(sql, params)`.
+
+/// Extract params from args[1..] as a single list, or treat remaining args as individual params.
+fn extract_config_params(args: &[Value]) -> Vec<SqlParam> {
+    if args.is_empty() {
+        return vec![];
+    }
+    // If the first arg is a list, use it directly
+    if let Some(list) = args[0].as_list() {
+        return list
+            .iter()
+            .map(|v| {
+                if let Some(n) = v.as_number() {
+                    if n.fract() == 0.0 && n.is_finite() {
+                        SqlParam::Integer(n as i64)
+                    } else {
+                        SqlParam::Float(n)
+                    }
+                } else if let Some(s) = v.as_str_val() {
+                    SqlParam::Text(s.to_string())
+                } else if let Some(b) = v.as_bool() {
+                    SqlParam::Integer(b as i64)
+                } else {
+                    SqlParam::Null
+                }
+            })
+            .collect();
+    }
+    // Otherwise, treat each arg as a param
+    args.iter()
+        .map(|v| {
+            if let Some(n) = v.as_number() {
+                if n.fract() == 0.0 && n.is_finite() {
+                    SqlParam::Integer(n as i64)
+                } else {
+                    SqlParam::Float(n)
+                }
+            } else if let Some(s) = v.as_str_val() {
+                SqlParam::Text(s.to_string())
+            } else if let Some(b) = v.as_bool() {
+                SqlParam::Integer(b as i64)
+            } else {
+                SqlParam::Null
+            }
+        })
+        .collect()
+}
+
+/// `database.query(sql [, params])` → list of maps
+pub async fn config_query(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    let conn = get_or_open_config_conn(config_name, db_path)?;
+    let sql = sql.to_string();
+    let params = extract_config_params(params);
+
+    run_blocking(move || {
+        let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("SQL prepare error: {}", e))?;
+
+        bind_params(&mut stmt, &params)?;
+
+        let col_count = stmt.column_count();
+        let col_names: Vec<String> = (0..col_count)
+            .map(|i| stmt.column_name(i).unwrap_or("?").to_string())
+            .collect();
+
+        let mut rows = Vec::new();
+        while let Ok(State::Row) = stmt.next() {
+            let row = read_row_send(&stmt, &col_names);
+            rows.push(Value::map(send_row_to_map(row)));
+        }
+
+        Ok(Value::list(rows))
+    })
+    .await
+}
+
+/// `database.execute(sql [, params])` → number of changes
+pub async fn config_execute(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    let conn = get_or_open_config_conn(config_name, db_path)?;
+    let sql = sql.to_string();
+    let params = extract_config_params(params);
+
+    run_blocking(move || {
+        let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("SQL prepare error: {}", e))?;
+
+        bind_params(&mut stmt, &params)?;
+        stmt.next()
+            .map_err(|e| format!("SQL execute error: {}", e))?;
+
+        let changes = unsafe { sqlite::ffi::sqlite3_changes(conn.as_raw()) };
+        Ok(Value::number(changes as f64))
+    })
+    .await
 }

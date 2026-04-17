@@ -31,6 +31,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         "__file_read_bytes" => file_read_bytes(args),
         "__file_write_all" => file_write_all(args),
         "__file_append_all" => file_append_all(args),
+        "__file_write_bytes" => file_write_bytes(args),
 
         // FS utilities
         "__file_exists" => file_exists(args),
@@ -254,11 +255,27 @@ fn file_read_bytes(args: &[Value]) -> Option<Result<Value, String>> {
         Err(e) => return Some(Err(e)),
     };
     match std::fs::read(&path) {
-        Ok(bytes) => {
-            let vals: Vec<Value> = bytes.iter().map(|b| Value::number(*b as f64)).collect();
-            Some(Ok(Value::list(vals)))
-        }
+        Ok(bytes) => Some(Ok(Value::bytes(bytes))),
         Err(e) => Some(Err(format!("read_bytes(\"{path}\"): {e}"))),
+    }
+}
+
+fn file_write_bytes(args: &[Value]) -> Option<Result<Value, String>> {
+    let path = match str_arg(args, 0, "write_bytes") {
+        Ok(s) => s,
+        Err(e) => return Some(Err(e)),
+    };
+    let b = match args.get(1).and_then(|v| v.as_bytes_val()) {
+        Some(b) => b.to_vec(),
+        None => {
+            return Some(Err(
+                "write_bytes: second argument must be a bytes value".into()
+            ));
+        }
+    };
+    match std::fs::write(&path, &b) {
+        Ok(_) => Some(Ok(Value::null())),
+        Err(e) => Some(Err(format!("write_bytes(\"{path}\"): {e}"))),
     }
 }
 

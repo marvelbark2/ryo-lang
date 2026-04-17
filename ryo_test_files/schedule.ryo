@@ -9,85 +9,86 @@
 // ── Events ────────────────────────────────────────────────────────
 
 event Heartbeat {
-    tick: num
+  tick: num
 
-    on (e) {
-        print($"[heartbeat] tick #{e.tick} - system alive")
-    }
+  on (e) {
+    print($"[heartbeat] tick #{e.tick} - system alive")
+  }
 }
 
 event Cleanup {
-    target: str
-    force: bool
+  target: str
+  force: bool
 
-    on (e) {
-        print($"[cleanup] starting - target={e.target} force={e.force}")
-    }
+  on (e) {
+    print($"[cleanup] starting - target={e.target} force={e.force}")
+  }
 
-    on (e) where e.force == true {
-        print($"[cleanup] FORCED wipe on target={e.target}")
-    }
+  on (e) where e.force == true {
+    print($"[cleanup] FORCED wipe on target={e.target}")
+  }
 }
 
 event Report {
-    id: str
-    type: str
+  id: str
+  type: str
 
-    on (e) {
-        print($"[report] generating {e.type} report - id={e.id}")
-    }
+  on (e) {
+    print($"[report] generating {e.type} report - id={e.id}")
+  }
 }
 
 // ── Schedule block ────────────────────────────────────────────────
 
 schedule {
-    // Every 5 seconds - heartbeat ping
-    every 5s => emit Heartbeat {
-        tick: 1
-    }
+  // Every 5 seconds - heartbeat ping
+  every 5s => emit Heartbeat {
+    tick: 1
+  }
 
-    // Every 30 seconds - light cleanup
-    every 30s => emit Cleanup {
-        target: "temp",
-        force: false
-    }
+  // Every 30 seconds - light cleanup
+  every 30s => emit Cleanup {
+    target: "temp",
+    force: false
+  }
 
-    // Every day - deep cache cleanup
-    every 24h => emit Cleanup {
-        target: "cache",
-        force: true
-    }
+  // Every day - deep cache cleanup
+  every 24h => emit Cleanup {
+    target: "cache",
+    force: true
+  }
 
-    // Cron: every Monday at 08:00 - weekly report
-    cron "0 8 * * 1" => emit Report {
-        id: "weekly",
-        type: "weekly"
-    }
+  // Cron: every Monday at 08:00 - weekly report
+  cron "0 8 * * 1" => emit Report {
+    id: "weekly",
+    type: "weekly"
+  }
 }
 
 // -- HTTP server - manual triggers re-use same events ——————————————————
 
 server {
-    // Force a cleanup now via HTTP
-    post "/admin/cleanup" {
-        emit Cleanup {
-            target: body.target ?? "all",
-            force: body.force ?? true
-        }
-        return json({ ok: true, message: "cleanup triggered" })
+  // Force a cleanup now via HTTP
+  post "/admin/cleanup" (req) {
+    emit Cleanup {
+      target: req.body.target ?? "all",
+      force: req.body.force ?? true
     }
+    return json({ ok: true, message: "cleanup triggered" })
+  }
 
-    // Trigger a report on demand
-    post "/admin/report" {
-        emit Report {
-            id: body.id ?? "manual",
-            type: body.type ?? "on-demand"
-        }
-        return json({ ok: true, message: "report triggered" })
+  // Trigger a report on demand
+  post "/admin/report" (req) {
+    let body = req.body
+    emit Report {
+      id: body.id ?? "manual",
+      type: body.type ?? "on-demand"
     }
+    return json({ ok: true, message: "report triggered" })
+  }
 
-    // Simple health check
-    get "/health" {
-        return json({ status: "ok" })
-    }
+  // Simple health check
+  get "/health" {
+    return json({ status: "ok" })
+  }
 }

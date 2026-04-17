@@ -1,5 +1,7 @@
 pub mod boot;
 pub mod builtins;
+pub mod config_drivers;
+pub mod config_registry;
 pub mod control;
 pub mod env;
 pub mod event_bus;
@@ -7,6 +9,7 @@ pub mod exec;
 pub mod functions;
 pub mod gc;
 pub mod jit;
+pub mod method;
 pub mod orm;
 pub mod scheduler;
 pub mod test_runner;

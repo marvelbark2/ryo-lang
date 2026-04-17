@@ -9,110 +9,113 @@
 // ─── Event declarations ──────────────────────────────────────
 
 event OrderUpdateEvent {
-    id: str
-    status: str
-    total: num
-    customer: str
+  id: str
+  status: str
+  total: num
+  customer: str
 
-    // Background handler: log every status change
-    on (o) {
-        print($"[order] {o.id} → {o.status} (${o.total})")
-    }
+  // Background handler: log every status change
+  on (o) {
+    print($"[order] {o.id} → {o.status} (${o.total})")
+  }
 
-    // Background handler: alert on high-value orders
-    on (o) where o.total >= 500 {
-        print($"[alert] High-value order {o.id}: ${o.total}")
-    }
+  // Background handler: alert on high-value orders
+  on (o) where o.total >= 500 {
+    print($"[alert] High-value order {o.id}: ${o.total}")
+  }
 }
 
 event ChatMessageEvent {
-    room: str
-    user: str
-    text: str
+  room: str
+  user: str
+  text: str
 
-    on (m) {
-        print($"[chat:{m.room}] {m.user}: {m.text}")
-    }
+  on (m) {
+    print($"[chat:{m.room}] {m.user}: {m.text}")
+  }
 }
 
 type OrderUpdate {
-    id: str
-    status: str
-    total: num
-    customer: str
+  id: str
+  status: str
+  total: num
+  customer: str
 }
 
 type ChatMessage {
-    room: str
-    user: str
-    text: str
+  room: str
+  user: str
+  text: str
 }
 
 // ─── Server ──────────────────────────────────────────────────
 
 server {
 
-    // ── Publisher: create an order and broadcast update ───────
-    post "/orders" body: OrderUpdate {
-        emit OrderUpdateEvent {
-            id: body.id,
-            status: body.status,
-            total: body.total,
-            customer: body.customer
-        }
-        return json({ ok: true, order_id: body.id })
+  // ── Publisher: create an order and broadcast update ───────
+  post "/orders" body: OrderUpdate {
+    emit OrderUpdateEvent {
+      id: body.id,
+      status: body.status,
+      total: body.total,
+      customer: body.customer
     }
+    return json({ ok: true, order_id: body.id })
+  }
 
-    // ── SSE: live order feed with heartbeat ──────────────────
-    // Clients connect here to receive real-time order updates.
-    // The heartbeat keeps the connection alive through proxies.
-    get sse "/orders/live" heartbeat 15s events: OrderUpdateEvent {
-        for order in events {
-            emit {
-                event: "order",
-                id: order.id,
-                data: order
-            }
-        }
+  // ── SSE: live order feed with heartbeat ──────────────────
+  // Clients connect here to receive real-time order updates.
+  // The heartbeat keeps the connection alive through proxies.
+  get sse "/orders/live" heartbeat 15s events: OrderUpdateEvent {
+    for order in events {
+      emit {
+        event: "order",
+        id: order.id,
+        data: order
+      }
     }
+  }
 
-    // ── Publisher: send a chat message ────────────────────────
-    post "/chat/send" body: ChatMessage {
-        emit ChatMessageEvent {
-            room: body.room,
-            user: body.user,
-            text: body.text
-        }
-        return json({ ok: true })
+  // ── Publisher: send a chat message ────────────────────────
+  post "/chat/send" body: ChatMessage {
+    emit ChatMessageEvent {
+      room: body.room,
+      user: body.user,
+      text: body.text
     }
+    return json({ ok: true })
+  }
 
-    // ── SSE: live chat stream ────────────────────────────────
-    get sse "/chat/stream" heartbeat 30s events: ChatMessageEvent {
-        // Send retry hint on first frame
-        emit { retry: 3000 }
+  // ── SSE: live chat stream ────────────────────────────────
+  get sse "/chat/stream" heartbeat 30s events: ChatMessageEvent {
+    // Send retry hint on first frame
+    emit { retry: 3000 }
 
-        for msg in events {
-            emit {
-                event: "message",
-                data: {
-                    room: msg.room,
-                    user: msg.user,
-                    text: msg.text
-                }
-            }
+    for msg in events {
+      emit {
+        event: "message",
+        data: {
+          room: msg.room,
+          user: msg.user,
+          text: msg.text
         }
+      }
     }
+  }
 
-    // ── SSE: simple countdown (no event bus, direct emit) ────
-    // Demonstrates SSE without event injection — just emitting
-    // frames directly in a loop.
-    get sse "/countdown" {
-        let i = 5
-        while i > 0 {
-            sleep(1000)
-            emit { event: "tick", data: { remaining: i } }
-            i = i - 1
-        }
-        emit { event: "done", data: { remaining: 0 } }
+  // ── SSE: simple countdown (no event bus, direct emit) ────
+  // Demonstrates SSE without event injection — just emitting
+  // frames directly in a loop.
+  get sse  "/countdown" {
+    let i = 5
+    while i >= 0 {
+      sleep(1000)
+      if i > 0 {
+        emit { event: "tick", data: { remaining: i } }
+      } else {
+        emit { event: "done", data: { message: "Liftoff!" } }
+      }
+      i = i - 1
     }
+  }
 }

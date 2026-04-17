@@ -1,0 +1,84 @@
+// config_mail_test.ryo — demonstrates the config mail {} declaration + mail.send() API.
+// Set environment variables before running:
+//   SMTP_HOST=smtp.example.com SMTP_USER=user SMTP_PASS=pass ryo run ...
+
+config mail {
+  from: "noreply@example.com"
+  from_name: "Example App"
+  reply_to: "support@example.com"
+
+  smtp {
+    host: "sandbox.smtp.mailtrap.io"
+    port: 587
+    username: "f3332023218f4c"
+    password: "537ada41e3c0dc"
+    encryption: "tls"
+    auth: true
+  }
+}
+
+config mail billing {
+  from: "billing@example.com"
+  from_name: "Example Billing"
+
+  smtp {
+    host: "sandbox.smtp.mailtrap.io"
+    port: 587
+    username: "f3332023218f4c"
+    password: "537ada41e3c0dc"
+    encryption: "tls"
+    auth: true
+  }
+}
+
+fn Invoice() {
+  let x = 42
+
+  return html {
+    <div>
+    <h1>Your Invoice</h1>
+    <p>Thank you for your business.</p>
+    <p>Invoice amount: {x}</p>
+    </div>
+  }
+}
+
+server {
+  // mail.send() uses the default (unnamed) config.
+  get "/test-mail" {
+    let sent = mail.send( {
+        to: "user@example.com",
+        subject: "Test from ryo",
+        text: "Hello from ryo mail!"
+    })
+
+    print($"Mail sent: {sent}")
+    json({ ok: true })
+  }
+
+  // mail.billing.send() uses the named "billing" config.
+  get "/test-billing-mail" {
+    mail.billing.send( {
+        to: "customer@example.com",
+        subject: "Your Invoice",
+        html: html {
+          <div>
+          <h1>Your Invoice</h1>
+          <p>Thank you for your business.</p>
+          <p>Invoice amount: 42</p>
+          </div>
+        }
+    })
+    json({ ok: true })
+  }
+
+  // mail.default.send() is an explicit alias for the default config.
+  get "/test-default-alias" {
+    mail.default.send( {
+        to: "user@example.com",
+        subject: "Alias test",
+        text: "Sent via mail.default"
+    })
+    json({ ok: true })
+  }
+}

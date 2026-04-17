@@ -1,30 +1,85 @@
 // ─── Middleware ───────────────────────────────────────────────
-// Shared middleware functions.
+// Named middleware declarations using the canonical v2 syntax.
+// Each middleware receives an implicit `req` and a `next` callable.
 
-fn auth() {
-  // Middleware that checks for Authorization header
-  // Returns early with 401 if missing
-  return fn(req) {
-    let token = req.headers.Authorization ?? null
-    if token == null {
-      return json({ error: "unauthorized" }, 401)
-    }
-    // Token is valid, continue to route handler
+// ─── Named middleware ─────────────────────────────────────────
+middleware Cors {
+  headers {
+    "Access-Control-Allow-Origin": "*"
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE"
+    "Access-Control-Allow-Headers": "Authorization, Content-Type"
   }
+  next()
 }
 
-fn cors() {
-  return fn(req) {
-    headers {
-      Access-Control-Allow-Origin: "*"
-      Access-Control-Allow-Methods: "GET, POST, PUT, DELETE, PATCH"
-      Access-Control-Allow-Headers: "Content-Type, Authorization"
-    }
-  }
+// Logger — records method + path and measures response time
+middleware Logger {
+  print($"-> {req.method} {req.path}")
+  let start = clock()
+  next()
+  let duration = clock() - start
+  print($"<- {req.method} {req.path} ({duration}ms)")
 }
 
-fn logger() {
-  return fn(req) {
-    log("${req.method} ${req.path}")
+// Parameterized — limit is bound at the use-site via RateLimit(100)
+middleware RateLimit(req, max_requests) {
+  print($"rate limit: {max_requests} req/window")
+  next()
+}
+
+// Auth — rejects requests without an Authorization header
+middleware Auth {
+  if req.headers.authorization == null {
+    return json({ error: "unauthorized" }, 401)
+  }
+  next()
+}
+
+// ─── Provider (dependency injection) ─────────────────────────
+
+// AuthContext extracts caller identity from the Authorization header.
+// Routes that declare (ctx: AuthContext) receive the returned map.
+provide AuthContext(req) {
+  let token = req.headers.authorization
+  if token == null {
+    reject(401, "missing auth token")
+  }
+  return { user_id: 1, role: "admin" }
+}
+
+// ─── Server ───────────────────────────────────────────────────
+
+server {
+  // Global middleware — applied to every route
+  use Logger
+  use Cors
+  use RateLimit(100)
+
+  get "/health" {
+    return json({ status: "ok" })
+  }
+
+  // Protected API group — Auth required for all routes inside
+  group "/api" {
+    use Auth
+
+    get "/users" {
+      return json([{ id: 1, name: "Alice" }])
+    }
+
+    // Provider injection — ctx is resolved by AuthContext
+    get "/profile" (ctx: AuthContext) {
+      return json({ user_id: ctx.user_id, role: ctx.role })
+    }
+
+    // Route-level override: skip RateLimit for this endpoint
+    get "/admin/config" without [RateLimit] {
+      return json({ debug: false })
+    }
+  }
+
+  // Additional Auth on a single route outside the group
+  get "/metrics" with [Auth] {
+    return json({ requests: 9000 })
   }
 }

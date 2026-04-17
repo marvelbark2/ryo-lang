@@ -1,0 +1,80 @@
+// ─── Scheduling ───────────────────────────────────────────────
+// Demonstrates the schedule block with every and cron triggers.
+// Scheduled actions emit domain events; HTTP endpoints re-trigger
+// the same events on demand without duplicating handler logic.
+//
+// Run:  ryo run examples/server/scheduling.ryo
+
+// ── Events ────────────────────────────────────────────────────
+
+event Heartbeat {
+  tick: number
+
+  on (e) {
+    print($"[heartbeat] tick #{e.tick}")
+  }
+}
+
+event CacheCleanup {
+  target: string
+  force: bool
+
+  on (e) {
+    print($"[cleanup] {e.target} (force={e.force})")
+  }
+
+  on (e) where e.force == true {
+    print($"[cleanup] FORCED wipe on target={e.target}")
+  }
+}
+
+event DailyReport {
+  id: string
+  type: string
+
+  on (e) {
+    print($"[report] generating {e.type} report — id={e.id}")
+  }
+}
+
+// ── Schedule ──────────────────────────────────────────────────
+
+schedule {
+  // Every 5 seconds — heartbeat ping
+  every 5s => emit Heartbeat { tick: 1 }
+
+  // Every 30 seconds — light cache cleanup
+  every 30s => emit CacheCleanup { target: "temp", force: false }
+
+  // Every 24 hours — deep cache wipe
+  every 24h => emit CacheCleanup { target: "cache", force: true }
+
+  // Cron — every Monday at 08:00
+  cron "0 8 * * 1" => emit DailyReport { id: "weekly", type: "weekly" }
+}
+
+// ── Server — manual triggers via HTTP ─────────────────────────
+
+server {
+  get "/health" {
+    return json({ status: "ok" })
+  }
+
+  // Manually trigger a cleanup now
+  post "/admin/cleanup" (req) {
+    emit CacheCleanup {
+      target: req.body.target ?? "all",
+      force: req.body.force ?? false
+    }
+    return json({ ok: true, message: "cleanup triggered" })
+  }
+
+  // Manually trigger a report
+  post "/admin/report" (req) {
+    emit DailyReport {
+      id: req.body.id ?? "manual",
+      type: req.body.type ?? "on-demand"
+    }
+    return json({ ok: true, message: "report triggered" })
+  }
+}

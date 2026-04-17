@@ -1,0 +1,109 @@
+import { start, end, set_attribute, add_event, set_status, add_child, wrap, counter, histogram, gauge, debug, info, warn, error, console, now_us, elapsed_us } from "std/telemetry"
+
+// ═════════════════════════════════════════════════════════════════
+//  Telemetry stdlib tests
+// ═════════════════════════════════════════════════════════════════
+
+test "span lifecycle" {
+  let span = start("Test Span")
+  assert span != null
+
+  set_attribute(span, "test.key", "hello")
+  set_attribute(span, "test.count", 42)
+  add_event(span, "checkpoint_reached", { step: "validation" })
+  set_status(span, "ok")
+
+  let result = end(span)
+  assert result != null
+  assert result.name == "Test Span"
+  assert result.duration_ms >= 0
+  assert result.duration_us >= 0
+  assert result.status == "ok"
+}
+
+test "span with children" {
+  let parent = start("Parent")
+
+  let child = start("Child")
+  set_attribute(child, "child.id", 1)
+  let child_result = end(child)
+
+  add_child(parent, child_result)
+  let parent_result = end(parent)
+
+  assert parent_result.name == "Parent"
+  assert parent_result.children_count == 1
+}
+
+// Note: wrap() requires passing a function as a value, which Ryo
+// does not yet support. Use start()/end() manually instead.
+// test "trace wrap helper" {
+//   let result = wrap("Compute", compute_42)
+//   assert result == 42
+// }
+
+test "counter metric" {
+  let c = counter("test.orders.total")
+  let v1 = c.inc()
+  assert v1 == 1
+  let v2 = c.inc(5)
+  assert v2 == 6
+  let v3 = c.inc(1, { region: "us-east" })
+  assert v3 == 1
+}
+
+test "histogram metric" {
+  let h = histogram("test.latency_ms")
+  h.record(12.5)
+  h.record(8.3)
+  h.record(45.0, { route: "/api/users" })
+}
+
+test "gauge metric" {
+  let g = gauge("test.connections_active")
+  g.set(42)
+  g.set(10, { host: "web-01" })
+}
+
+test "structured logging" {
+  debug("Debug message", { cache_size: 42 })
+  info("Order created", { order_id: "ord_123" })
+  warn("Inventory low", { sku: "SKU-42", remaining: 3 })
+  error("Payment failed", { provider: "stripe", code: "declined" })
+}
+
+test "console exporter init" {
+  let ok = console()
+  assert ok == true
+}
+
+test "console with file output" {
+  let ok = console({ file: "/tmp/ryo_telemetry_test.log" })
+  assert ok == true
+
+  // Log something which should go to both stdout and file
+  info("File test log", { test: true })
+
+  // Create and end a span — should print to console + file
+  let span = start("File Test Span")
+  set_attribute(span, "test", "file_output")
+  let result = end(span)
+  assert result.name == "File Test Span"
+}
+
+test "timing helpers" {
+  let t0 = now_us()
+  assert t0 > 0
+
+  // Small busy loop to burn some time
+  mut x = 0
+  mut i = 0
+  loop {
+    if i >= 100 { break }
+    x = x + i
+    i = i + 1
+  }
+
+  let elapsed = elapsed_us(t0)
+  assert elapsed >= 0
+}

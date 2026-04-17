@@ -523,6 +523,11 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| this.expr(value))
             }
 
+            Stmt::Is { cond, .. } => {
+                self.line("Is")?;
+                self.with_indent(|this| this.expr(cond))
+            }
+
             Stmt::Break { .. } => self.line("Break"),
             Stmt::Continue { .. } => self.line("Continue"),
             Stmt::If {
@@ -948,6 +953,52 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| {
                     for node in nodes {
                         this.html_node(node)?;
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::IsType(inner, type_name) => {
+                self.line(format!("IsType '{}'", type_name))?;
+                self.with_indent(|this| this.expr(inner))
+            }
+
+            ExprKind::TraceBlock { name, body } => {
+                self.line("TraceBlock")?;
+                self.with_indent(|this| {
+                    this.line("Name")?;
+                    this.with_indent(|this| this.expr(name))?;
+                    this.line(format!("Body [{}]", body.stmts.len()))?;
+                    this.with_indent(|this| {
+                        for s in &body.stmts {
+                            this.stmt(s)?;
+                        }
+                        Ok(())
+                    })
+                })
+            }
+
+            ExprKind::ShCmd { parts, opts: _ } => {
+                self.line("ShCmd")?;
+                self.with_indent(|this| {
+                    for p in parts {
+                        this.expr(p)?;
+                    }
+                    Ok(())
+                })
+            }
+
+            ExprKind::ShBlock { lines, opts: _ } => {
+                self.line(format!("ShBlock [{} lines]", lines.len()))?;
+                self.with_indent(|this| {
+                    for line in lines {
+                        this.line("Cmd")?;
+                        this.with_indent(|this| {
+                            for p in line {
+                                this.expr(p)?;
+                            }
+                            Ok(())
+                        })?;
                     }
                     Ok(())
                 })

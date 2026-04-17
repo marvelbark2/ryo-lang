@@ -1,0 +1,119 @@
+// ─── std/crypto ──────────────────────────────────────────────────────────────
+// Cryptographic hashing, HMAC, and randomness standard library for Ryo.
+// Hash functions return lowercase hex strings unless noted otherwise.
+//
+// ── SHA digest family ────────────────────────────────────────────────────────
+//   sha1(s)              → 40-char hex   (legacy — use sha256 for new code)
+//   sha224(s)            → 56-char hex
+//   sha256(s)            → 64-char hex   ✓ recommended general-purpose hash
+//   sha384(s)            → 96-char hex
+//   sha512(s)            → 128-char hex  higher security margin
+//
+// ── Digest as Base64 ────────────────────────────────────────────────────────
+//   sha256_b64(s)        → standard Base64 of SHA-256 bytes
+//   sha512_b64(s)        → standard Base64 of SHA-512 bytes
+//   sha256_b64url(s)     → URL-safe Base64 (no pad) of SHA-256 bytes
+//
+// ── HMAC (message authentication codes) ─────────────────────────────────────
+//   hmac_sha1(key, data)    → 40-char hex HMAC   (legacy)
+//   hmac_sha256(key, data)  → 64-char hex HMAC   ✓ use for webhook signatures
+//   hmac_sha512(key, data)  → 128-char hex HMAC  higher security
+//
+// ── Unique IDs ─────────────────────────────────────────────────────────────
+//   uuid4()              → UUID v4 — random (OS entropy)
+//   uuid7()              → UUID v7 — time-ordered, 48-bit ms prefix
+//   ulid()               → ULID — 26-char Crockford base32, lexicographically sortable
+//   cuid()               → CUID2-style — 24-char, starts with letter, sha256-based
+//
+// ── Secure randomness ────────────────────────────────────────────────────────
+//   rand_hex(n)          → n random bytes as lowercase hex string
+//   rand_b64(n)          → n random bytes as URL-safe Base64 (no pad)
+//
+// ── Utilities ────────────────────────────────────────────────────────────────
+//   constant_eq(a, b)    → bool — timing-safe string comparison
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── SHA digest family ─────────────────────────────────────────────────────────
+
+// sha1(s) — 160-bit digest. Legacy; avoid for new code. Widely used in git.
+fn sha1(s)              { return __crypto_sha1(s) }
+
+fn sha224(s)            { return __crypto_sha224(s) }
+
+// sha256(s) — 256-bit digest. The recommended general-purpose hash.
+//   Use for checksums, fingerprints, and content addressability.
+fn sha256(s)            { return __crypto_sha256(s) }
+
+fn sha384(s)            { return __crypto_sha384(s) }
+
+// sha512(s) — 512-bit digest. Higher security margin than sha256.
+//   Preferred when hashing long data or building key derivation schemes.
+fn sha512(s)            { return __crypto_sha512(s) }
+
+// ── Digest as Base64 ──────────────────────────────────────────────────────────
+
+// sha256_b64(s) — SHA-256 digest encoded as standard Base64.
+//   Useful when you need a compact hash in headers (e.g. Content-Digest).
+fn sha256_b64(s)        { return __crypto_sha256_b64(s) }
+
+// sha512_b64(s) — SHA-512 digest encoded as standard Base64.
+fn sha512_b64(s)        { return __crypto_sha512_b64(s) }
+
+// sha256_b64url(s) — SHA-256 digest as URL-safe Base64 with no padding.
+//   Perfect for PKCE code challenges (S256), CSPs, and URL-embedded hashes.
+fn sha256_b64url(s)     { return __crypto_sha256_b64url(s) }
+
+// ── HMAC (message authentication codes) ──────────────────────────────────────
+
+// hmac_sha1(key, data) — HMAC using SHA-1. Legacy; prefer hmac_sha256.
+fn hmac_sha1(key, data)   { return __crypto_hmac_sha1(key, data) }
+
+// hmac_sha256(key, data) — HMAC-SHA256. Standard for webhook signatures,
+//   API request signing (AWS SigV4, Stripe, GitHub, Slack).
+//   Both key and data are UTF-8 strings.
+fn hmac_sha256(key, data) { return __crypto_hmac_sha256(key, data) }
+
+// hmac_sha512(key, data) — HMAC-SHA512. Higher authentication strength.
+fn hmac_sha512(key, data) { return __crypto_hmac_sha512(key, data) }
+
+// ── Secure randomness ─────────────────────────────────────────────────────────
+
+// ── Unique IDs ────────────────────────────────────────────────────────────────
+
+// uuid4() — random UUID v4 using OS entropy.
+//   Returns "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".
+//   Safe for IDs, idempotency keys, request traces.
+fn uuid4()              { return __crypto_uuid4() }
+
+// uuid7() — time-ordered UUID v7.
+//   48-bit millisecond prefix makes these sort correctly without an index.
+//   Drop-in upgrade from uuid4() when ordering matters (e.g. DB primary keys).
+fn uuid7()              { return __crypto_uuid7() }
+
+// ulid() — Universally Unique Lexicographically Sortable Identifier.
+//   26-char Crockford base32, URL-safe, case-insensitive, no hyphens.
+//   Format: TTTTTTTTTTRRRRRRRRRRRRRRRRR  (10 time + 16 random chars)
+//   Sorts correctly as a string — great for log correlation and event IDs.
+fn ulid()               { return __crypto_ulid() }
+
+// cuid() — Collision-resistant unique ID (CUID2-style).
+//   24 chars, starts with a random lowercase letter, body is sha256-based base36.
+//   Good for public-facing IDs where numeric UUIDs look ugly.
+fn cuid()               { return __crypto_cuid() }
+
+// rand_hex(n) — n cryptographically random bytes as lowercase hex.
+//   n defaults to 32 (256 bits). Max 4096 bytes.
+//   Use for CSRF tokens, password reset tokens, nonces.
+fn rand_hex(n)          { return __crypto_rand_hex(n) }
+
+// rand_b64(n) — n random bytes as URL-safe Base64 (no padding).
+//   Shorter than hex (4/3 ratio). Good for compact tokens in URLs or cookies.
+fn rand_b64(n)          { return __crypto_rand_b64(n) }
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+// constant_eq(a, b) — timing-safe string equality.
+//   Runs in constant time regardless of where strings differ.
+//   ✓ Always use this when comparing secrets, tokens, or hashes
+//   ✗ Never use == for secret comparison (vulnerable to timing attacks)
+fn constant_eq(a, b)    { return __crypto_constant_eq(a, b) }

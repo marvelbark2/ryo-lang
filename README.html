@@ -865,7 +865,7 @@ hue-6-2: #e6c07b
 <ul>
 <li><strong>Server-first</strong> — <code>server { }</code> is a top-level primitive</li>
 <li><strong>All HTTP methods</strong> — <code>get</code>, <code>post</code>, <code>put</code>, <code>delete</code>, <code>patch</code></li>
-<li><strong>Auto-extracted params</strong> — <code>:id</code> and <code>?name</code> become local variables</li>
+<li><strong>Auto-extracted params</strong> — <code>{id}</code> and <code>?name</code> become local variables</li>
 <li><strong>SSR HTML</strong> — <code>html { }</code> blocks with <code>if</code>, <code>for</code>, <code>${expr}</code> inside</li>
 <li><strong>Components</strong> — functions that return <code>html { }</code> — no framework needed</li>
 <li><strong>Type validation</strong> — <code>type User { name: string }</code> + <code>post &quot;/users&quot; body: User</code></li>
@@ -880,7 +880,7 @@ hue-6-2: #e6c07b
 cargo build --release
 
 <span class="hljs-comment"># Run a .ryo file</span>
-./target/release/ryo-lang run app.ryo
+./target/release/ryo run app.ryo
 </code></pre>
 <hr>
 <h2 id="documentation">Documentation</h2>

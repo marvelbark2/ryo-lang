@@ -22,7 +22,7 @@ server {
   }
 
   // Get single user by ID
-  get "/users/:id" {
+  get "/users/{id}" {
     let user = db.find("users", id) catch (e) {
       return json({ error: "user not found" }, 404)
     }
@@ -36,7 +36,7 @@ server {
   }
 
   // Replace user
-  put "/users/:id" body: CreateUser {
+  put "/users/{id}" body: CreateUser {
     let updated = db.update("users", id, body) catch (e) {
       return json({ error: "user not found" }, 404)
     }
@@ -44,7 +44,7 @@ server {
   }
 
   // Partial update
-  patch "/users/:id" body: UpdateUser {
+  patch "/users/{id}" body: UpdateUser {
     let updated = db.update("users", id, body) catch (e) {
       return json({ error: "user not found" }, 404)
     }
@@ -52,7 +52,7 @@ server {
   }
 
   // Delete user
-  delete "/users/:id" {
+  delete "/users/{id}" {
     db.delete("users", id) catch (e) {
       return json({ error: "user not found" }, 404)
     }

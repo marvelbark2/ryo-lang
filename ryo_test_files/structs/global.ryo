@@ -30,17 +30,17 @@ server {
   }
 
   get "/increment" {
-    state.counter.increment()
+    //state.counter.increment()
     return json({ count: state.counter.count })
   }
 
   get "/decrement" {
-    state.counter.decrement()
+    //state.counter.decrement()
     return json({ count: state.counter.count })
   }
 
   get "/reset" {
-    state.counter.reset()
+    //state.counter.reset()
     return json({ count: state.counter.count })
   }
 }

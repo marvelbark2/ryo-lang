@@ -247,6 +247,7 @@ pub fn compile_fn_expr(
         numeric_fns: &empty_numeric_fns,
         break_block: None,
         continue_block: None,
+        numeric_locals: HashSet::new(),
     };
 
     // Compile the function body.
@@ -322,6 +323,8 @@ struct FnCompiler<'a, 'b> {
     break_block: Option<ir::Block>,
     /// Target block for `continue` statements (header of enclosing loop).
     continue_block: Option<ir::Block>,
+    /// Variables known to hold numeric values (for skipping Add type guards).
+    numeric_locals: HashSet<String>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -355,6 +358,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .call(self.rt.lookup_injected, &[self.ctx_ptr, ptr_val, len_val]);
                     self.builder.inst_results(call)[0]
                 } else {
+                    // Track numeric status before compiling (for Add fast-path).
+                    if self.is_provably_numeric(&init.kind) {
+                        self.numeric_locals.insert(name.clone());
+                    }
                     self.compile_expr(&init.kind)?
                 };
                 let var = self.builder.declare_var(types::I64);
@@ -422,6 +429,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Stmt::SetHeaders { fields, .. } => self.compile_set_headers(fields),
             Stmt::SetCookies { entries, .. } => self.compile_set_cookies(entries),
+            Stmt::Is { cond, .. } => {
+                let cond_val = self.compile_expr(&cond.kind)?;
+                // Runtime trampoline returns null for false, non-null for true.
+                // Normalize to TAG_TRUE/TAG_FALSE boolean values.
+                let tag_true = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, Value::bool_(true).to_bits() as i64);
+                let tag_false = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, Value::bool_(false).to_bits() as i64);
+                let cmp = self
+                    .builder
+                    .ins()
+                    .icmp_imm(ir::condcodes::IntCC::NotEqual, cond_val, 0);
+                Ok(self.builder.ins().select(cmp, tag_true, tag_false))
+            }
             // Features that always fall back to executor
             Stmt::Emit { .. }
             | Stmt::EmitFrom { .. }
@@ -480,6 +505,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile_unaryop(*op, val)
             }
             ExprKind::Assign(name, expr) => {
+                // Track numeric status for Add fast-path optimisation.
+                if self.is_provably_numeric(&expr.kind) {
+                    self.numeric_locals.insert(name.clone());
+                } else {
+                    self.numeric_locals.remove(name.as_str());
+                }
                 let val = self.compile_expr(&expr.kind)?;
                 if let Some(&var) = self.locals.get(name.as_str()) {
                     self.builder.def_var(var, val);
@@ -512,7 +543,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             | ExprKind::Stream(_)
             | ExprKind::Lambda(_, _)
             | ExprKind::ParallelStream { .. }
-            | ExprKind::Html(_) => Err(JitError::Unsupported(format!(
+            | ExprKind::Html(_)
+            | ExprKind::IsType(_, _)
+            | ExprKind::TraceBlock { .. }
+            | ExprKind::ShCmd { .. }
+            | ExprKind::ShBlock { .. } => Err(JitError::Unsupported(format!(
                 "expression not supported in JIT: {:?}",
                 std::mem::discriminant(kind)
             ))),
@@ -894,15 +929,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Check if an expression is guaranteed to produce a numeric (f64) value.
-    /// Covers: number literals, arithmetic results, negation, and calls to
-    /// functions proven numeric by `compute_numeric_fns` analysis.
+    /// Covers: number literals, arithmetic results, negation, calls to
+    /// functions proven numeric by `compute_numeric_fns` analysis, variables
+    /// known numeric via `numeric_locals`, and Add where both sides are numeric.
     fn is_provably_numeric(&self, kind: &ExprKind) -> bool {
         match kind {
             ExprKind::Number(_) => true,
-            ExprKind::Binary(_, op, _) => {
-                matches!(op, BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod)
-            }
+            ExprKind::Binary(lhs, op, rhs) => match op {
+                BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => true,
+                BinOp::Add => {
+                    self.is_provably_numeric(&lhs.kind) && self.is_provably_numeric(&rhs.kind)
+                }
+                _ => false,
+            },
             ExprKind::Unary(UnOp::Neg, _) => true,
+            ExprKind::Ident(name) => self.numeric_locals.contains(name.as_str()),
             ExprKind::Call(callee, _) => matches!(
                 &callee.kind,
                 ExprKind::Ident(name) if self.numeric_fns.contains(name.as_str())
@@ -1225,6 +1266,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
 
+        // ── Range fast-path ─────────────────────────────────────────
+        // Detect `for i in range(...)` and lower to a native counter
+        // loop instead of materialising the entire list.
+        if let ExprKind::Call(callee, args) = &iterable.kind {
+            if let ExprKind::Ident(name) = &callee.kind {
+                if name == "range" && (1..=3).contains(&args.len()) {
+                    return self.compile_for_range(&var_name, args, body);
+                }
+            }
+        }
+
+        // ── General list iteration ──────────────────────────────────
         // Evaluate the iterable once.
         let iterable_val = self.compile_expr(&iterable.kind)?;
 
@@ -1293,6 +1346,185 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.builder.seal_block(exit_block);
         let null_bits2 = Value::null().to_bits();
         Ok(self.builder.ins().iconst(types::I64, null_bits2 as i64))
+    }
+
+    // ── Optimised range loop ────────────────────────────────────────
+
+    /// Lower `for VAR in range(...)` to a native counter loop.
+    ///
+    /// Instead of materialising 50 M `Value`s and calling `rt_iter_get`
+    /// per iteration, this emits:
+    ///
+    /// ```text
+    ///   counter = start
+    ///   loop:
+    ///     if !(counter < end)  break      // or > for negative step
+    ///     VAR = nan_box(counter)
+    ///     <body>
+    ///     counter += step
+    /// ```
+    fn compile_for_range(
+        &mut self,
+        var_name: &str,
+        args: &[Expr],
+        body: &Block,
+    ) -> Result<ir::Value, JitError> {
+        // Parse range args: range(end), range(start, end), range(start, end, step)
+        let (start_f64, end_f64, step_f64, step_positive) = match args.len() {
+            1 => {
+                let end = self.compile_expr(&args[0].kind)?;
+                let end_f = self.builder.ins().bitcast(types::F64, MemFlags::new(), end);
+                let start_f = self.builder.ins().f64const(0.0);
+                let step_f = self.builder.ins().f64const(1.0);
+                (start_f, end_f, step_f, Some(true))
+            }
+            2 => {
+                let start = self.compile_expr(&args[0].kind)?;
+                let end = self.compile_expr(&args[1].kind)?;
+                let start_f = self
+                    .builder
+                    .ins()
+                    .bitcast(types::F64, MemFlags::new(), start);
+                let end_f = self.builder.ins().bitcast(types::F64, MemFlags::new(), end);
+                let step_f = self.builder.ins().f64const(1.0);
+                (start_f, end_f, step_f, Some(true))
+            }
+            3 => {
+                let start = self.compile_expr(&args[0].kind)?;
+                let end = self.compile_expr(&args[1].kind)?;
+                let step = self.compile_expr(&args[2].kind)?;
+                let start_f = self
+                    .builder
+                    .ins()
+                    .bitcast(types::F64, MemFlags::new(), start);
+                let end_f = self.builder.ins().bitcast(types::F64, MemFlags::new(), end);
+                let step_f = self
+                    .builder
+                    .ins()
+                    .bitcast(types::F64, MemFlags::new(), step);
+                let sign = Self::static_step_sign(&args[2]);
+                (start_f, end_f, step_f, sign)
+            }
+            _ => unreachable!(),
+        };
+
+        // Counter variable (raw f64).
+        let counter_var = self.builder.declare_var(types::F64);
+        self.builder.def_var(counter_var, start_f64);
+
+        // Loop variable (NaN-boxed i64 for body code).
+        let loop_var = self.builder.declare_var(types::I64);
+        let start_boxed = self
+            .builder
+            .ins()
+            .bitcast(types::I64, MemFlags::new(), start_f64);
+        self.builder.def_var(loop_var, start_boxed);
+        self.locals.insert(var_name.to_string(), loop_var);
+        // Range counter is always numeric — enables Add fast-path in body.
+        self.numeric_locals.insert(var_name.to_string());
+
+        let header_block = self.builder.create_block();
+        let body_block = self.builder.create_block();
+        let latch_block = self.builder.create_block();
+        let exit_block = self.builder.create_block();
+
+        // `continue` goes to latch (increment) so the counter advances.
+        let prev_break = self.break_block.replace(exit_block);
+        let prev_continue = self.continue_block.replace(latch_block);
+
+        self.builder.ins().jump(header_block, &[]);
+
+        // ── Header: bounds check ────────────────────────────────────
+        self.builder.switch_to_block(header_block);
+        let counter = self.builder.use_var(counter_var);
+
+        let should_continue = match step_positive {
+            Some(true) => {
+                self.builder
+                    .ins()
+                    .fcmp(ir::condcodes::FloatCC::LessThan, counter, end_f64)
+            }
+            Some(false) => {
+                self.builder
+                    .ins()
+                    .fcmp(ir::condcodes::FloatCC::GreaterThan, counter, end_f64)
+            }
+            None => {
+                // Dynamic step: (end - counter) * step > 0
+                let diff = self.builder.ins().fsub(end_f64, counter);
+                let product = self.builder.ins().fmul(diff, step_f64);
+                let zero = self.builder.ins().f64const(0.0);
+                self.builder
+                    .ins()
+                    .fcmp(ir::condcodes::FloatCC::GreaterThan, product, zero)
+            }
+        };
+
+        self.builder
+            .ins()
+            .brif(should_continue, body_block, &[], exit_block, &[]);
+
+        // ── Body ────────────────────────────────────────────────────
+        self.builder.switch_to_block(body_block);
+        self.builder.seal_block(body_block);
+
+        // Set loop variable to NaN-boxed counter.
+        let i_f64 = self.builder.use_var(counter_var);
+        let i_boxed = self
+            .builder
+            .ins()
+            .bitcast(types::I64, MemFlags::new(), i_f64);
+        self.builder.def_var(loop_var, i_boxed);
+
+        let _ = self.compile_block(body)?;
+        self.builder.ins().jump(latch_block, &[]);
+
+        // ── Latch: increment counter ────────────────────────────────
+        self.builder.switch_to_block(latch_block);
+        self.builder.seal_block(latch_block);
+        let cur = self.builder.use_var(counter_var);
+        let next = self.builder.ins().fadd(cur, step_f64);
+        self.builder.def_var(counter_var, next);
+        self.builder.ins().jump(header_block, &[]);
+
+        // ── Finalize ────────────────────────────────────────────────
+        self.builder.seal_block(header_block);
+
+        self.break_block = prev_break;
+        self.continue_block = prev_continue;
+
+        self.builder.switch_to_block(exit_block);
+        self.builder.seal_block(exit_block);
+        let null_bits = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    /// Determine the sign of a step expression at compile time.
+    fn static_step_sign(expr: &Expr) -> Option<bool> {
+        match &expr.kind {
+            ExprKind::Number(n) => {
+                if *n > 0.0 {
+                    Some(true)
+                } else if *n < 0.0 {
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            ExprKind::Unary(UnOp::Neg, inner) => match &inner.kind {
+                ExprKind::Number(n) => {
+                    if *n > 0.0 {
+                        Some(false)
+                    } else if *n < 0.0 {
+                        Some(true)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     // ── Infinite loop ───────────────────────────────────────────────
@@ -2091,6 +2323,7 @@ pub fn define_fn_body(
         numeric_fns,
         break_block: None,
         continue_block: None,
+        numeric_locals: HashSet::new(),
     };
 
     let result = compiler.compile_block(body)?;

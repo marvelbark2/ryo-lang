@@ -1,0 +1,82 @@
+// ─── Providers (Dependency Injection) ────────────────────────
+// Demonstrates the provide keyword for extracting request context
+// into typed values that are injected into route handlers.
+//
+// Run:  ryo run examples/modules/providers.ryo
+
+// ── Provider declarations ─────────────────────────────────────
+
+// AuthContext — extracts caller identity from the Authorization header.
+// Routes that declare (ctx: AuthContext) receive the returned map.
+// Calling reject() aborts the request with the given status and message.
+provide AuthContext(req) {
+  let token = req.headers.authorization
+  if token == null {
+    reject(401, "missing auth token")
+  }
+  // In production you would validate/decode the token here.
+  // Returning a static map for this example:
+  return { user_id: 42, role: "admin", token: token }
+}
+
+// RequestMeta — captures useful request metadata for logging or tracing.
+provide RequestMeta {
+  return {
+    ip: req.ip,
+    method: req.method,
+    path: req.path,
+    user_agent: req.headers.user_agent ?? "unknown"
+  }
+}
+
+// ── Middleware ────────────────────────────────────────────────
+
+middleware Logger {
+  print($"-> {req.method} {req.path}")
+  next()
+}
+
+middleware AuthGate(req) {
+  if req.headers.authorization == null {
+    return json({ error: "unauthorized" }, 401)
+  }
+  next()
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  use Logger
+
+  // Public — no injection needed
+  get "/health" {
+    return json({ status: "ok" })
+  }
+
+  // Protected group — AuthGate enforces token presence
+  group "/api" {
+    use AuthGate
+
+    // Provider injection — ctx is resolved by AuthContext
+    get "/profile" (ctx: AuthContext) {
+      return json( {
+          user_id: ctx.user_id,
+          role: ctx.role
+      })
+    }
+
+    // Multiple providers injected simultaneously
+    get "/debug" (ctx: AuthContext, meta: RequestMeta) {
+      return json( {
+          user_id: ctx.user_id,
+          role: ctx.role,
+          ip: meta.ip,
+          path: meta.path
+      })
+    }
+
+    get "/users" {
+      return json([{ id: 1, name: "Alice" }, { id: 2, name: "Bob" }])
+    }
+  }
+}

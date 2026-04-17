@@ -1,6 +1,7 @@
 import { open } from "std/db/sqlite"
 
 import pages from "./pages"
+import { create_task, find_task, complete_task, all_tasks, task_stats, task_count } from "./db"
 
 type CreateTaskBody {
   title: string
@@ -21,7 +22,7 @@ event TaskCreated {
 
   on (e)
     |> filter(x => x.priority > 0)
-    |> map(x => { title: x.title, p: x.priority })
+    |> map(x => ({ title: x.title, p: x.priority }))
     |> each(x => print($"[analytics] new task '{x.title}' p={x.p}"))
 }
 
@@ -60,7 +61,7 @@ server {
 
   get "/tasks?status" {
     let filter = status ?? "all"
-    return render_tasks(state.db, filter)
+    return pages.render_tasks(state.db, filter)
   }
 
   post "/tasks/create" body: CreateTaskBody {
@@ -68,7 +69,7 @@ server {
     let priority = body.priority ?? 1
 
     if task_title == "" {
-      return render_missing_title()
+      return pages.render_missing_title()
     }
 
     create_task(state.db, task_title, priority)
@@ -85,16 +86,16 @@ server {
     let task_id = (to_number(id)) catch => 0
 
     if task_id == 0 {
-      return render_invalid_task()
+      return pages.render_invalid_task()
     }
 
     let task = find_task(state.db, task_id)
     if task == null {
-      return render_missing_task(task_id)
+      return pages.render_missing_task(task_id)
     }
 
     let updated = complete_task(state.db, task_id)
-    
+
     // TODO: init event like a struct too, error now: "Unknown struct 'TaskCompleted'"
     let ev_task_completed = TaskCompleted {
       id: task_id,
@@ -103,7 +104,7 @@ server {
 
     emit ev_task_completed
 
-    return render_task_completed(updated)
+    return pages.render_task_completed(updated)
   }
 
   get "/tasks/{id}" {
@@ -111,18 +112,18 @@ server {
     let task = find_task(state.db, task_id)
 
     if task == null {
-      return render_missing_task(task_id)
+      return pages.render_missing_task(task_id)
     }
 
-  return render_task_detail(task)
+    return pages.render_task_detail(task)
   }
 
   get "/stream-demo" {
-    return render_stream_demo()
+    return pages.render_stream_demo()
   }
 
   get "/error-demo" {
-    return render_error_demo()
+    return pages.render_error_demo()
   }
 
   get "/api/tasks" {
@@ -136,7 +137,7 @@ server {
     if task == null {
       return json({ error: "not found" })
     }
-  return json(task)
+    return json(task)
   }
 
   get "/api/stats" {
@@ -152,30 +153,30 @@ server {
       return json({ error: "title required" })
     }
 
-  create_task(state.db, title, priority)
+    create_task(state.db, title, priority)
 
-  emit TaskCreated {
-    title: title,
-    priority: priority
-  }
+    emit TaskCreated {
+      title: title,
+      priority: priority
+    }
 
-  return json({ ok: true, title: title, priority: priority })
+    return json({ ok: true, title: title, priority: priority })
   }
 
   get "/about" {
-    return render_about()
+    return pages.render_about()
   }
 
   get "/stdlib-demo" {
-    return render_stdlib_demo()
+    return pages.render_stdlib_demo()
   }
 
   get "/types-demo" {
-    return render_types_demo()
+    return pages.render_types_demo()
   }
 
   get "/pipeline-demo" {
-    return render_pipeline_demo()
+    return pages.render_pipeline_demo()
   }
 
   get "/t" {

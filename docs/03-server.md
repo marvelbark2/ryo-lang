@@ -409,6 +409,267 @@ server {
 
 ---
 
+## Middleware v2 — Named Declarations
+
+Middleware v2 replaces anonymous closure-based middleware with named, reusable declarations. Each named middleware always has `req` (the current request) and `next` (a callable that continues to the next handler) in scope. You can declare them explicitly as params for documentation clarity.
+
+### Named Middleware
+
+```ryo
+// Logger — records method + path and measures response time
+middleware Logger {
+  print($"-> {req.method} {req.path}")
+  let start = clock()
+  next()
+  let duration = clock() - start
+  print($"<- {req.method} {req.path} ({duration}ms)")
+}
+
+// Auth guard — short-circuits with 401 when no token is present
+middleware AuthGate(req) {
+  if req.headers.authorization == null {
+    return json({ error: "unauthorized" }, 401)
+  }
+  next()
+}
+```
+
+### Parameterized Middleware
+
+Middleware can declare parameters that are bound at the `use` call site. List `req` first when your middleware uses it:
+
+```ryo
+middleware RateLimit(req, max_requests) {
+  print($"rate limit: {max_requests} req/window")
+  next()
+}
+```
+
+### Applying Middleware
+
+```ryo
+server {
+  use Logger           // global — runs for every route
+  use RateLimit(100)   // parameterized — 100 req/window
+
+  get "/health" {
+    return json({ status: "ok" })
+  }
+}
+```
+
+### Route-Level Overrides
+
+Individual routes can add or remove middleware relative to the enclosing scope:
+
+```ryo
+// Add middleware to a single route
+get "/metrics" with [AuthGate] {
+  return json({ requests: 9000 })
+}
+
+// Remove a global middleware from a single route
+get "/admin/config" without [RateLimit] {
+  return json({ debug: false })
+}
+```
+
+---
+
+## Providers — Dependency Injection
+
+`provide` declares a **context extractor** that runs on specific routes. Routes that declare `(ctx: ProviderName)` receive the value returned by the provider. Providers can call `reject(status, message)` to abort the request early.
+
+```ryo
+provide AuthContext(req) {
+  let token = req.headers.authorization
+  if token == null {
+    reject(401, "missing auth token")
+  }
+  return { user_id: 1, role: "admin" }
+}
+
+server {
+  // AuthContext.user_id and .role are available in ctx
+  get "/profile" (ctx: AuthContext) {
+    return json({ user_id: ctx.user_id, role: ctx.role })
+  }
+}
+```
+
+---
+
+## Route Groups
+
+`group` creates a scoped routing block where you can apply middleware and declare nested sub-groups. Middleware declared with `use` inside a group applies only to routes in that group and any nested groups.
+
+```ryo
+server {
+  use Logger   // applied globally
+
+  group "/api" {
+    use AuthGate   // applied only inside /api/**
+
+    get "/users" {
+      return json([{ id: 1, name: "Alice" }])
+    }
+
+    get "/profile" (ctx: AuthContext) {
+      return json({ user_id: ctx.user_id, role: ctx.role })
+    }
+
+    // Nested group — inherits AuthGate + adds its own scoping
+    group "/admin" {
+      get "/stats" {
+        return json({ total_users: 42 })
+      }
+
+      // Route-level override: no RateLimit for this endpoint
+      get "/config" without [RateLimit] {
+        return json({ debug: false })
+      }
+    }
+  }
+}
+```
+
+---
+
+## WebSocket Routes
+
+Use `ws` to declare a WebSocket upgrade route. The route body contains a set of **event handlers** — `upgrade`, `on open`, `on text`, `on json`, `on close`, and `cleanup`. Inside handlers, `socket` provides methods to send and broadcast messages.
+
+### Basic Echo Server
+
+```ryo
+ws "/ws" (ctx) {
+  on open {
+    socket.send("connected")
+  }
+
+  on text(msg) {
+    socket.send($"echo: {msg}")
+  }
+
+  on close(info) {
+    print($"client disconnected: {info.code}")
+  }
+}
+```
+
+### Room-Based Chat
+
+```ryo
+ws "/chat/{room}" (ctx) {
+  upgrade {
+    print($"new connection to room {room}")
+  }
+
+  on open {
+    socket.join(room)
+    socket.send_json({ type: "joined", room: room })
+  }
+
+  on json(data) {
+    socket.broadcast(room, data.message)
+  }
+
+  on close(info) {
+    socket.leave(room)
+  }
+
+  cleanup {
+    print("connection cleaned up")
+  }
+}
+```
+
+### Receiving Domain Events over WebSocket
+
+A `ws` handler can subscribe to domain events by declaring `on EventName(event) { }`:
+
+```ryo
+event PaymentEvent {
+  amount: number
+  currency: string
+}
+
+ws "/live" (ctx) {
+  on open {
+    socket.send("listening for payments")
+  }
+
+  on PaymentEvent(event) {
+    let msg = $"Payment received: {event.amount} {event.currency}"
+    socket.broadcast("live", msg)
+  }
+}
+```
+
+### `socket` Methods
+
+| Method                        | Description                                      |
+| ----------------------------- | ------------------------------------------------ |
+| `socket.send(msg)`            | Send a text message to this connection.          |
+| `socket.send_json(value)`     | Send a JSON-serialized value to this connection. |
+| `socket.broadcast(room, msg)` | Send a text message to all sockets in `room`.    |
+| `socket.join(room)`           | Add this socket to a named room.                 |
+| `socket.leave(room)`          | Remove this socket from a named room.            |
+
+### WebSocket Event Handlers
+
+| Block                 | When it runs                                          |
+| --------------------- | ----------------------------------------------------- |
+| `upgrade { }`         | Before the WebSocket handshake — validate or reject.  |
+| `on open { }`         | Connection successfully opened.                       |
+| `on text(msg) { }`    | A plain-text frame was received.                      |
+| `on json(data) { }`   | A JSON frame was received (auto-parsed).              |
+| `on close(info) { }`  | Connection closed; `info.code` has the status code.   |
+| `on EventName(e) { }` | A domain event was emitted while this socket is open. |
+| `cleanup { }`         | Always runs after close, even on abrupt disconnects.  |
+
+---
+
+## SSE — Server-Sent Events
+
+SSE routes stream data to clients using the `text/event-stream` protocol. Use the `sse` keyword after the HTTP method and set an optional `heartbeat` interval to keep long-lived connections alive through proxies.
+
+### Basic SSE Route
+
+```ryo
+event OrderUpdateEvent {
+  id: string
+  status: string
+  total: number
+  customer: string
+}
+
+// POST /orders emits the event; GET /orders/live streams it to subscribers
+get sse "/orders/live" heartbeat 15s events: OrderUpdateEvent {
+  for order in events {
+    emit {
+      event: "order",
+      id: order.id,
+      data: order
+    }
+  }
+}
+```
+
+### SSE `emit` Fields
+
+| Field   | Type   | Description                                       |
+| ------- | ------ | ------------------------------------------------- |
+| `event` | string | Event name sent in the `event:` SSE field.        |
+| `id`    | string | Event ID sent in the `id:` SSE field.             |
+| `data`  | any    | Payload — serialized to JSON and sent in `data:`. |
+
+### Heartbeat
+
+The `heartbeat 15s` clause sends a keep-alive comment (`:\n\n`) every 15 seconds. Supported units: `s` (seconds), `m` (minutes).
+
+---
+
 ## Static Files
 
 Serve a directory of static assets (CSS, JS, images):

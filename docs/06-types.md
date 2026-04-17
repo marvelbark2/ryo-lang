@@ -18,11 +18,13 @@ type User {
 
 ### Base Types
 
-| Type     | Values          |
-| -------- | --------------- |
-| `string` | `"hello"`, `""` |
-| `number` | `42`, `3.14`    |
-| `bool`   | `true`, `false` |
+| Type     | Values          | Aliases |
+| -------- | --------------- | ------- |
+| `string` | `"hello"`, `""` | `str`   |
+| `number` | `42`, `3.14`    | `num`   |
+| `bool`   | `true`, `false` | —       |
+
+**Canonical names** are `string`, `number`, and `bool`. The short aliases `str` and `num` are accepted and interchangeable. Use the canonical names in new code and documentation for consistency.
 
 ### Modifiers
 

@@ -17,8 +17,11 @@ use lsp_types::request::{
 };
 use lsp_types::*;
 
+use crate::compiler::token::TokenKind;
 use crate::compiler::{ast, fmt, lexer, parser, resolver};
 use crate::core::span::Span;
+use crate::runtime::builtins::Builtin;
+use crate::runtime::method::{self, ListMethod, MapMethod, NumberMethod, StrMethod};
 
 // ─── State ───────────────────────────────────────────────────
 
@@ -36,6 +39,8 @@ struct Analysis {
     diagnostics: Vec<Diagnostic>,
     /// Every variable/param definition with its scope.
     vars: Vec<VarDef>,
+    /// Pre-computed line index for O(log n) offset↔position mapping.
+    line_index: LineIndex,
 }
 
 #[derive(Clone)]
@@ -47,17 +52,55 @@ struct SymInfo {
     selection_range: Range,
 }
 
+/// Info about a known field inside a map literal (for nested map / array-of-map inference).
+#[derive(Clone, Debug)]
+struct FieldInfo {
+    name: String,
+    type_hint: String,
+    /// If this field is an array-of-maps, the element type (e.g. "map").
+    elem_type: String,
+    /// If this field is an array-of-maps, the map keys of the first element.
+    elem_map_keys: Vec<String>,
+}
+
 /// A variable definition with scope information for go-to-definition & completions.
 #[derive(Clone, Debug)]
 struct VarDef {
     name: String,
     kind: VarKind,
+    /// Known map keys when init expression is a map literal.
+    map_keys: Vec<String>,
+    /// If this var is an array-of-maps, the map keys of the first element.
+    elem_map_keys: Vec<String>,
+    /// Rich field information for nested completions (field name → sub-type + sub-keys).
+    known_fields: Vec<FieldInfo>,
     /// Human-readable type hint (e.g. "string", "number", "array", etc.)
     type_hint: String,
     /// Location where the name is defined.
     def_range: Range,
     /// The enclosing block range — this var is valid within this range.
     scope_range: Range,
+}
+
+impl VarDef {
+    /// Convenience constructor for simple parameter bindings (no map inference needed).
+    fn param(
+        name: impl Into<String>,
+        type_hint: impl Into<String>,
+        def_range: Range,
+        scope_range: Range,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            kind: VarKind::Param,
+            map_keys: vec![],
+            elem_map_keys: vec![],
+            known_fields: vec![],
+            type_hint: type_hint.into(),
+            def_range,
+            scope_range,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -69,6 +112,118 @@ enum VarKind {
 }
 
 // ─── Helpers: byte-offset → line/col ────────────────────────
+
+/// Pre-computed line index for O(log n) offset↔position mapping.
+struct LineIndex {
+    /// Byte offset of the start of each line.
+    line_starts: Vec<usize>,
+    /// UTF-16 column offsets for each line (cumulative char widths).
+    /// Each entry maps byte-offset-within-line → UTF-16 column.
+    /// We store it lazily: just the line starts and compute UTF-16 on demand.
+    src: String,
+}
+
+impl LineIndex {
+    fn new(src: &str) -> Self {
+        let mut line_starts = vec![0usize];
+        for (i, b) in src.as_bytes().iter().enumerate() {
+            if *b == b'\n' {
+                line_starts.push(i + 1);
+            }
+        }
+        Self {
+            line_starts,
+            src: src.to_string(),
+        }
+    }
+
+    fn offset_to_position(&self, offset: usize) -> Position {
+        let offset = offset.min(self.src.len());
+        // Binary search for the line
+        let line = match self.line_starts.binary_search(&offset) {
+            Ok(l) => l,
+            Err(l) => l - 1,
+        };
+        let line_start = self.line_starts[line];
+        // Count UTF-16 columns from line_start to offset
+        let col = self.src[line_start..offset]
+            .chars()
+            .map(|c| c.len_utf16() as u32)
+            .sum::<u32>();
+        Position::new(line as u32, col)
+    }
+
+    fn position_to_offset(&self, pos: Position) -> usize {
+        let line = pos.line as usize;
+        if line >= self.line_starts.len() {
+            return self.src.len();
+        }
+        let line_start = self.line_starts[line];
+        let line_end = if line + 1 < self.line_starts.len() {
+            self.line_starts[line + 1]
+        } else {
+            self.src.len()
+        };
+        let line_text = &self.src[line_start..line_end];
+        let mut col = 0u32;
+        for (i, ch) in line_text.char_indices() {
+            if col >= pos.character {
+                return line_start + i;
+            }
+            col += ch.len_utf16() as u32;
+        }
+        line_end
+    }
+
+    fn span_to_range(&self, span: Span) -> Range {
+        Range::new(
+            self.offset_to_position(span.start),
+            self.offset_to_position(span.end),
+        )
+    }
+
+    fn word_at(&self, pos: Position) -> Option<String> {
+        let off = self.position_to_offset(pos).min(self.src.len());
+        let bytes = self.src.as_bytes();
+        let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let mut start = off;
+        while start > 0 && is_word(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = off;
+        while end < bytes.len() && is_word(bytes[end]) {
+            end += 1;
+        }
+        if start == end {
+            return None;
+        }
+        Some(self.src[start..end].to_string())
+    }
+
+    fn word_range_at(&self, pos: Position) -> Option<(Position, Position)> {
+        let off = self.position_to_offset(pos).min(self.src.len());
+        let bytes = self.src.as_bytes();
+        let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let mut start = off;
+        while start > 0 && is_word(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = off;
+        while end < bytes.len() && is_word(bytes[end]) {
+            end += 1;
+        }
+        if start == end {
+            return None;
+        }
+        Some((self.offset_to_position(start), self.offset_to_position(end)))
+    }
+
+    fn line_prefix_at(&self, pos: Position) -> Option<&str> {
+        let off = self.position_to_offset(pos).min(self.src.len());
+        let line_start = self.src[..off].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        Some(&self.src[line_start..off])
+    }
+}
 
 fn offset_to_position(src: &str, offset: usize) -> Position {
     let offset = offset.min(src.len());
@@ -88,13 +243,7 @@ fn offset_to_position(src: &str, offset: usize) -> Position {
     Position::new(line, col)
 }
 
-fn span_to_range(src: &str, span: Span) -> Range {
-    Range::new(
-        offset_to_position(src, span.start),
-        offset_to_position(src, span.end),
-    )
-}
-
+#[cfg(test)]
 fn position_to_offset(src: &str, pos: Position) -> usize {
     let mut line = 0u32;
     let mut col = 0u32;
@@ -120,6 +269,7 @@ fn position_to_offset(src: &str, pos: Position) -> usize {
     src.len()
 }
 
+#[cfg(test)]
 fn line_prefix_at<'a>(src: &'a str, pos: Position) -> Option<&'a str> {
     let off = position_to_offset(src, pos).min(src.len());
     let line_start = src[..off].rfind('\n').map(|i| i + 1).unwrap_or(0);
@@ -153,6 +303,19 @@ pub fn run_lsp() -> Result<(), Box<dyn Error + Sync + Send>> {
             prepare_provider: Some(true),
             work_done_progress_options: Default::default(),
         })),
+        document_highlight_provider: Some(OneOf::Left(true)),
+        semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(
+            SemanticTokensOptions {
+                legend: SemanticTokensLegend {
+                    token_types: SEMANTIC_TOKEN_TYPES.to_vec(),
+                    token_modifiers: SEMANTIC_TOKEN_MODIFIERS.to_vec(),
+                },
+                full: Some(SemanticTokensFullOptions::Bool(true)),
+                range: None,
+                work_done_progress_options: Default::default(),
+            },
+        )),
+        inlay_hint_provider: Some(OneOf::Left(true)),
         ..Default::default()
     };
 
@@ -224,7 +387,18 @@ fn handle_notification(conn: &Connection, state: &mut LspState, notif: Notificat
                     state.docs.insert(uri.clone(), text.clone());
                     let analysis = analyze(&text);
                     publish_diagnostics(conn, &uri, &analysis.diagnostics);
-                    state.analyses.insert(uri, analysis);
+                    // Only replace the analysis if parse succeeded.
+                    // When the user is mid-edit (e.g. typing `user.`), the parse
+                    // fails and we'd lose all variable info. Keep the previous
+                    // successful analysis so completions still work.
+                    if analysis.program.is_some() {
+                        state.analyses.insert(uri, analysis);
+                    } else if let Some(prev) = state.analyses.get_mut(&uri) {
+                        // Merge: keep the old program/vars but update diagnostics
+                        prev.diagnostics = analysis.diagnostics;
+                    } else {
+                        state.analyses.insert(uri, analysis);
+                    }
                 }
             }
         }
@@ -242,14 +416,42 @@ fn handle_notification(conn: &Connection, state: &mut LspState, notif: Notificat
 
 fn publish_diagnostics(conn: &Connection, uri: &Uri, diags: &[Diagnostic]) {
     let params = PublishDiagnosticsParams::new(uri.clone(), diags.to_vec(), None);
+    let payload = match serde_json::to_value(params) {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("[ryo-lsp] failed to serialize diagnostics: {err}");
+            return;
+        }
+    };
     let notif = Notification::new(
         lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-        serde_json::to_value(params).unwrap(),
+        payload,
     );
     let _ = conn.sender.send(Message::Notification(notif));
 }
 
 // ─── Request Router ──────────────────────────────────────────
+
+fn decode_params<T: serde::de::DeserializeOwned>(
+    conn: &Connection,
+    id: &RequestId,
+    method: &str,
+    params: serde_json::Value,
+) -> Option<T> {
+    match serde_json::from_value(params) {
+        Ok(v) => Some(v),
+        Err(err) => {
+            eprintln!("[ryo-lsp] invalid params for {method}: {err}");
+            send_error_response(
+                conn,
+                id.clone(),
+                lsp_server::ErrorCode::InvalidParams,
+                format!("invalid params for {method}: {err}"),
+            );
+            None
+        }
+    }
+}
 
 fn handle_request(conn: &Connection, state: &LspState, req: Request) {
     let id = req.id.clone();
@@ -257,74 +459,165 @@ fn handle_request(conn: &Connection, state: &LspState, req: Request) {
 
     match req.method.as_str() {
         Completion::METHOD => {
-            let params: CompletionParams = serde_json::from_value(req.params).unwrap();
+            let params: CompletionParams =
+                match decode_params(conn, &id, Completion::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_completion(state, params);
             respond(conn, id, result);
         }
         HoverRequest::METHOD => {
-            let params: HoverParams = serde_json::from_value(req.params).unwrap();
+            let params: HoverParams =
+                match decode_params(conn, &id, HoverRequest::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_hover(state, params);
             respond(conn, id, result);
         }
         GotoDefinition::METHOD => {
-            let params: GotoDefinitionParams = serde_json::from_value(req.params).unwrap();
+            let params: GotoDefinitionParams =
+                match decode_params(conn, &id, GotoDefinition::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_goto_definition(state, params);
             respond(conn, id, result);
         }
         References::METHOD => {
-            let params: ReferenceParams = serde_json::from_value(req.params).unwrap();
+            let params: ReferenceParams =
+                match decode_params(conn, &id, References::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_references(state, params);
             respond(conn, id, result);
         }
         DocumentSymbolRequest::METHOD => {
-            let params: DocumentSymbolParams = serde_json::from_value(req.params).unwrap();
+            let params: DocumentSymbolParams =
+                match decode_params(conn, &id, DocumentSymbolRequest::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_document_symbols(state, params);
             respond(conn, id, result);
         }
         Formatting::METHOD => {
-            let params: DocumentFormattingParams = serde_json::from_value(req.params).unwrap();
+            let params: DocumentFormattingParams =
+                match decode_params(conn, &id, Formatting::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_formatting(state, params);
             respond(conn, id, result);
         }
         SignatureHelpRequest::METHOD => {
-            let params: SignatureHelpParams = serde_json::from_value(req.params).unwrap();
+            let params: SignatureHelpParams =
+                match decode_params(conn, &id, SignatureHelpRequest::METHOD, req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_signature_help(state, params);
             respond(conn, id, result);
         }
         "textDocument/foldingRange" => {
-            let params: FoldingRangeParams = serde_json::from_value(req.params).unwrap();
+            let params: FoldingRangeParams =
+                match decode_params(conn, &id, "textDocument/foldingRange", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_folding_range(state, params);
             respond(conn, id, result);
         }
         "textDocument/prepareRename" => {
-            let params: TextDocumentPositionParams = serde_json::from_value(req.params).unwrap();
+            let params: TextDocumentPositionParams =
+                match decode_params(conn, &id, "textDocument/prepareRename", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_prepare_rename(state, params);
             respond(conn, id, result);
         }
         "textDocument/rename" => {
-            let params: RenameParams = serde_json::from_value(req.params).unwrap();
+            let params: RenameParams =
+                match decode_params(conn, &id, "textDocument/rename", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
             let result = on_rename(state, params);
             respond(conn, id, result);
         }
+        "textDocument/documentHighlight" => {
+            let params: TextDocumentPositionParams =
+                match decode_params(conn, &id, "textDocument/documentHighlight", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
+            let result = on_document_highlight(state, params);
+            respond(conn, id, result);
+        }
+        "textDocument/semanticTokens/full" => {
+            let params: SemanticTokensParams =
+                match decode_params(conn, &id, "textDocument/semanticTokens/full", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
+            let result = on_semantic_tokens_full(state, params);
+            respond(conn, id, result);
+        }
+        "textDocument/inlayHint" => {
+            let params: InlayHintParams =
+                match decode_params(conn, &id, "textDocument/inlayHint", req.params) {
+                    Some(p) => p,
+                    None => return,
+                };
+            let result = on_inlay_hint(state, params);
+            respond(conn, id, result);
+        }
         _ => {
-            let resp = Response::new_err(
+            send_error_response(
+                conn,
                 id,
-                lsp_server::ErrorCode::MethodNotFound as i32,
+                lsp_server::ErrorCode::MethodNotFound,
                 "method not found".into(),
             );
-            let _ = conn.sender.send(Message::Response(resp));
         }
     }
 }
 
-fn respond<T: serde::Serialize>(conn: &Connection, id: RequestId, result: T) {
-    let resp = Response::new_ok(id, serde_json::to_value(result).unwrap());
+fn send_error_response(
+    conn: &Connection,
+    id: RequestId,
+    code: lsp_server::ErrorCode,
+    message: String,
+) {
+    let resp = Response::new_err(id, code as i32, message);
     let _ = conn.sender.send(Message::Response(resp));
+}
+
+fn respond<T: serde::Serialize>(conn: &Connection, id: RequestId, result: T) {
+    match serde_json::to_value(result) {
+        Ok(v) => {
+            let resp = Response::new_ok(id, v);
+            let _ = conn.sender.send(Message::Response(resp));
+        }
+        Err(err) => {
+            eprintln!("[ryo-lsp] failed to serialize response: {err}");
+            send_error_response(
+                conn,
+                id,
+                lsp_server::ErrorCode::InternalError,
+                format!("failed to serialize response: {err}"),
+            );
+        }
+    }
 }
 
 // ─── Analysis (uses real Ryo lexer / parser / resolver) ──────
 
 fn analyze(src: &str) -> Analysis {
+    let idx = LineIndex::new(src);
     let mut diagnostics = Vec::new();
     let mut symbols = Vec::new();
 
@@ -333,7 +626,7 @@ fn analyze(src: &str) -> Analysis {
         Ok(t) => t,
         Err(e) => {
             diagnostics.push(Diagnostic {
-                range: span_to_range(src, e.span),
+                range: idx.span_to_range(e.span),
                 severity: Some(DiagnosticSeverity::ERROR),
                 source: Some("ryo".into()),
                 message: e.message,
@@ -344,6 +637,7 @@ fn analyze(src: &str) -> Analysis {
                 symbols,
                 diagnostics,
                 vars: Vec::new(),
+                line_index: idx,
             };
         }
     };
@@ -354,7 +648,7 @@ fn analyze(src: &str) -> Analysis {
         Ok(prog) => prog,
         Err(e) => {
             diagnostics.push(Diagnostic {
-                range: span_to_range(src, e.span),
+                range: idx.span_to_range(e.span),
                 severity: Some(DiagnosticSeverity::ERROR),
                 source: Some("ryo".into()),
                 message: e.message,
@@ -365,6 +659,7 @@ fn analyze(src: &str) -> Analysis {
                 symbols,
                 diagnostics,
                 vars: Vec::new(),
+                line_index: idx,
             };
         }
     };
@@ -404,7 +699,7 @@ fn analyze(src: &str) -> Analysis {
     let mut res = resolver::Resolver::new();
     if let Err(e) = res.resolve(&mut program) {
         diagnostics.push(Diagnostic {
-            range: span_to_range(src, e.span),
+            range: idx.span_to_range(e.span),
             severity: Some(DiagnosticSeverity::ERROR),
             source: Some("ryo".into()),
             message: e.message,
@@ -413,20 +708,21 @@ fn analyze(src: &str) -> Analysis {
     }
 
     // 4) Collect symbols from the AST
-    collect_symbols(src, &program, &mut symbols);
+    collect_symbols(&idx, &program, &mut symbols);
 
     // 5) Collect all variable definitions with scope info
-    let vars = collect_all_vars(src, &program);
+    let vars = collect_all_vars(&idx, &program);
 
     Analysis {
         program: Some(program),
         symbols,
         diagnostics,
         vars,
+        line_index: idx,
     }
 }
 
-fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
+fn collect_symbols(idx: &LineIndex, prog: &ast::Program, out: &mut Vec<SymInfo>) {
     // Imports
     for imp in &prog.imports {
         let name = match &imp.kind {
@@ -437,8 +733,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: format!("import {}", name),
             kind: SymbolKind::PACKAGE,
             detail: format!("from \"{}\"", imp.path),
-            range: span_to_range(src, imp.span),
-            selection_range: span_to_range(src, imp.span),
+            range: idx.span_to_range(imp.span),
+            selection_range: idx.span_to_range(imp.span),
         });
     }
 
@@ -448,8 +744,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: ty.name.clone(),
             kind: SymbolKind::INTERFACE,
             detail: format!("type ({} fields)", ty.fields.len()),
-            range: span_to_range(src, ty.span),
-            selection_range: span_to_range(src, ty.span),
+            range: idx.span_to_range(ty.span),
+            selection_range: idx.span_to_range(ty.span),
         });
     }
 
@@ -459,8 +755,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: st.name.clone(),
             kind: SymbolKind::STRUCT,
             detail: format!("struct ({} fields)", st.fields.len()),
-            range: span_to_range(src, st.span),
-            selection_range: span_to_range(src, st.span),
+            range: idx.span_to_range(st.span),
+            selection_range: idx.span_to_range(st.span),
         });
     }
 
@@ -471,8 +767,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: f.name.clone(),
             kind: SymbolKind::FUNCTION,
             detail: format!("fn({})", params.join(", ")),
-            range: span_to_range(src, f.span),
-            selection_range: span_to_range(src, f.span),
+            range: idx.span_to_range(f.span),
+            selection_range: idx.span_to_range(f.span),
         });
     }
 
@@ -482,8 +778,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: ev.name.clone(),
             kind: SymbolKind::EVENT,
             detail: format!("event ({} fields)", ev.fields.len()),
-            range: span_to_range(src, ev.span),
-            selection_range: span_to_range(src, ev.span),
+            range: idx.span_to_range(ev.span),
+            selection_range: idx.span_to_range(ev.span),
         });
     }
 
@@ -493,8 +789,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: mw.name.clone(),
             kind: SymbolKind::CLASS,
             detail: "middleware".into(),
-            range: span_to_range(src, mw.span),
-            selection_range: span_to_range(src, mw.span),
+            range: idx.span_to_range(mw.span),
+            selection_range: idx.span_to_range(mw.span),
         });
     }
 
@@ -504,8 +800,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: prov.name.clone(),
             kind: SymbolKind::CLASS,
             detail: "provider".into(),
-            range: span_to_range(src, prov.span),
-            selection_range: span_to_range(src, prov.span),
+            range: idx.span_to_range(prov.span),
+            selection_range: idx.span_to_range(prov.span),
         });
     }
 
@@ -515,8 +811,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: iface.name.clone(),
             kind: SymbolKind::INTERFACE,
             detail: format!("interface ({} methods)", iface.methods.len()),
-            range: span_to_range(src, iface.span),
-            selection_range: span_to_range(src, iface.span),
+            range: idx.span_to_range(iface.span),
+            selection_range: idx.span_to_range(iface.span),
         });
     }
 
@@ -526,8 +822,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: cl.name.clone(),
             kind: SymbolKind::MODULE,
             detail: "client".into(),
-            range: span_to_range(src, cl.span),
-            selection_range: span_to_range(src, cl.span),
+            range: idx.span_to_range(cl.span),
+            selection_range: idx.span_to_range(cl.span),
         });
     }
 
@@ -538,8 +834,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: format!("{} {}", method, route.path),
             kind: SymbolKind::FIELD,
             detail: "route".into(),
-            range: span_to_range(src, route.span),
-            selection_range: span_to_range(src, route.span),
+            range: idx.span_to_range(route.span),
+            selection_range: idx.span_to_range(route.span),
         });
     }
 
@@ -549,8 +845,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: format!("ws {}", ws.path),
             kind: SymbolKind::FIELD,
             detail: "websocket".into(),
-            range: span_to_range(src, ws.span),
-            selection_range: span_to_range(src, ws.span),
+            range: idx.span_to_range(ws.span),
+            selection_range: idx.span_to_range(ws.span),
         });
     }
 
@@ -560,8 +856,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: t.name.clone(),
             kind: SymbolKind::METHOD,
             detail: "test".into(),
-            range: span_to_range(src, t.span),
-            selection_range: span_to_range(src, t.span),
+            range: idx.span_to_range(t.span),
+            selection_range: idx.span_to_range(t.span),
         });
     }
 
@@ -571,8 +867,8 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: f.name.clone(),
             kind: SymbolKind::CONSTRUCTOR,
             detail: "fixture".into(),
-            range: span_to_range(src, f.span),
-            selection_range: span_to_range(src, f.span),
+            range: idx.span_to_range(f.span),
+            selection_range: idx.span_to_range(f.span),
         });
     }
 
@@ -583,8 +879,54 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: format!("{}.{}", m.receiver_name, m.name),
             kind: SymbolKind::METHOD,
             detail: format!("method({})", params.join(", ")),
-            range: span_to_range(src, m.span),
-            selection_range: span_to_range(src, m.span),
+            range: idx.span_to_range(m.span),
+            selection_range: idx.span_to_range(m.span),
+        });
+    }
+
+    // Stores
+    for store in &prog.stores {
+        out.push(SymInfo {
+            name: store.name.clone(),
+            kind: SymbolKind::CLASS,
+            detail: format!(
+                "store ({} queries, {} actions)",
+                store.queries.len(),
+                store.actions.len()
+            ),
+            range: idx.span_to_range(store.span),
+            selection_range: idx.span_to_range(store.span),
+        });
+        for q in &store.queries {
+            let params: Vec<_> = q.params.iter().map(|p| p.name.clone()).collect();
+            out.push(SymInfo {
+                name: format!("{}.{}", store.name, q.name),
+                kind: SymbolKind::METHOD,
+                detail: format!("query({})", params.join(", ")),
+                range: idx.span_to_range(q.span),
+                selection_range: idx.span_to_range(q.span),
+            });
+        }
+        for a in &store.actions {
+            let params: Vec<_> = a.params.iter().map(|p| p.name.clone()).collect();
+            out.push(SymInfo {
+                name: format!("{}.{}", store.name, a.name),
+                kind: SymbolKind::METHOD,
+                detail: format!("action({})", params.join(", ")),
+                range: idx.span_to_range(a.span),
+                selection_range: idx.span_to_range(a.span),
+            });
+        }
+    }
+
+    // Schedule
+    if let Some(sched) = &prog.schedule {
+        out.push(SymInfo {
+            name: "schedule".into(),
+            kind: SymbolKind::NAMESPACE,
+            detail: format!("{} tasks", sched.tasks.len()),
+            range: idx.span_to_range(sched.span),
+            selection_range: idx.span_to_range(sched.span),
         });
     }
 
@@ -594,258 +936,249 @@ fn collect_symbols(src: &str, prog: &ast::Program, out: &mut Vec<SymInfo>) {
             name: "server".into(),
             kind: SymbolKind::MODULE,
             detail: format!("{} routes", prog.server.routes.len()),
-            range: span_to_range(src, prog.server.span),
-            selection_range: span_to_range(src, prog.server.span),
+            range: idx.span_to_range(prog.server.span),
+            selection_range: idx.span_to_range(prog.server.span),
         });
     }
 }
 
 // ─── Variable Collection (locals, params, for-vars) ──────────
 
-fn collect_all_vars(src: &str, prog: &ast::Program) -> Vec<VarDef> {
+fn collect_all_vars(idx: &LineIndex, prog: &ast::Program) -> Vec<VarDef> {
     let mut vars = Vec::new();
 
     // Function params + body
     for f in &prog.functions {
-        let scope = span_to_range(src, f.span);
+        let scope = idx.span_to_range(f.span);
         for p in &f.params {
             let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
-            vars.push(VarDef {
-                name: p.name.clone(),
-                kind: VarKind::Param,
+            vars.push(VarDef::param(
+                p.name.clone(),
                 type_hint,
-                def_range: span_to_range(src, f.span), // approximate
-                scope_range: scope,
-            });
+                idx.span_to_range(f.span),
+                scope,
+            ));
         }
-        collect_vars_block(src, &f.body, scope, &mut vars);
+        collect_vars_block(idx, &f.body, scope, &mut vars);
     }
 
     // Method params + body
     for m in &prog.methods {
-        let scope = span_to_range(src, m.span);
-        // `self` param
-        vars.push(VarDef {
-            name: "self".into(),
-            kind: VarKind::Param,
-            type_hint: m.receiver_name.clone(),
-            def_range: span_to_range(src, m.span),
-            scope_range: scope,
-        });
+        let scope = idx.span_to_range(m.span);
+        vars.push(VarDef::param(
+            "self",
+            m.receiver_name.clone(),
+            idx.span_to_range(m.span),
+            scope,
+        ));
         for p in &m.params {
             let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
-            vars.push(VarDef {
-                name: p.name.clone(),
-                kind: VarKind::Param,
+            vars.push(VarDef::param(
+                p.name.clone(),
                 type_hint,
-                def_range: span_to_range(src, m.span),
-                scope_range: scope,
-            });
+                idx.span_to_range(m.span),
+                scope,
+            ));
         }
-        collect_vars_block(src, &m.body, scope, &mut vars);
+        collect_vars_block(idx, &m.body, scope, &mut vars);
     }
 
     // Test bodies
     for t in &prog.tests {
-        let scope = span_to_range(src, t.span);
+        let scope = idx.span_to_range(t.span);
         for p in &t.params {
             let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
-            vars.push(VarDef {
-                name: p.name.clone(),
-                kind: VarKind::Param,
+            vars.push(VarDef::param(
+                p.name.clone(),
                 type_hint,
-                def_range: span_to_range(src, t.span),
-                scope_range: scope,
-            });
+                idx.span_to_range(t.span),
+                scope,
+            ));
         }
-        collect_vars_block(src, &t.body, scope, &mut vars);
+        collect_vars_block(idx, &t.body, scope, &mut vars);
     }
 
     // Fixture bodies
     for f in &prog.fixtures {
-        let scope = span_to_range(src, f.span);
+        let scope = idx.span_to_range(f.span);
         for p in &f.params {
             let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
-            vars.push(VarDef {
-                name: p.name.clone(),
-                kind: VarKind::Param,
+            vars.push(VarDef::param(
+                p.name.clone(),
                 type_hint,
-                def_range: span_to_range(src, f.span),
-                scope_range: scope,
-            });
+                idx.span_to_range(f.span),
+                scope,
+            ));
         }
-        collect_vars_block(src, &f.body, scope, &mut vars);
+        collect_vars_block(idx, &f.body, scope, &mut vars);
     }
 
     // Middleware bodies
     for mw in &prog.middleware_decls {
-        let scope = span_to_range(src, mw.span);
-        // `req` is implicitly available
-        vars.push(VarDef {
-            name: "req".into(),
-            kind: VarKind::Param,
-            type_hint: "Request".into(),
-            def_range: span_to_range(src, mw.span),
-            scope_range: scope,
-        });
-        collect_vars_block(src, &mw.body, scope, &mut vars);
+        let scope = idx.span_to_range(mw.span);
+        // Middleware parameters (from `middleware Name(req, param1, param2) { }`)
+        // Skip `req` and `next` — added after collect_vars_block so they win in reverse lookup.
+        for p in &mw.params {
+            if p.name == "req" || p.name == "next" {
+                continue;
+            }
+            let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
+            vars.push(VarDef::param(
+                p.name.clone(),
+                type_hint,
+                idx.span_to_range(mw.span),
+                scope,
+            ));
+        }
+        collect_vars_block(idx, &mw.body, scope, &mut vars);
+        // Add req/next AFTER body vars so they appear last and win in reverse-order hover/goto lookup.
+        vars.push(VarDef::param(
+            "next",
+            "fn()",
+            idx.span_to_range(mw.span),
+            scope,
+        ));
+        vars.push(VarDef::param(
+            "req",
+            "Request",
+            idx.span_to_range(mw.span),
+            scope,
+        ));
     }
 
     // Provider bodies
     for prov in &prog.providers {
-        let scope = span_to_range(src, prov.span);
-        vars.push(VarDef {
-            name: "req".into(),
-            kind: VarKind::Param,
-            type_hint: "Request".into(),
-            def_range: span_to_range(src, prov.span),
-            scope_range: scope,
-        });
-        collect_vars_block(src, &prov.body, scope, &mut vars);
+        let scope = idx.span_to_range(prov.span);
+        collect_vars_block(idx, &prov.body, scope, &mut vars);
+        // Add req AFTER body vars so it wins in reverse-order hover/goto lookup.
+        vars.push(VarDef::param(
+            "req",
+            "Request",
+            idx.span_to_range(prov.span),
+            scope,
+        ));
     }
 
     // Route handler bodies
     for route in &prog.server.routes {
-        let scope = span_to_range(src, route.span);
-        vars.push(VarDef {
-            name: "req".into(),
-            kind: VarKind::Param,
-            type_hint: "Request".into(),
-            def_range: span_to_range(src, route.span),
-            scope_range: scope,
-        });
-        // Route path params: both :param and {param} styles
+        let scope = idx.span_to_range(route.span);
+        vars.push(VarDef::param(
+            "req",
+            "Request",
+            idx.span_to_range(route.span),
+            scope,
+        ));
         for param in &route.path_params {
-            vars.push(VarDef {
-                name: param.clone(),
-                kind: VarKind::Param,
-                type_hint: "string".into(),
-                def_range: span_to_range(src, route.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                param.clone(),
+                "string",
+                idx.span_to_range(route.span),
+                scope,
+            ));
         }
-        // Fallback: parse :param from path (covers cases path_params wasn't populated)
         for seg in route.path.split('/') {
             if let Some(param) = seg.strip_prefix(':') {
                 if !route.path_params.contains(&param.to_string()) {
-                    vars.push(VarDef {
-                        name: param.to_string(),
-                        kind: VarKind::Param,
-                        type_hint: "string".into(),
-                        def_range: span_to_range(src, route.span),
-                        scope_range: scope,
-                    });
+                    vars.push(VarDef::param(
+                        param,
+                        "string",
+                        idx.span_to_range(route.span),
+                        scope,
+                    ));
                 }
             }
         }
-        // Query params (e.g., get "/add?a&b" → a, b as string params)
         for qp in &route.query_params {
-            vars.push(VarDef {
-                name: qp.clone(),
-                kind: VarKind::Param,
-                type_hint: "string".into(),
-                def_range: span_to_range(src, route.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                qp.clone(),
+                "string",
+                idx.span_to_range(route.span),
+                scope,
+            ));
         }
-        // Provider injections (e.g., (user: CurrentUser) → user as any)
         for prov in &route.providers {
-            vars.push(VarDef {
-                name: prov.binding.clone(),
-                kind: VarKind::Param,
-                type_hint: "any".into(),
-                def_range: span_to_range(src, route.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                prov.binding.clone(),
+                "any",
+                idx.span_to_range(route.span),
+                scope,
+            ));
         }
-        // Body parameter
         if let Some(body_type) = &route.body_type {
-            vars.push(VarDef {
-                name: "body".into(),
-                kind: VarKind::Param,
-                type_hint: body_type.clone(),
-                def_range: span_to_range(src, route.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                "body",
+                body_type.clone(),
+                idx.span_to_range(route.span),
+                scope,
+            ));
         }
-        collect_vars_block(src, &route.handler.body, scope, &mut vars);
+        collect_vars_block(idx, &route.handler.body, scope, &mut vars);
     }
 
     // WebSocket handler bodies
     for ws in &prog.server.ws_routes {
-        let scope = span_to_range(src, ws.span);
-        // `socket` is implicitly available in WS handlers
-        vars.push(VarDef {
-            name: "socket".into(),
-            kind: VarKind::Param,
-            type_hint: "WebSocket".into(),
-            def_range: span_to_range(src, ws.span),
-            scope_range: scope,
-        });
-        // `req` is available in WS handlers
-        vars.push(VarDef {
-            name: "req".into(),
-            kind: VarKind::Param,
-            type_hint: "Request".into(),
-            def_range: span_to_range(src, ws.span),
-            scope_range: scope,
-        });
-        // ctx param if present
+        let scope = idx.span_to_range(ws.span);
+        vars.push(VarDef::param(
+            "socket",
+            "WebSocket",
+            idx.span_to_range(ws.span),
+            scope,
+        ));
+        vars.push(VarDef::param(
+            "req",
+            "Request",
+            idx.span_to_range(ws.span),
+            scope,
+        ));
         if let Some(ctx) = &ws.ctx_param {
-            vars.push(VarDef {
-                name: ctx.clone(),
-                kind: VarKind::Param,
-                type_hint: "any".into(),
-                def_range: span_to_range(src, ws.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                ctx.clone(),
+                "any",
+                idx.span_to_range(ws.span),
+                scope,
+            ));
         }
-        // WS path params
         for param in &ws.path_params {
-            vars.push(VarDef {
-                name: param.clone(),
-                kind: VarKind::Param,
-                type_hint: "string".into(),
-                def_range: span_to_range(src, ws.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                param.clone(),
+                "string",
+                idx.span_to_range(ws.span),
+                scope,
+            ));
         }
-        // WS query params
         for qp in &ws.query_params {
-            vars.push(VarDef {
-                name: qp.clone(),
-                kind: VarKind::Param,
-                type_hint: "string".into(),
-                def_range: span_to_range(src, ws.span),
-                scope_range: scope,
-            });
+            vars.push(VarDef::param(
+                qp.clone(),
+                "string",
+                idx.span_to_range(ws.span),
+                scope,
+            ));
         }
-        // WS event handlers
         for wh in &ws.handlers {
             if let Some(param) = &wh.param {
-                vars.push(VarDef {
-                    name: param.clone(),
-                    kind: VarKind::Param,
-                    type_hint: match &wh.event {
-                        ast::WsEventKind::Json => "any".into(),
-                        ast::WsEventKind::Text | ast::WsEventKind::Message => "string".into(),
-                        ast::WsEventKind::Binary => "bytes".into(),
-                        ast::WsEventKind::Close => "any".into(),
-                        ast::WsEventKind::Error => "any".into(),
-                        ast::WsEventKind::Subscribe(ev_name) => ev_name.clone(),
-                        _ => "any".into(),
-                    },
-                    def_range: span_to_range(src, wh.span),
-                    scope_range: span_to_range(src, wh.span),
-                });
+                let type_hint: String = match &wh.event {
+                    ast::WsEventKind::Json => "any".into(),
+                    ast::WsEventKind::Text | ast::WsEventKind::Message => "string".into(),
+                    ast::WsEventKind::Binary => "bytes".into(),
+                    ast::WsEventKind::Close => "any".into(),
+                    ast::WsEventKind::Error => "any".into(),
+                    ast::WsEventKind::Subscribe(ev_name) => ev_name.clone(),
+                    _ => "any".into(),
+                };
+                vars.push(VarDef::param(
+                    param.clone(),
+                    type_hint,
+                    idx.span_to_range(wh.span),
+                    idx.span_to_range(wh.span),
+                ));
             }
-            collect_vars_block(src, &wh.body, scope, &mut vars);
+            collect_vars_block(idx, &wh.body, scope, &mut vars);
         }
         if let Some(upgrade) = &ws.upgrade {
-            collect_vars_block(src, &upgrade.body, scope, &mut vars);
+            collect_vars_block(idx, &upgrade.body, scope, &mut vars);
         }
         if let Some(cleanup) = &ws.cleanup {
-            collect_vars_block(src, cleanup, scope, &mut vars);
+            collect_vars_block(idx, cleanup, scope, &mut vars);
         }
     }
 
@@ -856,25 +1189,23 @@ fn collect_all_vars(src: &str, prog: &ast::Program) -> Vec<VarDef> {
                 ast::EventHandler::Block {
                     span, param, body, ..
                 } => {
-                    let scope = span_to_range(src, *span);
-                    vars.push(VarDef {
-                        name: param.clone(),
-                        kind: VarKind::Param,
-                        type_hint: ev.name.clone(),
-                        def_range: span_to_range(src, *span),
-                        scope_range: scope,
-                    });
-                    collect_vars_block(src, body, scope, &mut vars);
+                    let scope = idx.span_to_range(*span);
+                    vars.push(VarDef::param(
+                        param.clone(),
+                        ev.name.clone(),
+                        idx.span_to_range(*span),
+                        scope,
+                    ));
+                    collect_vars_block(idx, body, scope, &mut vars);
                 }
                 ast::EventHandler::Pipeline { span, param, .. } => {
-                    let scope = span_to_range(src, *span);
-                    vars.push(VarDef {
-                        name: param.clone(),
-                        kind: VarKind::Param,
-                        type_hint: ev.name.clone(),
-                        def_range: span_to_range(src, *span),
-                        scope_range: scope,
-                    });
+                    let scope = idx.span_to_range(*span);
+                    vars.push(VarDef::param(
+                        param.clone(),
+                        ev.name.clone(),
+                        idx.span_to_range(*span),
+                        scope,
+                    ));
                 }
             }
         }
@@ -882,21 +1213,64 @@ fn collect_all_vars(src: &str, prog: &ast::Program) -> Vec<VarDef> {
 
     // Server state vars
     for sv in &prog.server.state {
-        let scope = span_to_range(src, prog.server.span);
+        let scope = idx.span_to_range(prog.server.span);
+        let init_expr = &sv.init;
         vars.push(VarDef {
             name: sv.name.clone(),
             kind: VarKind::Let,
-            type_hint: infer_expr_type(&sv.init),
-            def_range: span_to_range(src, sv.init.span),
+            map_keys: extract_map_keys(init_expr),
+            elem_map_keys: extract_elem_map_keys(init_expr),
+            known_fields: extract_known_fields(init_expr),
+            type_hint: infer_expr_type(init_expr),
+            def_range: idx.span_to_range(sv.init.span),
             scope_range: scope,
         });
+    }
+
+    // Store declarations: state vars, query params, action params
+    for store in &prog.stores {
+        let store_scope = idx.span_to_range(store.span);
+
+        // Store state vars (accessible within queries and actions)
+        for sv in &store.state_vars {
+            vars.push(VarDef {
+                name: sv.name.clone(),
+                kind: VarKind::Let,
+                map_keys: extract_map_keys(&sv.init),
+                elem_map_keys: extract_elem_map_keys(&sv.init),
+                known_fields: extract_known_fields(&sv.init),
+                type_hint: infer_expr_type(&sv.init),
+                def_range: idx.span_to_range(sv.init.span),
+                scope_range: store_scope,
+            });
+        }
+
+        // Query params + bodies
+        for q in &store.queries {
+            let q_scope = idx.span_to_range(q.span);
+            for p in &q.params {
+                let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
+                vars.push(VarDef::param(p.name.clone(), type_hint, q_scope, q_scope));
+            }
+            collect_vars_block(idx, &q.body, q_scope, &mut vars);
+        }
+
+        // Action params + bodies
+        for a in &store.actions {
+            let a_scope = idx.span_to_range(a.span);
+            for p in &a.params {
+                let type_hint = p.type_ann.as_ref().map_or("any".into(), type_ann_str);
+                vars.push(VarDef::param(p.name.clone(), type_hint, a_scope, a_scope));
+            }
+            collect_vars_block(idx, &a.body, a_scope, &mut vars);
+        }
     }
 
     vars
 }
 
-fn collect_vars_block(src: &str, block: &ast::Block, scope: Range, out: &mut Vec<VarDef>) {
-    let block_range = span_to_range(src, block.span);
+fn collect_vars_block(idx: &LineIndex, block: &ast::Block, scope: Range, out: &mut Vec<VarDef>) {
+    let block_range = idx.span_to_range(block.span);
     // Use the wider of scope or block range
     let effective_scope = if range_contains(&scope, &block_range) {
         scope
@@ -904,11 +1278,11 @@ fn collect_vars_block(src: &str, block: &ast::Block, scope: Range, out: &mut Vec
         block_range
     };
     for stmt in &block.stmts {
-        collect_vars_stmt(src, stmt, effective_scope, out);
+        collect_vars_stmt(idx, stmt, effective_scope, out);
     }
 }
 
-fn collect_vars_stmt(src: &str, stmt: &ast::Stmt, scope: Range, out: &mut Vec<VarDef>) {
+fn collect_vars_stmt(idx: &LineIndex, stmt: &ast::Stmt, scope: Range, out: &mut Vec<VarDef>) {
     match stmt {
         ast::Stmt::Let {
             span,
@@ -917,8 +1291,11 @@ fn collect_vars_stmt(src: &str, stmt: &ast::Stmt, scope: Range, out: &mut Vec<Va
             init,
             ..
         } => {
-            let def_range = span_to_range(src, *span);
+            let def_range = idx.span_to_range(*span);
             let type_hint = infer_expr_type(init);
+            let map_keys = extract_map_keys(init);
+            let known_fields = extract_known_fields(init);
+            let elem_map_keys = extract_elem_map_keys(init);
             out.push(VarDef {
                 name: name.clone(),
                 kind: if *mutable {
@@ -926,155 +1303,239 @@ fn collect_vars_stmt(src: &str, stmt: &ast::Stmt, scope: Range, out: &mut Vec<Va
                 } else {
                     VarKind::Let
                 },
+                map_keys,
+                elem_map_keys,
+                known_fields,
                 type_hint,
                 def_range,
                 scope_range: scope,
             });
             // Walk init expression for nested lambdas, etc.
-            collect_vars_expr(src, init, scope, out);
+            collect_vars_expr(idx, init, scope, out);
         }
         ast::Stmt::ForIn {
             span,
             variable,
+            iterable,
             body,
             ..
         } => {
-            let for_scope = span_to_range(src, *span);
+            let for_scope = idx.span_to_range(*span);
             if let ast::ExprKind::Ident(name) = &variable.kind {
+                // Infer element type + keys from iterable expression.
+                let (elem_type, elem_keys) = infer_element_type_and_keys(iterable, out);
                 out.push(VarDef {
                     name: name.clone(),
                     kind: VarKind::ForVar,
-                    type_hint: "any".into(),
-                    def_range: span_to_range(src, variable.span),
+                    map_keys: elem_keys,
+                    elem_map_keys: vec![],
+                    known_fields: vec![],
+                    type_hint: elem_type,
+                    def_range: idx.span_to_range(variable.span),
                     scope_range: for_scope,
                 });
             }
-            collect_vars_block(src, body, for_scope, out);
+            collect_vars_block(idx, body, for_scope, out);
         }
         ast::Stmt::If {
             then_, else_, cond, ..
         } => {
-            collect_vars_expr(src, cond, scope, out);
-            collect_vars_block(src, then_, scope, out);
+            collect_vars_expr(idx, cond, scope, out);
+            collect_vars_block(idx, then_, scope, out);
             if let Some(else_block) = else_ {
-                collect_vars_block(src, else_block, scope, out);
+                collect_vars_block(idx, else_block, scope, out);
             }
         }
         ast::Stmt::While { body, cond, .. } => {
-            collect_vars_expr(src, cond, scope, out);
-            collect_vars_block(src, body, scope, out);
+            collect_vars_expr(idx, cond, scope, out);
+            collect_vars_block(idx, body, scope, out);
         }
         ast::Stmt::Loop { body, .. } => {
-            collect_vars_block(src, body, scope, out);
+            collect_vars_block(idx, body, scope, out);
         }
         ast::Stmt::Block(block) => {
-            collect_vars_block(src, block, scope, out);
+            collect_vars_block(idx, block, scope, out);
         }
         ast::Stmt::Defer { body, .. } => {
-            collect_vars_block(src, body, scope, out);
+            collect_vars_block(idx, body, scope, out);
         }
         ast::Stmt::Expr { expr, .. } => {
-            collect_vars_expr(src, expr, scope, out);
+            collect_vars_expr(idx, expr, scope, out);
         }
         ast::Stmt::Return { value, .. } => {
-            collect_vars_expr(src, value, scope, out);
+            collect_vars_expr(idx, value, scope, out);
         }
         ast::Stmt::Parallel { tasks, .. } => {
             for task in tasks {
-                collect_vars_expr(src, &task.expr, scope, out);
+                collect_vars_expr(idx, &task.expr, scope, out);
             }
         }
         _ => {}
     }
 }
 
-fn collect_vars_expr(src: &str, expr: &ast::Expr, scope: Range, out: &mut Vec<VarDef>) {
+fn collect_vars_expr(idx: &LineIndex, expr: &ast::Expr, scope: Range, out: &mut Vec<VarDef>) {
     match &expr.kind {
         ast::ExprKind::Lambda(params, body) => {
-            let lambda_scope = span_to_range(src, expr.span);
+            let lambda_scope = idx.span_to_range(expr.span);
             for p in params {
                 out.push(VarDef {
                     name: p.clone(),
                     kind: VarKind::Param,
+                    map_keys: vec![],
+                    elem_map_keys: vec![],
+                    known_fields: vec![],
                     type_hint: "any".into(),
-                    def_range: span_to_range(src, expr.span),
+                    def_range: idx.span_to_range(expr.span),
                     scope_range: lambda_scope,
                 });
             }
-            collect_vars_expr(src, body, lambda_scope, out);
+            collect_vars_expr(idx, body, lambda_scope, out);
         }
         ast::ExprKind::Call(callee, args) => {
-            collect_vars_expr(src, callee, scope, out);
+            collect_vars_expr(idx, callee, scope, out);
             for a in args {
-                collect_vars_expr(src, a, scope, out);
+                collect_vars_expr(idx, a, scope, out);
             }
         }
         ast::ExprKind::Binary(l, _, r) => {
-            collect_vars_expr(src, l, scope, out);
-            collect_vars_expr(src, r, scope, out);
+            collect_vars_expr(idx, l, scope, out);
+            collect_vars_expr(idx, r, scope, out);
         }
         ast::ExprKind::Unary(_, e) => {
-            collect_vars_expr(src, e, scope, out);
+            collect_vars_expr(idx, e, scope, out);
         }
         ast::ExprKind::Member(e, _) | ast::ExprKind::OptMember(e, _) => {
-            collect_vars_expr(src, e, scope, out);
+            collect_vars_expr(idx, e, scope, out);
         }
-        ast::ExprKind::Index(e, idx) => {
-            collect_vars_expr(src, e, scope, out);
-            collect_vars_expr(src, idx, scope, out);
+        ast::ExprKind::Index(e, i) => {
+            collect_vars_expr(idx, e, scope, out);
+            collect_vars_expr(idx, i, scope, out);
         }
         ast::ExprKind::Pipe(l, r) | ast::ExprKind::Coalesce(l, r) => {
-            collect_vars_expr(src, l, scope, out);
-            collect_vars_expr(src, r, scope, out);
+            collect_vars_expr(idx, l, scope, out);
+            collect_vars_expr(idx, r, scope, out);
         }
         ast::ExprKind::Stream(block) => {
-            collect_vars_block(src, block, scope, out);
+            collect_vars_block(idx, block, scope, out);
         }
         ast::ExprKind::ParallelStream { body, param, .. } => {
-            let ps_scope = span_to_range(src, expr.span);
+            let ps_scope = idx.span_to_range(expr.span);
             out.push(VarDef {
                 name: param.clone(),
                 kind: VarKind::Param,
+                map_keys: vec![],
+                elem_map_keys: vec![],
+                known_fields: vec![],
                 type_hint: "any".into(),
-                def_range: span_to_range(src, expr.span),
+                def_range: idx.span_to_range(expr.span),
                 scope_range: ps_scope,
             });
-            collect_vars_block(src, body, ps_scope, out);
+            collect_vars_block(idx, body, ps_scope, out);
         }
         ast::ExprKind::Match { value, arms } => {
-            collect_vars_expr(src, value, scope, out);
+            collect_vars_expr(idx, value, scope, out);
             for (_, arm_expr) in arms {
-                collect_vars_expr(src, arm_expr, scope, out);
+                collect_vars_expr(idx, arm_expr, scope, out);
             }
         }
         ast::ExprKind::List(items) => {
             for item in items {
-                collect_vars_expr(src, item, scope, out);
+                collect_vars_expr(idx, item, scope, out);
             }
         }
         ast::ExprKind::Map(entries) => {
             for (_, v) in entries {
-                collect_vars_expr(src, v, scope, out);
+                collect_vars_expr(idx, v, scope, out);
             }
         }
         ast::ExprKind::StructInit(_, fields) => {
             for (_, v) in fields {
-                collect_vars_expr(src, v, scope, out);
+                collect_vars_expr(idx, v, scope, out);
             }
         }
         ast::ExprKind::Catch(e, _) => {
-            collect_vars_expr(src, e, scope, out);
+            collect_vars_expr(idx, e, scope, out);
         }
         ast::ExprKind::FieldAssign(obj, _, val) => {
-            collect_vars_expr(src, obj, scope, out);
-            collect_vars_expr(src, val, scope, out);
+            collect_vars_expr(idx, obj, scope, out);
+            collect_vars_expr(idx, val, scope, out);
         }
-        ast::ExprKind::IndexAssign(obj, idx, val) => {
-            collect_vars_expr(src, obj, scope, out);
-            collect_vars_expr(src, idx, scope, out);
-            collect_vars_expr(src, val, scope, out);
+        ast::ExprKind::IndexAssign(obj, i, val) => {
+            collect_vars_expr(idx, obj, scope, out);
+            collect_vars_expr(idx, i, scope, out);
+            collect_vars_expr(idx, val, scope, out);
+        }
+        ast::ExprKind::Html(nodes) => {
+            collect_vars_html_nodes(idx, nodes, scope, out);
         }
         _ => {}
+    }
+}
+
+/// Walk HTML nodes collecting variables from for-in loops and interpolations.
+fn collect_vars_html_nodes(
+    idx: &LineIndex,
+    nodes: &[ast::HtmlNode],
+    scope: Range,
+    out: &mut Vec<VarDef>,
+) {
+    for node in nodes {
+        match node {
+            ast::HtmlNode::Interpolation(expr) => {
+                collect_vars_expr(idx, expr, scope, out);
+            }
+            ast::HtmlNode::Element {
+                attrs, children, ..
+            } => {
+                for attr in attrs {
+                    if let ast::HtmlAttr::Dynamic { value, .. } = attr {
+                        collect_vars_expr(idx, value, scope, out);
+                    }
+                }
+                collect_vars_html_nodes(idx, children, scope, out);
+            }
+            ast::HtmlNode::Component {
+                attrs, children, ..
+            } => {
+                for attr in attrs {
+                    if let ast::HtmlAttr::Dynamic { value, .. } = attr {
+                        collect_vars_expr(idx, value, scope, out);
+                    }
+                }
+                collect_vars_html_nodes(idx, children, scope, out);
+            }
+            ast::HtmlNode::If { cond, then_, else_ } => {
+                collect_vars_expr(idx, cond, scope, out);
+                collect_vars_html_nodes(idx, then_, scope, out);
+                collect_vars_html_nodes(idx, else_, scope, out);
+            }
+            ast::HtmlNode::ForIn {
+                variable,
+                iterable,
+                body,
+                fallback,
+                ..
+            } => {
+                let for_scope = scope; // scope is the enclosing html block
+                // Infer element type from iterable
+                let (elem_type, elem_keys) = infer_element_type_and_keys(iterable, out);
+                out.push(VarDef {
+                    name: variable.clone(),
+                    kind: VarKind::ForVar,
+                    map_keys: elem_keys,
+                    elem_map_keys: vec![],
+                    known_fields: vec![],
+                    type_hint: elem_type,
+                    def_range: idx.span_to_range(iterable.span),
+                    scope_range: for_scope,
+                });
+                collect_vars_expr(idx, iterable, scope, out);
+                collect_vars_html_nodes(idx, body, scope, out);
+                collect_vars_html_nodes(idx, fallback, scope, out);
+            }
+            ast::HtmlNode::Text(_) => {}
+        }
     }
 }
 
@@ -1090,6 +1551,127 @@ fn position_in_range(pos: &Position, range: &Range) -> bool {
         || (pos.line == range.start.line && pos.character >= range.start.character))
         && (pos.line < range.end.line
             || (pos.line == range.end.line && pos.character <= range.end.character))
+}
+
+// ─── Map key / element type extraction ──────────────────────────────────────
+
+/// Extract top-level keys from a map literal expression.
+fn extract_map_keys(expr: &ast::Expr) -> Vec<String> {
+    if let ast::ExprKind::Map(entries) = &expr.kind {
+        entries
+            .iter()
+            .map(|(k, _)| match k {
+                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+            })
+            .collect()
+    } else {
+        vec![]
+    }
+}
+
+/// Extract map keys from a nested map literal, following member access + index chains.
+fn extract_map_keys_from_expr(expr: &ast::Expr) -> Vec<String> {
+    match &expr.kind {
+        ast::ExprKind::Map(entries) => entries
+            .iter()
+            .map(|(k, _)| match k {
+                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// Build rich field info for a map literal. For each field, record its type
+/// and, if it's an array-of-maps, the element map keys.
+fn extract_known_fields(expr: &ast::Expr) -> Vec<FieldInfo> {
+    if let ast::ExprKind::Map(entries) = &expr.kind {
+        entries
+            .iter()
+            .map(|(key, val)| {
+                let name = match key {
+                    ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+                };
+                let type_hint = infer_expr_type(val);
+                let (elem_type, elem_map_keys) = if let ast::ExprKind::List(items) = &val.kind {
+                    if let Some(first) = items.first() {
+                        (infer_expr_type(first), extract_map_keys_from_expr(first))
+                    } else {
+                        ("any".into(), vec![])
+                    }
+                } else {
+                    ("any".into(), vec![])
+                };
+                FieldInfo {
+                    name,
+                    type_hint,
+                    elem_type,
+                    elem_map_keys,
+                }
+            })
+            .collect()
+    } else {
+        vec![]
+    }
+}
+
+/// If `expr` is a list literal, return the map keys of the first element.
+fn extract_elem_map_keys(expr: &ast::Expr) -> Vec<String> {
+    if let ast::ExprKind::List(items) = &expr.kind {
+        if let Some(first) = items.first() {
+            return extract_map_keys_from_expr(first);
+        }
+    }
+    vec![]
+}
+
+/// Given an iterable expression (like `orders` or `data.users`), try to figure out
+/// the element type and map keys of items in the array.
+fn infer_element_type_and_keys(iterable: &ast::Expr, vars: &[VarDef]) -> (String, Vec<String>) {
+    match &iterable.kind {
+        // Direct list literal: `for x in [{ a: 1 }, { b: 2 }]`
+        ast::ExprKind::List(items) => {
+            if let Some(first) = items.first() {
+                let t = infer_expr_type(first);
+                let keys = extract_map_keys_from_expr(first);
+                return (t, keys);
+            }
+        }
+        // Identifier referencing a previously declared variable: `for order in orders`
+        ast::ExprKind::Ident(name) => {
+            for var in vars.iter().rev() {
+                if var.name == *name {
+                    if !var.elem_map_keys.is_empty() {
+                        return ("map".into(), var.elem_map_keys.clone());
+                    }
+                    // Type is array but no element key info — return "any"
+                    return ("any".into(), vec![]);
+                }
+            }
+        }
+        // Member access: `for user in data.users` — resolve through chain
+        ast::ExprKind::Member(obj, field) => {
+            if let ast::ExprKind::Ident(root_name) = &obj.kind {
+                for var in vars.iter().rev() {
+                    if var.name == *root_name {
+                        // Find the field value in the var's known_fields
+                        if let Some(field_info) = var.known_fields.iter().find(|f| f.name == *field)
+                        {
+                            if field_info.elem_type != "any" {
+                                return (
+                                    field_info.elem_type.clone(),
+                                    field_info.elem_map_keys.clone(),
+                                );
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    ("any".into(), vec![])
 }
 
 /// Infer a simple type hint from an expression (best effort).
@@ -1112,22 +1694,16 @@ fn infer_expr_type(expr: &ast::Expr) -> String {
             ast::ExprKind::Ident(name) => match name.as_str() {
                 "open" => "Database".into(),
                 "connect" => "PgDatabase".into(),
-                "clock" => "number".into(),
-                "range" => "array".into(),
-                "to_number" => "number".into(),
-                "to_string" => "string".into(),
-                "typeof" => "string".into(),
-                "len" => "number".into(),
-                "json" => "Response".into(),
-                "text" => "Response".into(),
-                "raw" => "Response".into(),
-                "redirect" => "Response".into(),
-                "keys" | "values" | "entries" => "array".into(),
                 "now" | "utc" | "date" | "from_epoch" => "DateTime".into(),
                 "stat" => "FileStat".into(),
-                "sleep" => "null".into(),
-                "print" | "dprint" => "null".into(),
-                _ => "any".into(),
+                other => {
+                    // Check builtin enum for return type
+                    if let Some(b) = Builtin::from_name(other) {
+                        b.return_type().into()
+                    } else {
+                        "any".into()
+                    }
+                }
             },
             ast::ExprKind::Member(obj, method) => match method.as_str() {
                 "query" => {
@@ -1232,17 +1808,25 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
     let src = state.docs.get(uri)?;
     let analysis = state.analyses.get(uri)?;
 
-    let prefix = line_prefix_at(src, pos)?;
+    let prefix = analysis.line_index.line_prefix_at(pos)?;
 
     let mut items = Vec::new();
 
     // ── Dot completion ──
     if prefix.trim_end().ends_with('.') {
+        let chain = extract_dot_chain(prefix);
+        // Try chained resolution first (e.g. "user.addresses[0].")
+        if chain.contains('.') || chain.contains('[') {
+            let chain_items = resolve_chain_completions(&chain, analysis, &pos);
+            if !chain_items.is_empty() {
+                return Some(CompletionResponse::Array(chain_items));
+            }
+        }
+        // Fall back to simple root-based resolution
         let root = extract_dot_root(prefix);
         items.extend(dot_completions(&root, analysis, src, &pos));
-        if !items.is_empty() {
-            return Some(CompletionResponse::Array(items));
-        }
+        // Always return here in dot context — never fall through to globals
+        return Some(CompletionResponse::Array(items));
     }
 
     // ── Pipeline: after `|>` → prioritize pipeline-compatible functions ──
@@ -1335,17 +1919,9 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
 
     // ── After `import ... from "` → module paths ──
     if prefix.contains("from \"") && !prefix.ends_with('"') {
-        for &m in &[
-            "std/db/sqlite",
-            "std/db/postgres",
-            "std/math",
-            "std/time",
-            "std/file",
-            "std/net/tcp",
-            "std/orm",
-        ] {
+        for m in discover_stdlib_modules() {
             items.push(CompletionItem {
-                label: m.into(),
+                label: m,
                 kind: Some(CompletionItemKind::MODULE),
                 ..Default::default()
             });
@@ -1402,7 +1978,7 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
     }
 
     // Built-in functions
-    for &(name, sig) in BUILTINS {
+    for (name, sig) in builtin_completions() {
         items.push(CompletionItem {
             label: name.into(),
             kind: Some(CompletionItemKind::FUNCTION),
@@ -1426,13 +2002,42 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
     Some(CompletionResponse::Array(items))
 }
 
-fn extract_dot_root(prefix: &str) -> String {
+/// Extract the full dot-chain expression before the trailing dot.
+/// E.g. "  user." → "user", "  user.addresses[0]." → "user.addresses[0]"
+fn extract_dot_chain(prefix: &str) -> String {
     let trimmed = prefix.trim_end().strip_suffix('.').unwrap_or(prefix);
-    let start = trimmed
-        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    trimmed[start..].to_string()
+    // Walk backwards allowing alphanumeric, _, ., [, ], and digits for indexing
+    let bytes = trimmed.as_bytes();
+    let mut i = bytes.len();
+    let mut bracket_depth = 0i32;
+    while i > 0 {
+        let ch = bytes[i - 1] as char;
+        if ch == ']' {
+            bracket_depth += 1;
+            i -= 1;
+        } else if ch == '[' {
+            bracket_depth -= 1;
+            i -= 1;
+        } else if bracket_depth > 0 {
+            // Inside brackets, allow anything
+            i -= 1;
+        } else if ch.is_alphanumeric() || ch == '_' || ch == '.' {
+            i -= 1;
+        } else {
+            break;
+        }
+    }
+    trimmed[i..].to_string()
+}
+
+fn extract_dot_root(prefix: &str) -> String {
+    let chain = extract_dot_chain(prefix);
+    // For simple resolution, just return the first segment
+    if let Some(dot_pos) = chain.find('.') {
+        chain[..dot_pos].to_string()
+    } else {
+        chain
+    }
 }
 
 fn dot_completions(
@@ -1597,6 +2202,43 @@ fn dot_completions(
         }
     }
 
+    // ── 5c. Store access (Counter., TodoStore., etc.) ──
+    for store in &prog.stores {
+        if store.name == root {
+            for q in &store.queries {
+                let params: Vec<_> = q.params.iter().map(|p| p.name.as_str()).collect();
+                items.push(CompletionItem {
+                    label: q.name.clone(),
+                    kind: Some(CompletionItemKind::METHOD),
+                    detail: Some(format!("query({})", params.join(", "))),
+                    insert_text: Some(if params.is_empty() {
+                        format!("{}()", q.name)
+                    } else {
+                        format!("{}(${{1}})", q.name)
+                    }),
+                    insert_text_format: Some(InsertTextFormat::SNIPPET),
+                    ..Default::default()
+                });
+            }
+            for a in &store.actions {
+                let params: Vec<_> = a.params.iter().map(|p| p.name.as_str()).collect();
+                items.push(CompletionItem {
+                    label: a.name.clone(),
+                    kind: Some(CompletionItemKind::METHOD),
+                    detail: Some(format!("action({})", params.join(", "))),
+                    insert_text: Some(if params.is_empty() {
+                        format!("{}()", a.name)
+                    } else {
+                        format!("{}(${{1}})", a.name)
+                    }),
+                    insert_text_format: Some(InsertTextFormat::SNIPPET),
+                    ..Default::default()
+                });
+            }
+            return items;
+        }
+    }
+
     // ── 6. Resolve the variable's type and offer type-specific completions ──
     let type_hint = resolve_dot_type(root, analysis, prog, pos);
 
@@ -1611,7 +2253,31 @@ fn dot_completions(
         "string" | "str" => add_string_methods(&mut items),
         "array" | "list" => add_array_methods(&mut items),
         t if t.ends_with("[]") => add_array_methods(&mut items),
-        "map" => add_map_methods(&mut items),
+        "map" => {
+            // Add map keys from the variable's known map_keys
+            for var in analysis.vars.iter().rev() {
+                if var.name == root && position_in_range(pos, &var.scope_range) {
+                    for (i, key) in var.map_keys.iter().enumerate() {
+                        // Look up the field's type from known_fields if available
+                        let detail = var
+                            .known_fields
+                            .iter()
+                            .find(|f| f.name == *key)
+                            .map(|f| f.type_hint.clone())
+                            .unwrap_or_else(|| "any".into());
+                        items.push(CompletionItem {
+                            label: key.clone(),
+                            kind: Some(CompletionItemKind::FIELD),
+                            detail: Some(detail),
+                            sort_text: Some(format!("0_{:04}", i)),
+                            ..Default::default()
+                        });
+                    }
+                    break;
+                }
+            }
+            add_map_methods(&mut items);
+        }
         "int" | "float" | "number" | "num" => add_number_methods(&mut items),
         "Response" => add_response_methods(&mut items),
         "Request" => {
@@ -1673,9 +2339,178 @@ fn dot_completions(
             if found {
                 add_methods_for_type(resolved, prog, &mut items);
             }
-            // If type is "any" or no match, show all common methods
+            // If type is "any" or no match, check if the var has map_keys (e.g. from for-in)
             if !found {
-                add_all_common_methods(&mut items);
+                let mut has_keys = false;
+                for var in analysis.vars.iter().rev() {
+                    if var.name == root && position_in_range(pos, &var.scope_range) {
+                        if !var.map_keys.is_empty() {
+                            for (i, key) in var.map_keys.iter().enumerate() {
+                                items.push(CompletionItem {
+                                    label: key.clone(),
+                                    kind: Some(CompletionItemKind::FIELD),
+                                    detail: Some("field".into()),
+                                    sort_text: Some(format!("0_{:04}", i)),
+                                    ..Default::default()
+                                });
+                            }
+                            add_map_methods(&mut items);
+                            has_keys = true;
+                        }
+                        break;
+                    }
+                }
+                if !has_keys {
+                    add_all_common_methods(&mut items);
+                }
+            }
+        }
+    }
+
+    items
+}
+
+/// Resolve completions for a chained expression like "user.addresses[0]."
+/// Walks the chain segment by segment, resolving types at each step.
+fn resolve_chain_completions(
+    chain: &str,
+    analysis: &Analysis,
+    pos: &Position,
+) -> Vec<CompletionItem> {
+    let mut items = Vec::new();
+
+    // Parse chain into segments: "user.addresses[0]" → ["user", "addresses", "[0]"]
+    let mut segments: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut chars = chain.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '.' => {
+                if !current.is_empty() {
+                    segments.push(std::mem::take(&mut current));
+                }
+            }
+            '[' => {
+                if !current.is_empty() {
+                    segments.push(std::mem::take(&mut current));
+                }
+                // Consume until ']'
+                let mut idx = String::from("[");
+                for c in chars.by_ref() {
+                    idx.push(c);
+                    if c == ']' {
+                        break;
+                    }
+                }
+                segments.push(idx);
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        segments.push(current);
+    }
+
+    if segments.is_empty() {
+        return items;
+    }
+
+    // Find the root variable
+    let root = &segments[0];
+    let var = analysis
+        .vars
+        .iter()
+        .rev()
+        .find(|v| v.name == *root && position_in_range(pos, &v.scope_range));
+    let var = match var {
+        Some(v) => v,
+        None => return items,
+    };
+
+    // Walk through the remaining segments, resolving step by step
+    let mut current_map_keys: &[String] = &var.map_keys;
+    let mut current_fields: &[FieldInfo] = &var.known_fields;
+    let mut current_type = var.type_hint.as_str();
+    let mut current_elem_keys: &[String] = &var.elem_map_keys;
+
+    // Temporary owned storage for field navigation
+    let mut owned_map_keys: Vec<String>;
+    let mut owned_fields: Vec<FieldInfo>;
+    let mut owned_elem_keys: Vec<String>;
+    let mut owned_type: String;
+
+    for seg in &segments[1..] {
+        if seg.starts_with('[') {
+            // Array indexing: resolve to element type
+            if current_type == "array" || current_type == "list" {
+                // After indexing, element type from elem_map_keys
+                if !current_elem_keys.is_empty() {
+                    owned_map_keys = current_elem_keys.to_vec();
+                    current_map_keys = &owned_map_keys;
+                    owned_fields = vec![];
+                    current_fields = &owned_fields;
+                    owned_elem_keys = vec![];
+                    current_elem_keys = &owned_elem_keys;
+                    owned_type = "map".to_string();
+                    current_type = &owned_type;
+                } else {
+                    return items; // Can't infer element type
+                }
+            } else {
+                return items; // Not an array
+            }
+        } else {
+            // Field access: look up field in current_fields
+            if let Some(field) = current_fields.iter().find(|f| f.name == *seg) {
+                owned_type = field.type_hint.clone();
+                current_type = &owned_type;
+                owned_elem_keys = field.elem_map_keys.clone();
+                current_elem_keys = &owned_elem_keys;
+                owned_fields = vec![];
+                current_fields = &owned_fields;
+                owned_map_keys = vec![];
+                current_map_keys = &owned_map_keys;
+            } else if let Some(idx) = current_map_keys.iter().position(|k| k == seg) {
+                // We know the key exists but don't have rich field info
+                // Still need to find the field info from known_fields
+                let _ = idx;
+                return items; // Can't resolve further without field info
+            } else {
+                return items; // Unknown field
+            }
+        }
+    }
+
+    // Generate completions based on final resolved type
+    match current_type {
+        "map" => {
+            for (i, key) in current_map_keys.iter().enumerate() {
+                items.push(CompletionItem {
+                    label: key.clone(),
+                    kind: Some(CompletionItemKind::FIELD),
+                    detail: Some("field".into()),
+                    sort_text: Some(format!("0_{:04}", i)),
+                    ..Default::default()
+                });
+            }
+            add_map_methods(&mut items);
+        }
+        "string" | "str" => add_string_methods(&mut items),
+        "array" | "list" => add_array_methods(&mut items),
+        "int" | "float" | "number" | "num" => add_number_methods(&mut items),
+        _ => {
+            // If we have map keys despite unknown type, show them
+            if !current_map_keys.is_empty() {
+                for (i, key) in current_map_keys.iter().enumerate() {
+                    items.push(CompletionItem {
+                        label: key.clone(),
+                        kind: Some(CompletionItemKind::FIELD),
+                        detail: Some("field".into()),
+                        sort_text: Some(format!("0_{:04}", i)),
+                        ..Default::default()
+                    });
+                }
+                add_map_methods(&mut items);
             }
         }
     }
@@ -1847,112 +2682,68 @@ fn add_statement_methods(items: &mut Vec<CompletionItem>) {
 }
 
 fn add_string_methods(items: &mut Vec<CompletionItem>) {
-    for &(m, d) in &[
-        ("len", "String length → number"),
-        ("split", "Split by separator → [string]"),
-        ("trim", "Trim whitespace → string"),
-        ("replace", "Replace occurrences → string"),
-        ("starts_with", "Check prefix → bool"),
-        ("ends_with", "Check suffix → bool"),
-        ("contains", "Check if contains substring → bool"),
-        ("indexOf", "Index of substring → number"),
-        ("slice", "Substring → string"),
-        ("to_number", "Parse to number → number"),
-        ("upper", "Uppercase → string"),
-        ("lower", "Lowercase → string"),
-        ("chars", "Characters → [string]"),
-        ("repeat", "Repeat n times → string"),
-        ("pad_start", "Pad start → string"),
-        ("pad_end", "Pad end → string"),
-        ("match", "Regex match → [string] | null"),
-        ("to_upper", "Uppercase → string"),
-        ("to_lower", "Lowercase → string"),
-        ("to_int", "Parse to integer → number"),
-        ("to_json", "Parse JSON string → any"),
-    ] {
+    for m in StrMethod::ALL {
         items.push(CompletionItem {
-            label: m.into(),
+            label: m.name().into(),
             kind: Some(CompletionItemKind::METHOD),
-            detail: Some(d.into()),
+            detail: Some(m.doc().into()),
             ..Default::default()
         });
     }
 }
 
 fn add_array_methods(items: &mut Vec<CompletionItem>) {
-    for &(m, d) in &[
-        ("len", "Array length → number"),
-        ("push", "Append item (mutates) → number"),
-        ("pop", "Remove last → item"),
+    for m in ListMethod::ALL {
+        items.push(CompletionItem {
+            label: m.name().into(),
+            kind: Some(CompletionItemKind::METHOD),
+            detail: Some(m.doc().into()),
+            ..Default::default()
+        });
+    }
+    // Pipeline builtins available on arrays
+    for &(name, doc) in &[
         ("map", "Transform each → [T]"),
         ("filter", "Keep matching → [T]"),
         ("reduce", "Fold → value"),
-        ("sort", "Sort → [T]"),
-        ("reverse", "Reverse → [T]"),
-        ("flat", "Flatten one level → [T]"),
         ("find", "First match → T | null"),
-        ("indexOf", "Index of item → number"),
-        ("slice", "Sub-array → [T]"),
-        ("contains", "Has item → bool"),
-        ("join", "Join to string → string"),
-        ("first", "First element → T"),
-        ("last", "Last element → T"),
+        ("sort", "Sort → [T]"),
         ("each", "Side-effect per item → null"),
         ("count", "Count elements → number"),
         ("sum", "Sum numbers → number"),
         ("take", "First n items → [T]"),
         ("collect", "Materialize stream → [T]"),
-        ("insert", "Insert at index (mutates)"),
-        ("remove", "Remove at index (mutates)"),
-        ("append", "Append item → [T]"),
         ("unique", "Deduplicate → [T]"),
         ("group_by", "Group by fn → map"),
         ("zip", "Zip with other array → [[a, b]]"),
         ("flat_map", "Map then flatten → [T]"),
     ] {
         items.push(CompletionItem {
-            label: m.into(),
+            label: name.into(),
             kind: Some(CompletionItemKind::METHOD),
-            detail: Some(d.into()),
+            detail: Some(doc.into()),
             ..Default::default()
         });
     }
 }
 
 fn add_map_methods(items: &mut Vec<CompletionItem>) {
-    for &(m, d) in &[
-        ("keys", "Map keys → [string]"),
-        ("values", "Map values → [T]"),
-        ("entries", "Key-value pairs → [[key, value]]"),
-        ("len", "Number of entries → number"),
-        ("contains", "Has key → bool"),
-        ("has", "Check if key exists → bool"),
-        ("get", "Get value by key → T"),
-        ("set", "Set key-value pair"),
-        ("remove", "Remove entry by key"),
-        ("merge", "Merge another map → map"),
-    ] {
+    for m in MapMethod::ALL {
         items.push(CompletionItem {
-            label: m.into(),
+            label: m.name().into(),
             kind: Some(CompletionItemKind::METHOD),
-            detail: Some(d.into()),
+            detail: Some(m.doc().into()),
             ..Default::default()
         });
     }
 }
 
 fn add_number_methods(items: &mut Vec<CompletionItem>) {
-    for &(m, d) in &[
-        ("abs", "Absolute value → number"),
-        ("floor", "Floor → int"),
-        ("ceil", "Ceiling → int"),
-        ("round", "Round → int"),
-        ("to_string", "Convert to string → string"),
-    ] {
+    for m in NumberMethod::ALL {
         items.push(CompletionItem {
-            label: m.into(),
+            label: m.name().into(),
             kind: Some(CompletionItemKind::METHOD),
-            detail: Some(d.into()),
+            detail: Some(m.doc().into()),
             ..Default::default()
         });
     }
@@ -2159,69 +2950,183 @@ fn add_http_client_methods(items: &mut Vec<CompletionItem>) {
 }
 
 fn add_all_common_methods(items: &mut Vec<CompletionItem>) {
-    let methods = [
-        ("len", "Length → number"),
-        ("push", "Append item"),
-        ("pop", "Remove last → item"),
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |name: &'static str, doc: &'static str| {
+        if seen.insert(name) {
+            items.push(CompletionItem {
+                label: name.into(),
+                kind: Some(CompletionItemKind::METHOD),
+                detail: Some(doc.into()),
+                ..Default::default()
+            });
+        }
+    };
+
+    // All value methods from enums (single source of truth)
+    for m in StrMethod::ALL {
+        add(m.name(), m.doc());
+    }
+    for m in ListMethod::ALL {
+        add(m.name(), m.doc());
+    }
+    for m in MapMethod::ALL {
+        add(m.name(), m.doc());
+    }
+    for m in NumberMethod::ALL {
+        add(m.name(), m.doc());
+    }
+
+    // Pipeline builtins + domain methods (not in value enums)
+    let extras: &[(&str, &str)] = &[
         ("map", "Transform each → [T]"),
         ("filter", "Keep matching → [T]"),
         ("reduce", "Fold → value"),
-        ("sort", "Sort"),
-        ("reverse", "Reverse"),
-        ("flat", "Flatten one level"),
         ("find", "First match → T | null"),
-        ("indexOf", "Index of item → number"),
-        ("slice", "Sub-array or substring"),
-        ("contains", "Has item/substring → bool"),
-        ("join", "Join to string → string"),
-        ("first", "First element"),
-        ("last", "Last element"),
         ("each", "Side-effect per item"),
         ("count", "Count elements → number"),
         ("sum", "Sum numbers → number"),
         ("take", "First n items"),
         ("collect", "Materialize stream → [T]"),
-        ("keys", "Map keys → [string]"),
-        ("values", "Map values → [T]"),
-        ("entries", "Key-value pairs"),
-        ("has", "Check if key exists → bool"),
-        ("get", "Get value by key → T"),
-        ("set", "Set key-value pair"),
-        ("split", "Split string → [string]"),
-        ("trim", "Trim whitespace → string"),
-        ("replace", "Replace substring → string"),
-        ("starts_with", "Check prefix → bool"),
-        ("ends_with", "Check suffix → bool"),
-        ("to_upper", "Uppercase → string"),
-        ("to_lower", "Lowercase → string"),
-        ("to_int", "Parse to integer → number"),
+        ("sort", "Sort"),
         ("to_json", "Serialize to JSON → string"),
         ("to_string", "Convert to string → string"),
-        // ORM instance methods (shown for unknown types)
         ("save", "INSERT or UPDATE record"),
         ("reload", "Re-read from database"),
         ("delete", "Delete record"),
-        // WebSocket methods (shown for unknown types)
         ("send", "Send data"),
         ("close", "Close connection"),
-        // HTTP client methods
         ("fetch", "HTTP request → Response"),
     ];
-    let mut seen = std::collections::HashSet::new();
-    for (m, d) in methods {
-        if seen.insert(m) {
-            items.push(CompletionItem {
-                label: m.into(),
-                kind: Some(CompletionItemKind::METHOD),
-                detail: Some(d.into()),
-                ..Default::default()
-            });
-        }
+    for &(name, doc) in extras {
+        add(name, doc);
     }
 }
 
 /// Return known exported function names for a standard library module path.
+/// Dynamically extract top-level function/constant names from a stdlib `.ryo` file.
+/// Falls back to a hardcoded table if the file cannot be read or parsed.
 fn stdlib_exports(path: &str) -> Vec<String> {
+    if let Some(root) = find_stdlib_root_lsp() {
+        let module_name = path.strip_prefix("std/").unwrap_or(path);
+        let mut target = root.join(module_name);
+        if target.extension().is_none() {
+            target.set_extension("ryo");
+        }
+        if let Ok(src) = std::fs::read_to_string(&target) {
+            return extract_ryo_exports(&src);
+        }
+    }
+    // Fallback: hardcoded table for when stdlib is not on disk
+    stdlib_exports_fallback(path)
+}
+
+/// Extract top-level `fn name(` declarations from a `.ryo` source string.
+/// Skips method declarations (those starting with `fn (self: ...)`).
+fn extract_ryo_exports(src: &str) -> Vec<String> {
+    let mut exports = Vec::new();
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("fn ") {
+            let rest = rest.trim_start();
+            // Skip methods: `fn (self: Type) ...`
+            if rest.starts_with('(') {
+                continue;
+            }
+            // Extract function name: everything up to '('
+            if let Some(paren) = rest.find('(') {
+                let name = rest[..paren].trim();
+                if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                    exports.push(name.to_string());
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("let ") {
+            // Top-level constants: `let NAME = ...`
+            if let Some(eq) = rest.find('=') {
+                let name = rest[..eq].trim();
+                if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                    exports.push(name.to_string());
+                }
+            }
+        }
+    }
+    exports
+}
+
+/// Locate the stdlib root directory (same logic as the loader).
+fn find_stdlib_root_lsp() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    if let Ok(path) = std::env::var("RYO_STDLIB") {
+        let p = PathBuf::from(path);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let dir = exe
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("std");
+        if dir.is_dir() {
+            return Some(dir);
+        }
+    }
+    let cwd_std = PathBuf::from("std");
+    if cwd_std.is_dir() {
+        return Some(cwd_std);
+    }
+    None
+}
+
+/// Discover available stdlib module paths by walking the stdlib directory.
+fn discover_stdlib_modules() -> Vec<String> {
+    let root = match find_stdlib_root_lsp() {
+        Some(r) => r,
+        None => return stdlib_modules_fallback(),
+    };
+    let mut modules = Vec::new();
+    collect_ryo_modules(&root, &root, &mut modules);
+    modules.sort();
+    modules
+}
+
+fn collect_ryo_modules(base: &std::path::Path, dir: &std::path::Path, out: &mut Vec<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_ryo_modules(base, &path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("ryo") {
+            if let Ok(rel) = path.strip_prefix(base) {
+                let module_path = format!(
+                    "std/{}",
+                    rel.with_extension("").to_string_lossy().replace('\\', "/")
+                );
+                out.push(module_path);
+            }
+        }
+    }
+}
+
+fn stdlib_modules_fallback() -> Vec<String> {
+    vec![
+        "std/db/sqlite",
+        "std/db/postgres",
+        "std/math",
+        "std/time",
+        "std/file",
+        "std/net/tcp",
+        "std/orm",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect()
+}
+
+fn stdlib_exports_fallback(path: &str) -> Vec<String> {
     match path {
         "std/db/sqlite" => vec!["open"],
         "std/db/postgres" => vec!["connect"],
@@ -2304,10 +3209,9 @@ fn stdlib_exports(path: &str) -> Vec<String> {
 fn on_hover(state: &LspState, params: HoverParams) -> Option<Hover> {
     let uri = &params.text_document_position_params.text_document.uri;
     let pos = params.text_document_position_params.position;
-    let src = state.docs.get(uri)?;
     let analysis = state.analyses.get(uri)?;
 
-    let word = word_at(src, pos)?;
+    let word = analysis.line_index.word_at(pos)?;
 
     // Check keywords
     if let Some(doc) = keyword_doc(&word) {
@@ -2377,10 +3281,9 @@ fn on_goto_definition(
 ) -> Option<GotoDefinitionResponse> {
     let uri = &params.text_document_position_params.text_document.uri;
     let pos = params.text_document_position_params.position;
-    let src = state.docs.get(uri)?;
     let analysis = state.analyses.get(uri)?;
 
-    let word = word_at(src, pos)?;
+    let word = analysis.line_index.word_at(pos)?;
 
     // 1) Check local variable definitions (innermost scope first)
     for var in analysis.vars.iter().rev() {
@@ -2401,14 +3304,56 @@ fn on_goto_definition(
     }
 
     // 3) Check dot-member: e.g. cursor on "name" in "user.name" — find struct field
+    //    Resolve receiver type first, then look up field in that type only.
     if let Some(prog) = &analysis.program {
-        // Try to resolve struct fields
+        // Try to determine the receiver type from the line context
+        let prefix = analysis.line_index.line_prefix_at(pos).unwrap_or("");
+        let receiver_type = resolve_field_receiver_type(prefix, &word, analysis, prog, &pos);
+
+        if let Some(ref rtype) = receiver_type {
+            // Look for field in the resolved receiver type only
+            for ty in &prog.types {
+                if ty.name == *rtype {
+                    for f in &ty.fields {
+                        if f.name == word {
+                            return Some(GotoDefinitionResponse::Scalar(Location::new(
+                                uri.clone(),
+                                analysis.line_index.span_to_range(ty.span),
+                            )));
+                        }
+                    }
+                }
+            }
+            for st in &prog.structs {
+                if st.name == *rtype {
+                    for f in &st.fields {
+                        if f.name == word {
+                            return Some(GotoDefinitionResponse::Scalar(Location::new(
+                                uri.clone(),
+                                analysis.line_index.span_to_range(st.span),
+                            )));
+                        }
+                    }
+                }
+            }
+            // Check methods on the receiver type
+            for m in &prog.methods {
+                if m.receiver_type == *rtype && m.name == word {
+                    return Some(GotoDefinitionResponse::Scalar(Location::new(
+                        uri.clone(),
+                        analysis.line_index.span_to_range(m.span),
+                    )));
+                }
+            }
+        }
+
+        // Fallback: check all struct/type fields (for unresolved receivers)
         for ty in &prog.types {
             for f in &ty.fields {
                 if f.name == word {
                     return Some(GotoDefinitionResponse::Scalar(Location::new(
                         uri.clone(),
-                        span_to_range(src, ty.span),
+                        analysis.line_index.span_to_range(ty.span),
                     )));
                 }
             }
@@ -2418,14 +3363,93 @@ fn on_goto_definition(
                 if f.name == word {
                     return Some(GotoDefinitionResponse::Scalar(Location::new(
                         uri.clone(),
-                        span_to_range(src, st.span),
+                        analysis.line_index.span_to_range(st.span),
                     )));
                 }
+            }
+        }
+
+        // Check store queries and actions
+        for store in &prog.stores {
+            for q in &store.queries {
+                if q.name == word {
+                    return Some(GotoDefinitionResponse::Scalar(Location::new(
+                        uri.clone(),
+                        analysis.line_index.span_to_range(q.span),
+                    )));
+                }
+            }
+            for a in &store.actions {
+                if a.name == word {
+                    return Some(GotoDefinitionResponse::Scalar(Location::new(
+                        uri.clone(),
+                        analysis.line_index.span_to_range(a.span),
+                    )));
+                }
+            }
+            // Store name itself
+            if store.name == word {
+                return Some(GotoDefinitionResponse::Scalar(Location::new(
+                    uri.clone(),
+                    analysis.line_index.span_to_range(store.span),
+                )));
+            }
+        }
+
+        // Check middleware declarations
+        for mw in &prog.middleware_decls {
+            if mw.name == word {
+                return Some(GotoDefinitionResponse::Scalar(Location::new(
+                    uri.clone(),
+                    analysis.line_index.span_to_range(mw.span),
+                )));
+            }
+        }
+
+        // Check provider declarations
+        for prov in &prog.providers {
+            if prov.name == word {
+                return Some(GotoDefinitionResponse::Scalar(Location::new(
+                    uri.clone(),
+                    analysis.line_index.span_to_range(prov.span),
+                )));
             }
         }
     }
 
     None
+}
+
+/// Resolve the type of the receiver in a "receiver.field" expression
+/// by looking at the text before the cursor word.
+fn resolve_field_receiver_type(
+    prefix: &str,
+    _field: &str,
+    analysis: &Analysis,
+    prog: &ast::Program,
+    pos: &Position,
+) -> Option<String> {
+    // Extract "foo." from prefix to get receiver name
+    let trimmed = prefix.trim_end();
+    // Find the last '.' before the field name
+    let dot_idx = trimmed.rfind('.')?;
+    let before_dot = trimmed[..dot_idx].trim_end();
+    // Extract the receiver identifier
+    let recv_start = before_dot
+        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let recv_name = &before_dot[recv_start..];
+    if recv_name.is_empty() {
+        return None;
+    }
+
+    let type_hint = resolve_dot_type(recv_name, analysis, prog, pos);
+    if type_hint != "any" {
+        Some(type_hint)
+    } else {
+        None
+    }
 }
 
 // ─── References ──────────────────────────────────────────────
@@ -2434,33 +3458,113 @@ fn on_references(state: &LspState, params: ReferenceParams) -> Option<Vec<Locati
     let uri = &params.text_document_position.text_document.uri;
     let pos = params.text_document_position.position;
     let src = state.docs.get(uri)?;
+    let analysis = state.analyses.get(uri)?;
 
-    let word = word_at(src, pos)?;
+    let word = analysis.line_index.word_at(pos)?;
+
+    // Determine whether this is a scoped variable or a top-level symbol.
+    let is_var = analysis
+        .vars
+        .iter()
+        .any(|v| v.name == word && position_in_range(&pos, &v.scope_range));
+
+    if is_var {
+        // For scoped variables, find the narrowest scope that contains the cursor
+        // and collect references only within that scope via AST-aware token scan.
+        let scope_range = analysis
+            .vars
+            .iter()
+            .rev()
+            .find(|v| v.name == word && position_in_range(&pos, &v.scope_range))
+            .map(|v| v.scope_range)?;
+
+        return Some(collect_word_refs_in_range(src, &word, &scope_range, uri));
+    }
+
+    // For top-level symbols (functions, types, structs, routes, etc.), scan the
+    // entire document but skip occurrences inside string literals and comments.
+    Some(collect_word_refs_in_range_skip_strings(src, &word, uri))
+}
+
+/// Collect all word-boundary matches of `word` within `range`, skipping string/comment occurrences.
+fn collect_word_refs_in_range(src: &str, word: &str, range: &Range, uri: &Uri) -> Vec<Location> {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut refs = Vec::new();
+
+    let start_line = range.start.line as usize;
+    let end_line = (range.end.line as usize).min(lines.len().saturating_sub(1));
+
+    for i in start_line..=end_line {
+        let line = lines[i];
+        collect_word_in_line(line, word, i as u32, uri, &mut refs);
+    }
+    refs
+}
+
+/// Collect all word-boundary matches of `word` across the entire document,
+/// skipping occurrences inside string literals and single-line comments.
+fn collect_word_refs_in_range_skip_strings(src: &str, word: &str, uri: &Uri) -> Vec<Location> {
     let lines: Vec<&str> = src.lines().collect();
     let mut refs = Vec::new();
 
     for (i, line) in lines.iter().enumerate() {
-        let mut start = 0;
-        while let Some(idx) = line[start..].find(&word) {
-            let abs = start + idx;
-            let before_ok = abs == 0 || !line.as_bytes()[abs - 1].is_ascii_alphanumeric();
-            let after_pos = abs + word.len();
-            let after_ok =
-                after_pos >= line.len() || !line.as_bytes()[after_pos].is_ascii_alphanumeric();
-            if before_ok && after_ok {
-                refs.push(Location::new(
-                    uri.clone(),
-                    Range::new(
-                        Position::new(i as u32, abs as u32),
-                        Position::new(i as u32, (abs + word.len()) as u32),
-                    ),
-                ));
-            }
-            start = abs + word.len();
-        }
+        // Strip single-line comments
+        let effective = if let Some(comment_idx) = find_comment_start(line) {
+            &line[..comment_idx]
+        } else {
+            line
+        };
+        collect_word_in_line(effective, word, i as u32, uri, &mut refs);
     }
+    refs
+}
 
-    Some(refs)
+/// Find the start of a `//` comment that is not inside a string literal.
+fn find_comment_start(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut in_str = false;
+    let mut in_dbl = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && (in_str || in_dbl) {
+            i += 2; // skip escaped char
+            continue;
+        }
+        if b == b'\'' && !in_dbl {
+            in_str = !in_str;
+        } else if b == b'"' && !in_str {
+            in_dbl = !in_dbl;
+        } else if b == b'/' && !in_str && !in_dbl && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn collect_word_in_line(line: &str, word: &str, line_no: u32, uri: &Uri, refs: &mut Vec<Location>) {
+    let mut start = 0;
+    while let Some(idx) = line[start..].find(word) {
+        let abs = start + idx;
+        let before_ok = abs == 0
+            || !line.as_bytes()[abs - 1].is_ascii_alphanumeric()
+                && line.as_bytes()[abs - 1] != b'_';
+        let after_pos = abs + word.len();
+        let after_ok = after_pos >= line.len()
+            || (!line.as_bytes()[after_pos].is_ascii_alphanumeric()
+                && line.as_bytes()[after_pos] != b'_');
+        if before_ok && after_ok {
+            refs.push(Location::new(
+                uri.clone(),
+                Range::new(
+                    Position::new(line_no, abs as u32),
+                    Position::new(line_no, (abs + word.len()) as u32),
+                ),
+            ));
+        }
+        start = abs + word.len();
+    }
 }
 
 // ─── Document Symbols ────────────────────────────────────────
@@ -2493,13 +3597,18 @@ fn on_document_symbols(
 // ─── Formatting ──────────────────────────────────────────────
 
 fn on_formatting(state: &LspState, params: DocumentFormattingParams) -> Option<Vec<TextEdit>> {
-    let src = state.docs.get(&params.text_document.uri)?;
+    let uri = &params.text_document.uri;
+    let src = state.docs.get(uri)?;
     let formatted = fmt::format_source(src);
-    let last_line = src.lines().count().max(1) as u32;
-    let last_col = src.lines().last().map_or(0, |l: &str| l.len()) as u32;
+    // Use LineIndex for correct UTF-16 column at end-of-document
+    let end_pos = if let Some(a) = state.analyses.get(uri) {
+        a.line_index.offset_to_position(src.len())
+    } else {
+        offset_to_position(src, src.len())
+    };
 
     Some(vec![TextEdit {
-        range: Range::new(Position::new(0, 0), Position::new(last_line, last_col)),
+        range: Range::new(Position::new(0, 0), end_pos),
         new_text: formatted,
     }])
 }
@@ -2512,23 +3621,13 @@ fn on_signature_help(state: &LspState, params: SignatureHelpParams) -> Option<Si
     let src = state.docs.get(uri)?;
     let analysis = state.analyses.get(uri)?;
 
-    let prefix = line_prefix_at(src, pos)?;
+    // For multiline support, gather text from the current line back to the
+    // innermost open paren. We use a simple backward scan.
+    let offset = analysis.line_index.position_to_offset(pos);
+    let before = &src[..offset.min(src.len())];
 
-    // Find function name before the open paren
-    let paren_idx = prefix.rfind('(')?;
-    let before = prefix[..paren_idx].trim_end();
-    let fn_start = before
-        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    let fn_name = &before[fn_start..];
-    if fn_name.is_empty() {
-        return None;
-    }
-
-    // Count commas for active parameter
-    let after_paren = &prefix[paren_idx + 1..];
-    let active = after_paren.matches(',').count() as u32;
+    // Walk backward to find the matching open paren, respecting nesting
+    let (fn_name, active) = find_enclosing_call(before)?;
 
     // Check user-defined functions
     if let Some(prog) = &analysis.program {
@@ -2563,10 +3662,32 @@ fn on_signature_help(state: &LspState, params: SignatureHelpParams) -> Option<Si
                 });
             }
         }
+
+        // Check store queries and actions
+        for store in &prog.stores {
+            for q in &store.queries {
+                if q.name == fn_name {
+                    return Some(make_sig_help(
+                        &format!("{}.{}", store.name, q.name),
+                        &q.params,
+                        active,
+                    ));
+                }
+            }
+            for a in &store.actions {
+                if a.name == fn_name {
+                    return Some(make_sig_help(
+                        &format!("{}.{}", store.name, a.name),
+                        &a.params,
+                        active,
+                    ));
+                }
+            }
+        }
     }
 
     // Check builtins
-    if let Some((sig_label, param_names)) = builtin_signature(fn_name) {
+    if let Some((sig_label, param_names)) = builtin_signature(&fn_name) {
         let params: Vec<_> = param_names
             .iter()
             .map(|p| ParameterInformation {
@@ -2577,7 +3698,7 @@ fn on_signature_help(state: &LspState, params: SignatureHelpParams) -> Option<Si
         return Some(SignatureHelp {
             signatures: vec![SignatureInformation {
                 label: sig_label.into(),
-                documentation: builtin_doc(fn_name).map(|d| {
+                documentation: builtin_doc(&fn_name).map(|d| {
                     Documentation::MarkupContent(MarkupContent {
                         kind: MarkupKind::Markdown,
                         value: d.into(),
@@ -2592,6 +3713,81 @@ fn on_signature_help(state: &LspState, params: SignatureHelpParams) -> Option<Si
     }
 
     None
+}
+
+/// Walk backward from cursor to find the enclosing function call and active parameter index.
+/// Returns (function_name, active_param_index).
+fn find_enclosing_call(before: &str) -> Option<(String, u32)> {
+    let bytes = before.as_bytes();
+    let mut depth = 0i32;
+    let mut commas = 0u32;
+    let mut i = bytes.len();
+
+    while i > 0 {
+        i -= 1;
+        let b = bytes[i];
+        match b {
+            b')' | b']' => depth += 1,
+            b'(' => {
+                if depth == 0 {
+                    // Found the enclosing open paren
+                    let before_paren = &before[..i];
+                    let trimmed = before_paren.trim_end();
+                    let fn_start = trimmed
+                        .rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
+                        .map(|p| p + 1)
+                        .unwrap_or(0);
+                    let mut fn_name = &trimmed[fn_start..];
+                    // If it's a method call like "store.method", take just the method name
+                    if let Some(dot_idx) = fn_name.rfind('.') {
+                        fn_name = &fn_name[dot_idx + 1..];
+                    }
+                    if fn_name.is_empty() {
+                        return None;
+                    }
+                    return Some((fn_name.to_string(), commas));
+                }
+                depth -= 1;
+            }
+            b'[' => {
+                if depth > 0 {
+                    depth -= 1;
+                }
+            }
+            b',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn make_sig_help(name: &str, params: &[ast::Param], active: u32) -> SignatureHelp {
+    let param_infos: Vec<_> = params
+        .iter()
+        .map(|p| ParameterInformation {
+            label: ParameterLabel::Simple(p.name.clone()),
+            documentation: None,
+        })
+        .collect();
+    let label = format!(
+        "{}({})",
+        name,
+        params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    SignatureHelp {
+        signatures: vec![SignatureInformation {
+            label,
+            documentation: None,
+            parameters: Some(param_infos),
+            active_parameter: Some(active),
+        }],
+        active_signature: Some(0),
+        active_parameter: Some(active),
+    }
 }
 
 // ─── Folding Ranges ──────────────────────────────────────────
@@ -2628,23 +3824,43 @@ fn on_folding_range(state: &LspState, params: FoldingRangeParams) -> Option<Vec<
             comment_start = None;
         }
 
-        for ch in line.chars() {
-            if ch == '{' {
-                stack.push(i);
-            } else if ch == '}' {
-                if let Some(start) = stack.pop() {
-                    if i > start {
-                        ranges.push(FoldingRange {
-                            start_line: start,
-                            start_character: None,
-                            end_line: i,
-                            end_character: None,
-                            kind: Some(FoldingRangeKind::Region),
-                            collapsed_text: None,
-                        });
+        // Track braces but skip those inside string literals and comments
+        let mut in_str = false;
+        let mut in_dbl = false;
+        let bytes = line.as_bytes();
+        let mut j = 0;
+        while j < bytes.len() {
+            let b = bytes[j];
+            if b == b'\\' && (in_str || in_dbl) {
+                j += 2; // skip escaped char
+                continue;
+            }
+            if b == b'/' && !in_str && !in_dbl && j + 1 < bytes.len() && bytes[j + 1] == b'/' {
+                break; // rest of line is a comment
+            }
+            if b == b'\'' && !in_dbl {
+                in_str = !in_str;
+            } else if b == b'"' && !in_str {
+                in_dbl = !in_dbl;
+            } else if !in_str && !in_dbl {
+                if b == b'{' {
+                    stack.push(i);
+                } else if b == b'}' {
+                    if let Some(start) = stack.pop() {
+                        if i > start {
+                            ranges.push(FoldingRange {
+                                start_line: start,
+                                start_character: None,
+                                end_line: i,
+                                end_character: None,
+                                kind: Some(FoldingRangeKind::Region),
+                                collapsed_text: None,
+                            });
+                        }
                     }
                 }
             }
+            j += 1;
         }
     }
 
@@ -2657,9 +3873,8 @@ fn on_prepare_rename(
     state: &LspState,
     params: TextDocumentPositionParams,
 ) -> Option<PrepareRenameResponse> {
-    let src = state.docs.get(&params.text_document.uri)?;
     let analysis = state.analyses.get(&params.text_document.uri)?;
-    let word = word_at(src, params.position)?;
+    let word = analysis.line_index.word_at(params.position)?;
 
     // Don't rename keywords or builtins
     if keyword_doc(&word).is_some() || builtin_doc(&word).is_some() {
@@ -2676,16 +3891,16 @@ fn on_prepare_rename(
         return None;
     }
 
-    let (start, end) = word_range_at(src, params.position)?;
+    let (start, end) = analysis.line_index.word_range_at(params.position)?;
     Some(PrepareRenameResponse::Range(Range::new(start, end)))
 }
 
 fn on_rename(state: &LspState, params: RenameParams) -> Option<WorkspaceEdit> {
     let uri = &params.text_document_position.text_document.uri;
     let pos = params.text_document_position.position;
-    let src = state.docs.get(uri)?;
+    let analysis = state.analyses.get(uri)?;
 
-    let _word = word_at(src, pos)?;
+    let _word = analysis.line_index.word_at(pos)?;
     let locs = on_references(
         state,
         ReferenceParams {
@@ -2717,8 +3932,402 @@ fn on_rename(state: &LspState, params: RenameParams) -> Option<WorkspaceEdit> {
     })
 }
 
+// ─── Document Highlight ──────────────────────────────────────
+
+fn on_document_highlight(
+    state: &LspState,
+    params: TextDocumentPositionParams,
+) -> Option<Vec<DocumentHighlight>> {
+    let uri = &params.text_document.uri;
+    let pos = params.position;
+    let src = state.docs.get(uri)?;
+    let analysis = state.analyses.get(uri)?;
+
+    let word = analysis.line_index.word_at(pos)?;
+
+    // Determine scope: if it's a scoped variable, highlight only within scope
+    let scope_range = analysis
+        .vars
+        .iter()
+        .rev()
+        .find(|v| v.name == word && position_in_range(&pos, &v.scope_range))
+        .map(|v| v.scope_range);
+
+    let locs = if let Some(ref scope) = scope_range {
+        collect_word_refs_in_range(src, &word, scope, uri)
+    } else {
+        collect_word_refs_in_range_skip_strings(src, &word, uri)
+    };
+
+    let highlights: Vec<DocumentHighlight> = locs
+        .into_iter()
+        .map(|loc| {
+            // Mark the definition site as Write, others as Read
+            let is_def = analysis
+                .vars
+                .iter()
+                .any(|v| v.name == word && v.def_range == loc.range);
+            DocumentHighlight {
+                range: loc.range,
+                kind: Some(if is_def {
+                    DocumentHighlightKind::WRITE
+                } else {
+                    DocumentHighlightKind::READ
+                }),
+            }
+        })
+        .collect();
+
+    if highlights.is_empty() {
+        None
+    } else {
+        Some(highlights)
+    }
+}
+
+// ─── Semantic Tokens ─────────────────────────────────────────
+
+const SEMANTIC_TOKEN_TYPES: &[SemanticTokenType] = &[
+    SemanticTokenType::KEYWORD,     // 0
+    SemanticTokenType::FUNCTION,    // 1
+    SemanticTokenType::VARIABLE,    // 2
+    SemanticTokenType::STRING,      // 3
+    SemanticTokenType::NUMBER,      // 4
+    SemanticTokenType::COMMENT,     // 5
+    SemanticTokenType::STRUCT,      // 6
+    SemanticTokenType::PARAMETER,   // 7
+    SemanticTokenType::PROPERTY,    // 8
+    SemanticTokenType::OPERATOR,    // 9
+    SemanticTokenType::NAMESPACE,   // 10
+    SemanticTokenType::ENUM_MEMBER, // 11 — used for routes/HTTP methods
+    SemanticTokenType::DECORATOR,   // 12 — used for store/middleware/provider
+    SemanticTokenType::TYPE,        // 13
+];
+
+const SEMANTIC_TOKEN_MODIFIERS: &[SemanticTokenModifier] = &[
+    SemanticTokenModifier::DECLARATION,     // 0
+    SemanticTokenModifier::DEFINITION,      // 1
+    SemanticTokenModifier::READONLY,        // 2
+    SemanticTokenModifier::STATIC,          // 3
+    SemanticTokenModifier::DEFAULT_LIBRARY, // 4
+];
+
+fn semantic_token_type_index(ty: &SemanticTokenType) -> u32 {
+    SEMANTIC_TOKEN_TYPES
+        .iter()
+        .position(|t| t == ty)
+        .unwrap_or(0) as u32
+}
+
+fn on_semantic_tokens_full(
+    state: &LspState,
+    params: SemanticTokensParams,
+) -> Option<SemanticTokensResult> {
+    let uri = &params.text_document.uri;
+    let src = state.docs.get(uri)?;
+    let line_idx = state.analyses.get(uri).map(|a| &a.line_index);
+
+    // Lex the source to produce tokens
+    let tokens = match lexer::lex(src, 0) {
+        Ok(t) => t,
+        Err(_) => return None,
+    };
+
+    let mut data: Vec<SemanticToken> = Vec::new();
+    let mut prev_line = 0u32;
+    let mut prev_start = 0u32;
+
+    for tok in &tokens {
+        let (token_type, modifiers) = match &tok.kind {
+            // Keywords
+            TokenKind::KwServer
+            | TokenKind::KwFn
+            | TokenKind::KwLet
+            | TokenKind::KwMut
+            | TokenKind::KwReturn
+            | TokenKind::KwIf
+            | TokenKind::KwElse
+            | TokenKind::KwFor
+            | TokenKind::KwIn
+            | TokenKind::KwWhile
+            | TokenKind::KwLoop
+            | TokenKind::KwMatch
+            | TokenKind::KwBreak
+            | TokenKind::KwContinue
+            | TokenKind::KwImport
+            | TokenKind::KwFrom
+            | TokenKind::KwStream
+            | TokenKind::KwEmit
+            | TokenKind::KwDefer
+            | TokenKind::KwThrow
+            | TokenKind::KwCatch
+            | TokenKind::KwParallel
+            | TokenKind::KwInterface
+            | TokenKind::KwMemo
+            | TokenKind::KwUse
+            | TokenKind::KwWith
+            | TokenKind::KwWithout => (SemanticTokenType::KEYWORD, 0u32),
+
+            // HTML keyword
+            TokenKind::KwHtml => (SemanticTokenType::KEYWORD, 0),
+
+            // Struct/Type keywords
+            TokenKind::KwStruct | TokenKind::KwType => (SemanticTokenType::KEYWORD, 0),
+
+            // Store/middleware/provider/schedule — decorators
+            TokenKind::KwStore
+            | TokenKind::KwMiddleware
+            | TokenKind::KwProvide
+            | TokenKind::KwSchedule
+            | TokenKind::KwEvery
+            | TokenKind::KwCron => (SemanticTokenType::DECORATOR, 0),
+
+            // HTTP methods — enum members
+            TokenKind::KwGet
+            | TokenKind::KwPost
+            | TokenKind::KwPut
+            | TokenKind::KwPatch
+            | TokenKind::KwDelete
+            | TokenKind::KwHead
+            | TokenKind::KwOptions => (SemanticTokenType::ENUM_MEMBER, 0),
+
+            // State/event/config — properties
+            TokenKind::KwState
+            | TokenKind::KwEvent
+            | TokenKind::KwConfig
+            | TokenKind::KwHeaders
+            | TokenKind::KwCookies => (SemanticTokenType::PROPERTY, 0),
+
+            // WebSocket keywords
+            TokenKind::KwWs
+            | TokenKind::KwUpgrade
+            | TokenKind::KwCleanup
+            | TokenKind::KwOn
+            | TokenKind::KwReject
+            | TokenKind::KwProtocol => (SemanticTokenType::KEYWORD, 0),
+
+            // Test/assert
+            TokenKind::KwTest
+            | TokenKind::KwFixture
+            | TokenKind::KwAssert
+            | TokenKind::KwAssertApprox => (SemanticTokenType::KEYWORD, 0),
+
+            // Client
+            TokenKind::KwClient => (SemanticTokenType::KEYWORD, 0),
+            // Group/static
+            TokenKind::KwGroup | TokenKind::KwStatic => (SemanticTokenType::KEYWORD, 0),
+            // Where
+            TokenKind::KwWhere => (SemanticTokenType::KEYWORD, 0),
+
+            // Booleans and null
+            TokenKind::KwTrue | TokenKind::KwFalse | TokenKind::KwNull => {
+                (SemanticTokenType::KEYWORD, 1 << 2) // readonly
+            }
+
+            // Literals
+            TokenKind::Number(_) | TokenKind::Duration(_, _) => (SemanticTokenType::NUMBER, 0),
+            TokenKind::Str(_) | TokenKind::IStr(_) => (SemanticTokenType::STRING, 0),
+
+            // Identifiers — we don't distinguish function/variable without AST context
+            TokenKind::Ident(_) => (SemanticTokenType::VARIABLE, 0),
+
+            // Skip all punctuation/operators
+            _ => continue,
+        };
+
+        let pos = if let Some(idx) = line_idx {
+            idx.offset_to_position(tok.span.start)
+        } else {
+            offset_to_position(src, tok.span.start)
+        };
+        let length = (tok.span.end - tok.span.start) as u32;
+
+        let delta_line = pos.line - prev_line;
+        let delta_start = if delta_line == 0 {
+            pos.character - prev_start
+        } else {
+            pos.character
+        };
+
+        data.push(SemanticToken {
+            delta_line,
+            delta_start,
+            length,
+            token_type: semantic_token_type_index(&token_type),
+            token_modifiers_bitset: modifiers,
+        });
+
+        prev_line = pos.line;
+        prev_start = pos.character;
+    }
+
+    Some(SemanticTokensResult::Tokens(SemanticTokens {
+        result_id: None,
+        data,
+    }))
+}
+
+// ─── Inlay Hints ─────────────────────────────────────────────
+
+fn on_inlay_hint(state: &LspState, params: InlayHintParams) -> Option<Vec<InlayHint>> {
+    let uri = &params.text_document.uri;
+    let src = state.docs.get(uri)?;
+    let analysis = state.analyses.get(uri)?;
+    let prog = analysis.program.as_ref()?;
+
+    let mut hints = Vec::new();
+
+    // 1. Function parameter name hints at call sites
+    for line_idx in 0..src.lines().count() {
+        let line = match src.lines().nth(line_idx) {
+            Some(l) => l,
+            None => continue,
+        };
+        // Quick scan: only process lines with function calls
+        if !line.contains('(') {
+            continue;
+        }
+        // Find function calls and add parameter name hints
+        collect_call_param_hints(src, line, line_idx as u32, prog, &mut hints);
+    }
+
+    // 2. Variable type hints for `let` bindings at definition sites
+    for var in &analysis.vars {
+        if !var.type_hint.is_empty() && var.type_hint != "any" {
+            let pos = var.def_range.end;
+            hints.push(InlayHint {
+                position: pos,
+                label: InlayHintLabel::String(format!(": {}", var.type_hint)),
+                kind: Some(InlayHintKind::TYPE),
+                text_edits: None,
+                tooltip: None,
+                padding_left: Some(false),
+                padding_right: Some(true),
+                data: None,
+            });
+        }
+    }
+
+    if hints.is_empty() { None } else { Some(hints) }
+}
+
+fn collect_call_param_hints(
+    _src: &str,
+    line: &str,
+    line_num: u32,
+    prog: &ast::Program,
+    hints: &mut Vec<InlayHint>,
+) {
+    // Find simple function calls: `funcname(` on this line
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'(' && i > 0 {
+            // Walk back to find function name
+            let name_end = i;
+            let mut name_start = i;
+            while name_start > 0
+                && (bytes[name_start - 1].is_ascii_alphanumeric() || bytes[name_start - 1] == b'_')
+            {
+                name_start -= 1;
+            }
+            let fn_name = &line[name_start..name_end];
+
+            if !fn_name.is_empty() {
+                // Find matching function definition
+                if let Some(func) = prog.functions.iter().find(|f| f.name == fn_name) {
+                    if func.params.len() >= 2 {
+                        // Parse arguments to find their positions
+                        if let Some(args) = parse_call_args(line, i) {
+                            for (arg_idx, (arg_start, _arg_end)) in args.iter().enumerate() {
+                                if arg_idx < func.params.len() {
+                                    let param = &func.params[arg_idx];
+                                    hints.push(InlayHint {
+                                        position: Position::new(line_num, *arg_start as u32),
+                                        label: InlayHintLabel::String(format!("{}:", param.name)),
+                                        kind: Some(InlayHintKind::PARAMETER),
+                                        text_edits: None,
+                                        tooltip: None,
+                                        padding_left: Some(false),
+                                        padding_right: Some(true),
+                                        data: None,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Parse function call arguments, returning (start_col, end_col) pairs.
+/// `open_idx` is the position of the opening paren in the line.
+fn parse_call_args(line: &str, open_idx: usize) -> Option<Vec<(usize, usize)>> {
+    let bytes = line.as_bytes();
+    let mut args = Vec::new();
+    let mut depth = 1i32;
+    let mut arg_start = open_idx + 1;
+    let mut i = open_idx + 1;
+
+    // Skip whitespace at start
+    while arg_start < bytes.len() && bytes[arg_start] == b' ' {
+        arg_start += 1;
+    }
+
+    while i < bytes.len() && depth > 0 {
+        match bytes[i] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    // End of call
+                    let arg_end = i;
+                    let trimmed_start = skip_ws(bytes, arg_start);
+                    if trimmed_start < arg_end {
+                        args.push((trimmed_start, arg_end));
+                    }
+                }
+            }
+            b',' if depth == 1 => {
+                let arg_end = i;
+                let trimmed_start = skip_ws(bytes, arg_start);
+                if trimmed_start < arg_end {
+                    args.push((trimmed_start, arg_end));
+                }
+                arg_start = i + 1;
+            }
+            b'"' => {
+                // Skip string
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    if args.is_empty() { None } else { Some(args) }
+}
+
+fn skip_ws(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    while i < bytes.len() && bytes[i] == b' ' {
+        i += 1;
+    }
+    i
+}
+
 // ─── Word Extraction ─────────────────────────────────────────
 
+#[cfg(test)]
 fn word_at(src: &str, pos: Position) -> Option<String> {
     let off = position_to_offset(src, pos).min(src.len());
     let bytes = src.as_bytes();
@@ -2737,27 +4346,6 @@ fn word_at(src: &str, pos: Position) -> Option<String> {
         return None;
     }
     Some(src[start..end].to_string())
-}
-
-fn word_range_at(src: &str, pos: Position) -> Option<(Position, Position)> {
-    let off = position_to_offset(src, pos).min(src.len());
-    let bytes = src.as_bytes();
-    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-
-    let mut start = off;
-    while start > 0 && is_word(bytes[start - 1]) {
-        start -= 1;
-    }
-    let mut end = off;
-    while end < bytes.len() && is_word(bytes[end]) {
-        end += 1;
-    }
-
-    if start == end {
-        return None;
-    }
-
-    Some((offset_to_position(src, start), offset_to_position(src, end)))
 }
 
 // ─── Data Tables ─────────────────────────────────────────────
@@ -2840,56 +4428,44 @@ const KEYWORDS: &[&str] = &[
     "assert",
     "assert_approx",
     "self",
+    "store",
+    "query",
+    "action",
 ];
 
-const BUILTINS: &[(&str, &str)] = &[
-    ("print", "print(value)"),
-    ("dprint", "dprint(value)"),
-    ("json", "json(data, status?)"),
-    ("text", "text(str)"),
-    ("raw", "raw(str)"),
-    ("range", "range(start, end)"),
-    ("to_number", "to_number(str)"),
-    ("to_string", "to_string(value)"),
-    ("typeof", "typeof(value)"),
-    ("clock", "clock()"),
-    ("sleep", "sleep(ms)"),
-    ("reject", "reject(status, message?)"),
-    ("len", "len()"),
-    ("keys", "keys()"),
-    ("values", "values()"),
-    ("entries", "entries()"),
-    ("map", "map(fn)"),
-    ("filter", "filter(fn)"),
-    ("reduce", "reduce(fn, init)"),
-    ("collect", "collect()"),
-    ("sum", "sum()"),
-    ("count", "count()"),
-    ("each", "each(fn)"),
-    ("find", "find(fn)"),
-    ("take", "take(n)"),
-    ("sort", "sort()"),
-    ("reverse", "reverse()"),
-    ("flat", "flat()"),
-    ("push", "push(item)"),
-    ("pop", "pop()"),
-    ("first", "first()"),
-    ("last", "last()"),
-    ("indexOf", "indexOf(item)"),
-    ("slice", "slice(start, end?)"),
-    ("contains", "contains(item)"),
-    ("split", "split(sep)"),
-    ("join", "join(sep)"),
-    ("trim", "trim()"),
-    ("replace", "replace(old, new)"),
-    ("starts_with", "starts_with(prefix)"),
-    ("ends_with", "ends_with(suffix)"),
-    ("append", "append(item)"),
-    ("insert", "insert(index, item)"),
-    ("remove", "remove(index)"),
-    ("assert", "assert(expr)"),
-    ("assert_approx", "assert_approx(a, b, epsilon)"),
-];
+// Built-in function completions — derived from method/builtin enums at compile time.
+// Value methods come from method.rs; builtin functions from builtins/mod.rs (Builtin enum).
+
+fn builtin_completions() -> Vec<(&'static str, &'static str)> {
+    let mut items: Vec<(&'static str, &'static str)> = Vec::new();
+    // Value methods
+    for m in method::StrMethod::ALL {
+        items.push((m.name(), m.signature()));
+    }
+    for m in method::ListMethod::ALL {
+        // Skip duplicates (e.g. len, is_empty, contains already added from StrMethod)
+        if !items.iter().any(|(n, _)| *n == m.name()) {
+            items.push((m.name(), m.signature()));
+        }
+    }
+    for m in method::MapMethod::ALL {
+        if !items.iter().any(|(n, _)| *n == m.name()) {
+            items.push((m.name(), m.signature()));
+        }
+    }
+    for m in method::NumberMethod::ALL {
+        if !items.iter().any(|(n, _)| *n == m.name()) {
+            items.push((m.name(), m.signature()));
+        }
+    }
+    // Builtin functions
+    for b in Builtin::ALL {
+        if !items.iter().any(|(n, _)| *n == b.name()) {
+            items.push((b.name(), b.signature()));
+        }
+    }
+    items
+}
 
 fn snippets() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
@@ -2900,12 +4476,12 @@ fn snippets() -> Vec<(&'static str, &'static str, &'static str)> {
         ),
         (
             "middleware",
-            "middleware ${1:Name} {\n  ${2}\n  next()\n}",
+            "middleware ${1:Name}(req) {\n  ${2}\n  next()\n}",
             "middleware declaration",
         ),
         (
             "provide",
-            "provide ${1:Name} {\n  let ${2:val} = ${3:req.headers[\"authorization\"]} ?? reject(401)\n  return ${4:val}\n}",
+            "provide ${1:Name}(req) {\n  let ${2:val} = ${3:req.headers[\"authorization\"]} ?? reject(401)\n  return ${4:val}\n}",
             "provider declaration",
         ),
         (
@@ -2993,6 +4569,11 @@ fn snippets() -> Vec<(&'static str, &'static str, &'static str)> {
             "client ${1:ApiClient} {\n    base: \"${2:https://api.example.com}\"\n\n    headers {\n        \"Accept\": \"application/json\"\n    }\n\n    get ${3:getItem}(\"${4:/items/{id}}\") {\n        params: {\n            id: ${5:number}\n        }\n    }\n}",
             "HTTP client declaration",
         ),
+        (
+            "store",
+            "store ${1:Name} {\n  let ${2:value} = ${3:0}\n\n  query ${4:get_value}() {\n    return ${2:value}\n  }\n\n  action ${5:set_value}(${6:new_val}) {\n    ${2:value} = ${6:new_val}\n  }\n}",
+            "store declaration",
+        ),
     ]
 }
 
@@ -3049,10 +4630,10 @@ fn keyword_doc(word: &str) -> Option<&'static str> {
             "**use** — Apply middleware.\n\n```ryo\nuse AuthGate\nuse RateLimit { max: 100 }\n```",
         ),
         "middleware" => Some(
-            "**middleware** — Declare request middleware.\n\n```ryo\nmiddleware AuthGate {\n  let token = req.headers[\"authorization\"] ?? reject(401)\n  next()\n}\n```",
+            "**middleware** — Declare request middleware. `req` and `next` are always in scope; list them explicitly as params for clarity.\n\n```ryo\nmiddleware AuthGate(req) {\n  let token = req.headers[\"authorization\"] ?? reject(401)\n  next()\n}\n\nmiddleware RateLimit(req, max_requests) {\n  // req and extra params available\n  next()\n}\n```",
         ),
         "provide" => Some(
-            "**provide** — Declare a value provider.\n\n```ryo\nprovide CurrentUser {\n  return find_user(token)\n}\n```",
+            "**provide** — Declare a value provider. `req` is always in scope; list it as a param for clarity.\n\n```ryo\nprovide CurrentUser(req) {\n  let token = req.headers[\"authorization\"] ?? reject(401)\n  return find_user(token)\n}\n```",
         ),
         "group" => Some(
             "**group** — Route group with shared prefix/middleware.\n\n```ryo\ngroup \"/api\" {\n  use Auth\n  get \"/users\" { ... }\n}\n```",
@@ -3073,91 +4654,425 @@ fn keyword_doc(word: &str) -> Option<&'static str> {
         "self" => Some("**self** — Reference to struct instance in methods."),
         "interface" => Some("**interface** — Interface declaration."),
         "client" => Some("**client** — HTTP client declaration."),
+        "store" => Some(
+            "**store** — Reactive store declaration.\n\n```ryo\nstore Counter {\n  let count = 0\n  query get_count() { return count }\n  action increment() { count += 1 }\n}\n```",
+        ),
+        "query" => Some(
+            "**query** — Read-only function inside a store. Cannot perform I/O or call other stores.",
+        ),
+        "action" => Some("**action** — Mutating function inside a store. Can modify store state."),
         _ => None,
     }
 }
 
 fn builtin_doc(word: &str) -> Option<&'static str> {
-    match word {
-        "print" => Some("**print**(value) — Print to stdout."),
-        "dprint" => Some("**dprint**(value) — Debug print with type info."),
-        "json" => Some("**json**(data, status?) — Return JSON HTTP response."),
-        "text" => Some("**text**(str) — Return plain text response."),
-        "raw" => Some("**raw**(str) — Return raw response."),
-        "range" => Some("**range**(start, end) — Integer sequence [start, end)."),
-        "to_number" => Some("**to_number**(str) — Parse string to number."),
-        "to_string" => Some("**to_string**(value) — Convert to string."),
-        "typeof" => Some("**typeof**(value) — Get type name."),
-        "clock" => Some("**clock**() — Current timestamp in ms."),
-        "sleep" => Some("**sleep**(ms) — Pause execution."),
-        "map" => Some("**map**(fn) — Transform each element."),
-        "filter" => Some("**filter**(fn) — Keep matching elements."),
-        "collect" => Some("**collect**() — Materialize stream into array."),
-        "reduce" => Some("**reduce**(fn, init) — Fold into single value."),
-        "len" => Some("**len**() — Length of array or string."),
-        "push" => Some("**push**(item) — Append to array."),
-        "pop" => Some("**pop**() — Remove/return last element."),
-        "keys" => Some("**keys**() — Get map keys as array."),
-        "values" => Some("**values**() — Get map values as array."),
-        "entries" => Some("**entries**() — Get [key, value] pairs."),
-        "contains" => Some("**contains**(item) — Check if array/string contains item."),
-        "split" => Some("**split**(sep) — Split string."),
-        "join" => Some("**join**(sep) — Join array elements."),
-        "trim" => Some("**trim**() — Trim whitespace."),
-        "sort" => Some("**sort**() — Sort array."),
-        "reverse" => Some("**reverse**() — Reverse array."),
-        "flat" => Some("**flat**() — Flatten one level."),
-        "find" => Some("**find**(fn) — Find first match."),
-        "first" => Some("**first**() — First element."),
-        "last" => Some("**last**() — Last element."),
-        "sum" => Some("**sum**() — Sum numeric elements."),
-        "count" => Some("**count**() — Count elements."),
-        "each" => Some("**each**(fn) — Execute for each element."),
-        "take" => Some("**take**(n) — Take first n elements."),
-        "slice" => Some("**slice**(start, end?) — Sub-array or substring."),
-        "indexOf" => Some("**indexOf**(item) — Index of first occurrence."),
-        "replace" => Some("**replace**(old, new) — Replace substrings."),
-        "starts_with" => Some("**starts_with**(prefix) — Check prefix."),
-        "ends_with" => Some("**ends_with**(suffix) — Check suffix."),
-        "assert" => Some("**assert**(expr) — Assert truthy."),
-        "assert_approx" => Some("**assert_approx**(a, b, epsilon) — Approximate equality."),
-        _ => None,
+    // Check value method enums first (single source of truth)
+    if let Some(doc) = method::lookup_doc(word) {
+        return Some(doc);
     }
+    // Check builtin enum (single source of truth)
+    if let Some(b) = Builtin::from_name(word) {
+        return Some(b.doc());
+    }
+    None
 }
 
 fn builtin_signature(name: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    match name {
-        "json" => Some(("json(data, status?)", vec!["data", "status?"])),
-        "text" => Some(("text(str)", vec!["str"])),
-        "raw" => Some(("raw(str)", vec!["str"])),
-        "print" => Some(("print(value)", vec!["value"])),
-        "dprint" => Some(("dprint(value)", vec!["value"])),
-        "range" => Some(("range(start, end)", vec!["start", "end"])),
-        "to_number" => Some(("to_number(str)", vec!["str"])),
-        "to_string" => Some(("to_string(value)", vec!["value"])),
-        "typeof" => Some(("typeof(value)", vec!["value"])),
-        "sleep" => Some(("sleep(ms)", vec!["ms"])),
-        "reject" => Some(("reject(status, message?)", vec!["status", "message?"])),
-        "assert" => Some(("assert(expr)", vec!["expr"])),
-        "assert_approx" => Some(("assert_approx(a, b, epsilon)", vec!["a", "b", "epsilon"])),
-        "map" => Some(("map(fn)", vec!["fn"])),
-        "filter" => Some(("filter(fn)", vec!["fn"])),
-        "reduce" => Some(("reduce(fn, init)", vec!["fn", "init"])),
-        "find" => Some(("find(fn)", vec!["fn"])),
-        "each" => Some(("each(fn)", vec!["fn"])),
-        "take" => Some(("take(n)", vec!["n"])),
-        "slice" => Some(("slice(start, end?)", vec!["start", "end?"])),
-        "push" => Some(("push(item)", vec!["item"])),
-        "insert" => Some(("insert(index, item)", vec!["index", "item"])),
-        "remove" => Some(("remove(index)", vec!["index"])),
-        "split" => Some(("split(sep)", vec!["sep"])),
-        "join" => Some(("join(sep)", vec!["sep"])),
-        "replace" => Some(("replace(old, new)", vec!["old", "new"])),
-        "starts_with" => Some(("starts_with(prefix)", vec!["prefix"])),
-        "ends_with" => Some(("ends_with(suffix)", vec!["suffix"])),
-        "contains" => Some(("contains(item)", vec!["item"])),
-        "indexOf" => Some(("indexOf(item)", vec!["item"])),
-        "append" => Some(("append(item)", vec!["item"])),
-        _ => None,
+    // Check value method enums first (single source of truth)
+    if let Some(sig) = method::lookup_signature(name) {
+        // Parse parameter names from signature string "name(a, b, c?)"
+        let params: Vec<&'static str> = if let Some(start) = sig.find('(') {
+            let inner = &sig[start + 1..sig.len() - 1];
+            if inner.is_empty() {
+                vec![]
+            } else {
+                inner.split(", ").collect()
+            }
+        } else {
+            vec![]
+        };
+        return Some((sig, params));
+    }
+    // Check builtin enum (single source of truth)
+    if let Some(b) = Builtin::from_name(name) {
+        let sig = b.signature();
+        let params: Vec<&'static str> = if let Some(start) = sig.find('(') {
+            let inner = &sig[start + 1..sig.len() - 1];
+            if inner.is_empty() {
+                vec![]
+            } else {
+                inner.split(", ").collect()
+            }
+        } else {
+            vec![]
+        };
+        return Some((sig, params));
+    }
+    None
+}
+
+// ─── Tests ───────────────────────────────────────────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── LineIndex tests ──────────────────────────────
+
+    #[test]
+    fn line_index_single_line() {
+        let idx = LineIndex::new("hello");
+        assert_eq!(idx.offset_to_position(0), Position::new(0, 0));
+        assert_eq!(idx.offset_to_position(3), Position::new(0, 3));
+        assert_eq!(idx.offset_to_position(5), Position::new(0, 5));
+    }
+
+    #[test]
+    fn line_index_multi_line() {
+        let src = "abc\ndef\nghi";
+        let idx = LineIndex::new(src);
+        assert_eq!(idx.offset_to_position(0), Position::new(0, 0));
+        assert_eq!(idx.offset_to_position(3), Position::new(0, 3)); // newline char
+        assert_eq!(idx.offset_to_position(4), Position::new(1, 0)); // 'd'
+        assert_eq!(idx.offset_to_position(7), Position::new(1, 3));
+        assert_eq!(idx.offset_to_position(8), Position::new(2, 0)); // 'g'
+    }
+
+    #[test]
+    fn line_index_position_roundtrip() {
+        let src = "let x = 10\nlet y = 20\nlet z = 30";
+        let idx = LineIndex::new(src);
+        for pos in [
+            Position::new(0, 0),
+            Position::new(0, 4),
+            Position::new(1, 0),
+            Position::new(2, 6),
+        ] {
+            let offset = idx.position_to_offset(pos);
+            let back = idx.offset_to_position(offset);
+            assert_eq!(back, pos, "roundtrip failed for {:?}", pos);
+        }
+    }
+
+    #[test]
+    fn line_index_utf16() {
+        // 'é' is 2 bytes in UTF-8 but 1 UTF-16 code unit
+        let src = "café";
+        let idx = LineIndex::new(src);
+        // 'c'=offset 0, 'a'=1, 'f'=2, 'é'=3 (2 bytes), total 5 bytes
+        assert_eq!(idx.offset_to_position(0), Position::new(0, 0));
+        assert_eq!(idx.offset_to_position(3), Position::new(0, 3));
+        // After 'é' (2 bytes), offset=5, column should be 4
+        assert_eq!(idx.offset_to_position(5), Position::new(0, 4));
+    }
+
+    #[test]
+    fn line_index_span_to_range() {
+        let src = "abc\ndef";
+        let idx = LineIndex::new(src);
+        let range = idx.span_to_range(Span { start: 4, end: 7 });
+        assert_eq!(range.start, Position::new(1, 0));
+        assert_eq!(range.end, Position::new(1, 3));
+    }
+
+    // ── offset_to_position / position_to_offset (legacy) ────
+
+    #[test]
+    fn offset_to_position_basic() {
+        let src = "abc\ndef";
+        assert_eq!(offset_to_position(src, 0), Position::new(0, 0));
+        assert_eq!(offset_to_position(src, 4), Position::new(1, 0));
+        assert_eq!(offset_to_position(src, 7), Position::new(1, 3));
+    }
+
+    #[test]
+    fn position_to_offset_basic() {
+        let src = "abc\ndef\nghi";
+        assert_eq!(position_to_offset(src, Position::new(0, 0)), 0);
+        assert_eq!(position_to_offset(src, Position::new(1, 0)), 4);
+        assert_eq!(position_to_offset(src, Position::new(2, 2)), 10);
+    }
+
+    // ── word_at ─────────────────────────────────────
+
+    #[test]
+    fn word_at_finds_identifier() {
+        let src = "let foo = 42";
+        assert_eq!(word_at(src, Position::new(0, 5)), Some("foo".into()));
+    }
+
+    #[test]
+    fn word_at_at_start() {
+        assert_eq!(
+            word_at("hello world", Position::new(0, 2)),
+            Some("hello".into())
+        );
+    }
+
+    #[test]
+    fn word_at_no_word() {
+        assert_eq!(word_at("  = ", Position::new(0, 2)), None);
+    }
+
+    // ── find_enclosing_call ─────────────────────────
+
+    #[test]
+    fn find_enclosing_call_simple() {
+        let before = "foo(1, 2, ";
+        let (name, active) = find_enclosing_call(before).unwrap();
+        assert_eq!(name, "foo");
+        assert_eq!(active, 2); // third argument
+    }
+
+    #[test]
+    fn find_enclosing_call_nested() {
+        let before = "foo(bar(1, 2), ";
+        let (name, active) = find_enclosing_call(before).unwrap();
+        assert_eq!(name, "foo");
+        assert_eq!(active, 1); // second argument of foo
+    }
+
+    #[test]
+    fn find_enclosing_call_no_paren() {
+        assert!(find_enclosing_call("let x = 10").is_none());
+    }
+
+    // ── extract_ryo_exports ─────────────────────────
+
+    #[test]
+    fn extract_exports_functions() {
+        let src = "fn sqrt(n) { return n }\nfn pow(a, b) { a }\n";
+        let exports = extract_ryo_exports(src);
+        assert_eq!(exports, vec!["sqrt", "pow"]);
+    }
+
+    #[test]
+    fn extract_exports_skips_methods() {
+        let src = "fn (self: File) read() { }\nfn open(path) { }\n";
+        let exports = extract_ryo_exports(src);
+        assert_eq!(exports, vec!["open"]);
+    }
+
+    #[test]
+    fn extract_exports_constants() {
+        let src = "let PI = 3.14\nfn calc() { }\n";
+        let exports = extract_ryo_exports(src);
+        assert_eq!(exports, vec!["PI", "calc"]);
+    }
+
+    // ── line_prefix_at ──────────────────────────────
+
+    #[test]
+    fn line_prefix_at_basic() {
+        let src = "let x = 10\nlet y = 20";
+        let prefix = line_prefix_at(src, Position::new(1, 5));
+        assert_eq!(prefix, Some("let y".into()));
+    }
+
+    // ── extract_dot_root ────────────────────────────
+
+    #[test]
+    fn extract_dot_root_simple() {
+        assert_eq!(extract_dot_root("  state."), "state");
+    }
+
+    #[test]
+    fn extract_dot_root_chain() {
+        assert_eq!(extract_dot_root("  req.params."), "req");
+    }
+
+    // ── parse_call_args ─────────────────────────────
+
+    #[test]
+    fn parse_call_args_simple() {
+        let line = "  foo(a, b, c)";
+        let idx = line.find('(').unwrap();
+        let args = parse_call_args(line, idx).unwrap();
+        assert_eq!(args.len(), 3);
+    }
+
+    #[test]
+    fn parse_call_args_nested() {
+        let line = "  foo(bar(1), c)";
+        let idx = line.find('(').unwrap();
+        let args = parse_call_args(line, idx).unwrap();
+        assert_eq!(args.len(), 2);
+    }
+
+    #[test]
+    fn parse_call_args_single() {
+        let line = "  foo(x)";
+        let idx = line.find('(').unwrap();
+        let args = parse_call_args(line, idx).unwrap();
+        assert_eq!(args.len(), 1);
+    }
+
+    // ── Analysis pipeline (integration) ─────────────
+
+    fn make_analysis(src: &str) -> Analysis {
+        analyze(src)
+    }
+
+    fn make_state(src: &str) -> (LspState, Uri) {
+        let uri: Uri = "file:///test.ryo".parse().unwrap();
+        let analysis = analyze(src);
+        let mut state = LspState {
+            docs: HashMap::new(),
+            analyses: HashMap::new(),
+        };
+        state.docs.insert(uri.clone(), src.to_string());
+        state.analyses.insert(uri.clone(), analysis);
+        (state, uri)
+    }
+
+    #[test]
+    fn analysis_simple_program() {
+        let a = make_analysis("fn main() {\n  let x = 42\n}");
+        assert!(a.diagnostics.is_empty(), "diagnostics: {:?}", a.diagnostics);
+        assert!(!a.vars.is_empty(), "expected at least one var");
+        assert!(a.vars.iter().any(|v| v.name == "x"), "expected var x");
+    }
+
+    #[test]
+    fn analysis_function_symbol() {
+        let a = make_analysis("fn hello(name) {\n  return name\n}");
+        assert!(a.diagnostics.is_empty());
+        let fn_sym = a.symbols.iter().find(|s| s.name == "hello");
+        assert!(fn_sym.is_some(), "expected hello in symbols");
+        assert_eq!(fn_sym.unwrap().kind, SymbolKind::FUNCTION);
+    }
+
+    #[test]
+    fn analysis_store_symbols() {
+        let src = r#"store Counter {
+  let count = 0
+  query get_count() { return count }
+  action increment() { count = count + 1 }
+}"#;
+        let a = make_analysis(src);
+        assert!(a.diagnostics.is_empty(), "diagnostics: {:?}", a.diagnostics);
+        let store_sym = a.symbols.iter().find(|s| s.name == "Counter");
+        assert!(
+            store_sym.is_some(),
+            "expected Counter in symbols, got: {:?}",
+            a.symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+        );
+
+        let query_sym = a.symbols.iter().find(|s| s.name == "Counter.get_count");
+        assert!(query_sym.is_some(), "expected Counter.get_count in symbols");
+
+        let action_sym = a.symbols.iter().find(|s| s.name == "Counter.increment");
+        assert!(
+            action_sym.is_some(),
+            "expected Counter.increment in symbols"
+        );
+    }
+
+    #[test]
+    fn analysis_struct_symbol() {
+        let src = "struct Point { x, y }";
+        let a = make_analysis(src);
+        let sym = a.symbols.iter().find(|s| s.name == "Point");
+        assert!(sym.is_some());
+        assert_eq!(sym.unwrap().kind, SymbolKind::STRUCT);
+    }
+
+    #[test]
+    fn analysis_invalid_syntax_produces_diagnostic() {
+        let a = make_analysis("let = ");
+        assert!(
+            !a.diagnostics.is_empty(),
+            "expected diagnostic for invalid syntax"
+        );
+    }
+
+    // ── Semantic tokens ─────────────────────────────
+
+    #[test]
+    fn semantic_tokens_produces_tokens() {
+        let (state, uri) = make_state("let x = 42");
+        let params = SemanticTokensParams {
+            text_document: TextDocumentIdentifier { uri },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        let result = on_semantic_tokens_full(&state, params);
+        assert!(result.is_some());
+        match result.unwrap() {
+            SemanticTokensResult::Tokens(tokens) => {
+                assert!(!tokens.data.is_empty(), "expected some semantic tokens");
+            }
+            _ => panic!("expected full tokens"),
+        }
+    }
+
+    // ── Keyword/builtin helpers ─────────────────────
+
+    #[test]
+    fn keyword_doc_known() {
+        assert!(keyword_doc("fn").is_some());
+        assert!(keyword_doc("let").is_some());
+        assert!(keyword_doc("store").is_some());
+    }
+
+    #[test]
+    fn keyword_doc_unknown() {
+        assert!(keyword_doc("notakeyword").is_none());
+    }
+
+    #[test]
+    fn builtin_doc_known() {
+        assert!(builtin_doc("print").is_some());
+        assert!(builtin_doc("len").is_some());
+    }
+
+    // ── stdlib_exports ──────────────────────────────
+
+    #[test]
+    fn stdlib_exports_math() {
+        let exports = stdlib_exports("std/math");
+        assert!(exports.contains(&"sqrt".to_string()));
+        assert!(exports.contains(&"PI".to_string()));
+    }
+
+    #[test]
+    fn stdlib_exports_unknown_module() {
+        let exports = stdlib_exports("std/nonexistent");
+        assert!(exports.is_empty());
+    }
+
+    // ── Folding range ───────────────────────────────
+
+    #[test]
+    fn folding_range_basic() {
+        let src = "fn test() {\n  let x = 1\n}";
+        let (state, uri) = make_state(src);
+        let params = FoldingRangeParams {
+            text_document: TextDocumentIdentifier { uri },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        let result = on_folding_range(&state, params);
+        assert!(result.is_some());
+        let ranges = result.unwrap();
+        assert!(!ranges.is_empty(), "expected at least one folding range");
+    }
+
+    // ── Document highlight ──────────────────────────
+
+    #[test]
+    fn document_highlight_finds_occurrences() {
+        let src = "let x = 10\nlet y = x + 1";
+        let (state, uri) = make_state(src);
+        let params = TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri },
+            position: Position::new(0, 4), // on 'x'
+        };
+        let result = on_document_highlight(&state, params);
+        assert!(result.is_some());
+        let highlights = result.unwrap();
+        assert!(
+            highlights.len() >= 2,
+            "expected at least 2 highlights for 'x'"
+        );
     }
 }

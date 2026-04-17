@@ -41,4 +41,12 @@ pub enum SemanticErrorCode {
     FunctionInList,
     FunctionInStruct,
     FunctionAsLetBinding,
+    StoreRuleViolation,
+    UndefinedTypeMember,
+    /// Bare state field name used in route handler (e.g. `counter` instead of `state.counter`).
+    BareStoreName,
+    /// Request data accessed without a `(req)` param declared on the route.
+    MissingReqParam,
+    /// `emit value` used outside an SSE route context.
+    EmitOutsideSse,
 }

@@ -1,0 +1,157 @@
+import { b64_encode, b64_decode, b64url_encode, b64url_decode, hex_encode, hex_decode, jwt_sign, jwt_verify, jwt_decode } from "std/encoding"
+
+// ── Base64 ────────────────────────────────────────────────────
+
+test "base64 round-trip" {
+  let encoded = b64_encode("hello world")
+  assert b64_decode(encoded) == "hello world"
+}
+
+test "base64 known encoding" {
+  assert b64_encode("hello") == "aGVsbG8="
+}
+
+test "base64 empty string" {
+  assert b64_encode("") == ""
+  assert b64_decode("") == ""
+}
+
+test "base64url round-trip" {
+  let encoded = b64url_encode("hello world")
+  assert b64url_decode(encoded) == "hello world"
+}
+
+test "base64url has no padding or special chars" {
+  let encoded = b64url_encode("hello world")
+  assert encoded == "aGVsbG8gd29ybGQ"
+}
+
+// ── Hex ───────────────────────────────────────────────────────
+
+test "hex encode known value" {
+  assert hex_encode("hello") == "68656c6c6f"
+}
+
+test "hex round-trip" {
+  let encoded = hex_encode("ryo-lang rocks!")
+  assert hex_decode(encoded) == "ryo-lang rocks!"
+}
+
+test "hex encode empty string" {
+  assert hex_encode("") == ""
+}
+
+// ── JWT ───────────────────────────────────────────────────────
+
+test "jwt sign and verify round-trip" {
+  let payload = { user_id: 42, role: "admin" }
+  let token = jwt_sign(payload, "my-secret-key", 3600)
+  let claims = jwt_verify(token, "my-secret-key")
+
+  assert claims.user_id == 42
+  assert claims.role == "admin"
+}
+
+test "jwt is a 3-part dot-separated string" {
+  let token = jwt_sign({ sub: "user1" }, "secret", 3600)
+  let parts = token.split(".")
+  assert parts.len() == 3
+}
+
+test "jwt_decode returns header and payload without verification" {
+  let token = jwt_sign({ user_id: 99 }, "any-secret", 3600)
+  let decoded = jwt_decode(token)
+  assert decoded.payload.user_id == 99
+}
+
+test "jwt verify fails with wrong secret" {
+  let token = jwt_sign({ sub: "user1" }, "correct-secret", 3600)
+  let failed = jwt_verify(token, "wrong-secret") catch => true
+
+  assert failed == true
+}
+
+// ── Bytes ─────────────────────────────────────────────────────
+
+test "bytes from hex and back" {
+  let b = __bytes_from_hex("deadbeef")
+  assert b.to_hex() == "deadbeef"
+}
+
+test "bytes from base64 and back" {
+  let b = __bytes_from_b64("aGVsbG8=")
+  assert b.to_str() == "hello"
+  assert b.to_b64() == "aGVsbG8="
+}
+
+test "bytes from base64url and back" {
+  let b = __bytes_from_b64url("aGVsbG8gd29ybGQ")
+  assert b.to_str() == "hello world"
+  assert b.to_b64url() == "aGVsbG8gd29ybGQ"
+}
+
+test "bytes from string round-trip" {
+  let b = __bytes_from_str("ryo-lang")
+  assert b.to_str() == "ryo-lang"
+}
+
+test "bytes len and is_empty" {
+  let b = __bytes_from_str("hello")
+  assert b.len() == 5
+  assert b.is_empty() == false
+
+  let empty = __bytes_from_str("")
+  assert empty.len() == 0
+  assert empty.is_empty() == true
+}
+
+test "bytes at index" {
+  let b = __bytes_from_str("ABC")
+  assert b.at(0) == 65
+  assert b.at(1) == 66
+  assert b.at(2) == 67
+  assert b.at(-1) == 67
+  assert b.at(99) == null
+}
+
+test "bytes slice" {
+  let b = __bytes_from_str("hello world")
+  let s = b.slice(6, 11)
+  assert s.to_str() == "world"
+}
+
+test "bytes concat" {
+  let a = __bytes_from_str("foo")
+  let b = __bytes_from_str("bar")
+  let c = a.concat(b)
+  assert c.to_str() == "foobar"
+  assert c.len() == 6
+}
+
+test "bytes starts_with and ends_with" {
+  let b = __bytes_from_str("hello world")
+  let prefix = __bytes_from_str("hello")
+  let suffix = __bytes_from_str("world")
+  assert b.starts_with(prefix) == true
+  assert b.ends_with(suffix) == true
+  assert b.starts_with(suffix) == false
+}
+
+test "bytes eq is constant-time comparison" {
+  let a = __bytes_from_str("secret")
+  let b = __bytes_from_str("secret")
+  let c = __bytes_from_str("SECRET")
+  assert a.eq(b) == true
+  assert a.eq(c) == false
+}
+
+test "bytes to_list round-trip" {
+  let b = __bytes_from_str("AB")
+  let lst = b.to_list()
+  assert lst.len() == 2
+  assert lst[0] == 65
+  assert lst[1] == 66
+
+  let rebuilt = __bytes_from_list(lst)
+  assert rebuilt.to_str() == "AB"
+}

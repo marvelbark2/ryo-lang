@@ -1,0 +1,124 @@
+// ─── std/hash ────────────────────────────────────────────────────────────────
+// Password hashing standard library for Ryo.
+// Provides bcrypt and Argon2id for secure password storage, plus utilities.
+//
+// ── bcrypt ───────────────────────────────────────────────────────────────────
+//   bcrypt_hash(password, cost?)    → "$2b$..." PHC string
+//   bcrypt_verify(password, hash)   → bool
+//   bcrypt_cost(hash)               → number  (extract cost from stored hash)
+//   bcrypt_needs_rehash(hash, min)  → bool    (true if cost < min)
+//
+// ── Argon2id ─────────────────────────────────────────────────────────────────
+//   argon2_hash(password)           → "$argon2id$..." PHC string
+//   argon2_verify(password, hash)   → bool
+//
+// ── Utilities ────────────────────────────────────────────────────────────────
+//   password_strength(password)     → { score: 0-4, feedback }
+//
+// ── Choosing an algorithm ────────────────────────────────────────────────────
+//   • argon2  — recommended for new applications. Winner of the Password
+//               Hashing Competition. Memory-hard, resistant to GPU cracking.
+//   • bcrypt  — compatible with existing bcrypt stores. Battle-tested since 1999.
+//               Not memory-hard, but perfectly acceptable at cost ≥ 12.
+//
+//   ✗ Never store plaintext passwords.
+//   ✗ Never use sha256/sha512 alone for passwords (no stretching, no salt).
+//   ✓ Always use argon2_hash or bcrypt_hash before storing.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── bcrypt ────────────────────────────────────────────────────────────────────
+
+// bcrypt_hash(password, cost?)
+//   Hashes a password with bcrypt. Each +1 in cost doubles computation time.
+//   cost range: 4–31. Default: 12.  Recommended: ≥ 12 for production.
+//   Returns a "$2b$<cost>$..." string — safe to store directly in the database.
+//
+//   Example:
+//     let h = bcrypt_hash(password, 12)
+//     db.exec("INSERT INTO users (hash) VALUES (?)", [h])
+fn bcrypt_hash(password, cost) {
+  return __hash_bcrypt_hash(password, cost)
+}
+
+// bcrypt_verify(password, hash)
+//   Returns true if the plaintext password matches the stored bcrypt hash.
+//   ✓ Always use constant-time; safe against timing attacks.
+//
+//   Example:
+//     if bcrypt_verify(input_password, stored_hash) {
+//       /* grant access */
+//     }
+fn bcrypt_verify(password, hash) {
+  return __hash_bcrypt_verify(password, hash)
+}
+
+// bcrypt_cost(hash)
+//   Extracts the cost factor from a stored "$2b$..." hash string.
+//   Useful for determining if a hash was produced with an outdated cost.
+//
+//   Example:
+//     let cost = bcrypt_cost(stored_hash)   // → 10
+fn bcrypt_cost(hash) {
+  return __hash_bcrypt_cost(hash)
+}
+
+// bcrypt_needs_rehash(hash, min_cost)
+//   Returns true if the stored hash was produced with a cost < min_cost.
+//   Use after a successful login to transparently upgrade weak hashes:
+//
+//   Example:
+//     if bcrypt_needs_rehash(stored_hash, 12) {
+//       let new_hash = bcrypt_hash(password, 12)
+//       db.exec("UPDATE users SET hash = ? WHERE id = ?", [new_hash, user.id])
+//     }
+fn bcrypt_needs_rehash(hash, min_cost) {
+  return __hash_bcrypt_needs_rehash(hash, min_cost)
+}
+
+// ── Argon2id ──────────────────────────────────────────────────────────────────
+
+// argon2_hash(password)
+//   Hashes a password with Argon2id (default params: m=19 MB, t=2, p=1).
+//   Uses a cryptographically random salt from the OS.
+//   Returns a "$argon2id$v=19$..." PHC string — safe to store in the database.
+//
+//   Argon2id is the recommended algorithm for new applications:
+//   it is memory-hard (resists GPU/ASIC brute-force) and time-hard.
+//
+//   Example:
+//     let h = argon2_hash(password)
+//     db.exec("INSERT INTO users (hash) VALUES (?)", [h])
+fn argon2_hash(password) {
+  return __hash_argon2_hash(password)
+}
+
+// argon2_verify(password, hash)
+//   Returns true if the plaintext password matches the stored Argon2id PHC hash.
+//
+//   Example:
+//     if argon2_verify(input_password, stored_hash) {
+//       /* grant access */
+//     }
+fn argon2_verify(password, hash) {
+  return __hash_argon2_verify(password, hash)
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+// password_strength(password)
+//   Estimates password strength based on length and character variety.
+//   Returns { score: int, feedback: string } where score is:
+//     0 = very weak   (< 6 chars)
+//     1 = weak        (< 8 chars or single character class)
+//     2 = fair        (< 12 chars or only 2 character classes)
+//     3 = strong      (< 16 chars or missing one class)
+//     4 = very strong (≥ 16 chars with all character classes)
+//
+//   Example:
+//     let result = password_strength(password)
+//     if result.score < 2 {
+//       return error("Password too weak: " + result.feedback)
+//     }
+fn password_strength(password) {
+  return __hash_password_strength(password)
+}

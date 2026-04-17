@@ -1,0 +1,85 @@
+// ─── WebSocket Routes ─────────────────────────────────────────
+// Demonstrates ws routes with upgrade, on open/text/json/close,
+// room broadcasting, and domain event integration.
+//
+// Run:  ryo run examples/server/websockets.ryo
+// Test (basic echo): websocat ws://localhost:8080/ws
+// Test (chat room):  websocat ws://localhost:8080/chat/general
+
+event SystemAlert {
+  level: string
+  message: string
+
+  on (a) {
+    print($"[alert:{a.level}] {a.message}")
+  }
+}
+
+server {
+  get "/" {
+    return text("WebSocket demo — connect to /ws or /chat/{room}")
+  }
+
+  // ── Trigger a system alert via HTTP ─────────────────────────
+  post "/alerts" (req) {
+    emit SystemAlert {
+      level: req.body.level ?? "info",
+      message: req.body.message ?? "(no message)"
+    }
+    return json({ ok: true })
+  }
+
+  // ── Basic echo server ────────────────────────────────────────
+
+  ws "/ws" (ctx) {
+    on open {
+      socket.send("connected — send me a message and I'll echo it back")
+    }
+
+    on text(msg) {
+      socket.send($"echo: {msg}")
+    }
+
+    on close(info) {
+      print($"connection closed (code={info.code})")
+    }
+  }
+
+  // ── Chat rooms ───────────────────────────────────────────────
+
+  ws "/chat/{room}" (ctx) {
+    upgrade {
+      print($"new connection joining room '{room}'")
+    }
+
+    on open {
+      socket.join(room)
+      socket.send_json({ type: "joined", room: room })
+    }
+
+    // Broadcast plain-text messages to the room
+    on text(msg) {
+      socket.broadcast(room, msg)
+    }
+
+    // Broadcast structured JSON messages
+    on json(data) {
+      socket.broadcast(room, data.message ?? "(empty)")
+    }
+
+    // Receive domain events while the socket is open
+    on SystemAlert(alert) {
+      let msg = $"[alert:{alert.level}] {alert.message}"
+      socket.broadcast(room, msg)
+    }
+
+    on close(info) {
+      socket.leave(room)
+      print($"left room '{room}' (code={info.code})")
+    }
+
+    cleanup {
+      print($"cleaned up connection for room '{room}'")
+    }
+  }
+}

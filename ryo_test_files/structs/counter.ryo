@@ -1,0 +1,28 @@
+struct Cache {
+  elements: [any]
+}
+
+fn (self: Cache) add(element) {
+  self.elements.push(element)
+}
+
+fn (self: Cache) clean() {
+  self.elements.clear()
+}
+
+fn (self: Cache) size() {
+  return self.elements.len()
+}
+
+fn Cache() {
+  return Cache{ elements: [] }
+}
+server {
+  state {
+    cache = Cache()
+  }
+
+  get "/" {
+    return text("hello")
+  }
+}

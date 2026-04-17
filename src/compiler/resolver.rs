@@ -31,6 +31,8 @@ pub struct Resolver {
     module_aliases: HashSet<String>,
     // known server state variable names
     state_vars: HashSet<String>,
+    // known resource names (top-level `resource <name> { ... }` declarations)
+    resource_names: HashSet<String>,
     // known client trait names
     client_names: HashSet<String>,
     route_injected_vars: HashSet<String>,
@@ -69,6 +71,40 @@ pub struct Resolver {
     providers_use_state: HashSet<String>,
     /// Middleware whose body references state (directly).
     mw_use_state: HashSet<String>,
+
+    // ── Mutating-method detection ─────────────────────────────────────
+    /// While resolving a method body, holds the receiver parameter name
+    /// (e.g. "self", "counter") and the method name so we can detect writes through it.
+    current_method_receiver: Option<(String, String)>,
+    /// Set of method names (unqualified) whose body assigns to their receiver.
+    /// Populated during method resolution, queried during route resolution.
+    mutating_method_names: HashSet<String>,
+
+    // ── Store rules ───────────────────────────────────────────────
+    /// Known top-level store names.
+    store_names: HashSet<String>,
+    /// True while resolving a store query/action body (for Rule A/B checks).
+    in_store: bool,
+    /// Name of the store currently being resolved (for error messages).
+    current_store_name: Option<String>,
+    /// State variable names of the store currently being resolved.
+    current_store_state_vars: Vec<String>,
+
+    // ── Type member validation ────────────────────────────────────
+    /// Type name → set of field names (from `type Foo { field: type }` declarations).
+    type_fields: HashMap<String, HashSet<String>>,
+    /// Variable name → type name for typed bindings (e.g., `body` → `"CreateTodo"`).
+    typed_bindings: HashMap<String, String>,
+
+    // ── Diagnostic warnings ───────────────────────────────────────
+    /// Non-fatal warnings collected during resolution (printed but don't fail).
+    pub warnings: Vec<String>,
+
+    // ── Route context flags ───────────────────────────────────────
+    /// True when the current route is an SSE route (`get sse "/path" { ... }`).
+    in_sse_route: bool,
+    /// True when the current route handler has at least one explicit param (e.g. `(req)`).
+    route_has_explicit_params: bool,
 }
 
 impl Default for Resolver {
@@ -87,6 +123,7 @@ impl Resolver {
             event_names: HashSet::new(),
             module_aliases: HashSet::new(),
             state_vars: HashSet::new(),
+            resource_names: HashSet::new(),
             client_names: HashSet::new(),
             route_injected_vars: HashSet::new(),
             parallel_sibling_defs: HashMap::new(),
@@ -103,12 +140,35 @@ impl Resolver {
             provider_names: HashSet::new(),
             providers_use_state: HashSet::new(),
             mw_use_state: HashSet::new(),
+            current_method_receiver: None,
+            mutating_method_names: HashSet::new(),
+            store_names: HashSet::new(),
+            in_store: false,
+            current_store_name: None,
+            current_store_state_vars: Vec::new(),
+            type_fields: HashMap::new(),
+            typed_bindings: HashMap::new(),
+            warnings: Vec::new(),
+            in_sse_route: false,
+            route_has_explicit_params: false,
         }
     }
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
         self.check_interface_compliance(program)?;
         run_pass(program, self)
+    }
+
+    /// Extract the root identifier name from a (possibly chained) expression.
+    fn expr_root_name(expr: &Expr) -> Option<&str> {
+        match &expr.kind {
+            ExprKind::Ident(name) => Some(name.as_str()),
+            ExprKind::Member(inner, _) | ExprKind::OptMember(inner, _) => {
+                Self::expr_root_name(inner)
+            }
+            ExprKind::Index(inner, _) => Self::expr_root_name(inner),
+            _ => None,
+        }
     }
 
     /// Walk an expression tree to see if the root identifier is `state` or a state variable.
@@ -392,10 +452,75 @@ impl AstPass for Resolver {
             self.provider_names.insert(prov.name.clone());
         }
 
+        // Register store names
+        for store in &p.stores {
+            self.store_names.insert(store.name.clone());
+        }
+
+        // Register type fields for member validation
+        for t in &p.types {
+            let fields: HashSet<String> = t.fields.iter().map(|f| f.name.clone()).collect();
+            self.type_fields.insert(t.name.clone(), fields);
+        }
+
+        // Register config kind names so `mail`, `database`, etc. resolve without
+        // "undefined variable" errors.  `mail` is already granted unconditionally above;
+        // this loop covers any additional kinds declared in `config` blocks.
+        //
+        // Also validate: no duplicate (kind, name) pairs (E-CONFIG-002),
+        // no collision with state bindings (E-CONFIG-040).
+        {
+            let mut seen_configs: HashSet<(String, Option<String>)> = HashSet::new();
+            for cfg in &p.configs {
+                let key = (cfg.kind.clone(), cfg.name.clone());
+                if !seen_configs.insert(key) {
+                    let label = cfg
+                        .name
+                        .as_deref()
+                        .map_or(cfg.kind.clone(), |n| format!("{} {}", cfg.kind, n));
+                    return Err(sem_err(
+                        cfg.span,
+                        SemanticErrorCode::DuplicateVariable,
+                        format!("E-CONFIG-002: duplicate config declaration '{label}'"),
+                    ));
+                }
+                // Check that config kind doesn't collide with state bindings
+                for st in &p.server.state {
+                    if st.name == cfg.kind {
+                        return Err(sem_err(
+                            cfg.span,
+                            SemanticErrorCode::DuplicateVariable,
+                            format!(
+                                "E-CONFIG-040: config kind '{}' collides with state binding '{}'",
+                                cfg.kind, st.name
+                            ),
+                        ));
+                    }
+                }
+                self.module_aliases.insert(cfg.kind.clone());
+            }
+        }
+
         Ok(())
     }
 
     fn on_call_ident(&mut self, call_id: ExprId, _sp: Span, name: &str) -> Result<(), Self::Err> {
+        // Rule B: no I/O inside store bodies
+        if self.in_store {
+            const FORBIDDEN_CALLS: &[&str] =
+                &["fetch", "sleep", "parallel", "read_file", "write_file"];
+            if FORBIDDEN_CALLS.contains(&name) {
+                return Err(sem_err(
+                    _sp,
+                    SemanticErrorCode::StoreRuleViolation,
+                    format!(
+                        "'{}' is forbidden inside a store (Rule B: no I/O in store bodies)",
+                        name
+                    ),
+                ));
+            }
+        }
+
         if let Some(&idx) = self.fn_indices.get(name) {
             self.call_resolutions.insert(call_id, idx);
         }
@@ -490,6 +615,7 @@ impl AstPass for Resolver {
     fn on_method_decl_start(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
+        self.current_method_receiver = Some((m.receiver_name.clone(), m.name.clone()));
         self.begin_scope();
 
         // Receiver gets slot 0
@@ -504,6 +630,7 @@ impl AstPass for Resolver {
 
     fn on_method_decl_end(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
         m.local_count = self.next_slot;
+        self.current_method_receiver = None;
         self.end_scope();
         self.in_function = false;
         Ok(())
@@ -676,6 +803,18 @@ impl AstPass for Resolver {
 
     // (I’ll include on_ident next, because reads must match writes)
     fn on_ident(&mut self, id: ExprId, sp: Span, name: &str) -> Result<(), Self::Err> {
+        // Rule A: stores cannot reference other stores
+        if self.in_store && self.store_names.contains(name) {
+            return Err(sem_err(
+                sp,
+                SemanticErrorCode::StoreRuleViolation,
+                format!(
+                    "Store-to-store reference '{}' is forbidden (Rule A: no store-to-store calls)",
+                    name
+                ),
+            ));
+        }
+
         // Check for illegal sibling reads inside parallel blocks
         if self.parallel_sibling_defs.contains_key(name) {
             return Err(sem_err(
@@ -704,6 +843,19 @@ impl AstPass for Resolver {
         let is_state_var =
             self.state_vars.contains(name) || (!self.state_vars.is_empty() && name == "state");
 
+        // ── Rule: no bare state field names in route handlers ────────────────
+        // `counter` → error; use `state.counter` instead.
+        if self.in_route && self.state_vars.contains(name) && name != "state" {
+            return Err(sem_err(
+                sp,
+                SemanticErrorCode::BareStoreName,
+                format!(
+                    "Use 'state.{name}' instead of bare '{name}' in route handlers. \
+                     State fields must be accessed through the 'state' object."
+                ),
+            ));
+        }
+
         if is_state_var {
             // Route handlers are FnExprs, so in_function=true inside their body.
             // Prioritize in_route: any state access within a route body (including
@@ -715,6 +867,15 @@ impl AstPass for Resolver {
             }
         }
 
+        // ── sh: warn when used without explicit import ────────────────────────
+        if name == "sh" && !self.module_aliases.contains("sh") {
+            self.warnings.push(format!(
+                "warning: 'sh' used without import. \
+                 Add `import sh from \"std/sh\"` to make shell access explicit."
+            ));
+            return Ok(());
+        }
+
         if is_state_var
             || crate::runtime::builtins::is_builtin(name)
             || self.fn_indices.contains_key(name)
@@ -722,8 +883,36 @@ impl AstPass for Resolver {
             || self.route_injected_vars.contains(name)
             || self.model_names.contains(name)
             || self.client_names.contains(name)
+            || self.store_names.contains(name)
+            || self.resource_names.contains(name)
+            || matches!(name, "trace" | "metric" | "log" | "sh" | "mail")
         {
             return Ok(());
+        }
+
+        // ── Contextual hints for common request variables in route handlers ───
+        if self.in_route {
+            let hint = match name {
+                "body" => Some(
+                    "Declare a '(req)' param to access request body via 'req.body'. \
+                     For typed access, annotate the route with `body: TypeName`."
+                        .to_string(),
+                ),
+                "headers" => Some(
+                    "Declare a '(req)' param to access request headers via 'req.headers'. \
+                     For typed access, annotate the route with `headers: TypeName`."
+                        .to_string(),
+                ),
+                "cookies" => Some(
+                    "Declare a '(req)' param to access cookies via 'req.cookies'. \
+                     For typed access, annotate the route with `cookies: TypeName`."
+                        .to_string(),
+                ),
+                _ => None,
+            };
+            if let Some(msg) = hint {
+                return Err(sem_err(sp, SemanticErrorCode::MissingReqParam, msg));
+            }
         }
 
         Err(sem_err(
@@ -847,9 +1036,15 @@ impl AstPass for Resolver {
                 span,
                 SemanticErrorCode::ImmutableState,
                 format!(
-                    "Cannot assign to 'state.{field}': state is immutable. Use a thread-safe type (AtomicInt, SharedMap) for mutable shared data"
+                    "Cannot assign to 'state.{field}': state is immutable. Use a thread-safe type (Store) for mutable shared data"
                 ),
             ));
+        }
+        // Detect methods that mutate their receiver
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
+            if Self::expr_root_name(obj) == Some(receiver.as_str()) {
+                self.mutating_method_names.insert(method_name.clone());
+            }
         }
         Ok(())
     }
@@ -859,36 +1054,105 @@ impl AstPass for Resolver {
             return Err(sem_err(
                 span,
                 SemanticErrorCode::ImmutableState,
-                "Cannot index-assign into state: state is immutable. Use a thread-safe type (SharedMap) for mutable shared data".to_string(),
+                "Cannot index-assign into state: state is immutable. Use a thread-safe type (Store) for mutable shared data".to_string(),
             ));
+        }
+        // Detect methods that mutate their receiver via index assign
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
+            if Self::expr_root_name(obj) == Some(receiver.as_str()) {
+                self.mutating_method_names.insert(method_name.clone());
+            }
         }
         Ok(())
     }
 
     fn on_method_call(&mut self, span: Span, obj: &Expr, method: &str) -> Result<(), Self::Err> {
-        const MUTATING_METHODS: &[&str] = &[
-            "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "remove", "clear",
-            "insert", "set",
+        // Rule B: no I/O method calls inside store bodies
+        if self.in_store {
+            const FORBIDDEN_METHODS: &[&str] = &["query", "execute", "run"];
+            if let Some(root) = Self::expr_root_name(obj) {
+                if root == "db" && FORBIDDEN_METHODS.contains(&method) {
+                    return Err(sem_err(
+                        span,
+                        SemanticErrorCode::StoreRuleViolation,
+                        format!(
+                            "'db.{}()' is forbidden inside a store (Rule B: no I/O in store bodies)",
+                            method
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // Extra method names that look like mutations from the user's perspective,
+        // even if the runtime implements them as read-only (returning new values).
+        // These are blocked on state vars as a safety policy.
+        const BLOCKED_ON_STATE: &[&str] = &[
+            "pop", "shift", "unshift", "splice", "reverse", "sort", "clear",
         ];
+
         if !self.state_vars.is_empty()
-            && MUTATING_METHODS.contains(&method)
             && Self::expr_is_state_root(obj)
+            && (crate::runtime::method::is_any_mutating(method)
+                || BLOCKED_ON_STATE.contains(&method)
+                || self.mutating_method_names.contains(method))
         {
             return Err(sem_err(
                 span,
                 SemanticErrorCode::ImmutableState,
-                format!(
-                    "Cannot call '.{method}()' on state: state is immutable. Use a thread-safe type (SharedMap, AtomicInt) for mutable shared data"
-                ),
+                format!("Cannot call '.{method}()' on state: state is immutable"),
             ));
+        }
+
+        // Detect methods that mutate their receiver via nested builtin calls.
+        // e.g. `self.items.push(x)` inside a method body → method is mutating.
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
+            if (crate::runtime::method::is_any_mutating(method)
+                || BLOCKED_ON_STATE.contains(&method))
+                && Self::expr_root_name(obj) == Some(receiver.as_str())
+            {
+                self.mutating_method_names.insert(method_name.clone());
+            }
+        }
+
+        Ok(())
+    }
+
+    fn on_member_access(&mut self, span: Span, obj: &Expr, field: &str) -> Result<(), Self::Err> {
+        // Check if the object is a typed binding (e.g., body with body: CreateTodo)
+        if let Some(root) = Self::expr_root_name(obj) {
+            if let Some(type_name) = self.typed_bindings.get(root) {
+                if let Some(fields) = self.type_fields.get(type_name) {
+                    if !fields.contains(field) {
+                        let available: Vec<&String> = fields.iter().collect();
+                        return Err(sem_err(
+                            span,
+                            SemanticErrorCode::UndefinedTypeMember,
+                            format!(
+                                "Type '{}' has no field '{}'. Available fields: {}",
+                                type_name,
+                                field,
+                                available
+                                    .iter()
+                                    .map(|f| f.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
 
     fn on_route_start(&mut self, r: &RouteDecl) -> Result<(), Self::Err> {
         self.in_route = true;
+        self.in_sse_route = r.sse;
+        self.route_has_explicit_params = !r.handler.params.is_empty();
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();
+        self.typed_bindings.clear();
 
         // Semantic error: body injection is not valid on GET routes
         if r.body_type.is_some() && r.method == HttpMethod::Get {
@@ -899,12 +1163,25 @@ impl AstPass for Resolver {
             ));
         }
 
-        self.route_injected_vars.insert("body".to_string());
-        if r.headers_type.is_some() {
-            self.route_injected_vars.insert("headers".to_string());
+        // `body` is ambient ONLY when a typed `body: TypeName` annotation is present.
+        // Without the annotation, routes must use `(req)` param and access `req.body`.
+        if r.body_type.is_some() {
+            self.route_injected_vars.insert("body".to_string());
         }
-        if r.cookies_type.is_some() {
+        // Track typed body/headers/cookies bindings for member validation
+        if let Some(ref type_name) = r.body_type {
+            self.typed_bindings
+                .insert("body".to_string(), type_name.clone());
+        }
+        if let Some(ref type_name) = r.headers_type {
+            self.route_injected_vars.insert("headers".to_string());
+            self.typed_bindings
+                .insert("headers".to_string(), type_name.clone());
+        }
+        if let Some(ref type_name) = r.cookies_type {
             self.route_injected_vars.insert("cookies".to_string());
+            self.typed_bindings
+                .insert("cookies".to_string(), type_name.clone());
         }
         if r.events_type.is_some() {
             self.route_injected_vars.insert("events".to_string());
@@ -952,8 +1229,11 @@ impl AstPass for Resolver {
         r.uses_state = self.current_route_uses_state;
 
         self.in_route = false;
+        self.in_sse_route = false;
+        self.route_has_explicit_params = false;
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();
+        self.typed_bindings.clear();
         Ok(())
     }
 
@@ -1012,6 +1292,62 @@ impl AstPass for Resolver {
         Ok(())
     }
 
+    // ── Lifecycle handlers ────────────────────────────────────────
+    fn on_lifecycle_handler_start(&mut self, handler: &LifecycleHandler) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        if let Some(ref p) = handler.param {
+            self.alloc_local(handler.span, p)?;
+        }
+        Ok(())
+    }
+
+    fn on_lifecycle_handler_end(
+        &mut self,
+        handler: &mut LifecycleHandler,
+    ) -> Result<(), Self::Err> {
+        handler.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    // ── Resource blocks ───────────────────────────────────────────
+    fn on_resource_start_start(&mut self, res: &ResourceDecl) -> Result<(), Self::Err> {
+        self.resource_names.insert(res.name.clone());
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        Ok(())
+    }
+
+    fn on_resource_start_end(&mut self, res: &mut ResourceDecl) -> Result<(), Self::Err> {
+        res.start_local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn on_resource_stop_start(
+        &mut self,
+        _res_name: &str,
+        stop: &ResourceStopBlock,
+    ) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.next_slot = 0;
+        self.begin_scope();
+        self.alloc_local(stop.body.span, &stop.param)?;
+        Ok(())
+    }
+
+    fn on_resource_stop_end(&mut self, stop: &mut ResourceStopBlock) -> Result<(), Self::Err> {
+        stop.local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        Ok(())
+    }
+
     fn on_lambda_start(&mut self, _span: Span, params: &[String]) -> Result<(), Self::Err> {
         self.begin_scope();
         // Insert lambda params with sentinel slot u16::MAX
@@ -1050,6 +1386,63 @@ impl AstPass for Resolver {
 
     fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
         self.parallel_sibling_defs.clear();
+        Ok(())
+    }
+
+    // ── Store callbacks ───────────────────────────────────────────
+    fn on_store_decl(&mut self, s: &StoreDecl) -> Result<(), Self::Err> {
+        self.current_store_name = Some(s.name.clone());
+        self.current_store_state_vars = s.state_vars.iter().map(|sv| sv.name.clone()).collect();
+        Ok(())
+    }
+
+    fn on_store_fn_start(
+        &mut self,
+        span: Span,
+        _name: &str,
+        params: &[Param],
+        _is_action: bool,
+    ) -> Result<(), Self::Err> {
+        self.in_function = true;
+        self.in_store = true;
+        self.next_slot = 0;
+        self.begin_scope();
+
+        // Inject store state vars as sentinel locals (u16::MAX) so on_ident
+        // recognises them without assigning VarRef::Local — they'll be resolved
+        // from the store's state map at runtime.
+        if let Some(scope) = self.scopes.last_mut() {
+            for sv_name in &self.current_store_state_vars {
+                scope.insert(sv_name.clone(), u16::MAX);
+            }
+        }
+
+        for p in params {
+            self.alloc_local(span, &p.name)?;
+        }
+        Ok(())
+    }
+
+    fn on_store_fn_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+        *local_count = self.next_slot;
+        self.end_scope();
+        self.in_function = false;
+        self.in_store = false;
+        Ok(())
+    }
+
+    fn on_emit_stmt(&mut self, span: Span, is_event_emit: bool) -> Result<(), Self::Err> {
+        // `emit value` (stream emission) in a regular non-SSE route is likely a mistake.
+        // Emit a non-breaking warning: the user may be dispatching a struct value.
+        // To make this an error when the feature matures, return Err(EmitOutsideSse).
+        if !is_event_emit && self.in_route && !self.in_sse_route {
+            self.warnings.push(format!(
+                "warning at {}:{}: 'emit value' in a non-SSE route. \
+                 For SSE streaming, use `get sse \"/path\" {{ emit value }}`. \
+                 For domain events, use `emit EventType {{ field: value }}`.",
+                span.start, span.end
+            ));
+        }
         Ok(())
     }
 }

@@ -263,6 +263,10 @@ fn optimize_stmt(stmt: &mut Stmt, ctx: &mut OptCtx) {
         Stmt::Throw { value, .. } => {
             optimize_expr(&mut value.kind, ctx);
         }
+
+        Stmt::Is { cond, .. } => {
+            optimize_expr(&mut cond.kind, ctx);
+        }
         Stmt::SetHeaders { fields, .. } => {
             for (_, expr) in fields {
                 optimize_expr(&mut expr.kind, ctx);
@@ -628,6 +632,31 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
         ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Str(_) => {}
 
         ExprKind::Stream(_) | ExprKind::ParallelStream { .. } | ExprKind::Html(_) => {}
+
+        ExprKind::IsType(inner, _) => {
+            optimize_expr(&mut inner.kind, ctx);
+        }
+
+        ExprKind::TraceBlock { name, body } => {
+            optimize_expr(&mut name.kind, ctx);
+            for stmt in &mut body.stmts {
+                optimize_stmt(stmt, ctx);
+            }
+        }
+
+        ExprKind::ShCmd { parts, opts: _ } => {
+            for p in parts {
+                optimize_expr(&mut p.kind, ctx);
+            }
+        }
+
+        ExprKind::ShBlock { lines, opts: _ } => {
+            for line in lines {
+                for p in line {
+                    optimize_expr(&mut p.kind, ctx);
+                }
+            }
+        }
     }
 }
 

@@ -1,0 +1,138 @@
+// ─── Stores ───────────────────────────────────────────────────
+// Demonstrates the store primitive: self-contained stateful units
+// with read-only queries and mutation actions.
+//
+// Run:  ryo run examples/modules/stores.ryo
+
+// ── Counter store ─────────────────────────────────────────────
+
+store Counter {
+  let count = 0
+
+  query get() {
+    return count
+  }
+
+  query is_positive() {
+    return count > 0
+  }
+
+  action increment() {
+    count = count + 1
+  }
+
+  action decrement() {
+    count = count - 1
+  }
+
+  action add(n: number) {
+    count = count + n
+  }
+
+  action reset() {
+    count = 0
+  }
+}
+
+// ── TodoList store ────────────────────────────────────────────
+
+fn toggle_item(item, id: number) {
+  if item.id == id {
+    return { id: item.id, title: item.title, done: !item.done }
+  }
+  return item
+}
+
+store TodoList {
+  let items = []
+  let next_id = 1
+
+  query all() {
+    return items
+  }
+
+  query count() {
+    return items.len()
+  }
+
+  query pending() {
+    return items |> filter(item => item.done == false) |> collect()
+  }
+
+  action add(title: string) {
+    let item = { id: next_id, title: title, done: false }
+    items.push(item)
+    next_id = next_id + 1
+  }
+
+  action toggle(id: number) {
+    let updated = items |> map(item => toggle_item(item, id)) |> collect()
+    items = updated
+  }
+}
+
+// ── Types ─────────────────────────────────────────────────────
+
+type AddTodo {
+  title: string
+}
+
+type ToggleTodo {
+  id: number
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  state {
+    counter = Counter()
+    todos = TodoList()
+  }
+
+  // ── Counter API ──
+
+  get "/counter" {
+    return json({ count: state.counter.get(), is_positive: state.counter.is_positive() })
+  }
+
+  get "/counter/increment" {
+    state.counter.increment()
+    return json({ count: state.counter.get() })
+  }
+
+  get "/counter/decrement" {
+    state.counter.decrement()
+    return json({ count: state.counter.get() })
+  }
+
+  post "/counter/add" (req) {
+    let n = to_number(req.body.n ?? "1") catch => 1
+    state.counter.add(n)
+    return json({ count: state.counter.get() })
+  }
+
+  get "/counter/reset" {
+    state.counter.reset()
+    return json({ count: state.counter.get() })
+  }
+
+  // ── Todo API ──
+
+  get "/todos" {
+    return json({ total: state.todos.count(), items: state.todos.all() })
+  }
+
+  get "/todos/pending" {
+    return json(state.todos.pending())
+  }
+
+  post "/todos" body: AddTodo {
+    state.todos.add(body.title)
+    return json({ ok: true, total: state.todos.count() }, 201)
+  }
+
+  post "/todos/toggle" body: ToggleTodo {
+    state.todos.toggle(body.id)
+    return json({ ok: true, items: state.todos.all() })
+  }
+}

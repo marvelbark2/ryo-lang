@@ -1,0 +1,57 @@
+// Test: is keyword — runtime type checking
+
+struct Point {
+  x: num,
+  y: num,
+}
+
+struct Circle {
+  radius: num,
+}
+
+test "is keyword - struct types" {
+    let p = Point { x: 1, y: 2 }
+    let c = Circle { radius: 5 }
+
+    assert p is Point
+    assert c is Circle
+    assert !(p is Circle)
+    assert !(c is Point)
+}
+
+test "is keyword - primitive types" {
+    let n = 42
+    let s = "hello"
+    let b = true
+    let lst = [1, 2, 3]
+    let mp = { name: "test" }
+    let nl = null
+
+    assert n is num
+    assert s is str
+    assert b is bool
+    assert nl is null
+    assert lst is list
+    assert mp is map
+}
+
+test "is keyword - negative checks" {
+    assert !(42 is str)
+    assert !("hello" is num)
+    assert !(true is null)
+    assert !(null is bool)
+    assert !([1, 2] is map)
+    assert !({ a: 1 } is list)
+}
+
+test "is keyword - in conditionals" {
+    let p = Point { x: 1, y: 2 }
+    mut result = "no"
+    if p is Point {
+        result = "yes"
+    }
+    assert result == "yes"
+
+    let check = 42 is num && "hi" is str
+    assert check
+}

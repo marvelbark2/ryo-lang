@@ -1,11 +1,12 @@
+use super::Builtin;
 use crate::runtime::value::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub fn call(name: &str, _args: &[Value]) -> Option<Result<Value, String>> {
-    match name {
-        "cpu_times" => Some(Ok(read_cpu_times())),
-        "cpu_usage" => Some(Ok(read_cpu_usage())),
+pub fn call(b: Builtin, _args: &[Value]) -> Option<Result<Value, String>> {
+    match b {
+        Builtin::CpuTimes => Some(Ok(read_cpu_times())),
+        Builtin::CpuUsage => Some(Ok(read_cpu_usage())),
         _ => None,
     }
 }

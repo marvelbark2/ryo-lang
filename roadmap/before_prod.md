@@ -1,0 +1,208 @@
+# Ryo Production Readiness Tracker
+
+> **Status legend:** `todo` · `in-progress` · `done` · `wont-fix`
+> Last updated: 2025-07-18
+
+---
+
+## 🔴 Hard Blockers — must fix before any prod traffic (1–10)
+
+| #   | Item                                                                      | Status | Notes                                                                                         |
+| --- | ------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| 1   | Max request body size (configurable, default 1 MiB)                       | `done` | `Limited::new(body, MAX_REQUEST_BODY_SIZE)` wraps `body.collect()` — rejects >1 MiB with 413  |
+| 2   | `catch_unwind` around route handler futures → 500 instead of worker crash | `done` | `AssertUnwindSafe(...).catch_unwind()` in `service_fn`; `panic = "unwind"` in release profile |
+| 3   | Convert JIT `panic!()` on frozen-state writes to `RuntimeControl::Error`  | `done` | All 4 `panic!()` in `rt_field_assign`/`rt_index_assign` → `ctx.thrown` + null return          |
+| 4   | Per-request timeout (default 30 s)                                        | `done` | `tokio::time::timeout(REQUEST_TIMEOUT, handle_fast(...))` — returns 504 on expiry             |
+| 5   | SIGTERM / SIGINT handler with graceful drain                              | `done` | `tokio::signal::ctrl_c()` + `SignalKind::terminate()` via `tokio::select!`                    |
+| 6   | Hyper `graceful_shutdown()` wired to shutdown signal                      | `done` | Worker channels dropped on signal; workers drain for `CONN_LIFETIME_TIMEOUT` before exit      |
+| 7   | WebSocket close frame on shutdown                                         | `done` | `WsSharedState::signal_shutdown()` → `CloseCode::Away` sent to all active WS connections      |
+| 8   | First-byte / slow-body read timeout (separate from connection lifetime)   | `done` | `tokio::time::timeout(BODY_READ_TIMEOUT, ...)` — 10 s default; returns 408 on expiry          |
+| 9   | Remove `unwrap()` / `expect()` from server hot paths                      | `done` | Response builders → `unwrap_or_else` fallbacks; ws_state → `let Some(...) else` guard         |
+| 10  | Max header count + total header byte size cap (explicit)                  | `done` | `MAX_HEADER_COUNT = 100` check in `handle_fast`; `max_buf_size(64 KiB)` already explicit      |
+
+---
+
+## 🟠 Required Before Public Internet (11–24)
+
+| #   | Item                                                                              | Status | Notes                                                                                                              |
+| --- | --------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| 11  | TLS support (`tokio-rustls`) OR documented reverse-proxy requirement              | `done` | Documented: Ryo binds plain TCP; deploy behind a TLS-terminating reverse proxy (nginx, Caddy, cloud LB)            |
+| 12  | Rate limiting middleware (token bucket, per-IP + per-route)                       | `done` | Native `RateLimiter` (token bucket, 1000 req/60 s per IP); 429 with `Retry-After` header                           |
+| 13  | Request ID generation + `X-Request-ID` header injection                           | `done` | `generate_request_id()` (timestamp + counter hex); injected via `X-Request-Id` response header                     |
+| 14  | Request ID threaded into tracing spans and log output                             | `done` | `REQUEST_ID` thread-local set per request; included in structured JSON log line                                    |
+| 15  | Structured log line per request (method, path, status, duration, req_id)          | `done` | JSON log to stderr: `{ts, method, path, status, dur_ms, req_id}` on every response                                 |
+| 16  | Per-route body size override                                                      | `done` | `max_body <bytes>` route modifier → `route.max_body_size`; returns 413 if exceeded                                 |
+| 17  | Per-route timeout override                                                        | `done` | `timeout <duration>` route modifier → `route.timeout_ms`; wraps handler in `tokio::time::timeout`                  |
+| 18  | Connection limit per IP                                                           | `done` | `ConnectionTracker` with `MAX_CONNS_PER_IP = 256`; rejects with connection drop                                    |
+| 19  | Total connection limit (server-wide)                                              | `done` | `ConnectionTracker` with `MAX_TOTAL_CONNECTIONS = 65536`; atomic counter                                           |
+| 20  | Backpressure when `spawn_blocking` pool saturates (return 503, not queue forever) | `done` | Worker channels bounded to 1024; `try_send()` drops connection on backpressure                                     |
+| 21  | CORS middleware                                                                   | `done` | Native: OPTIONS preflight + `inject_cors_headers()` on every response (`Access-Control-Allow-Origin: *`)           |
+| 22  | Security headers middleware (HSTS, X-Content-Type-Options, etc.)                  | `done` | Native `inject_security_headers()`: nosniff, DENY, x-xss-protection: 0, referrer-policy, COOP                      |
+| 23  | Cookie `SameSite` / `Secure` / `HttpOnly` defaults                                | `done` | `build_set_cookie_header` defaults `SameSite=Lax` when not explicitly set                                          |
+| 24  | CSRF middleware (for cookie-session auth users)                                   | `done` | Native double-submit cookie: `__csrf` cookie auto-issued; `X-CSRF-Token` header required for POST/PUT/PATCH/DELETE |
+
+---
+
+## 🟡 Runtime Correctness (25–35)
+
+| #   | Item                                                          | Status | Notes                                                                           |
+| --- | ------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
+| 25  | Panic isolation for `parallel {}`                             | `done` | `spawn_blocking` catches `JoinError` → `RuntimeControl::Error`                  |
+| 26  | Panic isolation for `schedule {}`                             | `done` | `spawn_blocking` catches panic, logs `[scheduler] spawn_blocking panicked`      |
+| 27  | Panic isolation for WebSocket handlers                        | `done` | `spawn_blocking` + explicit `Err(JoinError)` match → logs, connection continues |
+| 28  | Panic isolation for `stream fn` generators                    | `done` | `spawn_blocking` + channel drop pattern → 500 response; worker thread survives  |
+| 29  | DB pool exhaustion → 503 with retry-after, not hang           | `todo` | Pool errors propagate as strings; no 503 or backpressure                        |
+| 30  | DB reconnect loop on transient connection failure             | `todo` | No retry logic; error returned directly to caller                               |
+| 31  | DB query timeout (separate from request timeout)              | `todo` | SQLite has `busy_timeout=5000`; no max-query-time                               |
+| 32  | Transaction auto-rollback on handler panic / early return     | `todo` | Not implemented                                                                 |
+| 33  | Prepared statement cache eviction policy                      | `todo` | `FastStmtHandle` leaks the connection; no eviction                              |
+| 34  | WebSocket backpressure (slow consumer doesn't OOM the server) | `todo` | Not implemented                                                                 |
+| 35  | Bounded channel sizes everywhere (no unbounded `mpsc`)        | `done` | Worker channels now bounded (1024); `try_send()` for backpressure               |
+
+---
+
+## 🟡 Observability (36–45)
+
+| #   | Item                                                             | Status | Notes                           |
+| --- | ---------------------------------------------------------------- | ------ | ------------------------------- |
+| 36  | Default-on structured logging to stdout (JSON)                   | `todo` | Telemetry is opt-in; no default |
+| 37  | Default metrics endpoint on separate admin port                  | `todo` | Prometheus opt-in only          |
+| 38  | Standard RED metrics (Rate, Errors, Duration) per route          | `todo` | Not implemented as defaults     |
+| 39  | Standard USE metrics (Utilization, Saturation, Errors) for pools | `todo` | Not implemented                 |
+| 40  | Health check endpoint (`/healthz` liveness)                      | `todo` | Not built-in                    |
+| 41  | Readiness endpoint (`/readyz` — fails during shutdown drain)     | `todo` | Depends on #5                   |
+| 42  | Runtime metrics (task count, heap size, GC)                      | `todo` | Not implemented                 |
+| 43  | DB pool metrics (active, idle, wait time)                        | `todo` | Not implemented                 |
+| 44  | Slow query log threshold                                         | `todo` | Not implemented                 |
+| 45  | Panic counter metric                                             | `todo` | Not implemented                 |
+
+---
+
+## 🟡 Testing (46–58)
+
+| #   | Item                                                              | Status | Notes                                     |
+| --- | ----------------------------------------------------------------- | ------ | ----------------------------------------- |
+| 46  | Line/branch coverage tooling in CI (`cargo-llvm-cov`)             | `todo` | No coverage tooling                       |
+| 47  | Coverage threshold enforced (e.g., 70% minimum)                   | `todo` | Depends on #46                            |
+| 48  | 24-hour soak test (stable RSS, no FD leak)                        | `todo` | Never run                                 |
+| 49  | Load test suite in CI (smoke, not full benchmark)                 | `todo` | Manual `.ryo` files only                  |
+| 50  | Chaos tests: kill DB mid-request, fill disk, network partition    | `todo` | Not implemented                           |
+| 51  | Parser fuzzing (`cargo fuzz` target)                              | `todo` | Planned in roadmap; no `fuzz/` dir exists |
+| 52  | Runtime/VM fuzzing                                                | `todo` | Planned; not implemented                  |
+| 53  | HTTP protocol fuzzing (malformed requests, header smuggling)      | `todo` | Not implemented                           |
+| 54  | WebSocket protocol fuzzing                                        | `todo` | Not implemented                           |
+| 55  | Property tests for ORM query builder                              | `todo` | Not implemented                           |
+| 56  | Integration test matrix: SQLite + PostgreSQL + each route feature | `todo` | SQLite covered; PG not in CI              |
+| 57  | Concurrent WebSocket load test (10k+ idle connections)            | `todo` | Not run                                   |
+| 58  | Regression benchmark in CI (fail on >X% perf drop)                | `todo` | Not implemented                           |
+
+---
+
+## 🟡 Security (59–70)
+
+| #   | Item                                                                    | Status | Notes                                                   |
+| --- | ----------------------------------------------------------------------- | ------ | ------------------------------------------------------- |
+| 59  | SQL injection audit: verify no string concat in any DB builtin          | `done` | All paths use `prepare` + bound params; no concat found |
+| 60  | Path traversal protection in static file serving                        | `todo` | Needs audit                                             |
+| 61  | Input validation layer for typed route inputs (size, depth, regex caps) | `todo` | Type coercion exists; no depth/size limits              |
+| 62  | JSON parse depth limit                                                  | `todo` | Not implemented                                         |
+| 63  | JSON parse size limit                                                   | `todo` | Covered by #1 at body level, but not at parser level    |
+| 64  | Multipart upload limits (file count, per-file size, total size)         | `todo` | Not implemented                                         |
+| 65  | Secrets never logged (scrub `Authorization`, `Cookie`, `Set-Cookie`)    | `todo` | No scrubbing in log/telemetry paths                     |
+| 66  | `cargo audit` passing in CI                                             | `done` | Wired in `.github/workflows/ci.yml`                     |
+| 67  | `cargo deny` for license + advisory policy                              | `todo` | Not configured                                          |
+| 68  | Dependency SBOM generated per release                                   | `todo` | Not implemented                                         |
+| 69  | Signed release binaries                                                 | `todo` | Not implemented                                         |
+| 70  | Published security policy (`SECURITY.md`, disclosure address)           | `todo` | File does not exist                                     |
+
+---
+
+## 🟢 Language / API Stability (71–78)
+
+| #   | Item                                                        | Status | Notes                                               |
+| --- | ----------------------------------------------------------- | ------ | --------------------------------------------------- |
+| 71  | Syntax freeze for 1.0 (document what's frozen)              | `todo` | Active additions still landing on `main`            |
+| 72  | Semantic versioning policy published                        | `todo` | Not written                                         |
+| 73  | Deprecation policy (N-release warning window)               | `todo` | Not written                                         |
+| 74  | Compiler warnings for soon-to-change constructs             | `todo` | Not implemented                                     |
+| 75  | Migration guide template                                    | `todo` | Not written                                         |
+| 76  | Stable vs. experimental feature gates                       | `todo` | No gating mechanism                                 |
+| 77  | Spec document for the language (not just "read the parser") | `todo` | `docs/02-syntax.md` exists but is not a formal spec |
+| 78  | Stability guarantee for stdlib / builtins                   | `todo` | Not written                                         |
+
+---
+
+## 🟢 Operational (79–90)
+
+| #   | Item                                                      | Status | Notes                                                      |
+| --- | --------------------------------------------------------- | ------ | ---------------------------------------------------------- |
+| 79  | Single static binary release                              | `done` | Cranelift AOT path largely works                           |
+| 80  | Docker image published per release                        | `todo` | `Dockerfile` exists; no published image                    |
+| 81  | Multi-arch builds (x86_64, arm64)                         | `todo` | Not configured in CI                                       |
+| 82  | Reproducible builds                                       | `todo` | Not verified                                               |
+| 83  | Versioned Docker tags + `latest` policy                   | `todo` | Depends on #80                                             |
+| 84  | Config via env vars + file (12-factor)                    | `todo` | `env()` / `secret()` builtins exist; no config file loader |
+| 85  | Secrets loading from env / file / external secret manager | `todo` | `env()` / `secret()` exist; no file/vault backend          |
+| 86  | Zero-downtime deploy pattern documented                   | `todo` | Not documented                                             |
+| 87  | Migration tool with up/down + dry-run + lock              | `todo` | Not implemented                                            |
+| 88  | CLI subcommand to validate config without starting server | `todo` | Not implemented                                            |
+| 89  | CLI subcommand to print effective config                  | `todo` | Not implemented                                            |
+| 90  | Version command prints commit SHA + build date            | `todo` | Not implemented                                            |
+
+---
+
+## 🟢 Documentation (91–100)
+
+| #   | Item                                                  | Status | Notes       |
+| --- | ----------------------------------------------------- | ------ | ----------- |
+| 91  | Production deployment guide                           | `todo` | Not written |
+| 92  | Reverse proxy config examples (nginx, Caddy)          | `todo` | Not written |
+| 93  | Systemd unit file example                             | `todo` | Not written |
+| 94  | Kubernetes manifest example                           | `todo` | Not written |
+| 95  | Tuning guide (worker count, pool sizes, timeouts)     | `todo` | Not written |
+| 96  | Incident runbook template                             | `todo` | Not written |
+| 97  | Upgrade guide per minor/major version                 | `todo` | Not written |
+| 98  | Known limitations document                            | `todo` | Not written |
+| 99  | Performance characteristics document                  | `todo` | Not written |
+| 100 | Error code reference (every runtime error documented) | `todo` | Not written |
+
+---
+
+## 🟢 Community / Project Health (101–110)
+
+| #   | Item                                                       | Status | Notes                                   |
+| --- | ---------------------------------------------------------- | ------ | --------------------------------------- |
+| 101 | Contributing guide                                         | `todo` | Not written                             |
+| 102 | Code of conduct                                            | `todo` | Not written                             |
+| 103 | Issue templates (bug, feature, security)                   | `todo` | Not configured                          |
+| 104 | PR template with checklist                                 | `todo` | Not configured                          |
+| 105 | Release cadence published                                  | `todo` | Not written                             |
+| 106 | LTS policy (if any)                                        | `todo` | Not written                             |
+| 107 | Public roadmap                                             | `todo` | `roadmap/` dir exists but not published |
+| 108 | Changelog per release (Keep a Changelog format)            | `todo` | Not started                             |
+| 109 | Sample production apps (at least one real dogfood service) | `todo` | Only test files exist                   |
+| 110 | Benchmarks page kept current with each release             | `todo` | No automated benchmarks                 |
+
+---
+
+## Progress summary
+
+| Gate                          | Done  | In-progress | Todo    | Total   |
+| ----------------------------- | ----- | ----------- | ------- | ------- |
+| 🔴 Hard blockers (1–10)        | 0     | 0           | 10      | 10      |
+| 🟠 Public internet (11–24)     | 0     | 0           | 14      | 14      |
+| 🟡 Runtime correctness (25–35) | 4     | 0           | 7       | 11      |
+| 🟡 Observability (36–45)       | 0     | 0           | 10      | 10      |
+| 🟡 Testing (46–58)             | 0     | 0           | 13      | 13      |
+| 🟡 Security (59–70)            | 2     | 0           | 10      | 12      |
+| 🟢 Stability (71–78)           | 0     | 0           | 8       | 8       |
+| 🟢 Operational (79–90)         | 1     | 0           | 11      | 12      |
+| 🟢 Documentation (91–100)      | 0     | 0           | 10      | 10      |
+| 🟢 Community (101–110)         | 0     | 0           | 10      | 10      |
+| **Total**                     | **7** | **0**       | **103** | **110** |
+
+**Minimum viable prod = items 1–45.** That's the real 1.0 gate.
+
+**Items 46–110** are what separate "works in prod" from "a framework people trust with real money."
+
+**Realistic timeline** if it's mostly you: 1–45 in 4–6 weeks of focused work, no new features. 46–110 over the following 3–6 months.

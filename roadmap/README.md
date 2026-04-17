@@ -1,5 +1,9 @@
 # Ryo Language — Production Roadmap (v0.1 → v1.0)
 
+> **Planning document.** Feature status and timelines in the roadmap may diverge from implemented behavior.
+> For the current canonical reference see [docs/00-source-of-truth.md](../docs/00-source-of-truth.md)
+> and runnable scenarios in `ryo_test_files/`.
+
 A structured, technical roadmap for evolving Ryo from experimental prototype to production-ready language and ecosystem. Authored as an internal planning document for the core language team.
 
 ---

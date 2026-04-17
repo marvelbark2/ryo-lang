@@ -46,6 +46,42 @@ pub trait AstPass {
         Ok(())
     }
 
+    // Lifecycle events & resources
+    fn on_lifecycle_handler_start(
+        &mut self,
+        _handler: &LifecycleHandler,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_lifecycle_handler_end(
+        &mut self,
+        _handler: &mut LifecycleHandler,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_resource_start_start(&mut self, _res: &ResourceDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_resource_start_end(
+        &mut self,
+        _res: &mut ResourceDecl,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_resource_stop_start(
+        &mut self,
+        _res_name: &str,
+        _stop: &ResourceStopBlock,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_resource_stop_end(
+        &mut self,
+        _stop: &mut ResourceStopBlock,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     fn on_fn_decl_start(&mut self, _f: &mut FnDecl) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -156,6 +192,15 @@ pub trait AstPass {
         Ok(())
     }
 
+    fn on_member_access(
+        &mut self,
+        _span: Span,
+        _obj: &Expr,
+        _field: &str,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     fn on_lambda_start(&mut self, _span: Span, _params: &[String]) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -199,6 +244,29 @@ pub trait AstPass {
         Ok(())
     }
     fn on_method_call(&mut self, _span: Span, _obj: &Expr, _method: &str) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    // ── Store callbacks ───────────────────────────────────────────
+    fn on_store_decl(&mut self, _s: &StoreDecl) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_store_fn_start(
+        &mut self,
+        _span: Span,
+        _name: &str,
+        _params: &[Param],
+        _is_action: bool,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    fn on_store_fn_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    /// Fired for `emit value` (stream/SSE emission, `is_event_emit = false`)
+    /// and `emit EventType { }` (domain event dispatch, `is_event_emit = true`).
+    fn on_emit_stmt(&mut self, _span: Span, _is_event_emit: bool) -> Result<(), Self::Err> {
         Ok(())
     }
 }
@@ -260,6 +328,21 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.walk_block(&prov.body)?;
             self.pass.on_provider_decl_end(prov)?;
         }
+        // Walk store declarations
+        for store in &mut p.stores {
+            self.walk_store_decl(store)?;
+        }
+        // Walk top-level resource declarations
+        for res in &mut p.resources {
+            self.pass.on_resource_start_start(res)?;
+            self.walk_block(&res.start_body)?;
+            self.pass.on_resource_start_end(res)?;
+            if let Some(ref mut stop) = res.stop {
+                self.pass.on_resource_stop_start(&res.name, stop)?;
+                self.walk_block(&stop.body)?;
+                self.pass.on_resource_stop_end(stop)?;
+            }
+        }
         self.walk_server(&mut p.server)?;
         self.pass.on_program_end(p)?;
         Ok(())
@@ -283,6 +366,12 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             for arg in &mw.args {
                 self.walk_expr(arg)?;
             }
+        }
+        // Walk lifecycle handlers
+        for lh in &mut s.lifecycle_handlers {
+            self.pass.on_lifecycle_handler_start(lh)?;
+            self.walk_block(&lh.body)?;
+            self.pass.on_lifecycle_handler_end(lh)?;
         }
         self.pass.on_server_end(s)?;
         Ok(())
@@ -393,6 +482,29 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         Ok(())
     }
 
+    fn walk_store_decl(&mut self, s: &mut StoreDecl) -> Result<(), P::Err> {
+        self.pass.on_store_decl(s)?;
+        // Walk state var init expressions
+        for sv in &s.state_vars {
+            self.walk_expr(&sv.init)?;
+        }
+        // Walk query bodies
+        for q in &mut s.queries {
+            self.pass
+                .on_store_fn_start(q.span, &q.name, &q.params, false)?;
+            self.walk_block(&q.body)?;
+            self.pass.on_store_fn_end(q.span, &mut q.local_count)?;
+        }
+        // Walk action bodies
+        for a in &mut s.actions {
+            self.pass
+                .on_store_fn_start(a.span, &a.name, &a.params, true)?;
+            self.walk_block(&a.body)?;
+            self.pass.on_store_fn_end(a.span, &mut a.local_count)?;
+        }
+        Ok(())
+    }
+
     fn walk_fn(&mut self, f: &mut FnExpr) -> Result<(), P::Err> {
         self.pass.on_fn_start(f)?;
         self.walk_block(&f.body)?;
@@ -474,6 +586,10 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 })
             }
 
+            Stmt::Is { cond, .. } => {
+                self.walk_expr(cond)?;
+                Ok(())
+            }
             Stmt::ForIn {
                 span,
                 variable,
@@ -498,11 +614,15 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 })
             }
 
-            Stmt::Emit { value, .. } => self.walk_expr(value),
+            Stmt::Emit { span, value } => {
+                self.pass.on_emit_stmt(*span, false)?;
+                self.walk_expr(value)
+            }
 
             Stmt::EmitFrom { value, .. } => self.walk_expr(value),
 
-            Stmt::EmitEvent { fields, .. } => {
+            Stmt::EmitEvent { span, fields, .. } => {
+                self.pass.on_emit_stmt(*span, true)?;
                 for (_, val) in fields {
                     self.walk_expr(val)?;
                 }
@@ -628,7 +748,10 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.walk_expr(right)
             }
 
-            Member(obj, _name) | OptMember(obj, _name) => self.walk_expr(obj),
+            Member(obj, name) | OptMember(obj, name) => {
+                self.pass.on_member_access(e.span, obj, name)?;
+                self.walk_expr(obj)
+            }
 
             Call(callee, args) => {
                 // Fire on_call_ident so the resolver can pre-resolve this call.
@@ -739,6 +862,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 Ok(())
             }
 
+            IsType(inner, _type_name) => self.walk_expr(inner),
+
             IndexAssign(obj, idx, value) => {
                 self.pass.on_index_assign(e.span, obj)?;
                 self.walk_expr(obj)?;
@@ -748,6 +873,30 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             Html(nodes) => self.walk_html_nodes(nodes),
+
+            TraceBlock { name, body } => {
+                self.walk_expr(name)?;
+                for s in &body.stmts {
+                    self.walk_stmt(s)?;
+                }
+                Ok(())
+            }
+
+            ShCmd { parts, opts: _ } => {
+                for p in parts {
+                    self.walk_expr(p)?;
+                }
+                Ok(())
+            }
+
+            ShBlock { lines, opts: _ } => {
+                for line in lines {
+                    for p in line {
+                        self.walk_expr(p)?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 

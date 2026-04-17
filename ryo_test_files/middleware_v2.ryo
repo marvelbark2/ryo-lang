@@ -1,83 +1,149 @@
 // ── Middleware V2 — named declarations, groups, providers ──
 
 // Named middleware with implicit `req` and `next`
-middleware Logger {
-    print("->", req.method, req.path)
-    let start = clock()
-    next()
-    let duration = clock() - start
-    print("<-", req.method, req.path, $"({duration}ms)")
+middleware Logger(req) {
+  print("->", req.method, req.path)
+  let start = clock()
+  next()
+  let duration = clock() - start
+  print("<-", req.method, req.path, $"({duration}ms)")
 }
 
 // Parameterized middleware
-middleware RateLimit(max_requests) {
-    print("Rate limit:", max_requests)
-    next()
+middleware RateLimit(req, max_requests) {
+  let req_count = state.request_counter
+
+  if req_count.get(req.path) > max_requests {
+    return json({ error: "rate limit exceeded" }, 429)
+  }
+
+  req_count.increment(req.path)
+  next()
+  req_count.decrement(req.path)
 }
 
 // Auth gate middleware — can short-circuit
-middleware AuthGate {
-    if req.headers.authorization == null {
-        return json({ error: "unauthorized" }, 401)
-    }
-    next()
+middleware AuthGate(req) {
+  if req.headers.authorization == null {
+    return json({ error: "unauthorized" }, 401)
+  }
+  next()
 }
 
 // Provider — dependency injection extractor
-provide AuthContext {
-    let token = req.headers.authorization
+provide AuthContext(req) {
+  let token = req.headers.authorization
+  if token == null {
+    reject(401, "Missing auth token")
+  }
+  return { user_id: 1, role: "admin" }
+}
 
-    print($"Extracting auth context from token: {req}")
-    if token == null {
-        reject(401, "Missing auth token")
+store RequestCounter {
+  let count = {}
+
+  action increment(path) {
+    let req_count = count.get_key(path, 0)
+    let new_count = req_count + 1
+    count.insert(path, new_count)
+
+    print($"Request count for {path}: {new_count}")
+  }
+
+  action decrement(path) {
+    let req_count = count.get_key(path, 0)
+    if req_count > 0 {
+      count.insert(path, req_count - 1)
+    } else {
+      count.remove(path)
     }
-    return { user_id: 1, role: "admin" }
+  }
+
+  query get(path) {
+    return count.get_key(path, 0)
+  }
+}
+
+
+stream fn range_stream(start, end, step) {
+  if step == null {
+    step = 1
+  }
+
+  while start < end {
+    emit start
+    start += 1
+  }
+}
+
+fn slow_computation() {
+  let total = 0
+  let i = 0
+  loop {
+    if i >= 50000000 { break }
+    total = total + i
+    i = i + 1
+  }
+
+  return total
 }
 
 server {
-    // Global middleware — applied to all routes
-    use Logger
-    use RateLimit(100)
+  state {
+    request_counter = RequestCounter()
+  }
+  // Global middleware — applied to all routes
+  use RateLimit(5)
+  use Logger
 
-    // Public routes — no auth needed
-    get "/health" {
-        return json({ status: "ok" })
+
+
+  // Public routes — no auth needed
+  get "/health" {
+    return json({ status: "ok" })
+  }
+
+  get "/version" {
+    return text("1.0.0")
+  }
+
+  get "/slow" {
+    let start_time = clock()
+    let result = slow_computation()
+    let end_time = clock()
+    print($"Computation took {end_time - start_time} s")
+    return json({ result: result })
+  }
+
+  // API group — adds AuthGate to all routes inside
+  group "/api" {
+    use AuthGate
+
+    get "/users" {
+      return json([{ id: 1, name: "Alice" }])
     }
 
-    get "/version" {
-        return text("1.0.0")
+    // Route with provider injection
+    get "/profile" (ctx: AuthContext) {
+      return json({ user_id: ctx.user_id, role: ctx.role })
     }
 
-    // API group — adds AuthGate to all routes inside
-    group "/api" {
-        use AuthGate
+    // Nested admin group
+    group "/admin" {
 
-        get "/users" {
-            return json([{ id: 1, name: "Alice" }])
-        }
+      get "/stats" {
+        return json({ total_users: 42 })
+      }
 
-        // Route with provider injection
-        get "/profile" (ctx: AuthContext) {
-            print(ctx)
-            return json({ user_id: ctx.user_id, role: ctx.role })
-        }
-
-        // Nested admin group
-        group "/admin" {
-
-            get "/stats" {
-                return json({ total_users: 42 })
-            }
-
-            // Route-level override: remove rate limiting for this route
-            get "/config" without [RateLimit] {
-                return json({ debug: false })
-            }
-        }
+      // Route-level override: remove rate limiting for this route
+      get "/config" without [RateLimit] {
+        return json({ debug: false })
+      }
     }
+  }
 
-    // Route with explicit middleware additions
-    get "/metrics" with [AuthGate] {
-        return json({ requests: 1000 })
-    }
+  // Route with explicit middleware additions
+  get "/metrics" with [AuthGate] {
+    return json({ requests: 1000 })
+  }
 }

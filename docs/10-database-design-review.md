@@ -1,5 +1,8 @@
 # Database Interaction Design Review for Ryo
 
+> **Historical design review.** This document captures the original design discussion and proposals.
+> Actual implemented behavior is defined by `ryo_test_files/` and `tests/` — see [docs/00-source-of-truth.md](00-source-of-truth.md).
+
 ## Abstract
 
 Ryo is positioned as a web-first programming language. That positioning is already visible in its first-class support for HTTP routing, HTML rendering, JSON responses, streams, events, and request validation. In that context, the design of database interaction is not a secondary library concern. It is part of the language's core developer experience.

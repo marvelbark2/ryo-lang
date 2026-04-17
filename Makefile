@@ -14,9 +14,11 @@ DIR_TESTS := ryo_test_files
 
 build:                          ## Build release binary
 	$(CARGO) build --release
+	@rsync -a --delete std/ target/release/std/
 
 build-debug:                    ## Build debug binary
 	$(CARGO) build
+	@rsync -a --delete std/ target/debug/std/
 
 clean:                          ## Remove build artifacts
 	$(CARGO) clean

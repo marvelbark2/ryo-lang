@@ -1,5 +1,8 @@
 # Ryo Syntax Solutions and Concrete Proposals
 
+> **Historical design document.** This document contains syntax proposals some of which are adopted, some rejected, some still pending.
+> Actual implemented syntax is defined by `ryo_test_files/` and `tests/` — see [docs/00-source-of-truth.md](00-source-of-truth.md).
+
 ## Purpose
 
 This document is a companion to [docs/11-language-syntax-design-review.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/11-language-syntax-design-review.md).

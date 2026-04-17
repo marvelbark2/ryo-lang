@@ -1,0 +1,14 @@
+target/
+.git/
+.github/
+.DS_Store
+*.md
+docs/
+roadmap/
+spec/
+python_test_files/
+tools/
+README.html
+Makefile
+.dockerignore
+Dockerfile

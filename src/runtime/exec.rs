@@ -1024,6 +1024,132 @@ impl Executor {
         Ok(value)
     }
 
+    /// Instantiate a store: evaluate state var init expressions, build StoreHandle.
+    async fn instantiate_store(
+        &mut self,
+        decl: &Arc<crate::compiler::ast::StoreDecl>,
+    ) -> Result<Value, RuntimeControl> {
+        use crate::runtime::value::{StoreHandle, StoreInner};
+
+        let mut state = HashMap::new();
+        for sv in &decl.state_vars {
+            let val = self.eval_expr(&sv.init).await?;
+            state.insert(sv.name.clone(), val);
+        }
+
+        let handle = StoreHandle {
+            inner: Arc::new(StoreInner {
+                name: decl.name.clone(),
+                state: std::sync::Mutex::new(state),
+                decl: Arc::clone(decl),
+            }),
+        };
+
+        Ok(Value::store(handle))
+    }
+
+    /// Execute a store query or action method.
+    /// Locks the store's Mutex, binds state vars + params, executes the body,
+    /// writes back state vars if action, returns result.
+    async fn dispatch_store_method(
+        &mut self,
+        store: &crate::runtime::value::StoreHandle,
+        method_name: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let decl = &store.inner.decl;
+
+        // Find the method — first check queries, then actions
+        let (method, is_action) = {
+            if let Some(q) = decl.queries.iter().find(|q| q.name == method_name) {
+                (q, false)
+            } else if let Some(a) = decl.actions.iter().find(|a| a.name == method_name) {
+                (a, true)
+            } else {
+                return Err(RuntimeControl::Error(format!(
+                    "'{}' has no method '{}'",
+                    store.inner.name, method_name
+                )));
+            }
+        };
+
+        // Lock the store state (real Mutex for cross-thread safety)
+        let mut state_guard = store.inner.state.lock().map_err(|_| {
+            RuntimeControl::Error(format!("Store '{}' mutex poisoned", store.inner.name))
+        })?;
+
+        // Actions mutate persistent store state.  When running inside a
+        // server request the arena is active, so any values (maps, lists,
+        // strings) would be arena-backed.  Those arena slots are freed at
+        // the end of the request (`arena_reset`), leaving dangling pointers
+        // in the store's state.  Disable the arena BEFORE copying args so
+        // deep_copy_value allocates Arc-backed values that survive across
+        // requests.
+        let was_arena = if is_action {
+            let prev = crate::runtime::value::ARENA_ACTIVE.with(|a| a.get());
+            crate::runtime::value::ARENA_ACTIVE.with(|a| a.set(false));
+            prev
+        } else {
+            false
+        };
+
+        // Rule C: deep-copy args at boundary
+        let copied_args: Vec<Value> = args.iter().map(|v| deep_copy_value(v)).collect();
+
+        // Push a new env scope and inject state vars so bare ident lookups find them
+        self.env.begin_scope();
+        for (name, val) in state_guard.iter() {
+            self.env.define(name.clone(), val.clone());
+        }
+
+        // Set up call frame: allocate local slots for params
+        let base = self.locals_slab.len();
+        let slot_count = (method.local_count as usize).max(method.params.len());
+        self.locals_slab.resize(base + slot_count, Value::null());
+
+        for (i, p) in method.params.iter().enumerate() {
+            let arg = copied_args.get(i).cloned().unwrap_or(Value::null());
+            // Runtime type check
+            if let Some(ref type_ann) = p.type_ann {
+                if let Err(e) = crate::runtime::value::check_type(&arg, type_ann, &p.name) {
+                    self.locals_slab.truncate(base);
+                    self.env.end_scope();
+                    return Err(RuntimeControl::Error(e));
+                }
+            }
+            self.locals_slab[base + i] = arg;
+        }
+
+        self.frames.push(CallFrame { base });
+
+        let result = self.execute_block_val(&method.body).await;
+
+        self.frames.pop();
+        self.locals_slab.truncate(base);
+
+        // If action: write modified state vars back from env
+        if is_action {
+            for sv in &decl.state_vars {
+                if let Some(val) = self.env.get(&sv.name) {
+                    state_guard.insert(sv.name.clone(), deep_copy_value(&val));
+                }
+            }
+            // Restore arena state after the action is fully committed
+            crate::runtime::value::ARENA_ACTIVE.with(|a| a.set(was_arena));
+        }
+
+        self.env.end_scope();
+
+        let value = match result {
+            Ok(v) => v,
+            Err(RuntimeControl::Return(v)) => v,
+            Err(other) => return Err(other),
+        };
+
+        // Rule C: deep-copy return value at boundary
+        Ok(deep_copy_value(&value))
+    }
+
     #[async_recursion::async_recursion(?Send)]
     async fn execute_block(&mut self, block: &Block) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
@@ -1561,6 +1687,14 @@ impl Executor {
                         (lv - rv).abs(),
                         tol
                     ))));
+                }
+                Ok(())
+            }
+
+            Stmt::Is { cond, .. } => {
+                let val = self.eval_expr(cond).await?;
+                if !truthy(&val) {
+                    return Err(RuntimeControl::Throw(Value::str("is assertion failed")));
                 }
                 Ok(())
             }
@@ -3007,6 +3141,52 @@ impl Executor {
                     }));
                 }
 
+                // 5) Telemetry namespaces: trace, metric, log
+                if matches!(name.as_str(), "trace" | "metric" | "log") {
+                    use crate::runtime::value::ResourceDef;
+                    let mut fields = HashMap::new();
+                    fields.insert(Arc::from("name"), Value::str(name));
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: format!("TelemetryNs_{}", name),
+                        fields: crate::runtime::value::GcCell::new(fields),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                // 6) Shell namespace: sh
+                if name.as_str() == "sh" {
+                    use crate::runtime::value::ResourceDef;
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "ShNs".into(),
+                        fields: crate::runtime::value::GcCell::new(HashMap::new()),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                // 7) Mail namespace: mail
+                // Always available; method calls will error at runtime if no config registered.
+                if name.as_str() == "mail" {
+                    use crate::runtime::value::ResourceDef;
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "MailNs".into(),
+                        fields: crate::runtime::value::GcCell::new(HashMap::new()),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                // 8) Config service namespaces: database, cache, queue, storage, secrets
+                //    Resolves to a ConfigServiceNs resource with the kind name.
+                if crate::runtime::config_registry::has_kind(name) {
+                    use crate::runtime::value::ResourceDef;
+                    let mut fields = HashMap::new();
+                    fields.insert(Arc::from("kind"), Value::str(name));
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "ConfigServiceNs".into(),
+                        fields: crate::runtime::value::GcCell::new(fields),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
                 Err(RuntimeControl::Error(format!(
                     "Undefined variable '{name}'"
                 )))
@@ -3103,6 +3283,11 @@ impl Executor {
                     if let Some(fn_idx) = self.funcs.get_index(name) {
                         return self.execute_user_fn(fn_idx, &arg_vals).await;
                     }
+
+                    // Store instantiation: Counter() → Value::Store
+                    if let Some(store_decl) = self.funcs.store_defs.get(name.as_str()).cloned() {
+                        return self.instantiate_store(&store_decl).await;
+                    }
                 }
 
                 // DataType functions (e.g. List, String, number literals) are not supported as builtins yet, so we can hit this for calls like List(...).
@@ -3194,8 +3379,140 @@ impl Executor {
                     let fields = inst.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
                 } else if let Some(res) = base.as_resource() {
+                    // ── MailNs member access: mail.support → MailClient("support") ──
+                    //    mail.sent → sent log (memory transport)
+                    //    mail.incoming → MailIncomingNs (config_name = "default")
+                    if res.type_name == "MailNs" {
+                        // Special members
+                        if name.as_str() == "sent" {
+                            // mail.sent → returns list of sent messages (memory transport)
+                            return call_builtin("__mail_sent", &[])
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error("__mail_sent returned None".into())
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        if name.as_str() == "incoming" {
+                            // mail.incoming → MailIncomingNs with config_name="default"
+                            use crate::runtime::value::ResourceDef;
+                            let mut fields = std::collections::HashMap::new();
+                            fields.insert(
+                                std::sync::Arc::<str>::from("config_name"),
+                                Value::str("default"),
+                            );
+                            return Ok(Value::resource(ResourceDef {
+                                type_name: "MailIncomingNs".into(),
+                                fields: crate::runtime::value::GcCell::new(fields),
+                                handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                            }));
+                        }
+                        // Otherwise: mail.<name> → MailClient("name")
+                        use crate::runtime::value::ResourceDef;
+                        let mut fields = std::collections::HashMap::new();
+                        fields.insert(
+                            std::sync::Arc::<str>::from("config_name"),
+                            Value::str(name.as_str()),
+                        );
+                        return Ok(Value::resource(ResourceDef {
+                            type_name: "MailClient".into(),
+                            fields: crate::runtime::value::GcCell::new(fields),
+                            handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                        }));
+                    }
+                    // ── MailClient member access ─────────────────────────────
+                    //    mail.billing.sent → sent log (convenience alias)
+                    //    mail.billing.incoming → MailIncomingNs with config_name
+                    if res.type_name == "MailClient" {
+                        let config_name = {
+                            let f = res.fields.lock().unwrap();
+                            f.get("config_name")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_else(|| "default".to_string())
+                        };
+                        if name.as_str() == "sent" {
+                            return call_builtin("__mail_sent", &[])
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error("__mail_sent returned None".into())
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        if name.as_str() == "incoming" {
+                            use crate::runtime::value::ResourceDef;
+                            let mut fields = std::collections::HashMap::new();
+                            fields.insert(
+                                std::sync::Arc::<str>::from("config_name"),
+                                Value::str(&config_name),
+                            );
+                            return Ok(Value::resource(ResourceDef {
+                                type_name: "MailIncomingNs".into(),
+                                fields: crate::runtime::value::GcCell::new(fields),
+                                handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                            }));
+                        }
+                        // Fall through to generic field access
+                    }
+                    // ── MailIncomingNs member: mail.incoming.support → MailIncomingSource ──
+                    if res.type_name == "MailIncomingNs" {
+                        let config_name = {
+                            let f = res.fields.lock().unwrap();
+                            f.get("config_name")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_else(|| "default".to_string())
+                        };
+                        use crate::runtime::value::ResourceDef;
+                        let mut fields = std::collections::HashMap::new();
+                        fields.insert(
+                            std::sync::Arc::<str>::from("config_name"),
+                            Value::str(&config_name),
+                        );
+                        fields.insert(
+                            std::sync::Arc::<str>::from("source"),
+                            Value::str(name.as_str()),
+                        );
+                        return Ok(Value::resource(ResourceDef {
+                            type_name: "MailIncomingSource".into(),
+                            fields: crate::runtime::value::GcCell::new(fields),
+                            handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                        }));
+                    }
+                    // ── ConfigServiceNs member: database.reports → ConfigServiceClient ──
+                    if res.type_name == "ConfigServiceNs" {
+                        let kind = {
+                            let f = res.fields.lock().unwrap();
+                            f.get("kind")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_default()
+                        };
+                        use crate::runtime::value::ResourceDef;
+                        let mut fields = std::collections::HashMap::new();
+                        fields.insert(std::sync::Arc::<str>::from("kind"), Value::str(&kind));
+                        fields.insert(
+                            std::sync::Arc::<str>::from("config_name"),
+                            Value::str(name.as_str()),
+                        );
+                        return Ok(Value::resource(ResourceDef {
+                            type_name: "ConfigServiceClient".into(),
+                            fields: crate::runtime::value::GcCell::new(fields),
+                            handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                        }));
+                    }
                     let fields = res.fields.lock().unwrap();
                     Ok(fields.get(name.as_str()).cloned().unwrap_or(Value::null()))
+                } else if let Some(r) = base.as_shell_result() {
+                    let val = match name.as_str() {
+                        "ok" => Value::bool_(r.ok),
+                        "code" => Value::number(r.code as f64),
+                        "stdout" => Value::str(&r.stdout),
+                        "stderr" => Value::str(&r.stderr),
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "shell_result has no field '{other}'"
+                            )));
+                        }
+                    };
+                    Ok(val)
                 } else if base.as_module().is_some() {
                     Err(RuntimeControl::Error(format!(
                         "Module member access{} must be a call: use <module>.{}() instead of <module>.{}",
@@ -3375,31 +3692,51 @@ impl Executor {
                 let base = self.eval_expr(obj).await?;
                 let val = self.eval_expr(rhs).await?;
                 if let Some(inst) = base.as_struct_instance() {
-                    inst.fields
-                        .lock()
-                        .unwrap()
-                        .insert(Arc::<str>::from(field.as_str()), val.clone());
-                    if val.is_gc_container_value() {
-                        base.gc_promote();
+                    match Value::struct_fields_mut_checked(inst) {
+                        Ok(mut fields) => {
+                            fields.insert(Arc::<str>::from(field.as_str()), val.clone());
+                            if val.is_gc_container_value() {
+                                drop(fields);
+                                base.gc_promote();
+                            }
+                            Ok(val)
+                        }
+                        Err(_) => Err(RuntimeControl::Error(format!(
+                            "Cannot assign to '.{field}': value belongs to immutable server state. Use a Store for mutable shared data"
+                        ))),
                     }
-                    Ok(val)
                 } else if let Some(res) = base.as_resource() {
-                    res.fields
-                        .lock()
-                        .unwrap()
-                        .insert(Arc::<str>::from(field.as_str()), val.clone());
-                    if val.is_gc_container_value() {
-                        base.gc_promote();
+                    match Value::resource_fields_mut_checked(res) {
+                        Ok(mut fields) => {
+                            fields.insert(Arc::<str>::from(field.as_str()), val.clone());
+                            if val.is_gc_container_value() {
+                                drop(fields);
+                                base.gc_promote();
+                            }
+                            Ok(val)
+                        }
+                        Err(_) => Err(RuntimeControl::Error(format!(
+                            "Cannot assign to '.{field}': value belongs to immutable server state. Use a Store for mutable shared data"
+                        ))),
                     }
-                    Ok(val)
                 } else if base.as_map().is_some() {
-                    base.as_map_mut()
-                        .unwrap()
-                        .insert(Arc::<str>::from(field.as_str()), val.clone());
-                    if val.is_gc_container_value() {
-                        base.gc_promote();
+                    match base.as_map_mut_checked() {
+                        Some(Ok(mut map)) => {
+                            map.insert(Arc::<str>::from(field.as_str()), val.clone());
+                            if val.is_gc_container_value() {
+                                drop(map);
+                                base.gc_promote();
+                            }
+                            Ok(val)
+                        }
+                        Some(Err(_)) => Err(RuntimeControl::Error(format!(
+                            "Cannot assign to '.{field}': value belongs to immutable server state. Use a Store for mutable shared data"
+                        ))),
+                        None => Err(RuntimeControl::Error(format!(
+                            "Field assignment .{} is only supported on struct instances, resources, and maps",
+                            field
+                        ))),
                     }
-                    Ok(val)
                 } else {
                     Err(RuntimeControl::Error(format!(
                         "Field assignment .{} is only supported on struct instances, resources, and maps",
@@ -3412,40 +3749,89 @@ impl Executor {
                 let base = self.eval_expr(obj).await?;
                 let index = self.eval_expr(idx).await?;
                 let val = self.eval_expr(rhs).await?;
-                if let Some(mut list) = base.as_list_mut() {
-                    let n = index.as_number().ok_or_else(|| {
-                        RuntimeControl::Error("List index must be a number".into())
-                    })?;
-                    let i = n as usize;
-                    if i < list.len() {
-                        list[i] = val.clone();
-                        if val.is_gc_container_value() {
-                            drop(list);
-                            base.gc_promote();
+                // Try list index assign (checked for frozen state)
+                if let Some(check) = base.as_list_mut_checked() {
+                    match check {
+                        Ok(mut list) => {
+                            let n = index.as_number().ok_or_else(|| {
+                                RuntimeControl::Error("List index must be a number".into())
+                            })?;
+                            let i = n as usize;
+                            if i < list.len() {
+                                list[i] = val.clone();
+                                if val.is_gc_container_value() {
+                                    drop(list);
+                                    base.gc_promote();
+                                }
+                                return Ok(val);
+                            } else {
+                                return Err(RuntimeControl::Error(format!(
+                                    "Index {} out of bounds for list of length {}",
+                                    i,
+                                    list.len()
+                                )));
+                            }
                         }
-                        Ok(val)
-                    } else {
-                        Err(RuntimeControl::Error(format!(
-                            "Index {} out of bounds for list of length {}",
-                            i,
-                            list.len()
-                        )))
+                        Err(_) => {
+                            return Err(RuntimeControl::Error(
+                                "Cannot index-assign: value belongs to immutable server state. Use a Store for mutable shared data".into(),
+                            ));
+                        }
                     }
-                } else if let Some(mut map) = base.as_map_mut() {
-                    let key = index
-                        .as_str_val()
-                        .ok_or_else(|| RuntimeControl::Error("Map key must be a string".into()))?;
-                    map.insert(Arc::from(key), val.clone());
-                    if val.is_gc_container_value() {
-                        drop(map);
-                        base.gc_promote();
-                    }
-                    Ok(val)
-                } else {
-                    Err(RuntimeControl::Error(
-                        "Index assignment is only supported on lists and maps".into(),
-                    ))
                 }
+                // Try map index assign (checked for frozen state)
+                if let Some(check) = base.as_map_mut_checked() {
+                    match check {
+                        Ok(mut map) => {
+                            let key = index.as_str_val().ok_or_else(|| {
+                                RuntimeControl::Error("Map key must be a string".into())
+                            })?;
+                            map.insert(Arc::from(key), val.clone());
+                            if val.is_gc_container_value() {
+                                drop(map);
+                                base.gc_promote();
+                            }
+                            return Ok(val);
+                        }
+                        Err(_) => {
+                            return Err(RuntimeControl::Error(
+                                "Cannot index-assign: value belongs to immutable server state. Use a Store for mutable shared data".into(),
+                            ));
+                        }
+                    }
+                }
+                Err(RuntimeControl::Error(
+                    "Index assignment is only supported on lists and maps".into(),
+                ))
+            }
+
+            IsType(inner, type_name) => {
+                let val = self.eval_expr(inner).await?;
+                let matches = match type_name.as_str() {
+                    "str" => val.as_str_val().is_some(),
+                    "num" => val.is_number(),
+                    "bool" => val.is_bool(),
+                    "null" => val.is_null(),
+                    "list" => val.as_list().is_some(),
+                    "map" => val.as_map().is_some(),
+                    "fn" | "lambda" => val.as_lambda().is_some(),
+                    "stream" => val.as_stream().is_some(),
+                    "module" => val.as_module().is_some(),
+                    "html" => val.as_html().is_some(),
+                    "resource" => val.as_resource().is_some(),
+                    "store" => val.as_store().is_some(),
+                    name => {
+                        // Check struct instance type name
+                        if let Some(si) = val.as_struct_instance() {
+                            si.type_name == name
+                        } else if let Some(r) = val.as_resource() {
+                            r.type_name == name
+                        } else {
+                            false
+                        }
+                    }
+                };
+                Ok(Value::bool_(matches))
             }
 
             Html(nodes) => {
@@ -3467,6 +3853,66 @@ impl Executor {
                 }
 
                 Ok(Value::html(buf))
+            }
+
+            TraceBlock { name, body } => {
+                // Evaluate the span name
+                let span_name = self.eval_expr(name).await?;
+                let span_name_str = span_name
+                    .as_str_val()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| span_name.stringify());
+
+                // Create a span resource via the telemetry intrinsic
+                let span_val =
+                    call_builtin("__telemetry_span_start", &[Value::str(&span_name_str)])
+                        .await
+                        .unwrap_or_else(|| Ok(Value::null()))
+                        .map_err(RuntimeControl::Error)?;
+
+                // Push onto active span stack
+                crate::runtime::builtins::telemetry::push_active_span(span_val.clone());
+
+                // Execute the trace block body (returns last expression value)
+                let result = self.execute_block_val(body).await;
+
+                // Pop from active span stack
+                crate::runtime::builtins::telemetry::pop_active_span();
+
+                // End the span (records timing, auto-prints to console if active)
+                let end_result = call_builtin("__telemetry_span_end", &[span_val.clone()])
+                    .await
+                    .unwrap_or_else(|| Ok(Value::null()))
+                    .map_err(RuntimeControl::Error)?;
+
+                // Record in telemetry trace block entries for server auto-instrumentation
+                let dur_us = end_result
+                    .as_map()
+                    .and_then(|m| m.get("duration_us").cloned())
+                    .and_then(|v| v.as_number());
+                if let Some(dur_us) = dur_us {
+                    crate::runtime::builtins::telemetry::push_trace_block_entry(
+                        &span_name_str,
+                        dur_us as u128,
+                    );
+                }
+
+                result
+            }
+
+            ShCmd { parts, opts } => self.eval_sh_cmd(parts, opts).await,
+
+            ShBlock { lines, opts } => {
+                let mut last = Value::null();
+                for line_parts in lines {
+                    let result = self.eval_sh_cmd(line_parts, opts).await?;
+                    let ok = result.as_shell_result().map(|r| r.ok).unwrap_or(false);
+                    last = result;
+                    if !ok {
+                        break; // fail-fast
+                    }
+                }
+                Ok(last)
             }
 
             Pipe(left, right) => {
@@ -3799,6 +4245,7 @@ impl Executor {
                     }
                     return Ok(Some(Value::number(total)));
                 }
+
                 let items = if source.as_lazy_stream().is_some() {
                     self.materialize_pipeline(source, &[], None).await?
                 } else if source.as_stream().is_some() {
@@ -3913,6 +4360,11 @@ impl Executor {
                 "'{}' not found in module '{}'",
                 method_name, module.name
             )));
+        }
+
+        // Store method dispatch: state.counter.increment()
+        if let Some(store) = receiver.as_store() {
+            return self.dispatch_store_method(store, method_name, args).await;
         }
 
         // Struct method dispatch
@@ -4071,9 +4523,742 @@ impl Executor {
             }
         }
 
+        // ── Telemetry namespace dispatch ──────────────────────────
+        // trace.set_attribute(key, val), metric.counter("name"), log.info("msg", data)
+        if let Some(res) = receiver.as_resource() {
+            match res.type_name.as_str() {
+                // trace.set_attribute(key, val) / trace.add_event(name, data) / trace.set_status(status)
+                "TelemetryNs_trace" => {
+                    let builtin_name = match method_name {
+                        "set_attribute" => "__telemetry_active_set_attribute",
+                        "add_event" => "__telemetry_active_add_event",
+                        "set_status" => "__telemetry_active_set_status",
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "trace namespace has no method '{other}'"
+                            )));
+                        }
+                    };
+                    return call_builtin(builtin_name, args)
+                        .await
+                        .ok_or_else(|| {
+                            RuntimeControl::Error(format!("{builtin_name} returned None"))
+                        })?
+                        .map_err(RuntimeControl::Error);
+                }
+
+                // metric.counter("name") / metric.histogram("name") / metric.gauge("name")
+                // Returns a MetricHandle resource so .inc() / .record() / .set() can be chained
+                "TelemetryNs_metric" => {
+                    let metric_name = args
+                        .first()
+                        .and_then(|v| v.as_str_val())
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    let handle_type = match method_name {
+                        "counter" => "MetricCounter",
+                        "histogram" => "MetricHistogram",
+                        "gauge" => "MetricGauge",
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "metric namespace has no method '{other}'"
+                            )));
+                        }
+                    };
+                    let mut fields = HashMap::new();
+                    fields.insert(Arc::from("name"), Value::str(&metric_name));
+                    return Ok(Value::resource(crate::runtime::value::ResourceDef {
+                        type_name: handle_type.to_string(),
+                        fields: crate::runtime::value::GcCell::new(fields),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
+                // log.info(msg, data) / log.warn(...) / log.error(...) / log.debug(...)
+                "TelemetryNs_log" => {
+                    let level = match method_name {
+                        "info" => "info",
+                        "warn" => "warn",
+                        "error" => "error",
+                        "debug" => "debug",
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "log namespace has no method '{other}'"
+                            )));
+                        }
+                    };
+                    let mut log_args = vec![Value::str(level)];
+                    log_args.extend_from_slice(args);
+                    return call_builtin("__telemetry_log", &log_args)
+                        .await
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("__telemetry_log returned None".to_string())
+                        })?
+                        .map_err(RuntimeControl::Error);
+                }
+
+                // MetricCounter.inc() / MetricCounter.inc(amount) / MetricCounter.inc({labels})
+                "MetricCounter" => {
+                    let metric_name = {
+                        let fields = res.fields.lock().unwrap();
+                        fields
+                            .get("name")
+                            .and_then(|v| v.as_str_val())
+                            .map(|s| s.to_string())
+                            .unwrap_or_default()
+                    };
+                    match method_name {
+                        "inc" => {
+                            // .inc() → amount=1, no labels
+                            // .inc(amount) → amount=N, no labels
+                            // .inc({labels}) → amount=1, with labels
+                            let mut builtin_args = vec![Value::str(&metric_name)];
+                            if let Some(first) = args.first() {
+                                if first.as_map().is_some() {
+                                    // .inc({labels}) → name, 1, labels
+                                    builtin_args.push(Value::number(1.0));
+                                    builtin_args.push(first.clone());
+                                } else {
+                                    builtin_args.extend_from_slice(args);
+                                }
+                            }
+                            return call_builtin("__telemetry_counter_inc", &builtin_args)
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "__telemetry_counter_inc returned None".to_string(),
+                                    )
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "counter has no method '{other}'"
+                            )));
+                        }
+                    }
+                }
+
+                // MetricHistogram.record(value)
+                "MetricHistogram" => {
+                    let metric_name = {
+                        let fields = res.fields.lock().unwrap();
+                        fields
+                            .get("name")
+                            .and_then(|v| v.as_str_val())
+                            .map(|s| s.to_string())
+                            .unwrap_or_default()
+                    };
+                    match method_name {
+                        "record" => {
+                            let mut builtin_args = vec![Value::str(&metric_name)];
+                            builtin_args.extend_from_slice(args);
+                            return call_builtin("__telemetry_histogram_record", &builtin_args)
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "__telemetry_histogram_record returned None".to_string(),
+                                    )
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "histogram has no method '{other}'"
+                            )));
+                        }
+                    }
+                }
+
+                // MetricGauge.set(value)
+                "MetricGauge" => {
+                    let metric_name = {
+                        let fields = res.fields.lock().unwrap();
+                        fields
+                            .get("name")
+                            .and_then(|v| v.as_str_val())
+                            .map(|s| s.to_string())
+                            .unwrap_or_default()
+                    };
+                    match method_name {
+                        "set" => {
+                            let mut builtin_args = vec![Value::str(&metric_name)];
+                            builtin_args.extend_from_slice(args);
+                            return call_builtin("__telemetry_gauge_set", &builtin_args)
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "__telemetry_gauge_set returned None".to_string(),
+                                    )
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "gauge has no method '{other}'"
+                            )));
+                        }
+                    }
+                }
+
+                // sh.exec("cmd arg1 arg2") — run command, return ShellResult
+                "ShNs" => match method_name {
+                    "exec" => {
+                        use crate::runtime::value::ShellResultData;
+                        let cmd_str = args
+                            .first()
+                            .and_then(|v| v.as_str_val())
+                            .map(|s| s.to_string())
+                            .unwrap_or_default();
+                        let words: Vec<&str> = cmd_str.split_whitespace().collect();
+                        if words.is_empty() {
+                            return Ok(Value::shell_result(ShellResultData {
+                                ok: true,
+                                code: 0,
+                                stdout: String::new(),
+                                stderr: String::new(),
+                            }));
+                        }
+                        let output = tokio::process::Command::new(words[0])
+                            .args(&words[1..])
+                            .output()
+                            .await
+                            .map_err(|e| RuntimeControl::Error(format!("sh.exec: {e}")))?;
+                        let code = output.status.code().unwrap_or(-1) as i64;
+                        return Ok(Value::shell_result(ShellResultData {
+                            ok: output.status.success(),
+                            code,
+                            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                        }));
+                    }
+                    other => {
+                        return Err(RuntimeControl::Error(format!(
+                            "sh namespace has no method '{other}'"
+                        )));
+                    }
+                },
+
+                // ── mail namespace: mail.send(msg) / mail.enqueue(msg) ──────
+                // `mail` resolves to a MailNs resource; method calls are lowered here.
+                "MailNs" => {
+                    let config_name = "default".to_string();
+                    let builtin = match method_name {
+                        "send" => "__mail_send",
+                        "enqueue" => "__mail_enqueue",
+                        "clear_sent" => "__mail_clear_sent",
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "mail namespace has no method '{other}'. \
+                                 Use mail.send(msg), mail.enqueue(msg), or mail.clear_sent()."
+                            )));
+                        }
+                    };
+                    let full_args = if builtin == "__mail_clear_sent" {
+                        vec![]
+                    } else {
+                        let mut a = vec![Value::str(&config_name)];
+                        a.extend_from_slice(args);
+                        a
+                    };
+                    return call_builtin(builtin, &full_args)
+                        .await
+                        .ok_or_else(|| RuntimeControl::Error(format!("{builtin} returned None")))?
+                        .map_err(RuntimeControl::Error);
+                }
+
+                // ── MailClient: mail.<name>.send(msg) / mail.<name>.enqueue(msg) ──
+                "MailClient" => {
+                    let config_name = {
+                        let fields = res.fields.lock().unwrap();
+                        fields
+                            .get("config_name")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_else(|| "default".to_string())
+                    };
+                    let builtin = match method_name {
+                        "send" => "__mail_send",
+                        "enqueue" => "__mail_enqueue",
+                        "clear_sent" => "__mail_clear_sent",
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "mail client '{}' has no method '{other}'. \
+                                 Use .send(msg), .enqueue(msg), or .clear_sent().",
+                                config_name
+                            )));
+                        }
+                    };
+                    let full_args = if builtin == "__mail_clear_sent" {
+                        vec![]
+                    } else {
+                        let mut a = vec![Value::str(&config_name)];
+                        a.extend_from_slice(args);
+                        a
+                    };
+                    return call_builtin(builtin, &full_args)
+                        .await
+                        .ok_or_else(|| RuntimeControl::Error(format!("{builtin} returned None")))?
+                        .map_err(RuntimeControl::Error);
+                }
+
+                // ── MailIncomingSource: mail.incoming.<source>.inject(msg) / .fetch() ──
+                "MailIncomingSource" => {
+                    let (config_name, source) = {
+                        let fields = res.fields.lock().unwrap();
+                        let cn = fields
+                            .get("config_name")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_else(|| "default".to_string());
+                        let src = fields
+                            .get("source")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_default();
+                        (cn, src)
+                    };
+                    match method_name {
+                        "inject" => {
+                            let full_args = vec![
+                                Value::str(&config_name),
+                                Value::str(&source),
+                                args.first().cloned().unwrap_or_else(Value::null),
+                            ];
+                            return call_builtin("__mail_inject", &full_args)
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error("__mail_inject returned None".into())
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        "fetch" => {
+                            let full_args = vec![Value::str(&config_name), Value::str(&source)];
+                            return call_builtin("__mail_fetch", &full_args)
+                                .await
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error("__mail_fetch returned None".into())
+                                })?
+                                .map_err(RuntimeControl::Error);
+                        }
+                        other => {
+                            return Err(RuntimeControl::Error(format!(
+                                "mail.incoming.{source} has no method '{other}'. \
+                                 Use .inject(msg) or .fetch()."
+                            )));
+                        }
+                    }
+                }
+
+                // ── ConfigServiceNs: database.query(...) (default config) ──
+                "ConfigServiceNs" => {
+                    let kind = {
+                        let fields = res.fields.lock().unwrap();
+                        fields
+                            .get("kind")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_default()
+                    };
+                    return Self::dispatch_config_method(&kind, "default", method_name, args).await;
+                }
+
+                // ── ConfigServiceClient: database.reports.query(...) ──
+                "ConfigServiceClient" => {
+                    let (kind, config_name) = {
+                        let fields = res.fields.lock().unwrap();
+                        let kind = fields
+                            .get("kind")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_default();
+                        let name = fields
+                            .get("config_name")
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_else(|| "default".to_string());
+                        (kind, name)
+                    };
+                    return Self::dispatch_config_method(&kind, &config_name, method_name, args)
+                        .await;
+                }
+
+                _ => {}
+            }
+        }
+
+        // ── ShellResult member access ──────────────────────────────
+        if let Some(r) = receiver.as_shell_result() {
+            let val = match method_name {
+                "ok" => Value::bool_(r.ok),
+                "code" => Value::number(r.code as f64),
+                "stdout" => Value::str(&r.stdout),
+                "stderr" => Value::str(&r.stderr),
+                other => {
+                    return Err(RuntimeControl::Error(format!(
+                        "shell_result has no method '{other}'"
+                    )));
+                }
+            };
+            return Ok(val);
+        }
+
         // Fallback: builtin methods (string, list, map, number methods)
         crate::runtime::value_methods::call_method(receiver, method_name, args)
             .map_err(RuntimeControl::Error)
+    }
+
+    /// Dispatch a method call on a config service (database.query, cache.get, etc.).
+    async fn dispatch_config_method(
+        kind: &str,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let svc = crate::runtime::config_registry::get(kind, config_name).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "No config '{kind}' with name '{config_name}' registered. \
+                 Did you forget to declare `config {kind} {} {{ ... }}`?",
+                if config_name == "default" {
+                    "".to_string()
+                } else {
+                    config_name.to_string()
+                }
+            ))
+        })?;
+
+        match kind {
+            "database" => Self::dispatch_database_method(&svc, config_name, method, args).await,
+            "cache" => Self::dispatch_cache_method(&svc, config_name, method, args).await,
+            "queue" => Self::dispatch_queue_method(&svc, config_name, method, args).await,
+            "storage" => Self::dispatch_storage_method(&svc, config_name, method, args).await,
+            other => Err(RuntimeControl::Error(format!(
+                "Config kind '{other}' has no built-in methods. \
+                 Use a custom driver or check the kind name."
+            ))),
+        }
+    }
+
+    /// Database config service methods: query, execute, transaction
+    async fn dispatch_database_method(
+        svc: &crate::runtime::config_registry::ConfigService,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let driver = svc.driver().unwrap_or("sqlite");
+
+        match driver {
+            "sqlite" => {
+                // Delegate to existing SQLite builtins
+                let db_path = svc
+                    .get_str("path")
+                    .or_else(|| svc.get_str("url"))
+                    .unwrap_or(":memory:");
+
+                match method {
+                    "query" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "database.query() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+
+                        crate::runtime::builtins::db::sqlite::config_query(
+                            config_name,
+                            db_path,
+                            &sql,
+                            &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)
+                    }
+                    "execute" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "database.execute() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+
+                        crate::runtime::builtins::db::sqlite::config_execute(
+                            config_name,
+                            db_path,
+                            &sql,
+                            &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)
+                    }
+                    other => Err(RuntimeControl::Error(format!(
+                        "database '{}' has no method '{other}'. Available: query, execute",
+                        config_name
+                    ))),
+                }
+            }
+            "postgres" | "mysql" => {
+                // Not yet implemented — provide a clear error message
+                Err(RuntimeControl::Error(format!(
+                    "Database driver '{driver}' is not yet implemented. \
+                     Currently supported: sqlite"
+                )))
+            }
+            other => Err(RuntimeControl::Error(format!(
+                "Unknown database driver '{other}'. Supported: sqlite, postgres, mysql"
+            ))),
+        }
+    }
+
+    /// Cache config service methods: get, set, del, has, clear, keys
+    async fn dispatch_cache_method(
+        svc: &crate::runtime::config_registry::ConfigService,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let driver = svc.driver().unwrap_or("memory");
+
+        match driver {
+            "memory" => match method {
+                "get" => {
+                    let key = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("cache.get() requires a string key".into())
+                        })?;
+                    Ok(crate::runtime::config_drivers::memory_cache::get(
+                        config_name,
+                        &key,
+                    ))
+                }
+                "set" => {
+                    let key = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("cache.set() requires a string key".into())
+                        })?;
+                    let value = args.get(1).cloned().unwrap_or(Value::null());
+                    let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
+                    crate::runtime::config_drivers::memory_cache::set(
+                        config_name,
+                        &key,
+                        value,
+                        ttl_ms,
+                    );
+                    Ok(Value::null())
+                }
+                "del" | "delete" => {
+                    let key = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("cache.del() requires a string key".into())
+                        })?;
+                    let removed =
+                        crate::runtime::config_drivers::memory_cache::del(config_name, &key);
+                    Ok(Value::bool_(removed))
+                }
+                "has" => {
+                    let key = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("cache.has() requires a string key".into())
+                        })?;
+                    Ok(Value::bool_(
+                        crate::runtime::config_drivers::memory_cache::has(config_name, &key),
+                    ))
+                }
+                "clear" => {
+                    crate::runtime::config_drivers::memory_cache::clear(config_name);
+                    Ok(Value::null())
+                }
+                "keys" => Ok(crate::runtime::config_drivers::memory_cache::keys(
+                    config_name,
+                )),
+                other => Err(RuntimeControl::Error(format!(
+                    "cache '{}' has no method '{other}'. Available: get, set, del, has, clear, keys",
+                    config_name
+                ))),
+            },
+            "redis" | "memcached" => Err(RuntimeControl::Error(format!(
+                "Cache driver '{driver}' is not yet implemented. Currently supported: memory"
+            ))),
+            other => Err(RuntimeControl::Error(format!(
+                "Unknown cache driver '{other}'. Supported: memory, redis, memcached"
+            ))),
+        }
+    }
+
+    /// Queue config service methods: publish, subscribe, count
+    async fn dispatch_queue_method(
+        svc: &crate::runtime::config_registry::ConfigService,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let driver = svc.driver().unwrap_or("memory");
+
+        match driver {
+            "memory" => match method {
+                "publish" | "push" => {
+                    let topic = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("queue.publish() requires a topic string".into())
+                        })?;
+                    let payload = args.get(1).cloned().unwrap_or(Value::null());
+                    crate::runtime::config_drivers::memory_queue::publish(
+                        config_name,
+                        &topic,
+                        payload,
+                    );
+                    Ok(Value::null())
+                }
+                "pop" => {
+                    let topic = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("queue.pop() requires a topic string".into())
+                        })?;
+                    Ok(crate::runtime::config_drivers::memory_queue::pop(
+                        config_name,
+                        &topic,
+                    ))
+                }
+                "count" | "len" => {
+                    let topic = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error("queue.count() requires a topic string".into())
+                        })?;
+                    Ok(Value::number(
+                        crate::runtime::config_drivers::memory_queue::count(config_name, &topic)
+                            as f64,
+                    ))
+                }
+                "clear" => {
+                    let topic = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()));
+                    crate::runtime::config_drivers::memory_queue::clear(
+                        config_name,
+                        topic.as_deref(),
+                    );
+                    Ok(Value::null())
+                }
+                other => Err(RuntimeControl::Error(format!(
+                    "queue '{}' has no method '{other}'. Available: publish, pop, count, clear",
+                    config_name
+                ))),
+            },
+            other => Err(RuntimeControl::Error(format!(
+                "Unknown queue driver '{other}'. Supported: memory"
+            ))),
+        }
+    }
+
+    /// Storage config service methods: read, write, delete, exists, list
+    async fn dispatch_storage_method(
+        svc: &crate::runtime::config_registry::ConfigService,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let driver = svc.driver().unwrap_or("local");
+
+        match driver {
+            "local" => {
+                let base_path = svc.get_str("path").unwrap_or("./storage");
+                match method {
+                    "read" => {
+                        let file_path = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("storage.read() requires a file path".into())
+                            })?;
+                        crate::runtime::config_drivers::local_storage::read(base_path, &file_path)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    "write" => {
+                        let file_path = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("storage.write() requires a file path".into())
+                            })?;
+                        let content = args
+                            .get(1)
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "storage.write() requires content as second argument".into(),
+                                )
+                            })?;
+                        crate::runtime::config_drivers::local_storage::write(
+                            base_path, &file_path, &content,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)
+                    }
+                    "delete" | "del" => {
+                        let file_path = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "storage.delete() requires a file path".into(),
+                                )
+                            })?;
+                        crate::runtime::config_drivers::local_storage::delete(base_path, &file_path)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    "exists" => {
+                        let file_path = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "storage.exists() requires a file path".into(),
+                                )
+                            })?;
+                        Ok(Value::bool_(
+                            crate::runtime::config_drivers::local_storage::exists(
+                                base_path, &file_path,
+                            ),
+                        ))
+                    }
+                    "list" => {
+                        let dir_path = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_else(|| ".".to_string());
+                        crate::runtime::config_drivers::local_storage::list(base_path, &dir_path)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    other => Err(RuntimeControl::Error(format!(
+                        "storage '{}' has no method '{other}'. Available: read, write, delete, exists, list",
+                        config_name
+                    ))),
+                }
+            }
+            "s3" | "gcs" | "azure_blob" => Err(RuntimeControl::Error(format!(
+                "Storage driver '{driver}' is not yet implemented. Currently supported: local"
+            ))),
+            other => Err(RuntimeControl::Error(format!(
+                "Unknown storage driver '{other}'. Supported: local, s3, gcs, azure_blob"
+            ))),
+        }
     }
 
     fn dispatch_ws_socket_method(
@@ -4494,6 +5679,62 @@ impl Executor {
             }
         }
     }
+
+    /// Execute a shell command from `sh$"..."` or one line of `shell {}`.
+    /// Parts alternate: Str("literal ") / Expr(interpolated).
+    /// Str parts are split on whitespace into multiple argv words;
+    /// Expr parts become a single atomic argument (no splitting).
+    async fn eval_sh_cmd(
+        &mut self,
+        parts: &[crate::compiler::ast::Expr],
+        _opts: &crate::compiler::ast::ShCmdOpts,
+    ) -> Result<Value, RuntimeControl> {
+        use crate::runtime::value::ShellResultData;
+
+        // Build argv
+        let mut argv: Vec<String> = Vec::new();
+        for part in parts {
+            match &part.kind {
+                ExprKind::Str(s) => {
+                    for word in s.split_whitespace() {
+                        argv.push(word.to_string());
+                    }
+                }
+                _ => {
+                    let val = self.eval_expr(part).await?;
+                    argv.push(val.stringify());
+                }
+            }
+        }
+
+        if argv.is_empty() {
+            return Ok(Value::shell_result(ShellResultData {
+                ok: true,
+                code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            }));
+        }
+
+        let program = argv.remove(0);
+        let output = tokio::process::Command::new(&program)
+            .args(&argv)
+            .output()
+            .await
+            .map_err(|e| RuntimeControl::Error(format!("sh: failed to start {program:?}: {e}")))?;
+
+        let code = output.status.code().unwrap_or(-1) as i64;
+        let ok = output.status.success();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+        Ok(Value::shell_result(ShellResultData {
+            ok,
+            code,
+            stdout,
+            stderr,
+        }))
+    }
 }
 
 fn eval_binary(op: &BinOp, l: Value, r: Value) -> Result<Value, RuntimeControl> {
@@ -4558,6 +5799,28 @@ fn num_cmp(l: Value, r: Value, f: fn(f64, f64) -> bool) -> Result<Value, Runtime
 
 fn eq_val(a: &Value, b: &Value) -> bool {
     a == b
+}
+
+/// Rule C deep-copy: re-allocate every heap value (lists, maps, *and*
+/// strings) so the store's private state cannot be aliased by route-level
+/// references.  Strings must also be re-allocated because the original may
+/// be arena-backed; a simple `clone()` would copy the arena pointer, which
+/// becomes dangling after `arena_reset`.
+fn deep_copy_value(v: &Value) -> Value {
+    if let Some(list) = v.as_list() {
+        let copied: Vec<Value> = list.iter().map(|item| deep_copy_value(item)).collect();
+        Value::list(copied)
+    } else if let Some(map) = v.as_map() {
+        let mut copied = HashMap::new();
+        for (k, val) in map.iter() {
+            copied.insert(k.clone(), deep_copy_value(val));
+        }
+        Value::map(copied)
+    } else if let Some(s) = v.as_str_val() {
+        Value::str(s)
+    } else {
+        v.clone()
+    }
 }
 
 fn truthy(v: &Value) -> bool {

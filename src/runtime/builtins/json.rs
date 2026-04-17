@@ -121,6 +121,20 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
         ValueKind::Response(_) => return Err("json() cannot serialize Response".into()),
         ValueKind::Stream(_) => return Err("json() cannot serialize Stream".into()),
         ValueKind::Lambda(_) => return Err("json() cannot serialize Lambda".into()),
+        ValueKind::Store(_) => return Err("json() cannot serialize Store".into()),
+        ValueKind::ShellResult(r) => {
+            // Serialize as { ok, code, stdout, stderr }
+            buf.push_str("{\"ok\":");
+            buf.push_str(if r.ok { "true" } else { "false" });
+            buf.push_str(",\"code\":");
+            use std::fmt::Write as FmtWrite;
+            let _ = write!(buf, "{}", r.code);
+            buf.push_str(",\"stdout\":\"");
+            escape_json_to(&r.stdout, buf);
+            buf.push_str("\",\"stderr\":\"");
+            escape_json_to(&r.stderr, buf);
+            buf.push_str("\"}");
+        }
         ValueKind::LazyStream(ls) => {
             // Materialize the LazyStream source and serialize as a JSON array.
             // The source is always a list when produced by parallel().
@@ -136,6 +150,12 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
             } else {
                 return Err("json() cannot serialize LazyStream with non-list source".into());
             }
+        }
+        ValueKind::Bytes(b) => {
+            // Serialize bytes as a hex string (safe, lossless, JSON-compatible)
+            buf.push('"');
+            buf.push_str(&hex::encode(b));
+            buf.push('"');
         }
     }
     Ok(())

@@ -11,7 +11,7 @@ event Payment {
 
   // 1️⃣ Receipt / notification
   on (p) {
-   // sleep(3000) // simulate async work like sending an email
+    // sleep(3000) // simulate async work like sending an email
     print($"receipt: payment={p.id} {p.amount} {p.currency}")
   }
 
@@ -22,14 +22,19 @@ event Payment {
 
   // 3️⃣ Analytics pipeline
   on (p) |> filter(x => x.amount > 0)
-    |> map(p => {
-         id: p.id,
-         cents: p.amount * 100,
-         currency: p.currency
-       })
+    |> map(p => ({id: p.id, cents: p.amount * 100, currency: p.currency }))
     |> each(x => print($"revenue +{x.cents} cents ({x.currency})"))
 }
 
+
+event TaskCreated {
+  on (e) where 3 <= e.priority < 5 {
+    print($"critical task: {e.title} (priority {e.priority})")
+  }
+  on (e) where e.priority >= 5 {
+    print($"urgent task: {e.title} (priority {e.priority})")
+  }
+}
 
 // ======================================
 // HTTP entrypoints
@@ -37,13 +42,15 @@ event Payment {
 
 server {
   // Payment API endpoint
-  post "/payments" {
+  post "/payments" (req) {
+    let body = req.body
+
     emit Payment {
-      id: body.id ?? "unknown",
-      user_id: body.user_id ?? "unknown",
-      amount: to_number(body.amount ?? "0") catch => 0,
-      currency: body.currency ?? "EUR",
-      method: body.method ?? null
+      id: req.body.id ?? "unknown",
+      user_id: req.body.user_id ?? "unknown",
+      amount: to_number(req.body.amount ?? "0") catch => 0,
+      currency: req.body.currency ?? "EUR",
+      method: req.body.method ?? null
     }
 
     return json({ ok: true }, 201)
@@ -64,4 +71,21 @@ server {
     return text("payment emitted")
   }
 
+  get "/tast-critical" {
+    emit TaskCreated {
+      title: "Fix production bug",
+      priority: 4
+    }
+    return text("critical task emitted")
+  }
+
+  get "/task-urgent" {
+    emit TaskCreated {
+      title: "Database migration",
+      priority: 7
+    }
+
+    let x = 1
+    return text("urgent task emitted")
+  }
 }

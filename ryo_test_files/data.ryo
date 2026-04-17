@@ -1,5 +1,4 @@
 // ─── Test: Data Structures ───────────────────────────────────
-
 server {
 
   // Objects
@@ -7,24 +6,28 @@ server {
     let user = {
       name: "Ada",
       age: 30,
-      address: {
-        city: "London",
-        country: "UK"
-      }
+      addresses: [
+        { type: "home", city: "London" },
+        { type: "work", city: "New York" }
+      ]
     }
-    return json({
-      name: user.name,
-      city: user.address.city
+
+    //TODO: UNSTABLE JSON
+    return json( {
+        name: user.name,
+        city: user.addresses[0].city,
+        age: user.age,
+        bug: (0.1 * 0.2).round()
     })
   }
 
   // Arrays
   get "/array" {
     let nums = [10, 20, 30, 40, 50]
-    return json({
-      first: nums[0],
-      last: nums[4],
-      count: 5
+    return json( {
+        first: nums[0],
+        last: nums[4],
+        count: 5
     })
   }
 
@@ -40,9 +43,9 @@ server {
     let first_user = data.users[0]
     let first_tag = first_user.tags[0]
 
-    return json({
-      user: first_user.name,
-      tag: first_tag
+    return json( {
+        user: first_user.name,
+        tag: first_tag
     })
   }
 
@@ -59,9 +62,9 @@ server {
       total = total + order.amount
     }
 
-    return json({
-      count: 3,
-      total: total
+    return json( {
+        count: 3,
+        total: total
     })
   }
 }

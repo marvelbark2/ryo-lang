@@ -248,7 +248,7 @@ server {
 
   // ✅ Use state immutably, pass deps explicitly
   get "/health" {
-    return json({ status: "ok", version: version })
+    return json({ status: "ok", version: state.version })
   }
 
   // ✅ Pure data routes

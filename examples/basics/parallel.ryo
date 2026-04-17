@@ -1,0 +1,131 @@
+// ─── Parallel Execution ───────────────────────────────────────
+// Two forms of parallelism in Ryo:
+//
+//   1. parallel { } block — concurrent fan-out, named bindings
+//   2. parallel(collection, ...) { } — concurrent map over a list
+//
+// Run:  ryo run examples/basics/parallel.ryo
+// Test: curl http://localhost:8080/profile/42
+//       curl http://localhost:8080/batch
+//       curl http://localhost:8080/ordered
+
+// ── Helpers (simulate async work) ────────────────────────────
+
+fn fetch_user(id) {
+  sleep(100)
+  return { id: id, name: "User ${id}", active: true }
+}
+
+fn fetch_stats(id) {
+  sleep(150)
+  return { user_id: id, orders: 12, total: 349.99 }
+}
+
+// ── Form 1: parallel { } block ────────────────────────────────
+// All branches start at the same time.
+// Execution waits until ALL named branches complete.
+//
+//   x = expr  — wait for result, bind to x      (join)
+//   _ = expr  — wait for result, discard         (join, void)
+//   expr      — fire and forget, do NOT wait     (detach)
+//
+// Elapsed time ≈ max(branch durations), not their sum.
+
+fn get_profile(user_id) {
+  parallel {
+    user  = fetch_user(user_id)    // join: wait and capture
+    stats = fetch_stats(user_id)   // join: wait and capture
+  }
+  // Both complete before this line. ~150 ms, not 250 ms.
+  return { user: user, stats: stats }
+}
+
+// ── Form 2: parallel(collection) { item => } ─────────────────
+// Runs the body concurrently for each item in the collection.
+//
+//   limit       — max concurrent workers (required)
+//   keep_order  — preserve input order in output (default: true)
+//
+// emit inside the body adds a result to the output array.
+// Items that never emit are omitted from the output.
+
+fn process_batch(items) {
+  let results = parallel(items, limit: 4, keep_order: false) { item =>
+    sleep(item.delay)
+    emit { id: item.id, result: item.value * 2 }
+  }
+  return results
+}
+
+fn evens_only(numbers) {
+  // Conditionally emit — odd items produce no output
+  let evens = parallel(numbers, limit: 8, keep_order: true) { n =>
+    if n % 2 == 0 {
+      emit { value: n, squared: n * n }
+    }
+  }
+  return evens
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  // Fan-out: two concurrent fetches merged into one response
+  get "/profile/{id}" {
+    let start = clock()
+    let data = get_profile(id)
+    let elapsed = clock() - start
+    return json({ data: data, elapsed_ms: elapsed })
+  }
+
+  // Concurrent map: unordered output, fastest items first
+  get "/batch" {
+    let items = [
+      { id: 1, value: 10, delay: 200 },
+      { id: 2, value: 20, delay: 50  },
+      { id: 3, value: 30, delay: 120 }
+    ]
+    let start = clock()
+    let results = parallel(items, limit: 3, keep_order: false) { item =>
+      sleep(item.delay)
+      emit { id: item.id, result: item.value * 2 }
+    }
+    let elapsed = clock() - start
+    return json({ results: results, elapsed_ms: elapsed })
+  }
+
+  // Concurrent map: ordered output preserves input order
+  get "/ordered" {
+    let items = [
+      { id: 1, value: 10, delay: 200 },
+      { id: 2, value: 20, delay: 50  },
+      { id: 3, value: 30, delay: 120 }
+    ]
+    let results = parallel(items, limit: 3, keep_order: true) { item =>
+      sleep(item.delay)
+      emit { id: item.id, result: item.value * 2 }
+    }
+    return json(results)
+  }
+
+  // Filter via emit: only even numbers reach the output
+  get "/evens" {
+    let nums = [1, 2, 3, 4, 5, 6, 7, 8]
+    let results = evens_only(nums)
+    return json(results)
+  }
+
+  // Serial control: limit: 1 forces sequential execution
+  get "/serial" {
+    let items = [
+      { id: 1, delay: 100 },
+      { id: 2, delay: 80  },
+      { id: 3, delay: 60  }
+    ]
+    let results = parallel(items, limit: 1, keep_order: true) { item =>
+      sleep(item.delay)
+      emit { id: item.id, done: true }
+    }
+    return json(results)
+  }
+}

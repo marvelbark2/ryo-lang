@@ -1,29 +1,30 @@
+use super::Builtin;
 use super::json::to_json;
 use crate::runtime::value::{Response, Value};
 
-pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
-    match name {
-        "clock" => {
+pub fn call(b: Builtin, args: &[Value]) -> Option<Result<Value, String>> {
+    match b {
+        Builtin::Clock => {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap();
             Some(Ok(Value::number(now.as_secs_f64())))
         }
-        "print" => {
+        Builtin::Print => {
             for arg in args {
                 print!("{} ", arg.stringify());
             }
             println!();
             Some(Ok(Value::null()))
         }
-        "dprint" => {
+        Builtin::Dprint => {
             for arg in args {
                 print!("{:?} ", arg);
             }
             println!();
             Some(Ok(Value::null()))
         }
-        "text" => {
+        Builtin::Text => {
             if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
                 let mut resp = Response::text(s);
                 if let Some(code) = args.get(1).and_then(|v| v.as_number()) {
@@ -34,7 +35,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             Some(Err("text() expects string".into()))
         }
 
-        "redirect" => {
+        Builtin::Redirect => {
             if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
                 println!("[Parser] Redirecting to {}", s);
                 let mut resp = Response::redirect(s);
@@ -45,7 +46,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(Err("redirect() expects string".into()))
         }
-        "json" => {
+        Builtin::Json => {
             if let Some(v) = args.first() {
                 if v.as_stream().is_some() {
                     // True streams (generator-based) need streaming serialization
@@ -63,7 +64,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(Err("json() expects value".into()))
         }
-        "to_number" => {
+        Builtin::ToNumber => {
             if let Some(s) = args.first().and_then(|v| v.as_str_val()) {
                 match s.parse::<f64>() {
                     Ok(n) => return Some(Ok(Value::number(n))),
@@ -74,21 +75,49 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(Err("to_number() expects string".into()))
         }
-        "range" => call_range(args),
-        // "sleep" is handled asynchronously in builtins/mod.rs via tokio::time::sleep.
-        "raw" => {
+        Builtin::Range => call_range(args),
+        Builtin::Raw => {
             if let Some(s) = args.first() {
                 return Some(Ok(Value::html(s.stringify())));
             }
             Some(Err("raw() expects a value".into()))
         }
-        "gc" => {
+        Builtin::Gc => {
             let collected = crate::runtime::gc::collect_cycles();
             Some(Ok(Value::number(collected as f64)))
         }
-        "gc_count" => {
+        Builtin::GcCount => {
             let count = crate::runtime::gc::container_count();
             Some(Ok(Value::number(count as f64)))
+        }
+        Builtin::Env => {
+            let key = match args.first().and_then(|v| v.as_str_val()) {
+                Some(k) => k.to_string(),
+                None => return Some(Err("env() expects a string key".into())),
+            };
+            match std::env::var(&key) {
+                Ok(val) => Some(Ok(Value::str(&val))),
+                Err(_) => {
+                    // Check fallback argument
+                    if let Some(fallback) = args.get(1) {
+                        Some(Ok(fallback.clone()))
+                    } else {
+                        Some(Ok(Value::null()))
+                    }
+                }
+            }
+        }
+        Builtin::Secret => {
+            // For now, secrets are resolved the same way as env vars.
+            // Future: integrate with secret backends (Vault, AWS SSM, etc.)
+            let key = match args.first().and_then(|v| v.as_str_val()) {
+                Some(k) => k.to_string(),
+                None => return Some(Err("secret() expects a string key".into())),
+            };
+            match std::env::var(&key) {
+                Ok(val) => Some(Ok(Value::str(&val))),
+                Err(_) => Some(Ok(Value::null())),
+            }
         }
         _ => None,
     }

@@ -1,0 +1,391 @@
+// ─── Telemetry Full Showcase ──────────────────────────────────
+//
+// Demonstrates EVERY telemetry feature in one server:
+//
+//  ┌── Auto-instrumentation (zero-code) ──────────────────────┐
+//  │  • telemetry {} block with all config options             │
+//  │  • resource attributes (service version, environment)     │
+//  │  • Middleware spans (short-circuit detection)              │
+//  │  • Provider spans (reject detection)                      │
+//  │  • Route handler spans with status codes                  │
+//  │  • Framework Overhead span (math gap fix)                 │
+//  │  • Per-request trace_id in tree header + log lines        │
+//  └──────────────────────────────────────────────────────────┘
+//
+//  ┌── Spec-compliant manual instrumentation ─────────────────┐
+//  │  • trace "Name" { body } — lexically-scoped spans        │
+//  │  • trace.set_attribute(key, val) on active span           │
+//  │  • trace.add_event(name, data) for span events            │
+//  │  • metric.counter("name").inc()                           │
+//  │  • metric.histogram("name").record(val)                   │
+//  │  • metric.gauge("name").set(val)                          │
+//  │  • log.info("msg", data) / log.warn / log.error           │
+//  │  • metrics_snapshot() to expose collected metrics          │
+//  └──────────────────────────────────────────────────────────┘
+//
+// Run:
+//   cargo run -- run ryo_test_files/telemetry_server_test.ryo
+//
+// Test with curl:
+//   curl http://localhost:3000/health
+//   curl http://localhost:3000/api/users
+//   curl http://localhost:3000/api/users/1
+//   curl http://localhost:3000/api/users/999
+//   curl -X POST http://localhost:3000/api/orders \
+//        -H "Content-Type: application/json" \
+//        -d '{"item":"widget","qty":3}'
+//   curl -X POST http://localhost:3000/api/orders \
+//        -H "Content-Type: application/json" \
+//        -d '{"item":"gadget","qty":0}'
+//   curl http://localhost:3000/api/orders
+//   curl http://localhost:3000/api/slow
+//   curl http://localhost:3000/api/dashboard
+//   curl http://localhost:3000/api/metrics
+//   curl http://localhost:3000/api/admin/config  (no auth → 401)
+//   curl -H "Authorization: Bearer tok_123" http://localhost:3000/api/admin/config
+//   curl http://localhost:3000/stats
+//
+// ──────────────────────────────────────────────────────────────
+
+// ── Import only metrics_snapshot (everything else uses spec API) ──
+// Auto-instrumentation needs ZERO imports. The trace/metric/log
+// namespaces are built-in to the language. Only metrics_snapshot
+// is still from the stdlib for the /api/metrics endpoint.
+
+import { metrics_snapshot } from "std/telemetry"
+
+
+// ── Types ─────────────────────────────────────────────────────
+
+type OrderBody { item: string, qty: number }
+
+type AuthHeaders { authorization: string }
+
+// ── Middleware (auto-traced — each gets its own span) ─────────
+
+middleware Logger {
+  // Auto-traced as "MW: Logger" — just call next()
+  next()
+}
+
+middleware CORS {
+  headers {
+    "Access-Control-Allow-Origin":  "*"
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+  }
+  next()
+}
+
+middleware RateLimit(req) {
+  next()
+}
+
+middleware AuthGate(req) {
+  // Reads the Authorization header; short-circuits with 401 if missing.
+  // Auto-traced: the tree will show "MW: AuthGate ... short-circuit" on reject.
+  if req.headers.authorization == null {
+    return json({ message: "Unauthorized" }, 401)
+  }
+  next()
+}
+
+// ── Provider (auto-traced — reject/pass detection) ────────────
+
+provide CurrentUser {
+  let token = req.headers.authorization
+  if token == null {
+    reject(401, "Missing auth token")
+  }
+  // Simulate user lookup
+  return { user_id: 42, role: "admin", name: "Alice" }
+}
+
+fn slow_computation() {
+  let total = 0
+  let i = 0
+  loop {
+    if i >= 50000 { break }
+    total = total + i
+    i = i + 1
+  }
+  return total
+}
+
+// ══════════════════════════════════════════════════════════════
+//  Server — telemetry block makes EVERYTHING automatic
+// ══════════════════════════════════════════════════════════════
+
+server {
+
+  state {
+    orders     = []
+    order_seq  = 0
+  }
+
+  // ── Full telemetry config with all options ──────────────────
+  //
+  // Auto-instruments every request with:
+  //   • Root span:       method + path + status + duration + trace_id
+  //   • MW spans:        one per middleware (short-circuit detection)
+  //   • Provider spans:  one per provider (reject detection)
+  //   • Handler span:    route handler duration
+  //   • Overhead span:   framework time (router + serialization)
+  //   • Auto-metrics:    request_count, request_duration_ms
+  //   • Trace-correlated logs: every log.info() gets trace_id injected
+  //
+  telemetry {
+    service_name: "test-api"
+    exporter: console({ file: "/tmp/ryo_auto_telemetry.log", silent: true })
+    sampling: 1.0
+    enabled: true
+
+    // Resource attributes — attached to every exported span/metric/log
+    resource: {
+      "service.version": "1.0.0"
+      "deployment.environment": "development"
+      "host.name": "localhost"
+    }
+  }
+
+  use CORS
+  use Logger
+  use RateLimit
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /health — simple liveness check
+  //  Auto: root span + 3 MW spans + handler + overhead
+  //  Manual: structured log with auto-injected trace_id
+  // ────────────────────────────────────────────────────────────
+  get "/" {
+    return text("Welcome to the Telemetry Showcase API!")
+  }
+  get "/health" {
+    log.info("Health check hit", { uptime_ms: clock() })
+    return json({ status: "ok", uptime: clock() })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/users — list all users
+  //  Manual: counter increment + histogram record
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/users" {
+    let users = [
+      { id: 1, name: "Alice", role: "admin" },
+      { id: 2, name: "Bob", role: "user" },
+      { id: 3, name: "Carol", role: "user" }
+    ]
+
+    // Business metric: track how often this endpoint is hit
+    metric.counter("app.users.list_count").inc()
+
+    log.info("Users listed", { count: users.len() })
+    return json({ data: users, count: users.len() })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/users/{user_id} — find by id
+  //  Manual: trace block wrapping the lookup + warn log on miss
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/users/{user_id}" {
+    let users = [
+      { id: "1", name: "Alice", role: "admin" },
+      { id: "2", name: "Bob", role: "user" },
+      { id: "3", name: "Carol", role: "user" }
+    ]
+
+    // Trace block: automatically creates & ends a span
+    let result = trace "User Lookup" {
+      trace.set_attribute("user_id", user_id)
+
+      let found = null
+      let i = 0
+      loop {
+        if i >= users.len() { break }
+        if users[i].id == user_id {
+          found = users[i]
+          break
+        }
+        i = i + 1
+      }
+
+      if found == null {
+        trace.set_status("error", "Not found")
+        trace.add_event("user_not_found", { searched_id: user_id })
+        log.warn("User not found", { user_id: user_id })
+        json({ message: "User not found" }, 404)
+      } else {
+        trace.set_status("ok")
+        trace.add_event("user_found", { name: found.name })
+        json({ data: found })
+      }
+    }
+
+    return result
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  POST /api/orders — create order with validation
+  //  Manual: nested trace blocks + counter + histogram + logs
+  // ────────────────────────────────────────────────────────────
+
+  post "/api/orders" body: OrderBody {
+    let result = trace "Process Order" {
+
+      // Nested trace block: validation
+      let valid = trace "Validate Order" {
+        let ok = body.qty > 0
+        if ok == false {
+          trace.set_status("error", "Invalid quantity")
+        } else {
+          trace.set_status("ok")
+        }
+        ok
+      }
+
+      if valid == false {
+        trace.set_status("error", "Validation failed")
+        metric.counter("app.orders.rejected").inc({ reason: "invalid_qty" })
+        log.error("Order rejected", { item: body.item, qty: body.qty })
+        json({ message: "Invalid quantity" }, 400)
+      } else {
+        // Nested trace block: build order
+        let order = trace "Build Order" {
+          let o = {
+            id: state.order_seq + 1,
+            item: body.item,
+            qty: body.qty,
+            total: body.qty * 9.99,
+            status: "pending"
+          }
+          trace.set_attribute("order.id", o.id)
+          trace.set_attribute("order.total", o.total)
+          trace.set_status("ok")
+          o
+        }
+
+        trace.set_status("ok")
+
+        // Business metrics
+        metric.counter("app.orders.created").inc()
+        metric.histogram("app.orders.value").record(order.total, { item: body.item })
+
+        log.info("Order created", { order_id: order.id, total: order.total })
+        json({ data: order }, 201)
+      }
+    }
+
+    return result
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/orders — list orders
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/orders" {
+    return json({ data: state.orders, count: state.orders.len() })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/slow — heavy computation
+  //  Manual: trace block for timing a computation
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/slow" {
+    let start = clock()
+    // trace block replaces the old wrap() convenience
+    let result = trace "Heavy Computation" {
+      slow_computation()
+    }
+    metric.histogram("app.slow.duration_ms").record((clock() - start) * 1000)
+
+    return json({ result: result })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/dashboard — aggregation + gauge
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/dashboard" {
+    let users = [
+      { id: 1, name: "Alice" },
+      { id: 2, name: "Bob" },
+      { id: 3, name: "Carol" }
+    ]
+
+    let stats = {
+      total_users: users.len(),
+      total_orders: state.orders.len()
+    }
+
+    // Gauge: set current inventory level
+    metric.gauge("app.inventory.users_online").set(users.len())
+
+    return json({ data: stats })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /api/metrics — expose all collected metrics as JSON
+  //  Uses metrics_snapshot() intrinsic
+  // ────────────────────────────────────────────────────────────
+
+  get "/api/metrics" {
+    let snap = metrics_snapshot()
+    return json({ data: snap })
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  /api/admin group — AuthGate middleware + CurrentUser provider
+  //  Auto: MW span with short-circuit + Provider span with ✓/✗
+  // ────────────────────────────────────────────────────────────
+
+  group "/api/admin" {
+    use AuthGate
+
+    get "/config" (user: CurrentUser) {
+      // Provider auto-traced: shows "Provider: CurrentUser ✓"
+      log.info("Admin config accessed", { user_id: user.user_id, role: user.role })
+      return json( {
+          config: { debug: false, cache_ttl: 300 },
+          accessed_by: user.name
+      })
+    }
+
+    get "/users" (user: CurrentUser) {
+      return json( {
+          admin: user.name,
+          users: [
+            { id: 1, name: "Alice" },
+            { id: 2, name: "Bob" }
+          ]
+      })
+    }
+  }
+
+  // ────────────────────────────────────────────────────────────
+  //  GET /stats — server status
+  // ────────────────────────────────────────────────────────────
+
+  get "/stats" {
+    return json( {
+        orders_count: state.orders.len(),
+        service: "test-api",
+        features: [
+          "auto-instrumentation",
+          "trace_id per request",
+          "framework overhead span",
+          "resource attributes",
+          "trace blocks (lexically-scoped spans)",
+          "trace.set_attribute / trace.add_event / trace.set_status",
+          "metric.counter / metric.histogram / metric.gauge",
+          "log.info / log.warn / log.error / log.debug",
+          "nested trace blocks (parent-child)",
+          "metrics_snapshot",
+          "provider auto-tracing",
+          "middleware short-circuit detection"
+        ]
+    })
+  }
+}

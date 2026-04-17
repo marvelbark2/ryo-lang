@@ -34,7 +34,12 @@ That's a complete, running web server with SSR. One file. No dependencies.
 
 - **Server-first** — `server { }` is a top-level primitive
 - **All HTTP methods** — `get`, `post`, `put`, `delete`, `patch`
-- **Auto-extracted params** — `:id` and `?name` become local variables
+- **Auto-extracted params** — `{id}` path params and `?name` query params become local variables
+- **WebSocket routes** — `ws "/chat/{room}" (ctx) { on open { } on text(msg) { } }` — real-time connections
+- **SSE routes** — `get sse "/feed" heartbeat 15s events: MyEvent { }` — server-sent events with heartbeat
+- **Events** — `event Name { ... on (e) { } }` + `emit` for decoupled background processing
+- **Scheduling** — `schedule { every 5s => emit ... cron "…" => emit ... }` — time-driven triggers
+- **Middleware v2** — `middleware Name { }` declarations, `group "/api" { use Auth }`, provider injection
 - **SSR HTML** — `html { }` blocks with `if`, `for`, `${expr}` inside
 - **Components** — functions that return `html { }` — no framework needed
 - **Type validation** — `type User { name: string }` + `post "/users" body: User`
@@ -42,7 +47,7 @@ That's a complete, running web server with SSR. One file. No dependencies.
 - **Null safety** — `??` null coalesce operator
 - **Pattern matching** — `match value { "a" => ... _ => ... }`
 - **Modules** — `import { auth } from "./middleware"`
-- **Lambdas** — `x => x * 2` and `(a, b) => a + b` — lightweight arrow functions
+- **Lambdas** — inline arrow functions (`x => x * 2`) for use in pipeline expressions like `map`, `filter`, and `each`
 - **Lazy streams** — `stream { emit }` and `stream fn` sugar for generators
 - **Pipeline builtins** — `map`, `filter`, `collect`, `reduce`, `sum`, `count` with `|>` chaining
 - **Lazy pipelines** — `naturals() |> map(x => x * x) |> filter(x => x > 100) |> take(5)` — lazy all the way
@@ -55,8 +60,11 @@ That's a complete, running web server with SSR. One file. No dependencies.
 # Build from source
 cargo build --release
 
-# Run a .ryo file
-./target/release/ryo-lang run app.ryo
+# Run a .ryo file (JIT-enabled server mode)
+./target/release/ryo run app.ryo
+
+# Development mode (interpreter, no JIT)
+./target/release/ryo dev app.ryo
 ```
 
 ---

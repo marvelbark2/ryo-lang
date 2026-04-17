@@ -1,5 +1,5 @@
 fn add(a, b) {
-    a + b
+  a + b
 }
 
 
@@ -9,7 +9,7 @@ server {
   }
 
   get "/health" {
-    return json({ status: "ok", version: version })
+    return json({ status: "ok", version: state.version })
   }
 
   get "/add?a&b" {
@@ -23,13 +23,13 @@ server {
 }
 
 test "this will pass" {
-    assert add(1, 1) == 2
+  assert add(1, 1) == 2
 }
 
 test "this will fail" {
-    assert add(1, 1) == 3, "1+1 should equal 3 (wrong!)"
+  assert add(1, 1) == 3, "1+1 should equal 3 (wrong!)"
 }
 
 test "this also passes" {
-    assert true
+  assert true
 }

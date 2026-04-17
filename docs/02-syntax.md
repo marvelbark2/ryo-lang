@@ -165,45 +165,44 @@ fn fib(n) {
 
 ## Lambdas (Arrow Functions)
 
-Lambdas are lightweight anonymous functions using `=>` syntax.
+Lambdas are **inline callbacks** using `=>` syntax. They are designed to be passed directly to pipeline builtins — not stored in variables.
 
-### Single Parameter
+### Syntax
+
+Single parameter — no parentheses needed:
 
 ```ryo
-let double = x => x * 2
-let negate = x => -x
-let greet = name => "Hello " + name
+x => x * 2
 ```
 
-No parentheses needed for a single parameter.
-
-### Multiple Parameters
+Multiple parameters — wrap in parentheses:
 
 ```ryo
-let add = (a, b) => a + b
-let clamp = (x, lo, hi) => if x < lo { lo } else if x > hi { hi } else { x }
+(a, b) => a + b
+(x, lo, hi) => if x < lo { lo } else if x > hi { hi } else { x }
 ```
 
-### As Arguments
+### As Pipeline Arguments
 
-Lambdas shine as arguments to pipeline builtins:
+The primary use for lambdas is as arguments to pipeline builtins:
 
 ```ryo
-[1, 2, 3] |> map(x => x * 2)                      // [2, 4, 6]
+[1, 2, 3] |> map(x => x * 2)                       // [2, 4, 6]
 [1, 2, 3, 4] |> filter(x => x > 2)                 // [3, 4]
 [1, 2, 3] |> reduce((acc, x) => acc + x, 0)        // 6
+naturals() |> filter(x => x % 2 == 0) |> take(5)   // [0, 2, 4, 6, 8]
 ```
 
 ### Closure Capture
 
-Lambdas capture variables from their surrounding scope:
+Lambdas capture immutable bindings from their surrounding scope:
 
 ```ryo
 let factor = 10
 let scaled = [1, 2, 3] |> map(x => x * factor)     // [10, 20, 30]
 ```
 
-Note: lambda values are callback-oriented today. Passing lambdas to pipeline helpers is supported; calling a lambda value directly (for example `let f = x => x + 1; f(2)`) is not guaranteed.
+> **Note:** Lambdas are callback-oriented. Use them as inline arguments to `map`, `filter`, `reduce`, `each`, and event pipeline handlers. Storing a lambda in a `let` binding and calling it later is not supported.
 
 ---
 
@@ -931,12 +930,198 @@ import { auth, cors } from "./middleware"
 
 ---
 
+## Memoized Functions
+
+`memo fn` declares a function whose return value is cached after the first call. Subsequent calls with the same arguments return the cached result without re-executing the body. Useful for expensive or idempotent initialisation work.
+
+```ryo
+memo fn get_db() {
+  let db = open(":memory:")
+  db.exec("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)", [])
+  return db
+}
+
+// First call: runs the body and caches the result
+let db = get_db()
+
+// Later calls: returns the same db instance immediately
+let same_db = get_db()
+```
+
+Inside a `server` block, `memo fn` is the standard way to initialise shared state:
+
+```ryo
+server {
+  state {
+    db = get_db()   // memo fn — initialised once at startup
+  }
+}
+```
+
+---
+
+## Stores
+
+`store` declares a **self-contained stateful unit** with named queries (read-only) and actions (mutations). Stores are instantiated with `StoreName()` and used through their query and action methods.
+
+```ryo
+store Counter {
+  let count = 0
+
+  // Read-only — does not mutate state
+  query get() {
+    return count
+  }
+
+  query is_positive() {
+    return count > 0
+  }
+
+  // Mutation — updates state in-place
+  action increment() {
+    count = count + 1
+  }
+
+  action add(n: number) {
+    count = count + n
+  }
+
+  action reset() {
+    count = 0
+  }
+}
+
+server {
+  state {
+    counter = Counter()    // instantiate
+  }
+
+  get "/count" {
+    return json({ count: counter.get() })
+  }
+
+  get "/increment" {
+    counter.increment()
+    return json({ count: counter.get() })
+  }
+}
+```
+
+### Multiple Stores
+
+Each store instance is independent:
+
+```ryo
+store TodoList {
+  let items = []
+  let next_id = 1
+
+  query all() {
+    return items
+  }
+
+  query count() {
+    return items.len()
+  }
+
+  action add(title: string) {
+    let item = { id: next_id, title: title, done: false }
+    items.push(item)
+    next_id = next_id + 1
+  }
+}
+```
+
+---
+
+## Tests & Fixtures
+
+Ryo has a built-in test and fixture system. `test` blocks declare named test cases; `fixture` blocks provide reusable test data.
+
+### Basic Test
+
+```ryo
+test "adds two numbers" {
+  let result = 1 + 1
+  assert result == 2
+}
+
+test "string operations" {
+  let s = "hello"
+  assert s.len() == 5
+  assert s.contains("ell")
+  assert s.to_upper() == "HELLO"
+}
+```
+
+### Fixtures
+
+A `fixture` is a named function that returns test data. Tests can inject fixtures by name:
+
+```ryo
+fixture TestUser {
+  let data = { name: "Alice", age: 30 }
+  data
+}
+
+// Fixture composition — extend another fixture
+fixture AdminUser (base: TestUser) {
+  let ext = { name: base.name, age: base.age, role: "admin" }
+  ext
+}
+```
+
+### Test with Fixture Injection
+
+```ryo
+test "user name is present" (user: TestUser) {
+  assert user.name == "Alice"
+  assert user.age == 30
+}
+
+test "admin has role" (admin: AdminUser) {
+  assert admin.role == "admin"
+}
+```
+
+---
+
+## Scheduling
+
+The `schedule` block declares time-driven triggers outside any server route. Each trigger emits a domain event at a fixed interval or cron expression:
+
+```ryo
+schedule {
+  // Every 5 seconds
+  every 5s => emit Heartbeat { tick: 1 }
+
+  // Every 30 seconds
+  every 30s => emit Cleanup { target: "temp", force: false }
+
+  // Every day
+  every 24h => emit Cleanup { target: "cache", force: true }
+
+  // Cron — every Monday at 08:00
+  cron "0 8 * * 1" => emit Report { id: "weekly", type: "weekly" }
+}
+```
+
+Supported duration units: `s` (seconds), `m` (minutes), `h` (hours). Scheduled events fire in the background and share the same EventBus as server-emitted events.
+
+---
+
 ## Keywords
 
 ```
-fn  let  return  if  else  while  loop  for  in  match  break  continue
-type  struct  impl  event  where  handlers
-import  from  server  get  post  put  delete  patch
-use  static  headers  html  true  false  null  catch
-stream  emit  defer  map  filter  collect  reduce  sum  count  take  each
+fn  memo  let  return  if  else  while  loop  for  in  match  break  continue
+type  struct  impl  event  where
+import  from
+server  get  post  put  delete  patch  ws  sse
+middleware  provide  group  use  with  without  next  reject
+static  headers  html
+store  query  action  schedule  every  cron
+test  fixture  assert
+stream  emit  parallel  defer
+map  filter  collect  reduce  sum  count  take  each
+true  false  null  catch
 ```

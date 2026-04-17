@@ -1,0 +1,55 @@
+import { open } from "std/db/sqlite"
+
+database {
+  url: "counter.db"
+}
+
+struct Counter {
+  id: num,
+  count: num
+
+  model {
+    table "counter"
+
+    id => primary_key auto_increment
+  }
+}
+
+fn setup_db() {
+  let conn = open("counter.db")
+  conn.exec("CREATE TABLE IF NOT EXISTS counter (id INTEGER PRIMARY KEY AUTOINCREMENT, count INTEGER DEFAULT 0)", [])
+  conn.exec("INSERT OR IGNORE INTO counter (id, count) VALUES (1, 0)", [])
+}
+
+fn update_count(sql, id) {
+  let db = open("counter.db")
+  db.exec(sql, [id])
+  let rows = db.query("SELECT count FROM counter WHERE id = ?", [id])
+  return rows[0].count
+}
+
+server {
+  state {
+    _init = setup_db()
+  }
+
+  get "/" {
+    let counter = Counter.find(1)
+    return json({ count: counter.count })
+  }
+
+  get "/increment" {
+    let count = update_count("UPDATE counter SET count = count + 1 WHERE id = ?", 1)
+    return json({ count: count })
+  }
+
+  get "/decrement" {
+    let count = update_count("UPDATE counter SET count = count - 1 WHERE id = ?", 1)
+    return json({ count: count })
+  }
+
+  get "/reset" {
+    let count = update_count("UPDATE counter SET count = 0 WHERE id = ?", 1)
+    return json({ count: count })
+  }
+}

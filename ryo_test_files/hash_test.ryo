@@ -1,0 +1,47 @@
+import { bcrypt_hash, bcrypt_verify, argon2_hash, argon2_verify } from "std/hash"
+
+// ── bcrypt ────────────────────────────────────────────────────
+
+test "bcrypt hash and verify correct password" {
+  let hash = bcrypt_hash("correct-horse-battery", 10)
+  assert bcrypt_verify("correct-horse-battery", hash) == true
+}
+
+test "bcrypt verify returns false for wrong password" {
+  let hash = bcrypt_hash("my-password", 10)
+  assert bcrypt_verify("wrong-password", hash) == false
+}
+
+test "bcrypt hash starts with $2b$" {
+  let hash = bcrypt_hash("test", 10)
+  assert hash.starts_with("$2b$") == true
+}
+
+test "bcrypt hashes are unique (salted)" {
+  let h1 = bcrypt_hash("same-password", 10)
+  let h2 = bcrypt_hash("same-password", 10)
+  assert h1 != h2
+}
+
+// ── Argon2id ─────────────────────────────────────────────────
+
+test "argon2 hash and verify correct password" {
+  let hash = argon2_hash("correct-horse-battery")
+  assert argon2_verify("correct-horse-battery", hash) == true
+}
+
+test "argon2 verify returns false for wrong password" {
+  let hash = argon2_hash("my-password")
+  assert argon2_verify("wrong-password", hash) == false
+}
+
+test "argon2 hash starts with $argon2id$" {
+  let hash = argon2_hash("test")
+  assert hash.starts_with("$argon2id$") == true
+}
+
+test "argon2 hashes are unique (salted)" {
+  let h1 = argon2_hash("same-password")
+  let h2 = argon2_hash("same-password")
+  assert h1 != h2
+}

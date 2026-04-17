@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::compiler::ast::{EventHandler, FnDecl, Param, Program, TypeAnnotation};
+use crate::compiler::ast::{EventHandler, FnDecl, Param, Program, StoreDecl, TypeAnnotation};
 
 /// Indexed function registry: O(1) lookup by either name (→ index) or index (→ FnDecl).
 #[derive(Debug, Clone)]
@@ -22,6 +22,8 @@ pub struct FunctionRegistry {
     pub interface_methods: HashMap<String, HashSet<String>>,
     /// struct_name → set of interface names it implements
     pub struct_interfaces: HashMap<String, HashSet<String>>,
+    /// store_name → store AST declaration
+    pub store_defs: HashMap<String, Arc<StoreDecl>>,
 }
 
 impl FunctionRegistry {
@@ -154,6 +156,12 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         }
     }
 
+    // Store declarations
+    let mut store_defs = HashMap::new();
+    for s in &program.stores {
+        store_defs.insert(s.name.clone(), Arc::new(s.clone()));
+    }
+
     Arc::new(FunctionRegistry {
         funcs,
         by_name,
@@ -163,5 +171,6 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         event_fields,
         interface_methods,
         struct_interfaces,
+        store_defs,
     })
 }

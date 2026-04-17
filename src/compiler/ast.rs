@@ -40,6 +40,12 @@ pub struct Program {
     pub middleware_decls: Vec<MiddlewareDeclTop>,
     /// Top-level provider declarations: `provide Name { body }`
     pub providers: Vec<ProviderDecl>,
+    /// Top-level store declarations: `store Name { let ..., query ..., action ... }`
+    pub stores: Vec<StoreDecl>,
+    /// Top-level `config <kind> [<name>] { ... }` declarations.
+    pub configs: Vec<ConfigDecl>,
+    /// Top-level `resource <name> { start { ... } stop(p) { ... } }` declarations.
+    pub resources: Vec<ResourceDecl>,
 }
 
 // ── Testing ───────────────────────────────────────────────────
@@ -199,6 +205,44 @@ pub struct DatabaseConfig {
     pub max_connections_expr: Option<Expr>,
 }
 
+// ── Generic config system ─────────────────────────────────────────────────
+
+/// An entry inside a `config` block: either a simple key-value field or
+/// a named sub-block (e.g. `smtp { ... }` or `incoming support { ... }`).
+#[derive(Debug, Clone)]
+pub enum ConfigEntry {
+    /// `key: <expr>` — a declarative field (str, num, bool, env(), secret(), …)
+    Field { key: String, value: Expr },
+    /// `<name> [<label>] { <entries>* }` — a named sub-block
+    Block {
+        name: String,
+        /// Optional label: `incoming support { }` → label = Some("support")
+        label: Option<String>,
+        entries: Vec<ConfigEntry>,
+    },
+}
+
+/// Top-level `config <kind> [<name>] { ... }` declaration.
+///
+/// Examples:
+/// ```ryo
+/// config mail { smtp { host: env("SMTP_HOST") } }
+/// config mail billing { from: "billing@acme.com" }
+/// #[test] config database { driver: "sqlite", path: ":memory:" }
+/// ```
+#[derive(Debug, Clone)]
+pub struct ConfigDecl {
+    pub span: Span,
+    /// Config kind: "mail", "database", "cache", etc.
+    pub kind: String,
+    /// Optional name. `None` means "default".
+    pub name: Option<String>,
+    pub entries: Vec<ConfigEntry>,
+    /// If `true`, this config is only active during test compilation.
+    /// Parsed from `#[test] config ...`.
+    pub test_only: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub span: Span,
@@ -292,6 +336,58 @@ pub struct FnDecl {
     pub memo: bool,
 }
 
+// ── Telemetry ─────────────────────────────────────────────────
+
+/// Telemetry configuration block inside `server {}`.
+/// When present, the runtime auto-instruments all routes, middleware, and providers.
+#[derive(Debug, Clone)]
+pub struct TelemetryConfig {
+    pub service_name: String,
+    pub exporter: TelemetryExporter,
+    pub sampling: Option<f64>,
+    pub file_path: Option<String>,
+    /// Optional per-signal exporters (multi-exporter config)
+    pub traces_exporter: Option<TelemetryExporter>,
+    pub metrics_exporter: Option<TelemetryExporter>,
+    pub logs_exporter: Option<TelemetryExporter>,
+    /// Resource attributes attached to every span, metric, and log
+    pub resource: Option<Vec<(String, String)>>,
+    /// Whether telemetry is enabled (defaults to true)
+    pub enabled: Option<bool>,
+    /// Suppress stdout output; only write to file/exporter (defaults to false)
+    pub silent: Option<bool>,
+}
+
+/// Exporter variant for the telemetry block.
+#[derive(Debug, Clone)]
+pub enum TelemetryExporter {
+    Console,
+    ConsoleFile(String),
+    /// OTLP HTTP/JSON exporter: `otlp("http://localhost:4318")`
+    Otlp(OtlpConfig),
+    /// OTLP gRPC exporter: `otlp_grpc("http://localhost:4317")`
+    OtlpGrpc(OtlpConfig),
+    /// Prometheus pull-based metrics endpoint: `prometheus({ port: 9090 })`
+    Prometheus(PrometheusConfig),
+}
+
+/// Configuration for OTLP exporters (HTTP or gRPC).
+#[derive(Debug, Clone)]
+pub struct OtlpConfig {
+    pub endpoint: String,
+    pub headers: Option<Vec<(String, String)>>,
+    pub timeout_ms: Option<u64>,
+    pub batch_size: Option<u32>,
+    pub flush_interval_ms: Option<u64>,
+    pub compression: Option<String>,
+}
+
+/// Configuration for Prometheus exporter.
+#[derive(Debug, Clone)]
+pub struct PrometheusConfig {
+    pub port: u16,
+}
+
 #[derive(Debug, Clone)]
 pub struct ServerDecl {
     pub span: Span,
@@ -301,6 +397,10 @@ pub struct ServerDecl {
     pub statics: Vec<StaticDir>,
     /// Global middleware references (use Name or use Name(args))
     pub middlewares: Vec<MiddlewareRef>,
+    /// Optional telemetry configuration for auto-instrumentation
+    pub telemetry: Option<TelemetryConfig>,
+    /// Lifecycle event handlers: `on start { ... }`, `on shutdown(ctx) { ... }`, etc.
+    pub lifecycle_handlers: Vec<LifecycleHandler>,
 }
 
 /// A `static "/public"` directive inside `server { }`.
@@ -309,6 +409,77 @@ pub struct ServerDecl {
 pub struct StaticDir {
     pub span: Span,
     pub path: String,
+}
+
+// ── Lifecycle events & resources ──────────────────────────────
+
+/// The set of built-in lifecycle event names.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LifecycleEvent {
+    Start,
+    Listening,
+    Shutdown,
+    Drained,
+    Stop,
+    Reload,
+    Error,
+}
+
+impl LifecycleEvent {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "start" => Some(Self::Start),
+            "listening" => Some(Self::Listening),
+            "shutdown" => Some(Self::Shutdown),
+            "drained" => Some(Self::Drained),
+            "stop" => Some(Self::Stop),
+            "reload" => Some(Self::Reload),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Listening => "listening",
+            Self::Shutdown => "shutdown",
+            Self::Drained => "drained",
+            Self::Stop => "stop",
+            Self::Reload => "reload",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// `on start { ... }` or `on shutdown(ctx) { ... }` inside `server { }`.
+#[derive(Debug, Clone)]
+pub struct LifecycleHandler {
+    pub span: Span,
+    pub event: LifecycleEvent,
+    /// Optional parameter name (e.g. `ctx` in `on shutdown(ctx) { ... }`).
+    pub param: Option<String>,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+/// Top-level `resource db { start { ... } stop(conn) { ... } }` declaration.
+#[derive(Debug, Clone)]
+pub struct ResourceDecl {
+    pub span: Span,
+    pub name: String,
+    pub start_body: Block,
+    pub start_local_count: u16,
+    /// Optional stop block with a parameter name for the resource value.
+    pub stop: Option<ResourceStopBlock>,
+}
+
+/// The `stop(conn) { ... }` block inside a `resource`.
+#[derive(Debug, Clone)]
+pub struct ResourceStopBlock {
+    pub param: String,
+    pub body: Block,
+    pub local_count: u16,
 }
 
 // ── Middleware v2 ──────────────────────────────────────────────
@@ -330,6 +501,35 @@ pub struct MiddlewareDeclTop {
 pub struct ProviderDecl {
     pub span: Span,
     pub name: String,
+    pub body: Block,
+    pub local_count: u16,
+}
+
+// ── Store primitive ───────────────────────────────────────────
+
+/// Top-level `store Name { let ..., query ..., action ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct StoreDecl {
+    pub span: Span,
+    pub name: String,
+    pub state_vars: Vec<StoreStateVar>,
+    pub queries: Vec<StoreFnDecl>,
+    pub actions: Vec<StoreFnDecl>,
+}
+
+/// A `let` binding inside a `store {}` body — private state.
+#[derive(Debug, Clone)]
+pub struct StoreStateVar {
+    pub name: String,
+    pub init: Expr,
+}
+
+/// A `query` or `action` inside a `store {}` body.
+#[derive(Debug, Clone)]
+pub struct StoreFnDecl {
+    pub span: Span,
+    pub name: String,
+    pub params: Vec<Param>,
     pub body: Block,
     pub local_count: u16,
 }
@@ -394,6 +594,12 @@ pub struct RouteDecl {
     /// RESOLVED: final middleware chain to execute (inherited - without + with).
     /// Populated by the resolver.
     pub middleware_chain: Vec<MiddlewareRef>,
+    /// Per-route body size limit in bytes.  When `Some`, overrides the global
+    /// `MAX_REQUEST_BODY_SIZE` for this route only.
+    pub max_body_size: Option<usize>,
+    /// Per-route handler timeout in milliseconds.  When `Some`, overrides the
+    /// global `REQUEST_TIMEOUT` for this route only.
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -558,6 +764,11 @@ pub enum Stmt {
         then_: Block,
         else_: Option<Block>,
     },
+
+    Is {
+        span: Span,
+        cond: Expr,
+    },
     While {
         span: Span,
         cond: Expr,
@@ -696,6 +907,15 @@ pub struct Expr {
     pub kind: ExprKind,
 }
 
+/// Options for `sh$""` and `shell {}` commands
+#[derive(Clone, Debug, Default)]
+pub struct ShCmdOpts {
+    pub cwd: Option<Box<Expr>>,
+    pub env: Option<Box<Expr>>,
+    pub timeout_ms: Option<Box<Expr>>,
+    pub stdin: Option<Box<Expr>>,
+}
+
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     Null,
@@ -745,8 +965,29 @@ pub enum ExprKind {
     FieldAssign(Box<Expr>, String, Box<Expr>), // obj.field = value
     IndexAssign(Box<Expr>, Box<Expr>, Box<Expr>), // list[idx] = value
 
+    /// `expr is TypeName` — runtime type check, evaluates to bool
+    IsType(Box<Expr>, String),
+
     /// `html { <tag>...</tag> }` — server-side HTML block
     Html(Vec<HtmlNode>),
+
+    /// `trace "Name" { body }` — lexically-scoped tracing span
+    TraceBlock {
+        name: Box<Expr>,
+        body: Block,
+    },
+
+    /// `sh$"cmd {expr}"` — run command and capture output
+    ShCmd {
+        parts: Vec<Expr>, // Str/Interp parts (same layout as InterpolatedStr)
+        opts: ShCmdOpts,
+    },
+
+    /// `shell { cmd1; cmd2; }` — fail-fast sequential command block
+    ShBlock {
+        lines: Vec<Vec<Expr>>, // each inner Vec is one command's parts
+        opts: ShCmdOpts,
+    },
 }
 
 #[derive(Clone, Debug)]

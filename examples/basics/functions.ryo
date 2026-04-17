@@ -40,20 +40,19 @@ fn make_adder(n) {
 }
 
 // ─── Lambdas (Arrow Functions) ───────────────────────────────
-// Single parameter — no parentheses needed
-let double_l = x => x * 2
-let negate = x => -x
+// Lambdas are inline pipeline callbacks — they cannot be stored in let bindings.
 
-// Multiple parameters
-let add_l = (a, b) => a + b
-let multiply = (a, b) => a * b
-
-// Lambdas as arguments
+// Single-parameter (no parentheses needed)
 let squared = [1, 2, 3, 4] |> map(x => x * x)
 // [1, 4, 9, 16]
 
+// Filtering
 let evens = [1, 2, 3, 4, 5, 6] |> filter(x => x % 2 == 0) |> collect()
 // [2, 4, 6]
+
+// Two-parameter reduce
+let total = [1, 2, 3, 4] |> reduce(0, (acc, x) => acc + x)
+// 10
 
 // Closure capture — lambdas see surrounding scope
 let factor = 10

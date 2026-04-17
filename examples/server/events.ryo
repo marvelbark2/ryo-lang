@@ -1,0 +1,93 @@
+// ─── Domain Events ────────────────────────────────────────────
+// Demonstrates event declarations with typed fields, multiple
+// handlers, guarded handlers, and pipeline handlers.
+// Events emitted inside server routes run in the background.
+//
+// Run:  ryo run examples/server/events.ryo
+
+// ── Event declarations ────────────────────────────────────────
+
+event UserSignedUp {
+  user_id: string
+  email: string
+  plan: string
+
+  // Basic handler — always runs
+  on (e) {
+    print($"[signup] new user {e.user_id} on plan '{e.plan}'")
+  }
+
+  // Guarded handler — only runs when the guard is truthy
+  on (e) where e.plan == "pro" {
+    print($"[billing] Pro plan activated for {e.user_id}")
+  }
+}
+
+event OrderPlaced {
+  order_id: string
+  user_id: string
+  amount: number
+  currency: string
+
+  // Receipt
+  on (o) {
+    print($"[receipt] order {o.order_id} — {o.amount} {o.currency}")
+  }
+
+  // Fraud check for large amounts
+  on (o) where o.amount >= 1000 {
+    print($"[fraud] large order {o.order_id}: {o.amount} {o.currency}")
+  }
+
+  // Analytics via pipeline
+  on (o)
+    |> filter(x => x.amount > 0)
+    |> map(x => ({ id: x.order_id, cents: x.amount * 100, currency: x.currency }))
+    |> each(x => print($"[analytics] revenue +{x.cents} cents ({x.currency})"))
+}
+
+// ── Types ─────────────────────────────────────────────────────
+
+type SignupBody {
+  email: string
+  plan: string?
+}
+
+type OrderBody {
+  order_id: string
+  user_id: string
+  amount: number
+  currency: string?
+}
+
+// ── Server ────────────────────────────────────────────────────
+
+server {
+  post "/signup" body: SignupBody {
+    let user_id = $"user_{clock()}"
+
+    emit UserSignedUp {
+      user_id: user_id,
+      email: body.email,
+      plan: body.plan ?? "free"
+    }
+
+    // Response returns immediately — handlers run in background
+    return json({ ok: true, user_id: user_id }, 201)
+  }
+
+  post "/orders" body: OrderBody {
+    emit OrderPlaced {
+      order_id: body.order_id,
+      user_id: body.user_id,
+      amount: body.amount,
+      currency: body.currency ?? "USD"
+    }
+
+    return json({ ok: true, order_id: body.order_id }, 201)
+  }
+
+  get "/health" {
+    return json({ status: "ok" })
+  }
+}

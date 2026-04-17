@@ -132,13 +132,24 @@ These work on **lists**, **streams**, and **lazy streams**. They can be chained 
 
 These are not functions but built-in language constructs:
 
-| Construct                           | Description                                               |
-| ----------------------------------- | --------------------------------------------------------- |
-| `emit EventName { ... }`            | Emits a domain event, triggering all registered handlers. |
-| `event Name { ... on (e) { ... } }` | Declares a domain event type with inline handlers.        |
-| `server { ... }`                    | Declares an HTTP server with route handlers.              |
-| `html { ... }`                      | First-class HTML template literal with auto-escaping.     |
-| `stream { ... }`                    | Creates a lazy stream value.                              |
-| `struct Name { ... }`               | Declares a struct type with named fields.                 |
-| `match value { ... }`               | Pattern matching expression.                              |
-| `memo fn name(...) { ... }`         | Memoized function declaration.                            |
+| Construct                                              | Description                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `emit EventName { ... }`                               | Emits a domain event, triggering all registered handlers.                |
+| `event Name { ... on (e) { ... } }`                    | Declares a domain event type with inline handlers.                       |
+| `server { ... }`                                       | Declares an HTTP server with route handlers.                             |
+| `ws "/path" (ctx) { on open ... on text(msg) ... }`    | WebSocket upgrade route with event-handler blocks.                       |
+| `get sse "/path" heartbeat Ns events: E { ... }`       | SSE route; streams event payloads to connected clients with a heartbeat. |
+| `middleware Name { ... }`                              | Named middleware declaration with implicit `req` and `next`.             |
+| `middleware Name(param) { ... }`                       | Parameterized middleware bound at the `use` call site.                   |
+| `provide Name { ... return value }`                    | Provider / dependency-injection extractor; resolved per route.           |
+| `group "/prefix" { use ...; routes; }`                 | Scoped routing block that inherits and extends middleware.               |
+| `store Name { query ... action ... }`                  | Stateful store with read-only queries and mutation actions.              |
+| `schedule { every Ns => emit ... cron "…" => emit … }` | Time-driven triggers; fires events at fixed intervals or cron schedules. |
+| `test "name" { assert ... }`                           | Named test case with assertions.                                         |
+| `fixture Name { ... }`                                 | Reusable test data block, injectable into `test` cases.                  |
+| `html { ... }`                                         | First-class HTML template literal with auto-escaping.                    |
+| `stream { ... }`                                       | Creates a lazy stream value.                                             |
+| `parallel(source, limit: N) { item => emit ... }`      | Concurrent iteration with streamed output.                               |
+| `struct Name { ... }`                                  | Declares a struct type with named fields.                                |
+| `match value { ... }`                                  | Pattern matching expression.                                             |
+| `memo fn name(...) { ... }`                            | Memoized function declaration — result cached after first call.          |

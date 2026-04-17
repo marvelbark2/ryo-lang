@@ -1,0 +1,155 @@
+import { read_bytes, write_bytes, write, read, remove, exists } from "std/file"
+import bytes from "std/bytes"
+
+// ── bytes() universal constructor ─────────────────────────────
+
+test "bytes() from string encodes as UTF-8" {
+  let b = bytes("hello")
+  assert b.len() == 5
+  assert b.to_str() == "hello"
+  assert b.to_hex() == "68656c6c6f"
+}
+
+test "bytes() from list of integers" {
+  let b = bytes([72, 101, 108, 108, 111])
+  assert b.to_str() == "Hello"
+  assert b.len() == 5
+}
+
+test "bytes() from number creates zero-filled buffer" {
+  let b = bytes(8)
+  assert b.len() == 8
+  let lst = b.to_list()
+  assert lst[0] == 0
+  assert lst[7] == 0
+}
+
+test "bytes() from bytes is identity copy" {
+  let original = bytes("copy me")
+  let copy = bytes(original)
+  assert copy.len() == original.len()
+  assert copy.eq(original) == true
+}
+
+test "bytes() from empty string" {
+  let b = bytes("")
+  assert b.len() == 0
+  assert b.is_empty() == true
+}
+
+test "bytes() from empty list" {
+  let b = bytes([])
+  assert b.len() == 0
+  assert b.is_empty() == true
+}
+
+test "bytes() from zero produces empty buffer" {
+  let b = bytes(0)
+  assert b.len() == 0
+}
+
+// ── bytes manipulation chaining ────────────────────────────────
+
+test "chain slice then to_hex" {
+  let b = bytes("hello world")
+  let hex = b.slice(0, 5).to_hex()
+  assert hex == "68656c6c6f"
+}
+
+test "concat two bytes() values and round-trip" {
+  let greeting = bytes("Hello, ")
+  let name = bytes("Ryo!")
+  let msg = greeting.concat(name)
+  assert msg.to_str() == "Hello, Ryo!"
+  assert msg.len() == 11
+}
+
+test "bytes starts_with and ends_with from bytes()" {
+  let b = bytes("deadbeefcafe")
+  let prefix = bytes("dead")
+  let suffix = bytes("cafe")
+  assert b.starts_with(prefix) == true
+  assert b.ends_with(suffix) == true
+}
+
+test "negative index with at()" {
+  let b = bytes("ABC")
+  assert b.at(-1) == 67  // 'C'
+  assert b.at(-3) == 65  // 'A'
+}
+
+// ── base64url → bytes → modify → base64url ────────────────────
+
+test "bytes round-trip through base64url" {
+  let original = bytes("binary data \x00\x01\x02")
+  let encoded = original.to_b64url()
+  let decoded = bytes.from_b64url(encoded)
+  assert decoded.eq(original) == true
+}
+
+// ── File I/O with bytes ────────────────────────────────────────
+
+test "write_bytes and read_bytes round-trip" {
+  let path = "/tmp/ryo_bytes_test.bin"
+  let payload = bytes([0, 1, 2, 3, 254, 255])
+  write_bytes(path, payload)
+
+  let loaded = read_bytes(path)
+  assert loaded.len() == 6
+  assert loaded.at(0) == 0
+  assert loaded.at(4) == 254
+  assert loaded.at(5) == 255
+  assert loaded.eq(payload) == true
+  remove(path)
+}
+
+test "write text then read_bytes gives UTF-8 bytes" {
+  let path = "/tmp/ryo_text_bytes_test.txt"
+  write(path, "hello")
+
+  let b = read_bytes(path)
+  assert b.len() == 5
+  assert b.to_str() == "hello"
+  assert b.to_hex() == "68656c6c6f"
+  remove(path)
+}
+
+test "write_bytes then read as text round-trip" {
+  let path = "/tmp/ryo_roundtrip.txt"
+  let content = bytes("round-trip text")
+  write_bytes(path, content)
+
+  let s = read(path)
+  assert s == "round-trip text"
+  remove(path)
+}
+
+test "write_bytes overwrites existing file" {
+  let path = "/tmp/ryo_overwrite_test.bin"
+  write_bytes(path, bytes("first"))
+  write_bytes(path, bytes("second"))
+
+  let b = read_bytes(path)
+  assert b.to_str() == "second"
+  remove(path)
+}
+
+test "write and read binary zeros" {
+  let path = "/tmp/ryo_zeros.bin"
+  let zeros = bytes(16)
+  write_bytes(path, zeros)
+
+  let loaded = read_bytes(path)
+  assert loaded.len() == 16
+  assert loaded.eq(zeros) == true
+  remove(path)
+}
+
+test "file bytes slice gives partial content" {
+  let path = "/tmp/ryo_slice_test.bin"
+  write_bytes(path, bytes("hello world"))
+
+  let b = read_bytes(path)
+  assert b.slice(6, 11).to_str() == "world"
+  remove(path)
+}
