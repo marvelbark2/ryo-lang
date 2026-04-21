@@ -104,24 +104,28 @@ pub fn build_insert(meta: &OrmModelMeta, fields: &[(&str, &Value)]) -> (String, 
 }
 
 /// Build `INSERT INTO {table} (fields...) VALUES (?, ?, ...), (?, ?, ...)`
-pub fn build_insert_many(meta: &OrmModelMeta, columns: &[&str], records: &[Vec<Value>]) -> (String, Vec<Value>) {
+pub fn build_insert_many(
+    meta: &OrmModelMeta,
+    columns: &[&str],
+    records: &[Vec<Value>],
+) -> (String, Vec<Value>) {
     let placeholders = format!("({})", vec!["?"; columns.len()].join(", "));
     let all_placeholders = vec![placeholders; records.len()].join(", ");
-    
+
     let sql = format!(
         "INSERT INTO {} ({}) VALUES {}",
         meta.table,
         columns.join(", "),
         all_placeholders
     );
-    
+
     let mut params = Vec::with_capacity(columns.len() * records.len());
     for record in records {
         for val in record {
             params.push(val.clone());
         }
     }
-    
+
     (sql, params)
 }
 

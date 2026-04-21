@@ -1797,6 +1797,7 @@ fn type_ann_str(t: &ast::TypeAnnotation) -> String {
         ast::TypeAnnotation::Map => "map".into(),
         ast::TypeAnnotation::Any => "any".into(),
         ast::TypeAnnotation::Type(name) | ast::TypeAnnotation::Struct(name) => name.clone(),
+        ast::TypeAnnotation::Upload => "upload".into(),
     }
 }
 

@@ -239,29 +239,73 @@ When validation fails, Ryo returns a JSON `400` response automatically:
 
 ---
 
-## Custom Headers (Planned)
+## Headers & Cookies
 
-Custom response headers and request-header access are planned, but not implemented yet. The target syntax is:
+Response headers and cookies are set with dedicated blocks before `return`:
 
 ```ryo
 get "/data" {
   headers {
-    Cache-Control: "max-age=3600"
-    X-Custom: "hello"
+    "Cache-Control": "max-age=3600"
+    "X-Custom": "hello"
+  }
+  cookies {
+    session: token (http_only: true, secure: true, max_age: 3600, path: "/")
   }
   return json({ data: 123 })
 }
+```
 
-// Conditional headers
-get "/api/users" (req) {
-  headers {
-    if req.headers.Origin {
-      Access-Control-Allow-Origin: req.headers.Origin
-    }
+Request headers and cookies are available via `req.headers.<name>` and `req.cookies.<name>` (lowercased keys).
+
+---
+
+## Route Configuration with `with { }`
+
+A single `with { }` block after the route path replaces a long chain of modifiers. It accepts any of the per-route options (plus `middleware` and `cors` which cannot be set with the modifier form):
+
+```ryo
+post "/api/process" with {
+  timeout: 5s
+  max_body: 4kb
+  csrf: off
+  auth: bearer
+  cors: {
+    origins: ["https://app.acme.com"]
+    methods: ["POST", "OPTIONS"]
+    headers: ["Content-Type", "X-CSRF-Token"]
   }
-  return json(db.find("users"))
+  headers: {
+    x_frame_options: "SAMEORIGIN"
+  }
+  middleware: [Auth, RateLimit(100)]
+} (req) {
+  return json({ ok: true })
 }
 ```
+
+| Option       | Type           | Notes                                                       |
+| ------------ | -------------- | ----------------------------------------------------------- |
+| `timeout`    | duration       | Per-request timeout (overrides server-wide 30 s default).    |
+| `max_body`   | byte size      | Max request body (overrides server-wide 1 MiB default).      |
+| `csrf`       | `on` / `off`   | Bypass the global CSRF middleware for this route.            |
+| `auth`       | `bearer` / ... | Shorthand auth mode.                                         |
+| `cors`       | object         | `origins`, `methods`, `headers`, `credentials`, `max_age`.   |
+| `headers`    | object         | Static response headers.                                     |
+| `middleware` | list           | Additional middleware for this route only.                   |
+| `rate_limit` | `(max, window)`| Override the default rate limiter for this route.            |
+
+### Classic modifier form
+
+The older modifier syntax still works and is fine for one or two flags:
+
+```ryo
+get "/health" timeout 5s max_body 4kb {
+  return json({ status: "ok" })
+}
+```
+
+Duration units: `ms`, `s`, `m`, `h`, `d`. Byte units: `b`, `kb`, `mb`, `gb`.
 
 ---
 

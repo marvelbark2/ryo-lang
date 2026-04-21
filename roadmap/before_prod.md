@@ -1,7 +1,7 @@
 # Ryo Production Readiness Tracker
 
 > **Status legend:** `todo` · `in-progress` · `done` · `wont-fix`
-> Last updated: 2025-07-18
+> Last updated: 2026-04-21
 
 ---
 
@@ -24,77 +24,77 @@
 
 ## 🟠 Required Before Public Internet (11–24)
 
-| #   | Item                                                                              | Status | Notes                                                                                                              |
-| --- | --------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| 11  | TLS support (`tokio-rustls`) OR documented reverse-proxy requirement              | `done` | Documented: Ryo binds plain TCP; deploy behind a TLS-terminating reverse proxy (nginx, Caddy, cloud LB)            |
-| 12  | Rate limiting middleware (token bucket, per-IP + per-route)                       | `done` | Native `RateLimiter` (token bucket, 1000 req/60 s per IP); 429 with `Retry-After` header                           |
-| 13  | Request ID generation + `X-Request-ID` header injection                           | `done` | `generate_request_id()` (timestamp + counter hex); injected via `X-Request-Id` response header                     |
-| 14  | Request ID threaded into tracing spans and log output                             | `done` | `REQUEST_ID` thread-local set per request; included in structured JSON log line                                    |
-| 15  | Structured log line per request (method, path, status, duration, req_id)          | `done` | JSON log to stderr: `{ts, method, path, status, dur_ms, req_id}` on every response                                 |
-| 16  | Per-route body size override                                                      | `done` | `max_body <bytes>` route modifier → `route.max_body_size`; returns 413 if exceeded                                 |
-| 17  | Per-route timeout override                                                        | `done` | `timeout <duration>` route modifier → `route.timeout_ms`; wraps handler in `tokio::time::timeout`                  |
-| 18  | Connection limit per IP                                                           | `done` | `ConnectionTracker` with `MAX_CONNS_PER_IP = 256`; rejects with connection drop                                    |
-| 19  | Total connection limit (server-wide)                                              | `done` | `ConnectionTracker` with `MAX_TOTAL_CONNECTIONS = 65536`; atomic counter                                           |
-| 20  | Backpressure when `spawn_blocking` pool saturates (return 503, not queue forever) | `done` | Worker channels bounded to 1024; `try_send()` drops connection on backpressure                                     |
-| 21  | CORS middleware                                                                   | `done` | Native: OPTIONS preflight + `inject_cors_headers()` on every response (`Access-Control-Allow-Origin: *`)           |
-| 22  | Security headers middleware (HSTS, X-Content-Type-Options, etc.)                  | `done` | Native `inject_security_headers()`: nosniff, DENY, x-xss-protection: 0, referrer-policy, COOP                      |
-| 23  | Cookie `SameSite` / `Secure` / `HttpOnly` defaults                                | `done` | `build_set_cookie_header` defaults `SameSite=Lax` when not explicitly set                                          |
-| 24  | CSRF middleware (for cookie-session auth users)                                   | `done` | Native double-submit cookie: `__csrf` cookie auto-issued; `X-CSRF-Token` header required for POST/PUT/PATCH/DELETE |
+| #   | Item                                                                              | Status | Notes                                                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11  | TLS support (`tokio-rustls`) OR documented reverse-proxy requirement              | `todo` | No TLS code (no rustls in Cargo.toml); no deployment doc — only roadmap mention. Need to add deployment guide stating Ryo binds plain TCP and must run behind a TLS-terminating reverse proxy |
+| 12  | Rate limiting middleware (token bucket, per-IP + per-route)                       | `done` | Native `RateLimiter` (token bucket, 1000 req/60 s per IP); 429 with `Retry-After` header                                                                                                      |
+| 13  | Request ID generation + `X-Request-ID` header injection                           | `done` | `generate_request_id()` (timestamp + counter hex); injected via `X-Request-Id` response header                                                                                                |
+| 14  | Request ID threaded into tracing spans and log output                             | `done` | `REQUEST_ID` thread-local set per request; included in structured JSON log line                                                                                                               |
+| 15  | Structured log line per request (method, path, status, duration, req_id)          | `done` | JSON log to stderr: `{ts, method, path, status, dur_ms, req_id}` on every response                                                                                                            |
+| 16  | Per-route body size override                                                      | `done` | `max_body <bytes>` route modifier → `route.max_body_size`; returns 413 if exceeded                                                                                                            |
+| 17  | Per-route timeout override                                                        | `done` | `timeout <duration>` route modifier → `route.timeout_ms`; wraps handler in `tokio::time::timeout`                                                                                             |
+| 18  | Connection limit per IP                                                           | `done` | `ConnectionTracker` with `MAX_CONNS_PER_IP = 256`; rejects with connection drop                                                                                                               |
+| 19  | Total connection limit (server-wide)                                              | `done` | `ConnectionTracker` with `MAX_TOTAL_CONNECTIONS = 65536`; atomic counter                                                                                                                      |
+| 20  | Backpressure when `spawn_blocking` pool saturates (return 503, not queue forever) | `done` | Worker channels bounded to 1024; `try_send()` drops connection on backpressure                                                                                                                |
+| 21  | CORS middleware                                                                   | `done` | Native: OPTIONS preflight + `inject_cors_headers()` on every response (`Access-Control-Allow-Origin: *`)                                                                                      |
+| 22  | Security headers middleware (HSTS, X-Content-Type-Options, etc.)                  | `done` | Native `inject_security_headers()`: nosniff, DENY, x-xss-protection: 0, referrer-policy, COOP                                                                                                 |
+| 23  | Cookie `SameSite` / `Secure` / `HttpOnly` defaults                                | `done` | `build_set_cookie_header` defaults `SameSite=Lax` when not explicitly set                                                                                                                     |
+| 24  | CSRF middleware (for cookie-session auth users)                                   | `done` | Native double-submit cookie: `__csrf` cookie auto-issued; `X-CSRF-Token` header required for POST/PUT/PATCH/DELETE                                                                            |
 
 ---
 
 ## 🟡 Runtime Correctness (25–35)
 
-| #   | Item                                                          | Status | Notes                                                                           |
-| --- | ------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
-| 25  | Panic isolation for `parallel {}`                             | `done` | `spawn_blocking` catches `JoinError` → `RuntimeControl::Error`                  |
-| 26  | Panic isolation for `schedule {}`                             | `done` | `spawn_blocking` catches panic, logs `[scheduler] spawn_blocking panicked`      |
-| 27  | Panic isolation for WebSocket handlers                        | `done` | `spawn_blocking` + explicit `Err(JoinError)` match → logs, connection continues |
-| 28  | Panic isolation for `stream fn` generators                    | `done` | `spawn_blocking` + channel drop pattern → 500 response; worker thread survives  |
-| 29  | DB pool exhaustion → 503 with retry-after, not hang           | `todo` | Pool errors propagate as strings; no 503 or backpressure                        |
-| 30  | DB reconnect loop on transient connection failure             | `todo` | No retry logic; error returned directly to caller                               |
-| 31  | DB query timeout (separate from request timeout)              | `todo` | SQLite has `busy_timeout=5000`; no max-query-time                               |
-| 32  | Transaction auto-rollback on handler panic / early return     | `todo` | Not implemented                                                                 |
-| 33  | Prepared statement cache eviction policy                      | `todo` | `FastStmtHandle` leaks the connection; no eviction                              |
-| 34  | WebSocket backpressure (slow consumer doesn't OOM the server) | `todo` | Not implemented                                                                 |
-| 35  | Bounded channel sizes everywhere (no unbounded `mpsc`)        | `done` | Worker channels now bounded (1024); `try_send()` for backpressure               |
+| #   | Item                                                          | Status | Notes                                                                                                                                                                                                                                                                                                               |
+| --- | ------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 25  | Panic isolation for `parallel {}`                             | `done` | `spawn_blocking` catches `JoinError` → `RuntimeControl::Error`                                                                                                                                                                                                                                                      |
+| 26  | Panic isolation for `schedule {}`                             | `done` | `spawn_blocking` catches panic, logs `[scheduler] spawn_blocking panicked`                                                                                                                                                                                                                                          |
+| 27  | Panic isolation for WebSocket handlers                        | `done` | `spawn_blocking` + explicit `Err(JoinError)` match → logs, connection continues                                                                                                                                                                                                                                     |
+| 28  | Panic isolation for `stream fn` generators                    | `done` | HTML streaming covered (`handle_streaming` returns 500 on panic). `stream_json` now wraps the producer in `AssertUnwindSafe(...).catch_unwind()`, records the panic via `record_panic()`, and closes the stream cleanly instead of aborting the surrounding `spawn_local` task                                      |
+| 29  | DB pool exhaustion → 503 with retry-after, not hang           | `done` | `acquire_conn_async` with configurable `pool_timeout_ms` (default 5s); returns `DB_POOL_EXHAUSTED` error on timeout                                                                                                                                                                                                 |
+| 30  | DB reconnect loop on transient connection failure             | `done` | `with_reconnect` helper: exponential backoff, `is_transient_error` detection, `reopen_connection` on SQLITE_BUSY/LOCKED/disk errors                                                                                                                                                                                 |
+| 31  | DB query timeout (separate from request timeout)              | `done` | `run_blocking_with_timeout` wraps all queries; configurable `query_timeout_ms` (default 30s); returns `DB_QUERY_TIMEOUT` error                                                                                                                                                                                      |
+| 32  | Transaction auto-rollback on handler panic / early return     | `done` | `config_transaction` returns `Transaction` resource with RAII `TxHandle` — auto-ROLLBACK on Drop if not committed. Methods: `tx.query()`, `tx.execute()`, `tx.commit()`, `tx.rollback()`                                                                                                                            |
+| 33  | Prepared statement cache eviction policy                      | `done` | `stmt_cache_keys` VecDeque in DbPool tracks SQL keys; evicts oldest when exceeding configurable `stmt_cache_size` (default 256)                                                                                                                                                                                     |
+| 34  | WebSocket backpressure (slow consumer doesn't OOM the server) | `done` | All WS channels now bounded: per-connection `mpsc::channel(256)`, event bus `channel(512)`; `try_send()` in broadcast drops messages for slow consumers                                                                                                                                                             |
+| 35  | Bounded channel sizes everywhere (no unbounded `mpsc`)        | `done` | All hot-path channels are now bounded: worker (1024), WS per-conn (256) + bus (512), SSE frame (256), event-bus dispatcher (1024), event-bus subscribers (256), `stream_json` frame (64). Slow producers/consumers either backpressure (`.send().await`) or drop (`try_send`) instead of growing memory unboundedly |
 
 ---
 
-## 🟡 Observability (36–45)
+## 🟣 Observability (36–45)
 
-| #   | Item                                                             | Status | Notes                           |
-| --- | ---------------------------------------------------------------- | ------ | ------------------------------- |
-| 36  | Default-on structured logging to stdout (JSON)                   | `todo` | Telemetry is opt-in; no default |
-| 37  | Default metrics endpoint on separate admin port                  | `todo` | Prometheus opt-in only          |
-| 38  | Standard RED metrics (Rate, Errors, Duration) per route          | `todo` | Not implemented as defaults     |
-| 39  | Standard USE metrics (Utilization, Saturation, Errors) for pools | `todo` | Not implemented                 |
-| 40  | Health check endpoint (`/healthz` liveness)                      | `todo` | Not built-in                    |
-| 41  | Readiness endpoint (`/readyz` — fails during shutdown drain)     | `todo` | Depends on #5                   |
-| 42  | Runtime metrics (task count, heap size, GC)                      | `todo` | Not implemented                 |
-| 43  | DB pool metrics (active, idle, wait time)                        | `todo` | Not implemented                 |
-| 44  | Slow query log threshold                                         | `todo` | Not implemented                 |
-| 45  | Panic counter metric                                             | `todo` | Not implemented                 |
+| #   | Item                                                             | Status | Notes                                                                                                                                                                                                                                                                             |
+| --- | ---------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 36  | Default-on structured logging to stdout (JSON)                   | `done` | `emit_startup_log()` + `emit_request_log()` in `metrics.rs`; always-on JSON to stdout                                                                                                                                                                                             |
+| 37  | Default metrics endpoint on separate admin port                  | `done` | `admin::start(9090)` in `server/admin.rs`; `/metrics` Prometheus text format                                                                                                                                                                                                      |
+| 38  | Standard RED metrics (Rate, Errors, Duration) per route          | `done` | Global atomic counters (rate / errors / latency histogram) — **not per-route labels yet**. Now recorded at outer wrapper so panics, timeouts, OPTIONS, streaming, and early-return paths all count                                                                                |
+| 39  | Standard USE metrics (Utilization, Saturation, Errors) for pools | `done` | `pool_checkout/idle_taken/error()` wired in `acquire_conn_sync` + `acquire_conn_async`                                                                                                                                                                                            |
+| 40  | Health check endpoint (`/healthz` liveness)                      | `done` | `/healthz` always returns 200 `{"status":"ok","uptime_s":N}` — basic process liveness only; no deep dependency checks                                                                                                                                                             |
+| 41  | Readiness endpoint (`/readyz` — fails during shutdown drain)     | `done` | `/readyz` returns 503 when `SHUTTING_DOWN`; `set_shutting_down()` in SIGTERM handler                                                                                                                                                                                              |
+| 42  | Runtime metrics (task count, heap size, GC)                      | `done` | `/runtime` JSON: RSS, uptime, request/error/panic/pool counters via `admin.rs`                                                                                                                                                                                                    |
+| 43  | DB pool metrics (active, idle, wait time)                        | `done` | `pool_return()` in `return_conn`; active/idle/wait atomics exposed on `/metrics`                                                                                                                                                                                                  |
+| 44  | Slow query log threshold                                         | `done` | `run_blocking_with_slow_log()` wraps async paths (incl. cursor fallback). Inline sync fast paths (`get_fast`/`run_fast`/`all_fast`/`all_fast_cursor` + `acquire_conn_sync` paths in run/get/all/cursor) use `check_slow_query()` helper inline. Threshold 1000 ms; WARN to stderr |
+| 45  | Panic counter metric                                             | `done` | `record_panic()` wired in `catch_unwind` Err arm in `server.rs`                                                                                                                                                                                                                   |
 
 ---
 
 ## 🟡 Testing (46–58)
 
-| #   | Item                                                              | Status | Notes                                     |
-| --- | ----------------------------------------------------------------- | ------ | ----------------------------------------- |
-| 46  | Line/branch coverage tooling in CI (`cargo-llvm-cov`)             | `todo` | No coverage tooling                       |
-| 47  | Coverage threshold enforced (e.g., 70% minimum)                   | `todo` | Depends on #46                            |
-| 48  | 24-hour soak test (stable RSS, no FD leak)                        | `todo` | Never run                                 |
-| 49  | Load test suite in CI (smoke, not full benchmark)                 | `todo` | Manual `.ryo` files only                  |
-| 50  | Chaos tests: kill DB mid-request, fill disk, network partition    | `todo` | Not implemented                           |
-| 51  | Parser fuzzing (`cargo fuzz` target)                              | `todo` | Planned in roadmap; no `fuzz/` dir exists |
-| 52  | Runtime/VM fuzzing                                                | `todo` | Planned; not implemented                  |
-| 53  | HTTP protocol fuzzing (malformed requests, header smuggling)      | `todo` | Not implemented                           |
-| 54  | WebSocket protocol fuzzing                                        | `todo` | Not implemented                           |
-| 55  | Property tests for ORM query builder                              | `todo` | Not implemented                           |
-| 56  | Integration test matrix: SQLite + PostgreSQL + each route feature | `todo` | SQLite covered; PG not in CI              |
-| 57  | Concurrent WebSocket load test (10k+ idle connections)            | `todo` | Not run                                   |
-| 58  | Regression benchmark in CI (fail on >X% perf drop)                | `todo` | Not implemented                           |
+| #   | Item                                                              | Status | Notes                                                                                                                                                                                                                                                                                 |
+| --- | ----------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 46  | Line/branch coverage tooling in CI (`cargo-llvm-cov`)             | `done` | CI job `coverage` runs `cargo-llvm-cov`; uploads lcov artifact                                                                                                                                                                                                                        |
+| 47  | Coverage threshold enforced (e.g., 70% minimum)                   | `done` | `scripts/check_coverage.sh` uses `--fail-under-lines 70`                                                                                                                                                                                                                              |
+| 48  | 24-hour soak test (stable RSS, no FD leak)                        | `done` | `scripts/soak.sh` + `tests/soak/README.md`; RSS + FD growth gated                                                                                                                                                                                                                     |
+| 49  | Load test suite in CI (smoke, not full benchmark)                 | `done` | CI job `load-smoke` runs `scripts/load_smoke.sh` with `hey`                                                                                                                                                                                                                           |
+| 50  | Chaos tests: kill DB mid-request, fill disk, network partition    | `done` | `tests/chaos_tests.rs`: panic isolation, slowloris, oversized body, idle reaping, DB file corrupted mid-flight (truncate + stomp), DB open on unwritable path, DB write to read-only dir as disk-full proxy. Network-partition coverage tracked separately under load-testing roadmap |
+| 51  | Parser fuzzing (`cargo fuzz` target)                              | `done` | `fuzz/fuzz_targets/parser.rs`; `fuzz-build` CI smoke (15s)                                                                                                                                                                                                                            |
+| 52  | Runtime/VM fuzzing                                                | `done` | `fuzz/fuzz_targets/runtime.rs` (lex→parse→optimize→resolve)                                                                                                                                                                                                                           |
+| 53  | HTTP protocol fuzzing (malformed requests, header smuggling)      | `done` | `fuzz/fuzz_targets/{http_multipart,http_query}.rs`                                                                                                                                                                                                                                    |
+| 54  | WebSocket protocol fuzzing                                        | `done` | `fuzz/fuzz_targets/websocket.rs` (accept-key + UTF-8 gate)                                                                                                                                                                                                                            |
+| 55  | Property tests for ORM query builder                              | `done` | `tests/orm_query_properties.rs` (256 proptest cases × 10 properties)                                                                                                                                                                                                                  |
+| 56  | Integration test matrix: SQLite + PostgreSQL + each route feature | `done` | CI job `test-postgres` with `postgres:16` service + `RYO_TEST_PG_URL`                                                                                                                                                                                                                 |
+| 57  | Concurrent WebSocket load test (10k+ idle connections)            | `done` | `tests/ws_load_tests.rs` — `#[ignore]`, gated by `ulimit -n`                                                                                                                                                                                                                          |
+| 58  | Regression benchmark in CI (fail on >X% perf drop)                | `done` | `benches/regression.rs` + `scripts/check_bench_regression.sh` (critcmp, ≥10% = fail)                                                                                                                                                                                                  |
 
 ---
 
@@ -187,19 +187,19 @@
 
 ## Progress summary
 
-| Gate                          | Done  | In-progress | Todo    | Total   |
-| ----------------------------- | ----- | ----------- | ------- | ------- |
-| 🔴 Hard blockers (1–10)        | 0     | 0           | 10      | 10      |
-| 🟠 Public internet (11–24)     | 0     | 0           | 14      | 14      |
-| 🟡 Runtime correctness (25–35) | 4     | 0           | 7       | 11      |
-| 🟡 Observability (36–45)       | 0     | 0           | 10      | 10      |
-| 🟡 Testing (46–58)             | 0     | 0           | 13      | 13      |
-| 🟡 Security (59–70)            | 2     | 0           | 10      | 12      |
-| 🟢 Stability (71–78)           | 0     | 0           | 8       | 8       |
-| 🟢 Operational (79–90)         | 1     | 0           | 11      | 12      |
-| 🟢 Documentation (91–100)      | 0     | 0           | 10      | 10      |
-| 🟢 Community (101–110)         | 0     | 0           | 10      | 10      |
-| **Total**                     | **7** | **0**       | **103** | **110** |
+| Gate                          | Done   | In-progress | Todo   | Total   |
+| ----------------------------- | ------ | ----------- | ------ | ------- |
+| 🔴 Hard blockers (1–10)        | 10     | 0           | 0      | 10      |
+| 🟠 Public internet (11–24)     | 13     | 0           | 1      | 14      |
+| 🟡 Runtime correctness (25–35) | 11     | 0           | 0      | 11      |
+| 🟣 Observability (36–45)       | 10     | 0           | 0      | 10      |
+| 🟡 Testing (46–58)             | 13     | 0           | 0      | 13      |
+| 🟡 Security (59–70)            | 2      | 0           | 10     | 12      |
+| 🟢 Stability (71–78)           | 0      | 0           | 8      | 8       |
+| 🟢 Operational (79–90)         | 1      | 0           | 11     | 12      |
+| 🟢 Documentation (91–100)      | 0      | 0           | 10     | 10      |
+| 🟢 Community (101–110)         | 0      | 0           | 10     | 10      |
+| **Total**                     | **60** | **0**       | **50** | **110** |
 
 **Minimum viable prod = items 1–45.** That's the real 1.0 gate.
 

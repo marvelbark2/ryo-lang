@@ -20,17 +20,35 @@ enum Commands {
     Run {
         /// Path to the .ryo source file
         file: String,
+        /// Host/interface to bind to
+        #[arg(long)]
+        host: Option<String>,
         /// Port to listen on
-        #[arg(short, long, default_value = "8080")]
-        port: u16,
+        #[arg(short, long)]
+        port: Option<u16>,
+        /// Print startup and per-request logs
+        #[arg(long, visible_alias = "debug")]
+        verbose: bool,
+        /// Start the admin server on the default admin port
+        #[arg(long)]
+        admin: bool,
     },
     /// Start in development mode (interpreter only, no JIT)
     Dev {
         /// Path to the .ryo source file
         file: String,
+        /// Host/interface to bind to
+        #[arg(long)]
+        host: Option<String>,
         /// Port to listen on
-        #[arg(short, long, default_value = "8080")]
-        port: u16,
+        #[arg(short, long)]
+        port: Option<u16>,
+        /// Print startup and per-request logs
+        #[arg(long, visible_alias = "debug")]
+        verbose: bool,
+        /// Start the admin server on the default admin port
+        #[arg(long)]
+        admin: bool,
     },
     /// Compile a .ryo file to a native executable
     Build {
@@ -101,13 +119,16 @@ async fn run_server(
     resolver: resolver::Resolver,
     addr: SocketAddr,
     use_jit: bool,
+    options: http_server::ServeOptions,
 ) {
     let program = Arc::new(program);
     let resolver = Arc::new(resolver);
 
     let router = Arc::new(routes::Router::compile(&program));
 
-    if let Err(e) = http_server::serve(program, router, resolver, addr, use_jit, None).await {
+    if let Err(e) =
+        http_server::serve(program, router, resolver, addr, use_jit, None, options).await
+    {
         eprintln!("server error: {e}");
         std::process::exit(1);
     }
@@ -621,21 +642,53 @@ async fn main() {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Run { file, port } => {
+        Commands::Run {
+            file,
+            host,
+            port,
+            verbose,
+            admin,
+        } => {
             let (program, resolver) = get_program_from_file(&file).unwrap_or_else(|e| {
                 eprintln!("Semantic error: {}", e.message);
                 std::process::exit(1);
             });
-            let addr = SocketAddr::from(([127, 0, 0, 1], port));
-            run_server(program, resolver, addr, true).await;
+            let addr = http_server::resolve_listen_addr(&program, host, port).unwrap_or_else(|e| {
+                eprintln!("Server config error: {e}");
+                std::process::exit(1);
+            });
+            run_server(
+                program,
+                resolver,
+                addr,
+                true,
+                http_server::ServeOptions::for_cli(verbose, admin),
+            )
+            .await;
         }
-        Commands::Dev { file, port } => {
+        Commands::Dev {
+            file,
+            host,
+            port,
+            verbose,
+            admin,
+        } => {
             let (program, resolver) = get_program_from_file(&file).unwrap_or_else(|e| {
                 eprintln!("Semantic error: {}", e.message);
                 std::process::exit(1);
             });
-            let addr = SocketAddr::from(([127, 0, 0, 1], port));
-            run_server(program, resolver, addr, false).await;
+            let addr = http_server::resolve_listen_addr(&program, host, port).unwrap_or_else(|e| {
+                eprintln!("Server config error: {e}");
+                std::process::exit(1);
+            });
+            run_server(
+                program,
+                resolver,
+                addr,
+                false,
+                http_server::ServeOptions::for_cli(verbose, admin),
+            )
+            .await;
         }
         Commands::Build { file, output } => {
             let (program, resolver, module_loader) =
@@ -825,6 +878,38 @@ fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
                     out.push(path.to_string_lossy().to_string());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_command_accepts_verbose_and_admin_flags() {
+        let cli = Cli::try_parse_from(["ryo", "run", "app.ryo", "--verbose", "--admin"])
+            .expect("run cli parse");
+
+        match cli.command {
+            Commands::Run { verbose, admin, .. } => {
+                assert!(verbose);
+                assert!(admin);
+            }
+            _ => panic!("expected run command"),
+        }
+    }
+
+    #[test]
+    fn dev_command_accepts_debug_alias_for_verbose() {
+        let cli = Cli::try_parse_from(["ryo", "dev", "app.ryo", "--debug"]).expect("dev cli parse");
+
+        match cli.command {
+            Commands::Dev { verbose, admin, .. } => {
+                assert!(verbose);
+                assert!(!admin);
+            }
+            _ => panic!("expected dev command"),
         }
     }
 }

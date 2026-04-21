@@ -41,11 +41,20 @@ tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 postgres-types = { version = "0.2", features = ["with-serde_json-1"] }
 deadpool-postgres = "0.14"
 libc = "0.2"
+tempfile = "3"
 reqwest = { version = "0.12", features = ["json"] }
 lettre = { version = "0.11", features = ["tokio1", "tokio1-native-tls"] }
 lsp-server = "0.7"
 lsp-types = "0.97"
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+proptest = "1"
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "regression"
+harness = false
 
 [features]
 trace = []
@@ -56,3 +65,7 @@ lto = "fat"       # Link-time optimization across all crates
 codegen-units = 1 # Single codegen unit = max inlining
 panic = "unwind"  # Allow catch_unwind for server fault isolation
 strip = true      # Smaller binary = better cache usage
+
+[workspace]
+members = ["."]
+exclude = ["fuzz"]

@@ -235,8 +235,76 @@ let name = input ?? "default"
 
 ---
 
+## Services & Configuration
+
+Backing services — databases, caches, queues, mail, file storage — are declared as top-level `config` blocks and then accessed by name:
+
+```ryo
+config database {
+  driver: "sqlite"
+  path: env("DB_PATH", ":memory:")
+}
+
+config cache {
+  driver: "memory"
+  max_size: 1000
+}
+
+config mail {
+  from: "noreply@example.com"
+  transport: "memory"
+}
+
+server {
+  get "/stats" {
+    let rows = database.query("SELECT count(*) as n FROM users", [])
+    return json({ total: rows[0].n })
+  }
+
+  post "/signup" body: User {
+    database.execute("INSERT INTO users(email) VALUES(?)", [body.email])
+    mail.send({ to: body.email, subject: "Welcome", text: "..." })
+    return json({ ok: true })
+  }
+}
+```
+
+Named configs (`config database reports { ... }`) expose `database.reports.query(...)`. See [Config Services](15-config-services.md).
+
+---
+
+## Lifecycle & Resources
+
+A `server` can declare lifecycle hooks and long-lived resources that boot on startup and drain on shutdown:
+
+```ryo
+resource db_pool {
+  start {
+    let pool = open_pool(env("DB_URL"))
+    return pool
+  }
+  stop(pool) {
+    pool.close()
+  }
+}
+
+server {
+  on start       { print("starting") }
+  on listening(i){ print($"listening on {i.addr}") }
+  on shutdown(c) { print($"shutting down: {c.reason}") }
+  on drained(c)  { print($"drained: {c.cleanly}") }
+  on stop        { print("goodbye") }
+}
+```
+
+See [Lifecycle & Resources](16-lifecycle-resources.md).
+
+---
+
 ## Next Steps
 
 - [Syntax Reference →](02-syntax.md)
 - [HTTP & Server →](03-server.md)
 - [HTML & SSR →](04-html.md)
+- [Config Services →](15-config-services.md)
+- [Concurrency →](18-concurrency.md)

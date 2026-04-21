@@ -106,16 +106,21 @@ fn registry() -> &'static Arc<Mutex<HashMap<String, MailClientConfig>>> {
 // ── Sent log (memory transport) ──────────────────────────────────────────────
 
 /// In-memory store of sent messages for the `"memory"` transport.
-/// Each entry is a `Value::map` with the original message fields plus metadata.
-static SENT_LOG: OnceLock<Arc<Mutex<Vec<Value>>>> = OnceLock::new();
+/// Each entry is stored as a JSON string to avoid arena lifetime issues.
+static SENT_LOG: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
 
-fn sent_log() -> &'static Arc<Mutex<Vec<Value>>> {
+fn sent_log() -> &'static Arc<Mutex<Vec<String>>> {
     SENT_LOG.get_or_init(|| Arc::new(Mutex::new(Vec::new())))
 }
 
 /// Returns all sent messages (memory transport).
 pub fn get_sent() -> Vec<Value> {
-    sent_log().lock().unwrap().clone()
+    sent_log()
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| json_str_to_value(s))
+        .collect()
 }
 
 /// Clear the sent log (useful between tests).
@@ -127,31 +132,90 @@ pub fn clear_sent() {
 
 /// Messages injected via `mail.incoming.<source>.inject(msg)` for test simulation.
 /// Keyed by `"<config_name>/<source>"`.
-static INJECTED: OnceLock<Arc<Mutex<HashMap<String, Vec<Value>>>>> = OnceLock::new();
+/// Values are stored as serialized JSON strings to avoid arena lifetime issues —
+/// arena-allocated Values become dangling after the request ends.
+static INJECTED: OnceLock<Arc<Mutex<HashMap<String, Vec<String>>>>> = OnceLock::new();
 
-fn injected_store() -> &'static Arc<Mutex<HashMap<String, Vec<Value>>>> {
+fn injected_store() -> &'static Arc<Mutex<HashMap<String, Vec<String>>>> {
     INJECTED.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
 }
 
 /// Push an injected inbound message for a given source.
+/// The value is serialized to JSON for safe cross-request storage.
 pub fn inject_incoming(config_name: &str, source: &str, msg: Value) {
     let key = format!("{}/{}", config_name, source);
+    let json = value_to_json_string(&msg);
     injected_store()
         .lock()
         .unwrap()
         .entry(key)
         .or_default()
-        .push(msg);
+        .push(json);
 }
 
 /// Fetch all injected messages for a given source (drains the queue).
+/// Deserializes JSON strings back into Values.
 pub fn fetch_incoming(config_name: &str, source: &str) -> Vec<Value> {
     let key = format!("{}/{}", config_name, source);
-    injected_store()
+    let jsons = injected_store()
         .lock()
         .unwrap()
         .remove(&key)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    jsons.into_iter().map(|s| json_str_to_value(&s)).collect()
+}
+
+/// Convert a ryo Value to a serde_json::Value for safe serialization.
+fn value_to_json(val: &Value) -> serde_json::Value {
+    if val.is_null() {
+        serde_json::Value::Null
+    } else if let Some(b) = val.as_bool() {
+        serde_json::Value::Bool(b)
+    } else if let Some(n) = val.as_number() {
+        serde_json::json!(n)
+    } else if let Some(s) = val.as_str_val() {
+        serde_json::Value::String(s.to_string())
+    } else if let Some(list) = val.as_list() {
+        serde_json::Value::Array(list.iter().map(value_to_json).collect())
+    } else if let Some(map) = val.as_map() {
+        let obj: serde_json::Map<String, serde_json::Value> = map
+            .iter()
+            .map(|(k, v)| (k.to_string(), value_to_json(v)))
+            .collect();
+        serde_json::Value::Object(obj)
+    } else {
+        serde_json::Value::String(val.stringify())
+    }
+}
+
+/// Serialize a ryo Value to a JSON string for cross-request storage.
+fn value_to_json_string(val: &Value) -> String {
+    serde_json::to_string(&value_to_json(val)).unwrap_or_else(|_| val.stringify())
+}
+
+/// Convert a JSON string back to a ryo Value.
+fn json_str_to_value(s: &str) -> Value {
+    match serde_json::from_str::<serde_json::Value>(s) {
+        Ok(j) => serde_json_to_value(&j),
+        Err(_) => Value::str(s),
+    }
+}
+
+fn serde_json_to_value(j: &serde_json::Value) -> Value {
+    match j {
+        serde_json::Value::Null => Value::null(),
+        serde_json::Value::Bool(b) => Value::bool_(*b),
+        serde_json::Value::Number(n) => Value::number(n.as_f64().unwrap_or(0.0)),
+        serde_json::Value::String(s) => Value::str(s.as_str()),
+        serde_json::Value::Array(a) => Value::list(a.iter().map(serde_json_to_value).collect()),
+        serde_json::Value::Object(o) => {
+            let mut map = crate::runtime::value::RyoMap::new();
+            for (k, v) in o {
+                map.insert(k.as_str().into(), serde_json_to_value(v));
+            }
+            Value::map(map)
+        }
+    }
 }
 
 /// Get all incoming configs across all registered mail configs.
@@ -290,7 +354,8 @@ async fn do_send(args: &[Value], _enqueue: bool) -> Result<Value, String> {
         for (k, v) in msg_map.iter() {
             record.insert(k.clone(), v.clone());
         }
-        sent_log().lock().unwrap().push(Value::map(record));
+        let json = value_to_json_string(&Value::map(record));
+        sent_log().lock().unwrap().push(json);
         return Ok(Value::null());
     }
 

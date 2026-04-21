@@ -113,7 +113,16 @@ pub unsafe extern "C" fn ryo_boot(
         .expect("failed to create tokio runtime");
 
     let result = rt.block_on(async {
-        http_server::serve(program, router, resolver, addr, true, jit_cache).await
+        http_server::serve(
+            program,
+            router,
+            resolver,
+            addr,
+            true,
+            jit_cache,
+            http_server::ServeOptions::default(),
+        )
+        .await
     });
 
     match result {

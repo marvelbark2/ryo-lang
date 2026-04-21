@@ -317,6 +317,8 @@ impl Parser {
         } else {
             ServerDecl {
                 span: Span { start: 0, end: 0 },
+                config: Vec::new(),
+                security: Vec::new(),
                 state: Vec::new(),
                 routes: Vec::new(),
                 ws_routes: Vec::new(),
@@ -1722,6 +1724,7 @@ impl Parser {
             "list" => Ok(TypeAnnotation::List),
             "map" | "object" => Ok(TypeAnnotation::Map),
             "any" => Ok(TypeAnnotation::Any),
+            "upload" => Ok(TypeAnnotation::Upload),
             other => {
                 if self.type_names.contains(other) {
                     Ok(TypeAnnotation::Type(other.to_string()))
@@ -1961,6 +1964,8 @@ impl Parser {
     }
 
     fn parse_server_decl(&mut self) -> Result<ServerDecl, ParseError> {
+        use crate::compiler::ast::ConfigEntry;
+
         let start = self.expect(&TokenKind::KwServer, "Expected 'server'")?.span;
         self.expect(&TokenKind::LBrace, "Expected '{' after server")?;
 
@@ -1989,6 +1994,8 @@ impl Parser {
         let mut statics = Vec::new();
         let mut middlewares = Vec::new();
         let mut lifecycle_handlers = Vec::new();
+        let mut config: Option<Vec<ConfigEntry>> = None;
+        let mut security: Option<Vec<ConfigEntry>> = None;
 
         // Parse server items, flattening groups into the top-level lists
         self.parse_server_items(
@@ -1999,6 +2006,9 @@ impl Parser {
             &mut statics,
             &mut middlewares,
             &mut lifecycle_handlers,
+            &mut config,
+            &mut security,
+            true,
         )?;
 
         let end = self
@@ -2006,6 +2016,8 @@ impl Parser {
             .span;
         Ok(ServerDecl {
             span: Span::join(start, end),
+            config: config.unwrap_or_default(),
+            security: security.unwrap_or_default(),
             state,
             routes,
             ws_routes,
@@ -2374,6 +2386,9 @@ impl Parser {
         statics: &mut Vec<StaticDir>,
         global_mw: &mut Vec<MiddlewareRef>,
         lifecycle_handlers: &mut Vec<crate::compiler::ast::LifecycleHandler>,
+        server_config: &mut Option<Vec<crate::compiler::ast::ConfigEntry>>,
+        server_security: &mut Option<Vec<crate::compiler::ast::ConfigEntry>>,
+        allow_server_config: bool,
     ) -> Result<(), ParseError> {
         // Track middleware accumulated in this scope (inherited + local `use`s)
         let mut scope_mw: Vec<MiddlewareRef> = inherited_mw.to_vec();
@@ -2395,6 +2410,40 @@ impl Parser {
             } else if self.check(&TokenKind::KwStatic) {
                 statics.push(self.parse_static_dir()?);
                 self.consume_opt_semi();
+            } else if self.check(&TokenKind::KwConfig) {
+                if !allow_server_config {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message:
+                            "`config { ... }` is only allowed at the top level of `server { ... }`"
+                                .into(),
+                    });
+                }
+                if server_config.is_some() {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "E-SERVER-CONFIG-001: only one `config { ... }` block is allowed inside `server { ... }`".into(),
+                    });
+                }
+                *server_config = Some(self.parse_server_config_block()?);
+                self.consume_opt_semi();
+            } else if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "security") {
+                if !allow_server_config {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message:
+                            "`security { ... }` is only allowed at the top level of `server { ... }`"
+                                .into(),
+                    });
+                }
+                if server_security.is_some() {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "E_SERVER_SECURITY_DUPLICATE: only one `security { ... }` block is allowed inside `server { ... }`".into(),
+                    });
+                }
+                *server_security = Some(self.parse_server_security_block()?);
+                self.consume_opt_semi();
             } else if self.check(&TokenKind::KwUse) {
                 let mw_ref = self.parse_middleware_use()?;
                 // Track in both the scope chain and the global list (for top-level uses)
@@ -2404,7 +2453,16 @@ impl Parser {
                 scope_mw.push(mw_ref);
                 self.consume_opt_semi();
             } else if self.check(&TokenKind::KwGroup) {
-                self.parse_group_block(prefix, &scope_mw, routes, ws_routes, statics, global_mw)?;
+                self.parse_group_block(
+                    prefix,
+                    &scope_mw,
+                    routes,
+                    ws_routes,
+                    statics,
+                    global_mw,
+                    server_config,
+                    server_security,
+                )?;
                 self.consume_opt_semi();
             } else if self.check(&TokenKind::KwOn) {
                 lifecycle_handlers.push(self.parse_lifecycle_handler()?);
@@ -2419,6 +2477,92 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    fn parse_server_config_block(
+        &mut self,
+    ) -> Result<Vec<crate::compiler::ast::ConfigEntry>, ParseError> {
+        self.expect(&TokenKind::KwConfig, "Expected 'config'")?;
+        self.expect(&TokenKind::LBrace, "Expected '{' after server config")?;
+        let entries = self.parse_server_config_body()?;
+        self.expect(&TokenKind::RBrace, "Expected '}' to close server config")?;
+        Ok(entries)
+    }
+
+    /// Parse `security { ... }` block (see spec/18-server-config-spec-v2.md).
+    /// Reuses the same body grammar as `config { ... }`.
+    fn parse_server_security_block(
+        &mut self,
+    ) -> Result<Vec<crate::compiler::ast::ConfigEntry>, ParseError> {
+        // `security` is parsed as a contextual identifier, not a keyword.
+        let tok = self.next();
+        debug_assert!(matches!(&tok.kind, TokenKind::Ident(s) if s == "security"));
+        self.expect(&TokenKind::LBrace, "Expected '{' after server security")?;
+        let entries = self.parse_server_config_body()?;
+        self.expect(
+            &TokenKind::RBrace,
+            "Expected '}' to close server security block",
+        )?;
+        Ok(entries)
+    }
+
+    fn parse_server_config_body(
+        &mut self,
+    ) -> Result<Vec<crate::compiler::ast::ConfigEntry>, ParseError> {
+        use crate::compiler::ast::{ConfigEntry, ExprKind};
+
+        let mut entries = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if self.match_kind(&TokenKind::Semi) || self.match_kind(&TokenKind::Comma) {
+                continue;
+            }
+
+            let (_, key) = self.expect_ident()?;
+
+            if self.check(&TokenKind::Colon) {
+                self.next();
+                let value = match self.peek().kind.clone() {
+                    TokenKind::Duration(v, unit) => {
+                        let span = self.next().span;
+                        self.mk_expr(span, ExprKind::Number(duration_to_ms(v, &unit) as f64))
+                    }
+                    TokenKind::ByteSize(bytes) => {
+                        let span = self.next().span;
+                        self.mk_expr(span, ExprKind::Number(bytes as f64))
+                    }
+                    _ => {
+                        let expr = self.parse_expr(0)?;
+                        Self::validate_config_value(&expr)?;
+                        expr
+                    }
+                };
+                entries.push(ConfigEntry::Field { key, value });
+                self.consume_opt_semi();
+                self.match_kind(&TokenKind::Comma);
+            } else if self.check(&TokenKind::LBrace) {
+                self.next();
+                let sub_entries = self.parse_server_config_body()?;
+                self.expect(
+                    &TokenKind::RBrace,
+                    "Expected '}' to close server config block",
+                )?;
+                entries.push(ConfigEntry::Block {
+                    name: key,
+                    label: None,
+                    entries: sub_entries,
+                });
+                self.consume_opt_semi();
+                self.match_kind(&TokenKind::Comma);
+            } else {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: format!("Expected ':' or '{{' after server config key '{key}'"),
+                });
+            }
+        }
+
+        Ok(entries)
     }
 
     /// Parse `on <event> { ... }` or `on <event>(param) { ... }` lifecycle handler.
@@ -2491,10 +2635,7 @@ impl Parser {
             self.next(); // consume 'stop'
             self.expect(&TokenKind::LParen, "Expected '(' after stop")?;
             let (_, stop_param) = self.expect_ident()?;
-            self.expect(
-                &TokenKind::RParen,
-                "Expected ')' after stop parameter name",
-            )?;
+            self.expect(&TokenKind::RParen, "Expected ')' after stop parameter name")?;
             let stop_body = self.parse_block()?;
             Some(ResourceStopBlock {
                 param: stop_param,
@@ -2527,6 +2668,8 @@ impl Parser {
         ws_routes: &mut Vec<WsRouteDecl>,
         statics: &mut Vec<StaticDir>,
         global_mw: &mut Vec<MiddlewareRef>,
+        server_config: &mut Option<Vec<crate::compiler::ast::ConfigEntry>>,
+        server_security: &mut Option<Vec<crate::compiler::ast::ConfigEntry>>,
     ) -> Result<(), ParseError> {
         self.expect(&TokenKind::KwGroup, "Expected 'group'")?;
         let (_, group_path) = self.expect_string()?;
@@ -2543,6 +2686,9 @@ impl Parser {
             statics,
             global_mw,
             &mut ignored_lc,
+            server_config,
+            server_security,
+            false,
         )?;
 
         self.expect(&TokenKind::RBrace, "Expected '}' to close group")?;
@@ -2714,6 +2860,10 @@ impl Parser {
         if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "max_body") {
             self.next(); // consume 'max_body'
             match self.peek().kind.clone() {
+                TokenKind::ByteSize(bytes) => {
+                    self.next();
+                    max_body_size = Some(bytes);
+                }
                 TokenKind::Number(v) => {
                     self.next();
                     max_body_size = Some(v as usize);
@@ -2721,7 +2871,7 @@ impl Parser {
                 _ => {
                     return Err(ParseError {
                         span: self.peek().span,
-                        message: "Expected number after 'max_body' (bytes)".into(),
+                        message: "Expected size after 'max_body' (e.g. 4kb, 1mb, 4096)".into(),
                     });
                 }
             }
@@ -2748,19 +2898,328 @@ impl Parser {
             self.expect(&TokenKind::RBracket, "Expected ']' to close without list")?;
         }
 
-        // Parse optional `with [Name1, Name2(args)]`
+        // Parse optional `with [Name1, Name2(args)]` middleware list
+        // OR optional `with { ... }` config block
         let mut with_mw = Vec::new();
+        let mut rate_limit: Option<(u32, String)> = None;
+        let mut auth_mode: Option<String> = None;
+        let mut csrf: Option<bool> = None;
+        let mut cors_origins: Option<Vec<String>> = None;
+        let mut route_headers: Vec<(String, String)> = Vec::new();
+        let mut upload_config: Option<crate::compiler::ast::UploadConfig> = None;
+
         if self.check(&TokenKind::KwWith) {
-            self.next(); // consume 'with'
-            self.expect(&TokenKind::LBracket, "Expected '[' after 'with'")?;
-            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
-                let mw_ref = self.parse_middleware_ref()?;
-                with_mw.push(mw_ref);
-                if !self.match_kind(&TokenKind::Comma) {
-                    break;
+            if self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LBrace) {
+                // ── with { ... } config block ──
+                self.next(); // consume 'with'
+                self.next(); // consume '{'
+                while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                    let (kspan, key) = self.expect_ident()?;
+                    self.expect(
+                        &TokenKind::Colon,
+                        &format!("Expected ':' after config key '{key}'"),
+                    )?;
+
+                    match key.as_str() {
+                        "timeout" => match self.peek().kind.clone() {
+                            TokenKind::Duration(v, unit) => {
+                                self.next();
+                                timeout_ms = Some(duration_to_ms(v, &unit));
+                            }
+                            TokenKind::Number(v) => {
+                                self.next();
+                                timeout_ms = Some((v * 1000.0) as u64);
+                            }
+                            _ => {
+                                return Err(ParseError {
+                                    span: self.peek().span,
+                                    message: "Expected duration for 'timeout' (e.g. 5s, 500ms)"
+                                        .into(),
+                                });
+                            }
+                        },
+                        "max_body" => match self.peek().kind.clone() {
+                            TokenKind::ByteSize(bytes) => {
+                                self.next();
+                                max_body_size = Some(bytes);
+                            }
+                            TokenKind::Number(v) => {
+                                self.next();
+                                max_body_size = Some(v as usize);
+                            }
+                            _ => {
+                                return Err(ParseError {
+                                    span: self.peek().span,
+                                    message: "Expected size for 'max_body' (e.g. 4kb, 1mb, 4096)"
+                                        .into(),
+                                });
+                            }
+                        },
+                        "rate_limit" => {
+                            // Parse `100/min`, `1000/s`, `50/h`
+                            match self.peek().kind.clone() {
+                                TokenKind::Number(v) => {
+                                    self.next();
+                                    self.expect(
+                                        &TokenKind::Slash,
+                                        "Expected '/' after rate limit count",
+                                    )?;
+                                    let (_, window) = self.expect_ident()?;
+                                    rate_limit = Some((v as u32, window));
+                                }
+                                _ => {
+                                    return Err(ParseError {
+                                        span: self.peek().span,
+                                        message: "Expected rate limit (e.g. 100/min, 1000/s)"
+                                            .into(),
+                                    });
+                                }
+                            }
+                        }
+                        "auth" => {
+                            let (_, mode) = self.expect_ident()?;
+                            auth_mode = Some(mode);
+                        }
+                        "csrf" => {
+                            let (_, val) = self.expect_ident()?;
+                            match val.as_str() {
+                                "on" | "true" => csrf = Some(true),
+                                "off" | "false" => csrf = Some(false),
+                                _ => {
+                                    return Err(ParseError {
+                                        span: self.peek().span,
+                                        message: "Expected 'on' or 'off' for csrf".into(),
+                                    });
+                                }
+                            }
+                        }
+                        "cors" => {
+                            self.expect(&TokenKind::LBrace, "Expected '{' after cors")?;
+                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                                let (_, cors_key) = self.expect_ident()?;
+                                self.expect(
+                                    &TokenKind::Colon,
+                                    &format!("Expected ':' after '{cors_key}'"),
+                                )?;
+                                if cors_key == "origins" {
+                                    self.expect(
+                                        &TokenKind::LBracket,
+                                        "Expected '[' for origins list",
+                                    )?;
+                                    let mut origins = Vec::new();
+                                    while !self.check(&TokenKind::RBracket)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        let (_, origin) = self.expect_string()?;
+                                        origins.push(origin);
+                                        if !self.match_kind(&TokenKind::Comma) {
+                                            break;
+                                        }
+                                    }
+                                    self.expect(&TokenKind::RBracket, "Expected ']'")?;
+                                    cors_origins = Some(origins);
+                                }
+                                // skip comma between cors fields
+                                self.match_kind(&TokenKind::Comma);
+                            }
+                            self.expect(&TokenKind::RBrace, "Expected '}' to close cors block")?;
+                        }
+                        "headers" => {
+                            self.expect(&TokenKind::LBrace, "Expected '{' after headers")?;
+                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                                let (_, hdr_key) = self.expect_ident()?;
+                                self.expect(
+                                    &TokenKind::Colon,
+                                    &format!("Expected ':' after '{hdr_key}'"),
+                                )?;
+                                let (_, hdr_val) = self.expect_string()?;
+                                // Convert underscore_case to kebab-case for HTTP headers
+                                let hdr_name = hdr_key.replace('_', "-");
+                                route_headers.push((hdr_name, hdr_val));
+                                // skip comma/newline between header entries
+                                self.match_kind(&TokenKind::Comma);
+                            }
+                            self.expect(&TokenKind::RBrace, "Expected '}' to close headers block")?;
+                        }
+                        "middleware" => {
+                            // Allow `middleware: [Auth, RateLimit]` inside with block
+                            self.expect(&TokenKind::LBracket, "Expected '[' after middleware")?;
+                            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof)
+                            {
+                                let mw_ref = self.parse_middleware_ref()?;
+                                with_mw.push(mw_ref);
+                                if !self.match_kind(&TokenKind::Comma) {
+                                    break;
+                                }
+                            }
+                            self.expect(
+                                &TokenKind::RBracket,
+                                "Expected ']' to close middleware list",
+                            )?;
+                        }
+                        "upload" => {
+                            // Parse `upload: { max_files: 10, max_file_size: 5mb, ... }`
+                            self.expect(&TokenKind::LBrace, "Expected '{' after upload")?;
+                            let mut ucfg = crate::compiler::ast::UploadConfig::default();
+                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                                let (uspan, ukey) = self.expect_ident()?;
+                                self.expect(
+                                    &TokenKind::Colon,
+                                    &format!("Expected ':' after '{ukey}'"),
+                                )?;
+                                match ukey.as_str() {
+                                    "max_files" => match self.peek().kind.clone() {
+                                        TokenKind::Number(v) => {
+                                            self.next();
+                                            ucfg.max_files = Some(v as usize);
+                                        }
+                                        _ => {
+                                            return Err(ParseError {
+                                                span: self.peek().span,
+                                                message: "Expected number for 'max_files'".into(),
+                                            });
+                                        }
+                                    },
+                                    "max_file_size" => match self.peek().kind.clone() {
+                                        TokenKind::ByteSize(bytes) => {
+                                            self.next();
+                                            ucfg.max_file_size = Some(bytes);
+                                        }
+                                        TokenKind::Number(v) => {
+                                            self.next();
+                                            ucfg.max_file_size = Some(v as usize);
+                                        }
+                                        _ => {
+                                            return Err(ParseError {
+                                                span: self.peek().span,
+                                                message: "Expected size for 'max_file_size' (e.g. 5mb, 4096)".into(),
+                                            });
+                                        }
+                                    },
+                                    "max_total_size" => {
+                                        match self.peek().kind.clone() {
+                                            TokenKind::ByteSize(bytes) => {
+                                                self.next();
+                                                ucfg.max_total_size = Some(bytes);
+                                            }
+                                            TokenKind::Number(v) => {
+                                                self.next();
+                                                ucfg.max_total_size = Some(v as usize);
+                                            }
+                                            _ => {
+                                                return Err(ParseError {
+                                                span: self.peek().span,
+                                                message: "Expected size for 'max_total_size' (e.g. 10mb)".into(),
+                                            });
+                                            }
+                                        }
+                                    }
+                                    "max_materialize_size" => match self.peek().kind.clone() {
+                                        TokenKind::ByteSize(bytes) => {
+                                            self.next();
+                                            ucfg.max_materialize_size = Some(bytes);
+                                        }
+                                        TokenKind::Number(v) => {
+                                            self.next();
+                                            ucfg.max_materialize_size = Some(v as usize);
+                                        }
+                                        _ => {
+                                            return Err(ParseError {
+                                                    span: self.peek().span,
+                                                    message: "Expected size for 'max_materialize_size' (e.g. 4mb)".into(),
+                                                });
+                                        }
+                                    },
+                                    "chunk_size" => match self.peek().kind.clone() {
+                                        TokenKind::ByteSize(bytes) => {
+                                            self.next();
+                                            ucfg.chunk_size = Some(bytes);
+                                        }
+                                        TokenKind::Number(v) => {
+                                            self.next();
+                                            ucfg.chunk_size = Some(v as usize);
+                                        }
+                                        _ => {
+                                            return Err(ParseError {
+                                                span: self.peek().span,
+                                                message:
+                                                    "Expected size for 'chunk_size' (e.g. 8kb)"
+                                                        .into(),
+                                            });
+                                        }
+                                    },
+                                    "allowed_types" | "reject_types" | "allowed_exts" => {
+                                        self.expect(
+                                            &TokenKind::LBracket,
+                                            &format!("Expected '[' for {ukey} list"),
+                                        )?;
+                                        let mut items = Vec::new();
+                                        while !self.check(&TokenKind::RBracket)
+                                            && !self.check(&TokenKind::Eof)
+                                        {
+                                            let (_, item) = self.expect_string()?;
+                                            items.push(item);
+                                            if !self.match_kind(&TokenKind::Comma) {
+                                                break;
+                                            }
+                                        }
+                                        self.expect(&TokenKind::RBracket, "Expected ']'")?;
+                                        match ukey.as_str() {
+                                            "allowed_types" => ucfg.allowed_types = Some(items),
+                                            "reject_types" => ucfg.reject_types = Some(items),
+                                            "allowed_exts" => ucfg.allowed_exts = Some(items),
+                                            _ => unreachable!(),
+                                        }
+                                    }
+                                    "temp_dir" => {
+                                        let (_, dir) = self.expect_string()?;
+                                        ucfg.temp_dir = Some(dir);
+                                    }
+                                    _ => {
+                                        return Err(ParseError {
+                                            span: uspan,
+                                            message: format!(
+                                                "Unknown upload config key '{}'. Expected: max_files, max_file_size, max_total_size, max_materialize_size, chunk_size, allowed_types, reject_types, allowed_exts, temp_dir",
+                                                ukey
+                                            ),
+                                        });
+                                    }
+                                }
+                                self.match_kind(&TokenKind::Comma);
+                            }
+                            self.expect(&TokenKind::RBrace, "Expected '}' to close upload block")?;
+                            upload_config = Some(ucfg);
+                        }
+                        _ => {
+                            return Err(ParseError {
+                                span: kspan,
+                                message: format!(
+                                    "Unknown route config key '{}'. Expected: timeout, max_body, rate_limit, auth, csrf, cors, headers, middleware, upload",
+                                    key
+                                ),
+                            });
+                        }
+                    }
+                    // skip comma/newline between config entries
+                    self.match_kind(&TokenKind::Comma);
                 }
+                self.expect(
+                    &TokenKind::RBrace,
+                    "Expected '}' to close with config block",
+                )?;
+            } else {
+                // ── with [...] middleware list (existing syntax) ──
+                self.next(); // consume 'with'
+                self.expect(&TokenKind::LBracket, "Expected '[' after 'with'")?;
+                while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                    let mw_ref = self.parse_middleware_ref()?;
+                    with_mw.push(mw_ref);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&TokenKind::RBracket, "Expected ']' to close with list")?;
             }
-            self.expect(&TokenKind::RBracket, "Expected ']' to close with list")?;
         }
 
         // Parse zero or more typed injections: body: T, headers: T, cookies: T, events: EventType
@@ -2871,6 +3330,12 @@ impl Parser {
             middleware_chain: Vec::new(), // populated by resolver
             max_body_size,
             timeout_ms,
+            rate_limit,
+            auth_mode,
+            csrf,
+            cors_origins,
+            route_headers,
+            upload_config,
         })
     }
 

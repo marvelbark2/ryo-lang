@@ -14,6 +14,7 @@ pub enum TokenKind {
     Ident(String),
     Number(f64),
     Duration(f64, String),
+    ByteSize(usize),
     Str(String),
     IStr(String), // interpolated string, e.g. $"Hello {name}"
     // keywords
@@ -210,6 +211,7 @@ impl TokenKind {
             TokenKind::KwShell => Some("shell"),
             TokenKind::KwSh => Some("sh"),
             TokenKind::KwResource => Some("resource"),
+            TokenKind::KwEmit => Some("emit"),
             _ => None,
         }
     }

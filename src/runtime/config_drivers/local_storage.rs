@@ -13,11 +13,7 @@ fn resolve_path(base: &str, file_path: &str) -> PathBuf {
             if let Ok(base_canonical) = base.canonicalize() {
                 if !canonical.starts_with(&base_canonical) {
                     // Fallback: return base + filename only (strip ..)
-                    return base.join(
-                        PathBuf::from(file_path)
-                            .file_name()
-                            .unwrap_or_default(),
-                    );
+                    return base.join(PathBuf::from(file_path).file_name().unwrap_or_default());
                 }
             }
             canonical
@@ -30,11 +26,7 @@ pub async fn read(base: &str, file_path: &str) -> Result<Value, String> {
     let path = resolve_path(base, file_path);
     match tokio::fs::read_to_string(&path).await {
         Ok(content) => Ok(Value::str(&content)),
-        Err(e) => Err(format!(
-            "storage.read('{}') failed: {}",
-            file_path,
-            e
-        )),
+        Err(e) => Err(format!("storage.read('{}') failed: {}", file_path, e)),
     }
 }
 
@@ -57,11 +49,7 @@ pub async fn delete(base: &str, file_path: &str) -> Result<Value, String> {
     match tokio::fs::remove_file(&path).await {
         Ok(()) => Ok(Value::bool_(true)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::bool_(false)),
-        Err(e) => Err(format!(
-            "storage.delete('{}') failed: {}",
-            file_path,
-            e
-        )),
+        Err(e) => Err(format!("storage.delete('{}') failed: {}", file_path, e)),
     }
 }
 

@@ -885,7 +885,7 @@ impl AstPass for Resolver {
             || self.client_names.contains(name)
             || self.store_names.contains(name)
             || self.resource_names.contains(name)
-            || matches!(name, "trace" | "metric" | "log" | "sh" | "mail")
+            || matches!(name, "trace" | "metric" | "log" | "sh" | "mail" | "upload")
         {
             return Ok(());
         }

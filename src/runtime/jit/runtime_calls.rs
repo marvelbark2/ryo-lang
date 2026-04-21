@@ -652,7 +652,10 @@ pub unsafe extern "C" fn rt_field_assign(
                 return val;
             }
             Err(_) => {
-                let msg = format!("Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data", field);
+                let msg = format!(
+                    "Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data",
+                    field
+                );
                 let ctx_ref = unsafe { &mut *ctx };
                 ctx_ref.thrown = Value::str(&msg).to_bits();
                 return Value::null().to_bits();
@@ -670,7 +673,10 @@ pub unsafe extern "C" fn rt_field_assign(
                 return val;
             }
             Err(_) => {
-                let msg = format!("Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data", field);
+                let msg = format!(
+                    "Cannot assign to '.{}': value belongs to immutable server state. Use a Store for mutable shared data",
+                    field
+                );
                 let ctx_ref = unsafe { &mut *ctx };
                 ctx_ref.thrown = Value::str(&msg).to_bits();
                 return Value::null().to_bits();

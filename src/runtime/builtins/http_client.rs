@@ -134,10 +134,7 @@ pub async fn call_dynamic_verb(
 }
 
 /// Execute a `.fetch("/path", { method: "PURGE", ... })` call.
-pub async fn call_fetch(
-    meta: &HttpClientMeta,
-    args: &[Value],
-) -> Result<Value, String> {
+pub async fn call_fetch(meta: &HttpClientMeta, args: &[Value]) -> Result<Value, String> {
     // args[0] = path string, args[1] = options map
     let path = args
         .first()
@@ -170,8 +167,10 @@ pub async fn call_fetch(
 
 /// Extract a string field from a Value (if it's a map).
 fn extract_str_field(val: &Value, key: &str) -> Option<String> {
-    val.as_map()
-        .and_then(|m| m.get(key).and_then(|v| v.as_str_val().map(|s| s.to_string())))
+    val.as_map().and_then(|m| {
+        m.get(key)
+            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+    })
 }
 
 /// Substitute `{param}` placeholders in a path template.
@@ -249,9 +248,7 @@ fn json_to_value(json: serde_json::Value) -> Value {
         serde_json::Value::Bool(b) => Value::bool_(b),
         serde_json::Value::Number(n) => Value::number(n.as_f64().unwrap_or(0.0)),
         serde_json::Value::String(s) => Value::str(s),
-        serde_json::Value::Array(arr) => {
-            Value::list(arr.into_iter().map(json_to_value).collect())
-        }
+        serde_json::Value::Array(arr) => Value::list(arr.into_iter().map(json_to_value).collect()),
         serde_json::Value::Object(obj) => {
             let map: HashMap<RcStr, Value> = obj
                 .into_iter()

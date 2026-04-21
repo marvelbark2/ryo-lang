@@ -1,5 +1,9 @@
-use std::{collections::HashMap, net::TcpStream, sync::{Arc, Mutex}};
 use std::any::Any;
+use std::{
+    collections::HashMap,
+    net::TcpStream,
+    sync::{Arc, Mutex},
+};
 
 use crate::runtime::value::{GcCell, ResourceDef, Value};
 
@@ -78,7 +82,8 @@ fn call_close(args: &[Value]) -> Option<Result<Value, String>> {
     let res = args.first()?.as_resource()?;
     *res.handle.lock().unwrap() = None;
     res.fields
-        .lock().unwrap()
+        .lock()
+        .unwrap()
         .insert(Arc::from("connected"), Value::bool_(false));
     Some(Ok(Value::null()))
 }

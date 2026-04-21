@@ -29,7 +29,7 @@ use ryo::compiler::parser::Parser;
 use ryo::compiler::resolver::Resolver;
 use ryo::runtime::value::{Value, ValueKind};
 use ryo::server::routes::Router;
-use ryo::server::server::{execute_route_for_test, serve, string_to_method};
+use ryo::server::server::{ServeOptions, execute_route_for_test, serve, string_to_method};
 
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -215,7 +215,15 @@ where
             .expect("server runtime");
         rt.block_on(async move {
             tokio::select! {
-                r = serve(t_program, t_router, t_resolver, addr, use_jit, None) => {
+                r = serve(
+                    t_program,
+                    t_router,
+                    t_resolver,
+                    addr,
+                    use_jit,
+                    None,
+                    ServeOptions::default(),
+                ) => {
                     if let Err(e) = r { eprintln!("server error: {e}"); }
                 }
                 _ = &mut stop_rx => {}

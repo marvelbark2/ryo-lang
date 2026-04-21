@@ -352,7 +352,10 @@ impl<'a> Lexer<'a> {
                     message: format!("Bad number literal: {text}"),
                 })?;
 
-                if matches!(self.peek(), Some(b's' | b'm' | b'h' | b'd')) {
+                if matches!(
+                    self.peek(),
+                    Some(b's' | b'm' | b'h' | b'd' | b'k' | b'g' | b'b')
+                ) {
                     let mut unit = String::new();
                     while let Some(ch) = self.peek() {
                         if ch.is_ascii_alphabetic() {
@@ -362,13 +365,18 @@ impl<'a> Lexer<'a> {
                             break;
                         }
                     }
-                    if matches!(unit.as_str(), "ms" | "s" | "m" | "h" | "d") {
-                        TokenKind::Duration(num, unit)
-                    } else {
-                        return Err(LexError {
-                            span: self.span_from(start),
-                            message: format!("Invalid duration unit: {unit} for number {num}"),
-                        });
+                    match unit.as_str() {
+                        "ms" | "s" | "m" | "h" | "d" => TokenKind::Duration(num, unit),
+                        "b" => TokenKind::ByteSize(num as usize),
+                        "kb" => TokenKind::ByteSize(num as usize * 1024),
+                        "mb" => TokenKind::ByteSize(num as usize * 1024 * 1024),
+                        "gb" => TokenKind::ByteSize(num as usize * 1024 * 1024 * 1024),
+                        _ => {
+                            return Err(LexError {
+                                span: self.span_from(start),
+                                message: format!("Invalid suffix: {unit} for number {num}"),
+                            });
+                        }
                     }
                 } else {
                     TokenKind::Number(num)

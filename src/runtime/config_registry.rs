@@ -27,6 +27,7 @@ pub enum ConfigValue {
     Null,
     List(Vec<ConfigValue>),
     Map(HashMap<String, ConfigValue>),
+    // TODO: Accept secret keys at boot -> decrypt it.
     Secret(String),
 }
 

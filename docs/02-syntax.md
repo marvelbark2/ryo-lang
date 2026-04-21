@@ -22,10 +22,13 @@ Complete syntax guide for the Ryo language.
 ```ryo
 let x = 10                     // declaration
 x = 20                         // reassignment
+let mut counter = 0            // explicit mutable binding
 let name = "Ada"               // string
 let active = true              // boolean
 let empty = null               // null
 ```
+
+`let mut` marks a binding as mutable for the optimizer/JIT. Plain `let` still allows reassignment in practice.
 
 ---
 
@@ -75,6 +78,14 @@ a |> f(x) |> g             // chaining — equivalent to g(f(a, x))
 a ?? b                     // null coalesce — b if a is null
 a catch => b               // catch — b if a throws
 a catch(e) => e.message    // catch with error access
+```
+
+### Type check
+```ryo
+x is number                // true if x is a number
+x is string                // same for string / bool / list / map / null
+p is Point                 // true if p matches struct Point
+if body is User { ... }    // guard usage
 ```
 
 ### Ternary
@@ -767,18 +778,15 @@ print(u.age)           // 30
 
 ### Methods
 
-Define methods on structs with `impl`:
- 
-Note: Deprecate `self` parameter in favor of implicit context.
-```ryo
-impl User {
-  fn greet(self) {
-    return $"Hello, {self.name}"
-  }
+Define methods on structs with receiver-style `fn (self: Type)`:
 
-  fn is_adult(self) {
-    return self.age >= 18
-  }
+```ryo
+fn (self: User) greet() {
+  return $"Hello, {self.name}"
+}
+
+fn (self: User) is_adult() {
+  return self.age >= 18
 }
 
 let u = User { name: "Ada", email: "ada@example.com", age: 30 }
@@ -1086,6 +1094,142 @@ test "admin has role" (admin: AdminUser) {
 
 ---
 
+## Route `with { }` Blocks
+
+Instead of stacking modifiers after the path, a route can declare its configuration in a single `with { }` block:
+
+```ryo
+post "/api/process" with {
+  timeout: 5s
+  max_body: 4kb
+  csrf: off
+  auth: bearer
+  cors: {
+    origins: ["https://app.acme.com"]
+  }
+  headers: {
+    x_frame_options: "SAMEORIGIN"
+  }
+  middleware: [Auth]
+} (req) {
+  return json({ ok: true })
+}
+```
+
+The classic modifier form (`post "/x" timeout 5s max_body 4kb { ... }`) is still supported. See [HTTP & Server](03-server.md#route-configuration-with).
+
+---
+
+## Config Declarations
+
+`config` is a top-level block that declares a backing service. Each `config <kind> [<name>] { ... }` is resolved at startup (after expanding `env(...)` and `secret(...)` calls) and stored in a registry keyed by `(kind, name)`:
+
+```ryo
+config database {
+  driver: "sqlite"
+  path: env("DB_PATH", ":memory:")
+}
+
+config database reports {
+  driver: "sqlite"
+  path: "./reports.db"
+}
+
+config cache {
+  driver: "memory"
+  max_size: 1000
+}
+
+config queue {
+  driver: "memory"
+}
+
+config storage {
+  driver: "local"
+  path: "./storage"
+}
+
+config mail {
+  from: "noreply@example.com"
+  transport: "memory"
+}
+```
+
+Unnamed configs are accessed by kind (`database.query(...)`); named configs by `kind.name` (`database.reports.query(...)`). See [Config Services](15-config-services.md).
+
+---
+
+## Resources
+
+`resource` declares a value that is constructed once at server startup and cleaned up on shutdown. Routes can read its `start` return value directly.
+
+```ryo
+resource demo_resource {
+  start {
+    print("resource started")
+    return { status: "open" }
+  }
+  stop(conn) {
+    print($"stopping: {conn.name}")
+  }
+}
+```
+
+See [Lifecycle & Resources](16-lifecycle-resources.md).
+
+---
+
+## Lifecycle Hooks
+
+Inside `server { }`, `on <event> { }` blocks react to server lifecycle transitions:
+
+```ryo
+server {
+  on start        { print("starting") }
+  on listening(i) { print($"listening on {i.addr}") }
+  on shutdown(c)  { print($"shutdown: {c.reason}") }
+  on drained(c)   { print($"drained: {c.cleanly}") }
+  on stop         { print("goodbye") }
+  on reload       { print("reload requested") }
+  on error(e)     { print($"error: {e.message}") }
+}
+```
+
+---
+
+## Shell Commands
+
+`sh$"..."` runs a shell command with interpolation. It returns a record with `{ ok, code, stdout, stderr }`:
+
+```ryo
+let r = sh$"ls {dir}"
+if r.ok { print(r.stdout) }
+
+// With options
+let build = sh$"cargo build"(cwd: "./backend", timeout_ms: 60000)
+```
+
+The `shell { }` block is also supported for multi-line scripts. See `ryo_test_files/shell_test.ryo`.
+
+---
+
+## Tracing
+
+`trace "name" { body }` creates an explicit observability span around a block. Spans nest and automatically attach to any enclosing request:
+
+```ryo
+get "/slow" {
+  trace "db.fetch" {
+    let rows = database.query("SELECT ...", [])
+  }
+  return json(rows)
+}
+```
+
+See [Telemetry](14-telemetry.md).
+
+---
+
 ## Scheduling
 
 The `schedule` block declares time-driven triggers outside any server route. Each trigger emits a domain event at a fixed interval or cron expression:
@@ -1113,15 +1257,17 @@ Supported duration units: `s` (seconds), `m` (minutes), `h` (hours). Scheduled e
 ## Keywords
 
 ```
-fn  memo  let  return  if  else  while  loop  for  in  match  break  continue
-type  struct  impl  event  where
+fn  memo  let  mut  return  if  else  while  loop  for  in  match  is  break  continue
+type  struct  event  where  interface
 import  from
-server  get  post  put  delete  patch  ws  sse
+server  get  post  put  delete  patch  head  options  ws  sse
 middleware  provide  group  use  with  without  next  reject
-static  headers  html
+static  headers  html  upgrade  cleanup  on  protocol
 store  query  action  schedule  every  cron
-test  fixture  assert
-stream  emit  parallel  defer
-map  filter  collect  reduce  sum  count  take  each
+test  fixture  assert  assert_approx
+stream  emit  parallel  defer  throw
+config  resource  client  telemetry  trace  sh  shell
 true  false  null  catch
 ```
+
+Pipeline builtins (`map`, `filter`, `collect`, `reduce`, `sum`, `count`, `take`, `each`, `sort`, `exists`, `last`) are functions, not keywords.

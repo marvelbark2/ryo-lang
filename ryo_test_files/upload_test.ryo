@@ -1,0 +1,208 @@
+// upload_test.ryo — demonstrates the upload feature
+//
+// ═══════════════════════════════════════════════════════════════════════════
+// Covers:
+//   1. Single file upload with typed body
+//   2. Multiple file upload with [upload] arrays
+//   3. Upload methods: filename, content_type, size, bytes, read_text, hash
+//   4. File saving: save(path), save_to(dir)
+//   5. Per-route upload config via with { upload: { ... } }
+//   6. Raw multipart access via req.files / req.form
+//   7. upload.fixture() for creating test upload values
+//
+// Run:
+//   cargo run -- dev ryo_test_files/upload_test.ryo --port 9090
+//
+// Test single file upload:
+//   curl -X POST http://localhost:9090/avatar \
+//     -F 'title=My Avatar' \
+//     -F 'avatar=@path/to/image.png'
+//
+// Test multiple files:
+//   curl -X POST http://localhost:9090/gallery \
+//     -F 'title=My Gallery' \
+//     -F 'photos=@photo1.jpg' \
+//     -F 'photos=@photo2.jpg'
+//
+// Test raw multipart access:
+//   curl -X POST http://localhost:9090/raw-upload \
+//     -F 'name=test' \
+//     -F 'doc=@file.txt'
+//
+// Test fixture:
+//   curl http://localhost:9090/test-fixture
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ─── Type declarations for typed multipart bodies ───────────────────────
+
+type AvatarUpload {
+  title: string
+  avatar: upload
+}
+
+type GalleryUpload {
+  title: string
+  photos: [upload]
+}
+
+type DocumentUpload {
+  description: string
+  attachment: upload
+}
+
+// ─── Server ─────────────────────────────────────────────────────────────
+server {
+
+  // ── 1. Single file upload with typed body ─────────────────────────
+  post "/avatar" body: AvatarUpload {
+    let file = body.avatar
+    print(file)
+    return json( {
+        ok: true,
+        title: body.title,
+        filename: file.filename,
+        content_type: file.content_type,
+        size: file.size,
+        hash: file.hash("sha256")
+    })
+  }
+
+  // ── 2. Multiple file upload ───────────────────────────────────────
+  post "/gallery" body: GalleryUpload {
+    let photos = body.photos
+    let results = []
+    for photo in photos {
+      results.push( {
+          filename: photo.filename,
+          content_type: photo.content_type,
+          size: photo.size
+      })
+    }
+    return json( {
+        ok: true,
+        title: body.title,
+        count: results.len(),
+        files: results
+    })
+  }
+
+  // ── 3. Upload methods: read_text, hash, bytes ─────────────────────
+  post "/text-upload" body: DocumentUpload {
+    let file = body.attachment
+    let text = file.read_text()
+    let sha = file.hash("sha256")
+    return json( {
+        ok: true,
+        description: body.description,
+        filename: file.filename,
+        content_type: file.content_type,
+        size: file.size,
+        text_content: text,
+        sha256: sha,
+        field_name: file.field_name
+    })
+  }
+
+  // ── 4. Save file to disk ──────────────────────────────────────────
+  post "/save-upload" body: AvatarUpload {
+    let file = body.avatar
+    let saved_path = file.save_to("/tmp/ryo_upload_test")
+    return json( {
+        ok: true,
+        saved_to: saved_path,
+        filename: file.filename
+    })
+  }
+
+  // ── 5. Per-route upload config ────────────────────────────────────
+  post "/strict-upload" with {
+    upload: {
+      max_files: 1,
+      max_file_size: 1048576,
+      allowed_types: ["image/png", "image/jpeg"]
+    }
+  } body: AvatarUpload {
+    let file = body.avatar
+    return json( {
+        ok: true,
+        filename: file.filename,
+        content_type: file.content_type,
+        size: file.size
+    })
+  }
+
+  // ── 6. PDF-only upload with extension filter ──────────────────────
+  post "/invoices" with {
+    max_body: 25mb,
+    upload: {
+      max_files: 3,
+      max_file_size: 10mb,
+      allowed_types: ["application/pdf"],
+      allowed_exts: [".pdf"]
+    }
+  } body: DocumentUpload {
+    let file = body.attachment
+    return json( {
+        ok: true,
+        filename: file.filename,
+        size: file.size
+    })
+  }
+
+  // ── 7. Raw multipart access (no body: Type) ───────────────────────
+  post "/raw-upload" (req) {
+    let files = req.files
+    let form = req.form
+    return json( {
+        ok: true,
+        form_fields: form,
+
+        files: files
+    })
+  }
+
+  // ── 8. upload.fixture() — create test upload values ───────────────
+  get "/test-fixture" {
+    let fake = upload.fixture( {
+        filename: "test-doc.txt",
+        content_type: "text/plain",
+        content: "Hello from fixture!"
+    })
+    return json( {
+        ok: true,
+        filename: fake.filename,
+        content_type: fake.content_type,
+        size: fake.size,
+        text: fake.read_text(),
+        hash: fake.hash("sha256")
+    })
+  }
+
+  // ── 9. Fixture with raw bytes ─────────────────────────────────────
+  get "/test-fixture-bytes" {
+    let fake = upload.fixture( {
+        filename: "pixel.png",
+        content_type: "image/png",
+        bytes: bytes([137, 80, 78, 71, 13, 10, 26, 10])
+    })
+    return json( {
+        ok: true,
+        filename: fake.filename,
+        content_type: fake.content_type,
+        size: fake.size
+    })
+  }
+
+  // ── 10. Upload metadata inspection ────────────────────────────────
+  post "/inspect" body: AvatarUpload {
+    let file = body.avatar
+    return json( {
+        filename: file.filename,
+        raw_filename: file.raw_filename,
+        content_type: file.content_type,
+        detected_type: file.detected_type,
+        size: file.size,
+        field_name: file.field_name
+    })
+  }
+}

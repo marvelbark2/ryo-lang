@@ -500,6 +500,98 @@ pub struct ShellResultData {
     pub stderr: String,
 }
 
+/// Body source for an upload — either spilled to a temp file on disk or
+/// held in memory (fixtures, tiny parts).  Both variants use `Arc` so
+/// interpreter-level clones are cheap and the underlying storage is
+/// released exactly once on last-drop.
+#[derive(Debug, Clone)]
+pub enum UploadSource {
+    /// Body lives on disk; value holds only the handle.  Dropping the last
+    /// `Arc<NamedTempFile>` unlinks the file.  O(1) memory for any file size.
+    TempFile(Arc<tempfile::NamedTempFile>),
+    /// Body held in memory — used for `upload.fixture({...})` in tests and
+    /// very small parts below the spill threshold.
+    InMemory(Arc<Vec<u8>>),
+}
+
+impl UploadSource {
+    /// Open a fresh reader over the full body.  Each call returns an
+    /// independent cursor — the caller can stream without interfering
+    /// with other clones of the same upload.
+    pub fn reader(&self) -> std::io::Result<Box<dyn std::io::Read + Send>> {
+        match self {
+            UploadSource::TempFile(ntf) => {
+                let f = ntf.reopen()?;
+                Ok(Box::new(f))
+            }
+            UploadSource::InMemory(bytes) => {
+                Ok(Box::new(std::io::Cursor::new(bytes.clone().to_vec())))
+            }
+        }
+    }
+
+    /// Read the full body into memory.  O(n) — callers MUST check the size
+    /// against `max_materialize_size` before calling this on user uploads.
+    pub fn read_all(&self) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        match self {
+            UploadSource::TempFile(_) => {
+                let mut r = self.reader()?;
+                let mut buf = Vec::new();
+                r.read_to_end(&mut buf)?;
+                Ok(buf)
+            }
+            UploadSource::InMemory(bytes) => Ok((**bytes).clone()),
+        }
+    }
+
+    /// Absolute path of the backing temp file, if any.
+    pub fn temp_path(&self) -> Option<String> {
+        match self {
+            UploadSource::TempFile(ntf) => Some(ntf.path().to_string_lossy().into_owned()),
+            UploadSource::InMemory(_) => None,
+        }
+    }
+
+    /// Copy the full body into a std::io::Write sink using an 8 KiB buffer.
+    /// O(1) memory regardless of file size.
+    pub fn copy_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<u64> {
+        let mut reader = self.reader()?;
+        std::io::copy(&mut reader, writer)
+    }
+}
+
+/// Data backing an `upload` value — one part of a multipart/form-data request.
+///
+/// The body is accessed through `source`; the value itself is metadata-only
+/// and O(1) in size regardless of the payload.
+#[derive(Debug, Clone)]
+pub struct UploadData {
+    /// Sanitized filename from the client.
+    pub filename: String,
+    /// Raw (unsanitized) filename, if available.
+    pub raw_filename: Option<String>,
+    /// Client-declared MIME content-type.
+    pub content_type: String,
+    /// Detected MIME type from sniffing (first 512 bytes).
+    pub detected_type: Option<String>,
+    /// Total size in bytes.
+    pub size: usize,
+    /// Body source — temp file or in-memory buffer.
+    pub source: UploadSource,
+    /// Name of the form field this file came from.
+    pub field_name: String,
+    /// Whether this is a fixture (in-memory only, no temp file).
+    pub is_fixture: bool,
+}
+
+impl UploadData {
+    /// Path of the backing temp file on disk, if spilled.
+    pub fn temp_path(&self) -> Option<String> {
+        self.source.temp_path()
+    }
+}
+
 // Heap object behind a single Arc<Heap>
 
 #[derive(Debug)]
@@ -518,6 +610,7 @@ pub enum Heap {
     Resource(ResourceDef),
     Store(StoreHandle),
     ShellResult(ShellResultData),
+    Upload(UploadData),
 }
 
 impl Clone for Heap {
@@ -537,6 +630,7 @@ impl Clone for Heap {
             Heap::Html(s) => Heap::Html(s.clone()),
             Heap::Store(s) => Heap::Store(s.clone()),
             Heap::ShellResult(r) => Heap::ShellResult(r.clone()),
+            Heap::Upload(u) => Heap::Upload(u.clone()),
         }
     }
 }
@@ -825,6 +919,38 @@ impl Value {
     /// Extract the raw bytes slice if this is a `bytes` Value.
     #[inline]
     pub fn as_bytes_val(&self) -> Option<&[u8]> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Bytes(b) => Some(b.as_slice()),
+            _ => None,
+        }
+    }
+
+    /// Construct an upload Value.
+    #[inline]
+    pub fn upload(data: UploadData) -> Self {
+        Self::from_heap(Heap::Upload(data))
+    }
+
+    /// Extract the upload data if this is an `upload` Value.
+    #[inline]
+    pub fn as_upload(&self) -> Option<&UploadData> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Upload(u) => Some(u),
+            _ => None,
+        }
+    }
+
+    /// Borrow the bytes slice when the value is `bytes`.  Per the upload
+    /// spec (§4.3) there is no implicit `upload → bytes` coercion — callers
+    /// must use `upload.bytes()` or `upload.read_text()` explicitly.
+    #[inline]
+    pub fn as_bytes_or_upload(&self) -> Option<&[u8]> {
         if !self.is_heap() {
             return None;
         }
@@ -1326,6 +1452,7 @@ pub enum ValueKind<'a> {
     Resource(&'a ResourceDef),
     Store(&'a StoreHandle),
     ShellResult(&'a ShellResultData),
+    Upload(&'a UploadData),
 }
 
 impl Value {
@@ -1353,6 +1480,7 @@ impl Value {
                 Heap::Resource(r) => ValueKind::Resource(r),
                 Heap::Store(s) => ValueKind::Store(s),
                 Heap::ShellResult(r) => ValueKind::ShellResult(r),
+                Heap::Upload(u) => ValueKind::Upload(u),
             },
         }
     }
@@ -1398,6 +1526,7 @@ impl Value {
             ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
             ValueKind::Store(s) => format!("<store {}>", s.inner.name),
             ValueKind::ShellResult(r) => format!("<shell-result code={}>", r.code),
+            ValueKind::Upload(u) => format!("<upload filename={} size={}>", u.filename, u.size),
         }
     }
 
@@ -1425,6 +1554,7 @@ impl Value {
             ValueKind::Resource(_) => "resource",
             ValueKind::Store(_) => "store",
             ValueKind::ShellResult(_) => "shell_result",
+            ValueKind::Upload(_) => "upload",
         }
     }
 }
@@ -1492,6 +1622,7 @@ impl fmt::Debug for Value {
             ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
             ValueKind::Store(s) => write!(f, "Store({})", s.inner.name),
             ValueKind::ShellResult(r) => write!(f, "ShellResult(code={})", r.code),
+            ValueKind::Upload(u) => write!(f, "Upload(filename={})", u.filename),
         }
     }
 }
@@ -1580,6 +1711,11 @@ impl Hash for Value {
             ValueKind::ShellResult(r) => {
                 15u8.hash(state);
                 r.code.hash(state);
+            }
+            ValueKind::Upload(u) => {
+                16u8.hash(state);
+                u.filename.hash(state);
+                u.size.hash(state);
             }
         }
     }
@@ -1699,6 +1835,7 @@ pub fn check_type(
                 false
             }
         }
+        TypeAnnotation::Upload => val.as_upload().is_some(),
     };
 
     if ok {

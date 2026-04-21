@@ -74,10 +74,7 @@ async fn prepare_stmt_cached(db: &Value, sql_str: &str) -> Result<Value, String>
     }
     // Cache miss: prepare and store for future reuse.
     let stmt = prepare_stmt(db, sql_str).await?;
-    ORM_STMT_CACHE.with(|c| {
-        c.borrow_mut()
-            .insert(sql_str.to_string(), stmt.clone())
-    });
+    ORM_STMT_CACHE.with(|c| c.borrow_mut().insert(sql_str.to_string(), stmt.clone()));
     Ok(stmt)
 }
 

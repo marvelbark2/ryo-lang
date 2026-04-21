@@ -1,0 +1,278 @@
+// Full Cache & Queue Enhancement Test
+// Tests all new methods added to cache and queue config services
+
+config cache my_cache {
+  driver: "memory"
+}
+
+config queue my_queue {
+  driver: "memory"
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CACHE TESTS
+// ═══════════════════════════════════════════════════════════════
+server {
+  get "/" {
+    print("=== Cache: Core CRUD ===")
+    let my_cache = cache.my_cache
+    // set & get
+    my_cache.set("name", "ryo")
+    print("get name:", my_cache.get("name"))       // "ryo"
+
+    // has
+    print("has name:", my_cache.has("name"))        // true
+    print("has nope:", my_cache.has("nope"))        // false
+
+    // del
+    my_cache.set("temp", "gone")
+    print("del temp:", my_cache.del("temp"))        // true
+    print("del again:", my_cache.del("temp"))       // false
+
+    // keys
+    my_cache.set("a", 1)
+    my_cache.set("b", 2)
+    print("keys:", my_cache.keys())
+
+    print("")
+    print("=== Cache: Extended Reads ===")
+
+    // values
+    print("values:", my_cache.values())
+
+    // entries
+    print("entries:", my_cache.entries())
+
+    // size / len
+    print("size:", my_cache.size())
+
+    print("")
+    print("=== Cache: Batch Operations ===")
+
+    // set_many
+    my_cache.set_many({ x: 10, y: 20, z: 30 })
+    print("after set_many, x:", my_cache.get("x"))
+    print("after set_many, y:", my_cache.get("y"))
+
+    // get_many
+    let batch = my_cache.get_many(["x", "y", "z"])
+    print("get_many:", batch)
+
+    // del_many
+    let deleted = my_cache.del_many(["x", "y"])
+    print("del_many count:", deleted)               // 2
+    print("z still exists:", my_cache.has("z"))     // true
+
+    print("")
+    print("=== Cache: Atomic Operations ===")
+
+    // take (get + remove)
+    my_cache.set("token", "abc123")
+    let taken = my_cache.take("token")
+    print("take token:", taken)                     // "abc123"
+    print("token gone:", my_cache.has("token"))     // false
+
+    // get_or_set
+    let val = my_cache.get_or_set("counter", 0)
+    print("get_or_set (new):", val)                 // 0
+    my_cache.set("counter", 42)
+    let val2 = my_cache.get_or_set("counter", 0)
+    print("get_or_set (existing):", val2)           // 42
+
+    // rename
+    my_cache.set("old_key", "data")
+    let renamed = my_cache.rename("old_key", "new_key")
+    print("rename:", renamed)                       // true
+    print("new_key:", my_cache.get("new_key"))      // "data"
+    print("old_key:", my_cache.get("old_key"))      // null
+
+    print("")
+    print("=== Cache: Increment / Decrement ===")
+
+    // increment
+    my_cache.set("hits", 0)
+    let v1 = my_cache.increment("hits")
+    print("increment (default 1):", v1)             // 1
+    let v2 = my_cache.increment("hits", 5)
+    print("increment by 5:", v2)                    // 6
+
+    // decrement
+    let v3 = my_cache.decrement("hits", 2)
+    print("decrement by 2:", v3)                    // 4
+
+    // increment on non-existent key (starts from 0)
+    let v4 = my_cache.increment("new_counter")
+    print("incr new key:", v4)                      // 1
+
+    print("")
+    print("=== Cache: TTL Management ===")
+
+    // set with TTL
+    my_cache.set("ephemeral", "bye", 60000)         // 60s TTL
+    let remaining = my_cache.ttl("ephemeral")
+    print("ttl (should be ~60000):", remaining)
+
+    // ttl on key without TTL
+    print("ttl no-ttl:", my_cache.ttl("a"))         // -1 (persistent)
+
+    // expire: set TTL on existing key
+    my_cache.expire("a", 30000)
+    print("expire set:", my_cache.ttl("a"))         // ~30000
+
+    // persist: remove TTL
+    my_cache.persist("a")
+    print("persist:", my_cache.ttl("a"))            // -1
+
+    print("")
+    print("=== Cache: Stats ===")
+
+    // Reset and do some ops for stats
+    my_cache.clear()
+    my_cache.set("k1", "v1")
+    my_cache.set("k2", "v2")
+    my_cache.get("k1")                              // hit
+    my_cache.get("k1")                              // hit
+    my_cache.get("missing")                         // miss
+    let cache_stats = my_cache.stats()
+    print("cache stats:", cache_stats)
+
+    // ═══════════════════════════════════════════════════════════════
+    // QUEUE TESTS
+    // ═══════════════════════════════════════════════════════════════
+
+    print("")
+    print("=== Queue: Core Operations ===")
+    let my_queue = queue.my_queue
+    // publish returns message metadata
+    let msg = my_queue.publish("orders", { item: "laptop", qty: 1 })
+    print("publish result:", msg)
+
+    // publish more
+    my_queue.publish("orders", { item: "mouse", qty: 2 })
+    my_queue.publish("orders", { item: "keyboard", qty: 1 })
+
+    // count
+    print("count:", my_queue.count("orders"))       // 3
+
+    // peek (no remove)
+    let peeked = my_queue.peek("orders")
+    print("peek:", peeked)
+    print("count after peek:", my_queue.count("orders"))  // still 3
+
+    // pop
+    let popped = my_queue.pop("orders")
+    print("popped:", popped)
+    print("count after pop:", my_queue.count("orders"))   // 2
+
+    print("")
+    print("=== Queue: Batch Operations ===")
+
+    // publish_many
+    let added = my_queue.publish_many("events", [
+        { type: "click", target: "btn1" },
+        { type: "scroll", y: 100 },
+        { type: "click", target: "btn2" }
+    ])
+    print("publish_many count:", added)              // 3
+
+    // pop_many
+    let batch_pop = my_queue.pop_many("events", 2)
+    print("pop_many:", batch_pop)
+    print("events remaining:", my_queue.count("events"))  // 1
+
+    // peek_many
+    my_queue.publish("events", { type: "hover" })
+    let peeked_many = my_queue.peek_many("events", 5)
+    print("peek_many:", peeked_many)
+
+    print("")
+    print("=== Queue: Ack / Nack / Retry ===")
+
+    // Pop gets a message with an id
+    my_queue.publish("jobs", { task: "process_image", file: "photo.jpg" })
+    my_queue.publish("jobs", { task: "send_email", to: "user@test.com" })
+
+    let job = my_queue.pop("jobs")
+    print("job:", job)
+    let job_id = job.id
+
+    // ack — confirm processing done
+    let acked = my_queue.ack("jobs", job_id)
+    print("ack:", acked)                             // true
+
+    // pending (in-flight count)
+    let job2 = my_queue.pop("jobs")
+    print("pending:", my_queue.pending("jobs"))      // 1
+
+    // nack — re-queue at front
+    my_queue.nack("jobs", job2.id)
+    print("after nack, count:", my_queue.count("jobs"))   // 1
+
+    // retry — re-queue with incremented retries
+    let job3 = my_queue.pop("jobs")
+    my_queue.retry("jobs", job3.id)
+    let retried = my_queue.pop("jobs")
+    print("retried msg retries:", retried.retries)   // 1
+
+    print("")
+    print("=== Queue: Dead Letter ===")
+
+    // Pop and dead-letter a message
+    my_queue.publish("tasks", { action: "bad_task" })
+    let bad = my_queue.pop("tasks")
+    my_queue.dead_letter("tasks", bad.id, "processing failed: timeout")
+    print("dead_count:", my_queue.dead_count("tasks"))    // 1
+
+    // Inspect dead letters
+    let dead = my_queue.dead_letters("tasks")
+    print("dead letters:", dead)
+
+    print("")
+    print("=== Queue: Inspection ===")
+
+    // topics
+    my_queue.publish("logs", "entry 1")
+    print("topics:", my_queue.topics())
+
+    // has_topic
+    print("has_topic orders:", my_queue.has_topic("orders"))   // true
+    print("has_topic nope:", my_queue.has_topic("nonexistent")) // false
+
+    // drain
+    my_queue.publish("drain_test", "a")
+    my_queue.publish("drain_test", "b")
+    my_queue.publish("drain_test", "c")
+    let drained = my_queue.drain("drain_test", 2)
+    print("drain 2:", drained)
+    print("remaining after drain:", my_queue.count("drain_test"))  // 1
+
+    // drain all
+    let all = my_queue.drain("drain_test")
+    print("drain all:", all)
+
+    print("")
+    print("=== Queue: Stats ===")
+
+    let queue_stats = my_queue.stats()
+    print("queue stats (all):", queue_stats)
+
+    let topic_stats = my_queue.stats("orders")
+    print("queue stats (orders):", topic_stats)
+
+    print("")
+    print("=== Queue: Lifecycle ===")
+
+    // purge single topic
+    my_queue.purge("logs")
+    print("after purge logs, has_topic:", my_queue.has_topic("logs"))
+
+    // clear all
+    my_queue.clear()
+    print("after clear all, topics:", my_queue.topics())
+
+    print("")
+    print("✅ All cache & queue tests complete!")
+
+    return json({ status: "ok" })
+  }
+}

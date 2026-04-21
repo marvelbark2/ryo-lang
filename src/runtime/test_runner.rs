@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use crate::compiler::ast::{Block, FixtureDecl, Param, Program, TestDecl};
 use crate::compiler::resolver::Resolver;
 use crate::runtime::exec::{Executor, VarRef};
-use crate::runtime::functions::{build_registry, FunctionRegistry};
+use crate::runtime::functions::{FunctionRegistry, build_registry};
 use crate::runtime::value::Value;
 
 // ── Configuration ──────────────────────────────────────────────────────────
@@ -213,9 +213,10 @@ async fn execute_single_test(
 
     // Evaluate and inject parameterized case value
     if let Some(case_expr) = case.case_expr {
-        let case_val = exec.eval_one_expr(case_expr).await.map_err(|e| {
-            format!("failed to evaluate test case: {e}")
-        })?;
+        let case_val = exec
+            .eval_one_expr(case_expr)
+            .await
+            .map_err(|e| format!("failed to evaluate test case: {e}"))?;
         if let Some(ref name) = case.test.case_binding {
             exec.env_set(name, case_val);
         }
@@ -257,7 +258,8 @@ fn resolve_fixtures<'a>(
     flat_res: &'a Arc<[Option<VarRef>]>,
     flat_call: &'a Arc<[Option<usize>]>,
     program: &'a Program,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<(String, Value)>, String>> + 'a>> {
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<(String, Value)>, String>> + 'a>>
+{
     Box::pin(async move {
         let mut result = Vec::new();
 
@@ -312,28 +314,28 @@ fn instantiate_fixture<'a>(
     program: &'a Program,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + 'a>> {
     Box::pin(async move {
-    let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-    exec.define_module_bindings(&program.module_bindings);
+        let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        exec.define_module_bindings(&program.module_bindings);
 
-    // Recursively resolve fixture dependencies
-    let dep_values = resolve_fixtures(
-        &fixture.params,
-        fixture_map,
-        shared_cache,
-        funcs,
-        flat_res,
-        flat_call,
-        program,
-    )
-    .await?;
+        // Recursively resolve fixture dependencies
+        let dep_values = resolve_fixtures(
+            &fixture.params,
+            fixture_map,
+            shared_cache,
+            funcs,
+            flat_res,
+            flat_call,
+            program,
+        )
+        .await?;
 
-    for (name, val) in &dep_values {
-        exec.env_set(name, val.clone());
-    }
+        for (name, val) in &dep_values {
+            exec.env_set(name, val.clone());
+        }
 
-    // Execute fixture body — the last expression is the fixture value
-    let body_ptr: *const Block = &fixture.body;
-    exec.execute_block_pub(unsafe { &*body_ptr }).await
+        // Execute fixture body — the last expression is the fixture value
+        let body_ptr: *const Block = &fixture.body;
+        exec.execute_block_pub(unsafe { &*body_ptr }).await
     })
 }
 
@@ -370,9 +372,7 @@ fn print_summary(summary: &TestRunSummary) {
     let ms = summary.total_duration.as_secs_f64() * 1000.0;
 
     if failed == 0 {
-        println!(
-            "  \x1b[32m{passed} passed\x1b[0m · 0 failed · {total} total ({ms:.0}ms)"
-        );
+        println!("  \x1b[32m{passed} passed\x1b[0m · 0 failed · {total} total ({ms:.0}ms)");
     } else {
         println!(
             "  \x1b[32m{passed} passed\x1b[0m · \x1b[31m{failed} failed\x1b[0m · {total} total ({ms:.0}ms)"

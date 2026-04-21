@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::Mutex;
 
 use ryo::compiler::lexer::lex_all;
 use ryo::compiler::optimize;
@@ -12,44 +12,8 @@ use ryo::runtime::value::{Value, ValueKind};
 // HELPERS
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Register a mail config with memory transport (no SMTP needed).
-fn register_memory_mail(name: &str) {
-    use ryo::runtime::builtins::mail::{MailClientConfig, SmtpConfig};
-    let cfg = MailClientConfig {
-        name: name.to_string(),
-        from_addr: "test@example.com".to_string(),
-        from_name: Some("Test".to_string()),
-        reply_to: None,
-        smtp: None,
-        transport: "memory".to_string(),
-        incoming: vec![],
-    };
-    ryo::runtime::builtins::mail::register(cfg);
-}
-
-/// Register a mail config with memory transport and an incoming source.
-fn register_memory_mail_with_incoming(name: &str, source: &str) {
-    use ryo::runtime::builtins::mail::{IncomingConfig, MailClientConfig};
-    let cfg = MailClientConfig {
-        name: name.to_string(),
-        from_addr: "test@example.com".to_string(),
-        from_name: Some("Test".to_string()),
-        reply_to: None,
-        smtp: None,
-        transport: "memory".to_string(),
-        incoming: vec![IncomingConfig {
-            source: source.to_string(),
-            mode: "webhook".to_string(),
-            path: Some(format!("/_mail/{}", source)),
-            secret: None,
-            signature_header: None,
-            emit_event: "InboundMailReceived".to_string(),
-            provider: None,
-            filter_content_type: None,
-        }],
-    };
-    ryo::runtime::builtins::mail::register(cfg);
-}
+/// Global lock to serialise mail tests (they share global state).
+static MAIL_LOCK: std::sync::LazyLock<Mutex<()>> = std::sync::LazyLock::new(|| Mutex::new(()));
 
 /// Full pipeline: source → lex → parse → resolve → execute first route → Value
 fn run_route(src: &str) -> Result<Value, String> {
@@ -122,6 +86,7 @@ fn eval_json(src: &str) -> String {
 
 #[test]
 fn mail_memory_transport_send_and_sent() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(
@@ -153,6 +118,7 @@ server {
 
 #[test]
 fn mail_memory_clear_sent() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(
@@ -190,6 +156,7 @@ server {
 
 #[test]
 fn mail_named_config_memory_transport() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(
@@ -225,6 +192,7 @@ server {
 
 #[test]
 fn mail_incoming_inject_and_fetch() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(
@@ -260,6 +228,7 @@ server {
 
 #[test]
 fn mail_incoming_fetch_drains_queue() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(
@@ -302,6 +271,7 @@ server {
 
 #[test]
 fn mail_config_parses_incoming_block() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let src = r#"
@@ -384,6 +354,7 @@ server {
 
 #[test]
 fn mail_log_transport_does_not_crash() {
+    let _g = MAIL_LOCK.lock().unwrap();
     ryo::runtime::builtins::mail::clear_all();
 
     let s = eval_json(

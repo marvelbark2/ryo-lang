@@ -10,6 +10,7 @@ pub mod functions;
 pub mod gc;
 pub mod jit;
 pub mod method;
+pub mod metrics;
 pub mod orm;
 pub mod scheduler;
 pub mod test_runner;

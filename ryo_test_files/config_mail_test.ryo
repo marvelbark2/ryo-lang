@@ -1,78 +1,118 @@
 // config_mail_test.ryo — demonstrates the config mail {} declaration + mail.send() API.
-// Set environment variables before running:
-//   SMTP_HOST=smtp.example.com SMTP_USER=user SMTP_PASS=pass ryo run ...
+//
+// ═══════════════════════════════════════════════════════════════════════════
+// TRANSPORT MODES
+// ═══════════════════════════════════════════════════════════════════════════
+//   "smtp"   — real delivery via SMTP (default, requires smtp {} block)
+//   "memory" — stores sent messages in-memory; great for testing
+//   "log"    — prints to stderr; useful for local dev
+//
+// Run with memory transport (no SMTP needed):
+//   ryo dev ryo_test_files/config_mail_test.ryo
+//
+// Run with real SMTP:
+//   SMTP_HOST=smtp.example.com SMTP_USER=user SMTP_PASS=pass ryo dev ...
 
+// ─── Default config: memory transport for testing ───────────────────────
 config mail {
   from: "noreply@example.com"
   from_name: "Example App"
   reply_to: "support@example.com"
+  transport: "memory"
 
-  smtp {
-    host: "sandbox.smtp.mailtrap.io"
-    port: 587
-    username: "f3332023218f4c"
-    password: "537ada41e3c0dc"
-    encryption: "tls"
-    auth: true
+  // Incoming webhook: POST /_mail/support → emits SupportMailReceived
+  incoming support {
+    mode: "webhook"
+    path: "/_mail/support"
+    emit: "SupportMailReceived"
   }
 }
 
+// ─── Named config: billing (also memory for demo) ───────────────────────
 config mail billing {
   from: "billing@example.com"
   from_name: "Example Billing"
+  transport: "memory"
 
-  smtp {
-    host: "sandbox.smtp.mailtrap.io"
-    port: 587
-    username: "f3332023218f4c"
-    password: "537ada41e3c0dc"
-    encryption: "tls"
-    auth: true
+  incoming returns {
+    mode: "webhook"
+    path: "/_mail/returns"
+    emit: "ReturnMailReceived"
+    secret: "my-webhook-secret"
+    signature_header: "x-signature"
   }
 }
 
-fn Invoice() {
-  let x = 42
+// ─── Named config: alerts (log transport — prints to stderr) ────────────
+config mail alerts {
+  from: "alerts@example.com"
+  transport: "log"
+}
 
+// ═══════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+fn Invoice(amount) {
   return html {
     <div>
     <h1>Your Invoice</h1>
     <p>Thank you for your business.</p>
-    <p>Invoice amount: {x}</p>
+    <p>Invoice amount: ${amount}</p>
     </div>
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// EVENT HANDLERS (incoming mail events)
+// ═══════════════════════════════════════════════════════════════════════════
+
+event SupportMailReceived {
+  source: string
+  body: string
+
+  on (ev) {
+    print($"[event] Support mail from source={ev.source}")
+  }
+}
+
+event ReturnMailReceived {
+  source: string
+  body: string
+
+  on (ev) {
+    print($"[event] Return mail from source={ev.source}")
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SERVER
+// ═══════════════════════════════════════════════════════════════════════════
+
 server {
-  // mail.send() uses the default (unnamed) config.
+
+  // ── Basic send (memory transport) ───────────────────────────────────
   get "/test-mail" {
-    let sent = mail.send( {
+    mail.send( {
         to: "user@example.com",
         subject: "Test from ryo",
         text: "Hello from ryo mail!"
     })
-
-    print($"Mail sent: {sent}")
+    print("Default mail sent (memory)")
     json({ ok: true })
   }
 
-  // mail.billing.send() uses the named "billing" config.
+  // ── Named config: billing ───────────────────────────────────────────
   get "/test-billing-mail" {
     mail.billing.send( {
         to: "customer@example.com",
-        subject: "Your Invoice",
-        html: html {
-          <div>
-          <h1>Your Invoice</h1>
-          <p>Thank you for your business.</p>
-          <p>Invoice amount: 42</p>
-          </div>
-        }
+        subject: "Your Invoice #1042",
+        html: Invoice(99)
     })
     json({ ok: true })
   }
 
-  // mail.default.send() is an explicit alias for the default config.
+  // ── Explicit default alias ──────────────────────────────────────────
   get "/test-default-alias" {
     mail.default.send( {
         to: "user@example.com",
@@ -80,5 +120,73 @@ server {
         text: "Sent via mail.default"
     })
     json({ ok: true })
+  }
+
+  // ── Log transport (alerts) ──────────────────────────────────────────
+  get "/test-alert" {
+    mail.alerts.send( {
+        to: "ops@example.com",
+        subject: "Disk usage > 90%",
+        text: "Server disk is almost full."
+    })
+    json({ ok: true, transport: "log" })
+  }
+
+  // ── Sent log: view all messages stored in memory ────────────────────
+  get "/sent" {
+    let msgs = mail.sent
+    json({ count: msgs.len(), messages: msgs })
+  }
+
+  // ── Clear sent log ─────────────────────────────────────────────────
+  post "/sent/clear" {
+    mail.clear_sent()
+    json({ cleared: true })
+  }
+
+  // ── Incoming: inject a test message (simulates webhook) ─────────────
+  post "/test-inject" {
+    mail.incoming.support.inject( {
+        from: "customer@gmail.com",
+        subject: "I need help!",
+        body: "My order #1234 never arrived."
+    })
+    json({ injected: true })
+  }
+
+  // ── Incoming: fetch queued messages ─────────────────────────────────
+  get "/incoming/support" {
+    let msgs = mail.incoming.support.fetch()
+    json({ count: msgs.len(), messages: msgs })
+  }
+
+  // ── Demo: full round-trip (inject → fetch → reply) ─────────────────
+  get "/demo-roundtrip" {
+    // 1. Simulate an incoming support email
+    mail.incoming.support.inject( {
+        from: "alice@example.com",
+        subject: "Billing question",
+        body: "Why was I charged twice?"
+    })
+
+    // 2. Fetch incoming messages
+    let inbox = mail.incoming.support.fetch()
+
+    // 3. Auto-reply to each
+    for msg in inbox {
+      mail.send( {
+          to: msg.from,
+          subject: $"Re: {msg.subject}",
+          text: "Thank you for contacting support. We'll get back to you within 24h."
+      })
+    }
+
+    // 4. Return summary
+    let sent = mail.sent
+    json( {
+        received: inbox.len(),
+        replied: sent.len(),
+        messages: sent
+    })
   }
 }

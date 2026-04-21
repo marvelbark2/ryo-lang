@@ -13,6 +13,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
+use serde::Serialize;
 use tokio::net::TcpListener;
 
 use crate::{
@@ -65,13 +66,41 @@ struct ServerContext {
     /// Telemetry auto-instrumentation config. When Some, every request is
     /// automatically traced with zero user code.
     telemetry_service_name: Option<Arc<str>>,
+    /// Resolved declarative server config.
+    server_config: Arc<ServerConfig>,
+    /// Enables informational startup and request logs.
+    verbose: bool,
     /// Per-IP rate limiter shared across all workers.
-    rate_limiter: Arc<RateLimiter>,
+    rate_limiter: Option<Arc<RateLimiter>>,
     /// Global + per-IP connection tracker shared across all workers.
     conn_tracker: Arc<ConnectionTracker>,
     /// Resource handle values, keyed by resource name. Populated at boot by
     /// evaluating each resource's `start` block. Injected into every request executor.
     resource_values: Arc<Vec<(String, Value)>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ServeOptions {
+    pub verbose: bool,
+    pub admin_port: Option<u16>,
+}
+
+impl ServeOptions {
+    pub fn for_cli(verbose: bool, admin_enabled: bool) -> Self {
+        Self {
+            verbose,
+            admin_port: admin_enabled.then_some(crate::runtime::metrics::DEFAULT_ADMIN_PORT),
+        }
+    }
+}
+
+impl Default for ServeOptions {
+    fn default() -> Self {
+        Self {
+            verbose: true,
+            admin_port: Some(crate::runtime::metrics::DEFAULT_ADMIN_PORT),
+        }
+    }
 }
 
 /// A fully-serialized HTTP response cached at startup for zero-compute serving.
@@ -127,10 +156,962 @@ const MAX_TOTAL_CONNECTIONS: usize = 65_536;
 const MAX_CONNS_PER_IP: usize = 256;
 
 /// In-memory per-IP rate limiter: max requests per window.
-const RATE_LIMIT_MAX: u32 = 1000;
+const RATE_LIMIT_MAX: u32 = 100_000;
 
 /// Rate-limit sliding window duration.
 const RATE_LIMIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerRateLimitConfig {
+    enabled: bool,
+    max_requests: u32,
+    window_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerCorsConfig {
+    enabled: bool,
+    allow_origins: Vec<String>,
+    allow_methods: Vec<String>,
+    allow_headers: Vec<String>,
+    expose_headers: Vec<String>,
+    allow_credentials: bool,
+    max_age_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerCsrfConfig {
+    enabled: bool,
+    cookie_name: String,
+    header_name: String,
+    protect_methods: Vec<String>,
+    exempt_paths: Vec<String>,
+    same_site: String,
+    secure: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerSecurityHeadersConfig {
+    enabled: bool,
+    x_content_type_options: Option<String>,
+    x_frame_options: Option<String>,
+    referrer_policy: Option<String>,
+    cross_origin_opener_policy: Option<String>,
+    content_security_policy: Option<String>,
+    permissions_policy: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerRequestIdConfig {
+    enabled: bool,
+    header_name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerCookieDefaults {
+    same_site: String,
+    secure: bool,
+    http_only: bool,
+    path: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ServerConfig {
+    host: Option<String>,
+    port: Option<u16>,
+    worker_multiplier: usize,
+    max_request_body_size: usize,
+    request_timeout_ms: u64,
+    body_read_timeout_ms: u64,
+    max_header_count: usize,
+    conn_lifetime_timeout_ms: u64,
+    max_conns_total: usize,
+    max_conns_per_worker: usize,
+    max_conns_per_ip: Option<usize>,
+    rate_limit: ServerRateLimitConfig,
+    cors: ServerCorsConfig,
+    csrf: ServerCsrfConfig,
+    security_headers: ServerSecurityHeadersConfig,
+    request_id: ServerRequestIdConfig,
+    cookies: ServerCookieDefaults,
+    /// Resolved `security { }` preset (see spec/18-server-config-spec-v2.md).
+    security_mode: String,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            host: None,
+            port: None,
+            worker_multiplier: WORKER_MULTIPLIER,
+            max_request_body_size: MAX_REQUEST_BODY_SIZE,
+            request_timeout_ms: REQUEST_TIMEOUT.as_millis() as u64,
+            body_read_timeout_ms: BODY_READ_TIMEOUT.as_millis() as u64,
+            max_header_count: MAX_HEADER_COUNT,
+            conn_lifetime_timeout_ms: CONN_LIFETIME_TIMEOUT.as_millis() as u64,
+            max_conns_total: MAX_TOTAL_CONNECTIONS,
+            max_conns_per_worker: MAX_CONNS_PER_WORKER,
+            max_conns_per_ip: Some(MAX_CONNS_PER_IP),
+            rate_limit: ServerRateLimitConfig {
+                enabled: true,
+                max_requests: RATE_LIMIT_MAX,
+                window_ms: RATE_LIMIT_WINDOW.as_millis() as u64,
+            },
+            cors: ServerCorsConfig {
+                // V2 (spec/18-server-config-spec-v2.md): CORS is OFF by default.
+                enabled: false,
+                allow_origins: Vec::new(),
+                allow_methods: vec![
+                    "GET".to_string(),
+                    "POST".to_string(),
+                    "PUT".to_string(),
+                    "PATCH".to_string(),
+                    "DELETE".to_string(),
+                    "OPTIONS".to_string(),
+                ],
+                allow_headers: vec!["Content-Type".to_string(), "Authorization".to_string()],
+                expose_headers: Vec::new(),
+                allow_credentials: false,
+                max_age_ms: 600_000,
+            },
+            csrf: ServerCsrfConfig {
+                enabled: true,
+                cookie_name: "__csrf".to_string(),
+                header_name: "X-CSRF-Token".to_string(),
+                protect_methods: vec![
+                    "POST".to_string(),
+                    "PUT".to_string(),
+                    "PATCH".to_string(),
+                    "DELETE".to_string(),
+                ],
+                exempt_paths: Vec::new(),
+                same_site: "Lax".to_string(),
+                secure: false,
+            },
+            security_headers: ServerSecurityHeadersConfig {
+                enabled: true,
+                x_content_type_options: Some("nosniff".to_string()),
+                x_frame_options: Some("DENY".to_string()),
+                referrer_policy: Some("strict-origin-when-cross-origin".to_string()),
+                cross_origin_opener_policy: Some("same-origin".to_string()),
+                content_security_policy: None,
+                permissions_policy: None,
+            },
+            request_id: ServerRequestIdConfig {
+                enabled: true,
+                header_name: "X-Request-Id".to_string(),
+            },
+            cookies: ServerCookieDefaults {
+                same_site: "Lax".to_string(),
+                secure: false,
+                // V2: HttpOnly defaults to true.
+                http_only: true,
+                path: Some("/".to_string()),
+            },
+            security_mode: "web_app".to_string(),
+        }
+    }
+}
+
+impl ServerConfig {
+    fn request_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.request_timeout_ms)
+    }
+
+    fn body_read_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.body_read_timeout_ms)
+    }
+
+    fn conn_lifetime_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.conn_lifetime_timeout_ms)
+    }
+
+    fn rate_limit_window(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.rate_limit.window_ms)
+    }
+}
+
+fn parse_duration_literal(input: &str) -> Result<u64, String> {
+    let trimmed = input.trim();
+    let split = trimmed
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .ok_or_else(|| {
+            format!(
+                "expected duration with unit (for example 5s or 500ms), got '{}'",
+                input
+            )
+        })?;
+    let (num, unit) = trimmed.split_at(split);
+    let value = num
+        .parse::<f64>()
+        .map_err(|_| format!("invalid duration number '{}'", input))?;
+    Ok(match unit.trim().to_ascii_lowercase().as_str() {
+        "ms" => value as u64,
+        "s" => (value * 1000.0) as u64,
+        "m" => (value * 60_000.0) as u64,
+        "h" => (value * 3_600_000.0) as u64,
+        "d" => (value * 86_400_000.0) as u64,
+        other => return Err(format!("unsupported duration unit '{}'", other)),
+    })
+}
+
+fn parse_byte_size_literal(input: &str) -> Result<usize, String> {
+    let trimmed = input.trim();
+    let split = trimmed
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .ok_or_else(|| {
+            format!(
+                "expected byte-size with unit (for example 16mb or 1024), got '{}'",
+                input
+            )
+        })?;
+    let (num, unit) = trimmed.split_at(split);
+    let value = num
+        .parse::<f64>()
+        .map_err(|_| format!("invalid byte-size number '{}'", input))?;
+    Ok(match unit.trim().to_ascii_lowercase().as_str() {
+        "b" => value as usize,
+        "kb" | "kib" => (value * 1024.0) as usize,
+        "mb" | "mib" => (value * 1024.0 * 1024.0) as usize,
+        "gb" | "gib" => (value * 1024.0 * 1024.0 * 1024.0) as usize,
+        other => return Err(format!("unsupported byte-size unit '{}'", other)),
+    })
+}
+
+fn parse_bool_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<bool, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Bool(v) => Ok(*v),
+        crate::runtime::config_registry::ConfigValue::Str(v) => {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "true" => Ok(true),
+                "false" => Ok(false),
+                _ => Err(format!(
+                    "server config '{}' expects a bool, got '{}'",
+                    key, v
+                )),
+            }
+        }
+        _ => Err(format!("server config '{}' expects a bool", key)),
+    }
+}
+
+fn parse_u64_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<u64, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as u64),
+        crate::runtime::config_registry::ConfigValue::Str(v) => v
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| format!("server config '{}' expects an integer, got '{}'", key, v)),
+        _ => Err(format!("server config '{}' expects an integer", key)),
+    }
+}
+
+fn parse_u32_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<u32, String> {
+    let v = parse_u64_value(value, key)?;
+    u32::try_from(v).map_err(|_| format!("server config '{}' is too large", key))
+}
+
+fn parse_u16_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<u16, String> {
+    let v = parse_u64_value(value, key)?;
+    u16::try_from(v).map_err(|_| format!("server config '{}' is out of range for a port", key))
+}
+
+fn parse_usize_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<usize, String> {
+    let v = parse_u64_value(value, key)?;
+    usize::try_from(v).map_err(|_| format!("server config '{}' is too large", key))
+}
+
+fn parse_string_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<String, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Str(v)
+        | crate::runtime::config_registry::ConfigValue::Secret(v) => Ok(v.clone()),
+        _ => Err(format!("server config '{}' expects a string", key)),
+    }
+}
+
+fn parse_optional_string_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<Option<String>, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Null => Ok(None),
+        _ => parse_string_value(value, key).map(Some),
+    }
+}
+
+fn parse_string_list_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<Vec<String>, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::List(items) => items
+            .iter()
+            .map(|item| parse_string_value(item, key))
+            .collect(),
+        _ => Err(format!("server config '{}' expects a string list", key)),
+    }
+}
+
+fn parse_duration_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<u64, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as u64),
+        crate::runtime::config_registry::ConfigValue::Str(v) => {
+            parse_duration_literal(v).map_err(|e| format!("server config '{}': {}", key, e))
+        }
+        _ => Err(format!("server config '{}' expects a duration", key)),
+    }
+}
+
+fn parse_byte_size_value(
+    value: &crate::runtime::config_registry::ConfigValue,
+    key: &str,
+) -> Result<usize, String> {
+    match value {
+        crate::runtime::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as usize),
+        crate::runtime::config_registry::ConfigValue::Str(v) => {
+            parse_byte_size_literal(v).map_err(|e| format!("server config '{}': {}", key, e))
+        }
+        _ => Err(format!("server config '{}' expects a byte size", key)),
+    }
+}
+
+fn canonical_same_site(value: &str, key: &str) -> Result<String, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "lax" => Ok("Lax".to_string()),
+        "strict" => Ok("Strict".to_string()),
+        "none" => Ok("None".to_string()),
+        _ => Err(format!(
+            "server config '{}' expects one of lax, strict, none",
+            key
+        )),
+    }
+}
+
+fn ensure_range<T>(key: &str, value: T, min: T, max: T) -> Result<(), String>
+where
+    T: std::fmt::Display + Ord,
+{
+    if value < min || value > max {
+        Err(format!(
+            "server config '{}' out of bounds: got {}, expected {}..={} ",
+            key, value, min, max
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_server_config_shape(
+    entries: &[crate::compiler::ast::ConfigEntry],
+    depth: usize,
+) -> Result<(), String> {
+    for entry in entries {
+        if let crate::compiler::ast::ConfigEntry::Block { label, entries, .. } = entry {
+            if label.is_some() {
+                return Err("server config does not support labeled sub-blocks".to_string());
+            }
+            if depth >= 1 {
+                return Err("server config supports only one nested block level".to_string());
+            }
+            validate_server_config_shape(entries, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> {
+    let mut config = ServerConfig::default();
+
+    if !program.server.config.is_empty() {
+        validate_server_config_shape(&program.server.config, 0)?;
+        let (fields, blocks) =
+            crate::runtime::config_registry::eval_config_entries(&program.server.config)?;
+
+        for (key, value) in &fields {
+            match key.as_str() {
+                "host" => config.host = Some(parse_string_value(value, key)?),
+                "port" => config.port = Some(parse_u16_value(value, key)?),
+                "worker_multiplier" => {
+                    config.worker_multiplier = parse_usize_value(value, key)?;
+                    ensure_range(key, config.worker_multiplier, 1usize, 32usize)?;
+                }
+                "max_body_size" => {
+                    config.max_request_body_size = parse_byte_size_value(value, key)?;
+                    ensure_range(
+                        key,
+                        config.max_request_body_size,
+                        1024usize,
+                        1024usize * 1024usize * 1024usize,
+                    )?;
+                }
+                "max_header_count" => {
+                    config.max_header_count = parse_usize_value(value, key)?;
+                    ensure_range(key, config.max_header_count, 8usize, 1024usize)?;
+                }
+                "request_timeout" => {
+                    config.request_timeout_ms = parse_duration_value(value, key)?;
+                    ensure_range(key, config.request_timeout_ms, 100u64, 600_000u64)?;
+                }
+                "body_read_timeout" => {
+                    config.body_read_timeout_ms = parse_duration_value(value, key)?;
+                    ensure_range(key, config.body_read_timeout_ms, 100u64, 300_000u64)?;
+                }
+                "conn_lifetime_timeout" => {
+                    config.conn_lifetime_timeout_ms = parse_duration_value(value, key)?;
+                    ensure_range(key, config.conn_lifetime_timeout_ms, 1_000u64, 600_000u64)?;
+                }
+                "max_conns_total" => {
+                    config.max_conns_total = parse_usize_value(value, key)?;
+                    ensure_range(key, config.max_conns_total, 16usize, 1_000_000usize)?;
+                }
+                "max_conns_per_worker" => {
+                    config.max_conns_per_worker = parse_usize_value(value, key)?;
+                    ensure_range(key, config.max_conns_per_worker, 16usize, 65_536usize)?;
+                }
+                "max_conns_per_ip" => {
+                    let raw = parse_usize_value(value, key)?;
+                    config.max_conns_per_ip = if raw == 0 { None } else { Some(raw) };
+                    if let Some(v) = config.max_conns_per_ip {
+                        ensure_range(key, v, 1usize, 65_536usize)?;
+                    }
+                }
+                // V2 §4.6 reserved keys.
+                "tls" | "http2" | "compression" | "trusted_proxies" | "routes" => {
+                    return Err(format!(
+                        "E_SERVER_CONFIG_RESERVED: server config key '{}' is reserved for a future spec",
+                        key
+                    ));
+                }
+                _ => {
+                    // V2 moved these into `security { }` (spec/18-server-config-spec-v2.md).
+                    if matches!(
+                        key.as_str(),
+                        "cors" | "csrf" | "security_headers" | "request_id" | "cookies"
+                    ) {
+                        return Err(format!(
+                            "E_SERVER_CONFIG_UNKNOWN_KEY: '{}' moved to `server {{ security {{ ... }} }}` in V2; see spec/18-server-config-spec-v2.md",
+                            key
+                        ));
+                    }
+                    return Err(format!(
+                        "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key '{}'",
+                        key
+                    ));
+                }
+            }
+        }
+
+        let mut seen_blocks = std::collections::HashSet::new();
+        for (name, _label, fields) in blocks {
+            if !seen_blocks.insert(name.clone()) {
+                return Err(format!(
+                    "E_SERVER_CONFIG_DUPLICATE: duplicate server config block '{}'",
+                    name
+                ));
+            }
+            match name.as_str() {
+                "rate_limit" => {
+                    for (key, value) in &fields {
+                        match key.as_str() {
+                            "enabled" => config.rate_limit.enabled = parse_bool_value(value, key)?,
+                            "max_requests" => {
+                                config.rate_limit.max_requests = parse_u32_value(value, key)?;
+                                ensure_range(
+                                    key,
+                                    config.rate_limit.max_requests,
+                                    1u32,
+                                    10_000_000u32,
+                                )?;
+                            }
+                            "window" => {
+                                config.rate_limit.window_ms = parse_duration_value(value, key)?;
+                                ensure_range(
+                                    key,
+                                    config.rate_limit.window_ms,
+                                    1_000u64,
+                                    3_600_000u64,
+                                )?;
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key 'rate_limit.{}'",
+                                    key
+                                ));
+                            }
+                        }
+                    }
+                }
+                // V2: security keys have moved to `security { }`.
+                "cors" | "csrf" | "security_headers" | "request_id" | "cookies" => {
+                    return Err(format!(
+                        "E_SERVER_CONFIG_UNKNOWN_KEY: `{}` block moved to `server {{ security {{ ... }} }}` in V2; see spec/18-server-config-spec-v2.md",
+                        name
+                    ));
+                }
+                // V2 §4.6 reserved keys.
+                "tls" | "http2" | "compression" | "trusted_proxies" | "routes" => {
+                    return Err(format!(
+                        "E_SERVER_CONFIG_RESERVED: server config block '{}' is reserved for a future spec",
+                        name
+                    ));
+                }
+                _ => {
+                    return Err(format!(
+                        "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config block '{}'",
+                        name
+                    ));
+                }
+            }
+        }
+    }
+
+    apply_security_block(program, &mut config)?;
+
+    Ok(config)
+}
+
+/// Apply the V2 `server { security { ... } }` block.
+///
+/// If the block is missing, the `"web_app"` preset is applied. The preset sets
+/// safe defaults; any explicit sub-block (`cors`, `csrf`, `security_headers`,
+/// `request_id`, `cookies`) overrides those defaults.
+///
+/// See spec/18-server-config-spec-v2.md.
+fn apply_security_block(program: &Program, config: &mut ServerConfig) -> Result<(), String> {
+    use crate::runtime::config_registry::ConfigValue;
+    use std::collections::HashMap;
+
+    // Resolve the mode first so preset defaults are applied before overrides.
+    let mut mode = "web_app".to_string();
+    let mut top_fields: HashMap<String, ConfigValue> = HashMap::new();
+    let mut blocks: Vec<(String, Option<String>, HashMap<String, ConfigValue>)> = Vec::new();
+
+    if !program.server.security.is_empty() {
+        validate_server_config_shape(&program.server.security, 0)?;
+        let (f, b) =
+            crate::runtime::config_registry::eval_config_entries(&program.server.security)?;
+        top_fields = f;
+        blocks = b;
+        if let Some(v) = top_fields.remove("mode") {
+            mode = parse_string_value(&v, "mode")?;
+        }
+    }
+
+    apply_security_preset(config, &mode)?;
+    config.security_mode = mode;
+
+    // Top-level fields other than `mode` are not allowed in V2.
+    if let Some(k) = top_fields.keys().next() {
+        return Err(format!(
+            "E_SERVER_SECURITY_UNKNOWN_KEY: unknown security key '{}' (did you mean to put it inside a sub-block?)",
+            k
+        ));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    for (name, _label, fields) in blocks {
+        if !seen.insert(name.clone()) {
+            return Err(format!(
+                "E_SERVER_SECURITY_DUPLICATE: duplicate security sub-block '{}'",
+                name
+            ));
+        }
+        match name.as_str() {
+            "cors" => apply_security_cors(&mut config.cors, &fields)?,
+            "csrf" => apply_security_csrf(&mut config.csrf, &fields)?,
+            "security_headers" => {
+                apply_security_headers_block(&mut config.security_headers, &fields)?
+            }
+            "request_id" => apply_security_request_id(&mut config.request_id, &fields)?,
+            "cookies" => apply_security_cookies(&mut config.cookies, &fields)?,
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown security block '{}'",
+                    name
+                ));
+            }
+        }
+    }
+
+    validate_security_invariants(config)
+}
+
+fn apply_security_preset(config: &mut ServerConfig, mode: &str) -> Result<(), String> {
+    match mode {
+        "web_app" => {
+            config.cors.enabled = false;
+            config.cors.allow_origins.clear();
+            config.cors.allow_credentials = false;
+            config.csrf.enabled = true;
+            config.security_headers.enabled = true;
+            config.cookies.http_only = true;
+            config.cookies.same_site = "Lax".to_string();
+        }
+        "api" => {
+            config.cors.enabled = true;
+            config.cors.allow_origins.clear();
+            config.csrf.enabled = false;
+            config.security_headers.enabled = true;
+            config.cookies.http_only = true;
+            config.cookies.same_site = "Lax".to_string();
+        }
+        "internal" => {
+            config.cors.enabled = false;
+            config.cors.allow_origins.clear();
+            config.csrf.enabled = false;
+            config.security_headers.enabled = true;
+            config.cookies.http_only = true;
+            config.cookies.same_site = "Lax".to_string();
+        }
+        other => {
+            return Err(format!(
+                "E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal'",
+                other
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn apply_security_cors(
+    cors: &mut ServerCorsConfig,
+    fields: &std::collections::HashMap<String, crate::runtime::config_registry::ConfigValue>,
+) -> Result<(), String> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "enabled" => cors.enabled = parse_bool_value(value, key)?,
+            "allow_origins" => cors.allow_origins = parse_string_list_value(value, key)?,
+            "allow_methods" => cors.allow_methods = parse_string_list_value(value, key)?,
+            "allow_headers" => cors.allow_headers = parse_string_list_value(value, key)?,
+            "expose_headers" => cors.expose_headers = parse_string_list_value(value, key)?,
+            "allow_credentials" => cors.allow_credentials = parse_bool_value(value, key)?,
+            "max_age" => {
+                cors.max_age_ms = parse_duration_value(value, key)?;
+                ensure_range(key, cors.max_age_ms, 0u64, 86_400_000u64)?;
+            }
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'cors.{}'",
+                    key
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_security_csrf(
+    csrf: &mut ServerCsrfConfig,
+    fields: &std::collections::HashMap<String, crate::runtime::config_registry::ConfigValue>,
+) -> Result<(), String> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "enabled" => csrf.enabled = parse_bool_value(value, key)?,
+            "cookie_name" => csrf.cookie_name = parse_string_value(value, key)?,
+            "header_name" => csrf.header_name = parse_string_value(value, key)?,
+            "protect_methods" => {
+                csrf.protect_methods = parse_string_list_value(value, key)?
+                    .into_iter()
+                    .map(|m| m.to_ascii_uppercase())
+                    .collect();
+            }
+            "exempt_paths" => csrf.exempt_paths = parse_string_list_value(value, key)?,
+            "same_site" => {
+                csrf.same_site = canonical_same_site(&parse_string_value(value, key)?, key)?;
+            }
+            "secure" => csrf.secure = parse_bool_value(value, key)?,
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'csrf.{}'",
+                    key
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_security_headers_block(
+    security: &mut ServerSecurityHeadersConfig,
+    fields: &std::collections::HashMap<String, crate::runtime::config_registry::ConfigValue>,
+) -> Result<(), String> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "enabled" => security.enabled = parse_bool_value(value, key)?,
+            "x_content_type_options" => {
+                // V2 §5.3: `x_content_type_options` is a bool.
+                let as_bool =
+                    matches!(value, crate::runtime::config_registry::ConfigValue::Bool(_));
+                if as_bool {
+                    security.x_content_type_options = if parse_bool_value(value, key)? {
+                        Some("nosniff".to_string())
+                    } else {
+                        None
+                    };
+                } else {
+                    security.x_content_type_options = parse_optional_string_value(value, key)?;
+                }
+            }
+            "x_frame_options" => {
+                security.x_frame_options = parse_optional_string_value(value, key)?
+            }
+            "referrer_policy" => {
+                security.referrer_policy = parse_optional_string_value(value, key)?
+            }
+            "cross_origin_opener_policy" => {
+                security.cross_origin_opener_policy = parse_optional_string_value(value, key)?
+            }
+            "content_security_policy" => {
+                security.content_security_policy = parse_optional_string_value(value, key)?
+            }
+            "permissions_policy" => {
+                security.permissions_policy = parse_optional_string_value(value, key)?
+            }
+            // V2 §5.3 rule 1: x_xss_protection removed; §5.3 rule 2: HSTS out of scope.
+            "x_xss_protection" | "strict_transport_security" => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: 'security_headers.{}' was removed in V2",
+                    key
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'security_headers.{}'",
+                    key
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_security_request_id(
+    request_id: &mut ServerRequestIdConfig,
+    fields: &std::collections::HashMap<String, crate::runtime::config_registry::ConfigValue>,
+) -> Result<(), String> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "enabled" => request_id.enabled = parse_bool_value(value, key)?,
+            "header_name" => request_id.header_name = parse_string_value(value, key)?,
+            // V2 §5.4 rule 1: inbound request IDs are never trusted; key removed.
+            "trust_inbound" => {
+                return Err(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: 'request_id.trust_inbound' was removed in V2"
+                        .to_string(),
+                );
+            }
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'request_id.{}'",
+                    key
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_security_cookies(
+    cookies: &mut ServerCookieDefaults,
+    fields: &std::collections::HashMap<String, crate::runtime::config_registry::ConfigValue>,
+) -> Result<(), String> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "same_site" => {
+                cookies.same_site = canonical_same_site(&parse_string_value(value, key)?, key)?;
+            }
+            "secure" => cookies.secure = parse_bool_value(value, key)?,
+            "http_only" => cookies.http_only = parse_bool_value(value, key)?,
+            "path" => {
+                let path = parse_string_value(value, key)?;
+                if !path.starts_with('/') {
+                    return Err(format!(
+                        "E_SERVER_SECURITY_COMBINATION: cookies.path must start with '/' (got '{}')",
+                        path
+                    ));
+                }
+                cookies.path = Some(path);
+            }
+            _ => {
+                return Err(format!(
+                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'cookies.{}'",
+                    key
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
+    // CORS rules.
+    if config.cors.enabled && config.cors.allow_origins.is_empty() {
+        return Err(
+            "E_SERVER_SECURITY_CORS_REQUIRES_ORIGINS: cors.enabled = true but cors.allow_origins is empty".to_string(),
+        );
+    }
+    let wildcard_origin = config.cors.allow_origins.iter().any(|o| o == "*");
+    if config.cors.allow_credentials && wildcard_origin {
+        return Err(
+            "E_SERVER_SECURITY_COMBINATION: cors.allow_credentials cannot be true when cors.allow_origins contains '*'"
+                .to_string(),
+        );
+    }
+    for origin in &config.cors.allow_origins {
+        if origin == "*" {
+            continue;
+        }
+        if !is_valid_origin(origin) {
+            return Err(format!(
+                "E_SERVER_SECURITY_INVALID_ORIGIN: invalid CORS origin '{}' (expected scheme://host[:port])",
+                origin
+            ));
+        }
+    }
+
+    // CSRF rules.
+    if !is_valid_cookie_name(&config.csrf.cookie_name) {
+        return Err(format!(
+            "E_SERVER_SECURITY_INVALID_COOKIE_NAME: invalid csrf.cookie_name '{}'",
+            config.csrf.cookie_name
+        ));
+    }
+    for path in &config.csrf.exempt_paths {
+        if !path.starts_with('/') || path.contains("//") || path.contains("..") {
+            return Err(format!(
+                "E_SERVER_SECURITY_CSRF_EXEMPT_PATH: csrf.exempt_paths must be normalized absolute paths (got '{}')",
+                path
+            ));
+        }
+    }
+    if config.csrf.same_site == "None" && !config.csrf.secure {
+        return Err(
+            "E_SERVER_SECURITY_COMBINATION: csrf.same_site = 'none' requires csrf.secure = true"
+                .to_string(),
+        );
+    }
+
+    // Cookies rules.
+    if config.cookies.same_site == "None" && !config.cookies.secure {
+        return Err(
+            "E_SERVER_SECURITY_COMBINATION: cookies.same_site = 'none' requires cookies.secure = true"
+                .to_string(),
+        );
+    }
+    if let Some(path) = &config.cookies.path
+        && !path.starts_with('/')
+    {
+        return Err(format!(
+            "E_SERVER_SECURITY_COMBINATION: cookies.path must start with '/' (got '{}')",
+            path
+        ));
+    }
+
+    // Header names.
+    hyper::header::HeaderName::from_bytes(config.request_id.header_name.as_bytes()).map_err(
+        |_| {
+            format!(
+                "E_SERVER_SECURITY_INVALID_HEADER_NAME: invalid request_id.header_name '{}'",
+                config.request_id.header_name
+            )
+        },
+    )?;
+    hyper::header::HeaderName::from_bytes(config.csrf.header_name.as_bytes()).map_err(|_| {
+        format!(
+            "E_SERVER_SECURITY_INVALID_HEADER_NAME: invalid csrf.header_name '{}'",
+            config.csrf.header_name
+        )
+    })?;
+
+    Ok(())
+}
+
+/// Valid absolute origin per RFC 6454: scheme "://" host [":" port], and
+/// nothing else. No path, no query, no fragment, no trailing slash.
+fn is_valid_origin(origin: &str) -> bool {
+    let Some((scheme, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    if scheme.is_empty()
+        || !scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
+    {
+        return false;
+    }
+    if rest.is_empty() || rest.contains('/') || rest.contains('?') || rest.contains('#') {
+        return false;
+    }
+    // host[:port] — allow IPv6 brackets.
+    true
+}
+
+/// RFC 6265 token rule — safe subset suitable for cookie names.
+fn is_valid_cookie_name(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    name.chars().all(|c| {
+        c.is_ascii_graphic()
+            && !matches!(
+                c,
+                '(' | ')'
+                    | '<'
+                    | '>'
+                    | '@'
+                    | ','
+                    | ';'
+                    | ':'
+                    | '\\'
+                    | '"'
+                    | '/'
+                    | '['
+                    | ']'
+                    | '?'
+                    | '='
+                    | '{'
+                    | '}'
+                    | ' '
+                    | '\t'
+            )
+    })
+}
+
+pub fn resolve_listen_addr(
+    program: &Program,
+    cli_host: Option<String>,
+    cli_port: Option<u16>,
+) -> Result<SocketAddr, String> {
+    let config = resolve_server_config(program)?;
+    let host = cli_host
+        .or(config.host)
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let port = cli_port.or(config.port).unwrap_or(8080);
+    format!("{}:{}", host, port)
+        .parse::<SocketAddr>()
+        .map_err(|e| format!("invalid listen address {}:{}: {}", host, port, e))
+}
 
 // ── Rate limiter ──────────────────────────────────────────────
 
@@ -173,6 +1154,8 @@ impl RateLimiter {
         let cutoff = std::time::Instant::now() - self.window * 2;
         let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
         buckets.retain(|_, (_, ts)| *ts > cutoff);
+        // Release backing allocation so peak-burst capacity doesn't inflate RSS.
+        buckets.shrink_to_fit();
     }
 }
 
@@ -182,25 +1165,31 @@ impl RateLimiter {
 struct ConnectionTracker {
     total: std::sync::atomic::AtomicUsize,
     per_ip: std::sync::Mutex<HashMap<std::net::IpAddr, usize>>,
+    max_total: usize,
+    max_per_ip: Option<usize>,
 }
 
 impl ConnectionTracker {
-    fn new() -> Self {
+    fn new(max_total: usize, max_per_ip: Option<usize>) -> Self {
         Self {
             total: std::sync::atomic::AtomicUsize::new(0),
             per_ip: std::sync::Mutex::new(HashMap::new()),
+            max_total,
+            max_per_ip,
         }
     }
 
     /// Try to admit a connection. Returns false if limits exceeded.
     fn try_admit(&self, ip: std::net::IpAddr) -> bool {
         let current = self.total.load(std::sync::atomic::Ordering::Relaxed);
-        if current >= MAX_TOTAL_CONNECTIONS {
+        if current >= self.max_total {
             return false;
         }
         let mut per_ip = self.per_ip.lock().unwrap_or_else(|e| e.into_inner());
         let count = per_ip.entry(ip).or_insert(0);
-        if *count >= MAX_CONNS_PER_IP {
+        if let Some(max_per_ip) = self.max_per_ip
+            && *count >= max_per_ip
+        {
             return false;
         }
         *count += 1;
@@ -218,6 +1207,8 @@ impl ConnectionTracker {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 per_ip.remove(&ip);
+                // Reclaim capacity after connection bursts.
+                per_ip.shrink_to_fit();
             }
         }
     }
@@ -237,7 +1228,7 @@ fn generate_request_id() -> String {
 
 /// Raise the process file-descriptor limit as high as the OS allows.
 /// Similar to what Bun / Node do at startup.
-fn raise_fd_limit() {
+fn raise_fd_limit(verbose: bool) {
     #[cfg(unix)]
     {
         use std::io;
@@ -252,7 +1243,9 @@ fn raise_fd_limit() {
                 if rlim.rlim_cur < target {
                     rlim.rlim_cur = target;
                     if libc::setrlimit(libc::RLIMIT_NOFILE, &rlim) == 0 {
-                        println!("fd limit raised to {target}");
+                        if verbose {
+                            println!("fd limit raised to {target}");
+                        }
                     } else {
                         let e = io::Error::last_os_error();
                         eprintln!("warning: could not raise fd limit: {e}");
@@ -270,14 +1263,12 @@ pub async fn serve(
     addr: SocketAddr,
     use_jit: bool,
     prebuilt_cache: Option<crate::runtime::jit::JitCache>,
+    options: ServeOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    raise_fd_limit();
+    raise_fd_limit(options.verbose);
 
-    if use_jit {
-        println!("Listening on http://{} (JIT)", addr);
-    } else {
-        println!("Listening on http://{} (dev)", addr);
-    }
+    // Record server start time for uptime tracking (#36, #40).
+    crate::runtime::metrics::record_server_start();
 
     let funcs = runtime::functions::build_registry(&program);
     let (flat_res, flat_call) = resolver.build_flat_arrays();
@@ -478,10 +1469,12 @@ pub async fn serve(
     for cfg in &program.configs {
         match crate::runtime::config_registry::build_from_decl(cfg) {
             Ok(svc) => {
-                eprintln!(
-                    "[config] Registered {} '{}' (test_only={})",
-                    svc.kind, svc.name, svc.test_only
-                );
+                if options.verbose {
+                    eprintln!(
+                        "[config] Registered {} '{}' (test_only={})",
+                        svc.kind, svc.name, svc.test_only
+                    );
+                }
                 crate::runtime::config_registry::register(svc);
             }
             Err(e) => {
@@ -565,7 +1558,9 @@ pub async fn serve(
         res_exec.define_module_bindings(&program.module_bindings);
         match res_exec.execute_block_pub(&res.start_body).await {
             Ok(val) => {
-                eprintln!("[lifecycle] resource '{}' started", res.name);
+                if options.verbose {
+                    eprintln!("[lifecycle] resource '{}' started", res.name);
+                }
                 resource_values.push((res.name.clone(), val));
             }
             Err(e) => {
@@ -668,12 +1663,16 @@ pub async fn serve(
                 let nf = cache.fn_ptrs.len();
                 let nw = cache.ws_handler_fns.len();
                 if nr > 0 || nf > 0 || nw > 0 {
-                    println!(
-                        "JIT: compiled {nr} route(s) + {nf} function(s) + {nw} ws handler(s) to native code"
-                    );
+                    if options.verbose {
+                        println!(
+                            "JIT: compiled {nr} route(s) + {nf} function(s) + {nw} ws handler(s) to native code"
+                        );
+                    }
                     Some(Arc::new(cache))
                 } else {
-                    println!("JIT: no routes compiled (all fall back to executor)");
+                    if options.verbose {
+                        println!("JIT: no routes compiled (all fall back to executor)");
+                    }
                     None
                 }
             }
@@ -744,7 +1743,7 @@ pub async fn serve(
                 Err(_) => {} // Route has side effects or errors — skip caching
             }
         }
-        if !cache.is_empty() {
+        if options.verbose && !cache.is_empty() {
             println!("Pre-built {} static route response(s)", cache.len());
         }
         cache
@@ -812,29 +1811,54 @@ pub async fn serve(
                 crate::runtime::builtins::telemetry::set_resource_attributes(resource.clone());
             }
 
-            println!(
-                "Telemetry enabled: service={}, exporter={}",
-                telem.service_name, exporter_desc
-            );
+            if options.verbose {
+                println!(
+                    "Telemetry enabled: service={}, exporter={}",
+                    telem.service_name, exporter_desc
+                );
+            }
             Some(Arc::from(telem.service_name.as_str()))
         } else {
-            println!("Telemetry configured but disabled");
+            if options.verbose {
+                println!("Telemetry configured but disabled");
+            }
             None
         }
     } else {
         None
     };
 
-    let rate_limiter = Arc::new(RateLimiter::new(RATE_LIMIT_MAX, RATE_LIMIT_WINDOW));
-    let conn_tracker = Arc::new(ConnectionTracker::new());
+    let server_config =
+        Arc::new(resolve_server_config(&program).map_err(|e| format!("Server config error: {e}"))?);
+    if let Ok(config_json) = serde_json::to_string_pretty(&*server_config) {
+        if options.verbose {
+            eprintln!("ryo: server config (effective)\n{}", config_json);
+        }
+        crate::server::admin::set_config_snapshot(config_json);
+    }
+
+    let rate_limiter = if server_config.rate_limit.enabled {
+        Some(Arc::new(RateLimiter::new(
+            server_config.rate_limit.max_requests,
+            server_config.rate_limit_window(),
+        )))
+    } else {
+        None
+    };
+    let conn_tracker = Arc::new(ConnectionTracker::new(
+        server_config.max_conns_total,
+        server_config.max_conns_per_ip,
+    ));
 
     // Periodic cleanup of stale rate-limiter entries (every 2 min).
-    {
+    if rate_limiter.is_some() {
         let rl = rate_limiter.clone();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(120));
-                rl.cleanup();
+                if let Some(ref limiter) = rl {
+                    limiter.cleanup();
+                }
             }
         });
     }
@@ -855,6 +1879,8 @@ pub async fn serve(
         ws_shared_state,
         prebuilt_responses,
         telemetry_service_name,
+        server_config,
+        verbose: options.verbose,
         rate_limiter,
         conn_tracker,
         resource_values: Arc::new(resource_values),
@@ -874,6 +1900,20 @@ pub async fn serve(
     }
 
     let listener = TcpListener::bind(addr).await?;
+
+    if use_jit {
+        println!("Listening on http://{} (JIT)", addr);
+    } else {
+        println!("Listening on http://{} (dev)", addr);
+    }
+
+    // ── Admin server (#37, #40, #41, #42) ──────────────────────────
+    // Spawn a lightweight HTTP server on port 9090 for /healthz, /readyz,
+    // /metrics (Prometheus) and /runtime without touching the main port.
+    let admin_port = options.admin_port;
+    if let Some(admin_port) = admin_port {
+        crate::server::admin::start(admin_port, options.verbose);
+    }
 
     // ── Lifecycle: on listening handlers (non-fatal) ─────────────────
     for handler in program
@@ -911,11 +1951,17 @@ pub async fn serve(
     // This keeps Executor (!Send / Rc-based) on a single thread while
     // spreading load across all cores.
     let num_workers = std::thread::available_parallelism()
-        .map(|n| n.get() * WORKER_MULTIPLIER)
-        .unwrap_or(4 * WORKER_MULTIPLIER);
+        .map(|n| n.get() * ctx.server_config.worker_multiplier)
+        .unwrap_or(4 * ctx.server_config.worker_multiplier);
 
-    println!("Spawning {num_workers} worker core(s)");
+    if options.verbose {
+        println!("Spawning {num_workers} worker core(s)");
+    }
 
+    // ── Structured startup log to stdout (#36) ─────────────────────
+    if options.verbose {
+        crate::runtime::metrics::emit_startup_log(&addr, admin_port, num_workers);
+    }
     // Channels carry (TcpStream, peer IpAddr).
     let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
         Vec::with_capacity(num_workers);
@@ -939,14 +1985,16 @@ pub async fn serve(
                 local.block_on(&rt, async move {
                     let mut rx = rx;
                     let mut http = hyper::server::conn::http1::Builder::new();
+                    let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
                     http.keep_alive(true)
                         .max_buf_size(64 * 1024)
                         .pipeline_flush(true);
 
                     // Per-worker semaphore: limits concurrent connections
                     // to prevent fd exhaustion under sustained load.
-                    let conn_sem =
-                        std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONNS_PER_WORKER));
+                    let conn_sem = std::sync::Arc::new(tokio::sync::Semaphore::new(
+                        ctx.server_config.max_conns_per_worker,
+                    ));
 
                     while let Some((std_stream, peer_ip)) = rx.recv().await {
                         let permit = match conn_sem.clone().try_acquire_owned() {
@@ -985,24 +2033,35 @@ pub async fn serve(
                             req.extensions_mut().insert(conn_peer_ip);
                             async move {
                                 // ── Per-request rate limit check ──
-                                if !ctx.rate_limiter.check(conn_peer_ip) {
-                                    return Ok::<_, Infallible>(
-                                        Response::builder()
-                                            .status(StatusCode::TOO_MANY_REQUESTS)
-                                            .header("retry-after", "60")
-                                            .header("content-type", "text/plain; charset=utf-8")
-                                            .body(full_body(Bytes::from("Rate limit exceeded")))
-                                            .unwrap_or_else(|_| {
-                                                Response::new(full_body(Bytes::from(
-                                                    "Rate limit exceeded",
-                                                )))
-                                            }),
+                                if let Some(ref limiter) = ctx.rate_limiter
+                                    && !limiter.check(conn_peer_ip)
+                                {
+                                    let mut resp = Response::builder()
+                                        .status(StatusCode::TOO_MANY_REQUESTS)
+                                        .header(
+                                            "retry-after",
+                                            (ctx.server_config.rate_limit.window_ms / 1000)
+                                                .max(1)
+                                                .to_string(),
+                                        )
+                                        .header("content-type", "text/plain; charset=utf-8")
+                                        .body(full_body(Bytes::from("Rate limit exceeded")))
+                                        .unwrap_or_else(|_| {
+                                            Response::new(full_body(Bytes::from(
+                                                "Rate limit exceeded",
+                                            )))
+                                        });
+                                    apply_security_headers(
+                                        &mut resp,
+                                        &ctx.server_config.security_headers,
                                     );
+                                    return Ok::<_, Infallible>(resp);
                                 }
 
+                                let req_start = std::time::Instant::now();
                                 let result = AssertUnwindSafe(async {
                                     match tokio::time::timeout(
-                                        REQUEST_TIMEOUT,
+                                        ctx.server_config.request_timeout(),
                                         handle_fast(&ctx, event_bus, req),
                                     )
                                     .await
@@ -1016,25 +2075,34 @@ pub async fn serve(
                                 })
                                 .catch_unwind()
                                 .await;
-                                Ok::<_, Infallible>(match result {
+                                let response = match result {
                                     Ok(resp) => resp,
                                     Err(_) => {
                                         eprintln!(
                                             "Panic caught in request handler — returning 500"
                                         );
+                                        // Increment panic counter (#45).
+                                        crate::runtime::metrics::record_panic();
                                         text_response(
                                             StatusCode::INTERNAL_SERVER_ERROR,
                                             "Internal Server Error",
                                         )
                                     }
-                                })
+                                };
+                                // #38 — record RED metrics for ALL paths (timeouts,
+                                // panics, OPTIONS, streaming, early returns, etc.).
+                                crate::runtime::metrics::record_request(
+                                    req_start.elapsed(),
+                                    response.status().as_u16(),
+                                );
+                                Ok::<_, Infallible>(response)
                             }
                         });
 
                         let http_clone = http.clone();
                         tokio::task::spawn_local(async move {
                             let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                            let _ = tokio::time::timeout(CONN_LIFETIME_TIMEOUT, conn).await;
+                            let _ = tokio::time::timeout(conn_lifetime_timeout, conn).await;
                             // Release connection tracking slot + semaphore permit.
                             conn_tracker.release(conn_peer_ip);
                             drop(permit);
@@ -1042,7 +2110,7 @@ pub async fn serve(
                     }
                     // Channel closed (shutdown). Give in-flight connections
                     // time to drain — spawn_local tasks are still polled.
-                    tokio::time::sleep(CONN_LIFETIME_TIMEOUT).await;
+                    tokio::time::sleep(conn_lifetime_timeout).await;
                 });
             })
             .expect("failed to spawn worker thread");
@@ -1066,6 +2134,8 @@ pub async fn serve(
             tokio::signal::ctrl_c().await.ok();
         }
         eprintln!("\nShutdown signal received, draining connections...");
+        // Mark readiness as false so /readyz returns 503 during drain (#41).
+        crate::runtime::metrics::set_shutting_down();
         let _ = shutdown_tx.send(true);
     });
 
@@ -1392,7 +2462,15 @@ pub async fn execute_route_for_test(
     // Empty header map — test command has no real HTTP headers.
     let empty_headers = hyper::HeaderMap::new();
 
-    let req_val = build_request_value(&method_h, &path, &query_map, &body_val, &empty_headers);
+    let req_val = build_request_value(
+        &method_h,
+        &path,
+        &query_map,
+        &body_val,
+        &empty_headers,
+        None,
+        None,
+    );
 
     // ── Middleware phase ─────────────────────────────────────────────────────
     if !program.server.middlewares.is_empty() {
@@ -1585,8 +2663,15 @@ pub fn execute_route_with_body(
 
     let result = if route.handler.params.len() == 1 {
         let empty_headers = hyper::HeaderMap::new();
-        let req_val =
-            build_request_value(&method_h, &path, &query_map, &body_value, &empty_headers);
+        let req_val = build_request_value(
+            &method_h,
+            &path,
+            &query_map,
+            &body_value,
+            &empty_headers,
+            None,
+            None,
+        );
         futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
     } else {
         futures::executor::block_on(exec.execute_fn(&route.handler))
@@ -1736,7 +2821,9 @@ async fn handle_sse(
     drop(body_value);
 
     // SSE frame channel: executor writes frames, StreamBody reads them.
-    let (frame_tx, frame_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    // Bounded so a slow HTTP client backpressures the producer (production
+    // readiness item #34/#35). Capacity matches WS per-connection channel.
+    let (frame_tx, frame_rx) = tokio::sync::mpsc::channel::<String>(256);
 
     // Subscribe to the event bus for the declared event type (if any).
     let event_rx = if let Some(ref event_type) = route.events_type {
@@ -1767,7 +2854,7 @@ async fn handle_sse(
             let interval = std::time::Duration::from_millis(ms);
             loop {
                 tokio::time::sleep(interval).await;
-                if tx.send(": ping\n\n".to_string()).is_err() {
+                if tx.send(": ping\n\n".to_string()).await.is_err() {
                     break; // Channel closed, client disconnected
                 }
             }
@@ -2006,8 +3093,15 @@ async fn handle_streaming(
             // Run middlewares if present
             if !route.middleware_chain.is_empty() {
                 let empty_headers = hyper::HeaderMap::new();
-                let req_val =
-                    build_request_value(&method_h, &path, &query_map, &body, &empty_headers);
+                let req_val = build_request_value(
+                    &method_h,
+                    &path,
+                    &query_map,
+                    &body,
+                    &empty_headers,
+                    None,
+                    None,
+                );
 
                 for mw_ref in &route.middleware_chain {
                     if let Some(mw_decl) = ctx
@@ -2058,8 +3152,15 @@ async fn handle_streaming(
 
             let result = if route.handler.params.len() == 1 {
                 let empty_headers = hyper::HeaderMap::new();
-                let req_val =
-                    build_request_value(&method_h, &path, &query_map, &body, &empty_headers);
+                let req_val = build_request_value(
+                    &method_h,
+                    &path,
+                    &query_map,
+                    &body,
+                    &empty_headers,
+                    None,
+                    None,
+                );
                 exec.execute_fn_with_args(&route.handler, &[req_val]).await
             } else {
                 exec.execute_fn(&route.handler).await
@@ -2136,29 +3237,61 @@ async fn handle_fast(
     req: Request<Incoming>,
 ) -> Response<HttpBody> {
     // ── Request ID (#13) ─────────────────────────────────────────────
-    let req_id = generate_request_id();
-    REQUEST_ID.with(|r| *r.borrow_mut() = Some(req_id.clone()));
+    // V2 (spec/18-server-config-spec-v2.md §5.4): inbound request IDs are
+    // never trusted; always generate a fresh one when enabled.
+    let req_id = if ctx.server_config.request_id.enabled {
+        Some(generate_request_id())
+    } else {
+        None
+    };
+    REQUEST_ID.with(|r| *r.borrow_mut() = req_id.clone());
+    let request_origin = req
+        .headers()
+        .get(hyper::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string());
 
     let request_start = std::time::Instant::now();
 
     // ── CORS preflight (#21) ─────────────────────────────────────────
-    if req.method() == Method::OPTIONS {
+    if req.method() == Method::OPTIONS && ctx.server_config.cors.enabled {
+        // Per-route CORS: look up the route to check for custom origins
+        let preflight_path = req.uri().path();
+        let requested_method = req
+            .headers()
+            .get("access-control-request-method")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<Method>().ok());
+        let preflight_origins = requested_method
+            .as_ref()
+            .and_then(to_http_method)
+            .and_then(|method| ctx.router.find(method, preflight_path))
+            .and_then(|rm| rm.route.cors_origins.as_ref().cloned())
+            .or_else(|| {
+                ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
+                    .iter()
+                    .filter_map(|method| method.parse::<Method>().ok())
+                    .filter_map(|method| to_http_method(&method))
+                    .find_map(|method| {
+                        ctx.router
+                            .find(method, preflight_path)
+                            .and_then(|rm| rm.route.cors_origins.as_ref().cloned())
+                    })
+            });
+
         let mut resp = Response::builder()
             .status(StatusCode::NO_CONTENT)
-            .header("access-control-allow-origin", "*")
-            .header(
-                "access-control-allow-methods",
-                "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-            )
-            .header(
-                "access-control-allow-headers",
-                "Content-Type, Authorization, X-Request-Id, X-CSRF-Token",
-            )
-            .header("access-control-max-age", "86400")
-            .header("x-request-id", req_id.as_str())
             .body(full_body(Bytes::new()))
             .unwrap_or_else(|_| Response::new(full_body(Bytes::new())));
-        inject_security_headers(&mut resp);
+        apply_cors_preflight_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            preflight_origins.as_deref(),
+            request_origin.as_deref(),
+        );
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
         return resp;
     }
 
@@ -2170,10 +3303,24 @@ async fn handle_fast(
         let query = req.uri().query().map(|q| q.to_string());
         if let Some((route, path_params)) = ws_router.find(&path) {
             let Some(ws_state) = ctx.ws_shared_state.clone() else {
-                return text_response(
+                let mut resp = text_response(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "WebSocket state not initialized",
                 );
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    None,
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                return resp;
             };
             let server_state = if ctx.has_state {
                 ctx.state.as_ref().map(|arc| (**arc).clone())
@@ -2197,25 +3344,64 @@ async fn handle_fast(
             .await;
             return resp;
         }
-        return text_response(StatusCode::NOT_FOUND, "No WebSocket route for this path");
+        let mut resp = text_response(StatusCode::NOT_FOUND, "No WebSocket route for this path");
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_cors_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            None,
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+        return resp;
     }
 
     let (parts, body) = req.into_parts();
+    let method_h = parts.method.clone();
+    let path = parts.uri.path().to_string();
+    let query = parts.uri.query().map(|q| q.to_string());
+    let matched_route = to_http_method(&method_h).and_then(|m| ctx.router.find(m, &path));
 
     // ── Header count check (defense against header-bombing) ──
-    if parts.headers.len() > MAX_HEADER_COUNT {
-        return text_response(
+    if parts.headers.len() > ctx.server_config.max_header_count {
+        let mut resp = text_response(
             StatusCode::from_u16(431).unwrap_or(StatusCode::BAD_REQUEST),
             "Too many headers",
         );
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_cors_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            matched_route.as_ref(),
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+        return resp;
     }
 
     // ── CSRF double-submit cookie check (#24) ────────────────────────
-    // State-changing methods must present X-CSRF-Token matching the __csrf cookie.
-    let is_state_changing = matches!(
-        parts.method,
-        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-    );
+    // State-changing methods must present the configured CSRF header matching
+    // the configured CSRF cookie unless disabled globally or per-route.
+    let is_state_changing = ctx
+        .server_config
+        .csrf
+        .protect_methods
+        .iter()
+        .filter(|_| !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS))
+        .any(|method| parts.method.as_str().eq_ignore_ascii_case(method));
+    let route_csrf_enabled = matched_route
+        .as_ref()
+        .and_then(|rm| rm.route.csrf)
+        .unwrap_or(ctx.server_config.csrf.enabled);
+    let csrf_exempt = ctx
+        .server_config
+        .csrf
+        .exempt_paths
+        .iter()
+        .any(|prefix| path.starts_with(prefix));
+
     let has_csrf_cookie = parts
         .headers
         .get_all(hyper::header::COOKIE)
@@ -2223,11 +3409,11 @@ async fn handle_fast(
         .filter_map(|v| v.to_str().ok())
         .flat_map(|s| s.split(';'))
         .any(|pair| {
-            pair.trim()
-                .split_once('=')
-                .map_or(false, |(k, _)| k.trim() == "__csrf")
+            pair.trim().split_once('=').map_or(false, |(k, _)| {
+                k.trim() == ctx.server_config.csrf.cookie_name
+            })
         });
-    if is_state_changing {
+    if route_csrf_enabled && is_state_changing && !csrf_exempt {
         let csrf_cookie = parts
             .headers
             .get_all(hyper::header::COOKIE)
@@ -2237,12 +3423,12 @@ async fn handle_fast(
             .find_map(|pair| {
                 let pair = pair.trim();
                 pair.split_once('=')
-                    .filter(|(k, _)| k.trim() == "__csrf")
+                    .filter(|(k, _)| k.trim() == ctx.server_config.csrf.cookie_name)
                     .map(|(_, v)| v.trim().to_string())
             });
         let csrf_header = parts
             .headers
-            .get("x-csrf-token")
+            .get(ctx.server_config.csrf.header_name.as_str())
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
@@ -2252,39 +3438,169 @@ async fn handle_fast(
                 // No CSRF cookie set yet — allow (first request bootstrapping).
             }
             _ => {
-                return text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
+                let mut resp = text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    matched_route.as_ref(),
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                return resp;
             }
         }
     }
-
-    let method_h = parts.method.clone();
-    let path = parts.uri.path().to_string();
-    let query = parts.uri.query().map(|q| q.to_string());
     let content_type = parts
         .headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
+    let effective_body_limit = matched_route
+        .as_ref()
+        .and_then(|rm| rm.route.max_body_size)
+        .unwrap_or(ctx.server_config.max_request_body_size);
     let body_bytes = match tokio::time::timeout(
-        BODY_READ_TIMEOUT,
-        Limited::new(body, MAX_REQUEST_BODY_SIZE).collect(),
+        ctx.server_config.body_read_timeout(),
+        Limited::new(body, effective_body_limit).collect(),
     )
     .await
     {
         Ok(Ok(collected)) => collected.to_bytes(),
         Ok(Err(_)) => {
-            return text_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+            let mut resp = text_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                matched_route.as_ref(),
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
         }
-        Err(_) => return text_response(StatusCode::REQUEST_TIMEOUT, "Body read timed out"),
+        Err(_) => {
+            let mut resp = text_response(StatusCode::REQUEST_TIMEOUT, "Body read timed out");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                matched_route.as_ref(),
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
+        }
     };
-    let body_value = match parse_request_body(&body_bytes, content_type) {
-        Ok(value) => value,
-        Err(err) => return text_response(StatusCode::BAD_REQUEST, &err),
+
+    // ── Multipart/form-data detection and parsing ─────────────────────
+    let is_multipart = crate::server::multipart::is_multipart(content_type);
+    let multipart_result = if is_multipart {
+        let boundary = match content_type.and_then(crate::server::multipart::extract_boundary) {
+            Some(b) => b,
+            None => {
+                let mut resp =
+                    json_error_response(StatusCode::BAD_REQUEST, "malformed_multipart", None);
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    matched_route.as_ref(),
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+                return resp;
+            }
+        };
+        // Look up upload config from matched route
+        let upload_cfg = to_http_method(&method_h)
+            .and_then(|m| ctx.router.find(m, &path))
+            .and_then(|rm| rm.route.upload_config.clone());
+        match crate::server::multipart::parse_multipart(&body_bytes, &boundary, upload_cfg.as_ref())
+        {
+            Ok(result) => Some(result),
+            Err(err) => {
+                let mut resp = json_error_response(
+                    StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_REQUEST),
+                    &err.error,
+                    err.field.as_deref(),
+                );
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    matched_route.as_ref(),
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+                return resp;
+            }
+        }
+    } else {
+        None
+    };
+
+    let body_value = if multipart_result.is_some() {
+        // For multipart, body_value is null — the parsed parts are passed separately
+        Value::null()
+    } else {
+        match parse_request_body(&body_bytes, content_type) {
+            Ok(value) => value,
+            Err(err) => {
+                let mut resp = text_response(StatusCode::BAD_REQUEST, &err);
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    matched_route.as_ref(),
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+                return resp;
+            }
+        }
     };
 
     // Static file serving: check if the path starts with any static dir prefix
     if !ctx.static_dirs.is_empty()
-        && let Some(resp) = try_serve_static(&ctx.static_dirs, &path)
+        && let Some(mut resp) = try_serve_static(&ctx.static_dirs, &path)
     {
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_cors_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            None,
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
         return resp;
     }
 
@@ -2308,6 +3624,20 @@ async fn handle_fast(
                 response.headers_mut().insert(hn, hv);
             }
         }
+        apply_request_id_header(
+            &mut response,
+            &ctx.server_config.request_id,
+            req_id.as_deref(),
+        );
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            matched_route.as_ref(),
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut response, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
         return response;
     }
 
@@ -2348,10 +3678,29 @@ async fn handle_fast(
                 let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
                     Ok(m) => m,
                     Err(_) => {
-                        return text_response(
+                        let mut resp = text_response(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "Mail webhook: invalid HMAC key",
                         );
+                        apply_request_id_header(
+                            &mut resp,
+                            &ctx.server_config.request_id,
+                            req_id.as_deref(),
+                        );
+                        apply_cors_headers(
+                            &mut resp,
+                            &ctx.server_config.cors,
+                            &ctx.server_config.request_id,
+                            matched_route.as_ref(),
+                            request_origin.as_deref(),
+                        );
+                        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                        maybe_bootstrap_csrf_cookie(
+                            &mut resp,
+                            &ctx.server_config.csrf,
+                            has_csrf_cookie,
+                        );
+                        return resp;
                     }
                 };
                 mac.update(&body_bytes);
@@ -2361,11 +3710,50 @@ async fn handle_fast(
                 let sig_bytes = match hex::decode(cleaned) {
                     Ok(b) => b,
                     Err(_) => {
-                        return text_response(StatusCode::UNAUTHORIZED, "Invalid signature format");
+                        let mut resp =
+                            text_response(StatusCode::UNAUTHORIZED, "Invalid signature format");
+                        apply_request_id_header(
+                            &mut resp,
+                            &ctx.server_config.request_id,
+                            req_id.as_deref(),
+                        );
+                        apply_cors_headers(
+                            &mut resp,
+                            &ctx.server_config.cors,
+                            &ctx.server_config.request_id,
+                            matched_route.as_ref(),
+                            request_origin.as_deref(),
+                        );
+                        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                        maybe_bootstrap_csrf_cookie(
+                            &mut resp,
+                            &ctx.server_config.csrf,
+                            has_csrf_cookie,
+                        );
+                        return resp;
                     }
                 };
                 if mac.verify_slice(&sig_bytes).is_err() {
-                    return text_response(StatusCode::UNAUTHORIZED, "Invalid signature");
+                    let mut resp = text_response(StatusCode::UNAUTHORIZED, "Invalid signature");
+                    apply_request_id_header(
+                        &mut resp,
+                        &ctx.server_config.request_id,
+                        req_id.as_deref(),
+                    );
+                    apply_cors_headers(
+                        &mut resp,
+                        &ctx.server_config.cors,
+                        &ctx.server_config.request_id,
+                        matched_route.as_ref(),
+                        request_origin.as_deref(),
+                    );
+                    apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                    maybe_bootstrap_csrf_cookie(
+                        &mut resp,
+                        &ctx.server_config.csrf,
+                        has_csrf_cookie,
+                    );
+                    return resp;
                 }
             }
 
@@ -2389,10 +3777,17 @@ async fn handle_fast(
             let mut resp = Response::builder()
                 .status(StatusCode::OK)
                 .header("content-type", "application/json")
-                .header("x-request-id", req_id.as_str())
                 .body(full_body(Bytes::from(r#"{"ok":true}"#)))
                 .unwrap_or_else(|_| Response::new(full_body(Bytes::new())));
-            inject_security_headers(&mut resp);
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                matched_route.as_ref(),
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
             return resp;
         }
     }
@@ -2405,11 +3800,11 @@ async fn handle_fast(
         if let Some(method) = method {
             if let Some(rm) = ctx.router.find(method, &path) {
                 if rm.route.sse {
-                    return handle_sse(
+                    let mut resp = handle_sse(
                         ctx,
                         event_bus,
                         rm.route.clone(),
-                        rm.params,
+                        rm.params.clone(),
                         path,
                         method_h,
                         query,
@@ -2417,6 +3812,25 @@ async fn handle_fast(
                         &parts.headers,
                     )
                     .await;
+                    apply_request_id_header(
+                        &mut resp,
+                        &ctx.server_config.request_id,
+                        req_id.as_deref(),
+                    );
+                    apply_cors_headers(
+                        &mut resp,
+                        &ctx.server_config.cors,
+                        &ctx.server_config.request_id,
+                        Some(&rm),
+                        request_origin.as_deref(),
+                    );
+                    apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                    maybe_bootstrap_csrf_cookie(
+                        &mut resp,
+                        &ctx.server_config.csrf,
+                        has_csrf_cookie,
+                    );
+                    return resp;
                 }
             }
         }
@@ -2426,7 +3840,18 @@ async fn handle_fast(
     // This runs the route handler in spawn_blocking and streams HTML chunks
     // through a channel so the browser gets the shell before slow components finish.
     if ctx.has_deferred_html {
-        return handle_streaming(ctx, event_bus, path, method_h, query, body_value).await;
+        let mut resp = handle_streaming(ctx, event_bus, path, method_h, query, body_value).await;
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_cors_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            matched_route.as_ref(),
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+        return resp;
     }
 
     // ── Request-scoped arena: enable bump allocation for map/str/list ──
@@ -2456,9 +3881,7 @@ async fn handle_fast(
     let body_len = body_bytes.len();
 
     // ── Per-route timeout (#17) ───────────────────────────────────────
-    let route_timeout = to_http_method(&method_h)
-        .and_then(|m| ctx.router.find(m, &telem_path))
-        .and_then(|rm| rm.route.timeout_ms);
+    let route_timeout = matched_route.as_ref().and_then(|rm| rm.route.timeout_ms);
 
     let route_result = if let Some(ms) = route_timeout {
         match tokio::time::timeout(
@@ -2471,6 +3894,7 @@ async fn handle_fast(
                 body_value,
                 &parts.headers,
                 body_len,
+                multipart_result,
             ),
         )
         .await
@@ -2487,6 +3911,7 @@ async fn handle_fast(
             body_value,
             &parts.headers,
             body_len,
+            multipart_result,
         )
         .await
     };
@@ -2524,7 +3949,7 @@ async fn handle_fast(
             }
             // Apply response cookies from `cookies { }` blocks as Set-Cookie headers
             for cookie in resp_cookies {
-                let header_val = build_set_cookie_header(&cookie);
+                let header_val = build_set_cookie_header(&cookie, &ctx.server_config.cookies);
                 if let Ok(hv) = hyper::header::HeaderValue::from_str(&header_val) {
                     response.headers_mut().append(hyper::header::SET_COOKIE, hv);
                 }
@@ -2595,6 +4020,7 @@ async fn handle_fast(
             StatusCode::PAYLOAD_TOO_LARGE,
             "Request body exceeds route limit",
         ),
+        Err(e) if e == "__401__" => text_response(StatusCode::UNAUTHORIZED, "Unauthorized"),
         Err(e) if e == "__408__" => {
             text_response(StatusCode::REQUEST_TIMEOUT, "Route handler timed out")
         }
@@ -2621,40 +4047,72 @@ async fn handle_fast(
     };
 
     // ── Inject standard response headers (#13, #21, #22) ──────────────
-    // X-Request-Id
-    if let Ok(hv) = hyper::header::HeaderValue::from_str(&req_id) {
-        response
-            .headers_mut()
-            .insert(hyper::header::HeaderName::from_static("x-request-id"), hv);
+    apply_request_id_header(
+        &mut response,
+        &ctx.server_config.request_id,
+        req_id.as_deref(),
+    );
+
+    if let Some(ref rm) = matched_route {
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            Some(rm),
+            request_origin.as_deref(),
+        );
+        // Per-route extra response headers
+        for (name, value) in &rm.route.route_headers {
+            if let (Ok(hn), Ok(hv)) = (
+                hyper::header::HeaderName::from_bytes(name.as_bytes()),
+                hyper::header::HeaderValue::from_str(value),
+            ) {
+                response.headers_mut().insert(hn, hv);
+            }
+        }
+    } else {
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            None,
+            request_origin.as_deref(),
+        );
     }
-    // CORS headers
-    inject_cors_headers(&mut response);
+
     // Security headers
-    inject_security_headers(&mut response);
+    apply_security_headers(&mut response, &ctx.server_config.security_headers);
 
     // ── CSRF cookie bootstrap (#24) ──────────────────────────────────
     // If client had no __csrf cookie, issue one so subsequent POSTs can
     // include it in the X-CSRF-Token header (double-submit pattern).
-    if !has_csrf_cookie {
-        let csrf_token = generate_request_id(); // reuse unique-ID generator
-        let cookie_val = format!("__csrf={}; Path=/; HttpOnly; SameSite=Lax", csrf_token);
-        if let Ok(hv) = hyper::header::HeaderValue::from_str(&cookie_val) {
-            response.headers_mut().append(hyper::header::SET_COOKIE, hv);
-        }
-    }
+    maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
 
     // ── Structured request log (#15) ──────────────────────────────────
     let elapsed = request_start.elapsed();
     let status = response.status().as_u16();
-    eprintln!(
-        "{{\"ts\":\"{}\",\"method\":\"{}\",\"path\":\"{}\",\"status\":{},\"dur_ms\":{:.2},\"req_id\":\"{}\"}}",
-        chrono_now_iso(),
-        telem_method,
-        telem_path,
-        status,
-        elapsed.as_secs_f64() * 1000.0,
-        req_id,
-    );
+    let log_req_id = req_id.as_deref().unwrap_or("");
+    if ctx.verbose {
+        eprintln!(
+            "{{\"ts\":\"{}\",\"method\":\"{}\",\"path\":\"{}\",\"status\":{},\"dur_ms\":{:.2},\"req_id\":\"{}\"}}",
+            chrono_now_iso(),
+            telem_method,
+            telem_path,
+            status,
+            elapsed.as_secs_f64() * 1000.0,
+            log_req_id,
+        );
+
+        // RED metrics (#38) are recorded at the outer wrapper to cover all
+        // paths (panics, timeouts, OPTIONS, streaming, early returns).
+        crate::runtime::metrics::emit_request_log(
+            &telem_method,
+            &telem_path,
+            status,
+            elapsed,
+            log_req_id,
+        );
+    }
 
     // ── Arena reset: all data has been serialized into the hyper Response.
     // Free all arena memory in one shot.
@@ -2673,6 +4131,7 @@ async fn execute_route_fast(
     body: Value,
     req_headers: &hyper::HeaderMap,
     body_len: usize,
+    multipart: Option<crate::server::multipart::MultipartResult>,
 ) -> Result<
     (
         Value,
@@ -2704,7 +4163,64 @@ async fn execute_route_fast(
         }
     }
 
+    // ── Per-route auth mode check ────────────────────────────────
+    if let Some(ref mode) = route.auth_mode {
+        let auth_header = req_headers
+            .get(hyper::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok());
+        match mode.as_str() {
+            "bearer" => {
+                match auth_header {
+                    Some(h) if h.starts_with("Bearer ") && h.len() > 7 => { /* OK */ }
+                    _ => return Err("__401__".into()),
+                }
+            }
+            "basic" => {
+                match auth_header {
+                    Some(h) if h.starts_with("Basic ") && h.len() > 6 => { /* OK */ }
+                    _ => return Err("__401__".into()),
+                }
+            }
+            "api_key" => {
+                let has_key = req_headers.get("x-api-key").is_some()
+                    || req_headers.get(hyper::header::AUTHORIZATION).is_some();
+                if !has_key {
+                    return Err("__401__".into());
+                }
+            }
+            _ => { /* unknown mode — skip check */ }
+        }
+    }
+
     let query_map = crate::server::query::parse_query(&query.unwrap_or("".into()));
+
+    // ── Multipart body assembly ───────────────────────────────────
+    // When multipart data is present and route has body:Type, assemble the
+    // body map from multipart fields (text fields + upload values).
+    let (body, mp_files, mp_form) = if let Some(mp) = multipart {
+        let mut body_map = std::collections::HashMap::new();
+
+        // Add text fields
+        for (key, val) in &mp.form {
+            body_map.insert(key.clone(), val.clone());
+        }
+        // Add file fields (single upload or list of uploads)
+        for (key, uploads) in &mp.files {
+            if uploads.len() == 1 {
+                body_map.insert(key.clone(), uploads[0].clone());
+            } else {
+                body_map.insert(key.clone(), Value::list(uploads.clone()));
+            }
+        }
+
+        let files_val = crate::server::multipart::files_to_value(&mp.files);
+        let form_val = crate::server::multipart::form_to_value(&mp.form);
+
+        (Value::map(body_map), Some(files_val), Some(form_val))
+    } else {
+        (body, None, None)
+    };
+
     let body = match prepare_route_body(ctx.program.as_ref(), &route, body) {
         Ok(value) => value,
         Err(response) => return Ok((response, Vec::new(), Vec::new(), Vec::new(), Vec::new())),
@@ -2732,7 +4248,15 @@ async fn execute_route_fast(
             exec.env_set(rname, rval.clone());
         }
         exec.set_async_events(true);
-        let req_val = build_request_value(&method_h, &path, &query_map, &body, req_headers);
+        let req_val = build_request_value(
+            &method_h,
+            &path,
+            &query_map,
+            &body,
+            req_headers,
+            mp_files.as_ref(),
+            mp_form.as_ref(),
+        );
 
         let telem_active = ctx.telemetry_service_name.is_some();
 
@@ -2899,7 +4423,15 @@ async fn execute_route_fast(
                     unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
                 } else {
                     let req_val = req_arg.unwrap_or_else(|| {
-                        build_request_value(&method_h, &path, &query_map, &body, req_headers)
+                        build_request_value(
+                            &method_h,
+                            &path,
+                            &query_map,
+                            &body,
+                            req_headers,
+                            mp_files.as_ref(),
+                            mp_form.as_ref(),
+                        )
                     });
                     let args = [req_val.to_bits()];
                     unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
@@ -2979,7 +4511,15 @@ async fn execute_route_fast(
             let raw = if route.handler.params.is_empty() {
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
             } else {
-                let req_val = build_request_value(&method_h, &path, &query_map, &body, req_headers);
+                let req_val = build_request_value(
+                    &method_h,
+                    &path,
+                    &query_map,
+                    &body,
+                    req_headers,
+                    mp_files.as_ref(),
+                    mp_form.as_ref(),
+                );
                 let args = [req_val.to_bits()];
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
             };
@@ -3036,7 +4576,15 @@ async fn execute_route_fast(
     };
 
     let result = if route.handler.params.len() == 1 {
-        let req_val = build_request_value(&method_h, &path, &query_map, &body, req_headers);
+        let req_val = build_request_value(
+            &method_h,
+            &path,
+            &query_map,
+            &body,
+            req_headers,
+            mp_files.as_ref(),
+            mp_form.as_ref(),
+        );
         exec.execute_fn_with_args(&route.handler, &[req_val]).await
     } else {
         exec.execute_fn(&route.handler).await
@@ -3114,9 +4662,9 @@ fn inject_request_cookies_into_exec(
 }
 
 /// Build a `Set-Cookie` header string from a `PendingCookie`.
-fn build_set_cookie_header(cookie: &PendingCookie) -> String {
+fn build_set_cookie_header(cookie: &PendingCookie, defaults: &ServerCookieDefaults) -> String {
     let mut s = format!("{}={}", cookie.name, cookie.value);
-    if let Some(ref path) = cookie.path {
+    if let Some(ref path) = cookie.path.as_ref().or(defaults.path.as_ref()) {
         s.push_str(&format!("; Path={}", path));
     }
     if let Some(ref domain) = cookie.domain {
@@ -3125,15 +4673,15 @@ fn build_set_cookie_header(cookie: &PendingCookie) -> String {
     if let Some(max_age) = cookie.max_age {
         s.push_str(&format!("; Max-Age={}", max_age));
     }
-    if cookie.http_only {
+    if cookie.http_only.unwrap_or(defaults.http_only) {
         s.push_str("; HttpOnly");
     }
-    if cookie.secure {
+    if cookie.secure.unwrap_or(defaults.secure) {
         s.push_str("; Secure");
     }
-    match cookie.same_site {
-        Some(ref same_site) => s.push_str(&format!("; SameSite={}", same_site)),
-        None => s.push_str("; SameSite=Lax"),
+    match cookie.same_site.as_ref() {
+        Some(same_site) => s.push_str(&format!("; SameSite={}", same_site)),
+        None => s.push_str(&format!("; SameSite={}", defaults.same_site)),
     }
     s
 }
@@ -3217,6 +4765,8 @@ fn build_request_value(
     query_map: &std::collections::HashMap<String, String>,
     body: &Value,
     req_headers: &hyper::HeaderMap,
+    mp_files: Option<&Value>,
+    mp_form: Option<&Value>,
 ) -> Value {
     let mut req = std::collections::HashMap::new();
     req.insert(Arc::<str>::from("method"), Value::str(method_h.as_str()));
@@ -3238,6 +4788,14 @@ fn build_request_value(
         }
     }
     req.insert(Arc::<str>::from("headers"), Value::map(hmap));
+
+    // ── Multipart fields ─────────────────────────────────────────
+    if let Some(files) = mp_files {
+        req.insert(Arc::<str>::from("files"), files.clone());
+    }
+    if let Some(form) = mp_form {
+        req.insert(Arc::<str>::from("form"), form.clone());
+    }
 
     Value::map(req)
 }
@@ -3420,6 +4978,15 @@ fn coerce_value_against_type_annotation(
                     push_type_mismatch(details, path, type_ann, value);
                     None
                 }
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
+        TypeAnnotation::Upload => {
+            // Accept Upload values directly; also accept bytes (e.g. from fixture).
+            if value.as_upload().is_some() {
+                Some(value.clone())
             } else {
                 push_type_mismatch(details, path, type_ann, value);
                 None
@@ -3969,62 +5536,97 @@ async fn normalize_value_to_http(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return raw bytes as HTTP response; use .to_hex() or .to_b64()",
         ),
+        ValueKind::Upload(_) => text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot return an upload value as HTTP response; use upload.save() or upload.bytes",
+        ),
     }
 }
 
 async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
-    let (tx, rx) =
-        tokio::sync::mpsc::unbounded_channel::<Result<Frame<Bytes>, std::convert::Infallible>>();
+    // Bounded frame channel: a slow HTTP client backpressures the producer
+    // via `try_send` instead of letting unbounded queueing exhaust memory
+    // (production-readiness item #35).
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Frame<Bytes>, std::convert::Infallible>>(64);
 
     let ctx_clone = Arc::clone(ctx);
     let v_clone = v.clone();
 
     tokio::task::spawn_local(async move {
-        let mut exec = Executor::new_fast(
-            ctx_clone.funcs.clone(),
-            ctx_clone.resolutions.clone(),
-            ctx_clone.call_resolutions.clone(),
-        );
-        exec.define_module_bindings(&ctx_clone.program.module_bindings);
-        if ctx_clone.has_state
-            && let Some(state) = ctx_clone.state.as_ref()
-        {
-            exec.inject_state(state);
+        // Panic isolation (production-readiness item #28): a panic inside the
+        // stream generator must NOT abort the spawn_local task and corrupt the
+        // surrounding LocalSet. We catch_unwind around the whole producer body
+        // and degrade to a clean stream close on failure.
+        let producer = AssertUnwindSafe(async {
+            let mut exec = Executor::new_fast(
+                ctx_clone.funcs.clone(),
+                ctx_clone.resolutions.clone(),
+                ctx_clone.call_resolutions.clone(),
+            );
+            exec.define_module_bindings(&ctx_clone.program.module_bindings);
+            if ctx_clone.has_state
+                && let Some(state) = ctx_clone.state.as_ref()
+            {
+                exec.inject_state(state);
+            }
+            for (rname, rval) in ctx_clone.resource_values.iter() {
+                exec.env_set(rname, rval.clone());
+            }
+
+            let mut first = true;
+            let mut produced = 0;
+
+            // Send the opening bracket as the very first chunk.
+            // try_send is safe because the channel is empty at this point.
+            let _ = tx.try_send(Ok(Frame::data(Bytes::from_static(b"["))));
+
+            let tx_for_items = tx.clone();
+            let mut on_item = |_: &mut Executor,
+                               item: Value|
+             -> Result<(), crate::runtime::control::RuntimeControl> {
+                let prefix = if first { "" } else { "," };
+                first = false;
+
+                let json_str = crate::runtime::builtins::json::to_json(&item)
+                    .unwrap_or_else(|_| "null".into());
+
+                // One Frame per item — hyper/h1 flushes the TCP buffer after
+                // each frame because StreamBody uses Transfer-Encoding: chunked.
+                let chunk = format!("{}{}", prefix, json_str);
+                match tx_for_items.try_send(Ok(Frame::data(Bytes::from(chunk)))) {
+                    Ok(()) => Ok(()),
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                        // Slow consumer / full buffer: stop producing rather
+                        // than block the local task or grow memory. The JSON
+                        // array will be truncated cleanly by the closing
+                        // bracket emitted below.
+                        eprintln!("[stream_json] consumer slow, truncating stream");
+                        Err(crate::runtime::control::RuntimeControl::Break)
+                    }
+                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                        // Client disconnected.
+                        Err(crate::runtime::control::RuntimeControl::Break)
+                    }
+                }
+            };
+
+            // consume the stream
+            let _ = exec
+                .for_each_iterable_item_with_ops(&v_clone, &[], None, &mut produced, &mut on_item)
+                .await;
+
+            // Close the JSON array (best-effort — channel may be closed).
+            let _ = tx.try_send(Ok(Frame::data(Bytes::from_static(b"]"))));
+        })
+        .catch_unwind()
+        .await;
+
+        if producer.is_err() {
+            crate::runtime::metrics::record_panic();
+            eprintln!("[stream_json] generator panicked; stream truncated");
+            // tx was moved into the AssertUnwindSafe closure, so it's already
+            // dropped here, which closes the StreamBody cleanly.
         }
-        for (rname, rval) in ctx_clone.resource_values.iter() {
-            exec.env_set(rname, rval.clone());
-        }
-
-        let mut first = true;
-        let mut produced = 0;
-
-        // Send the opening bracket as the very first chunk.
-        let _ = tx.send(Ok(Frame::data(Bytes::from_static(b"["))));
-
-        let mut on_item = |_: &mut Executor,
-                           item: Value|
-         -> Result<(), crate::runtime::control::RuntimeControl> {
-            let prefix = if first { "" } else { "," };
-            first = false;
-
-            let json_str =
-                crate::runtime::builtins::json::to_json(&item).unwrap_or_else(|_| "null".into());
-
-            // One Frame per item — hyper/h1 flushes the TCP buffer after each frame
-            // because StreamBody uses Transfer-Encoding: chunked automatically.
-            let chunk = format!("{}{}", prefix, json_str);
-            let _ = tx.send(Ok(Frame::data(Bytes::from(chunk))));
-
-            Ok(())
-        };
-
-        // consume the stream
-        let _ = exec
-            .for_each_iterable_item_with_ops(&v_clone, &[], None, &mut produced, &mut on_item)
-            .await;
-
-        // Close the JSON array.
-        let _ = tx.send(Ok(Frame::data(Bytes::from_static(b"]"))));
     });
 
     let body_stream = futures_util::stream::unfold(rx, |mut rx| async move {
@@ -4057,40 +5659,246 @@ fn redirect_response(location: &str) -> Response<HttpBody> {
 }
 
 // ── CORS response header injection (#21) ────────────────────────
-fn inject_cors_headers(response: &mut Response<HttpBody>) {
-    let headers = response.headers_mut();
-    headers.insert(
-        hyper::header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        hyper::header::HeaderValue::from_static("*"),
+fn insert_header_if_valid(response: &mut Response<HttpBody>, name: &str, value: &str) {
+    if let (Ok(header_name), Ok(header_value)) = (
+        hyper::header::HeaderName::from_bytes(name.as_bytes()),
+        hyper::header::HeaderValue::from_str(value),
+    ) {
+        response.headers_mut().insert(header_name, header_value);
+    }
+}
+
+fn apply_request_id_header(
+    response: &mut Response<HttpBody>,
+    request_id: &ServerRequestIdConfig,
+    req_id: Option<&str>,
+) {
+    if request_id.enabled
+        && let Some(req_id) = req_id
+    {
+        insert_header_if_valid(response, &request_id.header_name, req_id);
+    }
+}
+
+fn append_vary_header(response: &mut Response<HttpBody>, value: &str) {
+    let already_present = response
+        .headers()
+        .get_all(hyper::header::VARY)
+        .iter()
+        .filter_map(|header| header.to_str().ok())
+        .flat_map(|header| header.split(','))
+        .any(|existing| existing.trim().eq_ignore_ascii_case(value));
+    if already_present {
+        return;
+    }
+
+    if let Ok(header_value) = hyper::header::HeaderValue::from_str(value) {
+        response
+            .headers_mut()
+            .append(hyper::header::VARY, header_value);
+    }
+}
+
+fn resolve_cors_response_origin(
+    origins: &[String],
+    request_origin: Option<&str>,
+) -> Option<String> {
+    if origins.is_empty() {
+        return None;
+    }
+    if origins.iter().any(|origin| origin == "*") {
+        return Some("*".to_string());
+    }
+
+    let request_origin = request_origin
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty());
+    if let Some(request_origin) = request_origin {
+        return origins
+            .iter()
+            .find(|origin| origin.as_str() == request_origin)
+            .cloned();
+    }
+
+    if origins.len() == 1 {
+        Some(origins[0].clone())
+    } else {
+        None
+    }
+}
+
+fn apply_cors_headers(
+    response: &mut Response<HttpBody>,
+    cors: &ServerCorsConfig,
+    request_id: &ServerRequestIdConfig,
+    route: Option<&RouteMatch>,
+    request_origin: Option<&str>,
+) {
+    let configured_origins = route
+        .and_then(|rm| rm.route.cors_origins.as_deref())
+        .or_else(|| cors.enabled.then_some(cors.allow_origins.as_slice()));
+    let Some(origin) = configured_origins
+        .and_then(|origins| resolve_cors_response_origin(origins, request_origin))
+    else {
+        return;
+    };
+
+    insert_header_if_valid(response, "access-control-allow-origin", &origin);
+    if origin != "*" {
+        append_vary_header(response, "Origin");
+    }
+    if !cors.expose_headers.is_empty() {
+        insert_header_if_valid(
+            response,
+            "access-control-expose-headers",
+            &cors.expose_headers.join(", "),
+        );
+    } else if request_id.enabled {
+        insert_header_if_valid(
+            response,
+            "access-control-expose-headers",
+            &request_id.header_name,
+        );
+    }
+    if cors.allow_credentials {
+        insert_header_if_valid(response, "access-control-allow-credentials", "true");
+    }
+}
+
+fn apply_cors_preflight_headers(
+    response: &mut Response<HttpBody>,
+    cors: &ServerCorsConfig,
+    request_id: &ServerRequestIdConfig,
+    route_origins: Option<&[String]>,
+    request_origin: Option<&str>,
+) {
+    let configured_origins =
+        route_origins.or_else(|| cors.enabled.then_some(cors.allow_origins.as_slice()));
+    let Some(origin) = configured_origins
+        .and_then(|origins| resolve_cors_response_origin(origins, request_origin))
+    else {
+        return;
+    };
+
+    insert_header_if_valid(response, "access-control-allow-origin", &origin);
+    if origin != "*" {
+        append_vary_header(response, "Origin");
+    }
+    insert_header_if_valid(
+        response,
+        "access-control-allow-methods",
+        &cors.allow_methods.join(", "),
     );
-    headers.insert(
-        hyper::header::HeaderName::from_static("access-control-expose-headers"),
-        hyper::header::HeaderValue::from_static("X-Request-Id"),
+    insert_header_if_valid(
+        response,
+        "access-control-allow-headers",
+        &cors.allow_headers.join(", "),
     );
+    // V2 §5.1 rule 5: preflight echoes Vary for the request-negotiation headers.
+    append_vary_header(response, "Access-Control-Request-Method");
+    append_vary_header(response, "Access-Control-Request-Headers");
+    if cors.max_age_ms > 0 {
+        insert_header_if_valid(
+            response,
+            "access-control-max-age",
+            &(cors.max_age_ms / 1000).to_string(),
+        );
+    }
+    if !cors.expose_headers.is_empty() {
+        insert_header_if_valid(
+            response,
+            "access-control-expose-headers",
+            &cors.expose_headers.join(", "),
+        );
+    } else if request_id.enabled {
+        insert_header_if_valid(
+            response,
+            "access-control-expose-headers",
+            &request_id.header_name,
+        );
+    }
+    if cors.allow_credentials {
+        insert_header_if_valid(response, "access-control-allow-credentials", "true");
+    }
 }
 
 // ── Security response headers (#22) ─────────────────────────────
-fn inject_security_headers(response: &mut Response<HttpBody>) {
+fn apply_security_headers(
+    response: &mut Response<HttpBody>,
+    security: &ServerSecurityHeadersConfig,
+) {
+    if !security.enabled {
+        return;
+    }
     let headers = response.headers_mut();
-    headers
-        .entry(hyper::header::X_CONTENT_TYPE_OPTIONS)
-        .or_insert(hyper::header::HeaderValue::from_static("nosniff"));
-    headers
-        .entry(hyper::header::X_FRAME_OPTIONS)
-        .or_insert(hyper::header::HeaderValue::from_static("DENY"));
-    headers
-        .entry(hyper::header::HeaderName::from_static("x-xss-protection"))
-        .or_insert(hyper::header::HeaderValue::from_static("0"));
-    headers
-        .entry(hyper::header::HeaderName::from_static("referrer-policy"))
-        .or_insert(hyper::header::HeaderValue::from_static(
-            "strict-origin-when-cross-origin",
-        ));
-    headers
-        .entry(hyper::header::HeaderName::from_static(
-            "cross-origin-opener-policy",
-        ))
-        .or_insert(hyper::header::HeaderValue::from_static("same-origin"));
+
+    if let Some(value) = &security.x_content_type_options
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::X_CONTENT_TYPE_OPTIONS)
+            .or_insert(header_value);
+    }
+    if let Some(value) = &security.x_frame_options
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::X_FRAME_OPTIONS)
+            .or_insert(header_value);
+    }
+    if let Some(value) = &security.referrer_policy
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::HeaderName::from_static("referrer-policy"))
+            .or_insert(header_value);
+    }
+    if let Some(value) = &security.cross_origin_opener_policy
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::HeaderName::from_static(
+                "cross-origin-opener-policy",
+            ))
+            .or_insert(header_value);
+    }
+    if let Some(value) = &security.content_security_policy
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::HeaderName::from_static(
+                "content-security-policy",
+            ))
+            .or_insert(header_value);
+    }
+    if let Some(value) = &security.permissions_policy
+        && let Ok(header_value) = hyper::header::HeaderValue::from_str(value)
+    {
+        headers
+            .entry(hyper::header::HeaderName::from_static("permissions-policy"))
+            .or_insert(header_value);
+    }
+}
+
+fn maybe_bootstrap_csrf_cookie(
+    response: &mut Response<HttpBody>,
+    csrf: &ServerCsrfConfig,
+    has_csrf_cookie: bool,
+) {
+    if !csrf.enabled || has_csrf_cookie {
+        return;
+    }
+    let csrf_token = generate_request_id();
+    let mut cookie_val = format!(
+        "{}={}; Path=/; HttpOnly; SameSite={}",
+        csrf.cookie_name, csrf_token, csrf.same_site
+    );
+    if csrf.secure {
+        cookie_val.push_str("; Secure");
+    }
+    if let Ok(hv) = hyper::header::HeaderValue::from_str(&cookie_val) {
+        response.headers_mut().append(hyper::header::SET_COOKIE, hv);
+    }
 }
 
 /// Compact ISO-8601 timestamp for structured log lines (no external crate).
@@ -4125,6 +5933,24 @@ fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
         .header("content-type", "text/plain; charset=utf-8")
         .body(full_body(Bytes::from(body.to_string())))
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
+}
+
+/// Return a JSON error response with `{ "error": "...", "field": "..." }` shape.
+fn json_error_response(status: StatusCode, error: &str, field: Option<&str>) -> Response<HttpBody> {
+    let body = if let Some(f) = field {
+        format!(
+            r#"{{"error":"{}","field":"{}"}}"#,
+            error.replace('"', r#"\""#),
+            f.replace('"', r#"\""#)
+        )
+    } else {
+        format!(r#"{{"error":"{}"}}"#, error.replace('"', r#"\""#))
+    };
+    Response::builder()
+        .status(status)
+        .header("content-type", "application/json; charset=utf-8")
+        .body(full_body(Bytes::from(body)))
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
 fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {

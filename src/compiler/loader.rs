@@ -693,7 +693,13 @@ fn collect_expr_dependencies(
         ExprKind::ShBlock { lines, opts: _ } => {
             for line in lines {
                 for p in line {
-                    collect_expr_dependencies(p, module, closure, pending_functions, pending_events);
+                    collect_expr_dependencies(
+                        p,
+                        module,
+                        closure,
+                        pending_functions,
+                        pending_events,
+                    );
                 }
             }
         }

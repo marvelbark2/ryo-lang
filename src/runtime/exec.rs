@@ -129,8 +129,8 @@ enum DeferredWork {
 pub struct PendingCookie {
     pub name: String,
     pub value: String,
-    pub http_only: bool,
-    pub secure: bool,
+    pub http_only: Option<bool>,
+    pub secure: Option<bool>,
     pub same_site: Option<String>,
     pub max_age: Option<i64>,
     pub path: Option<String>,
@@ -211,14 +211,14 @@ pub struct Executor {
     pending_response_cookies: Vec<PendingCookie>,
 
     /// SSE frame sender. When set, `emit { ... }` (map-literal with SSE fields)
-    /// is formatted as an SSE wire frame and sent through this channel instead
-    /// of propagating `RuntimeControl::Emit`.
-    pub sse_frame_sender: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    /// is formatted as an SSE wire frame and sent through this bounded channel
+    /// instead of propagating `RuntimeControl::Emit`. Bounded so a slow client
+    /// applies backpressure on the producer instead of growing memory unboundedly.
+    pub sse_frame_sender: Option<tokio::sync::mpsc::Sender<String>>,
 
     /// SSE event receiver. When set, the `events` variable in a for-in loop
-    /// is backed by this channel, yielding events one at a time.
-    sse_event_rx:
-        Option<std::cell::RefCell<Option<tokio::sync::mpsc::UnboundedReceiver<PendingEvent>>>>,
+    /// is backed by this bounded channel, yielding events one at a time.
+    sse_event_rx: Option<std::cell::RefCell<Option<tokio::sync::mpsc::Receiver<PendingEvent>>>>,
 
     /// JIT-compiled user function pointers, indexed by fn_idx.
     /// `None` entry means the function was not JIT-compiled.
@@ -502,12 +502,14 @@ impl Executor {
         self.html_chunk_sender = Some(tx);
     }
 
-    /// Configure SSE mode: sets the frame sender for emitting SSE wire frames
-    /// and the event receiver for the `events` variable in SSE routes.
+    /// Configure SSE mode: sets the bounded frame sender for emitting SSE wire
+    /// frames and the bounded event receiver for the `events` variable in SSE
+    /// routes. Bounded channels apply backpressure so slow clients cannot OOM
+    /// the server (production-readiness item #34/#35).
     pub fn set_sse(
         &mut self,
-        frame_tx: tokio::sync::mpsc::UnboundedSender<String>,
-        event_rx: tokio::sync::mpsc::UnboundedReceiver<PendingEvent>,
+        frame_tx: tokio::sync::mpsc::Sender<String>,
+        event_rx: tokio::sync::mpsc::Receiver<PendingEvent>,
     ) {
         self.sse_frame_sender = Some(frame_tx);
         self.sse_event_rx = Some(std::cell::RefCell::new(Some(event_rx)));
@@ -1270,10 +1272,13 @@ impl Executor {
 
             Stmt::Emit { value, .. } => {
                 let val = self.eval_expr(value).await?;
-                // In SSE mode, format and send the frame through the SSE channel.
-                if let Some(ref tx) = self.sse_frame_sender {
+                // In SSE mode, format and send the frame through the bounded
+                // SSE channel. `.send().await` applies backpressure when the
+                // client is slow (consumer-paced), preventing unbounded memory
+                // growth (production-readiness item #34/#35).
+                if let Some(tx) = self.sse_frame_sender.clone() {
                     let frame = format_sse_frame(&val);
-                    let _ = tx.send(frame);
+                    let _ = tx.send(frame).await;
                     Ok(())
                 } else {
                     Err(RuntimeControl::Emit(val))
@@ -1583,8 +1588,8 @@ impl Executor {
                     let mut cookie = PendingCookie {
                         name: entry.name.clone(),
                         value: value_str,
-                        http_only: false,
-                        secure: false,
+                        http_only: None,
+                        secure: None,
                         same_site: None,
                         max_age: None,
                         path: None,
@@ -1593,8 +1598,8 @@ impl Executor {
 
                     for opt in &entry.options {
                         match opt {
-                            CookieOption::HttpOnly(b) => cookie.http_only = *b,
-                            CookieOption::Secure(b) => cookie.secure = *b,
+                            CookieOption::HttpOnly(b) => cookie.http_only = Some(*b),
+                            CookieOption::Secure(b) => cookie.secure = Some(*b),
                             CookieOption::SameSite(s) => cookie.same_site = Some(s.clone()),
                             CookieOption::MaxAge(expr) => {
                                 let v = self.eval_expr(expr).await?;
@@ -3174,6 +3179,16 @@ impl Executor {
                     }));
                 }
 
+                // 7b) Upload namespace: upload (for upload.fixture())
+                if name.as_str() == "upload" {
+                    use crate::runtime::value::ResourceDef;
+                    return Ok(Value::resource(ResourceDef {
+                        type_name: "UploadNs".into(),
+                        fields: crate::runtime::value::GcCell::new(HashMap::new()),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
                 // 8) Config service namespaces: database, cache, queue, storage, secrets
                 //    Resolves to a ConfigServiceNs resource with the kind name.
                 if crate::runtime::config_registry::has_kind(name) {
@@ -3518,6 +3533,27 @@ impl Executor {
                         "Module member access{} must be a call: use <module>.{}() instead of <module>.{}",
                         target_hint, name, name
                     )))
+                } else if let Some(u) = base.as_upload() {
+                    match name.as_str() {
+                        "filename" => Ok(Value::str(&u.filename)),
+                        "raw_filename" => {
+                            Ok(u.raw_filename.as_deref().map_or(Value::null(), Value::str))
+                        }
+                        "content_type" => Ok(Value::str(&u.content_type)),
+                        "detected_type" => {
+                            Ok(u.detected_type.as_deref().map_or(Value::null(), Value::str))
+                        }
+                        "size" => Ok(Value::number(u.size as f64)),
+                        "field_name" => Ok(Value::str(&u.field_name)),
+                        "temp_path" => {
+                            Ok(u.temp_path().as_deref().map_or(Value::null(), Value::str))
+                        }
+                        other => Err(RuntimeControl::Error(format!(
+                            "Upload has no field '{other}'. \
+                             Available fields: filename, raw_filename, content_type, detected_type, size, field_name, temp_path. \
+                             Use `upload.bytes()` or `upload.read_text()` for payload."
+                        ))),
+                    }
                 } else {
                     Err(RuntimeControl::Error(format!(
                         "(exec): Member access{} .{} is only supported on maps and structs, got {:?}",
@@ -4877,6 +4913,112 @@ impl Executor {
                         .await;
                 }
 
+                // ── Transaction: tx.query/execute/commit/rollback ────
+                "Transaction" => match method_name {
+                    "query" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.query() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::sqlite::tx_query(res, &sql, &params)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    "execute" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.execute() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::sqlite::tx_execute(
+                            res, &sql, &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error);
+                    }
+                    "commit" => {
+                        return crate::runtime::builtins::db::sqlite::tx_commit(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    "rollback" => {
+                        return crate::runtime::builtins::db::sqlite::tx_rollback(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    other => {
+                        return Err(RuntimeControl::Error(format!(
+                            "Transaction has no method '{other}'. Available: query, execute, commit, rollback"
+                        )));
+                    }
+                },
+
+                // ── UploadNs: upload.fixture({...}) ─────────────────────
+                "UploadNs" => match method_name {
+                    "fixture" => {
+                        let opts = args.first().cloned().unwrap_or_else(Value::null);
+                        let (filename, content_type, data, field_name) = {
+                            let map = opts.as_map().ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "upload.fixture() requires a map argument with \
+                                         filename, content_type, bytes/content"
+                                        .into(),
+                                )
+                            })?;
+                            let filename = map
+                                .get("filename")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_else(|| "test_upload".to_string());
+                            let content_type = map
+                                .get("content_type")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_else(|| "application/octet-stream".to_string());
+                            let data = if let Some(b) = map.get("bytes") {
+                                b.as_bytes_val().map(|b| b.to_vec()).unwrap_or_default()
+                            } else if let Some(s) = map.get("content") {
+                                s.as_str_val()
+                                    .map(|s| s.as_bytes().to_vec())
+                                    .unwrap_or_default()
+                            } else {
+                                Vec::new()
+                            };
+                            let field_name = map
+                                .get("field_name")
+                                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                                .unwrap_or_else(|| "file".to_string());
+                            (filename, content_type, data, field_name)
+                        };
+                        let size = data.len();
+                        let upload_data = crate::runtime::value::UploadData {
+                            filename: filename.clone(),
+                            raw_filename: Some(filename),
+                            content_type: content_type.clone(),
+                            detected_type: Some(content_type),
+                            size,
+                            source: crate::runtime::value::UploadSource::InMemory(
+                                std::sync::Arc::new(data),
+                            ),
+                            field_name,
+                            is_fixture: true,
+                        };
+                        return Ok(Value::upload(upload_data));
+                    }
+                    other => {
+                        return Err(RuntimeControl::Error(format!(
+                            "upload namespace has no method '{other}'. Available: fixture"
+                        )));
+                    }
+                },
+
                 _ => {}
             }
         }
@@ -4897,9 +5039,198 @@ impl Executor {
             return Ok(val);
         }
 
+        // ── Upload value method dispatch ─────────────────────────────
+        if let Some(upload) = receiver.as_upload() {
+            return Self::dispatch_upload_method(upload, method_name, args).await;
+        }
+
         // Fallback: builtin methods (string, list, map, number methods)
         crate::runtime::value_methods::call_method(receiver, method_name, args)
             .map_err(RuntimeControl::Error)
+    }
+
+    /// Dispatch method calls on an Upload value.
+    ///
+    /// Streaming-first: `save`, `save_to`, `hash`, `stream` all use bounded
+    /// chunk reads (see `UPLOAD_CHUNK_SIZE_DEFAULT`).  Materializing methods
+    /// (`read_text`, `bytes`) refuse payloads above `max_materialize_size`
+    /// (default 4 MiB, overridable per call).
+    #[allow(clippy::too_many_lines)]
+    async fn dispatch_upload_method(
+        upload: &crate::runtime::value::UploadData,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        use crate::compiler::ast::UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT;
+
+        /// Extract an optional size limit from the first argument (positional).
+        fn arg_limit(args: &[Value]) -> Option<usize> {
+            args.first().and_then(|v| v.as_number()).map(|n| n as usize)
+        }
+
+        /// Enforce the materialize cap.  Errors with `upload.too_large_to_materialize`
+        /// if `size` exceeds the resolved limit.
+        fn check_materialize(size: usize, args: &[Value]) -> Result<(), RuntimeControl> {
+            let limit = arg_limit(args).unwrap_or(UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT);
+            if size > limit {
+                return Err(RuntimeControl::Error(format!(
+                    "upload.too_large_to_materialize: payload is {size} bytes, limit is {limit}. \
+                     Use upload.save(), upload.save_to(), upload.stream(), or pass a larger \
+                     `limit` argument."
+                )));
+            }
+            Ok(())
+        }
+
+        match method {
+            // ── Field accessors (mirrors of the field-access path) ──
+            "filename" => Ok(Value::str(&upload.filename)),
+            "raw_filename" => Ok(upload
+                .raw_filename
+                .as_deref()
+                .map_or(Value::null(), Value::str)),
+            "content_type" => Ok(Value::str(&upload.content_type)),
+            "detected_type" => Ok(upload
+                .detected_type
+                .as_deref()
+                .map_or(Value::null(), Value::str)),
+            "size" => Ok(Value::number(upload.size as f64)),
+            "field_name" => Ok(Value::str(&upload.field_name)),
+            "temp_path" => Ok(upload
+                .temp_path()
+                .as_deref()
+                .map_or(Value::null(), Value::str)),
+
+            // ── bytes() — materializing, capped ─────────────────────
+            "bytes" => {
+                check_materialize(upload.size, args)?;
+                let buf = upload
+                    .source
+                    .read_all()
+                    .map_err(|e| RuntimeControl::Error(format!("upload.bytes(): {e}")))?;
+                Ok(Value::bytes(buf))
+            }
+
+            // ── read_text() — materializing, capped ─────────────────
+            "read_text" => {
+                check_materialize(upload.size, args)?;
+                let buf = upload
+                    .source
+                    .read_all()
+                    .map_err(|e| RuntimeControl::Error(format!("upload.read_text(): {e}")))?;
+                match String::from_utf8(buf) {
+                    Ok(s) => Ok(Value::str(&s)),
+                    Err(e) => Err(RuntimeControl::Error(format!(
+                        "upload.read_text(): not valid UTF-8: {e}"
+                    ))),
+                }
+            }
+
+            // ── save(path) — streaming copy, O(1) memory ────────────
+            "save" => {
+                let dest = args.first().and_then(|v| v.as_str_val()).ok_or_else(|| {
+                    RuntimeControl::Error(
+                        "upload.save() requires a destination path argument".into(),
+                    )
+                })?;
+                let final_path =
+                    resolve_upload_dest(&dest, &upload.filename, /*is_dir_hint=*/ false);
+
+                stream_upload_to_path(upload, &final_path, "upload.save()")
+                    .await
+                    .map(|_| Value::str(&final_path.to_string_lossy()))
+            }
+
+            // ── save_to(dir_or_storage) — streaming copy ────────────
+            "save_to" => {
+                let first = args.first().ok_or_else(|| {
+                    RuntimeControl::Error(
+                        "upload.save_to() requires a directory path or storage handle".into(),
+                    )
+                })?;
+                // String path → treat as directory; filename is appended.
+                if let Some(dir) = first.as_str_val() {
+                    let dir_path = std::path::Path::new(&*dir);
+                    tokio::fs::create_dir_all(dir_path)
+                        .await
+                        .map_err(|e| RuntimeControl::Error(format!("upload.save_to(): {e}")))?;
+                    let final_path = dir_path.join(&upload.filename);
+                    stream_upload_to_path(upload, &final_path, "upload.save_to()")
+                        .await
+                        .map(|_| Value::str(&final_path.to_string_lossy()))
+                } else {
+                    Err(RuntimeControl::Error(
+                        "upload.save_to(): first arg must be a directory path (string). \
+                         Storage-handle overload is not yet wired — use \
+                         storage.write(key, upload.stream()) instead."
+                            .into(),
+                    ))
+                }
+            }
+
+            // ── hash(algo?) — streaming digest, O(1) memory ─────────
+            "hash" => {
+                use sha1::Sha1;
+                use sha2::{Digest, Sha256};
+                let algo = args
+                    .first()
+                    .and_then(|v| v.as_str_val())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "sha256".to_string());
+
+                let mut reader = upload
+                    .source
+                    .reader()
+                    .map_err(|e| RuntimeControl::Error(format!("upload.hash(): {e}")))?;
+                let mut buf = [0u8; 8192];
+
+                match algo.as_str() {
+                    "sha256" => {
+                        use std::io::Read;
+                        let mut hasher = Sha256::new();
+                        loop {
+                            let n = reader.read(&mut buf).map_err(|e| {
+                                RuntimeControl::Error(format!("upload.hash(): {e}"))
+                            })?;
+                            if n == 0 {
+                                break;
+                            }
+                            hasher.update(&buf[..n]);
+                        }
+                        Ok(Value::str(&hex::encode(hasher.finalize())))
+                    }
+                    "sha1" => {
+                        use std::io::Read;
+                        let mut hasher = Sha1::new();
+                        loop {
+                            let n = reader.read(&mut buf).map_err(|e| {
+                                RuntimeControl::Error(format!("upload.hash(): {e}"))
+                            })?;
+                            if n == 0 {
+                                break;
+                            }
+                            hasher.update(&buf[..n]);
+                        }
+                        Ok(Value::str(&hex::encode(hasher.finalize())))
+                    }
+                    other => Err(RuntimeControl::Error(format!(
+                        "upload.hash(): unsupported algorithm '{other}'. Supported: sha256, sha1"
+                    ))),
+                }
+            }
+
+            // ── stream() — lazy iterator of bytes chunks ────────────
+            "stream" => build_upload_chunk_stream(upload),
+
+            // ── open() — bridge to std/file.File ────────────────────
+            "open" => build_upload_file_handle(upload),
+
+            other => Err(RuntimeControl::Error(format!(
+                "upload has no method '{other}'. \
+                 Available: filename, content_type, size, temp_path, bytes, read_text, \
+                 save, save_to, hash, stream, open"
+            ))),
+        }
     }
 
     /// Dispatch a method call on a config service (database.query, cache.get, etc.).
@@ -4950,6 +5281,9 @@ impl Executor {
                     .or_else(|| svc.get_str("url"))
                     .unwrap_or(":memory:");
 
+                // Read DB config options (#29-#33 wire to db config)
+                let query_timeout_ms = svc.get_num("query_timeout_ms");
+
                 match method {
                     "query" => {
                         let sql = args
@@ -4967,6 +5301,7 @@ impl Executor {
                             db_path,
                             &sql,
                             &params,
+                            query_timeout_ms,
                         )
                         .await
                         .map_err(RuntimeControl::Error)
@@ -4987,12 +5322,23 @@ impl Executor {
                             db_path,
                             &sql,
                             &params,
+                            query_timeout_ms,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)
+                    }
+                    "transaction" => {
+                        // #32: Returns a Transaction resource with auto-rollback
+                        crate::runtime::builtins::db::sqlite::config_transaction(
+                            config_name,
+                            db_path,
+                            query_timeout_ms,
                         )
                         .await
                         .map_err(RuntimeControl::Error)
                     }
                     other => Err(RuntimeControl::Error(format!(
-                        "database '{}' has no method '{other}'. Available: query, execute",
+                        "database '{}' has no method '{other}'. Available: query, execute, transaction",
                         config_name
                     ))),
                 }
@@ -5020,70 +5366,235 @@ impl Executor {
         let driver = svc.driver().unwrap_or("memory");
 
         match driver {
-            "memory" => match method {
-                "get" => {
-                    let key = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("cache.get() requires a string key".into())
-                        })?;
-                    Ok(crate::runtime::config_drivers::memory_cache::get(
-                        config_name,
-                        &key,
-                    ))
+            "memory" => {
+                use crate::runtime::config_drivers::memory_cache;
+                match method {
+                    // ── Core CRUD ──
+                    "get" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.get() requires a string key".into())
+                            })?;
+                        Ok(memory_cache::get(config_name, &key))
+                    }
+                    "set" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.set() requires a string key".into())
+                            })?;
+                        let value = args.get(1).cloned().unwrap_or(Value::null());
+                        let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
+                        memory_cache::set(config_name, &key, value, ttl_ms);
+                        Ok(Value::null())
+                    }
+                    "del" | "delete" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.del() requires a string key".into())
+                            })?;
+                        Ok(Value::bool_(memory_cache::del(config_name, &key)))
+                    }
+                    "has" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.has() requires a string key".into())
+                            })?;
+                        Ok(Value::bool_(memory_cache::has(config_name, &key)))
+                    }
+                    "clear" => {
+                        memory_cache::clear(config_name);
+                        Ok(Value::null())
+                    }
+                    "keys" => Ok(memory_cache::keys(config_name)),
+
+                    // ── Extended reads ──
+                    "values" => Ok(memory_cache::values(config_name)),
+                    "entries" => Ok(memory_cache::entries(config_name)),
+                    "size" | "len" => Ok(Value::number(memory_cache::size(config_name) as f64)),
+
+                    // ── Batch operations ──
+                    "get_many" => {
+                        let keys_list: Vec<String> = match args.first().and_then(|v| v.as_list()) {
+                            Some(l) => l
+                                .iter()
+                                .filter_map(|v: &Value| v.as_str_val().map(|s| s.to_string()))
+                                .collect(),
+                            None => {
+                                return Err(RuntimeControl::Error(
+                                    "cache.get_many() requires an array of string keys".into(),
+                                ));
+                            }
+                        };
+                        Ok(memory_cache::get_many(config_name, &keys_list))
+                    }
+                    "set_many" => {
+                        let pairs: Vec<(String, Value)> = match args.first() {
+                            Some(v) => {
+                                if let Some(map) = v.as_map() {
+                                    map.iter()
+                                        .map(|(k, v)| (k.to_string(), v.clone()))
+                                        .collect()
+                                } else {
+                                    return Err(RuntimeControl::Error(
+                                        "cache.set_many() requires a map {key: value}".into(),
+                                    ));
+                                }
+                            }
+                            None => {
+                                return Err(RuntimeControl::Error(
+                                    "cache.set_many() requires a map argument".into(),
+                                ));
+                            }
+                        };
+                        let ttl_ms = args.get(1).and_then(|v| v.as_number()).map(|n| n as u64);
+                        memory_cache::set_many(config_name, &pairs, ttl_ms);
+                        Ok(Value::null())
+                    }
+                    "del_many" => {
+                        let keys_list: Vec<String> = match args.first().and_then(|v| v.as_list()) {
+                            Some(l) => l
+                                .iter()
+                                .filter_map(|v: &Value| v.as_str_val().map(|s| s.to_string()))
+                                .collect(),
+                            None => {
+                                return Err(RuntimeControl::Error(
+                                    "cache.del_many() requires an array of string keys".into(),
+                                ));
+                            }
+                        };
+                        Ok(Value::number(
+                            memory_cache::del_many(config_name, &keys_list) as f64,
+                        ))
+                    }
+
+                    // ── Atomic operations ──
+                    "take" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.take() requires a string key".into())
+                            })?;
+                        Ok(memory_cache::take(config_name, &key))
+                    }
+                    "get_or_set" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.get_or_set() requires a string key".into(),
+                                )
+                            })?;
+                        let default = args.get(1).cloned().unwrap_or(Value::null());
+                        let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
+                        Ok(memory_cache::get_or_set(config_name, &key, default, ttl_ms))
+                    }
+                    "rename" => {
+                        let old_key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.rename() requires old key string".into(),
+                                )
+                            })?;
+                        let new_key = args
+                            .get(1)
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.rename() requires new key string".into(),
+                                )
+                            })?;
+                        Ok(Value::bool_(memory_cache::rename(
+                            config_name,
+                            &old_key,
+                            &new_key,
+                        )))
+                    }
+                    "increment" | "incr" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.increment() requires a string key".into(),
+                                )
+                            })?;
+                        let amount = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0);
+                        Ok(memory_cache::increment(config_name, &key, amount))
+                    }
+                    "decrement" | "decr" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.decrement() requires a string key".into(),
+                                )
+                            })?;
+                        let amount = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0);
+                        Ok(memory_cache::decrement(config_name, &key, amount))
+                    }
+
+                    // ── TTL management ──
+                    "ttl" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.ttl() requires a string key".into())
+                            })?;
+                        Ok(memory_cache::ttl(config_name, &key))
+                    }
+                    "expire" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error("cache.expire() requires a string key".into())
+                            })?;
+                        let ttl_ms = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "cache.expire() requires ttl_ms as second argument".into(),
+                            )
+                        })? as u64;
+                        Ok(Value::bool_(memory_cache::expire(
+                            config_name,
+                            &key,
+                            ttl_ms,
+                        )))
+                    }
+                    "persist" => {
+                        let key = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "cache.persist() requires a string key".into(),
+                                )
+                            })?;
+                        Ok(Value::bool_(memory_cache::persist(config_name, &key)))
+                    }
+
+                    // ── Stats ──
+                    "stats" => Ok(memory_cache::stats(config_name)),
+
+                    other => Err(RuntimeControl::Error(format!(
+                        "cache '{}' has no method '{other}'. Available: get, set, del, has, clear, keys, values, entries, size, get_many, set_many, del_many, take, get_or_set, rename, increment, decrement, ttl, expire, persist, stats",
+                        config_name
+                    ))),
                 }
-                "set" => {
-                    let key = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("cache.set() requires a string key".into())
-                        })?;
-                    let value = args.get(1).cloned().unwrap_or(Value::null());
-                    let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
-                    crate::runtime::config_drivers::memory_cache::set(
-                        config_name,
-                        &key,
-                        value,
-                        ttl_ms,
-                    );
-                    Ok(Value::null())
-                }
-                "del" | "delete" => {
-                    let key = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("cache.del() requires a string key".into())
-                        })?;
-                    let removed =
-                        crate::runtime::config_drivers::memory_cache::del(config_name, &key);
-                    Ok(Value::bool_(removed))
-                }
-                "has" => {
-                    let key = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("cache.has() requires a string key".into())
-                        })?;
-                    Ok(Value::bool_(
-                        crate::runtime::config_drivers::memory_cache::has(config_name, &key),
-                    ))
-                }
-                "clear" => {
-                    crate::runtime::config_drivers::memory_cache::clear(config_name);
-                    Ok(Value::null())
-                }
-                "keys" => Ok(crate::runtime::config_drivers::memory_cache::keys(
-                    config_name,
-                )),
-                other => Err(RuntimeControl::Error(format!(
-                    "cache '{}' has no method '{other}'. Available: get, set, del, has, clear, keys",
-                    config_name
-                ))),
-            },
+            }
             "redis" | "memcached" => Err(RuntimeControl::Error(format!(
                 "Cache driver '{driver}' is not yet implemented. Currently supported: memory"
             ))),
@@ -5093,7 +5604,7 @@ impl Executor {
         }
     }
 
-    /// Queue config service methods: publish, subscribe, count
+    /// Queue config service methods: full API
     async fn dispatch_queue_method(
         svc: &crate::runtime::config_registry::ConfigService,
         config_name: &str,
@@ -5103,61 +5614,176 @@ impl Executor {
         let driver = svc.driver().unwrap_or("memory");
 
         match driver {
-            "memory" => match method {
-                "publish" | "push" => {
-                    let topic = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("queue.publish() requires a topic string".into())
-                        })?;
-                    let payload = args.get(1).cloned().unwrap_or(Value::null());
-                    crate::runtime::config_drivers::memory_queue::publish(
-                        config_name,
-                        &topic,
-                        payload,
-                    );
-                    Ok(Value::null())
+            "memory" => {
+                use crate::runtime::config_drivers::memory_queue;
+
+                // Helper: extract topic string from first arg
+                macro_rules! topic_arg {
+                    ($method_name:expr) => {
+                        args.first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(format!(
+                                    "queue.{}() requires a topic string",
+                                    $method_name
+                                ))
+                            })?
+                    };
                 }
-                "pop" => {
-                    let topic = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("queue.pop() requires a topic string".into())
-                        })?;
-                    Ok(crate::runtime::config_drivers::memory_queue::pop(
-                        config_name,
-                        &topic,
-                    ))
+
+                match method {
+                    // ── Core operations ──
+                    "publish" | "push" => {
+                        let topic = topic_arg!("publish");
+                        let payload = args.get(1).cloned().unwrap_or(Value::null());
+                        Ok(memory_queue::publish(config_name, &topic, payload))
+                    }
+                    "publish_many" => {
+                        let topic = topic_arg!("publish_many");
+                        let items: Vec<Value> = match args.get(1).and_then(|v| v.as_list()) {
+                            Some(l) => l.to_vec(),
+                            None => {
+                                return Err(RuntimeControl::Error(
+                                    "queue.publish_many() requires an array as second argument"
+                                        .into(),
+                                ));
+                            }
+                        };
+                        Ok(Value::number(
+                            memory_queue::publish_many(config_name, &topic, &items) as f64,
+                        ))
+                    }
+                    "pop" => {
+                        let topic = topic_arg!("pop");
+                        Ok(memory_queue::pop(config_name, &topic))
+                    }
+                    "pop_many" => {
+                        let topic = topic_arg!("pop_many");
+                        let n = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0) as usize;
+                        Ok(memory_queue::pop_many(config_name, &topic, n))
+                    }
+                    "peek" => {
+                        let topic = topic_arg!("peek");
+                        Ok(memory_queue::peek(config_name, &topic))
+                    }
+                    "peek_many" => {
+                        let topic = topic_arg!("peek_many");
+                        let n = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0) as usize;
+                        Ok(memory_queue::peek_many(config_name, &topic, n))
+                    }
+
+                    // ── Acknowledgement ──
+                    "ack" => {
+                        let topic = topic_arg!("ack");
+                        let msg_id = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "queue.ack() requires msg_id as second argument".into(),
+                            )
+                        })? as u64;
+                        Ok(Value::bool_(memory_queue::ack(config_name, &topic, msg_id)))
+                    }
+                    "nack" => {
+                        let topic = topic_arg!("nack");
+                        let msg_id = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "queue.nack() requires msg_id as second argument".into(),
+                            )
+                        })? as u64;
+                        Ok(Value::bool_(memory_queue::nack(
+                            config_name,
+                            &topic,
+                            msg_id,
+                        )))
+                    }
+                    "retry" => {
+                        let topic = topic_arg!("retry");
+                        let msg_id = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "queue.retry() requires msg_id as second argument".into(),
+                            )
+                        })? as u64;
+                        Ok(Value::bool_(memory_queue::retry(
+                            config_name,
+                            &topic,
+                            msg_id,
+                        )))
+                    }
+                    "dead_letter" => {
+                        let topic = topic_arg!("dead_letter");
+                        let msg_id = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "queue.dead_letter() requires msg_id as second argument".into(),
+                            )
+                        })? as u64;
+                        let reason = args
+                            .get(2)
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .unwrap_or_else(|| "unknown".to_string());
+                        Ok(Value::bool_(memory_queue::dead_letter(
+                            config_name,
+                            &topic,
+                            msg_id,
+                            &reason,
+                        )))
+                    }
+
+                    // ── Inspection ──
+                    "count" | "len" | "size" => {
+                        let topic = topic_arg!("count");
+                        Ok(Value::number(
+                            memory_queue::count(config_name, &topic) as f64
+                        ))
+                    }
+                    "pending" => {
+                        let topic = topic_arg!("pending");
+                        Ok(Value::number(
+                            memory_queue::pending(config_name, &topic) as f64
+                        ))
+                    }
+                    "dead_count" => {
+                        let topic = topic_arg!("dead_count");
+                        Ok(Value::number(
+                            memory_queue::dead_count(config_name, &topic) as f64
+                        ))
+                    }
+                    "dead_letters" => {
+                        let topic = topic_arg!("dead_letters");
+                        Ok(memory_queue::get_dead_letters(config_name, &topic))
+                    }
+                    "drain" => {
+                        let topic = topic_arg!("drain");
+                        let n = args.get(1).and_then(|v| v.as_number()).map(|n| n as usize);
+                        Ok(memory_queue::drain(config_name, &topic, n))
+                    }
+                    "topics" => Ok(memory_queue::topics(config_name)),
+                    "has_topic" => {
+                        let topic = topic_arg!("has_topic");
+                        Ok(Value::bool_(memory_queue::has_topic(config_name, &topic)))
+                    }
+
+                    // ── Lifecycle ──
+                    "clear" | "purge" => {
+                        let topic = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()));
+                        memory_queue::clear(config_name, topic.as_deref());
+                        Ok(Value::null())
+                    }
+
+                    // ── Stats ──
+                    "stats" => {
+                        let topic = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()));
+                        Ok(memory_queue::stats(config_name, topic.as_deref()))
+                    }
+
+                    other => Err(RuntimeControl::Error(format!(
+                        "queue '{}' has no method '{other}'. Available: publish, publish_many, pop, pop_many, peek, peek_many, ack, nack, retry, dead_letter, count, pending, dead_count, dead_letters, drain, topics, has_topic, clear, purge, stats",
+                        config_name
+                    ))),
                 }
-                "count" | "len" => {
-                    let topic = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error("queue.count() requires a topic string".into())
-                        })?;
-                    Ok(Value::number(
-                        crate::runtime::config_drivers::memory_queue::count(config_name, &topic)
-                            as f64,
-                    ))
-                }
-                "clear" => {
-                    let topic = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()));
-                    crate::runtime::config_drivers::memory_queue::clear(
-                        config_name,
-                        topic.as_deref(),
-                    );
-                    Ok(Value::null())
-                }
-                other => Err(RuntimeControl::Error(format!(
-                    "queue '{}' has no method '{other}'. Available: publish, pop, count, clear",
-                    config_name
-                ))),
-            },
+            }
             other => Err(RuntimeControl::Error(format!(
                 "Unknown queue driver '{other}'. Supported: memory"
             ))),
@@ -6058,4 +6684,129 @@ fn is_void_element(tag: &str) -> bool {
             | "track"
             | "wbr"
     )
+}
+
+// ── Upload streaming helpers ──────────────────────────────────────────
+
+/// Resolve a destination argument for `upload.save(path)`.  If the path is an
+/// existing directory, the sanitized filename is appended; otherwise the path
+/// is taken as-is.
+fn resolve_upload_dest(dest: &str, filename: &str, _is_dir_hint: bool) -> std::path::PathBuf {
+    let dest_path = std::path::Path::new(dest);
+    if dest_path.is_dir() {
+        dest_path.join(filename)
+    } else {
+        dest_path.to_path_buf()
+    }
+}
+
+/// Stream an upload's body into a destination file using a bounded 8 KiB
+/// buffer.  O(1) memory regardless of payload size.  Runs the blocking I/O
+/// on a `spawn_blocking` thread so the tokio executor isn't pinned.
+async fn stream_upload_to_path(
+    upload: &crate::runtime::value::UploadData,
+    final_path: &std::path::Path,
+    ctx: &'static str,
+) -> Result<u64, RuntimeControl> {
+    if let Some(parent) = final_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| RuntimeControl::Error(format!("{ctx}: {e}")))?;
+    }
+
+    let source = upload.source.clone();
+    let dest = final_path.to_path_buf();
+
+    let bytes_written = tokio::task::spawn_blocking(move || -> std::io::Result<u64> {
+        let mut reader = source.reader()?;
+        let mut file = std::fs::File::create(&dest)?;
+        let n = std::io::copy(&mut reader, &mut file)?;
+        file.sync_all().ok();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| RuntimeControl::Error(format!("{ctx}: join error: {e}")))?
+    .map_err(|e| RuntimeControl::Error(format!("{ctx}: {e}")))?;
+
+    Ok(bytes_written)
+}
+
+/// Build a list of bytes chunks from an upload's body.  Returns a `Value::list`
+/// of `bytes` values, each up to `UPLOAD_CHUNK_SIZE_DEFAULT` bytes.
+///
+/// Note: this materializes all chunks into interpreter heap at once (bounded
+/// by `max_materialize_size` — see below).  A truly lazy chunk iterator would
+/// require a new `Heap::UploadStream` variant; that's a follow-up.
+fn build_upload_chunk_stream(
+    upload: &crate::runtime::value::UploadData,
+) -> Result<Value, RuntimeControl> {
+    use crate::compiler::ast::{UPLOAD_CHUNK_SIZE_DEFAULT, UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT};
+    use std::io::Read;
+
+    // Refuse streaming into an in-memory list above the materialize cap — the
+    // user should use `save`/`save_to` for bigger payloads.
+    if upload.size > UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT {
+        return Err(RuntimeControl::Error(format!(
+            "upload.stream(): payload is {} bytes, exceeds max_materialize_size ({}). \
+             For larger files use upload.save_to(dir) or upload.hash() directly.",
+            upload.size, UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT
+        )));
+    }
+
+    let mut reader = upload
+        .source
+        .reader()
+        .map_err(|e| RuntimeControl::Error(format!("upload.stream(): {e}")))?;
+    let mut buf = vec![0u8; UPLOAD_CHUNK_SIZE_DEFAULT];
+    let mut chunks: Vec<Value> = Vec::new();
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| RuntimeControl::Error(format!("upload.stream(): {e}")))?;
+        if n == 0 {
+            break;
+        }
+        chunks.push(Value::bytes(buf[..n].to_vec()));
+    }
+    Ok(Value::list(chunks))
+}
+
+/// Bridge an upload to a `std/file.File`-shaped value.  Currently returns a
+/// map with `{ path, mode: "r", handle: null, open: false }` — the user can
+/// then call `file.open(upload.temp_path)` from Ryo to get a real handle.
+/// Full native bridging (returning a StructInstance identical to what
+/// `std/file.open` returns) is a follow-up.
+fn build_upload_file_handle(
+    upload: &crate::runtime::value::UploadData,
+) -> Result<Value, RuntimeControl> {
+    let path = upload.temp_path().ok_or_else(|| {
+        RuntimeControl::Error(
+            "upload.open(): this upload has no backing temp file (in-memory fixture). \
+             Save it first with upload.save(path), then file.open(path)."
+                .into(),
+        )
+    })?;
+
+    let mut map: std::collections::HashMap<std::sync::Arc<str>, Value> =
+        std::collections::HashMap::new();
+    map.insert(std::sync::Arc::<str>::from("path"), Value::str(&path));
+    map.insert(std::sync::Arc::<str>::from("mode"), Value::str("r"));
+    map.insert(std::sync::Arc::<str>::from("handle"), Value::null());
+    map.insert(std::sync::Arc::<str>::from("open"), Value::bool_(false));
+    map.insert(
+        std::sync::Arc::<str>::from("filename"),
+        Value::str(&upload.filename),
+    );
+    map.insert(
+        std::sync::Arc::<str>::from("size"),
+        Value::number(upload.size as f64),
+    );
+    Ok(Value::map(map))
 }

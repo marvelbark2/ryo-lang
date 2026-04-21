@@ -157,6 +157,17 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
             buf.push_str(&hex::encode(b));
             buf.push('"');
         }
+        ValueKind::Upload(u) => {
+            // Serialize upload metadata as JSON object
+            buf.push_str("{\"filename\":\"");
+            escape_json_to(&u.filename, buf);
+            buf.push_str("\",\"content_type\":\"");
+            escape_json_to(&u.content_type, buf);
+            buf.push_str("\",\"size\":");
+            use std::fmt::Write as FmtWrite2;
+            let _ = write!(buf, "{}", u.size);
+            buf.push('}');
+        }
     }
     Ok(())
 }

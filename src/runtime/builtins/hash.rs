@@ -5,9 +5,16 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         // ── bcrypt ───────────────────────────────────────────────────────
         // __hash_bcrypt_hash(password, cost?) → "$2b$..." string
         "__hash_bcrypt_hash" => {
-            let password = match args.first().and_then(|v| v.as_str_val().map(|s| s.to_string())) {
+            let password = match args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            {
                 Some(s) => s,
-                None => return Some(Err("bcrypt_hash(password, cost?) arg 0 must be a string".into())),
+                None => {
+                    return Some(Err(
+                        "bcrypt_hash(password, cost?) arg 0 must be a string".into()
+                    ));
+                }
             };
             let cost = args
                 .get(1)
@@ -44,13 +51,16 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         // ── argon2 ───────────────────────────────────────────────────────
         // __hash_argon2_hash(password) → "$argon2id$..." PHC string
         "__hash_argon2_hash" => {
-            let password = match args.first().and_then(|v| v.as_str_val().map(|s| s.to_string())) {
+            let password = match args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            {
                 Some(s) => s,
                 None => return Some(Err("argon2_hash(password) arg 0 must be a string".into())),
             };
             use argon2::{
-                password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
                 Argon2,
+                password_hash::{PasswordHasher, SaltString, rand_core::OsRng},
             };
             let salt = SaltString::generate(&mut OsRng);
             let argon2 = Argon2::default();
@@ -76,8 +86,8 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 None => return Some(Err("argon2_verify: hash must be a string".into())),
             };
             use argon2::{
-                password_hash::{PasswordHash, PasswordVerifier},
                 Argon2,
+                password_hash::{PasswordHash, PasswordVerifier},
             };
             Some(match PasswordHash::new(&hash_str) {
                 Ok(parsed) => Argon2::default()
@@ -91,7 +101,10 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         // ── bcrypt utilities ─────────────────────────────────────────────
         // __hash_bcrypt_cost(hash) → number — extract cost factor from stored hash
         "__hash_bcrypt_cost" => {
-            let hash_str = match args.first().and_then(|v| v.as_str_val().map(|s| s.to_string())) {
+            let hash_str = match args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            {
                 Some(s) => s,
                 None => return Some(Err("bcrypt_cost(hash) arg 0 must be a string".into())),
             };
@@ -111,7 +124,9 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         //   Use after authentication to upgrade old hashes transparently.
         "__hash_bcrypt_needs_rehash" => {
             if args.len() < 2 {
-                return Some(Err("bcrypt_needs_rehash(hash, min_cost) expects 2 args".into()));
+                return Some(Err(
+                    "bcrypt_needs_rehash(hash, min_cost) expects 2 args".into()
+                ));
             }
             let hash_str = match args[0].as_str_val() {
                 Some(s) => s.to_string(),
@@ -135,7 +150,10 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         // __hash_password_strength(password) → { score: 0-4, feedback: string }
         //   0 = very weak, 1 = weak, 2 = fair, 3 = strong, 4 = very strong
         "__hash_password_strength" => {
-            let password = match args.first().and_then(|v| v.as_str_val().map(|s| s.to_string())) {
+            let password = match args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            {
                 Some(s) => s,
                 None => return Some(Err("password_strength(password) expects a string".into())),
             };
@@ -144,7 +162,10 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             let has_upper = password.bytes().any(|b| b.is_ascii_uppercase());
             let has_digit = password.bytes().any(|b| b.is_ascii_digit());
             let has_symbol = password.bytes().any(|b| !b.is_ascii_alphanumeric());
-            let variety = [has_lower, has_upper, has_digit, has_symbol].iter().filter(|&&x| x).count();
+            let variety = [has_lower, has_upper, has_digit, has_symbol]
+                .iter()
+                .filter(|&&x| x)
+                .count();
             let score = match (len, variety) {
                 (l, _) if l < 6 => 0,
                 (l, v) if l < 8 || v < 2 => 1,

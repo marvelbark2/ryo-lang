@@ -5,6 +5,8 @@ Implementation plan for the Ryo language. Ordered by priority.
 > Note: This roadmap is planning-oriented and may lag implementation.
 > If a status here conflicts with runtime behavior, trust `tests/` and `ryo_test_files/` first.
 
+Current focus: **Production hardening.** Core language and HTTP runtime are feature-complete. See [`roadmap/before_prod.md`](../roadmap/before_prod.md) for the 110-item prod-readiness tracker and [`spec/caution_prod.md`](../spec/caution_prod.md) for a short operator-facing caution sheet.
+
 ---
 
 ## Phase 1 — Foundation ✅
@@ -16,168 +18,152 @@ Core language that can run basic programs.
 | Lexer / tokenizer            | ✅ Done |                               |
 | Parser → AST                 | ✅ Done |                               |
 | Resolver (variable scoping)  | ✅ Done | ExprId → local slot           |
-| Interpreter / Executor       | ✅ Done | Tree-walking, O(1) vars       |
-| `let` bindings               | ✅ Done |                               |
-| `mut` bindings               | ✅ Done | Separate keyword: `mut x = 5` |
-| Reassignment                 | ✅ Done |                               |
-| Arithmetic `+ - * / %`       | ✅ Done | Division-by-zero protected    |
-| Comparison `== != > < >= <=` | ✅ Done |                               |
-| Logical `&& \|\| !`          | ✅ Done |                               |
-| Unary `-expr`, `!expr`       | ✅ Done |                               |
-| `if / else`                  | ✅ Done |                               |
-| `while` loop                 | ✅ Done | With `break`/`continue`       |
+| Interpreter / Executor       | ✅ Done | Tree-walk + Cranelift JIT     |
+| `let` / `let mut` bindings   | ✅ Done |                               |
+| Arithmetic / comparison / logic | ✅ Done | Division-by-zero protected |
+| `if / else`, `while`, `loop` | ✅ Done |                               |
 | `break / continue`           | ✅ Done |                               |
-| `fn` declarations            | ✅ Done | Top-level only                |
-| `return`                     | ✅ Done |                               |
+| `fn` declarations            | ✅ Done |                               |
 | Recursion                    | ✅ Done |                               |
 | `??` null coalesce           | ✅ Done |                               |
-| `?.` optional chaining       | ✅ Done | Member access + method calls  |
-| `catch =>` (simple)          | ✅ Done | Arrow + block form            |
-| Objects `{ k: v }`           | ✅ Done | Identifier + string keys      |
-| Arrays `[1, 2, 3]`           | ✅ Done | With index access             |
-| Dot access `obj.field`       | ✅ Done | Nested access                 |
-| `server { get }`             | ✅ Done |                               |
-| `json()` response            | ✅ Done |                               |
-| `text()` response            | ✅ Done |                               |
-| `req.query`                  | ✅ Done |                               |
+| `?.` optional chaining       | ✅ Done |                               |
+| `catch =>` / `catch(e) { }`  | ✅ Done |                               |
+| Objects `{ k: v }`, Arrays   | ✅ Done |                               |
+| `server { }` + HTTP responses| ✅ Done |                               |
 
 ---
 
-## Phase 2 — Complete Core Language (Mostly Done)
+## Phase 2 — Complete Core Language ✅
 
-> **Detailed guide:** [phase-2-core-language.md](roadmap/phase-2-core-language.md)
-
-Fill the gaps in control flow and error handling.
-
-| Feature                                    | Status | Target |
-| ------------------------------------------ | ------ | ------ |
-| `else if`                                  | ✅ Done | P0     |
-| `for..in` loop                             | ✅ Done | P0     |
-| `match` expression                         | ✅ Done | P0     |
-| `catch \|e\|` with error access            | ❌ Todo | P0     |
-| String interpolation `"${expr}"`           | ✅ Done | P0     |
-| `loop { }` infinite loop                   | ✅ Done | P0     |
-| `+=` compound assignment                   | ✅ Done | P0     |
-| `stream { emit }` lazy generators          | ✅ Done | P0     |
-| `emit` / `emit from`                       | ✅ Done | P0     |
-| `parallel()` concurrent stream blocks      | ✅ Done | P0     |
-| `\|>` pipe operator                        | ✅ Done | P0     |
-| `take()` builtin for streams/arrays        | ✅ Done | P0     |
-| `list.push()` method                       | ✅ Done | P0     |
-| `stream fn` sugar                          | ✅ Done | P0     |
-| Lambda/arrow functions `x => expr`         | ✅ Done | P0     |
-| `map()` / `filter()` pipeline builtins     | ✅ Done | P0     |
-| `collect()` / `reduce()` builtins          | ✅ Done | P0     |
-| `sum()` / `count()` builtins               | ✅ Done | P0     |
-| `each()` pipeline builtin                  | ✅ Done | P0     |
-| Lazy stream pipelines                      | ✅ Done | P0     |
-| `struct` declarations                      | ✅ Done | P0     |
-| `impl` methods on structs                  | ✅ Done | P0     |
-| `event` declarations + handlers            | ✅ Done | P0     |
-| `emit Event { }` dispatch                  | ✅ Done | P0     |
-| Event guards (`where` clause)              | ✅ Done | P0     |
-| Event pipeline handlers                    | ✅ Done | P0     |
-| EventBus (concurrent async dispatch)       | ✅ Done | P0     |
-| Implicit return (last expr)                | ✅ Done | P1     |
-| Ternary `a ? b : c`                        | ❌ Todo | P1     |
-| Error object shape (`e.message`, `e.code`) | ✅ Done | P1     |
+| Feature                                    | Status | Notes                        |
+| ------------------------------------------ | ------ | ---------------------------- |
+| `else if`, `for..in`, `match`              | ✅ Done |                              |
+| String interpolation `$"{expr}"`           | ✅ Done |                              |
+| `+=`, compound assignment                  | ✅ Done |                              |
+| `stream { emit }`, `stream fn`             | ✅ Done |                              |
+| `emit` / `emit from`                       | ✅ Done |                              |
+| `parallel()` streams + `parallel { }` joins| ✅ Done |                              |
+| `\|>` pipe operator                        | ✅ Done |                              |
+| `map / filter / collect / reduce`          | ✅ Done | Plus `sum`, `count`, `take`, `each`, `sort`, `exists`, `last` |
+| Lambdas `x => expr`                        | ✅ Done | Single-expression only       |
+| `struct` declarations + receiver methods   | ✅ Done | `fn (self: T) method()`      |
+| `interface` declarations                   | ✅ Done | With optional default bodies |
+| `event` / `emit` / guarded & pipeline handlers | ✅ Done |                          |
+| EventBus (concurrent async dispatch)       | ✅ Done |                              |
+| `is` type checks                           | ✅ Done |                              |
+| Ternary `a ? b : c`                        | ✅ Done |                              |
+| `catch` with error object (`e.message`, `e.code`) | ✅ Done |                      |
+| `throw value`                              | ✅ Done |                              |
+| `defer { }`                                | ✅ Done |                              |
 
 ---
 
-## Phase 3 — Full HTTP Server (Partially Done)
+## Phase 3 — Full HTTP Server ✅
 
-> **Detailed guide:** [phase-3-http-server.md](roadmap/phase-3-http-server.md)
-
-Complete web server capabilities.
-
-| Feature                               | Status | Target |
-| ------------------------------------- | ------ | ------ |
-| `post / put / delete / patch` methods | ✅ Done | P0     |
-| `head / options` methods              | ✅ Done | P0     |
-| Path params `{id}` auto-extraction    | ✅ Done | P0     |
-| Query params `?name` auto-extraction  | ✅ Done | P0     |
-| `req.method`, `req.path`              | ✅ Done | P0     |
-| Route matching (exact + pattern)      | ✅ Done | P0     |
-| Auto-response normalization           | ✅ Done | P0     |
-| `req.body` parsing                    | ✅ Done | P0     |
-| Status codes `json(data, 404)`        | ❌ Todo | P0     |
-| `redirect(url)`                       | ❌ Todo | P1     |
-| `file(path)` response                 | ❌ Todo | P1     |
-| Custom `headers { }` block            | ❌ Todo | P1     |
-| `static "/dir"` for static files      | ✅ Done | P1     |
-| `req.headers` access                  | ❌ Todo | P1     |
-| Middleware `use`                      | ✅ Done | P2     |
+| Feature                                       | Status | Notes                           |
+| --------------------------------------------- | ------ | ------------------------------- |
+| All verbs (`get/post/put/patch/delete/head/options`) | ✅ Done |                         |
+| Path `{id}` + query `?name` auto-extraction   | ✅ Done |                                 |
+| `body: Type` auto-validation (400 on fail)    | ✅ Done |                                 |
+| Status codes `json(data, 404)`                | ✅ Done |                                 |
+| `redirect(url)` / `file(path)`                | ✅ Done |                                 |
+| `headers { }` / `cookies { }` blocks          | ✅ Done |                                 |
+| `req.headers` / `req.cookies`                 | ✅ Done |                                 |
+| `static "/dir"`                               | ✅ Done |                                 |
+| Middleware v2 (named declarations)            | ✅ Done | `with [...]` / `without [...]` |
+| `provide` providers                           | ✅ Done |                                 |
+| `group "/prefix" { use ... }`                 | ✅ Done |                                 |
+| `ws "/path"` WebSocket routes                 | ✅ Done | With event subscriptions        |
+| `get sse` routes with heartbeat               | ✅ Done |                                 |
+| Route `with { }` block                        | ✅ Done | timeout/max_body/cors/csrf/auth/middleware |
+| Server defaults (timeouts, body cap, CORS, CSRF, rate-limit, security headers) | ✅ Done | See `src/server/server.rs` |
+| Graceful shutdown + WS close frames           | ✅ Done |                                 |
+| Structured JSON access log + `X-Request-Id`   | ✅ Done |                                 |
 
 ---
 
-## Phase 4 — HTML & SSR
+## Phase 4 — HTML & SSR ✅
 
-> **Detailed guide:** [phase-4-html-ssr.md](roadmap/phase-4-html-ssr.md)
-
-Server-side HTML rendering.
-
-| Feature                                    | Status | Target |
-| ------------------------------------------ | ------ | ------ |
-| `html { }` block (parser enters HTML mode) | ✅ Done | P0     |
-| `${expr}` interpolation in HTML            | ✅ Done | P0     |
-| Auto-escaping (XSS protection)             | ✅ Done | P0     |
-| `if / else` inside html blocks             | ✅ Done | P0     |
-| `for..in` inside html blocks               | ✅ Done | P0     |
-| Dynamic attributes `href={expr}`           | ✅ Done | P1     |
-| Components (fn → html)                     | ✅ Done | P1     |
-| Children / slots                           | ✅ Done | P1     |
-| `raw()` for trusted HTML                   | ✅ Done | P2     |
+| Feature                                    | Status | Notes                        |
+| ------------------------------------------ | ------ | ---------------------------- |
+| `html { }` block + `${expr}` interpolation | ✅ Done |                              |
+| Auto-escaping (XSS protection) + `raw()`   | ✅ Done |                              |
+| `if / else` / `for..in` inside html        | ✅ Done |                              |
+| `@for` streamed lazy loops                 | ✅ Done |                              |
+| Components (fn → html), children           | ✅ Done |                              |
+| Dynamic attributes `href={expr}`           | ✅ Done |                              |
+| Deferred components `<@Name />`            | ✅ Done |                              |
 
 ---
 
-## Phase 5 — Type System & Validation
+## Phase 5 — Types & Validation ✅
 
-> **Detailed guide:** [phase-5-types-validation.md](roadmap/phase-5-types-validation.md)
-
-Optional types for automatic request validation.
-
-| Feature                        | Status | Target |
-| ------------------------------ | ------ | ------ |
-| `type` declarations            | ✅ Done | P1     |
-| `body: Type` on routes         | ✅ Done | P1     |
-| Auto 400 on validation failure | ✅ Done | P1     |
-| Optional fields `field: type?` | ✅ Done | P1     |
-| Array types `[string]`         | ✅ Done | P2     |
-| Nested types                   | ✅ Done | P2     |
+| Feature                                    | Status | Notes                        |
+| ------------------------------------------ | ------ | ---------------------------- |
+| `type` declarations                        | ✅ Done |                              |
+| `body: Type` on routes                     | ✅ Done |                              |
+| Auto 400 on validation failure             | ✅ Done |                              |
+| Optional, nested, array fields             | ✅ Done |                              |
+| Form-to-scalar coercion                    | ✅ Done | `"42"` → number, `"true"` → bool |
 
 ---
 
-## Phase 6 — Modules & Ecosystem
+## Phase 6 — Services & Runtime ✅
 
-> **Detailed guide:** [phase-6-modules.md](roadmap/phase-6-modules.md)
-
-Multi-file projects and standard library.
-
-| Feature                                | Status  | Target |
-| -------------------------------------- | ------- | ------ |
-| `import { x } from "./file"`           | ✅ Done  | P1     |
-| Standard library (string, array, math) | Partial | P2     |
-| `fetch()` for HTTP calls               | ❌ Todo  | P2     |
-| `db.*` built-in database layer         | ❌ Todo  | P2     |
-| `log()` built-in                       | ❌ Todo  | P1     |
+| Feature                                    | Status | Notes                        |
+| ------------------------------------------ | ------ | ---------------------------- |
+| `import { x } from "./file"`               | ✅ Done |                              |
+| `config database / cache / queue / storage / mail` | ✅ Done | Named configs supported |
+| SQLite + PostgreSQL builtins               | ✅ Done | PG less exercised            |
+| ORM on structs (`model { table ... }`)     | ✅ Done |                              |
+| `store` in-memory state                    | ✅ Done |                              |
+| `resource { start/stop }` + lifecycle hooks| ✅ Done |                              |
+| Mail: SMTP / memory / log transports       | ✅ Done | Incoming via webhook         |
+| `schedule { every ... cron ... }`          | ✅ Done |                              |
+| Telemetry (OTLP traces/metrics/logs, Prometheus) | ✅ Done |                        |
+| `trace "name" { }` blocks                  | ✅ Done |                              |
+| `sh$"cmd"` / `shell { }`                   | ✅ Done |                              |
+| HTTP client (`client Name { ... }`)        | ✅ Done |                              |
+| Stdlib: `math`, `crypto`, `hash`, `encoding`, `bytes`, `file`, `net/tcp`, `db/sqlite` | ✅ Done | Via `std/*` imports |
+| Cranelift JIT for hot route bodies         | ✅ Done | Falls back to tree-walk      |
+| `memo fn`                                  | ✅ Done |                              |
 
 ---
 
 ## Phase 7 — Developer Experience
 
-> **Detailed guide:** [phase-7-developer-experience.md](roadmap/phase-7-developer-experience.md)
+| Feature                          | Status   | Notes                      |
+| -------------------------------- | -------- | -------------------------- |
+| LSP (diagnostics, completion, hover, goto-def, refs, symbols, signature help, formatting) | ✅ Done | `src/lsp/` |
+| Error messages with line numbers | ✅ Done   |                            |
+| `ryo test` runner                | ✅ Done   | Fixtures + parameterized   |
+| Rust integration test suite      | ✅ Done   | Substantial coverage       |
+| `ryo fmt` formatter              | ✅ Done   | Via LSP format             |
+| Hot reload on file save          | ❌ Todo   |                            |
+| VS Code extension (syntax + LSP) | Partial  |                            |
+| REPL                             | ❌ Todo   |                            |
+| Linter                           | ❌ Todo   |                            |
 
-Tooling and ergonomics.
+---
 
-| Feature                          | Status  | Target |
-| -------------------------------- | ------- | ------ |
-| Error messages with line numbers | Partial | P1     |
-| 621+ Rust integration tests      | ✅ Done  | P1     |
-| Hot reload on file save          | ❌ Todo  | P2     |
-| `ryo fmt` formatter              | ❌ Todo  | P3     |
-| VS Code syntax highlighting      | ❌ Todo  | P3     |
-| REPL                             | ❌ Todo  | P3     |
-| Linter                           | ❌ Todo  | P3     |
+## Phase 8 — Production Hardening (In Progress)
+
+Tracked in detail at [`roadmap/before_prod.md`](../roadmap/before_prod.md). Highlights:
+
+| Area                                              | Status      |
+| ------------------------------------------------- | ----------- |
+| Body limits, per-request timeouts, graceful drain | ✅ Done     |
+| CORS / CSRF / rate limit / connection caps        | ✅ Done     |
+| DB pool backpressure + reconnect + query timeout  | ❌ Todo     |
+| Default observability (`/healthz`, `/readyz`, RED metrics) | ❌ Todo |
+| WebSocket slow-consumer backpressure              | ❌ Todo     |
+| Path-traversal / JSON depth / multipart caps      | ❌ Todo     |
+| Supply chain: `cargo deny`, SBOM, signed binaries | ❌ Todo     |
+| Semver + deprecation policy + stable/experimental | ❌ Todo     |
+| Fuzz / soak / chaos / WS-load tests               | ❌ Todo     |
+| Deployment guides, runbook, error-code reference  | ❌ Todo     |
+
+See [`spec/caution_prod.md`](../spec/caution_prod.md) for the operator-facing caution sheet.
 
 ---
 

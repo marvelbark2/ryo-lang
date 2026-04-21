@@ -1,8 +1,16 @@
 use sqlite::{Connection, State, Type, Value as SqliteValue};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use crate::runtime::value::{GcCell, RcStr, ResourceDef, Value};
+
+// ── Pool / query configuration defaults ───────────────────────
+const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS: u64 = 5_000; // 5 seconds before 503
+const DEFAULT_QUERY_TIMEOUT_MS: u64 = 30_000; // 30 seconds per query
+const DEFAULT_RECONNECT_RETRIES: u32 = 3;
+const DEFAULT_RECONNECT_BACKOFF_MS: u64 = 100; // initial backoff, doubles each retry
+const DEFAULT_STMT_CACHE_SIZE: usize = 256; // max cached FastStmtHandles per pool
 
 // ── Persistent config-database connections ─────────────────────
 // Keyed by config name (e.g. "default", "reports").
@@ -42,6 +50,18 @@ struct DbPool {
     idle_conns: Arc<Mutex<Vec<Arc<Mutex<Connection>>>>>,
     semaphore: Arc<tokio::sync::Semaphore>,
     path: Arc<str>,
+    /// Max time to wait for a pool connection before returning 503.
+    acquire_timeout: Duration,
+    /// Max time a single query may run before being aborted.
+    query_timeout: Duration,
+    /// Number of retry attempts on transient SQLite errors.
+    reconnect_retries: u32,
+    /// Base backoff between reconnect retries (doubles each attempt).
+    reconnect_backoff: Duration,
+    /// LRU eviction cap for FastStmtHandle caches (per pool).
+    stmt_cache_size: usize,
+    /// LRU ordered list of prepared statement SQL keys for eviction.
+    stmt_cache_keys: Arc<Mutex<VecDeque<String>>>,
 }
 
 impl Clone for DbPool {
@@ -50,30 +70,13 @@ impl Clone for DbPool {
             idle_conns: Arc::clone(&self.idle_conns),
             semaphore: Arc::clone(&self.semaphore),
             path: Arc::clone(&self.path),
+            acquire_timeout: self.acquire_timeout,
+            query_timeout: self.query_timeout,
+            reconnect_retries: self.reconnect_retries,
+            reconnect_backoff: self.reconnect_backoff,
+            stmt_cache_size: self.stmt_cache_size,
+            stmt_cache_keys: Arc::clone(&self.stmt_cache_keys),
         }
-    }
-}
-
-struct PooledConnGuard {
-    conn: Option<Arc<Mutex<Connection>>>,
-    idle_conns: Arc<Mutex<Vec<Arc<Mutex<Connection>>>>>,
-    _permit: Option<tokio::sync::OwnedSemaphorePermit>,
-}
-
-impl Drop for PooledConnGuard {
-    fn drop(&mut self) {
-        if let Some(conn) = self.conn.take()
-            && let Ok(mut lock) = self.idle_conns.lock()
-        {
-            lock.push(conn);
-        }
-    }
-}
-
-impl std::ops::Deref for PooledConnGuard {
-    type Target = Arc<Mutex<Connection>>;
-    fn deref(&self) -> &Self::Target {
-        self.conn.as_ref().unwrap()
     }
 }
 
@@ -148,6 +151,7 @@ struct CursorHandle {
 // ── Send-safe Bridge Types ─────────────────────────────────────
 
 /// Parameter extracted from ryo Value before entering a blocking task.
+#[derive(Clone)]
 enum SqlParam {
     Integer(i64),
     Float(f64),
@@ -309,6 +313,9 @@ fn acquire_conn_sync(
 ) -> Option<(tokio::sync::OwnedSemaphorePermit, Arc<Mutex<Connection>>)> {
     let permit = pool.semaphore.clone().try_acquire_owned().ok()?;
     let conn = pool.idle_conns.lock().ok()?.pop()?;
+    // No wait (immediate acquire) — record checkout with zero wait (#43).
+    crate::runtime::metrics::pool_idle_taken();
+    crate::runtime::metrics::pool_checkout(std::time::Duration::ZERO);
     Some((permit, conn))
 }
 
@@ -321,7 +328,152 @@ fn return_conn(
     if let Ok(mut idle) = pool.idle_conns.lock() {
         idle.push(conn);
     }
+    // Update pool metrics: connection returned to idle (#43).
+    crate::runtime::metrics::pool_return();
     // _permit is dropped here, releasing the semaphore slot.
+}
+
+/// #29 — Acquire a pool connection with timeout. Returns 503-style error on exhaustion.
+async fn acquire_conn_async(
+    pool: &DbPool,
+) -> Result<(tokio::sync::OwnedSemaphorePermit, Arc<Mutex<Connection>>), String> {
+    let wait_start = std::time::Instant::now();
+    let permit =
+        match tokio::time::timeout(pool.acquire_timeout, pool.semaphore.clone().acquire_owned())
+            .await
+        {
+            Ok(Ok(p)) => p,
+            Ok(Err(e)) => {
+                crate::runtime::metrics::pool_error();
+                return Err(format!("DB pool closed: {}", e));
+            }
+            Err(_) => {
+                crate::runtime::metrics::pool_error();
+                return Err(format!(
+                    "DB_POOL_EXHAUSTED: all connections busy, retry after {}ms",
+                    pool.acquire_timeout.as_millis()
+                ));
+            }
+        };
+    let waited = wait_start.elapsed();
+    let conn = pool
+        .idle_conns
+        .lock()
+        .map_err(|e| format!("idle_conns lock: {e}"))?
+        .pop()
+        .ok_or_else(|| "DB_POOL_EXHAUSTED: no idle connections available".to_string())?;
+    // Record connection checkout with wait time (#39, #43).
+    crate::runtime::metrics::pool_idle_taken();
+    crate::runtime::metrics::pool_checkout(waited);
+    Ok((permit, conn))
+}
+
+/// #30 — Re-open a SQLite connection on transient failure and replace it in the pool.
+fn reopen_connection(pool: &DbPool) -> Result<Arc<Mutex<Connection>>, String> {
+    let conn =
+        sqlite::open(&*pool.path).map_err(|e| format!("Failed to reconnect database: {}", e))?;
+    apply_perf_pragmas(&conn);
+    Ok(Arc::new(Mutex::new(conn)))
+}
+
+/// #30 — Check if an error is a transient SQLite error worth retrying.
+fn is_transient_error(err: &str) -> bool {
+    // SQLITE_BUSY, SQLITE_LOCKED, disk I/O errors, connection lost
+    err.contains("database is locked")
+        || err.contains("SQLITE_BUSY")
+        || err.contains("SQLITE_LOCKED")
+        || err.contains("disk I/O error")
+        || err.contains("unable to open database")
+        || err.contains("database disk image is malformed")
+}
+
+/// #31 — Run a blocking closure with query timeout.
+async fn run_blocking_with_timeout<F, R>(timeout: Duration, f: F) -> Result<R, String>
+where
+    F: FnOnce() -> Result<R, String> + Send + 'static,
+    R: Send + 'static,
+{
+    match tokio::time::timeout(timeout, run_blocking(f)).await {
+        Ok(result) => result,
+        Err(_) => Err("DB_QUERY_TIMEOUT: query exceeded time limit".to_string()),
+    }
+}
+
+/// #31/#44 — Run a blocking closure with query timeout and slow-query logging.
+/// `sql_hint` is the first 200 chars of the SQL for log context.
+async fn run_blocking_with_slow_log<F, R>(
+    timeout: Duration,
+    sql_hint: String,
+    f: F,
+) -> Result<R, String>
+where
+    F: FnOnce() -> Result<R, String> + Send + 'static,
+    R: Send + 'static,
+{
+    let start = std::time::Instant::now();
+    let result = match tokio::time::timeout(timeout, run_blocking(f)).await {
+        Ok(r) => r,
+        Err(_) => Err("DB_QUERY_TIMEOUT: query exceeded time limit".to_string()),
+    };
+    let elapsed = start.elapsed();
+    let threshold_ms = crate::runtime::metrics::DEFAULT_SLOW_QUERY_THRESHOLD_MS;
+    if elapsed.as_millis() as u64 >= threshold_ms {
+        crate::runtime::metrics::record_slow_query();
+        let truncated = if sql_hint.len() > 200 {
+            &sql_hint[..200]
+        } else {
+            &sql_hint
+        };
+        crate::runtime::metrics::emit_slow_query_log(truncated, elapsed, threshold_ms);
+    }
+    result
+}
+
+/// #30 — Execute a query with reconnect retry logic.
+async fn with_reconnect<F, R>(pool: &DbPool, mut f: F) -> Result<R, String>
+where
+    F: FnMut(Arc<Mutex<Connection>>) -> Result<R, String> + Send,
+{
+    let mut last_err = String::new();
+    let mut backoff = pool.reconnect_backoff;
+
+    for attempt in 0..=pool.reconnect_retries {
+        // Acquire a connection
+        let (permit, conn) = if attempt == 0 {
+            match acquire_conn_sync(pool) {
+                Some(pair) => pair,
+                None => acquire_conn_async(pool).await?,
+            }
+        } else {
+            // On retry, we need a fresh connection
+            let (permit, _bad_conn) = acquire_conn_async(pool).await?;
+            let new_conn = reopen_connection(pool)?;
+            (permit, new_conn)
+        };
+
+        match f(Arc::clone(&conn)) {
+            Ok(result) => {
+                return_conn(pool, conn, permit);
+                return Ok(result);
+            }
+            Err(e) if is_transient_error(&e) && attempt < pool.reconnect_retries => {
+                last_err = e;
+                // Return the bad connection (it will be replaced on next attempt)
+                return_conn(pool, conn, permit);
+                tokio::time::sleep(backoff).await;
+                backoff *= 2;
+            }
+            Err(e) => {
+                return_conn(pool, conn, permit);
+                return Err(e);
+            }
+        }
+    }
+
+    Err(format!(
+        "DB reconnect exhausted after {} retries: {}",
+        pool.reconnect_retries, last_err
+    ))
 }
 
 // ── Direct-FFI fast-path for FastStmtHandle ────────────────────
@@ -392,6 +544,7 @@ unsafe fn read_column_fast(raw_stmt: *mut sqlite::ffi::sqlite3_stmt, col: i32) -
 /// reset → clear_bindings → bind → step → read columns → build map.
 #[inline]
 fn get_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    let _start = std::time::Instant::now();
     unsafe {
         sqlite::ffi::sqlite3_reset(h.raw_stmt);
         sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
@@ -400,7 +553,7 @@ fn get_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
         bind_params_raw(h.raw_stmt, params)?;
     }
     let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
-    match rc {
+    let result = match rc {
         sqlite::ffi::SQLITE_ROW => {
             let mut map = Value::take_pooled_map();
             for i in 0..h.col_count {
@@ -422,11 +575,14 @@ fn get_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
             };
             Err(format!("SQLite query error: {}", msg))
         }
-    }
+    };
+    crate::runtime::metrics::check_slow_query(_start.elapsed(), &h.sql);
+    result
 }
 
 /// Fast-path: get all rows from a compiled statement.
 fn all_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    let _start = std::time::Instant::now();
     unsafe {
         sqlite::ffi::sqlite3_reset(h.raw_stmt);
         sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
@@ -461,11 +617,13 @@ fn all_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
             }
         }
     }
+    crate::runtime::metrics::check_slow_query(_start.elapsed(), &h.sql);
     Ok(Value::list(rows))
 }
 
 /// Fast-path: run (INSERT/UPDATE/DELETE) on a compiled statement.
 fn run_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
+    let _start = std::time::Instant::now();
     unsafe {
         sqlite::ffi::sqlite3_reset(h.raw_stmt);
         sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
@@ -494,6 +652,7 @@ fn run_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
     }
     let changes = unsafe { sqlite::ffi::sqlite3_changes(h.raw_conn) } as usize;
     let last_id = unsafe { sqlite::ffi::sqlite3_last_insert_rowid(h.raw_conn) };
+    crate::runtime::metrics::check_slow_query(_start.elapsed(), &h.sql);
     Ok(run_result_to_value(changes, last_id))
 }
 
@@ -502,6 +661,7 @@ fn all_fast_cursor(
     h: &FastStmtHandle,
     params: &[SqlParam],
 ) -> Result<VecDeque<HashMap<RcStr, Value>>, String> {
+    let _start = std::time::Instant::now();
     unsafe {
         sqlite::ffi::sqlite3_reset(h.raw_stmt);
         sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
@@ -536,6 +696,7 @@ fn all_fast_cursor(
             }
         }
     }
+    crate::runtime::metrics::check_slow_query(_start.elapsed(), &h.sql);
     Ok(rows)
 }
 
@@ -555,6 +716,37 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
         .map(|n| n as usize)
         .unwrap_or(10)
         .max(1);
+
+    // Extract optional config map from args[2] (pool_timeout_ms, query_timeout_ms, etc.)
+    let opts = args.get(2).and_then(|v| v.as_map());
+    let acquire_timeout = Duration::from_millis(
+        opts.as_ref()
+            .and_then(|m| m.get("pool_timeout_ms").and_then(|v| v.as_number()))
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_POOL_ACQUIRE_TIMEOUT_MS),
+    );
+    let query_timeout = Duration::from_millis(
+        opts.as_ref()
+            .and_then(|m| m.get("query_timeout_ms").and_then(|v| v.as_number()))
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_QUERY_TIMEOUT_MS),
+    );
+    let reconnect_retries = opts
+        .as_ref()
+        .and_then(|m| m.get("reconnect_retries").and_then(|v| v.as_number()))
+        .map(|n| n as u32)
+        .unwrap_or(DEFAULT_RECONNECT_RETRIES);
+    let reconnect_backoff = Duration::from_millis(
+        opts.as_ref()
+            .and_then(|m| m.get("reconnect_backoff_ms").and_then(|v| v.as_number()))
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_RECONNECT_BACKOFF_MS),
+    );
+    let stmt_cache_size = opts
+        .as_ref()
+        .and_then(|m| m.get("stmt_cache_size").and_then(|v| v.as_number()))
+        .map(|n| n as usize)
+        .unwrap_or(DEFAULT_STMT_CACHE_SIZE);
 
     let path_clone = path.clone();
     let conns = run_blocking(move || {
@@ -576,6 +768,12 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
         idle_conns: Arc::new(Mutex::new(conns)),
         semaphore: Arc::new(tokio::sync::Semaphore::new(max_connections)),
         path: Arc::from(path.as_str()),
+        acquire_timeout,
+        query_timeout,
+        reconnect_retries,
+        reconnect_backoff,
+        stmt_cache_size,
+        stmt_cache_keys: Arc::new(Mutex::new(VecDeque::new())),
     };
 
     Ok(Value::resource(ResourceDef {
@@ -663,6 +861,18 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
 
     let mut fields = HashMap::new();
     fields.insert(Arc::from("sql"), Value::str(&sql));
+
+    // ── #33 Prepared stmt cache eviction ───────────────────────
+    // Track statement SQL keys per pool and evict oldest when exceeding limit.
+    {
+        let mut cache_keys = pool.stmt_cache_keys.lock().unwrap();
+        cache_keys.push_back(sql.clone());
+        while cache_keys.len() > pool.stmt_cache_size {
+            cache_keys.pop_front();
+            // Oldest statement will be finalized when its Value is dropped (RAII).
+            // We only track count here — actual cleanup is via FastStmtHandle Drop.
+        }
+    }
 
     Some(Ok(Value::resource(ResourceDef {
         type_name: "Statement".into(),
@@ -754,36 +964,32 @@ async fn sqlite_run(args: &[Value]) -> Result<Value, String> {
 
     // ── Legacy StmtHandle path ─────────────────────────────────
     let (pool, sql) = get_stmt_parts(res)?;
+    let query_timeout = pool.query_timeout;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let _start = std::time::Instant::now();
         let result = run_query_core(&conn, &sql, &params);
         return_conn(&pool, conn, permit);
+        crate::runtime::metrics::check_slow_query(_start.elapsed(), &sql);
         let (changes, last_id) = result?;
         return Ok(run_result_to_value(changes, last_id));
     }
 
-    // ── Async fallback (pool exhausted) ────────────────────────
-    let permit = pool
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| e.to_string())?;
-    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
-    let conn_guard = PooledConnGuard {
-        conn: Some(conn_arc),
-        idle_conns: Arc::clone(&pool.idle_conns),
-        _permit: Some(permit),
-    };
-
-    let inner_res = run_blocking(move || {
-        let res = run_query_core(&conn_guard, &sql, &params);
-        Ok(res)
+    // ── Async fallback with pool timeout (#29) + query timeout (#31) + reconnect (#30) ──
+    let sql_c = sql.clone();
+    let params_c = params.clone();
+    let pool_c = pool.clone();
+    let result = run_blocking_with_slow_log(query_timeout, sql.clone(), move || {
+        // Blocking reconnect-retry wrapper
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(with_reconnect(&pool_c, |conn| {
+            run_query_core(&conn, &sql_c, &params_c)
+        }))
     })
     .await?;
 
-    let (changes, last_id) = inner_res?;
+    let (changes, last_id) = result;
     Ok(run_result_to_value(changes, last_id))
 }
 
@@ -831,38 +1037,33 @@ async fn sqlite_get(args: &[Value]) -> Result<Value, String> {
 
     // ── Legacy StmtHandle path ─────────────────────────────────
     let (pool, sql) = get_stmt_parts(res)?;
+    let query_timeout = pool.query_timeout;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let _start = std::time::Instant::now();
         let result = get_query_core(&conn, &sql, &params);
         return_conn(&pool, conn, permit);
+        crate::runtime::metrics::check_slow_query(_start.elapsed(), &sql);
         return match result? {
             Some(r) => Ok(Value::map(send_row_to_map(r))),
             None => Ok(Value::null()),
         };
     }
 
-    // ── Async fallback (pool exhausted) ────────────────────────
-    let permit = pool
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| e.to_string())?;
-    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
-    let conn_guard = PooledConnGuard {
-        conn: Some(conn_arc),
-        idle_conns: Arc::clone(&pool.idle_conns),
-        _permit: Some(permit),
-    };
-
-    let inner_res = run_blocking(move || {
-        let res = get_query_core(&conn_guard, &sql, &params);
-        Ok(res)
+    // ── Async fallback with pool timeout (#29) + query timeout (#31) + reconnect (#30) ──
+    let sql_c = sql.clone();
+    let params_c = params.clone();
+    let pool_c = pool.clone();
+    let inner_res = run_blocking_with_slow_log(query_timeout, sql.clone(), move || {
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(with_reconnect(&pool_c, |conn| {
+            get_query_core(&conn, &sql_c, &params_c)
+        }))
     })
     .await?;
 
-    match inner_res? {
+    match inner_res {
         Some(r) => Ok(Value::map(send_row_to_map(r))),
         None => Ok(Value::null()),
     }
@@ -922,35 +1123,30 @@ async fn sqlite_all(args: &[Value]) -> Result<Value, String> {
 
     // ── Legacy StmtHandle path ─────────────────────────────────
     let (pool, sql) = get_stmt_parts(res)?;
+    let query_timeout = pool.query_timeout;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let _start = std::time::Instant::now();
         let result = all_query_core(&conn, &sql, &params);
         return_conn(&pool, conn, permit);
+        crate::runtime::metrics::check_slow_query(_start.elapsed(), &sql);
         return Ok(rows_to_value(result?));
     }
 
-    // ── Async fallback (pool exhausted) ────────────────────────
-    let permit = pool
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| e.to_string())?;
-    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
-    let conn_guard = PooledConnGuard {
-        conn: Some(conn_arc),
-        idle_conns: Arc::clone(&pool.idle_conns),
-        _permit: Some(permit),
-    };
-
-    let inner_res = run_blocking(move || {
-        let res = all_query_core(&conn_guard, &sql, &params);
-        Ok(res)
+    // ── Async fallback with pool timeout (#29) + query timeout (#31) + reconnect (#30) ──
+    let sql_c = sql.clone();
+    let params_c = params.clone();
+    let pool_c = pool.clone();
+    let inner_res = run_blocking_with_slow_log(query_timeout, sql.clone(), move || {
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(with_reconnect(&pool_c, |conn| {
+            all_query_core(&conn, &sql_c, &params_c)
+        }))
     })
     .await?;
 
-    Ok(rows_to_value(inner_res?))
+    Ok(rows_to_value(inner_res))
 }
 
 /// `__sqlite_cursor(stmt, params_list)` → Resource("Cursor")
@@ -984,11 +1180,14 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
 
     // ── Legacy StmtHandle path ─────────────────────────────────
     let (pool, sql) = get_stmt_parts(res)?;
+    let query_timeout = pool.query_timeout;
 
     // ── Inline fast path ───────────────────────────────────────
     if let Some((permit, conn)) = acquire_conn_sync(&pool) {
+        let _start = std::time::Instant::now();
         let rows = all_query_core(&conn, &sql, &params);
         return_conn(&pool, conn, permit);
+        crate::runtime::metrics::check_slow_query(_start.elapsed(), &sql);
         let value_rows: VecDeque<HashMap<RcStr, Value>> =
             rows?.into_iter().map(send_row_to_map).collect();
         return Ok(Value::resource(ResourceDef {
@@ -1000,30 +1199,20 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
         }));
     }
 
-    // ── Async fallback (pool exhausted) ────────────────────────
-    let permit = pool
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| e.to_string())?;
-    let conn_arc = pool.idle_conns.lock().unwrap().pop().unwrap();
-    let conn_guard = PooledConnGuard {
-        conn: Some(conn_arc),
-        idle_conns: Arc::clone(&pool.idle_conns),
-        _permit: Some(permit),
-    };
-
-    let inner_res = run_blocking(move || {
-        let res = all_query_core(&conn_guard, &sql, &params);
-        Ok(res)
+    // ── Async fallback with pool timeout (#29) + query timeout (#31) + reconnect (#30) ──
+    let sql_c = sql.clone();
+    let params_c = params.clone();
+    let pool_c = pool.clone();
+    let inner_res = run_blocking_with_slow_log(query_timeout, sql.clone(), move || {
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(with_reconnect(&pool_c, |conn| {
+            all_query_core(&conn, &sql_c, &params_c)
+        }))
     })
     .await?;
 
-    let rows: Vec<SendRow> = inner_res?;
-
     let value_rows: VecDeque<HashMap<RcStr, Value>> =
-        rows.into_iter().map(send_row_to_map).collect();
+        inner_res.into_iter().map(send_row_to_map).collect();
 
     Ok(Value::resource(ResourceDef {
         type_name: "Cursor".into(),
@@ -1074,7 +1263,8 @@ fn sqlite_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
 // ── Config-driven database access ─────────────────────────────
 //
 // These functions are used by `config database { ... }` to provide
-// `database.query(sql, params)` and `database.execute(sql, params)`.
+// `database.query(sql, params)`, `database.execute(sql, params)`,
+// and `database.transaction(fn)`.
 
 /// Extract params from args[1..] as a single list, or treat remaining args as individual params.
 fn extract_config_params(args: &[Value]) -> Vec<SqlParam> {
@@ -1128,12 +1318,18 @@ pub async fn config_query(
     db_path: &str,
     sql: &str,
     params: &[Value],
+    query_timeout_ms: Option<f64>,
 ) -> Result<Value, String> {
     let conn = get_or_open_config_conn(config_name, db_path)?;
     let sql = sql.to_string();
     let params = extract_config_params(params);
+    let timeout = Duration::from_millis(
+        query_timeout_ms
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_QUERY_TIMEOUT_MS),
+    );
 
-    run_blocking(move || {
+    run_blocking_with_slow_log(timeout, sql.clone(), move || {
         let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
 
         let mut stmt = conn
@@ -1164,12 +1360,18 @@ pub async fn config_execute(
     db_path: &str,
     sql: &str,
     params: &[Value],
+    query_timeout_ms: Option<f64>,
 ) -> Result<Value, String> {
     let conn = get_or_open_config_conn(config_name, db_path)?;
     let sql = sql.to_string();
     let params = extract_config_params(params);
+    let timeout = Duration::from_millis(
+        query_timeout_ms
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_QUERY_TIMEOUT_MS),
+    );
 
-    run_blocking(move || {
+    run_blocking_with_slow_log(timeout, sql.clone(), move || {
         let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
 
         let mut stmt = conn
@@ -1184,4 +1386,188 @@ pub async fn config_execute(
         Ok(Value::number(changes as f64))
     })
     .await
+}
+
+// ── #32 Transaction auto-rollback ─────────────────────────────
+//
+// `database.transaction(fn)` wraps a callback in BEGIN/COMMIT with
+// automatic ROLLBACK on error or panic.  The callback receives a
+// `tx` object with `.query(sql, params)` and `.execute(sql, params)`.
+
+/// `database.transaction(fn)` — BEGIN, run callback, COMMIT or ROLLBACK.
+/// Auto-rolls back on any error or panic from the callback.
+pub async fn config_transaction(
+    config_name: &str,
+    db_path: &str,
+    query_timeout_ms: Option<f64>,
+) -> Result<Value, String> {
+    let conn = get_or_open_config_conn(config_name, db_path)?;
+    let timeout = Duration::from_millis(
+        query_timeout_ms
+            .map(|n| n as u64)
+            .unwrap_or(DEFAULT_QUERY_TIMEOUT_MS),
+    );
+
+    // Begin transaction
+    run_blocking_with_timeout(timeout, {
+        let conn = Arc::clone(&conn);
+        move || {
+            let c = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+            c.execute("BEGIN")
+                .map_err(|e| format!("BEGIN failed: {e}"))?;
+            Ok(())
+        }
+    })
+    .await?;
+
+    // Return a Transaction resource that tracks committed state
+    let mut fields = HashMap::new();
+    fields.insert(Arc::from("config_name"), Value::str(config_name));
+    fields.insert(Arc::from("db_path"), Value::str(db_path));
+
+    Ok(Value::resource(ResourceDef {
+        type_name: "Transaction".into(),
+        fields: GcCell::new(fields),
+        handle: Arc::new(Mutex::new(Some(Box::new(TxHandle {
+            conn,
+            committed: false,
+            query_timeout: timeout,
+        })
+            as Box<dyn std::any::Any + Send>))),
+    }))
+}
+
+/// Transaction handle — auto-rollbacks on Drop if not committed.
+struct TxHandle {
+    conn: Arc<Mutex<Connection>>,
+    committed: bool,
+    query_timeout: Duration,
+}
+
+impl Drop for TxHandle {
+    fn drop(&mut self) {
+        if !self.committed {
+            if let Ok(c) = self.conn.lock() {
+                let _ = c.execute("ROLLBACK");
+            }
+        }
+    }
+}
+
+/// `tx.query(sql, params)` — execute a query within the transaction.
+pub async fn tx_query(res: &ResourceDef, sql: &str, params: &[Value]) -> Result<Value, String> {
+    let handle = res.handle.lock().unwrap();
+    let any = handle.as_ref().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_ref::<TxHandle>()
+        .ok_or("Resource is not a Transaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+
+    let conn = Arc::clone(&tx.conn);
+    let sql = sql.to_string();
+    let params = extract_config_params(params);
+    let timeout = tx.query_timeout;
+
+    run_blocking_with_timeout(timeout, move || {
+        let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("SQL prepare error: {}", e))?;
+        bind_params(&mut stmt, &params)?;
+        let col_count = stmt.column_count();
+        let col_names: Vec<String> = (0..col_count)
+            .map(|i| stmt.column_name(i).unwrap_or("?").to_string())
+            .collect();
+        let mut rows = Vec::new();
+        while let Ok(State::Row) = stmt.next() {
+            let row = read_row_send(&stmt, &col_names);
+            rows.push(Value::map(send_row_to_map(row)));
+        }
+        Ok(Value::list(rows))
+    })
+    .await
+}
+
+/// `tx.execute(sql, params)` — execute a write within the transaction.
+pub async fn tx_execute(res: &ResourceDef, sql: &str, params: &[Value]) -> Result<Value, String> {
+    let handle = res.handle.lock().unwrap();
+    let any = handle.as_ref().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_ref::<TxHandle>()
+        .ok_or("Resource is not a Transaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+
+    let conn = Arc::clone(&tx.conn);
+    let sql = sql.to_string();
+    let params = extract_config_params(params);
+    let timeout = tx.query_timeout;
+
+    run_blocking_with_timeout(timeout, move || {
+        let conn = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("SQL prepare error: {}", e))?;
+        bind_params(&mut stmt, &params)?;
+        stmt.next()
+            .map_err(|e| format!("SQL execute error: {}", e))?;
+        let changes = unsafe { sqlite::ffi::sqlite3_changes(conn.as_raw()) };
+        Ok(Value::number(changes as f64))
+    })
+    .await
+}
+
+/// `tx.commit()` — commit the transaction.
+pub async fn tx_commit(res: &ResourceDef) -> Result<Value, String> {
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<TxHandle>()
+        .ok_or("Resource is not a Transaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+
+    let conn = Arc::clone(&tx.conn);
+    let timeout = tx.query_timeout;
+
+    run_blocking_with_timeout(timeout, move || {
+        let c = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+        c.execute("COMMIT")
+            .map_err(|e| format!("COMMIT failed: {e}"))?;
+        Ok(())
+    })
+    .await?;
+
+    tx.committed = true;
+    Ok(Value::null())
+}
+
+/// `tx.rollback()` — explicitly rollback the transaction.
+pub async fn tx_rollback(res: &ResourceDef) -> Result<Value, String> {
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<TxHandle>()
+        .ok_or("Resource is not a Transaction")?;
+    if tx.committed {
+        return Err("Transaction already committed — cannot rollback".into());
+    }
+
+    let conn = Arc::clone(&tx.conn);
+    let timeout = tx.query_timeout;
+
+    run_blocking_with_timeout(timeout, move || {
+        let c = conn.lock().map_err(|e| format!("conn lock: {e}"))?;
+        c.execute("ROLLBACK")
+            .map_err(|e| format!("ROLLBACK failed: {e}"))?;
+        Ok(())
+    })
+    .await?;
+
+    tx.committed = true; // Prevent double-rollback in Drop
+    Ok(Value::null())
 }

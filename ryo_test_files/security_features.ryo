@@ -65,7 +65,11 @@
 //     → 413 Payload Too Large (exceeds 1024-byte route limit)
 
 server {
-
+  security {
+    csrf {
+      enabled: false
+    }
+  }
   // ── Basic API route ─────────────────────────────────────────
   // Every response automatically gets:
   //   • X-Request-Id       (unique per request)

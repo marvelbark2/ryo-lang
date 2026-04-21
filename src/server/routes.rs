@@ -62,9 +62,10 @@ impl TrieNode {
 
         // Static match has higher priority than param match.
         if let Some(child) = self.children.get(seg)
-            && let Some(route) = child.walk(rest, params) {
-                return Some(route);
-            }
+            && let Some(route) = child.walk(rest, params)
+        {
+            return Some(route);
+        }
         // Try parameterized match.
         if let Some((param_name, child)) = &self.param_child {
             let mark = params.len();
@@ -133,12 +134,13 @@ impl Router {
     pub fn find(&self, method: HttpMethod, path: &str) -> Option<RouteMatch> {
         // 1. Exact match O(1).
         if let Some(by_path) = self.exact.get(&method)
-            && let Some(route) = by_path.get(path) {
-                return Some(RouteMatch {
-                    route: route.clone(),
-                    params: Vec::new(),
-                });
-            }
+            && let Some(route) = by_path.get(path)
+        {
+            return Some(RouteMatch {
+                route: route.clone(),
+                params: Vec::new(),
+            });
+        }
         // 2. Trie match O(path segments).
         if let Some(root) = self.trie.get(&method) {
             let segments: Vec<&str> = path

@@ -193,7 +193,8 @@ mod tests {
     #[test]
     fn test_nested_blocks() {
         let input = "server {\nget \"/\" {\nlet x = 1\n}\nget \"/b\" {\nlet y = 2\n}\n}";
-        let expected = "server {\n  get \"/\" {\n    let x = 1\n  }\n  get \"/b\" {\n    let y = 2\n  }\n}\n";
+        let expected =
+            "server {\n  get \"/\" {\n    let x = 1\n  }\n  get \"/b\" {\n    let y = 2\n  }\n}\n";
         assert_eq!(format_source(input), expected);
     }
 

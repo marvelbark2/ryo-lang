@@ -47,10 +47,7 @@ pub trait AstPass {
     }
 
     // Lifecycle events & resources
-    fn on_lifecycle_handler_start(
-        &mut self,
-        _handler: &LifecycleHandler,
-    ) -> Result<(), Self::Err> {
+    fn on_lifecycle_handler_start(&mut self, _handler: &LifecycleHandler) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_lifecycle_handler_end(
@@ -62,10 +59,7 @@ pub trait AstPass {
     fn on_resource_start_start(&mut self, _res: &ResourceDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_resource_start_end(
-        &mut self,
-        _res: &mut ResourceDecl,
-    ) -> Result<(), Self::Err> {
+    fn on_resource_start_end(&mut self, _res: &mut ResourceDecl) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_resource_stop_start(
@@ -75,10 +69,7 @@ pub trait AstPass {
     ) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_resource_stop_end(
-        &mut self,
-        _stop: &mut ResourceStopBlock,
-    ) -> Result<(), Self::Err> {
+    fn on_resource_stop_end(&mut self, _stop: &mut ResourceStopBlock) -> Result<(), Self::Err> {
         Ok(())
     }
 

@@ -14,6 +14,13 @@ use crate::runtime::exec::{Executor, WsAction, send_fields_to_value};
 use crate::runtime::functions::FunctionRegistry;
 use crate::runtime::value::Value;
 
+/// #34 — bounded channel size for per-connection WS message buffers.
+/// Slow consumers that fall behind this many messages will have messages dropped.
+const WS_CONN_CHANNEL_SIZE: usize = 256;
+
+/// Bounded channel size for the event bus subscription forwarder.
+const WS_EVENT_CHANNEL_SIZE: usize = 512;
+
 // ── WS Router ─────────────────────────────────────────────────
 
 #[derive(Clone)]
@@ -58,7 +65,7 @@ fn match_ws_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
 
 pub struct RoomMember {
     pub cid: u64,
-    pub tx: mpsc::UnboundedSender<String>,
+    pub tx: mpsc::Sender<String>,
 }
 
 pub struct WsSharedState {
@@ -226,13 +233,13 @@ async fn drive(
     let qm = crate::server::query::parse_query(&query.unwrap_or_default());
     let rooms: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     // Per-connection channel: broadcast forwarder tasks write here; drive() reads and sends to WS.
-    let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<String>();
+    let (conn_tx, mut conn_rx) = mpsc::channel::<String>(WS_CONN_CHANNEL_SIZE);
     let mut shutdown_rx = shared.subscribe_shutdown();
 
     // ── Event bus subscriptions for `on EventName(e)` handlers ──
     // Collect all distinct event names from Subscribe handlers, subscribe to
     // the event bus, and merge into a single receiver for the select loop.
-    let mut event_rx: Option<mpsc::UnboundedReceiver<crate::runtime::exec::PendingEvent>> = None;
+    let mut event_rx: Option<mpsc::Receiver<crate::runtime::exec::PendingEvent>> = None;
     if let Some(ref bus) = event_bus {
         let mut subscribed: std::collections::HashSet<String> = std::collections::HashSet::new();
         for h in &route.handlers {
@@ -242,13 +249,13 @@ async fn drive(
         }
         if !subscribed.is_empty() {
             let (merged_tx, merged_rx) =
-                mpsc::unbounded_channel::<crate::runtime::exec::PendingEvent>();
+                mpsc::channel::<crate::runtime::exec::PendingEvent>(WS_EVENT_CHANNEL_SIZE);
             for name in &subscribed {
                 let mut sub_rx = bus.subscribe(name);
                 let fwd_tx = merged_tx.clone();
                 tokio::spawn(async move {
                     while let Some(ev) = sub_rx.recv().await {
-                        if fwd_tx.send(ev).is_err() {
+                        if fwd_tx.send(ev).await.is_err() {
                             break;
                         }
                     }
@@ -429,7 +436,7 @@ async fn on_msg(
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
     srv: &Option<HashMap<String, Value>>,
     mb: &[(String, Vec<String>)],
-    conn_tx: &mpsc::UnboundedSender<String>,
+    conn_tx: &mpsc::Sender<String>,
     jit_cache: &Option<Arc<crate::runtime::jit::JitCache>>,
 ) -> bool {
     match msg {
@@ -762,7 +769,7 @@ async fn fire(
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
     srv: &Option<HashMap<String, Value>>,
     mb: &[(String, Vec<String>)],
-    conn_tx: &mpsc::UnboundedSender<String>,
+    conn_tx: &mpsc::Sender<String>,
     jit_cache: &Option<Arc<crate::runtime::jit::JitCache>>,
 ) {
     let handlers: Vec<_> = route.handlers.iter().filter(|h| h.event == event).collect();
@@ -902,7 +909,7 @@ async fn apply_actions(
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
-    conn_tx: &mpsc::UnboundedSender<String>,
+    conn_tx: &mpsc::Sender<String>,
 ) {
     let mut needs_flush = false;
     let mut sink: Option<tokio::sync::MutexGuard<'_, Sink>> = None;
@@ -972,7 +979,8 @@ async fn apply_actions(
                 if let Some(members) = rm.get(&room) {
                     for member in members {
                         if publish_self || member.cid != cid {
-                            let _ = member.tx.send(msg.clone());
+                            // #34: try_send — drop message for slow consumers instead of OOM
+                            let _ = member.tx.try_send(msg.clone());
                         }
                     }
                 }

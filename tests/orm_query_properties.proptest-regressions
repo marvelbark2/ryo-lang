@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3116236da3c6a11ed6e4befad1b7b0a96d6e06f183c3ff60cd8f4e812b902cfb # shrinks to m = OrmModelMeta { table: "a", primary_key: "a", auto_increment_pk: false, fields: ["a"], relations: [] }, conds = [Condition { field: "a", op: "<", value: Str("<") }], order = None, limit = None, offset = None
+cc 56483eefcaff424343c9dbc863d7689de6fb573bade3321edab43e33b3a96fa7 # shrinks to m = OrmModelMeta { table: "a", primary_key: "a", auto_increment_pk: false, fields: ["a"], relations: [] }, n_fields = 1, pk = Str("=")
+cc 7422467c3fe5d62d06159de80ab816d94c04e0f0ebe6339b87a41b3fc14581f7 # shrinks to m = OrmModelMeta { table: "a", primary_key: "a", auto_increment_pk: false, fields: ["a"], relations: [] }, n_fields = 1, conds = [Condition { field: "a", op: "=", value: Str("=") }]
+cc 678ca607c21f023c30983de0ed245e1e7ced28f596e97cf792bf7e77812428c4 # shrinks to m = OrmModelMeta { table: "a", primary_key: "a", auto_increment_pk: false, fields: ["a"], relations: [] }, fk_field = "a", v = Str("=")
+cc bb7d5af0a48b87a07bd8db436b3564e955d5475afad1d9eca7a5b26a84fc8b80 # shrinks to m = OrmModelMeta { table: "a", primary_key: "a", auto_increment_pk: false, fields: ["a"], relations: [] }, v = Str("=")

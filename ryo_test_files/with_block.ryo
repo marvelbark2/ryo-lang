@@ -1,0 +1,49 @@
+// ── Route `with { }` config block demo ──────────────────────
+
+middleware Auth(req) {
+  let token = req.headers.authorization
+  if token == null {
+    return json({ error: "unauthorized" }, 401)
+  }
+}
+
+server {
+  // Classic inline syntax still works
+  get "/health" timeout 5s max_body 4kb {
+    return json({ status: "ok" })
+  }
+
+  // New `with { }` config block syntax
+  post "/api/process" with {
+    timeout: 5s
+    max_body: 4kb
+    csrf: off
+    cors: {
+      origins: ["https://app.acme.com"]
+    }
+    headers: {
+      x_frame_options: "SAMEORIGIN"
+      x_custom_header: "ryo-powered"
+    }
+  } (req) {
+    return json({ ok: true, body: req.body })
+  }
+
+  // With auth mode
+  get "/api/secure" with {
+    auth: bearer
+    timeout: 10s
+  } (req) {
+    return json({ message: "secret data" })
+  }
+
+  // With middleware list inside with block
+  post "/api/guarded" with {
+    timeout: 3s
+    max_body: 1mb
+    middleware: [Auth]
+  } (req) {
+    sleep(5000)
+    return json({ guarded: true })
+  }
+}

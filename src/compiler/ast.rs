@@ -282,6 +282,7 @@ pub enum TypeAnnotation {
     List,
     Map,
     Any,
+    Upload,
     Type(String),
     Struct(String),
 }
@@ -298,6 +299,7 @@ impl std::fmt::Display for TypeAnnotation {
             TypeAnnotation::List => write!(f, "list"),
             TypeAnnotation::Map => write!(f, "map"),
             TypeAnnotation::Any => write!(f, "any"),
+            TypeAnnotation::Upload => write!(f, "upload"),
             TypeAnnotation::Type(name) => write!(f, "{}", name),
             TypeAnnotation::Struct(name) => write!(f, "{}", name),
         }
@@ -391,6 +393,11 @@ pub struct PrometheusConfig {
 #[derive(Debug, Clone)]
 pub struct ServerDecl {
     pub span: Span,
+    /// Declarative server config from `server { config { ... } }`.
+    pub config: Vec<ConfigEntry>,
+    /// Declarative security config from `server { security { ... } }`
+    /// (see spec/18-server-config-spec-v2.md).
+    pub security: Vec<ConfigEntry>,
     pub state: Vec<StateVar>,
     pub routes: Vec<RouteDecl>,
     pub ws_routes: Vec<WsRouteDecl>,
@@ -558,6 +565,39 @@ pub struct StateVar {
     pub init: Expr,
 }
 
+/// Per-route upload configuration from `with { upload: { ... } }`.
+#[derive(Debug, Clone, Default)]
+pub struct UploadConfig {
+    /// Maximum number of file parts allowed.
+    pub max_files: Option<usize>,
+    /// Maximum size of a single file part in bytes.
+    pub max_file_size: Option<usize>,
+    /// Maximum total size of all file parts in bytes.
+    pub max_total_size: Option<usize>,
+    /// Maximum size that `upload.read_text()` / `upload.bytes()` may load
+    /// into memory at once.  Defaults to 4 MiB.
+    pub max_materialize_size: Option<usize>,
+    /// Chunk size used by streaming methods (`save`, `save_to`, `hash`,
+    /// `stream`).  Defaults to 8 KiB.
+    pub chunk_size: Option<usize>,
+    /// Content-type whitelist (e.g. ["image/png", "application/pdf"]).
+    pub allowed_types: Option<Vec<String>>,
+    /// Content-type blacklist.
+    pub reject_types: Option<Vec<String>>,
+    /// Filename extension whitelist (e.g. [".png", ".pdf"]).
+    pub allowed_exts: Option<Vec<String>>,
+    /// Custom temp directory for uploaded file parts.
+    pub temp_dir: Option<String>,
+}
+
+/// Default `max_materialize_size` when not specified per-route (4 MiB).
+pub const UPLOAD_MAX_MATERIALIZE_SIZE_DEFAULT: usize = 4 * 1024 * 1024;
+/// Default `chunk_size` for streaming I/O (8 KiB).
+pub const UPLOAD_CHUNK_SIZE_DEFAULT: usize = 8 * 1024;
+/// Spill threshold — parts larger than this are written to a temp file
+/// instead of being held in memory.
+pub const UPLOAD_SPILL_THRESHOLD: usize = 256 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct RouteDecl {
     pub span: Span,
@@ -600,6 +640,18 @@ pub struct RouteDecl {
     /// Per-route handler timeout in milliseconds.  When `Some`, overrides the
     /// global `REQUEST_TIMEOUT` for this route only.
     pub timeout_ms: Option<u64>,
+    /// Per-route rate limit: (max_requests, window e.g. "s"/"min"/"h").
+    pub rate_limit: Option<(u32, String)>,
+    /// Per-route auth mode (e.g. "bearer", "basic", "api_key").
+    pub auth_mode: Option<String>,
+    /// Per-route CSRF toggle: Some(true) = on, Some(false) = off, None = inherit global.
+    pub csrf: Option<bool>,
+    /// Per-route CORS allowed origins. None = inherit global `*`.
+    pub cors_origins: Option<Vec<String>>,
+    /// Per-route extra response headers set via `with { headers: { ... } }`.
+    pub route_headers: Vec<(String, String)>,
+    /// Per-route upload configuration from `with { upload: { ... } }`.
+    pub upload_config: Option<UploadConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
