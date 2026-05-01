@@ -51,10 +51,10 @@ config database reports {
 }
 ```
 
-| Driver    | Options                                                   |
-| --------- | --------------------------------------------------------- |
-| `sqlite`  | `path` (file path or `:memory:`)                          |
-| `postgres`| `url` (e.g. `postgres://user:pass@host:5432/db`)          |
+| Driver     | Options                                          |
+| ---------- | ------------------------------------------------ |
+| `sqlite`   | `path` (file path or `:memory:`)                 |
+| `postgres` | `url` (e.g. `postgres://user:pass@host:5432/db`) |
 
 ### API
 
@@ -122,6 +122,18 @@ config storage {
   driver: "local"
   path: "./storage"
 }
+
+config storage assets {
+  driver: "s3"                // or "minio"
+  endpoint: env("S3_ENDPOINT", "http://127.0.0.1:9000")
+  bucket: env("S3_BUCKET", "app-assets")
+  region: env("S3_REGION", "us-east-1")
+  access_key: env("S3_ACCESS_KEY", "minioadmin")
+  secret_key: env("S3_SECRET_KEY", "minioadmin")
+  session_token: env("S3_SESSION_TOKEN", "")
+  prefix: "uploads"
+  path_style: true
+}
 ```
 
 ### API
@@ -134,7 +146,16 @@ storage.list(relative_dir)            // [str]
 storage.delete(relative_path)
 ```
 
-Paths are resolved relative to the configured base path.
+`driver: "local"` resolves paths relative to the configured base path.
+
+`driver: "s3"` and `driver: "minio"` expose the same API against an S3-compatible bucket. `endpoint` + `path_style: true` make it work with MinIO. `prefix` is optional and scopes all reads/writes/listing under a virtual subdirectory inside the bucket.
+
+Notes:
+- `bucket` is required for `s3` / `minio`.
+- `region` defaults to `us-east-1`.
+- `access_key` and `secret_key` must be provided together when set.
+- `read` expects UTF-8 text content, matching the current local-storage behavior.
+- `list` returns immediate child names under the requested prefix, matching local `read_dir` semantics.
 
 ---
 

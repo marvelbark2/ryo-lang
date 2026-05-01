@@ -4020,6 +4020,35 @@ fn semantic_token_type_index(ty: &SemanticTokenType) -> u32 {
         .unwrap_or(0) as u32
 }
 
+/// Push a single-line semantic token, advancing the delta cursor in place.
+#[allow(clippy::too_many_arguments)]
+fn push_semantic_token(
+    data: &mut Vec<SemanticToken>,
+    prev_line: &mut u32,
+    prev_start: &mut u32,
+    line: u32,
+    character: u32,
+    length: u32,
+    token_type: u32,
+    token_modifiers_bitset: u32,
+) {
+    let delta_line = line - *prev_line;
+    let delta_start = if delta_line == 0 {
+        character - *prev_start
+    } else {
+        character
+    };
+    data.push(SemanticToken {
+        delta_line,
+        delta_start,
+        length,
+        token_type,
+        token_modifiers_bitset,
+    });
+    *prev_line = line;
+    *prev_start = character;
+}
+
 fn on_semantic_tokens_full(
     state: &LspState,
     params: SemanticTokensParams,
@@ -4129,37 +4158,85 @@ fn on_semantic_tokens_full(
             TokenKind::Number(_) | TokenKind::Duration(_, _) => (SemanticTokenType::NUMBER, 0),
             TokenKind::Str(_) | TokenKind::IStr(_) => (SemanticTokenType::STRING, 0),
 
-            // Identifiers — we don't distinguish function/variable without AST context
-            TokenKind::Ident(_) => (SemanticTokenType::VARIABLE, 0),
+            // Identifiers — intentionally NOT tokenized.
+            //
+            // Semantic tokens override TextMate scopes for every region they cover.
+            // Marking every `Ident` as VARIABLE collapses function calls, type names,
+            // route handlers, builtin calls, HTML tags, etc. into a single uniform
+            // color — losing all the richer distinctions provided by the TextMate
+            // grammar. Without AST context here we cannot reliably distinguish a
+            // function from a variable from a type, so we let TextMate handle it.
+            TokenKind::Ident(_) => continue,
 
             // Skip all punctuation/operators
             _ => continue,
         };
 
-        let pos = if let Some(idx) = line_idx {
+        // Compute start position and length. Per the LSP semantic-tokens spec,
+        // a single token MUST NOT span line boundaries. Multi-line tokens (e.g.
+        // multi-line string literals) are split into one token per line.
+        let start_pos = if let Some(idx) = line_idx {
             idx.offset_to_position(tok.span.start)
         } else {
             offset_to_position(src, tok.span.start)
         };
-        let length = (tok.span.end - tok.span.start) as u32;
-
-        let delta_line = pos.line - prev_line;
-        let delta_start = if delta_line == 0 {
-            pos.character - prev_start
+        let end_pos = if let Some(idx) = line_idx {
+            idx.offset_to_position(tok.span.end)
         } else {
-            pos.character
+            offset_to_position(src, tok.span.end)
         };
 
-        data.push(SemanticToken {
-            delta_line,
-            delta_start,
-            length,
-            token_type: semantic_token_type_index(&token_type),
-            token_modifiers_bitset: modifiers,
-        });
-
-        prev_line = pos.line;
-        prev_start = pos.character;
+        if start_pos.line == end_pos.line {
+            let length = end_pos.character - start_pos.character;
+            push_semantic_token(
+                &mut data,
+                &mut prev_line,
+                &mut prev_start,
+                start_pos.line,
+                start_pos.character,
+                length,
+                semantic_token_type_index(&token_type),
+                modifiers,
+            );
+        } else {
+            // Split across line boundaries. We need per-line widths from the source.
+            let bytes = src.as_bytes();
+            let mut cur_offset = tok.span.start;
+            let end_offset = tok.span.end.min(bytes.len());
+            let mut cur_pos = start_pos;
+            while cur_offset < end_offset {
+                // Find end-of-line offset (exclusive of '\n').
+                let mut eol = cur_offset;
+                while eol < end_offset && bytes[eol] != b'\n' {
+                    eol += 1;
+                }
+                let segment_bytes = &bytes[cur_offset..eol];
+                // Approximate UTF-16 length by chars (semantic tokens use UTF-16 units;
+                // for ASCII source — the typical Ryo case — chars and UTF-16 units match).
+                let length = std::str::from_utf8(segment_bytes)
+                    .map(|s| s.chars().map(|c| c.len_utf16() as u32).sum::<u32>())
+                    .unwrap_or(segment_bytes.len() as u32);
+                if length > 0 {
+                    push_semantic_token(
+                        &mut data,
+                        &mut prev_line,
+                        &mut prev_start,
+                        cur_pos.line,
+                        cur_pos.character,
+                        length,
+                        semantic_token_type_index(&token_type),
+                        modifiers,
+                    );
+                }
+                // Advance past the newline.
+                if eol < end_offset {
+                    cur_offset = eol + 1;
+                    cur_pos = Position::new(cur_pos.line + 1, 0);
+                } else {
+                    break;
+                }
+            }
+        }
     }
 
     Some(SemanticTokensResult::Tokens(SemanticTokens {

@@ -27,14 +27,27 @@ fn on_launch() {
   }
 }
 
-
+fn change_y(y) {
+  y.x = 20
+}
 server {
   state {
     x = on_launch()
   }
   get "/" {
     let name = "Ryo"
+
+    let n_env = secret("TEST_ENV")
+
+    print(n_env)
+
     html { <Greeting name={name}></Greeting> }
+  }
+
+  get "/change_y" {
+    let y = { x: 10 }
+    change_y(y)
+    return json({ y: y })
   }
 
   get "/defer-res" {

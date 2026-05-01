@@ -27,6 +27,8 @@ pub struct Program {
     pub interfaces: Vec<InterfaceDecl>,
     pub clients: Vec<ClientDecl>,
     pub server: ServerDecl,
+    /// Canonical V2 server declarations, preserving host targets and fallback.
+    pub servers: Vec<VirtualServerDecl>,
     /// Module-level imports: (alias, vec of fn_names exported by the module)
     pub module_bindings: Vec<(String, Vec<String>)>,
     /// Optional top-level `database { url: "..." }` declaration.
@@ -401,6 +403,8 @@ pub struct ServerDecl {
     pub state: Vec<StateVar>,
     pub routes: Vec<RouteDecl>,
     pub ws_routes: Vec<WsRouteDecl>,
+    /// GraphQL endpoints mounted inside `server { graphql "/path" { ... } }`.
+    pub graphql: Vec<GraphqlDecl>,
     pub statics: Vec<StaticDir>,
     /// Global middleware references (use Name or use Name(args))
     pub middlewares: Vec<MiddlewareRef>,
@@ -410,12 +414,488 @@ pub struct ServerDecl {
     pub lifecycle_handlers: Vec<LifecycleHandler>,
 }
 
+/// A single V2 `server` declaration with host targeting metadata.
+///
+/// Forms:
+/// - `server "example.com" { ... }`
+/// - `server ["example.com", "www.example.com"] { ... }`
+/// - `server { ... }` (fallback)
+#[derive(Debug, Clone)]
+pub struct VirtualServerDecl {
+    pub span: Span,
+    /// Host targets as written in source (normalized at boot).
+    pub hosts: Vec<String>,
+    /// `true` for bare `server { ... }` fallback declarations.
+    pub fallback: bool,
+    pub server: ServerDecl,
+}
+
 /// A `static "/public"` directive inside `server { }`.
 /// Serves files from the given directory path.
 #[derive(Debug, Clone)]
 pub struct StaticDir {
     pub span: Span,
     pub path: String,
+}
+
+/// A `graphql "/path" { ... }` directive inside `server { }`.
+///
+/// Carries the mount metadata plus the parsed schema. The schema models the
+/// full Ryo GraphQL surface (see spec/22-graphql-spec.md): enums, inputs,
+/// objects with `field` declarations, loaders, and the four operation kinds
+/// (query, mutation, subscription, paginate). Resolver bodies that are
+/// pure JSON literals are captured here; resolver bodies with real Ryo
+/// expressions are recorded structurally and surfaced to the executor at
+/// request time.
+#[derive(Debug, Clone)]
+pub struct GraphqlDecl {
+    pub span: Span,
+    pub path: String,
+    /// Host targets inherited from the enclosing `server` declaration.
+    /// Empty when this endpoint belongs to the fallback server.
+    pub host_targets: Vec<String>,
+    /// True when this endpoint belongs to a bare `server { ... }` fallback server.
+    pub fallback_host: bool,
+    /// Byte span of the schema body inside the source — the bytes between
+    /// the opening `{` and matching closing `}`. Reserved for diagnostics.
+    pub body_span: Span,
+    /// Parsed schema (every top-level declaration inside the block body).
+    pub schema: GraphqlSchema,
+}
+
+/// The parsed schema body of a `graphql "/path" { ... }` block.
+#[derive(Debug, Clone, Default)]
+pub struct GraphqlSchema {
+    pub queries: Vec<GraphqlSchemaField>,
+    pub mutations: Vec<GraphqlSchemaField>,
+    pub subscriptions: Vec<GraphqlSchemaField>,
+    pub paginates: Vec<GraphqlSchemaField>,
+    pub loaders: Vec<GraphqlLoaderDecl>,
+    pub objects: Vec<GraphqlObjectDecl>,
+    pub inputs: Vec<GraphqlInputDecl>,
+    pub enums: Vec<GraphqlEnumDecl>,
+    /// GQ2.7: `interface Name { field x: T ... }` declarations.
+    pub interfaces: Vec<GraphqlInterfaceDecl>,
+    /// GQ2.8: `union Name { A, B, C }` declarations.
+    pub unions: Vec<GraphqlUnionDecl>,
+    /// GQ2.11: `scalar Name [@specifiedBy(url: "...")]` declarations.
+    pub custom_scalars: Vec<GraphqlCustomScalarDecl>,
+    /// Optional `limits { ... }` config block.
+    pub limits: GraphqlLimits,
+    /// Optional `introspection { enabled: ... }` config block. `None` means
+    /// "not declared"; the executor treats unset as introspection enabled.
+    pub introspection: Option<bool>,
+    /// Optional `security { mode: "api" | "web_app" }` config block.
+    pub security_mode: Option<String>,
+    /// Optional `telemetry { service_name: "..." }` config block. Captured
+    /// for observability wiring.
+    pub telemetry_service_name: Option<String>,
+}
+
+/// A top-level `loader Name: ReturnType { ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct GraphqlLoaderDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub return_type: GraphqlTypeRef,
+    pub key_type: GraphqlTypeRef,
+    /// Optional `args { ... }` declared on the loader (extra args from the
+    /// field site, see spec §7.3).
+    pub args: Vec<GraphqlArgDef>,
+    /// Optional `batch { max_size, cache }` configuration.
+    pub batch: GraphqlLoaderBatch,
+    /// Named `config cache` to use for caching loader results per key.
+    /// References a `config cache <name> { ... }` declaration; `"default"`
+    /// means the unnamed `config cache { ... }`.
+    pub cache_name: Option<String>,
+    /// Static lookup table keyed by the selected argument value, captured
+    /// from `resolve { return { "k": <literal>, ... } }`.
+    pub entries: serde_json::Map<String, serde_json::Value>,
+    /// Optional Ryo statement block captured from `resolve { ... }` when
+    /// the body is not a single JSON-literal `return` (e.g. it contains
+    /// `print(...)` debug calls or its return value comes from
+    /// `state.<store>.<method>(...)`). Executed once at server startup
+    /// against the live actor state and the resulting map is folded into
+    /// `entries`.
+    pub resolve_body: Option<Block>,
+}
+
+/// A single field declared inside `query { }`, `mutation { }`,
+/// `subscription { }`, or `paginate { }`. Also reused for fields nested
+/// inside an `object` declaration (see [`GraphqlObjectDecl`]).
+#[derive(Debug, Clone)]
+pub struct GraphqlSchemaField {
+    pub span: Span,
+    pub name: String,
+    /// Doc comment (`/// ...`) attached to this declaration.
+    pub doc: Option<String>,
+    pub args: Vec<GraphqlArgDef>,
+    pub return_type: GraphqlTypeRef,
+    /// JSON-literal value returned when this field is selected. Set to
+    /// `null` when no `resolve { return <literal> }` was captured.
+    pub default: serde_json::Value,
+    /// Optional Ryo statement block captured from `resolve { ... }` when
+    /// the body is not a single JSON-literal `return` (e.g. it contains
+    /// `print(...)` debug calls or its return value comes from a runtime
+    /// call such as `state.users.all()`). Executed once at server startup
+    /// against the live state and the resulting JSON snapshot is written
+    /// into `default`.
+    pub resolve_body: Option<Block>,
+    /// Optional loader binding for fields declared via
+    /// `... { load LoaderName { key: <expr> } }`.
+    pub loader: Option<GraphqlFieldLoaderRef>,
+    /// `auth { ... }` sub-block.
+    pub auth: Option<GraphqlAuth>,
+    /// `cache { ... }` sub-block.
+    pub cache: Option<GraphqlCache>,
+    /// `complexity { ... }` sub-block.
+    pub complexity: Option<GraphqlComplexity>,
+    /// `errors { name: "msg" }` sub-block (mutations only in spec, but
+    /// recorded for any field for parser convenience).
+    pub errors: Vec<GraphqlErrorDecl>,
+    /// `audit { ... }` sub-block.
+    pub audit: Option<GraphqlAudit>,
+    /// `transaction <source> { resolve { ... } }` source name.
+    pub transaction: Option<String>,
+    /// `stream <Event> as <binding> [{ where ... }]` for subscriptions.
+    pub stream: Option<GraphqlStreamBinding>,
+    /// `page { ... }` sub-block for `paginate` operations.
+    pub page: Option<GraphqlPageConfig>,
+    /// `connection: <Name>` for `paginate` operations.
+    pub connection_name: Option<String>,
+    /// `deprecated { reason: "..." }` sub-block.
+    pub deprecated: Option<String>,
+    /// `depends_on self.x, self.y` parent-field hints.
+    pub depends_on: Vec<String>,
+    /// Field-level validators when used inside an `object` (e.g.
+    /// `field email: str { format: "email" }`).
+    pub validators: Vec<GraphqlValidator>,
+    /// Operation kind for top-level operations; `Field` for object fields.
+    pub kind: GraphqlOpKind,
+}
+
+impl GraphqlSchemaField {
+    /// Construct a minimal field with all sub-blocks defaulted. Useful for
+    /// tests and the executor's fixture builders.
+    pub fn empty(name: &str, return_type: GraphqlTypeRef) -> Self {
+        Self {
+            span: Span { start: 0, end: 0 },
+            name: name.to_string(),
+            doc: None,
+            args: Vec::new(),
+            return_type,
+            default: serde_json::Value::Null,
+            resolve_body: None,
+            loader: None,
+            auth: None,
+            cache: None,
+            complexity: None,
+            errors: Vec::new(),
+            audit: None,
+            transaction: None,
+            stream: None,
+            page: None,
+            connection_name: None,
+            deprecated: None,
+            depends_on: Vec::new(),
+            validators: Vec::new(),
+            kind: GraphqlOpKind::Query,
+        }
+    }
+}
+
+/// What kind of declaration produced this field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphqlOpKind {
+    Query,
+    Mutation,
+    Subscription,
+    Paginate,
+    /// Field declared inside an `object` body (not a top-level operation).
+    Field,
+}
+
+impl Default for GraphqlOpKind {
+    fn default() -> Self {
+        GraphqlOpKind::Query
+    }
+}
+
+/// A reference to a named loader from a field site:
+/// `field x: Y { load LoaderName { key: <expr> } }`.
+#[derive(Debug, Clone)]
+pub struct GraphqlFieldLoaderRef {
+    pub loader_name: String,
+    /// Source expression for the loader key. v0 supports two shapes:
+    /// - `key: argName`            — refers to a field/operation argument
+    /// - `key: self.field_name`    — refers to a parent-record field
+    pub key_arg: String,
+    /// True when `key_arg` was written as `self.<name>` (parent-field lookup
+    /// rather than an operation/field argument).
+    pub key_is_self: bool,
+}
+
+/// A single argument declaration on a schema field, operation, or loader.
+#[derive(Debug, Clone)]
+pub struct GraphqlArgDef {
+    pub name: String,
+    pub type_ref: GraphqlTypeRef,
+    /// Default value (parsed from `arg: T = <literal>`); not yet enforced
+    /// by the executor but recorded for introspection.
+    pub default: Option<serde_json::Value>,
+    /// Inline validators (`{ min: 1, max: 100 }`).
+    pub validators: Vec<GraphqlValidator>,
+    /// Optional doc comment (`/// ...`) preceding the arg declaration,
+    /// surfaced via introspection (`__InputValue.description`).
+    pub doc: Option<String>,
+}
+
+/// A GraphQL type reference. The `name` is preserved as written so that
+/// the executor can distinguish Ryo primitives (`num`, `str`, `bool`,
+/// `timestamp`, `any`, `duration`) from user-declared types.
+///
+/// Examples and their representation:
+///
+/// | Source     | name      | list | non_null | inner_non_null |
+/// |------------|-----------|------|----------|----------------|
+/// | `User`     | `User`    | f    | t        | f              |
+/// | `User?`    | `User`    | f    | f        | f              |
+/// | `[Post]`   | `Post`    | t    | t        | t              |
+/// | `[Post]?`  | `Post`    | t    | f        | t              |
+/// | `[Post?]`  | `Post`    | t    | t        | f              |
+/// | `[Post?]?` | `Post`    | t    | f        | f              |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphqlTypeRef {
+    pub name: String,
+    pub list: bool,
+    pub non_null: bool,
+    /// Whether each list element is itself non-null. Ignored when
+    /// `list == false`.
+    pub inner_non_null: bool,
+}
+
+/// `object Name [implements I & J] { field x: T { ... } ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct GraphqlObjectDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub fields: Vec<GraphqlSchemaField>,
+    /// GQ2.7: interface names this object claims to implement.
+    pub implements: Vec<String>,
+}
+
+/// `input Name { field: T = default { validators } ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct GraphqlInputDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub fields: Vec<GraphqlArgDef>,
+}
+
+/// `enum Name { VARIANT = "wire" ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct GraphqlEnumDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub variants: Vec<GraphqlEnumVariant>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GraphqlEnumVariant {
+    pub name: String,
+    pub wire_value: String,
+    /// GQ6.3: optional `@deprecated(reason: "...")` directive on this variant.
+    pub deprecated: Option<String>,
+}
+
+/// GQ2.7: `interface Name { field x: T { ... } ... }` declaration.
+#[derive(Debug, Clone)]
+pub struct GraphqlInterfaceDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub fields: Vec<GraphqlSchemaField>,
+}
+
+/// GQ2.8: `union Name { A, B, C }` declaration (members separated by
+/// commas or semicolons; GraphQL SDL `|` pipe not used in Ryo syntax).
+#[derive(Debug, Clone)]
+pub struct GraphqlUnionDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    pub members: Vec<String>,
+}
+
+/// GQ2.11: `scalar Name [@specifiedBy(url: "...")]` declaration.
+/// GQ2.12: optional coercion hooks `serialize { body }` / `parse_value { body }`.
+#[derive(Debug, Clone)]
+pub struct GraphqlCustomScalarDecl {
+    pub span: Span,
+    pub name: String,
+    pub doc: Option<String>,
+    /// GQ6.4: URL from `@specifiedBy(url: "...")` directive.
+    pub specified_by_url: Option<String>,
+    /// GQ2.12: Ryo block executed to serialize an internal value to JSON output.
+    /// Receives `value` as an implicit binding.
+    pub serialize_body: Option<Block>,
+    /// GQ2.12: Ryo block executed to parse a JSON input value into the internal
+    /// representation. Receives `input` as an implicit binding.
+    pub parse_value_body: Option<Block>,
+}
+
+/// `auth { ... }` sub-block in three forms:
+/// - `auth { required }`
+/// - `auth { role: "admin" }`
+/// - `auth { allow <expr> [on_denied: null|error("...")] }`
+#[derive(Debug, Clone)]
+pub struct GraphqlAuth {
+    pub kind: GraphqlAuthKind,
+    /// Captured raw text of the `allow` expression (resolved at request
+    /// time by the executor; not currently evaluated as Ryo code).
+    pub allow_src: Option<String>,
+    pub role: Option<String>,
+    pub on_denied: GraphqlAuthDenied,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphqlAuthKind {
+    Required,
+    Role,
+    Allow,
+}
+
+#[derive(Debug, Clone)]
+pub enum GraphqlAuthDenied {
+    /// Default for `required` and `role` — produce a typed error.
+    Error(String),
+    /// `on_denied: null` — silently nullify the field.
+    Null,
+}
+
+impl Default for GraphqlAuthDenied {
+    fn default() -> Self {
+        GraphqlAuthDenied::Error("Forbidden".to_string())
+    }
+}
+
+/// `cache { ttl: <duration>, scope: request|user|global, key: [...] }`.
+#[derive(Debug, Clone, Default)]
+pub struct GraphqlCache {
+    pub ttl_ms: Option<u64>,
+    pub scope: GraphqlCacheScope,
+    /// Source text of the `key: [ ... ]` expression list, captured for
+    /// future executor-driven evaluation.
+    pub key_src: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphqlCacheScope {
+    Request,
+    User,
+    Global,
+}
+
+impl Default for GraphqlCacheScope {
+    fn default() -> Self {
+        GraphqlCacheScope::Request
+    }
+}
+
+/// `complexity { base: N, multiplier: <expr> }`.
+#[derive(Debug, Clone)]
+pub struct GraphqlComplexity {
+    pub base: f64,
+    /// Argument name that scales the cost. Captures the simple form
+    /// `multiplier: <argName>` used by the spec examples.
+    pub multiplier_arg: Option<String>,
+    /// Constant numeric multiplier, used when `multiplier: <number>`.
+    pub multiplier_const: Option<f64>,
+}
+
+impl Default for GraphqlComplexity {
+    fn default() -> Self {
+        Self {
+            base: 1.0,
+            multiplier_arg: None,
+            multiplier_const: None,
+        }
+    }
+}
+
+/// One entry inside `errors { name: "message" }`.
+#[derive(Debug, Clone)]
+pub struct GraphqlErrorDecl {
+    pub name: String,
+    pub message: String,
+}
+
+/// `audit { action, scope, scope_id, actor?, metadata? }`.
+#[derive(Debug, Clone, Default)]
+pub struct GraphqlAudit {
+    pub action: String,
+    pub scope: String,
+    /// Source text of the `scope_id` expression.
+    pub scope_id_src: String,
+    pub actor_src: Option<String>,
+    pub metadata_src: Option<String>,
+}
+
+/// `stream <EventType> as <binding> [{ where <expr> }]` on a subscription.
+#[derive(Debug, Clone)]
+pub struct GraphqlStreamBinding {
+    pub event_type: String,
+    pub binding: String,
+    /// Source text of the optional `where` clause.
+    pub where_src: Option<String>,
+}
+
+/// `page { cursor: <col> <dir>, default_first, max_first, ... }` for paginate.
+#[derive(Debug, Clone, Default)]
+pub struct GraphqlPageConfig {
+    pub cursor_column: String,
+    pub cursor_desc: bool,
+    pub default_first: Option<u64>,
+    pub max_first: Option<u64>,
+    pub default_last: Option<u64>,
+    pub max_last: Option<u64>,
+}
+
+/// One entry in a validator list: `{ min: 1, max: 100, format: "email" }`.
+#[derive(Debug, Clone)]
+pub struct GraphqlValidator {
+    pub kind: String,
+    pub value: serde_json::Value,
+}
+
+/// `limits { max_depth, max_complexity, max_aliases, max_tokens, timeout }`.
+#[derive(Debug, Clone, Default)]
+pub struct GraphqlLimits {
+    pub max_depth: Option<u32>,
+    pub max_complexity: Option<u64>,
+    pub max_aliases: Option<u32>,
+    pub max_tokens: Option<u32>,
+    pub timeout_ms: Option<u64>,
+}
+
+/// `batch { max_size, cache }` on a loader.
+#[derive(Debug, Clone)]
+pub struct GraphqlLoaderBatch {
+    pub max_size: Option<u64>,
+    pub cache: GraphqlCacheScope,
+}
+
+impl Default for GraphqlLoaderBatch {
+    fn default() -> Self {
+        Self {
+            max_size: None,
+            cache: GraphqlCacheScope::Request,
+        }
+    }
 }
 
 // ── Lifecycle events & resources ──────────────────────────────
@@ -598,6 +1078,20 @@ pub const UPLOAD_CHUNK_SIZE_DEFAULT: usize = 8 * 1024;
 /// instead of being held in memory.
 pub const UPLOAD_SPILL_THRESHOLD: usize = 256 * 1024;
 
+// Defaults that gate multipart bodies even when the route declares no
+// `upload { ... }` block (roadmap #64). These are conservative caps —
+// operators who need more must opt in explicitly.
+/// Default maximum number of file parts per request.
+pub const UPLOAD_DEFAULT_MAX_FILES: usize = 20;
+/// Default maximum size of a single file part (5 MiB).
+pub const UPLOAD_DEFAULT_MAX_FILE_SIZE: usize = 5 * 1024 * 1024;
+/// Default maximum combined size of all file parts (8 MiB).
+pub const UPLOAD_DEFAULT_MAX_TOTAL_SIZE: usize = 8 * 1024 * 1024;
+/// Default maximum number of text fields per request.
+pub const UPLOAD_DEFAULT_MAX_FIELDS: usize = 100;
+/// Default maximum size of a single text field value (64 KiB).
+pub const UPLOAD_DEFAULT_MAX_FIELD_SIZE: usize = 64 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct RouteDecl {
     pub span: Span,
@@ -652,6 +1146,11 @@ pub struct RouteDecl {
     pub route_headers: Vec<(String, String)>,
     /// Per-route upload configuration from `with { upload: { ... } }`.
     pub upload_config: Option<UploadConfig>,
+    /// Host targets inherited from the enclosing `server` declaration.
+    /// Empty when this route belongs to the fallback server.
+    pub host_targets: Vec<String>,
+    /// True when this route belongs to a bare `server { ... }` fallback server.
+    pub fallback_host: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -723,6 +1222,11 @@ pub struct WsRouteDecl {
     pub upgrade: Option<WsUpgradeBlock>,
     pub handlers: Vec<WsEventHandler>,
     pub cleanup: Option<Block>,
+    /// Host targets inherited from the enclosing `server` declaration.
+    /// Empty when this route belongs to the fallback server.
+    pub host_targets: Vec<String>,
+    /// True when this route belongs to a bare `server { ... }` fallback server.
+    pub fallback_host: bool,
 }
 
 /// A key-value pair inside `config { ... }`.

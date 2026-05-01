@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::compiler::ast::*;
 use crate::compiler::interpreter::{AstPass, run_pass};
+use crate::compiler::stability::{Diagnostic, DiagnosticCode};
 use crate::core::error::{SemanticError, SemanticErrorCode};
 use crate::core::span::Span;
 use crate::runtime::exec::VarRef;
@@ -98,7 +99,11 @@ pub struct Resolver {
 
     // ── Diagnostic warnings ───────────────────────────────────────
     /// Non-fatal warnings collected during resolution (printed but don't fail).
+    /// Kept as strings for backward compatibility with early ad-hoc warnings.
     pub warnings: Vec<String>,
+    /// Structured stability diagnostics carrying stable codes (roadmap #74).
+    /// Preferred over `warnings` for anything new.
+    pub diagnostics: Vec<Diagnostic>,
 
     // ── Route context flags ───────────────────────────────────────
     /// True when the current route is an SSE route (`get sse "/path" { ... }`).
@@ -149,6 +154,7 @@ impl Resolver {
             type_fields: HashMap::new(),
             typed_bindings: HashMap::new(),
             warnings: Vec::new(),
+            diagnostics: Vec::new(),
             in_sse_route: false,
             route_has_explicit_params: false,
         }
@@ -869,10 +875,16 @@ impl AstPass for Resolver {
 
         // ── sh: warn when used without explicit import ────────────────────────
         if name == "sh" && !self.module_aliases.contains("sh") {
-            self.warnings.push(format!(
-                "warning: 'sh' used without import. \
-                 Add `import sh from \"std/sh\"` to make shell access explicit."
-            ));
+            let msg = "'sh' used without import".to_string();
+            let hint = "Add `import sh from \"std/sh\"` to make shell access explicit."
+                .to_string();
+            self.warnings.push(format!("warning: {msg}. {hint}"));
+            self.diagnostics.push(Diagnostic {
+                code: DiagnosticCode::SoftChange,
+                span: sp,
+                message: msg,
+                hint: Some(hint),
+            });
             return Ok(());
         }
 
@@ -1436,12 +1448,20 @@ impl AstPass for Resolver {
         // Emit a non-breaking warning: the user may be dispatching a struct value.
         // To make this an error when the feature matures, return Err(EmitOutsideSse).
         if !is_event_emit && self.in_route && !self.in_sse_route {
+            let msg = "'emit value' in a non-SSE route".to_string();
+            let hint = "For SSE streaming, use `get sse \"/path\" { emit value }`. \
+                 For domain events, use `emit EventType { field: value }`."
+                .to_string();
             self.warnings.push(format!(
-                "warning at {}:{}: 'emit value' in a non-SSE route. \
-                 For SSE streaming, use `get sse \"/path\" {{ emit value }}`. \
-                 For domain events, use `emit EventType {{ field: value }}`.",
+                "warning at {}:{}: {msg}. {hint}",
                 span.start, span.end
             ));
+            self.diagnostics.push(Diagnostic {
+                code: DiagnosticCode::SoftChange,
+                span,
+                message: msg,
+                hint: Some(hint),
+            });
         }
         Ok(())
     }

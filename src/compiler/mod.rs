@@ -7,4 +7,5 @@ pub mod optimize;
 pub mod parser;
 pub mod pretty;
 pub mod resolver;
+pub mod stability;
 pub mod token;

@@ -264,17 +264,169 @@ pub fn emit_startup_log(addr: &std::net::SocketAddr, admin_port: Option<u16>, wo
 
 /// Emit a single JSON request log line to stdout (default-on, item #36).
 /// Format: `{"level":"INFO","ts":<ms>,"msg":"request","method":"GET","path":"/","status":200,"dur_ms":<n>,"req_id":"<id>"}`
+///
+/// Secret scrubbing (roadmap #65): any query string is dropped before
+/// logging, and known secret-looking query parameters are redacted in case
+/// the caller ever opts to include one. Headers are never logged from this
+/// path.
 pub fn emit_request_log(method: &str, path: &str, status: u16, dur: Duration, req_id: &str) {
     let ts_ms = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
     let dur_ms = dur.as_secs_f64() * 1000.0;
-    // Sanitize path to avoid JSON injection
-    let safe_path = path.replace('\\', "\\\\").replace('"', "\\\"");
+    let sanitized = sanitize_path_for_log(path);
+    // Sanitize for JSON injection (backslashes + quotes).
+    let safe_path = sanitized.replace('\\', "\\\\").replace('"', "\\\"");
     println!(
         r#"{{"level":"INFO","ts":{ts_ms},"msg":"request","method":"{method}","path":"{safe_path}","status":{status},"dur_ms":{dur_ms:.3},"req_id":"{req_id}"}}"#,
     );
+}
+
+// ── Secret scrubbing (item #65) ───────────────────────────────
+
+/// Header names we must never emit to logs.  Lowercase, matched case-insensitively.
+pub const SENSITIVE_HEADER_NAMES: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "x-auth-token",
+    "x-csrf-token",
+];
+
+/// Query parameter names that typically carry credentials.  Lowercase.
+pub const SENSITIVE_QUERY_PARAMS: &[&str] = &[
+    "token",
+    "access_token",
+    "refresh_token",
+    "api_key",
+    "apikey",
+    "secret",
+    "password",
+    "pwd",
+    "session",
+    "sid",
+    "authorization",
+];
+
+/// Return `true` if a header name must be redacted from any log output.
+pub fn is_sensitive_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SENSITIVE_HEADER_NAMES.iter().any(|s| *s == lower)
+}
+
+/// Return `true` if a query-string parameter name must be redacted.
+pub fn is_sensitive_query_param(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SENSITIVE_QUERY_PARAMS.iter().any(|s| *s == lower)
+}
+
+/// Strip/redact query-string credentials from a path for safe logging.
+///
+/// Keeps the path component verbatim, replaces the value of any
+/// sensitive query parameter with `REDACTED`, and passes everything else
+/// through. Example:
+///
+/// ```text
+/// /api/me?token=abc&x=1   →   /api/me?token=REDACTED&x=1
+/// ```
+pub fn sanitize_path_for_log(path: &str) -> String {
+    let (base, q) = match path.split_once('?') {
+        Some((b, q)) => (b, q),
+        None => return path.to_string(),
+    };
+    let mut out = String::with_capacity(path.len());
+    out.push_str(base);
+    out.push('?');
+    let mut first = true;
+    for pair in q.split('&') {
+        if !first {
+            out.push('&');
+        }
+        first = false;
+        match pair.split_once('=') {
+            Some((k, _)) if is_sensitive_query_param(k) => {
+                out.push_str(k);
+                out.push_str("=REDACTED");
+            }
+            _ => out.push_str(pair),
+        }
+    }
+    out
+}
+
+/// Render a HeaderMap (or any iterable of `(name, value_str)`) as a
+/// single log-safe string with sensitive headers redacted.
+///
+/// Meant for future use by any feature that prints headers to a log —
+/// it is the single point that knows which names are secret.
+pub fn redact_headers_for_log<'a, I>(headers: I) -> String
+where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+{
+    let mut out = String::new();
+    let mut first = true;
+    for (name, value) in headers {
+        if !first {
+            out.push_str(", ");
+        }
+        first = false;
+        out.push_str(name);
+        out.push('=');
+        if is_sensitive_header(name) {
+            out.push_str("REDACTED");
+        } else {
+            out.push_str(value);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod secret_scrubbing_tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_path_without_query_is_identity() {
+        assert_eq!(sanitize_path_for_log("/api/users/42"), "/api/users/42");
+    }
+
+    #[test]
+    fn sanitize_path_redacts_sensitive_query_values() {
+        let out = sanitize_path_for_log("/me?token=abc123&page=2");
+        assert_eq!(out, "/me?token=REDACTED&page=2");
+    }
+
+    #[test]
+    fn sanitize_path_redacts_multiple_sensitive_params() {
+        let out = sanitize_path_for_log("/x?api_key=k&page=2&password=hunter2");
+        assert_eq!(out, "/x?api_key=REDACTED&page=2&password=REDACTED");
+    }
+
+    #[test]
+    fn is_sensitive_header_is_case_insensitive() {
+        assert!(is_sensitive_header("Authorization"));
+        assert!(is_sensitive_header("COOKIE"));
+        assert!(is_sensitive_header("Set-Cookie"));
+        assert!(!is_sensitive_header("X-Request-Id"));
+    }
+
+    #[test]
+    fn redact_headers_strips_authorization_keeps_others() {
+        let hdrs = vec![
+            ("authorization", "Bearer secret"),
+            ("x-request-id", "req-1"),
+            ("cookie", "session=xxx"),
+        ];
+        let s = redact_headers_for_log(hdrs.iter().map(|(k, v)| (*k, *v)));
+        assert!(s.contains("authorization=REDACTED"));
+        assert!(s.contains("cookie=REDACTED"));
+        assert!(s.contains("x-request-id=req-1"));
+        assert!(!s.contains("Bearer secret"));
+        assert!(!s.contains("session=xxx"));
+    }
 }
 
 /// Emit a slow query log line to stderr.

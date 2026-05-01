@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bytes::BytesMut;
 use deadpool_postgres::{Config, ManagerConfig, Pool, RecyclingMethod, Runtime};
-use tokio_postgres::types::ToSql;
+use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
 
-use crate::runtime::value::{GcCell, RcStr, ResourceDef, Value};
+use crate::runtime::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
@@ -29,24 +30,441 @@ struct PgCursorHandle {
 // ── Send-safe parameter bridge ─────────────────────────────────
 
 /// Parameters extracted from Ryo Values before entering postgres calls.
-/// Boxed as trait objects for tokio-postgres's generic API.
+///
+/// The integer and null variants implement [`ToSql`] manually rather than
+/// delegating to the stock `i32` / `Option<String>` impls. This is critical
+/// because Ryo is dynamically typed: the same param slot may bind to an
+/// `INT4` column in one query and an `INT8` column in another, and a `null`
+/// must be accepted by *any* column type. The stock impls reject mismatched
+/// SQL types via `ToSql::accepts`, surfacing as
+/// "error serializing parameter N".
+#[derive(Debug)]
 enum PgParam {
+    /// Numeric integer accepted by INT2/INT4/INT8/OID.
     Int(i64),
     Float(f64),
     Text(String),
     Bool(bool),
+    Array(Vec<PgParam>),
+    /// Typeless NULL accepted by any postgres column type.
     Null,
 }
 
+impl ToSql for PgParam {
+    fn to_sql(
+        &self,
+        ty: &Type,
+        out: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        match self {
+            PgParam::Int(n) => bind_int(*n, ty, out),
+            PgParam::Float(n) => bind_float(*n, ty, out),
+            PgParam::Text(s) => bind_text(s, ty, out),
+            PgParam::Bool(b) => bind_bool(*b, ty, out),
+            PgParam::Array(arr) => bind_array(arr, ty, out),
+            PgParam::Null => Ok(IsNull::Yes),
+        }
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        // Runtime validation happens inside `to_sql`.
+        // This is intentional because PgParam is dynamically typed.
+        true
+    }
+
+    tokio_postgres::types::to_sql_checked!();
+}
+
+fn bind_int(
+    n: i64,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+    match *ty {
+        Type::INT2 => {
+            let v: i16 = n
+                .try_into()
+                .map_err(|_| format!("integer {} out of range for postgres SMALLINT", n))?;
+            v.to_sql(ty, out)
+        }
+        Type::INT4 => {
+            let v: i32 = n
+                .try_into()
+                .map_err(|_| format!("integer {} out of range for postgres INTEGER", n))?;
+            v.to_sql(ty, out)
+        }
+        Type::INT8 => n.to_sql(ty, out),
+        Type::OID => {
+            let v: u32 = n
+                .try_into()
+                .map_err(|_| format!("integer {} out of range for postgres OID", n))?;
+            v.to_sql(ty, out)
+        }
+        Type::FLOAT4 => (n as f32).to_sql(ty, out),
+        Type::FLOAT8 => (n as f64).to_sql(ty, out),
+        Type::BOOL => (n != 0).to_sql(ty, out),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => n.to_string().to_sql(ty, out),
+        _ => Err(format!(
+            "cannot bind integer {} to postgres column of type {}",
+            n, ty
+        )
+        .into()),
+    }
+}
+
+fn bind_float(
+    n: f64,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+    match *ty {
+        Type::FLOAT4 => (n as f32).to_sql(ty, out),
+        Type::FLOAT8 => n.to_sql(ty, out),
+        Type::NUMERIC => n.to_sql(ty, out),
+        Type::INT2 => checked_float_to_i16(n)?.to_sql(ty, out),
+        Type::INT4 => checked_float_to_i32(n)?.to_sql(ty, out),
+        Type::INT8 => checked_float_to_i64(n)?.to_sql(ty, out),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => n.to_string().to_sql(ty, out),
+        _ => Err(format!("cannot bind float {} to postgres column of type {}", n, ty).into()),
+    }
+}
+
+fn bind_text(
+    s: &str,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+    match *ty {
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => s.to_sql(ty, out),
+
+        // Optional convenience conversions.
+        Type::BOOL => parse_bool(s)?.to_sql(ty, out),
+
+        Type::INT2 => s
+            .parse::<i16>()
+            .map_err(|_| format!("cannot parse text {:?} as SMALLINT", s))?
+            .to_sql(ty, out),
+
+        Type::INT4 => s
+            .parse::<i32>()
+            .map_err(|_| format!("cannot parse text {:?} as INTEGER", s))?
+            .to_sql(ty, out),
+
+        Type::INT8 => s
+            .parse::<i64>()
+            .map_err(|_| format!("cannot parse text {:?} as BIGINT", s))?
+            .to_sql(ty, out),
+
+        Type::FLOAT4 => s
+            .parse::<f32>()
+            .map_err(|_| format!("cannot parse text {:?} as REAL", s))?
+            .to_sql(ty, out),
+
+        Type::FLOAT8 => s
+            .parse::<f64>()
+            .map_err(|_| format!("cannot parse text {:?} as DOUBLE PRECISION", s))?
+            .to_sql(ty, out),
+
+        _ => s.to_sql(ty, out),
+    }
+}
+
+fn bind_bool(
+    b: bool,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+    match *ty {
+        Type::BOOL => b.to_sql(ty, out),
+        Type::INT2 => (if b { 1i16 } else { 0i16 }).to_sql(ty, out),
+        Type::INT4 => (if b { 1i32 } else { 0i32 }).to_sql(ty, out),
+        Type::INT8 => (if b { 1i64 } else { 0i64 }).to_sql(ty, out),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => {
+            (if b { "true" } else { "false" }).to_sql(ty, out)
+        }
+        _ => Err(format!("cannot bind bool {} to postgres column of type {}", b, ty).into()),
+    }
+}
+
+fn bind_array(
+    arr: &[PgParam],
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+    match *ty {
+        Type::INT2_ARRAY => {
+            let values = collect_array::<i16>(arr, "SMALLINT[]", param_to_i16)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::INT4_ARRAY => {
+            let values = collect_array::<i32>(arr, "INTEGER[]", param_to_i32)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::INT8_ARRAY => {
+            let values = collect_array::<i64>(arr, "BIGINT[]", param_to_i64)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::OID_ARRAY => {
+            let values = collect_array::<u32>(arr, "OID[]", param_to_u32)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::FLOAT4_ARRAY => {
+            let values = collect_array::<f32>(arr, "REAL[]", param_to_f32)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::FLOAT8_ARRAY => {
+            let values = collect_array::<f64>(arr, "DOUBLE PRECISION[]", param_to_f64)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::BOOL_ARRAY => {
+            let values = collect_array::<bool>(arr, "BOOLEAN[]", param_to_bool)?;
+            values.to_sql(ty, out)
+        }
+
+        Type::TEXT_ARRAY | Type::VARCHAR_ARRAY | Type::BPCHAR_ARRAY | Type::NAME_ARRAY => {
+            let values = collect_array::<String>(arr, "TEXT[]", param_to_string)?;
+            values.to_sql(ty, out)
+        }
+
+        _ => Err(format!(
+            "cannot bind array parameter to postgres column of type {}",
+            ty
+        )
+        .into()),
+    }
+}
+
+fn collect_array<T>(
+    arr: &[PgParam],
+    pg_type_name: &'static str,
+    convert: fn(&PgParam) -> Result<T, Box<dyn std::error::Error + Sync + Send>>,
+) -> Result<Vec<Option<T>>, Box<dyn std::error::Error + Sync + Send>>
+where
+    T: ToSql + Sync,
+{
+    let mut values = Vec::with_capacity(arr.len());
+
+    for elem in arr {
+        match elem {
+            PgParam::Null => values.push(None),
+
+            PgParam::Array(_) => {
+                return Err(format!(
+                    "nested arrays are not supported for postgres {}",
+                    pg_type_name
+                )
+                .into());
+            }
+
+            other => {
+                let value = convert(other)?;
+                values.push(Some(value));
+            }
+        }
+    }
+
+    Ok(values)
+}
+
+fn param_to_i16(p: &PgParam) -> Result<i16, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => (*n)
+            .try_into()
+            .map_err(|_| format!("integer {} out of range for SMALLINT[]", n).into()),
+
+        PgParam::Float(n) => checked_float_to_i16(*n),
+
+        PgParam::Text(s) => s
+            .parse::<i16>()
+            .map_err(|_| format!("cannot parse text {:?} as SMALLINT[] element", s).into()),
+
+        PgParam::Bool(b) => Ok(if *b { 1i16 } else { 0i16 }),
+
+        other => Err(format!("cannot bind {:?} as SMALLINT[] element", other).into()),
+    }
+}
+
+fn param_to_i32(p: &PgParam) -> Result<i32, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => (*n)
+            .try_into()
+            .map_err(|_| format!("integer {} out of range for INTEGER[]", n).into()),
+
+        PgParam::Float(n) => checked_float_to_i32(*n),
+
+        PgParam::Text(s) => s
+            .parse::<i32>()
+            .map_err(|_| format!("cannot parse text {:?} as INTEGER[] element", s).into()),
+
+        PgParam::Bool(b) => Ok(if *b { 1i32 } else { 0i32 }),
+
+        other => Err(format!("cannot bind {:?} as INTEGER[] element", other).into()),
+    }
+}
+
+fn param_to_i64(p: &PgParam) -> Result<i64, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => Ok(*n),
+
+        PgParam::Float(n) => checked_float_to_i64(*n),
+
+        PgParam::Text(s) => s
+            .parse::<i64>()
+            .map_err(|_| format!("cannot parse text {:?} as BIGINT[] element", s).into()),
+
+        PgParam::Bool(b) => Ok(if *b { 1i64 } else { 0i64 }),
+
+        other => Err(format!("cannot bind {:?} as BIGINT[] element", other).into()),
+    }
+}
+
+fn param_to_u32(p: &PgParam) -> Result<u32, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => (*n)
+            .try_into()
+            .map_err(|_| format!("integer {} out of range for OID[]", n).into()),
+
+        PgParam::Text(s) => s
+            .parse::<u32>()
+            .map_err(|_| format!("cannot parse text {:?} as OID[] element", s).into()),
+
+        other => Err(format!("cannot bind {:?} as OID[] element", other).into()),
+    }
+}
+fn param_to_f32(p: &PgParam) -> Result<f32, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => Ok(*n as f32),
+
+        PgParam::Float(n) => {
+            if !n.is_finite() {
+                return Err(format!("cannot bind non-finite float {} as REAL[] element", n).into());
+            }
+
+            if *n < f32::MIN as f64 || *n > f32::MAX as f64 {
+                return Err(format!("float {} out of range for REAL[] element", n).into());
+            }
+
+            Ok(*n as f32)
+        }
+
+        PgParam::Text(s) => s
+            .parse::<f32>()
+            .map_err(|_| format!("cannot parse text {:?} as REAL[] element", s).into()),
+
+        other => Err(format!("cannot bind {:?} as REAL[] element", other).into()),
+    }
+}
+
+fn param_to_f64(p: &PgParam) -> Result<f64, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Int(n) => Ok(*n as f64),
+
+        PgParam::Float(n) => {
+            if !n.is_finite() {
+                return Err(format!(
+                    "cannot bind non-finite float {} as DOUBLE PRECISION[] element",
+                    n
+                )
+                .into());
+            }
+
+            Ok(*n)
+        }
+
+        PgParam::Text(s) => s
+            .parse::<f64>()
+            .map_err(|_| format!("cannot parse text {:?} as DOUBLE PRECISION[] element", s).into()),
+
+        other => Err(format!("cannot bind {:?} as DOUBLE PRECISION[] element", other).into()),
+    }
+}
+
+fn param_to_bool(p: &PgParam) -> Result<bool, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Bool(b) => Ok(*b),
+
+        PgParam::Int(n) => Ok(*n != 0),
+
+        PgParam::Text(s) => parse_bool(s),
+
+        other => Err(format!("cannot bind {:?} as BOOLEAN[] element", other).into()),
+    }
+}
+
+fn param_to_string(p: &PgParam) -> Result<String, Box<dyn std::error::Error + Sync + Send>> {
+    match p {
+        PgParam::Text(s) => Ok(s.clone()),
+        PgParam::Int(n) => Ok(n.to_string()),
+        PgParam::Float(n) => Ok(n.to_string()),
+        PgParam::Bool(b) => Ok(if *b { "true".into() } else { "false".into() }),
+
+        other => Err(format!("cannot bind {:?} as TEXT[] element", other).into()),
+    }
+}
+
+fn checked_float_to_i16(n: f64) -> Result<i16, Box<dyn std::error::Error + Sync + Send>> {
+    if !n.is_finite() {
+        return Err(format!("cannot bind non-finite float {} as SMALLINT", n).into());
+    }
+
+    if n.fract() != 0.0 {
+        return Err(format!("cannot bind non-integer float {} as SMALLINT", n).into());
+    }
+
+    if n < i16::MIN as f64 || n > i16::MAX as f64 {
+        return Err(format!("float {} out of range for SMALLINT", n).into());
+    }
+
+    Ok(n as i16)
+}
+
+fn checked_float_to_i32(n: f64) -> Result<i32, Box<dyn std::error::Error + Sync + Send>> {
+    if !n.is_finite() {
+        return Err(format!("cannot bind non-finite float {} as INTEGER", n).into());
+    }
+
+    if n.fract() != 0.0 {
+        return Err(format!("cannot bind non-integer float {} as INTEGER", n).into());
+    }
+
+    if n < i32::MIN as f64 || n > i32::MAX as f64 {
+        return Err(format!("float {} out of range for INTEGER", n).into());
+    }
+
+    Ok(n as i32)
+}
+fn checked_float_to_i64(n: f64) -> Result<i64, Box<dyn std::error::Error + Sync + Send>> {
+    if !n.is_finite() {
+        return Err(format!("cannot bind non-finite float {} as BIGINT", n).into());
+    }
+
+    if n.fract() != 0.0 {
+        return Err(format!("cannot bind non-integer float {} as BIGINT", n).into());
+    }
+
+    if n < i64::MIN as f64 || n > i64::MAX as f64 {
+        return Err(format!("float {} out of range for BIGINT", n).into());
+    }
+
+    Ok(n as i64)
+}
+
+fn parse_bool(s: &str) -> Result<bool, Box<dyn std::error::Error + Sync + Send>> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "true" | "t" | "yes" | "y" | "1" | "on" => Ok(true),
+        "false" | "f" | "no" | "n" | "0" | "off" => Ok(false),
+        _ => Err(format!("cannot parse text {:?} as BOOLEAN", s).into()),
+    }
+}
 impl PgParam {
     fn as_sql(&self) -> &(dyn ToSql + Sync) {
-        match self {
-            PgParam::Int(n) => n,
-            PgParam::Float(n) => n,
-            PgParam::Text(s) => s,
-            PgParam::Bool(b) => b,
-            PgParam::Null => &Option::<String>::None as &(dyn ToSql + Sync),
-        }
+        self
     }
 }
 
@@ -78,7 +496,10 @@ fn extract_params(param_val: &Value) -> Result<Vec<PgParam>, String> {
         .iter()
         .map(|v| {
             if let Some(n) = v.as_number() {
-                if n.fract() == 0.0 && n.is_finite() {
+                if n.fract() == 0.0
+                    && n.is_finite()
+                    && (i64::MIN as f64..=i64::MAX as f64).contains(&n)
+                {
                     PgParam::Int(n as i64)
                 } else {
                     PgParam::Float(n)
@@ -87,6 +508,30 @@ fn extract_params(param_val: &Value) -> Result<Vec<PgParam>, String> {
                 PgParam::Text(s.to_string())
             } else if let Some(b) = v.as_bool() {
                 PgParam::Bool(b)
+            } else if let Some(arr) = v.as_list() {
+                let parsed = arr
+                    .iter()
+                    .map(|item| {
+                        if let Some(s) = item.as_str_val() {
+                            PgParam::Text(s.to_string())
+                        } else if let Some(n) = item.as_number() {
+                            if n.fract() == 0.0
+                                && n.is_finite()
+                                && (i64::MIN as f64..=i64::MAX as f64).contains(&n)
+                            {
+                                PgParam::Int(n as i64)
+                            } else {
+                                PgParam::Float(n)
+                            }
+                        } else if let Some(b) = item.as_bool() {
+                            PgParam::Bool(b)
+                        } else {
+                            PgParam::Null
+                        }
+                    })
+                    .collect();
+
+                PgParam::Array(parsed)
             } else {
                 PgParam::Null
             }
@@ -292,7 +737,7 @@ async fn pg_connect(args: &[Value]) -> Result<Value, String> {
     fields.insert(Arc::from("url"), Value::str(&url));
 
     Ok(Value::resource(ResourceDef {
-        type_name: "PgDatabase".into(),
+        kind: ResourceKind::PgDatabase,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(
             Box::new(PgHandle { pool }) as Box<dyn std::any::Any + Send>
@@ -342,7 +787,7 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
     fields.insert(Arc::from("sql"), Value::str(&sql));
 
     Ok(Value::resource(ResourceDef {
-        type_name: "PgStatement".into(),
+        kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
             pool,
@@ -468,7 +913,7 @@ async fn pg_open_cursor(args: &[Value]) -> Result<Value, String> {
         rows.iter().map(|r| row_to_map(r, &col_names)).collect();
 
     Ok(Value::resource(ResourceDef {
-        type_name: "PgCursor".into(),
+        kind: ResourceKind::PgCursor,
         fields: GcCell::new(HashMap::new()),
         handle: Arc::new(std::sync::Mutex::new(Some(
             Box::new(PgCursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
@@ -507,4 +952,518 @@ fn pg_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
     };
     *res.handle.lock().unwrap() = None;
     Some(Ok(Value::null()))
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Config-aware API — used by `config database { driver: "postgres" }`
+// ════════════════════════════════════════════════════════════════════════════
+
+use std::sync::OnceLock;
+
+use crate::runtime::config_registry::ConfigService;
+
+const DEFAULT_PG_POOL_SIZE: usize = 10;
+
+/// Per-config pool cache, keyed by config name (e.g. "default", "reports").
+/// Built lazily on first access; reused across requests.
+fn config_pools() -> &'static std::sync::Mutex<HashMap<String, Pool>> {
+    static POOLS: OnceLock<std::sync::Mutex<HashMap<String, Pool>>> = OnceLock::new();
+    POOLS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// Drop all cached pools. Called at server shutdown.
+pub fn close_all_config_pools() {
+    if let Ok(mut map) = config_pools().lock() {
+        // Pools drop their connections on Drop.
+        map.clear();
+    }
+}
+
+/// Build a Postgres connection URL from a [`ConfigService`].
+///
+/// Accepts either:
+/// - `url: "postgres://user:pass@host:port/dbname"` (preferred)
+/// - host-group form: `host`, `port`, `database`, `username`, `password`
+///
+/// Returns `E-DB-006` when both forms are mixed, `E-DB-010` when neither yields enough.
+pub fn build_pg_url(svc: &ConfigService) -> Result<String, String> {
+    let url = svc.get_str("url");
+    let has_host_group = svc.get_str("host").is_some()
+        || svc.fields.contains_key("port")
+        || svc.get_str("database").is_some()
+        || svc.get_str("username").is_some()
+        || svc.fields.contains_key("password");
+
+    if url.is_some() && has_host_group {
+        return Err(format!(
+            "E-DB-006: config database '{}' cannot mix `url` with host-group fields \
+             (host/port/database/username/password). Pick one form.",
+            svc.name
+        ));
+    }
+
+    if let Some(u) = url {
+        return Ok(u.to_string());
+    }
+
+    // Build a URL from host-group fields.
+    let host = svc.get_str("host").unwrap_or("localhost");
+    let port = svc.get_num("port").map(|n| n as u16).unwrap_or(5432);
+    let database = svc.get_str("database").ok_or_else(|| {
+        format!(
+            "E-DB-010: config database '{}' (driver=postgres) requires either `url` \
+             or `database` (the database name)",
+            svc.name
+        )
+    })?;
+    let user = svc.get_str("username").unwrap_or("postgres");
+    let password = svc.get_str("password");
+
+    let mut url = String::from("postgres://");
+    url.push_str(&urlencode(user));
+    if let Some(pw) = password {
+        url.push(':');
+        url.push_str(&urlencode(pw));
+    }
+    url.push('@');
+    url.push_str(host);
+    url.push(':');
+    url.push_str(&port.to_string());
+    url.push('/');
+    url.push_str(&urlencode(database));
+    Ok(url)
+}
+
+/// Minimal percent-encoder for URL components — encodes characters that would
+/// otherwise be interpreted as URL syntax. Sufficient for connection strings.
+fn urlencode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// Get or build a pool for a named config. The pool is cached for reuse.
+async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
+    // Fast path: already cached.
+    if let Some(p) = config_pools().lock().unwrap().get(&svc.name).cloned() {
+        return Ok(p);
+    }
+
+    // Build URL.
+    let url = build_pg_url(svc)?;
+    let pg_config = parse_connection_string(&url)?;
+
+    // Read pool fields.
+    let pool_block = svc
+        .blocks
+        .iter()
+        .find(|(n, _, _)| n == "pool")
+        .map(|(_, _, f)| f);
+    let max_size = pool_block
+        .and_then(|f| f.get("max").and_then(|v| v.as_num()))
+        .map(|n| n as usize)
+        .unwrap_or(DEFAULT_PG_POOL_SIZE)
+        .max(1);
+
+    let mut cfg = Config::new();
+    if let Some(host) = pg_config.get_hosts().first() {
+        match host {
+            tokio_postgres::config::Host::Tcp(h) => cfg.host = Some(h.clone()),
+            #[cfg(unix)]
+            tokio_postgres::config::Host::Unix(p) => {
+                cfg.host = Some(p.to_string_lossy().into_owned())
+            }
+            #[cfg(not(unix))]
+            _ => {}
+        }
+    }
+    if let Some(port) = pg_config.get_ports().first() {
+        cfg.port = Some(*port);
+    }
+    if let Some(user) = pg_config.get_user() {
+        cfg.user = Some(user.to_string());
+    }
+    if let Some(pass) = pg_config.get_password() {
+        cfg.password = Some(String::from_utf8_lossy(pass).into_owned());
+    }
+    if let Some(dbname) = pg_config.get_dbname() {
+        cfg.dbname = Some(dbname.to_string());
+    }
+    cfg.manager = Some(ManagerConfig {
+        recycling_method: RecyclingMethod::Fast,
+    });
+
+    let pool = cfg.create_pool(Some(Runtime::Tokio1), NoTls).map_err(|e| {
+        format!(
+            "E-DB-030: failed to create postgres pool for '{}': {}",
+            svc.name, e
+        )
+    })?;
+    pool.resize(max_size);
+
+    // Verify connectivity once (cheap).
+    let _ = pool.get().await.map_err(|e| {
+        format!(
+            "E-DB-030: postgres connect failed for '{}': {}",
+            svc.name, e
+        )
+    })?;
+
+    // Cache & return.
+    let mut map = config_pools().lock().unwrap();
+    // Race: another task may have inserted. Prefer the one already there.
+    let cached = map.entry(svc.name.clone()).or_insert(pool).clone();
+    Ok(cached)
+}
+
+/// `database.query(sql, params?)` for postgres driver.
+pub async fn config_query(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+
+    let rows = client.query(sql, &param_refs).await.map_err(|e| {
+        let mut msg = format!("E-DB-003: postgres query error: {}", e);
+
+        if let Some(db_err) = e.as_db_error() {
+            msg.push_str(&format!("\n  message:  {}", db_err.message()));
+            msg.push_str(&format!("\n  code:     {}", db_err.code().code()));
+            if let Some(detail) = db_err.detail() {
+                msg.push_str(&format!("\n  detail:   {}", detail));
+            }
+            if let Some(hint) = db_err.hint() {
+                msg.push_str(&format!("\n  hint:     {}", hint));
+            }
+            if let Some(column) = db_err.column() {
+                msg.push_str(&format!("\n  column:   {}", column));
+            }
+            if let Some(constraint) = db_err.constraint() {
+                msg.push_str(&format!("\n  constraint: {}", constraint));
+            }
+            if let Some(table) = db_err.table() {
+                msg.push_str(&format!("\n  table:    {}", table));
+            }
+
+            msg.push_str(&format!("\n  SQL:    {}", sql));
+        }
+
+        msg
+    })?;
+
+    let col_names: Vec<RcStr> = if let Some(first) = rows.first() {
+        first
+            .columns()
+            .iter()
+            .map(|c| Arc::from(c.name()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let values: Vec<Value> = rows
+        .iter()
+        .map(|r| Value::map(row_to_map(r, &col_names)))
+        .collect();
+    Ok(Value::list(values))
+}
+
+/// `database.execute(sql, params?)` for postgres driver. Returns rows-affected as a number.
+pub async fn config_execute(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+
+    let n = client.execute(sql, &param_refs).await.map_err(|e| {
+        format!(
+            "E-DB-003: postgres execute error: {} for sql '{}' and params {:?}",
+            e, sql, param_refs
+        )
+    })?;
+    Ok(Value::number(n as f64))
+}
+
+// ── Transaction handle (postgres) ──────────────────────────────
+
+/// Returned to user as a `Transaction` resource. Exec/dispatcher in exec.rs
+/// already handles `tx.query`, `tx.execute`, `tx.commit`, `tx.rollback` for sqlite —
+/// we add postgres-specific entry points and reuse the same resource type.
+pub struct PgTxHandle {
+    /// `Some(client)` while open, `None` after commit/rollback.
+    pub client: Option<deadpool_postgres::Object>,
+    pub committed: bool,
+    pub config_name: String,
+}
+
+impl Drop for PgTxHandle {
+    fn drop(&mut self) {
+        if !self.committed && self.client.is_some() {
+            // Connection drop will roll back uncommitted work in postgres.
+            // (Synchronous best-effort: we cannot await here.)
+        }
+    }
+}
+
+/// `database.transaction { ... }` returns a `PgTransaction` resource with a pinned client.
+pub async fn config_transaction(svc: &ConfigService) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+    client
+        .batch_execute("BEGIN")
+        .await
+        .map_err(|e| format!("E-DB-003: BEGIN failed: {}", e))?;
+
+    let mut fields = HashMap::new();
+    fields.insert(Arc::from("config_name"), Value::str(&svc.name));
+    fields.insert(Arc::from("driver"), Value::str("postgres"));
+
+    Ok(Value::resource(ResourceDef {
+        kind: ResourceKind::PgTransaction,
+        fields: GcCell::new(fields),
+        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgTxHandle {
+            client: Some(client),
+            committed: false,
+            config_name: svc.name.clone(),
+        })
+            as Box<dyn std::any::Any + Send>))),
+    }))
+}
+
+/// Helper to take params from an `args[1..]` slice that may be a single list arg.
+fn extract_params_from_slice(args: &[Value]) -> Result<Vec<PgParam>, String> {
+    if args.is_empty() {
+        return Ok(Vec::new());
+    }
+    if args.len() == 1 && args[0].as_list().is_some() {
+        return extract_params(&args[0]);
+    }
+    Ok(args
+        .iter()
+        .map(|v| {
+            if let Some(n) = v.as_number() {
+                if n.fract() == 0.0
+                    && n.is_finite()
+                    && (i64::MIN as f64..=i64::MAX as f64).contains(&n)
+                {
+                    PgParam::Int(n as i64)
+                } else {
+                    PgParam::Float(n)
+                }
+            } else if let Some(s) = v.as_str_val() {
+                PgParam::Text(s.to_string())
+            } else if let Some(b) = v.as_bool() {
+                PgParam::Bool(b)
+            } else {
+                PgParam::Null
+            }
+        })
+        .collect())
+}
+/// `tx.query` for `PgTransaction`.
+pub async fn pgtx_query(res: &ResourceDef, sql: &str, params: &[Value]) -> Result<Value, String> {
+    // Take the client out of the handle so we can await without holding the std::Mutex.
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<PgTxHandle>()
+        .ok_or("Resource is not a PgTransaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+    let client = tx.client.take().ok_or("PgTransaction client missing")?;
+    drop(handle);
+
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+    let result = client
+        .query(sql, &param_refs)
+        .await
+        .map_err(|e| format!("E-DB-003: postgres tx query error: {}", e));
+
+    // Put client back.
+    let mut handle = res.handle.lock().unwrap();
+    if let Some(any) = handle.as_mut()
+        && let Some(tx) = any.downcast_mut::<PgTxHandle>()
+    {
+        tx.client = Some(client);
+    }
+
+    let rows = result?;
+    let col_names: Vec<RcStr> = if let Some(first) = rows.first() {
+        first
+            .columns()
+            .iter()
+            .map(|c| Arc::from(c.name()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let values: Vec<Value> = rows
+        .iter()
+        .map(|r| Value::map(row_to_map(r, &col_names)))
+        .collect();
+    Ok(Value::list(values))
+}
+
+/// `tx.execute` for `PgTransaction`.
+pub async fn pgtx_execute(res: &ResourceDef, sql: &str, params: &[Value]) -> Result<Value, String> {
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<PgTxHandle>()
+        .ok_or("Resource is not a PgTransaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+    let client = tx.client.take().ok_or("PgTransaction client missing")?;
+    drop(handle);
+
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+    let result = client
+        .execute(sql, &param_refs)
+        .await
+        .map_err(|e| format!("E-DB-003: postgres tx execute error: {}", e));
+
+    let mut handle = res.handle.lock().unwrap();
+    if let Some(any) = handle.as_mut()
+        && let Some(tx) = any.downcast_mut::<PgTxHandle>()
+    {
+        tx.client = Some(client);
+    }
+    Ok(Value::number(result? as f64))
+}
+
+/// `tx.commit` for `PgTransaction`.
+pub async fn pgtx_commit(res: &ResourceDef) -> Result<Value, String> {
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<PgTxHandle>()
+        .ok_or("Resource is not a PgTransaction")?;
+    if tx.committed {
+        return Err("Transaction already committed".into());
+    }
+    let client = tx.client.take().ok_or("PgTransaction client missing")?;
+    tx.committed = true;
+    drop(handle);
+
+    client
+        .batch_execute("COMMIT")
+        .await
+        .map_err(|e| format!("E-DB-003: COMMIT failed: {}", e))?;
+    Ok(Value::null())
+}
+
+/// `tx.rollback` for `PgTransaction`.
+pub async fn pgtx_rollback(res: &ResourceDef) -> Result<Value, String> {
+    let mut handle = res.handle.lock().unwrap();
+    let any = handle.as_mut().ok_or("Transaction already closed")?;
+    let tx = any
+        .downcast_mut::<PgTxHandle>()
+        .ok_or("Resource is not a PgTransaction")?;
+    if tx.committed {
+        return Err("Transaction already committed — cannot rollback".into());
+    }
+    let client = tx.client.take().ok_or("PgTransaction client missing")?;
+    tx.committed = true;
+    drop(handle);
+
+    client
+        .batch_execute("ROLLBACK")
+        .await
+        .map_err(|e| format!("E-DB-003: ROLLBACK failed: {}", e))?;
+    Ok(Value::null())
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::config_registry::{ConfigService, ConfigValue};
+
+    fn svc(fields: &[(&str, ConfigValue)]) -> ConfigService {
+        let mut map = HashMap::new();
+        for (k, v) in fields {
+            map.insert((*k).to_string(), v.clone());
+        }
+        ConfigService {
+            kind: "database".to_string(),
+            name: "default".to_string(),
+            fields: map,
+            blocks: Vec::new(),
+            test_only: false,
+        }
+    }
+
+    #[test]
+    fn build_pg_url_uses_url_field_verbatim() {
+        let s = svc(&[(
+            "url",
+            ConfigValue::Str("postgres://u:p@h:5432/db".to_string()),
+        )]);
+        assert_eq!(build_pg_url(&s).unwrap(), "postgres://u:p@h:5432/db");
+    }
+
+    #[test]
+    fn build_pg_url_assembles_from_host_group() {
+        let s = svc(&[
+            ("host", ConfigValue::Str("db.example.com".to_string())),
+            ("port", ConfigValue::Num(6543.0)),
+            ("database", ConfigValue::Str("app".to_string())),
+            ("username", ConfigValue::Str("alice".to_string())),
+            ("password", ConfigValue::Str("p@ss/word".to_string())),
+        ]);
+        let url = build_pg_url(&s).unwrap();
+        assert!(url.starts_with("postgres://alice:"));
+        assert!(url.contains("@db.example.com:6543/app"));
+        // password '@' & '/' must be percent-encoded so the URL parser sees alice as user
+        assert!(url.contains("%40"));
+        assert!(url.contains("%2F"));
+    }
+
+    #[test]
+    fn build_pg_url_rejects_mixed_forms() {
+        let s = svc(&[
+            ("url", ConfigValue::Str("postgres://h/db".to_string())),
+            ("host", ConfigValue::Str("other".to_string())),
+        ]);
+        let err = build_pg_url(&s).unwrap_err();
+        assert!(err.contains("E-DB-006"), "got {err}");
+    }
+
+    #[test]
+    fn build_pg_url_requires_database_in_host_group() {
+        let s = svc(&[("host", ConfigValue::Str("h".to_string()))]);
+        let err = build_pg_url(&s).unwrap_err();
+        assert!(err.contains("E-DB-010"), "got {err}");
+    }
 }

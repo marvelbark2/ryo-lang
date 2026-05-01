@@ -1,4 +1,4 @@
-use crate::runtime::value::{GcCell, ResourceDef, Value};
+use crate::runtime::value::{GcCell, ResourceDef, ResourceKind, Value};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -138,7 +138,7 @@ fn file_open(args: &[Value]) -> Option<Result<Value, String>> {
     fields.insert(Arc::from("mode"), Value::str(&mode));
 
     Some(Ok(Value::resource(ResourceDef {
-        type_name: "File".into(),
+        kind: ResourceKind::File,
         fields: GcCell::new(fields),
         handle: Arc::new(Mutex::new(Some(
             Box::new(handle) as Box<dyn std::any::Any + Send>

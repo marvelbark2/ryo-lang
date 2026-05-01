@@ -1,0 +1,27 @@
+# Auto-provisioned datasources for ryo-ops Grafana instance.
+# Grafana reads this on startup; no manual UI config required.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus-ops
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: "5s"
+      queryTimeout: "30s"
+      httpMethod: POST
+
+  - name: Jaeger
+    type: jaeger
+    uid: jaeger-ops
+    url: http://jaeger:16686
+    access: proxy
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        customQuery: false

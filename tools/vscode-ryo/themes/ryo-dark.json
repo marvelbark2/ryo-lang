@@ -15,6 +15,58 @@
     "editorBracketMatch.background": "#33467c44",
     "editorBracketMatch.border": "#7aa2f7"
   },
+  "semanticTokenColors": {
+    "keyword": {
+      "foreground": "#bb9af7"
+    },
+    "function": {
+      "foreground": "#7aa2f7"
+    },
+    "function.declaration": {
+      "foreground": "#7aa2f7",
+      "bold": true
+    },
+    "variable": {
+      "foreground": "#c0caf5"
+    },
+    "variable.readonly": {
+      "foreground": "#ff9e64"
+    },
+    "parameter": {
+      "foreground": "#e0af68"
+    },
+    "property": {
+      "foreground": "#73daca"
+    },
+    "type": {
+      "foreground": "#2ac3de"
+    },
+    "struct": {
+      "foreground": "#2ac3de"
+    },
+    "enumMember": {
+      "foreground": "#7dcfff"
+    },
+    "namespace": {
+      "foreground": "#bb9af7"
+    },
+    "decorator": {
+      "foreground": "#f7768e"
+    },
+    "string": {
+      "foreground": "#9ece6a"
+    },
+    "number": {
+      "foreground": "#ff9e64"
+    },
+    "comment": {
+      "foreground": "#565f89",
+      "italic": true
+    },
+    "operator": {
+      "foreground": "#89ddff"
+    }
+  },
   "tokenColors": [
     {
       "name": "Comments",

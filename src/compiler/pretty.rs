@@ -373,6 +373,146 @@ impl<'a> Formatter<'a> {
             for ws in &s.ws_routes {
                 this.ws_route(ws)?;
             }
+
+            for gql in &s.graphql {
+                this.graphql(gql)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn graphql(&mut self, g: &GraphqlDecl) -> fmt::Result {
+        let host = if g.fallback_host {
+            " [fallback host]".to_string()
+        } else if g.host_targets.is_empty() {
+            String::new()
+        } else {
+            format!(" [hosts: {}]", g.host_targets.join(", "))
+        };
+        self.line(format!("GraphqlDecl \"{}\"{}", g.path, host))?;
+        self.with_indent(|this| {
+            let s = &g.schema;
+
+            if let Some(intro) = s.introspection {
+                this.line(format!("Introspection {}", intro))?;
+            }
+            if let Some(mode) = &s.security_mode {
+                this.line(format!("Security mode: {}", mode))?;
+            }
+            if let Some(svc) = &s.telemetry_service_name {
+                this.line(format!("Telemetry service: {}", svc))?;
+            }
+
+            for obj in &s.objects {
+                this.line(format!("Object {}", obj.name))?;
+                this.with_indent(|this| {
+                    for f in &obj.fields {
+                        this.graphql_field("Field", f)?;
+                    }
+                    Ok(())
+                })?;
+            }
+
+            for inp in &s.inputs {
+                this.line(format!("Input {}", inp.name))?;
+                this.with_indent(|this| {
+                    for a in &inp.fields {
+                        this.line(format!("{}: {}", a.name, fmt_gql_type(&a.type_ref)))?;
+                    }
+                    Ok(())
+                })?;
+            }
+
+            for en in &s.enums {
+                let variants: Vec<String> = en
+                    .variants
+                    .iter()
+                    .map(|v| format!("{} = \"{}\"", v.name, v.wire_value))
+                    .collect();
+                this.line(format!("Enum {} {{ {} }}", en.name, variants.join(", ")))?;
+            }
+
+            for l in &s.loaders {
+                this.line(format!(
+                    "Loader {} (key: {}) -> {}",
+                    l.name,
+                    fmt_gql_type(&l.key_type),
+                    fmt_gql_type(&l.return_type)
+                ))?;
+                if !l.entries.is_empty() {
+                    this.with_indent(|this| {
+                        this.line(format!("entries: {} key(s)", l.entries.len()))
+                    })?;
+                }
+            }
+
+            for q in &s.queries {
+                this.graphql_field("Query", q)?;
+            }
+            for m in &s.mutations {
+                this.graphql_field("Mutation", m)?;
+            }
+            for sub in &s.subscriptions {
+                this.graphql_field("Subscription", sub)?;
+            }
+            for p in &s.paginates {
+                this.graphql_field("Paginate", p)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn graphql_field(&mut self, kind: &str, f: &GraphqlSchemaField) -> fmt::Result {
+        let args_str = if f.args.is_empty() {
+            String::new()
+        } else {
+            let parts: Vec<String> = f
+                .args
+                .iter()
+                .map(|a| format!("{}: {}", a.name, fmt_gql_type(&a.type_ref)))
+                .collect();
+            format!("({})", parts.join(", "))
+        };
+        self.line(format!(
+            "{} {}{} -> {}",
+            kind,
+            f.name,
+            args_str,
+            fmt_gql_type(&f.return_type)
+        ))?;
+        self.with_indent(|this| {
+            if let Some(lref) = &f.loader {
+                let key = if lref.key_is_self {
+                    format!("self.{}", lref.key_arg)
+                } else {
+                    lref.key_arg.clone()
+                };
+                this.line(format!("load {} (key: {})", lref.loader_name, key))?;
+            }
+            if let Some(body) = &f.resolve_body {
+                this.line("Resolve")?;
+                this.with_indent(|this| this.block(body))?;
+            } else if !f.default.is_null() {
+                this.line(format!("Default {}", f.default))?;
+            }
+            if let Some(role) = f.auth.as_ref().and_then(|a| a.role.as_ref()) {
+                this.line(format!("Auth role: {}", role))?;
+            }
+            if let Some(c) = &f.cache {
+                this.line(format!("Cache {:?}", c))?;
+            }
+            if let Some(t) = &f.transaction {
+                this.line(format!("Transaction {}", t))?;
+            }
+            if let Some(conn) = &f.connection_name {
+                this.line(format!("Connection {}", conn))?;
+            }
+            if let Some(reason) = &f.deprecated {
+                this.line(format!("Deprecated: {}", reason))?;
+            }
+            if !f.depends_on.is_empty() {
+                this.line(format!("DependsOn [{}]", f.depends_on.join(", ")))?;
+            }
             Ok(())
         })
     }
@@ -1135,6 +1275,20 @@ fn fmt_params(params: &[Param]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn fmt_gql_type(t: &GraphqlTypeRef) -> String {
+    let inner = if t.list {
+        let elem_suffix = if t.inner_non_null { "" } else { "?" };
+        format!("[{}{}]", t.name, elem_suffix)
+    } else {
+        t.name.clone()
+    };
+    if t.non_null {
+        inner
+    } else {
+        format!("{}?", inner)
+    }
 }
 
 fn fmt_method(m: HttpMethod) -> &'static str {

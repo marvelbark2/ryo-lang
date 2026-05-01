@@ -99,6 +99,12 @@ impl JitCache {
         flag_builder
             .set("opt_level", "speed")
             .map_err(|e| JitError::Setup(e.to_string()))?;
+        flag_builder
+            .set("enable_probestack", "false")
+            .map_err(|e| JitError::Setup(e.to_string()))?;
+        flag_builder
+            .set("preserve_frame_pointers", "false")
+            .map_err(|e| JitError::Setup(e.to_string()))?;
 
         let isa_builder =
             cranelift_native::builder().map_err(|e| JitError::Setup(e.to_string()))?;
@@ -158,7 +164,7 @@ impl JitCache {
         for fn_decl in &funcs.funcs {
             if !fn_decl.memo
                 && user_fn_ids.contains_key(&fn_decl.name)
-                && fn_decl.body.stmts.len() <= 5
+                && fn_decl.body.stmts.len() <= 8
             {
                 inlinable_fns.insert(
                     fn_decl.name.clone(),
@@ -174,6 +180,7 @@ impl JitCache {
         for fn_decl in &funcs.funcs {
             if let Some(&func_id) = user_fn_ids.get(&fn_decl.name) {
                 let is_direct = user_fn_arities.contains_key(&fn_decl.name);
+                let is_numeric = numeric_fns.contains(&fn_decl.name);
                 lowering::define_fn_body(
                     &mut module,
                     func_id,
@@ -185,6 +192,7 @@ impl JitCache {
                     &inlinable_fns,
                     is_direct,
                     &numeric_fns,
+                    is_numeric,
                 )?;
             }
         }
@@ -224,6 +232,7 @@ impl JitCache {
                 &inlinable_fns,
                 false, // route handlers keep generic signature
                 &numeric_fns,
+                false, // route handlers don't get numeric param seeding
             ) {
                 Ok(()) => {
                     route_fn_ids.insert(key, func_id);
@@ -269,6 +278,7 @@ impl JitCache {
                     &inlinable_fns,
                     false, // WS handlers keep generic signature
                     &numeric_fns,
+                    false, // WS handlers don't get numeric param seeding
                 ) {
                     Ok(()) => {
                         ws_handler_fn_ids.insert(key, func_id);

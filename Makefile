@@ -111,6 +111,9 @@ dev: fmt lint build-debug test-ryo  ## Full dev cycle: format → lint → build
 	@echo ""
 	@echo "✓ Dev cycle complete"
 
+docker:                            ## Build Docker image (usage: make docker FILE=tests/simple.ryo)
+	docker build -t ymasaoudi/ryo .
+
 # ─── Help ─────────────────────────────────────────────────────
 
 .PHONY: help

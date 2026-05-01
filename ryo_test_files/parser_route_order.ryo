@@ -1,0 +1,76 @@
+// Smoke test: route attributes can appear in ANY order.
+// Each variant below should parse identically to the canonical form.
+
+type LoginBody {
+  email: str,
+  password: str,
+}
+
+type AuthHeaders {
+  authorization: str,
+}
+
+type SessionCookies {
+  session: str,
+}
+
+event Tick {
+  ts: int,
+}
+
+middleware Logger {
+  next()
+}
+
+middleware Auth {
+  next()
+}
+
+server {
+  // 1. Canonical order
+  post "/login" timeout 5s max_body 4kb without [Auth] with { csrf: off } body: LoginBody (req) {
+    return json({ ok: true })
+  }
+
+  // 2. Reordered modifiers (max_body before timeout)
+  post "/a" max_body 4kb timeout 5s with { csrf: off } body: LoginBody (req) {
+    return json({ ok: true })
+  }
+
+  // 3. with{} before bare modifiers
+  post "/b" with { csrf: off } timeout 5s max_body 4kb body: LoginBody (req) {
+    return json({ ok: true })
+  }
+
+  // 4. without after with
+  post "/c" with { csrf: off } without [Auth] timeout 5s body: LoginBody (req) {
+    return json({ ok: true })
+  }
+
+  // 5. typed injections interleaved with modifiers
+  post "/d" body: LoginBody timeout 5s headers: AuthHeaders max_body 4kb cookies: SessionCookies with { csrf: off } (req) {
+    return json({ ok: true })
+  }
+
+  // 6. typed injections in reversed order
+  post "/e" cookies: SessionCookies headers: AuthHeaders body: LoginBody (req) {
+    return json({ ok: true })
+  }
+
+  // 7. with{} keys overlap-free with bare modifiers
+  get "/f" with { rate_limit: 100/min, auth: bearer, csrf: on } (req) {
+    return json({ ok: true })
+  }
+
+  // 8. SSE form with reordered heartbeat/timeout
+  get sse "/stream" timeout 30s heartbeat 15s events: Tick (req) {
+    return stream {
+      emit {"test": 123}
+    }
+  }
+
+  // 9. Prebuilt route (mutually exclusive with sse)
+  get prebuilt "/cached" timeout 5s {
+    return json({ ok: true })
+  }
+}

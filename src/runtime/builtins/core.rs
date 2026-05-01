@@ -108,16 +108,41 @@ pub fn call(b: Builtin, args: &[Value]) -> Option<Result<Value, String>> {
             }
         }
         Builtin::Secret => {
-            // For now, secrets are resolved the same way as env vars.
-            // Future: integrate with secret backends (Vault, AWS SSM, etc.)
+            // Resolution order (roadmap #85):
+            //   1. env var `<KEY>`                 — plain 12-factor
+            //   2. env var `<KEY>_FILE` → read file — Docker / k8s secrets
+            //   3. null
+            //
+            // The trailing newline of `<KEY>_FILE` contents is stripped so
+            // `printf 'x\n' > secret` yields the value `"x"`, which matches
+            // how Docker secrets land on disk.
             let key = match args.first().and_then(|v| v.as_str_val()) {
                 Some(k) => k.to_string(),
                 None => return Some(Err("secret() expects a string key".into())),
             };
-            match std::env::var(&key) {
-                Ok(val) => Some(Ok(Value::str(&val))),
-                Err(_) => Some(Ok(Value::null())),
+            if let Ok(val) = std::env::var(&key) {
+                return Some(Ok(Value::str(&val)));
             }
+            let file_key = format!("{key}_FILE");
+            if let Ok(path) = std::env::var(&file_key) {
+                match std::fs::read_to_string(&path) {
+                    Ok(mut contents) => {
+                        if contents.ends_with('\n') {
+                            contents.pop();
+                            if contents.ends_with('\r') {
+                                contents.pop();
+                            }
+                        }
+                        return Some(Ok(Value::str(&contents)));
+                    }
+                    Err(e) => {
+                        return Some(Err(format!(
+                            "secret('{key}'): cannot read {file_key}={path:?}: {e}"
+                        )));
+                    }
+                }
+            }
+            Some(Ok(Value::null()))
         }
         _ => None,
     }

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use crate::runtime::builtins::db::sqlite as sqlite_builtins;
 use crate::runtime::orm::sql;
 use crate::runtime::orm::{self, Condition, QueryBuilderState};
-use crate::runtime::value::{GcCell, RcStr, ResourceDef, StructInstance, Value};
+use crate::runtime::value::{GcCell, RcStr, ResourceDef, ResourceKind, StructInstance, Value};
 
 // ── Thread-local ORM statement cache ──────────────────────────
 //
@@ -474,7 +474,7 @@ fn orm_query_builder(args: &[Value]) -> Value {
 
     let state = QueryBuilderState::new(model_name);
     Value::resource(ResourceDef {
-        type_name: "QueryBuilder".into(),
+        kind: ResourceKind::QueryBuilder,
         fields: GcCell::new(HashMap::new()),
         handle: Arc::new(Mutex::new(Some(
             Box::new(state) as Box<dyn std::any::Any + Send>

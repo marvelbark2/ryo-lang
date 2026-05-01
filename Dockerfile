@@ -21,7 +21,13 @@
 # ── Stage 1: Build ────────────────────────────────────────────
 FROM rust:1.93-alpine AS builder
 
-RUN apk add --no-cache musl-dev pkgconfig openssl-dev openssl-libs-static perl make
+# Reproducible-build input (roadmap #82). CI sets this to the commit's
+# author timestamp; standalone `docker build` falls back to the Unix
+# epoch (0) so every local build is identical.
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+
+RUN apk add --no-cache musl-dev pkgconfig openssl-dev openssl-libs-static perl make git
 
 WORKDIR /build
 
@@ -30,14 +36,22 @@ COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && \
   echo 'fn main() {}' > src/main.rs && \
   echo '' > src/lib.rs && \
-  cargo build --release 2>/dev/null || true && \
+  cargo build --release --locked 2>/dev/null || true && \
   rm -rf src
 
-# Copy full source and build
+# Copy build.rs + source. `.git` is in .dockerignore, so build.rs's SHA
+# lookup will fall back to "unknown" unless the caller passes RYO_BUILD_SHA
+# via --build-arg (CI does this from the GitHub Actions context).
+ARG RYO_BUILD_SHA=unknown
+ENV RYO_BUILD_SHA_OVERRIDE=${RYO_BUILD_SHA}
+COPY build.rs ./
 COPY src/ src/
+COPY benches/ benches/
+COPY fuzz/ fuzz/
 
-# Build the real binary
-RUN cargo build --release && \
+# Build the real binary — --locked keeps Cargo.lock pinned so the output
+# is bit-for-bit reproducible across machines that share SOURCE_DATE_EPOCH.
+RUN cargo build --release --locked && \
   strip /build/target/release/ryo
 
 # ── Stage 2: Minimal runtime ─────────────────────────────────

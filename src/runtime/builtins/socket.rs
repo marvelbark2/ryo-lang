@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::runtime::value::{GcCell, ResourceDef, Value};
+use crate::runtime::value::{GcCell, ResourceDef, ResourceKind, Value};
 
 pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
@@ -29,7 +29,7 @@ fn call_connect(args: &[Value]) -> Option<Result<Value, String>> {
             fields.insert(Arc::from("connected"), Value::bool_(true));
 
             Some(Ok(Value::resource(ResourceDef {
-                type_name: "Socket".into(),
+                kind: ResourceKind::Socket,
                 fields: GcCell::new(fields),
                 handle: Arc::new(Mutex::new(Some(Box::new(stream) as Box<dyn Any + Send>))),
             })))

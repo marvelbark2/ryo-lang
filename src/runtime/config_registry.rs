@@ -191,6 +191,9 @@ pub fn clear() {
 pub fn shutdown_all() {
     // Close all SQLite config connections
     crate::runtime::builtins::db::sqlite::close_all_config_connections();
+    // Drop pooled Postgres + MySQL connections.
+    crate::runtime::builtins::db::postgres::close_all_config_pools();
+    crate::runtime::builtins::db::mysql::close_all_config_pools();
 
     // Clear per-kind in-memory resources
     let services = all_services();

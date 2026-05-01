@@ -1,4 +1,4 @@
-use crate::runtime::value::{GcCell, ResourceDef, Value};
+use crate::runtime::value::{GcCell, ResourceDef, ResourceKind, Value};
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -148,7 +148,7 @@ fn span_start(args: &[Value]) -> Option<Result<Value, String>> {
     };
 
     let resource = ResourceDef {
-        type_name: "Span".to_string(),
+        kind: ResourceKind::Span,
         handle: Arc::new(Mutex::new(Some(Box::new(span)))),
         fields: GcCell::new(HashMap::new()),
     };
@@ -1188,7 +1188,9 @@ fn parse_metric_key(key: &str) -> (&str, String) {
 // ═════════════════════════════════════════════════════════════════
 
 /// Initialize a per-signal exporter (traces, metrics, or logs).
-/// Currently logs the config; full signal routing is tracked as future work.
+/// For `metrics: prometheus({port: N})` this actually spins up the scrape HTTP
+/// listener; other signals currently only log the config (full per-signal
+/// routing is tracked as future work).
 pub fn init_signal_exporter(signal: &str, exporter: &crate::compiler::ast::TelemetryExporter) {
     let desc = match exporter {
         crate::compiler::ast::TelemetryExporter::Console => "console()".to_string(),
@@ -1202,6 +1204,11 @@ pub fn init_signal_exporter(signal: &str, exporter: &crate::compiler::ast::Telem
             format!("otlp_grpc(\"{}\")", cfg.endpoint)
         }
         crate::compiler::ast::TelemetryExporter::Prometheus(cfg) => {
+            // Only the metrics signal needs an HTTP scrape endpoint; binding it
+            // for traces/logs would just leak a port without serving anything.
+            if signal == "metrics" {
+                init_prometheus_endpoint(cfg.port);
+            }
             format!("prometheus({{port: {}}})", cfg.port)
         }
     };

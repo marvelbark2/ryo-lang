@@ -1,0 +1,70 @@
+// Multi-server example using local domains.
+//
+// Run:
+//   cargo run -- run examples/server/multi_servers_local_domains.ryo --host 127.0.0.1 --port 8080
+//
+// Local test options:
+// 1) Use curl Host header overrides (no /etc/hosts changes required)
+//    curl -i -H "Host: app.local.test" http://127.0.0.1:8080/
+//    curl -i -H "Host: api.local.test" http://127.0.0.1:8080/
+//    curl -i -H "Host: acme.tenant.local.test" http://127.0.0.1:8080/
+//    curl -i -H "Host: unknown.local.test" http://127.0.0.1:8080/
+//
+// 2) Optional /etc/hosts entries for browser testing:
+//    127.0.0.1 app.local.test api.local.test acme.tenant.local.test
+
+server ["app.local.test", "www.app.local.test"] {
+  security { mode: "web_app" }
+
+  get "/" (req) {
+    print(req)
+    return text("app host")
+  }
+
+  get "/health" {
+    return json({ ok: true, host: "app.local.test" })
+  }
+}
+
+server "api.local.test" {
+  security {
+    mode: "api"
+    cors {
+      enabled: true
+      allow_origins: ["http://app.local.test:8080"]
+      allow_methods: ["GET", "POST", "OPTIONS"]
+      allow_headers: ["Content-Type", "Authorization"]
+      allow_credentials: false
+      max_age: "5m"
+    }
+  }
+
+  get "/" {
+    return json({ service: "api", version: "v1" })
+  }
+
+  get "/users" {
+    return json([
+        { id: 1, name: "Alice" },
+        { id: 2, name: "Bob" }
+    ])
+  }
+}
+
+server "*.tenant.local.test" {
+  security { mode: "web_app" }
+
+  get "/" {
+    return text("tenant host")
+  }
+}
+
+server {
+  get "/" {
+    return text("unknown host", 404)
+  }
+
+  get "/*" {
+    return text("unknown host routes", 404)
+  }
+}

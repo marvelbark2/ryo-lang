@@ -560,3 +560,132 @@ fn security_csrf_exempt_path_must_be_absolute() {
     let err = resolve_listen_addr(&program, None, None).expect_err("exempt_paths must be absolute");
     assert!(err.contains("E_SERVER_SECURITY_CSRF_EXEMPT_PATH"), "{err}");
 }
+
+#[test]
+fn server_v2_duplicate_fallback_rejected() {
+    let (program, _) = compile_source(
+        r#"
+        server { get "/a" { return text("a") } }
+        server { get "/b" { return text("b") } }
+        "#,
+    );
+
+    let err = resolve_listen_addr(&program, None, None).expect_err("duplicate fallback must fail");
+    assert!(err.contains("RYO_SRV_002"), "{err}");
+}
+
+#[test]
+fn server_v2_duplicate_host_after_normalization_rejected() {
+    let (program, _) = compile_source(
+        r#"
+        server "EXAMPLE.com" { get "/a" { return text("a") } }
+        server "example.com." { get "/b" { return text("b") } }
+        "#,
+    );
+
+    let err =
+        resolve_listen_addr(&program, None, None).expect_err("duplicate normalized host must fail");
+    assert!(err.contains("RYO_SRV_001"), "{err}");
+}
+
+#[test]
+fn server_v2_invalid_host_and_wildcard_rejected() {
+    let (program_bad_literal, _) = compile_source(
+        r#"
+        server "https://example.com" { get "/" { return text("x") } }
+        "#,
+    );
+    let err = resolve_listen_addr(&program_bad_literal, None, None)
+        .expect_err("scheme in host should be rejected");
+    assert!(err.contains("RYO_SRV_003"), "{err}");
+
+    let (program_bad_wildcard, _) = compile_source(
+        r#"
+        server "api.*.example.com" { get "/" { return text("x") } }
+        "#,
+    );
+    let err = resolve_listen_addr(&program_bad_wildcard, None, None)
+        .expect_err("invalid wildcard should be rejected");
+    assert!(err.contains("RYO_SRV_005"), "{err}");
+}
+
+#[test]
+fn server_v2_empty_host_array_rejected() {
+    let (program, _) = compile_source(
+        r#"
+        server [] { get "/" { return text("x") } }
+        "#,
+    );
+    let err = resolve_listen_addr(&program, None, None).expect_err("empty host array should fail");
+    assert!(err.contains("RYO_SRV_004"), "{err}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn server_v2_host_matching_exact_wildcard_and_fallback() {
+    let src = r#"
+        server "api.example.com" {
+            get "/who" { return text("api") }
+        }
+
+        server "*.tenant.example.com" {
+            get "/who" { return text("tenant") }
+        }
+
+        server {
+            get "/who" { return text("fallback") }
+        }
+    "#;
+
+    with_server(src, false, |addr| async move {
+        let api =
+            send_http_request(addr, "GET", "/who", &[("Host", "api.example.com")], None).await;
+        assert_eq!(api.status, 200);
+        assert_eq!(api.body, "api");
+
+        let tenant = send_http_request(
+            addr,
+            "GET",
+            "/who",
+            &[("Host", "acme.tenant.example.com")],
+            None,
+        )
+        .await;
+        assert_eq!(tenant.status, 200);
+        assert_eq!(tenant.body, "tenant");
+
+        let fallback = send_http_request(
+            addr,
+            "GET",
+            "/who",
+            &[("Host", "unknown.example.net")],
+            None,
+        )
+        .await;
+        assert_eq!(fallback.status, 200);
+        assert_eq!(fallback.body, "fallback");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn server_v2_unknown_host_without_fallback_returns_unknown_host_404() {
+    let src = r#"
+        server "api.example.com" {
+            get "/who" { return text("api") }
+        }
+    "#;
+
+    with_server(src, false, |addr| async move {
+        let resp = send_http_request(
+            addr,
+            "GET",
+            "/who",
+            &[("Host", "unknown.example.net")],
+            None,
+        )
+        .await;
+        assert_eq!(resp.status, 404);
+        assert_eq!(resp.body, "unknown host");
+    })
+    .await;
+}

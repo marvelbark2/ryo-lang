@@ -244,7 +244,13 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         }
 
         // __encoding_json_decode(s) → Ryo value
+        //
+        // Enforces the same 32-level depth cap as the server body parser
+        // (roadmap #62). This is the only JSON-from-string entry point users
+        // can reach directly, and deeply nested input that walks the AST is a
+        // cheap way to burn CPU / blow the stack in downstream handlers.
         "__encoding_json_decode" => {
+            const MAX_JSON_DECODE_DEPTH: usize = 32;
             let s = match get_str(args, 0, "__encoding_json_decode") {
                 Ok(s) => s,
                 Err(e) => return Some(Err(e)),
@@ -252,7 +258,15 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             Some(
                 serde_json::from_str::<serde_json::Value>(&s)
                     .map_err(|e| format!("json_decode: {e}"))
-                    .map(|v| json_value_to_ryo(&v)),
+                    .and_then(|v| {
+                        if json_value_depth(&v) > MAX_JSON_DECODE_DEPTH {
+                            Err(format!(
+                                "json_decode: nesting exceeds {MAX_JSON_DECODE_DEPTH} levels"
+                            ))
+                        } else {
+                            Ok(json_value_to_ryo(&v))
+                        }
+                    }),
             )
         }
 
@@ -378,5 +392,14 @@ fn json_value_to_ryo(v: &serde_json::Value) -> Value {
         serde_json::Value::String(s) => Value::str(s),
         serde_json::Value::Array(arr) => Value::list(arr.iter().map(json_value_to_ryo).collect()),
         serde_json::Value::Object(obj) => json_map_to_ryo(obj),
+    }
+}
+
+/// Nesting depth of a parsed JSON value (scalar = 0).
+fn json_value_depth(v: &serde_json::Value) -> usize {
+    match v {
+        serde_json::Value::Array(a) => 1 + a.iter().map(json_value_depth).max().unwrap_or(0),
+        serde_json::Value::Object(o) => 1 + o.values().map(json_value_depth).max().unwrap_or(0),
+        _ => 0,
     }
 }

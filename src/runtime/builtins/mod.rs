@@ -376,6 +376,14 @@ define_builtins! {
             sig: "secret(key)",
             ret: "str | null",
         },
+        Migrate => {
+            name: "migrate",
+            arity: (1, 2),
+            reserved: true,
+            doc: "**migrate**(database, dir?) — Run pending SQL migrations from `dir` (default `./migrations`) against the given `database` config service. SQLite + Postgres supported; MySQL pending.",
+            sig: "migrate(database, dir?)",
+            ret: "null",
+        },
     }
 }
 
@@ -388,6 +396,7 @@ const PREFIXED_BUILTINS: &[&str] = &[
     "__socket_",
     "__sqlite_",
     "__pg_",
+    "__mysql_",
     "__orm_",
     "__time_",
     "__file_",
@@ -468,6 +477,9 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
             // ── Config helpers ──────────────────────────────────────────
             Builtin::Env | Builtin::Secret => core::call(b, args),
 
+            // ── Database migrations ─────────────────────────────────────
+            Builtin::Migrate => Some(handle_migrate(args).await),
+
             // ── Pipeline builtins / stubs — not dispatched here ─────────
             _ => None,
         };
@@ -488,6 +500,9 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
     }
     if name.starts_with("__pg_") {
         return db::postgres::call(name, args).await;
+    }
+    if name.starts_with("__mysql_") {
+        return db::mysql::call(name, args).await;
     }
     if name.starts_with("__orm_") {
         return orm::call(name, args).await;
@@ -527,3 +542,97 @@ pub fn is_builtin(name: &str) -> bool {
 pub fn is_reserved_builtin(name: &str) -> bool {
     Builtin::from_name(name).is_some_and(|b| b.is_reserved())
 }
+
+// ─── migrate(database, dir?) implementation ─────────────────────────────────
+
+/// Run pending SQL migrations against a `database` config service.
+///
+/// Resolves the (kind, config_name) pair from a `ConfigServiceNs` /
+/// `ConfigServiceClient` resource argument, derives a connection URL from the
+/// registered [`ConfigService`], then delegates to [`crate::migrate::up`].
+///
+/// SQLite uses a file path; Postgres uses a `postgres://` URL; MySQL is not
+/// yet supported by the migration tool and returns `E-MIG-005`.
+async fn handle_migrate(args: &[Value]) -> Result<Value, String> {
+    let res = args
+        .first()
+        .and_then(|v| v.as_resource())
+        .ok_or_else(|| {
+            "migrate(database, dir?) — expected a config service resource (e.g. `database`)"
+                .to_string()
+        })?;
+
+    // Resolve (kind, config_name) from either ConfigServiceNs or ConfigServiceClient.
+    let (kind, config_name) = {
+        let fields = res.fields.lock().unwrap();
+        let kind = fields
+            .get("kind")
+            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            .unwrap_or_default();
+        let name = fields
+            .get("config_name")
+            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+            .unwrap_or_else(|| "default".to_string());
+        (kind, name)
+    };
+
+    if kind != "database" {
+        return Err(format!(
+            "E-MIG-001: migrate() expected a `database` resource but got `{kind}`"
+        ));
+    }
+
+    let svc = crate::runtime::config_registry::get(&kind, &config_name).ok_or_else(|| {
+        format!(
+            "E-MIG-002: no `database` config named '{config_name}' registered. \
+             Did you forget `config database {} {{ ... }}`?",
+            if config_name == "default" {
+                String::new()
+            } else {
+                config_name.clone()
+            }
+        )
+    })?;
+
+    let dir: String = args
+        .get(1)
+        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+        .unwrap_or_else(|| "./migrations".to_string());
+
+    let driver = svc.driver().unwrap_or("sqlite").to_string();
+    let url: String = match driver.as_str() {
+        "sqlite" => svc
+            .get_str("path")
+            .or_else(|| svc.get_str("url"))
+            .unwrap_or(":memory:")
+            .to_string(),
+        "postgres" => crate::runtime::builtins::db::postgres::build_pg_url(&svc)
+            .map_err(|e| format!("E-MIG-003: {e}"))?,
+        "mysql" => {
+            return Err(
+                "E-MIG-005: migrations against driver='mysql' are not yet supported. \
+                 Open an issue or run migrations manually for now."
+                    .to_string(),
+            );
+        }
+        other => {
+            return Err(format!(
+                "E-MIG-004: unknown database driver '{other}' for migration"
+            ));
+        }
+    };
+
+    // Run migrations in a blocking task so we don't tie up the async runtime
+    // (the `migrate::up` path is sync and may spin up its own runtime for PG).
+    let url_owned = url;
+    let dir_owned = dir;
+    let result = tokio::task::spawn_blocking(move || {
+        crate::migrate::up(&dir_owned, Some(&url_owned), false)
+    })
+    .await
+    .map_err(|e| format!("E-MIG-006: migrate task join error: {e}"))?;
+
+    result.map_err(|e| format!("E-MIG-007: {e}"))?;
+    Ok(Value::null())
+}
+

@@ -13,10 +13,12 @@ store Counter {
 
   action increment() {
     count = count + 1
+    return count
   }
 
   action decrement() {
     count = count - 1
+    return count
   }
 
   action add(n: num) {
@@ -77,14 +79,12 @@ server {
   }
 
   get "/increment" {
-    state.counter.increment()
-    let val = state.counter.get()
+    let val = state.counter.increment()
     return json({ count: val })
   }
 
   get "/decrement" {
-    state.counter.decrement()
-    let val = state.counter.get()
+    let val = state.counter.decrement()
     return json({ count: val })
   }
 
@@ -114,23 +114,23 @@ server {
     return html {
       <h1>Todos (${state.todos.count()})</h1>
       <ul>
-      {
-        for item in items {
-          <li>
-          {
-            if item.done {
-              <s>${item.title}</s>
-            } else {
-              <span>${item.title}</span>
-            }
+        {
+          for item in items {
+            <li>
+              {
+                if item.done {
+                  <s>${item.title}</s>
+                } else {
+                  <span>${item.title}</span>
+                }
+              }
+            </li>
           }
-          </li>
         }
-      }
       </ul>
       <form method="post" action="/todos">
-      <input type="text" name="title" placeholder="New todo" />
-      <button type="submit">Add</button>
+        <input type="text" name="title" placeholder="New todo" />
+        <button type="submit">Add</button>
       </form>
     }
   }
@@ -143,23 +143,23 @@ server {
     return html {
       <h1>Todos (${state.todos.count()})</h1>
       <ul>
-      {
-        for item in items {
-          <li>
-          {
-            if item.done {
-              <s>${item.title}</s>
-            } else {
-              <span>${item.title}</span>
-            }
+        {
+          for item in items {
+            <li>
+              {
+                if item.done {
+                  <s>${item.title}</s>
+                } else {
+                  <span>${item.title}</span>
+                }
+              }
+            </li>
           }
-          </li>
         }
-      }
       </ul>
       <form method="post" action="/todos">
-      <input type="text" name="title" placeholder="New todo" />
-      <button type="submit">Add</button>
+        <input type="text" name="title" placeholder="New todo" />
+        <button type="submit">Add</button>
       </form>
     }
   }
@@ -172,23 +172,23 @@ server {
     return html {
       <h1>Todos (${state.todos.count()})</h1>
       <ul>
-      {
-        for item in items {
-          <li>
-          {
-            if item.done {
-              <s>${item.title}</s>
-            } else {
-              <span>${item.title}</span>
-            }
+        {
+          for item in items {
+            <li>
+              {
+                if item.done {
+                  <s>${item.title}</s>
+                } else {
+                  <span>${item.title}</span>
+                }
+              }
+            </li>
           }
-          </li>
         }
-      }
       </ul>
       <form method="post" action="/todos">
-      <input type="text" name="title" placeholder="New todo" />
-      <button type="submit">Add</button>
+        <input type="text" name="title" placeholder="New todo" />
+        <button type="submit">Add</button>
       </form>
     }
   }

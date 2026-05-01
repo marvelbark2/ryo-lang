@@ -1,0 +1,284 @@
+// ─── GraphQL + Actor-Model Stores — Spec-Aligned Example ────────────────
+//
+// Single source of truth: the three stores below (UsersStore, PostsStore,
+// CommentsStore). They are actor-model native — each store owns its
+// `let` state, exposes `query` reads (no mutation) and `action` writes,
+// and is reached through `state.<name>.<method>(...)` from any handler.
+//
+// REST routes /api/* expose this state through the actor dispatch.
+//
+// GraphQL note: top-level fields whose `resolve { return ... }` body is
+// not a JSON literal are evaluated ONCE at server startup against the
+// live state (see `[graphql] state hydration` in the server bootstrap).
+// This means stores are the genuine source of truth for both REST
+// (live) and GraphQL (snapshot at boot).
+//
+// CSRF is disabled so the companion .rest file can POST without a token.
+// Production deployments SHOULD keep CSRF enabled.
+//
+// Run:
+//   cargo run -- run ryo_test_files/graphql_test.ryo
+// Then exercise:
+//   ryo_test_files/graphql_test.rest
+// ────────────────────────────────────────────────────────────────────────
+
+// ── Stores: single source of truth ───────────────────────────────────────
+
+store UsersStore {
+  let users = [
+    { id: "u1", name: "Alice", email: "alice@example.com" },
+    { id: "u2", name: "Bob",   email: "bob@example.com" }
+  ]
+
+  query all() {
+    return users
+  }
+
+  query by_id(id: str) {
+    for u in users {
+      if u.id == id {
+        return u
+      }
+    }
+    return null
+  }
+
+  action add(id: str, name: str, email: str) {
+    users.push({ id: id, name: name, email: email })
+  }
+}
+
+// Flat list of posts; `author_id` carries the relation. Avoids the
+// runtime's current map[string-key] indexing limitation and matches
+// the canonical actor-store pattern used elsewhere in the repo.
+store PostsStore {
+  let posts = [
+    {
+      id: "p1",
+      author_id: "u1",
+      title: "Hello, GraphQL",
+      body: "This post came from PostsStore(u1)",
+      author: { id: "u1", name: "Alice", email: "alice@example.com" }
+    },
+    {
+      id: "p2",
+      author_id: "u2",
+      title: "Shipping Faster",
+      body: "This post came from PostsStore(u2)",
+      author: { id: "u2", name: "Bob", email: "bob@example.com" }
+    }
+  ]
+
+  query all() {
+    return posts
+  }
+
+  query by_user(user_id: str) {
+    let out = []
+    for p in posts {
+      if p.author_id == user_id {
+        out.push(p)
+      }
+    }
+    return out
+  }
+}
+
+store CommentsStore {
+  let comments = [
+    {
+      id: "c1",
+      user_id: "u1",
+      body: "First!",
+      author: { id: "u1", name: "Alice", email: "alice@example.com" }
+    },
+    {
+      id: "c2",
+      user_id: "u1",
+      body: "Hi there",
+      author: { id: "u1", name: "Alice", email: "alice@example.com" }
+    },
+    {
+      id: "c3",
+      user_id: "u2",
+      body: "Nice post",
+      author: { id: "u2", name: "Bob", email: "bob@example.com" }
+    }
+  ]
+
+  query all() {
+    return comments
+  }
+
+  query by_user(user_id: str) {
+    let out = []
+    for c in comments {
+      if c.user_id == user_id {
+        out.push(c)
+      }
+    }
+    return out
+  }
+
+  // Caller supplies the new id (e.g. "c4"). Keeps the action total and
+  // dependency-free — exactly the pattern an actor handler should follow.
+  action add(user_id: str, id: str, body: str, author_name: str) {
+    comments.push( {
+        id: id,
+        user_id: user_id,
+        body: body,
+        author: { id: user_id, name: author_name, email: "" }
+    })
+  }
+}
+
+// ── Server ───────────────────────────────────────────────────────────────
+
+server {
+  state {
+    users = UsersStore()
+    posts = PostsStore()
+    comments = CommentsStore()
+  }
+
+  static "/ryo_test_files/public"
+
+  security {
+    csrf {
+      enabled: false
+    }
+  }
+
+  get "/health" {
+    return json({ ok: true, service: "graphql-loader-test" })
+  }
+
+  // ── GraphQL surface ─────────────────────────────────────────────────────
+  //
+  // Top-level `query users` and `query comments_by_user`/`posts_by_user`
+  // (via loaders below) read from the actor stores. The literal data was
+  // moved into the stores; the GraphQL layer captures a snapshot at
+  // server boot so the executor can stay sync. Live per-request resolution
+  // is the next milestone.
+
+  graphql "/graphql" {
+
+    limits {
+      max_depth: 10
+      max_complexity: 1000
+      max_aliases: 50
+      max_tokens: 5000
+      timeout_ms: 5000
+    }
+
+    introspection {
+      enabled: true
+    }
+
+    enum PostStatus {
+      DRAFT = "draft"
+      PUBLISHED = "published"
+      ARCHIVED = "archived"
+    }
+
+    input NewComment {
+      post_id: ID
+      body: str
+    }
+
+    // Loaders source their per-key data from the actor stores. The
+    // resolve body returns a map keyed by user_id; the values come from
+    // store methods. The whole map is captured ONCE at server boot via
+    // the GraphQL state-hydration bridge — exactly like top-level
+    // `query users` above.
+    loader UserPosts: [Post] {
+      key: ID
+      resolve {
+        print("Resolving UserPosts loader at boot...")
+        return {
+          u1: state.posts.by_user("u1"),
+          u2: state.posts.by_user("u2")
+        }
+      }
+    }
+
+    loader UserComments: [Comment] {
+      key: ID
+      resolve {
+        return {
+          u1: state.comments.by_user("u1"),
+          u2: state.comments.by_user("u2")
+        }
+      }
+    }
+
+    object User {
+      field id: ID
+      field name: str
+      field email: str
+      field posts: [Post] {
+        load UserPosts {
+          key: self.id
+        }
+      }
+    }
+
+    object Comment {
+      field id: ID
+      field body: str
+      field author: User
+    }
+
+    object Post {
+      field id: ID
+      field title: str
+      field body: str
+      field status: PostStatus
+      field author: User
+    }
+
+    query {
+      health: str = "ok"
+      version: num = 2
+    }
+
+    // Reads from UsersStore at boot via the new state-hydration bridge.
+    query users: [User] {
+      resolve {
+        return state.users.all()
+      }
+    }
+
+    query comments_by_user(user_id: ID): [Comment] {
+      complexity {
+        base: 5
+      }
+      load UserComments {
+        key: user_id
+      }
+    }
+
+    query posts_by_user(user_id: ID): [Post] {
+      load UserPosts {
+        key: user_id
+      }
+    }
+
+    mutation add_comment(post_id: ID, body: str): Comment {
+      resolve {
+        const item = {
+          id: "c-new",
+          body: "Stub mutation: arguments are validated; resolver is static in v0.",
+          author: { id: "u1", name: "Alice", email: "alice@example.com" }
+        }
+
+        state.comments.add(item.author.id, item.id, item.body, item.author.name)
+        return item
+      }
+    }
+
+    mutation {
+      ping: bool = true
+    }
+  }
+}

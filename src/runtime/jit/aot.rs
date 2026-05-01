@@ -105,6 +105,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
                 &inlinable_fns,
                 false, // AOT: generic signature for exported symbols
                 &empty_numeric,
+                false,
             ) {
                 Ok(()) => {}
                 Err(JitError::Unsupported(_)) => {
@@ -141,6 +142,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             &inlinable_fns,
             false, // AOT: generic signature for exported symbols
             &empty_numeric,
+            false,
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {

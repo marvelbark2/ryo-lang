@@ -8,7 +8,7 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-hyper = { version = "1", features = ["http1", "server"] }
+hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["server", "tokio"] }
 http-body-util = "0.1"
 futures-util = "0.3"
@@ -18,7 +18,9 @@ bytes = "1"
 clap = { version = "4", features = ["derive"] }
 chrono = "0.4"
 sqlite = { version = "0.37", features = ["bundled"] }
-serde_json = "1"
+# preserve_order: GraphQL responses must mirror selection-set order
+# (spec §6.4.4); without this flag serde_json's Map is BTreeMap.
+serde_json = { version = "1", features = ["preserve_order"] }
 url = "2"
 tokio-tungstenite = "0.26"
 sha1 = "0.10"
@@ -40,21 +42,29 @@ bumpalo = "3"
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 postgres-types = { version = "0.2", features = ["with-serde_json-1"] }
 deadpool-postgres = "0.14"
+mysql_async = { version = "0.34", default-features = false, features = [
+  "minimal",
+] }
 libc = "0.2"
 tempfile = "3"
 reqwest = { version = "0.12", features = ["json"] }
+aws-config = "1"
+aws-credential-types = "1"
+aws-sdk-s3 = "1"
 lettre = { version = "0.11", features = ["tokio1", "tokio1-native-tls"] }
 lsp-server = "0.7"
 lsp-types = "0.97"
 serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+colored = "2.1"
+rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pemfile = "2"
+tokio-rustls = "0.26"
 
 [dev-dependencies]
 proptest = "1"
 criterion = { version = "0.5", features = ["html_reports"] }
 
-[[bench]]
-name = "regression"
-harness = false
 
 [features]
 trace = []

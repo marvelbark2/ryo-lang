@@ -1,5 +1,5 @@
 use ryo::runtime::builtins::{call_builtin as call_builtin_async, is_builtin};
-use ryo::runtime::value::Value;
+use ryo::runtime::value::{ResourceKind, Value};
 
 fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     futures::executor::block_on(call_builtin_async(name, args))
@@ -493,7 +493,7 @@ fn sqlite_open_close() {
         .unwrap()
         .unwrap();
     let res = db.as_resource().expect("should be a Resource");
-    assert_eq!(res.type_name, "Database");
+    assert_eq!(res.kind, ResourceKind::SqliteDatabase);
 
     let closed = call_builtin("__sqlite_close", &[db]).unwrap().unwrap();
     assert!(closed.is_null());
@@ -512,7 +512,10 @@ fn sqlite_prepare_and_finalize() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(create_stmt.as_resource().unwrap().type_name, "Statement");
+    assert_eq!(
+        create_stmt.as_resource().unwrap().kind,
+        ResourceKind::SqliteStatement
+    );
 
     call_builtin("__sqlite_run", &[create_stmt.clone(), Value::list(vec![])])
         .unwrap()

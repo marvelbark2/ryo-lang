@@ -1,0 +1,242 @@
+name: Release
+
+# Builds signed binaries + a CycloneDX SBOM for every tag matching `v*.*.*`.
+# Roadmap items #68 (SBOM), #69 (signed binaries).
+#
+# Triggers only on annotated tags so the `workflow_dispatch` escape hatch is
+# available for dry-runs without publishing.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build + sign + upload as artifacts, but do not create a GitHub Release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write     # create releases
+  id-token: write     # cosign OIDC (Sigstore keyless signing) — #69
+  attestations: write # SLSA-style provenance
+  packages: write     # push Docker image to GHCR — #80
+
+jobs:
+  # ─── Build release binary per target ───────────────────────
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Install cross-linker (aarch64-linux)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      # Reproducible-build support (roadmap #82). The commit's author timestamp
+      # is a deterministic source for `build.rs` to embed via `RYO_BUILD_EPOCH`,
+      # and Cargo honors it when stamping archive members.
+      - name: Compute SOURCE_DATE_EPOCH
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+
+      - name: Build release
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} --bin ryo
+          mkdir -p dist
+          src_bin="target/${{ matrix.target }}/release/ryo"
+          out="dist/ryo-${{ matrix.target }}"
+          cp "$src_bin" "$out"
+          # Canonical sha256 alongside the artifact.
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sha256sum "$out" > "$out.sha256"
+          else
+            shasum -a 256 "$out" > "$out.sha256"
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryo-${{ matrix.target }}
+          path: |
+            dist/ryo-${{ matrix.target }}
+            dist/ryo-${{ matrix.target }}.sha256
+
+  # ─── CycloneDX SBOM (roadmap #68) ──────────────────────────
+  sbom:
+    name: CycloneDX SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-cyclonedx
+        run: cargo install cargo-cyclonedx --locked
+
+      - name: Generate SBOM (JSON + XML)
+        run: |
+          mkdir -p dist
+          cargo cyclonedx --format json --override-filename ryo-sbom
+          cargo cyclonedx --format xml  --override-filename ryo-sbom
+          mv ryo-sbom.cdx.json dist/
+          mv ryo-sbom.cdx.xml  dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: dist/ryo-sbom.cdx.*
+
+  # ─── Sign + publish (roadmap #69) ──────────────────────────
+  release:
+    name: Sign + publish
+    needs: [build, sbom]
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-raw
+
+      - name: Flatten artifacts
+        run: |
+          mkdir -p dist
+          find dist-raw -type f -exec cp -t dist {} +
+          ls -la dist
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Keyless sign each binary (Sigstore)
+        env:
+          COSIGN_YES: "true"
+        run: |
+          for f in dist/ryo-*; do
+            case "$f" in
+              *.sha256|*.sig|*.pem|*.cdx.*) continue ;;
+            esac
+            cosign sign-blob \
+              --bundle "${f}.cosign.bundle" \
+              --output-certificate "${f}.pem" \
+              --output-signature "${f}.sig" \
+              "$f"
+          done
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: |
+            dist/ryo-*
+            dist/ryo-sbom.cdx.*
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ryo-*
+            dist/ryo-sbom.cdx.*
+          generate_release_notes: true
+          body: |
+            Signed release artifacts for ${{ github.ref_name }}.
+
+            **Verify a binary** (replace `<target>`):
+
+            ```bash
+            cosign verify-blob \
+              --certificate ryo-<target>.pem \
+              --signature   ryo-<target>.sig \
+              --certificate-identity-regexp 'https://github.com/${{ github.repository }}/' \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              ryo-<target>
+            ```
+
+            **SBOM:** `ryo-sbom.cdx.json` / `ryo-sbom.cdx.xml` (CycloneDX 1.5).
+
+  # ─── Docker multi-arch image (roadmap #80/#81/#83) ─────────
+  #
+  # Pushes to GHCR with three tags per release:
+  #   ghcr.io/<owner>/ryo:<semver>        # e.g. 0.1.3 — immutable
+  #   ghcr.io/<owner>/ryo:<major>.<minor> # e.g. 0.1 — tracks latest patch
+  #   ghcr.io/<owner>/ryo:latest          # tracks the newest stable tag only
+  #
+  # `latest` is deliberately last in the list so dry-runs don't race it.
+  docker:
+    name: Docker multi-arch publish
+    needs: [build, sbom]
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute SOURCE_DATE_EPOCH
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+
+      - name: Derive tags
+        id: tags
+        run: |
+          ref="${GITHUB_REF_NAME#v}"          # e.g. v0.1.3 -> 0.1.3
+          minor="$(echo "$ref" | cut -d. -f1-2)"
+          {
+            echo "full=$ref"
+            echo "minor=$minor"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build + push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+            RYO_BUILD_SHA=${{ github.sha }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/ryo:${{ steps.tags.outputs.full }}
+            ghcr.io/${{ github.repository_owner }}/ryo:${{ steps.tags.outputs.minor }}
+            ghcr.io/${{ github.repository_owner }}/ryo:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.full }}
+            org.opencontainers.image.created=${{ env.SOURCE_DATE_EPOCH }}

@@ -264,12 +264,18 @@ pub async fn send_http_request(
     };
 
     let body = body.unwrap_or("");
+    let has_host = headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"));
     let mut request = format!(
-        "{} {} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: {}\r\n",
+        "{} {} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n",
         method,
         target,
         body.len()
     );
+    if !has_host {
+        request.push_str("Host: 127.0.0.1\r\n");
+    }
     for (name, value) in headers {
         request.push_str(name);
         request.push_str(": ");

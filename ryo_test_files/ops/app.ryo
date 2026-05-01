@@ -1,0 +1,1749 @@
+// ─── Ryo Ops - Release & Incident Management ────────────────────────────────
+//
+// An internal operations app that dogfoods Ryo's production web surfaces:
+//
+//   • config database  → Postgres URL from env (DATABASE_URL)
+//   • config storage   → local disk (artifact + incident-evidence root)
+//   • migrate(database) on lifecycle "on start" → versioned SQL migrations
+//   • telemetry { }    → auto-instruments every route + DB call (no Logger MW)
+//   • Multi-server     → ops UI  +  JSON API  +  fallback
+//   • Sessions         → Argon2id + session cookies + CSRF token
+//   • RBAC             → viewer / engineer / admin
+//   • File uploads     → typed multipart + storage.write streaming
+//   • SSE              → release / deployment / incident updates
+//   • Audit log        → every write recorded with actor + request_id
+//
+// Run:
+//   docker compose -f ryo_test_files/ops/docker-compose.yaml up -d
+//   cp ryo_test_files/ops/.env.example ryo_test_files/ops/.env
+//   cargo run -- run ryo_test_files/ops/app.ryo \
+//     --config ryo_test_files/ops/config.yaml
+//
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { argon2_hash, argon2_verify } from "std/hash"
+import { sha256 }                     from "std/crypto"
+
+// ─── Config services ─────────────────────────────────────────────────────────
+
+config database {
+  driver: "postgres"
+  url: env("DATABASE_URL")
+  pool {
+    min: 2
+    max: 20
+    idle_timeout_secs: 600
+  }
+  connect_timeout_secs: 10
+  query_timeout_secs: 15
+}
+
+config storage {
+  driver: "local"
+  path: "./ops_storage"
+}
+
+// ─── SSE event surface ──────────────────────────────────────────────────────
+
+event OpsEvent {
+  event_type:  str
+  entity_id:   num
+  summary:     str
+  actor_email: str
+  occurred_at: str
+
+  on (e) {
+    log.info("ops-event", {
+        event_type:  e.event_type,
+        entity_id:   e.entity_id,
+        actor_email: e.actor_email
+    })
+  }
+}
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+type LoginBody         { email: str, password: str }
+type ReleaseBody       { version: str, git_sha: str, title: str, notes_md: str? }
+type DeploymentBody    { release_id: num, environment_id: num, summary: str? }
+type IncidentBody      { title: str, severity: str, release_id: num?, deployment_id: num? }
+type IncidentEventBody { event_type: str, body_md: str }
+type CheckRunBody      { check_key: str, status: str, evidence_md: str? }
+
+// Multipart upload bodies - Ryo materializes upload values from multipart/form-data.
+type ArtifactUpload    { artifacts: [upload] }
+type EvidenceUpload    { attachments: [upload] }
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+fn make_token(seed) {
+  let ts = clock()
+  return sha256($"ryo-ops:{seed}:{ts}")
+}
+
+fn parse_cookie(raw_cookie, key) {
+  if raw_cookie == null { return null }
+  let parts = raw_cookie.split(";")
+  for part in parts {
+    let t = part.trim()
+    if t.starts_with(key + "=") {
+      let eq = t.index_of("=")
+      return t.slice(eq + 1, t.len())
+    }
+  }
+  return null
+}
+
+fn parse_session_cookie(raw_cookie) {
+  let raw_cookie = parse_cookie(raw_cookie, "ryo_ops_session")
+  return raw_cookie
+}
+
+fn parse_csrf_cookie(raw_cookie) {
+  let session = parse_cookie(raw_cookie, "__csrf")
+  return { session: session }
+}
+
+
+
+fn get_session_user(raw_token) {
+  if raw_token == null { return null }
+  let h = sha256(raw_token)
+  let rows = database.query("SELECT u.id, u.email, u.role, u.is_disabled, s.csrf_token_hash FROM   sessions s JOIN   users u ON u.id = s.user_id WHERE  s.token_hash = $1 AND    s.expires_at > NOW()", [h])
+  if rows.len() == 0 { return null }
+  let u = rows.first()
+  if u.is_disabled == true { return null }
+  return u
+}
+
+fn audit(actor_id, scope_type, scope_id, action) {
+  database.execute(
+    "INSERT INTO audit_log (actor_user_id, scope_type, scope_id, action) VALUES ($1, $2, $3, $4)",
+    [actor_id, scope_type, scope_id, action]
+  )
+  metric.counter("ops.audit_writes").inc()
+}
+
+fn valid_severity(sev) {
+  return sev == "sev1" || sev == "sev2" || sev == "sev3"
+}
+
+fn valid_check_status(s) {
+  return s == "pass" || s == "fail" || s == "waived"
+}
+
+fn role_at_least(user, want) {
+  // viewer < engineer < admin
+  if user.role == "admin" { return true }
+  if user.role == "engineer" { return want != "admin" }
+  return want == "viewer"
+}
+
+// Seed default admin if no users exist (idempotent first-boot bootstrap).
+fn ensure_admin_seed() {
+  let count = database.query("SELECT id FROM users LIMIT 1", [])
+  if count.len() == 0 {
+    let pw = argon2_hash("admin")
+    database.execute(
+      "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)",
+      ["admin@ops.internal", pw, "admin"]
+    )
+    log.warn("Seeded default admin", { email: "admin@ops.internal" })
+  }
+}
+
+fn OpsLayout(title, page, user_email, user_role, csrf, children) {
+  return html {
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${title}</title>
+        <link rel="stylesheet" href="/public/ops/ops.css" />
+        <script src="/public/ops/ops.js"></script>
+      </head>
+      <body data-page={page} data-user-email={user_email ?? ""} data-user-role={user_role ?? ""} data-csrf={csrf ?? ""}>
+        ${children}
+      </body>
+    </html>
+  }
+}
+
+fn AppPage(title, page, user_email, user_role, csrf, children) {
+  return html {
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${title} - Ryo Ops</title>
+        <link rel="stylesheet" href="/public/ops/ops.css" />
+        <script src="/public/ops/ops.js"></script>
+      </head>
+      <body data-page={page} data-user-email={user_email ?? ""} data-user-role={user_role ?? ""} data-csrf={csrf ?? ""}>
+        <div class="app-layout">
+          <nav class="sidebar">
+            <div class="sidebar-brand">
+              <p class="brand-name">RYO OPS</p>
+              <p class="brand-host">ops.company.internal</p>
+            </div>
+            <ul class="nav-links">
+              <li><a href="/app/ui" class="nav-link" data-section="dashboard">Dashboard</a></li>
+              <li><a href="/app/releases" class="nav-link" data-section="releases">Releases</a></li>
+              <li><a href="/app/deployments" class="nav-link" data-section="deployments">Deployments</a></li>
+              <li><a href="/app/incidents" class="nav-link" data-section="incidents">Incidents</a></li>
+              <li><a href="/app/audit" class="nav-link" data-section="audit">Audit Log</a></li>
+              <li><a href="/app/health" class="nav-link" data-section="health">Health</a></li>
+            </ul>
+            <div class="sidebar-foot">
+              <p class="user-name">${user_email}</p>
+              <span class="role-tag">${user_role}</span>
+              <button id="logout-button" type="button" class="ghost small">Sign Out</button>
+            </div>
+          </nav>
+          <main class="page-main">
+            ${children}
+          </main>
+        </div>
+      </body>
+    </html>
+  }
+}
+
+fn Badge(status) {
+  if status == null { return html {<span class='badge badge-unknown'>-</span>} }
+  return html {<span class='badge badge-{status}'>{status}</span>}
+}
+
+fn IsCell(ts) {
+  if ts == null { return html {<td class='ts muted'>-</td>} }
+  return html {<td class='ts'>{ts}</td>}
+}
+
+// ─── Middleware ──────────────────────────────────────────────────────────────
+//
+// Logger is intentionally absent - telemetry { } in each server auto-instruments
+// every request, every middleware, every provider, and every DB call.
+
+middleware RequireSession(req) {
+  let raw  = parse_session_cookie(req.headers.cookie)
+  let user = get_session_user(raw)
+
+  if user == null {
+    return redirect("/login", 302)
+  }
+  next()
+}
+
+middleware RequireAdmin(req) {
+  let raw  = parse_session_cookie(req.headers.cookie)
+  let user = get_session_user(raw)
+  if user == null || user.role != "admin" {
+    return json({ error: "Admin role required" }, 403)
+  }
+  next()
+}
+
+// Bearer token guard for the JSON API.
+middleware RequireApiKey(req) {
+  let auth = req.headers.authorization
+  if auth == null {
+    return json({ error: "Missing Authorization header" }, 401)
+  }
+  next()
+}
+
+// ─── Provider ────────────────────────────────────────────────────────────────
+
+provide CurrentUser {
+  let raw  = parse_session_cookie(req.headers.cookie)
+  let user = get_session_user(raw)
+  if user == null {
+    reject(401, "Authentication required")
+  }
+  // Surface the framework's `__csrf` cookie so handlers can hand it to the
+  // page layout (rendered as `<body data-csrf="...">`) for forms and JS.
+  let csrf = parse_cookie(req.headers.cookie, "__csrf") ?? ""
+  return {
+    id:          user.id,
+    email:       user.email,
+    role:        user.role,
+    is_disabled: user.is_disabled,
+    csrf:        csrf
+  }
+}
+
+// ─── Web app: ops.company.internal ───────────────────────────────────────────
+
+server "ops.company.internal" {
+  telemetry {
+    service_name: "ryo-ops-web"
+    sampling: 1.0
+    enabled: true
+
+    // Pull-based metrics endpoint scraped by Prometheus (docker-compose).
+    metrics: prometheus({ port: 9095 })
+
+    // Traces shipped to OTLP collector (Jaeger / Tempo via docker-compose).
+    traces: otlp("http://localhost:4318")
+
+    resource: {
+      "service.version":         "1.0.0"
+      "deployment.environment":  "dev"
+      "service.namespace":       "ops"
+    }
+  }
+
+  security {
+    mode: "web_app"
+  }
+
+  static "/public"
+
+  // ── Public auth routes ────────────────────────────────────────────────────
+
+  on start {
+    migrate(database)
+    ensure_admin_seed()
+    log.info("ryo-ops web host ready")
+  }
+
+  get "/" (req) {
+    let raw = parse_session_cookie(req.headers.cookie)
+    let user = get_session_user(raw)
+    if user == null {
+      headers { "Location": "/login" }
+      return text("Redirecting to /login", 302)
+    }
+    headers { "Location": "/app/ui" }
+    return text("Redirecting to /app/ui", 302)
+  }
+
+  get "/login" (req) {
+    ensure_admin_seed()
+    let raw = parse_session_cookie(req.headers.cookie)
+
+    let user = get_session_user(raw)
+    if user != null {
+      headers { "Location": "/app/ui" }
+      return text("Redirecting to /app/ui", 302)
+    }
+
+    let csrf_token = parse_csrf_cookie(req.headers.cookie)?.session
+    return html {
+      <OpsLayout title="Ryo Ops Login" page="login" user_email={null} user_role={null} csrf={csrf_token ?? ""}>
+        <main class="login-shell">
+          <section class="login-content">
+            <p class="eyebrow">ops.company.internal</p>
+            <h1>Ryo Ops Control Plane</h1>
+            <p class="lede">Release and incident management with real-time telemetry.</p>
+            <form id="login-form" class="auth-form" method="post">
+              <input type="hidden" name="__csrf" value={csrf_token ?? ""} />
+              <label>
+                Work Email
+                <input name="email" type="email" autocomplete="email" value="admin@ops.internal" required />
+              </label>
+              <label>
+                Password
+                <input name="password" type="password" autocomplete="current-password" value="admin" required />
+              </label>
+              <button id="login-submit" type="submit">Enter Ops Console</button>
+            </form>
+            <p class="hint">Bootstrap credentials: <strong>admin@ops.internal</strong> / <strong>admin</strong></p>
+            <p id="login-message" class="status" aria-live="polite"></p>
+          </section>
+          <section class="login-aside">
+            <h2>What this frontend does</h2>
+            <ul>
+              <li>Server-rendered shell via Ryo HTML directives</li>
+              <li>Static CSS and JS served by Ryo static mapping</li>
+              <li>Live API calls to releases, deployments, incidents, and health</li>
+            </ul>
+          </section>
+        </main>
+      </OpsLayout>
+    }
+  }
+
+  post "/login" with {
+    csrf: off
+  } body: LoginBody {
+    metric.counter("ops.login_attempts").inc()
+
+    let rows = database.query(
+      "SELECT id, email, password_hash, role, is_disabled FROM users WHERE email = $1",
+      [body.email]
+    )
+    if rows.len() == 0 {
+      metric.counter("ops.login_failures").inc()
+      return json({ error: "Invalid credentials" }, 401)
+    }
+    let u = rows.first()
+    if u.is_disabled == true {
+      metric.counter("ops.login_failures").inc()
+      return json({ error: "Account disabled" }, 403)
+    }
+    if !argon2_verify(body.password, u.password_hash) {
+      metric.counter("ops.login_failures").inc()
+      return json({ error: "Invalid credentials" }, 401)
+    }
+
+    // Rotate session: invalidate any existing one, issue fresh tokens.
+    let raw_token  = make_token(body.email)
+    let csrf_token = make_token($"csrf:{body.email}")
+    let token_hash = sha256(raw_token)
+    let csrf_hash  = sha256(csrf_token)
+
+    database.execute("DELETE FROM sessions WHERE user_id = $1", [u.id])
+    database.execute("
+        INSERT INTO sessions (user_id, token_hash, csrf_token_hash, expires_at)
+        VALUES ($1, $2, $3, NOW() + INTERVAL '8 hours')",
+      [u.id, token_hash, csrf_hash])
+    database.execute("UPDATE users SET last_login_at = NOW() WHERE id = $1", [u.id])
+    audit(u.id, "auth", u.id, "login")
+
+    cookies {
+      ryo_ops_session: raw_token (http_only: true, secure: false, same_site: Lax, max_age: 28800, path: "/")
+    }
+
+    return json({ ok: true, csrf_token: csrf_token, role: u.role })
+  }
+
+  post "/logout" (req) {
+    let raw = parse_session_cookie(req.headers.cookie)
+    if raw != null {
+      let h = sha256(raw)
+      database.execute("DELETE FROM sessions WHERE token_hash = $1", [h])
+    }
+    cookies {
+      ryo_ops_session: "" (http_only: true, max_age: 0, path: "/")
+    }
+    return json({ ok: true })
+  }
+
+  // ── Protected routes ─────────────────────────────────────────────────────
+
+  group "/app" {
+    use RequireSession
+
+    get "/ui" (user: CurrentUser) {
+      let total_r = database.query("SELECT COUNT(*) AS n FROM releases", [])
+      let total_d = database.query("SELECT COUNT(*) AS n FROM deployments", [])
+      let total_i = database.query("SELECT COUNT(*) AS n FROM incidents WHERE state != 'resolved'", [])
+      let r_count = "0"
+      let d_count = "0"
+      let i_count = "0"
+      if total_r.len() > 0 { r_count = $"{total_r.first().n}" }
+      if total_d.len() > 0 { d_count = $"{total_d.first().n}" }
+      if total_i.len() > 0 { i_count = $"{total_i.first().n}" }
+      let recent_releases = database.query("
+          SELECT id, version, status, created_at FROM releases
+          ORDER BY created_at DESC LIMIT 5", [])
+      let recent_deployments = database.query("
+          SELECT d.id, d.status, d.started_at, r.version, e.name AS env_name
+          FROM   deployments d JOIN releases r ON r.id = d.release_id
+          JOIN   environments e ON e.id = d.environment_id
+          ORDER  BY d.started_at DESC LIMIT 5", [])
+      let open_incidents = database.query("
+          SELECT id, title, severity, state, created_at FROM incidents
+          WHERE  state != 'resolved' ORDER BY created_at DESC LIMIT 5", [])
+      return html {
+        <AppPage title="Dashboard" page="dashboard" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <p class="eyebrow">Command Center</p>
+                <h1>Dashboard</h1>
+                <p class="page-desc">Welcome back, <strong>${user.email}</strong>.</p>
+              </div>
+              <div class="header-actions">
+                <button id="refresh-dashboard" type="button">Refresh</button>
+              </div>
+            </header>
+            <div class="stat-row">
+              <div class="stat-box">
+                <p class="stat-label">Total Releases</p>
+                <p class="stat-value">${r_count}</p>
+              </div>
+              <div class="stat-box">
+                <p class="stat-label">Deployments</p>
+                <p class="stat-value">${d_count}</p>
+              </div>
+              <div class="stat-box">
+                <p class="stat-label">Open Incidents</p>
+                <p class="stat-value">${i_count}</p>
+              </div>
+            </div>
+            <div class="data-grid-3">
+              <section class="data-section">
+                <div class="section-head">
+                  <h3>Recent Releases</h3>
+                  <a href="/app/releases" class="see-all">View all</a>
+                </div>
+                <table class="data-table">
+                  <thead><tr><th>Version</th><th>Status</th><th>Created</th></tr></thead>
+                  <tbody>
+                    {
+                      if recent_releases.len() > 0 {
+                        {
+                          for r in recent_releases {
+                            <tr><td><a href='/app/releases/{r.id}' class='link'>{r.version}</a></td><td><Badge status={r.status} /></td><td class='ts'>{r.created_at}</td></tr>
+                          }
+                        }
+                      } else {
+                        <tr><td colspan="3" class="empty-row">No releases yet.</td></tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="data-section">
+                <div class="section-head">
+                  <h3>Recent Deployments</h3>
+                  <a href="/app/deployments" class="see-all">View all</a>
+                </div>
+                <table class="data-table">
+                  <thead><tr><th>ID</th><th>Status</th><th>Env</th><th>Version</th></tr></thead>
+                  <tbody>
+                    {
+                      if recent_deployments.len() > 0 {
+                        {
+                          for r in recent_deployments {
+                            <tr><td><a href='/app/deployments/{r.id}' class='link'>{r.id}</a></td><td><Badge status={r.status} /></td><td>{r.env_name}</td><td>{r.version}</td></tr>
+                          }
+                        }
+                      } else {
+                        <tr><td colspan="4" class="empty-row">No deployments yet.</td></tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="data-section">
+                <div class="section-head">
+                  <h3>Open Incidents</h3>
+                  <a href="/app/incidents" class="see-all">View all</a>
+                </div>
+                <table class="data-table">
+                  <thead><tr><th>Title</th><th>Severity</th><th>State</th></tr></thead>
+                  <tbody>
+                    {
+                      if open_incidents.len() > 0 {
+                        {
+                          for r in open_incidents {
+                            <tr><td><a href='/app/incidents/{r.id}' class='link'>{r.title}</a></td><td><Badge status={r.severity} /></td><td><Badge status={r.state} /></td></tr>
+                          }
+                        }
+                      } else {
+                        <tr><td colspan="3" class="empty-row">No open incidents.</td></tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              </section>
+            </div>
+            <section class="panel api-probe">
+              <h3>API Host Probe</h3>
+              <p>Run a browser call to <code>api.ops.company.internal/v1/health</code>.</p>
+              <div class="inline-form">
+                <input id="api-token" type="text" value="Bearer dev-token" aria-label="Authorization token" />
+                <button id="ping-api" type="button">Ping API Health</button>
+              </div>
+              <pre id="api-health-output">Press "Ping API Health" to test.</pre>
+              <p id="dashboard-message" class="status" aria-live="polite"></p>
+            </section>
+          </div>
+        </AppPage>
+      }
+    }
+
+    get "/" (req) {
+      return redirect("/app/ui", 302)
+    }
+
+    // ── Releases ───────────────────────────────────────────────────────────
+
+    get "/releases" (user: CurrentUser) {
+      let releases = database.query("
+                SELECT r.id, r.version, r.git_sha, r.title, r.status,
+                r.created_at, r.updated_at, u.email AS created_by_email
+                FROM   releases r
+                JOIN   users u ON u.id = r.created_by
+                ORDER  BY r.created_at DESC
+                ", [])
+      return html {
+        <AppPage title="Releases" page="releases" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>Releases</h1>
+                <p class="page-desc">All software releases and their approval status.</p>
+              </div>
+              <div class="header-actions">
+                <a href="/app/releases/new" class="btn">New Release</a>
+              </div>
+            </header>
+            <table class="data-table full-table">
+              <thead><tr><th>Version</th><th>Status</th><th>Title</th><th>Created By</th><th>Created</th></tr></thead>
+              <tbody>
+                {
+                  if releases.len() > 0 {
+                    {
+                      for r in releases {
+                        <tr>
+                          <td>
+                            <a href={$"/app/releases/{r.id}"} class='link'>{r.version}</a>
+                          </td>
+                          <td>
+                            <Badge status={r.status} />
+                          </td>
+                          <td>{r.title}</td>
+                          <td class='muted'>{r.created_by_email}</td>
+                          <td class='ts'>{r.created_at}</td>
+                        </tr>
+                      }
+                    }
+                  } else {
+                    <tr><td colspan="5" class="empty-row">No releases yet.</td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </AppPage>
+      }
+    }
+
+    get "/releases/new" (user: CurrentUser) {
+      return html {
+        <AppPage title="New Release" page="release-new" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>New Release</h1>
+                <p class="page-desc">Register a new software release for review and approval.</p>
+              </div>
+              <a href="/app/releases" class="btn ghost">Cancel</a>
+            </header>
+            <form id="new-release-form" class="ops-form">
+              <div class="form-group">
+                <label>Version</label>
+                <input id="version" name="version" type="text" placeholder="v1.2.3" required />
+              </div>
+              <div class="form-group">
+                <label>Git SHA</label>
+                <input id="git_sha" name="git_sha" type="text" placeholder="abc1234" required />
+              </div>
+              <div class="form-group">
+                <label>Title</label>
+                <input id="title" name="title" type="text" placeholder="Feature release: …" required />
+              </div>
+              <div class="form-group">
+                <label>Release Notes (Markdown)</label>
+                <textarea id="notes_md" name="notes_md" rows="6" placeholder="Describe what changed..."></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="submit">Create Release</button>
+              </div>
+              <p id="form-message" class="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/releases" body: ReleaseBody (user: CurrentUser) {
+      if !role_at_least(user, "engineer") {
+        return json({ error: "engineer role required" }, 403)
+      }
+
+      let existing = database.query("SELECT id FROM releases WHERE version = $1", [body.version])
+      if existing.len() > 0 {
+        return json({ error: "Release version already exists" }, 409)
+      }
+
+      let notes = body.notes_md ?? ""
+      database.execute(
+        "INSERT INTO releases (version, git_sha, title, notes_md, created_by) VALUES ($1, $2, $3, $4, $5)",
+        [body.version, body.git_sha, body.title, notes, user.id]
+      )
+      let r = database.query_one(
+        "SELECT id, version, status, created_at FROM releases WHERE version = $1",
+        [body.version]
+      )
+      audit(user.id, "release", r.id, "create")
+      metric.counter("ops.releases_created").inc()
+      emit OpsEvent {
+        event_type:  "release.updated",
+        entity_id:   r.id,
+        summary:     $"Release {body.version} created",
+        actor_email: user.email,
+        occurred_at: $"{r.created_at}"
+      }
+      return json({ ok: true, release: r }, 201)
+    }
+
+    get "/releases/{id}" (user: CurrentUser) {
+      let release_id = id.to_int()
+      let rows = database.query("
+                  SELECT r.id, r.version, r.git_sha, r.title, r.notes_md,
+                  r.status, r.created_at, r.updated_at, u.email AS created_by_email
+                  FROM   releases r
+                  JOIN   users u ON u.id = r.created_by
+                  WHERE  r.id = $1
+                  ", [release_id])
+      if rows.len() == 0 {
+        return html {
+          <AppPage title="Release Not Found" page="releases" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+            <div class="page-content"><div class="empty-page"><h1>Release Not Found</h1><a href="/app/releases" class="btn">Back to Releases</a></div></div>
+          </AppPage>
+        }
+      }
+      let rel = rows.first()
+
+      let artifacts = database.query("
+                    SELECT ra.id, ra.filename, ra.content_type, ra.size_bytes,
+                    ra.sha256, ra.uploaded_at, u.email AS uploaded_by_email
+                    FROM   release_artifacts ra
+                    JOIN   users u ON u.id = ra.uploaded_by
+                    WHERE  ra.release_id = $1
+                    ORDER  BY ra.uploaded_at DESC
+                    ", [release_id])
+      let checks = database.query("
+                      SELECT cr.id, cr.check_key, cr.status, cr.evidence_md,
+                      cr.recorded_at, u.email AS recorded_by_email
+                      FROM   check_runs cr
+                      JOIN   users u ON u.id = cr.recorded_by
+                      WHERE  cr.release_id = $1
+                      ORDER  BY cr.recorded_at DESC
+                      ", [release_id])
+      let can_approve = user.role == "admin" && rel.status == "pending"
+
+      return html {
+        <AppPage title={rel.version} page="release-detail" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content" data-release-id={rel.id}>
+            <header class="page-header">
+              <div class="page-header-text">
+                <a href="/app/releases" class="back-link"> (back) Releases</a>
+                <h1>${rel.version}</h1>
+                <p class="page-desc">${rel.title}</p>
+              </div>
+              <div class="header-actions">
+                {
+                  if can_approve {
+                    <button class='btn' id='approve-btn' data-id='{rel.id}'>Approve</button><button class='btn danger' id='reject-btn' data-id='{rel.id}'>Reject</button>
+                  }
+                }
+              </div>
+            </header>
+            <div class="detail-meta">
+              <div class="meta-row"><span class="meta-label">Status</span><span><Badge status={rel.status} /></span></div>
+              <div class="meta-row"><span class="meta-label">Git SHA</span><code>${rel.git_sha}</code></div>
+              <div class="meta-row"><span class="meta-label">Created by</span><span>${rel.created_by_email}</span></div>
+              <div class="meta-row"><span class="meta-label">Created</span><span class="ts">${rel.created_at}</span></div>
+            </div>
+            <section class="detail-section">
+              <h2>Checks</h2>
+              <table class="data-table">
+                <thead><tr><th>Check Key</th><th>Status</th><th>Recorded By</th><th>Recorded</th></tr></thead>
+                <tbody>
+                  {
+                    if checks.len() > 0 {
+                      {
+                        for r in checks {
+                          <tr><td>{r.check_key}</td><td><Badge status={r.status} /></td><td class='muted'>{r.recorded_by_email}</td><td class='ts'>{r.recorded_at}</td></tr>
+                        }
+                      }
+                    } else {
+                      <tr><td colspan="4" class="empty-row">No checks recorded.</td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+              <div class="form-inline">
+                <h3>Add Check</h3>
+                <form id="add-check-form" class="ops-form-inline">
+                  <input name="check_key" type="text" placeholder="e.g. lint, tests, security" required />
+                  <select name="status">
+                    <option value="pass">Pass</option>
+                    <option value="fail">Fail</option>
+                    <option value="waived">Waived</option>
+                  </select>
+                  <input name="evidence_md" type="text" placeholder="Evidence notes (optional)" />
+                  <button type="submit">Record Check</button>
+                </form>
+                <p id="check-message" class="status" aria-live="polite"></p>
+              </div>
+            </section>
+            <section class="detail-section">
+              <h2>Artifacts</h2>
+              <table class="data-table">
+                <thead><tr><th>Filename</th><th>Content-Type</th><th>Uploaded By</th><th>Uploaded</th></tr></thead>
+                <tbody>
+                  {
+                    if artifacts.len() > 0 {
+                      {
+                        for r in artifacts {
+                          <tr><td>{r.filename}</td><td class='muted'>{r.content_type}</td><td class='muted'>{r.uploaded_by_email}</td><td class='ts'>{r.uploaded_at}</td></tr>
+                        }
+                      }
+                    } else {
+                      <tr><td colspan="4" class="empty-row">No artifacts uploaded.</td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+              <form id="upload-artifacts-form" class="artifact-upload" enctype="multipart/form-data">
+                <div class="artifact-upload-head">
+                  <h3>Upload Artifacts</h3>
+                  <p class="muted">Up to 5 files, 10 MB each. Allowed: <code>.zip</code>, <code>.tar.gz</code>, <code>.txt</code>, <code>.log</code>, <code>.json</code>.</p>
+                </div>
+                <label class="artifact-dropzone">
+                  <input id="artifact-files" name="artifacts" type="file" multiple required
+                  accept=".zip,.tar.gz,.txt,.log,.json" class="artifact-file-input" />
+                  <div class="artifact-dropzone-body">
+                    <div class="artifact-dropzone-icon" aria-hidden="true">+</div>
+                    <p class="artifact-dropzone-title">Drop files here or <span class="link-like">browse</span></p>
+                    <p class="artifact-dropzone-hint">Multipart upload streams straight to storage.</p>
+                  </div>
+                </label>
+                <ul id="artifact-file-list" class="artifact-file-list" hidden></ul>
+                <div class="artifact-upload-actions">
+                  <button type="reset" class="btn ghost" id="artifact-reset">Clear</button>
+                  <button type="submit" class="btn">Upload</button>
+                </div>
+                <p id="artifact-message" class="status" aria-live="polite"></p>
+              </form>
+            </section>
+            <p id="action-message" class="status" aria-live="polite"></p>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/releases/{id}/approve" (user: CurrentUser) {
+      if user.role != "admin" {
+        return json({ error: "Admin role required" }, 403)
+      }
+      let rows = database.query("SELECT id, version, status FROM releases WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Release not found" }, 404)
+      }
+      database.execute(
+        "UPDATE releases SET status = 'approved', updated_at = NOW() WHERE id = ?", [id]
+      )
+      audit(user.id, "release", id, "approve")
+      let r = rows.first()
+      emit OpsEvent {
+        event_type:  "release.updated",
+        entity_id:   id,
+        summary:     $"Release {r.version} approved",
+        actor_email: user.email,
+        occurred_at: ""
+      }
+      return json({ ok: true, status: "approved" })
+    }
+
+    post "/releases/{id}/reject" (user: CurrentUser) {
+      if user.role != "admin" {
+        return json({ error: "Admin role required" }, 403)
+      }
+      let rows = database.query("SELECT id, version, status FROM releases WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Release not found" }, 404)
+      }
+      database.execute(
+        "UPDATE releases SET status = 'rejected', updated_at = NOW() WHERE id = ?", [id]
+      )
+      audit(user.id, "release", id, "reject")
+      let r = rows.first()
+      emit OpsEvent {
+        event_type:  "release.updated",
+        entity_id:   id,
+        summary:     $"Release {r.version} rejected",
+        actor_email: user.email,
+        occurred_at: ""
+      }
+      return json({ ok: true, status: "rejected" })
+    }
+
+    // ── Release checks (engineer-recorded gating evidence) ─────────────────
+
+    post "/releases/{id}/checks" body: CheckRunBody (user: CurrentUser) {
+      if !role_at_least(user, "engineer") {
+        return json({ error: "engineer role required" }, 403)
+      }
+      if !valid_check_status(body.status) {
+        return json({ error: "status must be pass|fail|waived" }, 422)
+      }
+      let release_id = id.to_int()
+      let exists = database.query("SELECT id FROM releases WHERE id = $1", [release_id])
+      if exists.len() == 0 {
+        return json({ error: "Release not found" }, 404)
+      }
+      let ev = body.evidence_md ?? ""
+      database.execute(
+        "INSERT INTO check_runs (release_id, check_key, status, evidence_md, recorded_by)
+                        VALUES ($1, $2, $3, $4, $5)",
+        [release_id, body.check_key, body.status, ev, user.id]
+      )
+      audit(user.id, "check_run", release_id, $"record:{body.check_key}={body.status}")
+      return json({ ok: true }, 201)
+    }
+
+    // ── Artifacts ──────────────────────────────────────────────────────────
+    // Browse / upload UI lives in the release detail page (the "Artifacts"
+    // section renders the table and the multipart form). The route below
+    // is the JSON endpoint the form POSTs to.
+
+    // Typed multipart upload - Ryo enforces per-file caps via `with { upload }`
+    // and streams parts straight to disk through `storage.write(path, upload)`.
+    post "/releases/{id}/artifacts" with {
+      max_body: 25mb
+      upload: {
+        max_files: 5
+        max_file_size: 10mb
+        allowed_exts: [".zip", ".tar.gz", ".txt", ".log", ".json"]
+      }
+    } body: ArtifactUpload (user: CurrentUser) {
+      if !role_at_least(user, "engineer") {
+        return json({ error: "engineer role required" }, 403)
+      }
+
+      let release_id = id.to_int()
+      let rel = database.query("SELECT id FROM releases WHERE id = $1", [release_id])
+      if rel.len() == 0 {
+        return json({ error: "Release not found" }, 404)
+      }
+
+      let saved = []
+      for file in body.artifacts {
+        let safe_name    = sha256($"{file.filename}:{clock()}")
+        let storage_key  = $"artifacts/{release_id}/{safe_name}"
+        // Streaming write - bytes never buffered in memory.
+
+        file.save_storage(storage, storage_key)
+        let digest = file.hash("sha256")
+        database.execute("
+                            INSERT INTO release_artifacts
+                            (release_id, filename, content_type, size_bytes, sha256, storage_path, uploaded_by)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7)",
+          [release_id, file.filename, file.content_type, file.size, digest, storage_key, user.id]
+        )
+        saved.push( {
+            filename:     file.filename,
+            size:         file.size,
+            sha256:       digest,
+            storage_path: storage_key
+        })
+      }
+      audit(user.id, "artifact", release_id, $"upload:{saved.len()}")
+      metric.counter("ops.artifacts_uploaded").inc()
+      return json({ ok: true, uploaded: saved }, 201)
+    }
+
+    // ── Deployments ────────────────────────────────────────────────────────
+
+    get "/deployments" (user: CurrentUser) {
+      let deployments = database.query("
+                          SELECT d.id, d.status, d.summary, d.started_at, d.finished_at,
+                          r.version, e.name AS env_name, u.email AS started_by_email
+                          FROM   deployments d
+                          JOIN   releases    r ON r.id = d.release_id
+                          JOIN   environments e ON e.id = d.environment_id
+                          JOIN   users       u ON u.id = d.started_by
+                          ORDER  BY d.started_at DESC
+                          ", [])
+      return html {
+        <AppPage title="Deployments" page="deployments" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>Deployments</h1>
+                <p class="page-desc">All deployment runs across all environments.</p>
+              </div>
+              <div class="header-actions">
+                <a href="/app/deployments/new" class="btn">New Deployment</a>
+              </div>
+            </header>
+            <table class="data-table full-table">
+              <thead><tr><th>ID</th><th>Status</th><th>Version</th><th>Environment</th><th>Started By</th><th>Started</th></tr></thead>
+              <tbody>
+                {
+                  if deployments.len() > 0 {
+                    {
+                      for r in deployments {
+                        <tr><td><a href='/app/deployments/{r.id}' class='link'>{r.id}</a></td><td><Badge status={r.status} /></td><td>{r.version}</td><td>{r.env_name}</td><td class='muted'>{r.started_by_email}</td><td class='ts'>{r.started_at}</td></tr>
+                      }
+                    }
+                  } else {
+                    <tr><td colspan="6" class="empty-row">No deployments yet.</td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </AppPage>
+      }
+    }
+
+    get "/deployments/new" (user: CurrentUser) {
+      let releases = database.query(
+        "SELECT id, version, title FROM releases WHERE status = 'approved'", []
+      )
+      let envs = database.query(
+        "SELECT id, name, kind FROM environments WHERE is_active = TRUE", []
+      )
+      return html {
+        <AppPage title="New Deployment" page="deployment-new" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>New Deployment</h1>
+                <p class="page-desc">Deploy an approved release to an environment.</p>
+              </div>
+              <a href="/app/deployments" class="btn ghost">Cancel</a>
+            </header>
+            <form id="new-deployment-form" class="ops-form">
+              <div class="form-group">
+                <label>Release</label>
+                <select id="release_id" name="release_id" required>
+                  <option value="">Select a release...</option>
+                  {
+                    for r in releases {
+                      <option value={r.id}>{r.version} - {r.title}</option>
+                    }
+                  }
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Environment</label>
+                <select id="environment_id" name="environment_id" required>
+                  <option value="">Select an environment...</option>
+                  {
+                    for e in envs {
+                      <option value={e.id}>{e.name} ({e.kind})</option>
+                    }
+                  }
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Deployment Notes</label>
+                <textarea id="summary" name="summary" rows="4" placeholder="Reason for deployment, any context..."></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="submit">Start Deployment</button>
+              </div>
+              <p id="form-message" class="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/deployments" body: DeploymentBody (user: CurrentUser) {
+      if !role_at_least(user, "engineer") {
+        return json({ error: "engineer role required" }, 403)
+      }
+      let rel_rows = database.query(
+        "SELECT id, version, status FROM releases WHERE id = ?", [body.release_id]
+      )
+      if rel_rows.len() == 0 {
+        return json({ error: "Release not found" }, 404)
+      }
+      let rel = rel_rows.first()
+      if rel.status != "approved" {
+        return json({ error: "Only approved releases can be deployed" }, 422)
+      }
+
+      let summary = body.summary ?? ""
+      database.execute(
+        "INSERT INTO deployments (release_id, environment_id, summary, started_by) VALUES (?, ?, ?, ?)",
+        [body.release_id, body.environment_id, summary, user.id]
+      )
+      let dep = database.query_one("
+                            SELECT d.id, d.status, d.started_at, r.version, e.name AS env_name
+                            FROM   deployments d
+                            JOIN   releases    r ON r.id = d.release_id
+                            JOIN   environments e ON e.id = d.environment_id
+                            ORDER  BY d.id DESC LIMIT 1
+                            ", [])
+      audit(user.id, "deployment", dep.id, "start")
+      metric.counter("ops.deployments_started").inc()
+      emit OpsEvent {
+        event_type:  "deployment.updated",
+        entity_id:   dep.id,
+        summary:     $"Deployment of {rel.version} to {dep.env_name} started",
+        actor_email: user.email,
+        occurred_at: $"{dep.started_at}"
+      }
+      return json({ ok: true, deployment: dep }, 201)
+    }
+
+    get "/deployments/{id}" (user: CurrentUser) {
+      let rows = database.query("
+                              SELECT d.id, d.status, d.summary, d.started_at, d.finished_at,
+                              r.id AS release_id, r.version, e.name AS env_name, e.kind,
+                              u.email AS started_by_email
+                              FROM   deployments d
+                              JOIN   releases    r ON r.id = d.release_id
+                              JOIN   environments e ON e.id = d.environment_id
+                              JOIN   users       u ON u.id = d.started_by
+                              WHERE  d.id = ?
+                              ", [id])
+      if rows.len() == 0 {
+        return html {
+          <AppPage title="Not Found" page="deployments" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+            <div class="page-content"><div class="empty-page"><h1>Deployment Not Found</h1><a href="/app/deployments" class="btn">Back to Deployments</a></div></div>
+          </AppPage>
+        }
+      }
+      let dep = rows.first()
+      let rollback_btn = ""
+      if user.role == "admin" && dep.status != "rolled_back" {
+        rollback_btn = $"<button class='btn danger' id='rollback-btn' data-id='{dep.id}'>Roll Back</button>"
+      }
+      return html {
+        <AppPage title={$"Deployment #{dep.id}"} page="deployment-detail" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content" data-deployment-id={dep.id}>
+            <header class="page-header">
+              <div class="page-header-text">
+                <a href="/app/deployments" class="back-link"> (back) Deployments</a>
+                <h1>Deployment #{dep.id}</h1>
+                <p class="page-desc">${dep.version} (to) ${dep.env_name}</p>
+              </div>
+              <div class="header-actions">
+                ${rollback_btn}
+              </div>
+            </header>
+            <div class="detail-meta">
+              <div class="meta-row"><span class="meta-label">Status</span><span><Badge status={dep.status} /></span></div>
+              <div class="meta-row"><span class="meta-label">Environment</span><span>${dep.env_name} (${dep.kind})</span></div>
+              <div class="meta-row"><span class="meta-label">Release</span><a href={$"/app/releases/{dep.release_id}"} class="link">${dep.version}</a></div>
+              <div class="meta-row"><span class="meta-label">Started by</span><span>${dep.started_by_email}</span></div>
+              <div class="meta-row"><span class="meta-label">Started</span><span class="ts">${dep.started_at}</span></div>
+              <div class="meta-row"><span class="meta-label">Finished</span><span class="ts">${dep.finished_at ?? "-"}</span></div>
+            </div>
+            <section class="detail-section">
+              <h2>Notes</h2>
+              <p class="notes-body">${dep.summary ?? "No deployment notes provided."}</p>
+            </section>
+            <p id="action-message" class="status" aria-live="polite"></p>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/deployments/{id}/rollback" (user: CurrentUser) {
+      if user.role != "admin" {
+        return json({ error: "Admin role required for rollback" }, 403)
+      }
+      let rows = database.query("SELECT id, status FROM deployments WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Deployment not found" }, 404)
+      }
+      database.execute(
+        "UPDATE deployments SET status = 'rolled_back', finished_at = NOW() WHERE id = ?", [id]
+      )
+      audit(user.id, "deployment", id, "rollback")
+      metric.counter("ops.rollbacks").inc()
+      emit OpsEvent {
+        event_type:  "deployment.updated",
+        entity_id:   id,
+        summary:     "Deployment rolled back",
+        actor_email: user.email,
+        occurred_at: ""
+      }
+      return json({ ok: true, status: "rolled_back" })
+    }
+
+    // ── Incidents ──────────────────────────────────────────────────────────
+
+    get "/incidents" (user: CurrentUser) {
+      let incidents = database.query("
+                                SELECT i.id, i.title, i.severity, i.state, i.created_at, i.resolved_at,
+                                u.email AS owner_email
+                                FROM   incidents i
+                                JOIN   users u ON u.id = i.owner_user_id
+                                ORDER  BY i.created_at DESC
+                                ", [])
+      return html {
+        <AppPage title="Incidents" page="incidents" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>Incidents</h1>
+                <p class="page-desc">Active and historical incident log.</p>
+              </div>
+              <div class="header-actions">
+                <a href="/app/incidents/new" class="btn">Open Incident</a>
+              </div>
+            </header>
+            <table class="data-table full-table">
+              <thead><tr><th>Title</th><th>Severity</th><th>State</th><th>Owner</th><th>Opened</th></tr></thead>
+              <tbody>
+                {
+                  if incidents.len() > 0 {
+                    {
+                      for r in incidents {
+                        <tr><td><a href='/app/incidents/{r.id}' class='link'>{r.title}</a></td><td><Badge status={r.severity} /></td><td><Badge status={r.state} /></td><td class='muted'>{r.owner_email}</td><td class='ts'>{r.created_at}</td></tr>
+                      }
+                    }
+                  } else {
+                    <tr><td colspan="5" class="empty-row">No incidents.</td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </AppPage>
+      }
+    }
+
+    get "/incidents/new" (user: CurrentUser) {
+      return html {
+        <AppPage title="Open Incident" page="incident-new" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>Open Incident</h1>
+                <p class="page-desc">Declare and track a new operational incident.</p>
+              </div>
+              <a href="/app/incidents" class="btn ghost">Cancel</a>
+            </header>
+            <form id="new-incident-form" class="ops-form">
+              <div class="form-group">
+                <label>Incident Title</label>
+                <input id="title" name="title" type="text" placeholder="Brief description of the issue" required />
+              </div>
+              <div class="form-group">
+                <label>Severity</label>
+                <select id="severity" name="severity" required>
+                  <option value="sev1">SEV1 - Critical: service down</option>
+                  <option value="sev2">SEV2 - High: significant impact</option>
+                  <option value="sev3">SEV3 - Medium: degraded performance</option>
+                </select>
+              </div>
+              <div class="form-actions">
+                <button type="submit">Open Incident</button>
+              </div>
+              <p id="form-message" class="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/incidents" body: IncidentBody (user: CurrentUser) {
+      if !role_at_least(user, "engineer") {
+        return json({ error: "engineer role required" }, 403)
+      }
+      if !valid_severity(body.severity) {
+        return json({ error: "severity must be sev1, sev2, or sev3" }, 422)
+      }
+      let rel_id = body.release_id ?? null
+      let dep_id = body.deployment_id ?? null
+      database.execute(
+        "INSERT INTO incidents (title, severity, owner_user_id, release_id, deployment_id) VALUES ($1, $2, $3, $4, $5)",
+        [body.title, body.severity, user.id, rel_id, dep_id]
+      )
+      let inc = database.query_one("
+                                  SELECT i.id, i.title, i.severity, i.state, i.created_at, u.email AS owner_email
+                                  FROM   incidents i
+                                  JOIN   users u ON u.id = i.owner_user_id
+                                  ORDER  BY i.id DESC LIMIT 1
+                                  ", [])
+      audit(user.id, "incident", inc.id, "create")
+      metric.counter("ops.incidents_opened").inc()
+      emit OpsEvent {
+        event_type:  "incident.updated",
+        entity_id:   inc.id,
+        summary:     $"Incident '{body.title}' opened ({body.severity})",
+        actor_email: user.email,
+        occurred_at: $"{inc.created_at}"
+      }
+      return json({ ok: true, incident: inc }, 201)
+    }
+
+    get "/incidents/{id}" (user: CurrentUser) {
+      let rows = database.query("
+                                    SELECT i.id, i.title, i.severity, i.state,
+                                    i.created_at, i.resolved_at, i.release_id, i.deployment_id,
+                                    u.email AS owner_email
+                                    FROM   incidents i
+                                    JOIN   users u ON u.id = i.owner_user_id
+                                    WHERE  i.id = ?
+                                    ", [id])
+      if rows.len() == 0 {
+        return html {
+          <AppPage title="Not Found" page="incidents" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+            <div class="page-content"><div class="empty-page"><h1>Incident Not Found</h1><a href="/app/incidents" class="btn">Back to Incidents</a></div></div>
+          </AppPage>
+        }
+      }
+      let inc = rows.first()
+      let timeline = database.query("
+                                      SELECT ie.id, ie.event_type, ie.body_md, ie.created_at, u.email AS actor_email
+                                      FROM   incident_events ie
+                                      JOIN   users u ON u.id = ie.actor_user_id
+                                      WHERE  ie.incident_id = ?
+                                      ORDER  BY ie.created_at ASC
+                                      ", [id])
+      let attachments = database.query("
+SELECT ia.id, ia.filename, ia.content_type, ia.size_bytes, ia.sha256,
+ia.uploaded_at, u.email AS uploaded_by_email
+FROM   incident_attachments ia
+JOIN   users u ON u.id = ia.uploaded_by
+WHERE  ia.incident_id = ?
+ORDER  BY ia.uploaded_at DESC
+", [id])
+      let resolve_btn = ""
+      if inc.state != "resolved" {
+        resolve_btn = $"<button class='btn' id='resolve-btn' data-id='{inc.id}'>Mark Resolved</button>"
+      }
+      return html {
+        <AppPage title={inc.title} page="incident-detail" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content" data-incident-id={inc.id}>
+            <header class="page-header">
+              <div class="page-header-text">
+                <a href="/app/incidents" class="back-link"> (back) Incidents</a>
+                <h1>${inc.title}</h1>
+                <p class="page-desc">${inc.owner_email}</p>
+              </div>
+              <div class="header-actions">
+                ${resolve_btn}
+              </div>
+            </header>
+            <div class="detail-meta">
+              <div class="meta-row"><span class="meta-label">Severity</span><span><Badge status={inc.severity} /></span></div>
+              <div class="meta-row"><span class="meta-label">State</span><span><Badge status={inc.state} /></span></div>
+              <div class="meta-row"><span class="meta-label">Owner</span><span>{inc.owner_email}</span></div>
+              <div class="meta-row"><span class="meta-label">Opened</span><span class="ts">{inc.created_at}</span></div>
+              <div class="meta-row"><span class="meta-label">Resolved</span><span class="ts">{inc.resolved_at ?? "-"}</span></div>
+            </div>
+            <section class="detail-section">
+              <h2>Timeline</h2>
+              <ul class="timeline">
+                {
+                  if timeline.len() > 0 {
+                    {
+                      for r in timeline {
+                        <li class='tl-event'><div class='tl-head'><span class='tl-type'>{r.event_type}</span><span class='tl-actor'>{r.actor_email}</span><span class='tl-ts'>{r.created_at}</span></div><p class='tl-body'>{r.body_md}</p></li>
+                      }
+                    }
+                  } else {
+                    <li class="tl-empty">No events recorded yet.</li>
+                  }
+                }
+              </ul>
+              <div class="form-inline">
+                <h3>Add Event</h3>
+                <form id="add-event-form" class="ops-form-inline">
+                  <select name="event_type">
+                    <option value="update">Update</option>
+                    <option value="mitigation">Mitigation</option>
+                    <option value="escalation">Escalation</option>
+                    <option value="postmortem">Post-mortem</option>
+                  </select>
+                  <textarea name="body_md" rows="3" placeholder="What happened? What changed?" required></textarea>
+                  <button type="submit">Add Event</button>
+                </form>
+                <p id="event-message" class="status" aria-live="polite"></p>
+              </div>
+            </section>
+            <section class="detail-section">
+              <h2>Attachments</h2>
+              <table class="data-table">
+                <thead><tr><th>Filename</th><th>Content-Type</th><th>Uploaded By</th><th>Uploaded</th></tr></thead>
+                <tbody>
+                  {
+                    if attachments.len() > 0 {
+                      {
+                        for r in attachments {
+                          <tr><td>{r.filename}</td><td class='muted'>{r.content_type}</td><td class='muted'>{r.uploaded_by_email}</td><td class='ts'>{r.uploaded_at}</td></tr>
+                        }
+                      }
+                    } else {
+                      <tr><td colspan="4" class="empty-row">No artifacts uploaded.</td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </section>
+            <p id="action-message" class="status" aria-live="polite"></p>
+          </div>
+        </AppPage>
+      }
+    }
+
+    post "/incidents/{id}/events" body: IncidentEventBody (user: CurrentUser) {
+      let rows = database.query("SELECT id, title, state FROM incidents WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Incident not found" }, 404)
+      }
+      database.execute(
+        "INSERT INTO incident_events (incident_id, actor_user_id, event_type, body_md) VALUES (?, ?, ?, ?)",
+        [id, user.id, body.event_type, body.body_md]
+      )
+      let inc = rows.first()
+      audit(user.id, "incident_event", id, "append")
+      emit OpsEvent {
+        event_type:  "incident.updated",
+        entity_id:   id,
+        summary:     $"New event on incident '{inc.title}'",
+        actor_email: user.email,
+        occurred_at: ""
+      }
+      return json({ ok: true })
+    }
+
+    // Evidence upload attached to an incident timeline.
+    post "/incidents/{id}/attachments" with {
+      max_body: 25mb
+      upload: {
+        max_files: 5
+        max_file_size: 10mb
+        allowed_exts: [".zip", ".tar.gz", ".txt", ".log", ".json", ".png", ".jpg"]
+      }
+    } body: EvidenceUpload (user: CurrentUser) {
+      let rows = database.query("SELECT id FROM incidents WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Incident not found" }, 404)
+      }
+      let saved = []
+      for file in body.attachments {
+        let safe_name   = sha256($"{file.filename}:{clock()}")
+        let storage_key = $"incidents/{id}/{safe_name}"
+        storage.write(storage_key, file)
+        let digest = file.hash("sha256")
+        database.execute("
+    INSERT INTO incident_attachments
+    (incident_id, filename, content_type, size_bytes, sha256, storage_path, uploaded_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [id, file.filename, file.content_type, file.size, digest, storage_key, user.id]
+        )
+        saved.push({ filename: file.filename, sha256: digest, storage_path: storage_key })
+      }
+      audit(user.id, "incident_attachment", id, $"upload:{saved.len()}")
+      return json({ ok: true, uploaded: saved }, 201)
+    }
+
+    post "/incidents/{id}/resolve" (user: CurrentUser) {
+      let rows = database.query("SELECT id, title, state FROM incidents WHERE id = ?", [id])
+      if rows.len() == 0 {
+        return json({ error: "Incident not found" }, 404)
+      }
+      let inc = rows.first()
+      if inc.state == "resolved" {
+        return json({ error: "Incident already resolved" }, 409)
+      }
+      database.execute(
+        "UPDATE incidents SET state = 'resolved', resolved_at = NOW() WHERE id = ?", [id]
+      )
+      database.execute(
+        "INSERT INTO incident_events (incident_id, actor_user_id, event_type, body_md)
+  VALUES (?, ?, 'resolved', 'Incident marked resolved')",
+        [id, user.id]
+      )
+      audit(user.id, "incident", id, "resolve")
+      metric.counter("ops.incidents_resolved").inc()
+      emit OpsEvent {
+        event_type:  "incident.updated",
+        entity_id:   id,
+        summary:     $"Incident '{inc.title}' resolved",
+        actor_email: user.email,
+        occurred_at: ""
+      }
+      return json({ ok: true, state: "resolved" })
+    }
+
+    // ── Audit log ──────────────────────────────────────────────────────────
+
+    get "/audit" (user: CurrentUser) {
+      let entries = database.query("
+  SELECT al.id, al.scope_type, al.scope_id, al.action,
+  al.request_id, al.created_at, al.ip_addr,
+  u.email AS actor_email
+  FROM   audit_log al
+  LEFT   JOIN users u ON u.id = al.actor_user_id
+  ORDER  BY al.created_at DESC LIMIT 200
+  ", [])
+      return html {
+        <AppPage title="Audit Log" page="audit" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>Audit Log</h1>
+                <p class="page-desc">Last 200 recorded actions across all entities.</p>
+              </div>
+            </header>
+            <table class="data-table full-table audit-table">
+              <thead><tr><th>ID</th><th>Scope</th><th>Action</th><th>Actor</th><th>Time</th></tr></thead>
+              <tbody>
+                {
+                  if entries.len() > 0 {
+                    {
+                      for r in entries {
+                        <tr><td class='muted'>{r.id}</td><td>{r.scope_type} {r.scope_id}</td><td>{r.action}</td><td class='muted'>{r.actor_email ?? "-"}</td><td class='ts'>{r.created_at}</td></tr>
+                      }
+                    }
+                  } else {
+                    <tr><td colspan="5" class="empty-row">No audit entries.</td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </AppPage>
+      }
+    }
+
+    // ── Ops health ─────────────────────────────────────────────────────────
+
+    get "/health" (user: CurrentUser) {
+      let current_per_env = database.query("
+    SELECT e.name AS env_name, r.version, d.status, d.started_at
+    FROM   deployments d
+    JOIN   releases    r ON r.id = d.release_id
+    JOIN   environments e ON e.id = d.environment_id
+    WHERE  d.id = (
+      SELECT MAX(d2.id) FROM deployments d2
+      WHERE  d2.environment_id = d.environment_id
+    )
+    ORDER  BY e.name
+    ", [])
+      let open = database.query(
+        "SELECT COUNT(*) AS n FROM incidents WHERE state != 'resolved'", []
+      )
+      let open_count = "0"
+      if open.len() > 0 { open_count = $"{open.first().n}" }
+      let open_incidents = database.query("
+          SELECT i.id, i.title, i.severity, i.state, i.created_at, u.email AS owner_email
+          FROM   incidents i JOIN users u ON u.id = i.owner_user_id
+          WHERE  i.state != 'resolved' ORDER BY i.created_at DESC
+          ", [])
+      return html {
+        <AppPage title="Health" page="health" user_email={user.email} user_role={user.role} csrf={user.csrf}>
+          <div class="page-content">
+            <header class="page-header">
+              <div class="page-header-text">
+                <h1>System Health</h1>
+                <p class="page-desc">Current deployment state per environment and open incidents.</p>
+              </div>
+            </header>
+            <div class="stat-row">
+              <div class="stat-box">
+                <p class="stat-label">Open Incidents</p>
+                <p class="stat-value">${open_count}</p>
+              </div>
+            </div>
+            <section class="detail-section">
+              <h2>Current Deployments</h2>
+              <table class="data-table">
+                <thead><tr><th>Environment</th><th>Version</th><th>Status</th><th>Deployed</th></tr></thead>
+                <tbody>
+                  {
+                    if current_per_env.len() > 0 {
+                      {
+                        for r in current_per_env {
+                          <tr><td class='env-name'>{r.env_name}</td><td>{r.version}</td><td><Badge status={r.status} /></td><td class='ts'>{r.started_at}</td></tr>
+                        }
+                      }
+                    } else {
+                      <tr><td colspan="4" class="empty-row">No deployment data yet.</td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </section>
+            <section class="detail-section">
+              <h2>Open Incidents</h2>
+              <table class="data-table">
+                <thead><tr><th>Title</th><th>Severity</th><th>State</th><th>Owner</th><th>Opened</th></tr></thead>
+                <tbody>
+                  {
+                    if open_incidents.len() > 0 {
+                      {
+                        for r in open_incidents {
+                          <tr><td><a href='/app/incidents/{r.id}' class='link'>{r.title}</a></td><td><Badge status={r.severity} /></td><td><Badge status={r.state} /></td><td class='muted'>{r.owner_email}</td><td class='ts'>{r.created_at}</td></tr>
+                        }
+                      }
+                    } else {
+                      <tr><td colspan="5" class="empty-row">No incidents.</td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </section>
+          </div>
+        </AppPage>
+      }
+    }
+
+    // ── SSE live feed ──────────────────────────────────────────────────────
+
+    get sse "/events" heartbeat 20s events: OpsEvent {
+      for evt in events {
+        emit {
+          event: evt.event_type,
+          id:    evt.entity_id,
+          data: {
+            entity_id:   evt.entity_id,
+            summary:     evt.summary,
+            actor_email: evt.actor_email,
+            occurred_at: evt.occurred_at
+          }
+        }
+      }
+    }
+  }
+}
+
+// ─── JSON API: api.ops.company.internal ──────────────────────────────────────
+
+server "api.ops.company.internal" {
+  telemetry {
+    service_name: "ryo-ops-api"
+    sampling: 1.0
+    enabled: true
+    silent: false
+    metrics: prometheus({ port: 9095 })
+    traces:  otlp("http://localhost:4318")
+    resource: {
+      "service.version":         "1.0.0"
+      "deployment.environment":  "dev"
+      "service.namespace":       "ops"
+    }
+  }
+
+  security {
+    mode: "api"
+    cors {
+      enabled: true
+      allow_origins: ["http://ops.company.internal"]
+      allow_methods: ["GET", "POST", "OPTIONS"]
+      allow_headers: ["Content-Type", "Authorization"]
+      allow_credentials: false
+      max_age: "5m"
+    }
+  }
+
+  on start {
+    log.info("ryo-ops api host ready")
+  }
+
+  use RequireApiKey
+
+  get "/v1/health" {
+    return json({ status: "ok", service: "ryo-ops", version: "1.0.0" })
+  }
+
+  get "/v1/version" {
+    let rows = database.query(
+      "SELECT version, status FROM releases WHERE status = 'approved' ORDER BY created_at DESC LIMIT 1",
+      []
+    )
+    let current = null
+    if rows.len() > 0 { current = rows.first() }
+    return json({ service: "ryo-ops", current_approved_release: current })
+  }
+
+  get "/v1/releases" {
+    let releases = database.query("
+    SELECT r.id, r.version, r.git_sha, r.title, r.status, r.created_at,
+    u.email AS created_by_email
+    FROM   releases r
+    JOIN   users u ON u.id = r.created_by
+    ORDER  BY r.created_at DESC
+    ", [])
+    return json({ releases: releases })
+  }
+
+  get "/v1/releases/{id}" (req) {
+    let rows = database.query("
+      SELECT r.id, r.version, r.git_sha, r.title, r.notes_md,
+      r.status, r.created_at, r.updated_at, u.email AS created_by_email
+      FROM   releases r
+      JOIN   users u ON u.id = r.created_by
+      WHERE  r.id = ?
+      ", [id])
+    if rows.len() == 0 { return json({ error: "Not found" }, 404) }
+    return json({ release: rows.first() })
+  }
+
+  get "/v1/releases/{id}/checks" (req) {
+    let checks = database.query("
+        SELECT cr.id, cr.check_key, cr.status, cr.evidence_md,
+        cr.recorded_at, u.email AS recorded_by_email
+        FROM   check_runs cr
+        JOIN   users u ON u.id = cr.recorded_by
+        WHERE  cr.release_id = ?
+        ORDER  BY cr.recorded_at DESC
+        ", [id])
+    return json({ release_id: id, checks: checks })
+  }
+
+  get "/v1/deployments" {
+    let deployments = database.query("
+          SELECT d.id, d.status, d.summary, d.started_at, d.finished_at,
+          r.version, e.name AS env_name
+          FROM   deployments d
+          JOIN   releases    r ON r.id = d.release_id
+          JOIN   environments e ON e.id = d.environment_id
+          ORDER  BY d.started_at DESC
+          ", [])
+    return json({ deployments: deployments })
+  }
+
+  get "/v1/deployments/{id}" (req) {
+    let rows = database.query("
+            SELECT d.id, d.status, d.summary, d.started_at, d.finished_at,
+            r.id AS release_id, r.version, e.name AS env_name, e.kind,
+            u.email AS started_by_email
+            FROM   deployments d
+            JOIN   releases    r ON r.id = d.release_id
+            JOIN   environments e ON e.id = d.environment_id
+            JOIN   users       u ON u.id = d.started_by
+            WHERE  d.id = ?
+            ", [id])
+    if rows.len() == 0 { return json({ error: "Not found" }, 404) }
+    return json({ deployment: rows.first() })
+  }
+
+  get "/v1/incidents" {
+    let incidents = database.query("
+              SELECT i.id, i.title, i.severity, i.state, i.created_at, i.resolved_at,
+              u.email AS owner_email
+              FROM   incidents i
+              JOIN   users u ON u.id = i.owner_user_id
+              ORDER  BY i.created_at DESC
+              ", [])
+    return json({ incidents: incidents })
+  }
+
+  get "/v1/incidents/{id}" (req) {
+    let rows = database.query("
+                SELECT i.id, i.title, i.severity, i.state,
+                i.created_at, i.resolved_at, u.email AS owner_email
+                FROM   incidents i
+                JOIN   users u ON u.id = i.owner_user_id
+                WHERE  i.id = ?
+                ", [id])
+    if rows.len() == 0 { return json({ error: "Not found" }, 404) }
+    let timeline = database.query("
+          SELECT ie.id, ie.event_type, ie.body_md, ie.created_at, u.email AS actor_email
+                  FROM   incident_events ie
+                  JOIN   users u ON u.id = ie.actor_user_id
+                  WHERE  ie.incident_id = ?
+                  ORDER  BY ie.created_at ASC
+                                ", [id])
+    return json({ incident: rows.first(), timeline: timeline })
+  }
+}
+
+// ─── Fallback: unknown host ──────────────────────────────────────────────────
+
+server {
+  get "/*" {
+    return text("unknown host", 404)
+  }
+}

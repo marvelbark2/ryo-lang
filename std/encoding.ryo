@@ -83,6 +83,9 @@ fn percent_decode(s)    { return __encoding_percent_decode(s) }
 //   jwt.exp is automatically injected; do not pass it manually.
 //   Returns the signed JWT string ("eyJ...").
 fn jwt_sign(payload, secret, expires_in) {
+  if expires_in == null {
+    expires_in = 0
+  }
   return __encoding_jwt_sign(payload, secret, expires_in)
 }
 

@@ -143,6 +143,18 @@ jobs:
       - name: Run audit
         run: cargo audit
 
+  # ─── Supply-chain policy (roadmap #67) ──────────────────────
+  deny:
+    name: cargo-deny (licenses + advisories + sources)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          log-level: warn
+          command: check
+          arguments: --all-features
+
   # ─── Fuzz build smoke (roadmap #51–#54) ────────────────────
   fuzz-build:
     name: Fuzz targets build-smoke

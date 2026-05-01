@@ -762,17 +762,123 @@ impl Clone for StructInstance {
     }
 }
 
+/// The kind of OS/runtime resource represented by a [`ResourceDef`].
+///
+/// Every distinct resource flavour gets its own variant so that dispatch code
+/// can use `match` instead of string equality. The [`ResourceKind::as_str`]
+/// method provides the canonical display name used in error messages and the
+/// `is_type` built-in check.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ResourceKind {
+    // ── Networking ────────────────────────────────────────────────────────────
+    Socket,
+
+    // ── File I/O ──────────────────────────────────────────────────────────────
+    File,
+
+    // ── HTTP / ORM client stubs ───────────────────────────────────────────────
+    HttpClient,
+    OrmModel,
+    QueryBuilder,
+
+    // ── Mail ──────────────────────────────────────────────────────────────────
+    MailNs,
+    MailClient,
+    MailIncomingNs,
+    MailIncomingSource,
+
+    // ── Shell namespace ───────────────────────────────────────────────────────
+    ShNs,
+
+    // ── Upload namespace ──────────────────────────────────────────────────────
+    UploadNs,
+
+    // ── Config-service ────────────────────────────────────────────────────────
+    ConfigServiceNs,
+    ConfigServiceClient,
+
+    // ── Telemetry namespaces ──────────────────────────────────────────────────
+    TelemetryNsTrace,
+    TelemetryNsMetric,
+    TelemetryNsLog,
+
+    // ── Telemetry handles ─────────────────────────────────────────────────────
+    Span,
+    MetricCounter,
+    MetricHistogram,
+    MetricGauge,
+
+    // ── SQLite ────────────────────────────────────────────────────────────────
+    SqliteDatabase,
+    SqliteStatement,
+    SqliteCursor,
+    SqliteTransaction,
+
+    // ── PostgreSQL ────────────────────────────────────────────────────────────
+    PgDatabase,
+    PgStatement,
+    PgCursor,
+    PgTransaction,
+
+    // ── MySQL ─────────────────────────────────────────────────────────────────
+    MyTransaction,
+}
+
+impl ResourceKind {
+    /// The canonical string name for this resource kind. Used in display
+    /// output and for `is_type` checks from user-land ryo code.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ResourceKind::Socket => "Socket",
+            ResourceKind::File => "File",
+            ResourceKind::HttpClient => "HttpClient",
+            ResourceKind::OrmModel => "OrmModel",
+            ResourceKind::QueryBuilder => "QueryBuilder",
+            ResourceKind::MailNs => "MailNs",
+            ResourceKind::MailClient => "MailClient",
+            ResourceKind::MailIncomingNs => "MailIncomingNs",
+            ResourceKind::MailIncomingSource => "MailIncomingSource",
+            ResourceKind::ShNs => "ShNs",
+            ResourceKind::UploadNs => "UploadNs",
+            ResourceKind::ConfigServiceNs => "ConfigServiceNs",
+            ResourceKind::ConfigServiceClient => "ConfigServiceClient",
+            ResourceKind::TelemetryNsTrace => "TelemetryNs_trace",
+            ResourceKind::TelemetryNsMetric => "TelemetryNs_metric",
+            ResourceKind::TelemetryNsLog => "TelemetryNs_log",
+            ResourceKind::Span => "Span",
+            ResourceKind::MetricCounter => "MetricCounter",
+            ResourceKind::MetricHistogram => "MetricHistogram",
+            ResourceKind::MetricGauge => "MetricGauge",
+            ResourceKind::SqliteDatabase => "Database",
+            ResourceKind::SqliteStatement => "Statement",
+            ResourceKind::SqliteCursor => "Cursor",
+            ResourceKind::SqliteTransaction => "Transaction",
+            ResourceKind::PgDatabase => "PgDatabase",
+            ResourceKind::PgStatement => "PgStatement",
+            ResourceKind::PgCursor => "PgCursor",
+            ResourceKind::PgTransaction => "PgTransaction",
+            ResourceKind::MyTransaction => "MyTransaction",
+        }
+    }
+}
+
+impl fmt::Display for ResourceKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Debug)]
 pub struct ResourceDef {
-    pub type_name: String,                               // "Socket", "File", etc.
-    pub fields: GcCell<HashMap<RcStr, Value>>,           // host, port, connected...
+    pub kind: ResourceKind,
+    pub fields: GcCell<HashMap<RcStr, Value>>, // host, port, connected...
     pub handle: Arc<Mutex<Option<Box<dyn Any + Send>>>>, // the actual OS resource
 }
 
 impl Clone for ResourceDef {
     fn clone(&self) -> Self {
         ResourceDef {
-            type_name: self.type_name.clone(),
+            kind: self.kind.clone(),
             fields: GcCell::new(self.fields.lock().unwrap().clone()),
             handle: Arc::clone(&self.handle), // share the underlying resource
         }
@@ -1523,7 +1629,7 @@ impl Value {
             }
             ValueKind::Module(m) => format!("<module {}>", m.name),
             ValueKind::Html(s) => s.to_string(),
-            ValueKind::Resource(r) => format!("<resource {}>", r.type_name),
+            ValueKind::Resource(r) => format!("<resource {}>", r.kind),
             ValueKind::Store(s) => format!("<store {}>", s.inner.name),
             ValueKind::ShellResult(r) => format!("<shell-result code={}>", r.code),
             ValueKind::Upload(u) => format!("<upload filename={} size={}>", u.filename, u.size),
@@ -1619,7 +1725,7 @@ impl fmt::Debug for Value {
             }
             ValueKind::Module(m) => write!(f, "Module({})", m.name),
             ValueKind::Html(s) => write!(f, "Html({s:?})"),
-            ValueKind::Resource(r) => write!(f, "Resource({})", r.type_name),
+            ValueKind::Resource(r) => write!(f, "Resource({})", r.kind),
             ValueKind::Store(s) => write!(f, "Store({})", s.inner.name),
             ValueKind::ShellResult(r) => write!(f, "ShellResult(code={})", r.code),
             ValueKind::Upload(u) => write!(f, "Upload(filename={})", u.filename),
@@ -1648,7 +1754,7 @@ impl PartialEq for Value {
             }
             (ValueKind::Html(a), ValueKind::Html(b)) => a == b,
             (ValueKind::Module(a), ValueKind::Module(b)) => a.name == b.name,
-            (ValueKind::Resource(a), ValueKind::Resource(b)) => a.type_name == b.type_name,
+            (ValueKind::Resource(a), ValueKind::Resource(b)) => a.kind == b.kind,
             _ => false,
         }
     }
@@ -1694,7 +1800,7 @@ impl Hash for Value {
             }
             ValueKind::Resource(r) => {
                 11u8.hash(state);
-                r.type_name.hash(state);
+                r.kind.hash(state);
             }
             ValueKind::Html(s) => {
                 12u8.hash(state);

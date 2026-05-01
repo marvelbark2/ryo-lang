@@ -1,0 +1,23 @@
+# Prometheus scrape config for Ryo Ops.
+#
+# The two ryo telemetry { metrics: prometheus({ port: ... }) } blocks expose
+# /metrics on the *host*, not inside the docker network. Use host.docker.internal
+# (Docker Desktop on macOS/Windows). On Linux, use the host's gateway IP or
+# add `extra_hosts: ["host.docker.internal:host-gateway"]` to the scraper.
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: ryo-ops-web
+    static_configs:
+      - targets: ["host.docker.internal:9095"]
+        labels:
+          service: ryo-ops-web
+
+  - job_name: ryo-ops-api
+    static_configs:
+      - targets: ["host.docker.internal:9091"]
+        labels:
+          service: ryo-ops-api

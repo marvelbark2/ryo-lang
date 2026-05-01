@@ -28,6 +28,155 @@ fn parse_empty_server() {
 }
 
 #[test]
+fn parse_v2_multi_server_target_forms() {
+    let prog = parse_ok(
+        r#"
+        server "api.example.com" {
+            get "/a" { return text("a") }
+        }
+
+        server ["example.com", "www.example.com"] {
+            get "/b" { return text("b") }
+        }
+
+        server {
+            get "/c" { return text("c") }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.servers.len(), 3);
+    assert_eq!(prog.servers[0].hosts, vec!["api.example.com".to_string()]);
+    assert!(!prog.servers[0].fallback);
+    assert_eq!(
+        prog.servers[1].hosts,
+        vec!["example.com".to_string(), "www.example.com".to_string()]
+    );
+    assert!(!prog.servers[1].fallback);
+    assert!(prog.servers[2].hosts.is_empty());
+    assert!(prog.servers[2].fallback);
+
+    // Backward-compatible merged route view remains available.
+    assert_eq!(prog.server.routes.len(), 3);
+}
+
+#[test]
+fn parse_graphql_mount_in_server() {
+    let prog = parse_ok(
+        r#"
+        server {
+            graphql "/graphql" {
+                object User {
+                    field id: num
+                }
+
+                query me: User {
+                    resolve {
+                        return { id: 1 }
+                    }
+                }
+            }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.server.graphql.len(), 1);
+    assert_eq!(prog.server.graphql[0].path, "/graphql");
+}
+
+#[test]
+fn parse_graphql_loader_decl_and_load_field() {
+    let prog = parse_ok(
+        r#"
+        server {
+            graphql "/graphql" {
+                loader UserComments: [Comment] {
+                    key: ID
+                    resolve {
+                        return {
+                            "u1": [{ id: "c1", body: "First" }],
+                            "u2": [{ id: "c2", body: "Hi" }]
+                        }
+                    }
+                }
+
+                query comments_by_user(user_id: ID): [Comment] {
+                    load UserComments { key: user_id }
+                }
+            }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.server.graphql.len(), 1);
+    let gql = &prog.server.graphql[0];
+    assert_eq!(gql.schema.loaders.len(), 1);
+    assert_eq!(gql.schema.loaders[0].name, "UserComments");
+
+    assert_eq!(gql.schema.queries.len(), 1);
+    let field = &gql.schema.queries[0];
+    assert_eq!(field.name, "comments_by_user");
+    assert!(field.loader.is_some());
+    let loader_ref = field.loader.as_ref().unwrap();
+    assert_eq!(loader_ref.loader_name, "UserComments");
+    assert_eq!(loader_ref.key_arg, "user_id");
+}
+
+#[test]
+fn parse_graphql_mount_in_group_applies_prefix() {
+    let prog = parse_ok(
+        r#"
+        server {
+            group "/api" {
+                graphql "/graphql" {
+                    query ping: str {
+                        resolve { return "ok" }
+                    }
+                }
+            }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.server.graphql.len(), 1);
+    assert_eq!(prog.server.graphql[0].path, "/api/graphql");
+}
+
+#[test]
+fn parse_graphql_mount_inherits_host_scope() {
+    let prog = parse_ok(
+        r#"
+        server "api.example.com" {
+            graphql "/graphql" { }
+        }
+
+        server {
+            graphql "/graphql" { }
+        }
+    "#,
+    );
+
+    assert_eq!(prog.servers.len(), 2);
+    assert_eq!(prog.server.graphql.len(), 2);
+
+    let named = prog
+        .server
+        .graphql
+        .iter()
+        .find(|g| !g.fallback_host)
+        .expect("named graphql endpoint");
+    assert_eq!(named.host_targets, vec!["api.example.com".to_string()]);
+
+    let fallback = prog
+        .server
+        .graphql
+        .iter()
+        .find(|g| g.fallback_host)
+        .expect("fallback graphql endpoint");
+    assert!(fallback.host_targets.is_empty());
+}
+
+#[test]
 fn parse_single_get_route() {
     let prog = parse_ok(r#"server { get "/ping" { return text("pong") } }"#);
     assert_eq!(prog.server.routes.len(), 1);

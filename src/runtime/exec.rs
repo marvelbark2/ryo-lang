@@ -4,7 +4,8 @@ use super::env::Env;
 use super::functions::FunctionRegistry;
 use super::jit::{JitContext, JitFnPtr};
 use super::value::{
-    GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, StreamDef, StructInstance, Value,
+    GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, ResourceKind, StreamDef, StructInstance,
+    Value,
 };
 use crate::compiler::ast::*;
 
@@ -2418,9 +2419,8 @@ impl Executor {
         }
 
         // List source: iterate items, apply ops, collect with limit
-        if let Some(items) = source.as_list() {
-            let items = items.clone();
-            return self.apply_ops_to_items(&items, ops, limit).await;
+        if source.as_list().is_some() {
+            return self.apply_ops_to_items(source, ops, limit).await;
         }
 
         Err(RuntimeControl::Error(
@@ -2432,13 +2432,21 @@ impl Executor {
     #[async_recursion::async_recursion(?Send)]
     async fn apply_ops_to_items(
         &mut self,
-        items: &[Value],
+        source: &Value,
         ops: &[LazyOp],
         limit: Option<usize>,
     ) -> Result<Vec<Value>, RuntimeControl> {
         let mut result = Vec::new();
-        'outer: for item in items {
-            let mut current = item.clone();
+        let mut idx = 0usize;
+        'outer: loop {
+            let next = match source.as_list() {
+                Some(items) => items.get(idx).cloned(),
+                None => None,
+            };
+            let Some(mut current) = next else {
+                break;
+            };
+            idx += 1;
             for op in ops {
                 match op {
                     LazyOp::Map(lambda) => {
@@ -2556,6 +2564,227 @@ impl Executor {
         Ok(())
     }
 
+    /// Fold one item into an accumulator after applying lazy pipeline ops.
+    #[async_recursion::async_recursion(?Send)]
+    async fn reduce_item_with_ops(
+        &mut self,
+        mut current: Value,
+        ops: &[LazyOp],
+        reducer: &LambdaDef,
+        acc: &mut Value,
+    ) -> Result<(), RuntimeControl> {
+        for op in ops {
+            match op {
+                LazyOp::Map(lambda) => {
+                    current = self.call_lambda(lambda, &[current]).await?;
+                }
+                LazyOp::Filter(lambda) => {
+                    let test = self.call_lambda(lambda, &[current.clone()]).await?;
+                    if !truthy(&test) {
+                        return Ok(());
+                    }
+                }
+                LazyOp::Each(lambda) => {
+                    self.call_lambda(lambda, &[current.clone()]).await?;
+                }
+            }
+        }
+
+        let prev_acc = std::mem::replace(acc, Value::null());
+        *acc = self.call_lambda(reducer, &[prev_acc, current]).await?;
+        Ok(())
+    }
+
+    /// Execute a stream block and fold each emitted value into `acc`.
+    #[async_recursion::async_recursion(?Send)]
+    async fn execute_stream_block_reduce(
+        &mut self,
+        block: &Block,
+        ops: &[LazyOp],
+        reducer: &LambdaDef,
+        acc: &mut Value,
+    ) -> Result<(), RuntimeControl> {
+        for stmt in &block.stmts {
+            self.execute_stream_stmt_reduce(stmt, ops, reducer, acc)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Execute one statement in reduce-stream mode.
+    #[async_recursion::async_recursion(?Send)]
+    async fn execute_stream_stmt_reduce(
+        &mut self,
+        stmt: &Stmt,
+        ops: &[LazyOp],
+        reducer: &LambdaDef,
+        acc: &mut Value,
+    ) -> Result<(), RuntimeControl> {
+        match stmt {
+            Stmt::Emit { value, .. } => {
+                let value = self.eval_expr(value).await?;
+                self.reduce_item_with_ops(value, ops, reducer, acc).await
+            }
+            Stmt::EmitFrom { value, .. } => {
+                let source = self.eval_expr(value).await?;
+                self.reduce_iterable_with_ops(&source, ops, reducer, acc)
+                    .await
+            }
+            Stmt::While { cond, body, .. } => {
+                loop {
+                    let c = self.eval_expr(cond).await?;
+                    if !truthy(&c) {
+                        break;
+                    }
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_reduce(body, ops, reducer, acc)
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(())
+            }
+            Stmt::Loop { body, .. } => {
+                loop {
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_reduce(body, ops, reducer, acc)
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(())
+            }
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                let c = self.eval_expr(cond).await?;
+                if truthy(&c) {
+                    self.execute_stream_block_reduce(then_, ops, reducer, acc)
+                        .await
+                } else if let Some(e) = else_ {
+                    self.execute_stream_block_reduce(e, ops, reducer, acc).await
+                } else {
+                    Ok(())
+                }
+            }
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+                ..
+            } => {
+                let name = match &variable.kind {
+                    ExprKind::Ident(name) => name.clone(),
+                    _ => {
+                        return Err(RuntimeControl::Error(
+                            "For-in loop variable must be an identifier".into(),
+                        ));
+                    }
+                };
+
+                let iter_val = self.eval_expr(iterable).await?;
+                let loop_items = self.materialize_for_in_items(iter_val).await?;
+
+                for item in loop_items {
+                    self.env.begin_scope();
+                    self.env.define(name.clone(), item);
+                    let body_res = self
+                        .execute_stream_block_reduce(body, ops, reducer, acc)
+                        .await;
+                    self.env.end_scope();
+                    match body_res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(())
+            }
+            other => self.execute_stmt(other).await,
+        }
+    }
+
+    /// Fold over list/stream/lazy-stream sources with optional lazy ops.
+    #[async_recursion::async_recursion(?Send)]
+    async fn reduce_iterable_with_ops(
+        &mut self,
+        source: &Value,
+        ops: &[LazyOp],
+        reducer: &LambdaDef,
+        acc: &mut Value,
+    ) -> Result<(), RuntimeControl> {
+        if let Some(lazy) = source.as_lazy_stream() {
+            let mut all_ops = lazy.ops.clone();
+            all_ops.extend_from_slice(ops);
+            return self
+                .reduce_iterable_with_ops(&lazy.source, &all_ops, reducer, acc)
+                .await;
+        }
+
+        if source.as_list().is_some() {
+            let mut idx = 0usize;
+            loop {
+                let next = match source.as_list() {
+                    Some(items) => items.get(idx).cloned(),
+                    None => None,
+                };
+                let Some(item) = next else {
+                    break;
+                };
+                idx += 1;
+                self.reduce_item_with_ops(item, ops, reducer, acc).await?;
+            }
+            return Ok(());
+        }
+
+        let stream_def = source
+            .as_stream()
+            .ok_or_else(|| RuntimeControl::Error("Expected stream value".into()))?;
+
+        let body = stream_def.body.clone();
+        let saved_env = stream_def.env_snapshot.clone();
+        let captured_locals = stream_def.locals_snapshot.clone();
+
+        let prev_env = std::mem::replace(&mut self.env, saved_env);
+        let base = self.locals_slab.len();
+        let prev_frames = self.frames.clone();
+        self.locals_slab.extend(captured_locals);
+        self.frames.push(CallFrame { base });
+
+        self.env.begin_scope();
+        let exec_result = self
+            .execute_stream_block_reduce(&body, ops, reducer, acc)
+            .await;
+        self.env.end_scope();
+
+        self.frames = prev_frames;
+        self.locals_slab.truncate(base);
+        self.env = prev_env;
+
+        match exec_result {
+            Ok(())
+            | Err(RuntimeControl::Break)
+            | Err(RuntimeControl::Return(_))
+            | Err(RuntimeControl::Emit(_))
+            | Err(RuntimeControl::Continue) => Ok(()),
+            Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
+            Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
+        }
+    }
+
     #[allow(dead_code)]
     #[async_recursion::async_recursion(?Send)]
     pub async fn for_each_iterable_item_with_ops<F>(
@@ -2577,9 +2806,17 @@ impl Executor {
                 .await;
         }
 
-        if let Some(items) = source.as_list() {
-            let items = items.clone();
-            for item in items {
+        if source.as_list().is_some() {
+            let mut idx = 0usize;
+            loop {
+                let next = match source.as_list() {
+                    Some(items) => items.get(idx).cloned(),
+                    None => None,
+                };
+                let Some(item) = next else {
+                    break;
+                };
+                idx += 1;
                 self.process_stream_item_with_ops(item, ops, limit, produced, on_item)
                     .await?;
             }
@@ -2746,8 +2983,12 @@ impl Executor {
                 };
                 let iter_val = self.eval_expr(iterable).await?;
                 if let Some(list_items) = iter_val.as_list() {
-                    let list_items = list_items.clone();
-                    for item in list_items.iter().cloned() {
+                    let mut idx = 0usize;
+                    loop {
+                        let Some(item) = list_items.get(idx).cloned() else {
+                            break;
+                        };
+                        idx += 1;
                         self.env.begin_scope();
                         self.env.define(name.clone(), item);
                         let body_res = self
@@ -3127,7 +3368,7 @@ impl Executor {
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(name));
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "OrmModel".into(),
+                        kind: ResourceKind::OrmModel,
                         fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3140,7 +3381,7 @@ impl Executor {
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(name));
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "HttpClient".into(),
+                        kind: ResourceKind::HttpClient,
                         fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3151,8 +3392,13 @@ impl Executor {
                     use crate::runtime::value::ResourceDef;
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(name));
+                    let telemetry_kind = match name.as_str() {
+                        "trace" => ResourceKind::TelemetryNsTrace,
+                        "metric" => ResourceKind::TelemetryNsMetric,
+                        _ => ResourceKind::TelemetryNsLog,
+                    };
                     return Ok(Value::resource(ResourceDef {
-                        type_name: format!("TelemetryNs_{}", name),
+                        kind: telemetry_kind,
                         fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3162,7 +3408,7 @@ impl Executor {
                 if name.as_str() == "sh" {
                     use crate::runtime::value::ResourceDef;
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "ShNs".into(),
+                        kind: ResourceKind::ShNs,
                         fields: crate::runtime::value::GcCell::new(HashMap::new()),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3173,7 +3419,7 @@ impl Executor {
                 if name.as_str() == "mail" {
                     use crate::runtime::value::ResourceDef;
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "MailNs".into(),
+                        kind: ResourceKind::MailNs,
                         fields: crate::runtime::value::GcCell::new(HashMap::new()),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3183,7 +3429,7 @@ impl Executor {
                 if name.as_str() == "upload" {
                     use crate::runtime::value::ResourceDef;
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "UploadNs".into(),
+                        kind: ResourceKind::UploadNs,
                         fields: crate::runtime::value::GcCell::new(HashMap::new()),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3196,7 +3442,7 @@ impl Executor {
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("kind"), Value::str(name));
                     return Ok(Value::resource(ResourceDef {
-                        type_name: "ConfigServiceNs".into(),
+                        kind: ResourceKind::ConfigServiceNs,
                         fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
@@ -3397,7 +3643,7 @@ impl Executor {
                     // ── MailNs member access: mail.support → MailClient("support") ──
                     //    mail.sent → sent log (memory transport)
                     //    mail.incoming → MailIncomingNs (config_name = "default")
-                    if res.type_name == "MailNs" {
+                    if res.kind == ResourceKind::MailNs {
                         // Special members
                         if name.as_str() == "sent" {
                             // mail.sent → returns list of sent messages (memory transport)
@@ -3417,7 +3663,7 @@ impl Executor {
                                 Value::str("default"),
                             );
                             return Ok(Value::resource(ResourceDef {
-                                type_name: "MailIncomingNs".into(),
+                                kind: ResourceKind::MailIncomingNs,
                                 fields: crate::runtime::value::GcCell::new(fields),
                                 handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
                             }));
@@ -3430,7 +3676,7 @@ impl Executor {
                             Value::str(name.as_str()),
                         );
                         return Ok(Value::resource(ResourceDef {
-                            type_name: "MailClient".into(),
+                            kind: ResourceKind::MailClient,
                             fields: crate::runtime::value::GcCell::new(fields),
                             handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
                         }));
@@ -3438,7 +3684,7 @@ impl Executor {
                     // ── MailClient member access ─────────────────────────────
                     //    mail.billing.sent → sent log (convenience alias)
                     //    mail.billing.incoming → MailIncomingNs with config_name
-                    if res.type_name == "MailClient" {
+                    if res.kind == ResourceKind::MailClient {
                         let config_name = {
                             let f = res.fields.lock().unwrap();
                             f.get("config_name")
@@ -3461,7 +3707,7 @@ impl Executor {
                                 Value::str(&config_name),
                             );
                             return Ok(Value::resource(ResourceDef {
-                                type_name: "MailIncomingNs".into(),
+                                kind: ResourceKind::MailIncomingNs,
                                 fields: crate::runtime::value::GcCell::new(fields),
                                 handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
                             }));
@@ -3469,7 +3715,7 @@ impl Executor {
                         // Fall through to generic field access
                     }
                     // ── MailIncomingNs member: mail.incoming.support → MailIncomingSource ──
-                    if res.type_name == "MailIncomingNs" {
+                    if res.kind == ResourceKind::MailIncomingNs {
                         let config_name = {
                             let f = res.fields.lock().unwrap();
                             f.get("config_name")
@@ -3487,13 +3733,13 @@ impl Executor {
                             Value::str(name.as_str()),
                         );
                         return Ok(Value::resource(ResourceDef {
-                            type_name: "MailIncomingSource".into(),
+                            kind: ResourceKind::MailIncomingSource,
                             fields: crate::runtime::value::GcCell::new(fields),
                             handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
                         }));
                     }
                     // ── ConfigServiceNs member: database.reports → ConfigServiceClient ──
-                    if res.type_name == "ConfigServiceNs" {
+                    if res.kind == ResourceKind::ConfigServiceNs {
                         let kind = {
                             let f = res.fields.lock().unwrap();
                             f.get("kind")
@@ -3508,7 +3754,7 @@ impl Executor {
                             Value::str(name.as_str()),
                         );
                         return Ok(Value::resource(ResourceDef {
-                            type_name: "ConfigServiceClient".into(),
+                            kind: ResourceKind::ConfigServiceClient,
                             fields: crate::runtime::value::GcCell::new(fields),
                             handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
                         }));
@@ -3861,7 +4107,7 @@ impl Executor {
                         if let Some(si) = val.as_struct_instance() {
                             si.type_name == name
                         } else if let Some(r) = val.as_resource() {
-                            r.type_name == name
+                            r.kind.as_str() == name
                         } else {
                             false
                         }
@@ -4175,23 +4421,18 @@ impl Executor {
                     .clone();
                 let init = args[2].clone();
 
-                // Materialize source
-                let items = if source.as_lazy_stream().is_some() {
-                    self.materialize_pipeline(source, &[], None).await?
-                } else if source.as_stream().is_some() {
-                    self.collect_stream_items(source, None).await?
-                } else if let Some(list) = source.as_list() {
-                    list.clone()
-                } else {
+                if source.as_lazy_stream().is_none()
+                    && source.as_stream().is_none()
+                    && source.as_list().is_none()
+                {
                     return Err(RuntimeControl::Error(
-                        "reduce() first argument must be a list or stream".into(),
+                        "reduce() first argument must be a list, stream, or lazy stream".into(),
                     ));
-                };
+                }
 
                 let mut acc = init;
-                for item in items {
-                    acc = self.call_lambda(&lambda, &[acc, item]).await?;
-                }
+                self.reduce_iterable_with_ops(source, &[], &lambda, &mut acc)
+                    .await?;
                 Ok(Some(acc))
             }
 
@@ -4204,42 +4445,59 @@ impl Executor {
                             RuntimeControl::Error("last() second argument must be a lambda".into())
                         })?
                         .clone();
-
-                    // Materialize source
-                    let items = if source.as_lazy_stream().is_some() {
-                        self.materialize_pipeline(source, &[], None).await?
-                    } else if source.as_stream().is_some() {
-                        self.collect_stream_items(source, None).await?
-                    } else if let Some(list) = source.as_list() {
-                        list.clone()
-                    } else {
+                    if source.as_lazy_stream().is_none()
+                        && source.as_stream().is_none()
+                        && source.as_list().is_none()
+                    {
                         return Err(RuntimeControl::Error(
                             "last() first argument must be a list or stream".into(),
                         ));
+                    }
+
+                    let ops = [LazyOp::Filter(lambda)];
+                    let mut produced = 0usize;
+                    let mut last_match = Value::null();
+                    let mut on_item = |_: &mut Self, item: Value| {
+                        last_match = item;
+                        Ok(())
                     };
 
-                    let mut last_match = Value::null();
-                    for item in items {
-                        let is_match = self.call_lambda(&lambda, &[item.clone()]).await?;
-                        if truthy(&is_match) {
-                            last_match = item;
-                        }
-                    }
+                    self.for_each_iterable_item_with_ops(
+                        source,
+                        &ops,
+                        None,
+                        &mut produced,
+                        &mut on_item,
+                    )
+                    .await?;
                     Ok(Some(last_match))
                 } else if args.len() == 1 {
                     let source = &args[0];
-                    let items = if source.as_lazy_stream().is_some() {
-                        self.materialize_pipeline(source, &[], None).await?
-                    } else if source.as_stream().is_some() {
-                        self.collect_stream_items(source, None).await?
-                    } else if let Some(list) = source.as_list() {
-                        list.clone()
-                    } else {
+                    if source.as_lazy_stream().is_none()
+                        && source.as_stream().is_none()
+                        && source.as_list().is_none()
+                    {
                         return Err(RuntimeControl::Error(
                             "last() first argument must be a list or stream".into(),
                         ));
+                    }
+
+                    let mut produced = 0usize;
+                    let mut last_item = Value::null();
+                    let mut on_item = |_: &mut Self, item: Value| {
+                        last_item = item;
+                        Ok(())
                     };
-                    Ok(Some(items.into_iter().last().unwrap_or(Value::null())))
+
+                    self.for_each_iterable_item_with_ops(
+                        source,
+                        &[],
+                        None,
+                        &mut produced,
+                        &mut on_item,
+                    )
+                    .await?;
+                    Ok(Some(last_item))
                 } else {
                     Ok(None)
                 }
@@ -4255,69 +4513,96 @@ impl Executor {
                             RuntimeControl::Error("sum() second argument must be a lambda".into())
                         })?
                         .clone();
-
-                    // Materialize source
-                    let items = if source.as_lazy_stream().is_some() {
-                        self.materialize_pipeline(source, &[], None).await?
-                    } else if source.as_stream().is_some() {
-                        self.collect_stream_items(source, None).await?
-                    } else if let Some(list) = source.as_list() {
-                        list.clone()
-                    } else {
+                    if source.as_lazy_stream().is_none()
+                        && source.as_stream().is_none()
+                        && source.as_list().is_none()
+                    {
                         return Err(RuntimeControl::Error(
                             "sum() first argument must be a list or stream".into(),
                         ));
-                    };
+                    }
 
+                    let ops = [LazyOp::Map(lambda)];
+                    let mut produced = 0usize;
                     let mut total = 0.0f64;
-                    for item in items {
-                        let mapped = self.call_lambda(&lambda, &[item]).await?;
-                        let n = mapped.as_number().ok_or_else(|| {
+                    let mut on_item = |_: &mut Self, item: Value| {
+                        let n = item.as_number().ok_or_else(|| {
                             RuntimeControl::Error(
                                 "sum() expects the lambda to return numbers".into(),
                             )
                         })?;
                         total += n;
-                    }
+                        Ok(())
+                    };
+
+                    self.for_each_iterable_item_with_ops(
+                        source,
+                        &ops,
+                        None,
+                        &mut produced,
+                        &mut on_item,
+                    )
+                    .await?;
                     return Ok(Some(Value::number(total)));
                 }
 
-                let items = if source.as_lazy_stream().is_some() {
-                    self.materialize_pipeline(source, &[], None).await?
-                } else if source.as_stream().is_some() {
-                    self.collect_stream_items(source, None).await?
-                } else if let Some(list) = source.as_list() {
-                    list.clone()
-                } else {
+                if source.as_lazy_stream().is_none()
+                    && source.as_stream().is_none()
+                    && source.as_list().is_none()
+                {
                     return Err(RuntimeControl::Error(
                         "sum() expects a list or stream".into(),
                     ));
-                };
+                }
 
+                let mut produced = 0usize;
                 let mut total = 0.0f64;
-                for item in items {
+                let mut on_item = |_: &mut Self, item: Value| {
                     let n = item.as_number().ok_or_else(|| {
                         RuntimeControl::Error("sum() expects all elements to be numbers".into())
                     })?;
                     total += n;
-                }
+                    Ok(())
+                };
+
+                self.for_each_iterable_item_with_ops(
+                    source,
+                    &[],
+                    None,
+                    &mut produced,
+                    &mut on_item,
+                )
+                .await?;
                 Ok(Some(Value::number(total)))
             }
 
             "count" if args.len() == 1 => {
                 let source = &args[0];
-                let items = if source.as_lazy_stream().is_some() {
-                    self.materialize_pipeline(source, &[], None).await?
-                } else if source.as_stream().is_some() {
-                    self.collect_stream_items(source, None).await?
-                } else if let Some(list) = source.as_list() {
-                    list.clone()
-                } else {
+                if source.as_lazy_stream().is_none()
+                    && source.as_stream().is_none()
+                    && source.as_list().is_none()
+                {
                     return Err(RuntimeControl::Error(
                         "count() expects a list or stream".into(),
                     ));
+                }
+
+                let mut produced = 0usize;
+                let mut count = 0usize;
+                let mut on_item = |_: &mut Self, _item: Value| {
+                    count += 1;
+                    Ok(())
                 };
-                Ok(Some(Value::number(items.len() as f64)))
+
+                self.for_each_iterable_item_with_ops(
+                    source,
+                    &[],
+                    None,
+                    &mut produced,
+                    &mut on_item,
+                )
+                .await?;
+                Ok(Some(Value::number(count as f64)))
             }
 
             "each" if args.len() == 2 => {
@@ -4329,21 +4614,27 @@ impl Executor {
                     })?
                     .clone();
 
-                let items = if source.as_lazy_stream().is_some() {
-                    self.materialize_pipeline(source, &[], None).await?
-                } else if source.as_stream().is_some() {
-                    self.collect_stream_items(source, None).await?
-                } else if let Some(list) = source.as_list() {
-                    list.clone()
-                } else {
+                if source.as_lazy_stream().is_none()
+                    && source.as_stream().is_none()
+                    && source.as_list().is_none()
+                {
                     return Err(RuntimeControl::Error(
                         "each() first argument must be a list, stream, or lazy stream".into(),
                     ));
-                };
-
-                for item in items {
-                    self.call_lambda(&lambda, &[item]).await?;
                 }
+
+                let ops = [LazyOp::Each(lambda)];
+                let mut produced = 0usize;
+                let mut on_item = |_: &mut Self, _item: Value| Ok(());
+
+                self.for_each_iterable_item_with_ops(
+                    source,
+                    &ops,
+                    None,
+                    &mut produced,
+                    &mut on_item,
+                )
+                .await?;
                 Ok(Some(Value::null()))
             }
 
@@ -4356,25 +4647,38 @@ impl Executor {
                     })?
                     .clone();
 
-                let items = if source.as_lazy_stream().is_some() {
-                    self.materialize_pipeline(source, &[], None).await?
-                } else if source.as_stream().is_some() {
-                    self.collect_stream_items(source, None).await?
-                } else if let Some(list) = source.as_list() {
-                    list.clone()
-                } else {
+                if source.as_lazy_stream().is_none()
+                    && source.as_stream().is_none()
+                    && source.as_list().is_none()
+                {
                     return Err(RuntimeControl::Error(
                         "exists() first argument must be a list or stream".into(),
                     ));
+                }
+
+                let ops = [LazyOp::Filter(lambda)];
+                let mut produced = 0usize;
+                let mut found = false;
+                let mut on_item = |_: &mut Self, _item: Value| {
+                    found = true;
+                    Err(RuntimeControl::Break)
                 };
 
-                for item in items {
-                    let is_match = self.call_lambda(&lambda, &[item.clone()]).await?;
-                    if truthy(&is_match) {
-                        return Ok(Some(Value::bool_(true)));
-                    }
+                match self
+                    .for_each_iterable_item_with_ops(
+                        source,
+                        &ops,
+                        None,
+                        &mut produced,
+                        &mut on_item,
+                    )
+                    .await
+                {
+                    Ok(()) | Err(RuntimeControl::Break) => {}
+                    Err(e) => return Err(e),
                 }
-                Ok(Some(Value::bool_(false)))
+
+                Ok(Some(Value::bool_(found)))
             }
             _ => Ok(None),
         }
@@ -4436,7 +4740,7 @@ impl Executor {
 
         // Resource method dispatch: look up methods by resource type_name
         if let Some(res) = receiver.as_resource()
-            && let Some(fn_idx) = self.funcs.get_method(&res.type_name, method_name)
+            && let Some(fn_idx) = self.funcs.get_method(res.kind.as_str(), method_name)
         {
             let mut all_args = vec![receiver.clone()];
             all_args.extend_from_slice(args);
@@ -4445,7 +4749,7 @@ impl Executor {
 
         // ORM class-level method dispatch: User.find(id), User.all(), User.query(), ...
         if let Some(res) = receiver.as_resource()
-            && res.type_name == "OrmModel"
+            && res.kind == ResourceKind::OrmModel
         {
             let model_name = {
                 let fields = res.fields.lock().unwrap();
@@ -4477,7 +4781,7 @@ impl Executor {
 
         // HTTP client method dispatch: StripeAPI.getCustomer({ ... }), StripeAPI.get("/path", { ... })
         if let Some(res) = receiver.as_resource()
-            && res.type_name == "HttpClient"
+            && res.kind == ResourceKind::HttpClient
         {
             let client_name = {
                 let fields = res.fields.lock().unwrap();
@@ -4513,7 +4817,7 @@ impl Executor {
 
         // QueryBuilder method dispatch: qb.where_(...).limit(10).fetch()
         if let Some(res) = receiver.as_resource()
-            && res.type_name == "QueryBuilder"
+            && res.kind == ResourceKind::QueryBuilder
         {
             let builtin_name = match method_name {
                 "where_" | "where" | "filter" => "__orm_qb_where",
@@ -4562,9 +4866,9 @@ impl Executor {
         // ── Telemetry namespace dispatch ──────────────────────────
         // trace.set_attribute(key, val), metric.counter("name"), log.info("msg", data)
         if let Some(res) = receiver.as_resource() {
-            match res.type_name.as_str() {
+            match res.kind {
                 // trace.set_attribute(key, val) / trace.add_event(name, data) / trace.set_status(status)
-                "TelemetryNs_trace" => {
+                ResourceKind::TelemetryNsTrace => {
                     let builtin_name = match method_name {
                         "set_attribute" => "__telemetry_active_set_attribute",
                         "add_event" => "__telemetry_active_add_event",
@@ -4585,16 +4889,16 @@ impl Executor {
 
                 // metric.counter("name") / metric.histogram("name") / metric.gauge("name")
                 // Returns a MetricHandle resource so .inc() / .record() / .set() can be chained
-                "TelemetryNs_metric" => {
+                ResourceKind::TelemetryNsMetric => {
                     let metric_name = args
                         .first()
                         .and_then(|v| v.as_str_val())
                         .map(|s| s.to_string())
                         .unwrap_or_default();
-                    let handle_type = match method_name {
-                        "counter" => "MetricCounter",
-                        "histogram" => "MetricHistogram",
-                        "gauge" => "MetricGauge",
+                    let handle_kind = match method_name {
+                        "counter" => ResourceKind::MetricCounter,
+                        "histogram" => ResourceKind::MetricHistogram,
+                        "gauge" => ResourceKind::MetricGauge,
                         other => {
                             return Err(RuntimeControl::Error(format!(
                                 "metric namespace has no method '{other}'"
@@ -4604,14 +4908,14 @@ impl Executor {
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(&metric_name));
                     return Ok(Value::resource(crate::runtime::value::ResourceDef {
-                        type_name: handle_type.to_string(),
+                        kind: handle_kind,
                         fields: crate::runtime::value::GcCell::new(fields),
                         handle: Arc::new(std::sync::Mutex::new(None)),
                     }));
                 }
 
                 // log.info(msg, data) / log.warn(...) / log.error(...) / log.debug(...)
-                "TelemetryNs_log" => {
+                ResourceKind::TelemetryNsLog => {
                     let level = match method_name {
                         "info" => "info",
                         "warn" => "warn",
@@ -4634,7 +4938,7 @@ impl Executor {
                 }
 
                 // MetricCounter.inc() / MetricCounter.inc(amount) / MetricCounter.inc({labels})
-                "MetricCounter" => {
+                ResourceKind::MetricCounter => {
                     let metric_name = {
                         let fields = res.fields.lock().unwrap();
                         fields
@@ -4676,7 +4980,7 @@ impl Executor {
                 }
 
                 // MetricHistogram.record(value)
-                "MetricHistogram" => {
+                ResourceKind::MetricHistogram => {
                     let metric_name = {
                         let fields = res.fields.lock().unwrap();
                         fields
@@ -4707,7 +5011,7 @@ impl Executor {
                 }
 
                 // MetricGauge.set(value)
-                "MetricGauge" => {
+                ResourceKind::MetricGauge => {
                     let metric_name = {
                         let fields = res.fields.lock().unwrap();
                         fields
@@ -4738,7 +5042,7 @@ impl Executor {
                 }
 
                 // sh.exec("cmd arg1 arg2") — run command, return ShellResult
-                "ShNs" => match method_name {
+                ResourceKind::ShNs => match method_name {
                     "exec" => {
                         use crate::runtime::value::ShellResultData;
                         let cmd_str = args
@@ -4777,7 +5081,7 @@ impl Executor {
 
                 // ── mail namespace: mail.send(msg) / mail.enqueue(msg) ──────
                 // `mail` resolves to a MailNs resource; method calls are lowered here.
-                "MailNs" => {
+                ResourceKind::MailNs => {
                     let config_name = "default".to_string();
                     let builtin = match method_name {
                         "send" => "__mail_send",
@@ -4804,7 +5108,7 @@ impl Executor {
                 }
 
                 // ── MailClient: mail.<name>.send(msg) / mail.<name>.enqueue(msg) ──
-                "MailClient" => {
+                ResourceKind::MailClient => {
                     let config_name = {
                         let fields = res.fields.lock().unwrap();
                         fields
@@ -4838,7 +5142,7 @@ impl Executor {
                 }
 
                 // ── MailIncomingSource: mail.incoming.<source>.inject(msg) / .fetch() ──
-                "MailIncomingSource" => {
+                ResourceKind::MailIncomingSource => {
                     let (config_name, source) = {
                         let fields = res.fields.lock().unwrap();
                         let cn = fields
@@ -4884,7 +5188,7 @@ impl Executor {
                 }
 
                 // ── ConfigServiceNs: database.query(...) (default config) ──
-                "ConfigServiceNs" => {
+                ResourceKind::ConfigServiceNs => {
                     let kind = {
                         let fields = res.fields.lock().unwrap();
                         fields
@@ -4896,7 +5200,7 @@ impl Executor {
                 }
 
                 // ── ConfigServiceClient: database.reports.query(...) ──
-                "ConfigServiceClient" => {
+                ResourceKind::ConfigServiceClient => {
                     let (kind, config_name) = {
                         let fields = res.fields.lock().unwrap();
                         let kind = fields
@@ -4914,7 +5218,7 @@ impl Executor {
                 }
 
                 // ── Transaction: tx.query/execute/commit/rollback ────
-                "Transaction" => match method_name {
+                ResourceKind::SqliteTransaction => match method_name {
                     "query" => {
                         let sql = args
                             .first()
@@ -4962,8 +5266,108 @@ impl Executor {
                     }
                 },
 
+                // ── PgTransaction: postgres tx.query/execute/commit/rollback ─
+                ResourceKind::PgTransaction => match method_name {
+                    "query" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.query() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::postgres::pgtx_query(
+                            res, &sql, &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error);
+                    }
+                    "execute" | "exec" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.execute() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::postgres::pgtx_execute(
+                            res, &sql, &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error);
+                    }
+                    "commit" => {
+                        return crate::runtime::builtins::db::postgres::pgtx_commit(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    "rollback" => {
+                        return crate::runtime::builtins::db::postgres::pgtx_rollback(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    other => {
+                        return Err(RuntimeControl::Error(format!(
+                            "PgTransaction has no method '{other}'. Available: query, execute, commit, rollback"
+                        )));
+                    }
+                },
+
+                // ── MyTransaction: mysql tx.query/execute/commit/rollback ────
+                ResourceKind::MyTransaction => match method_name {
+                    "query" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.query() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::mysql::mytx_query(res, &sql, &params)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    "execute" | "exec" => {
+                        let sql = args
+                            .first()
+                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "tx.execute() requires a SQL string argument".into(),
+                                )
+                            })?;
+                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+                        return crate::runtime::builtins::db::mysql::mytx_execute(
+                            res, &sql, &params,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error);
+                    }
+                    "commit" => {
+                        return crate::runtime::builtins::db::mysql::mytx_commit(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    "rollback" => {
+                        return crate::runtime::builtins::db::mysql::mytx_rollback(res)
+                            .await
+                            .map_err(RuntimeControl::Error);
+                    }
+                    other => {
+                        return Err(RuntimeControl::Error(format!(
+                            "MyTransaction has no method '{other}'. Available: query, execute, commit, rollback"
+                        )));
+                    }
+                },
+
                 // ── UploadNs: upload.fixture({...}) ─────────────────────
-                "UploadNs" => match method_name {
+                ResourceKind::UploadNs => match method_name {
                     "fixture" => {
                         let opts = args.first().cloned().unwrap_or_else(Value::null);
                         let (filename, content_type, data, field_name) = {
@@ -5055,7 +5459,7 @@ impl Executor {
     /// chunk reads (see `UPLOAD_CHUNK_SIZE_DEFAULT`).  Materializing methods
     /// (`read_text`, `bytes`) refuse payloads above `max_materialize_size`
     /// (default 4 MiB, overridable per call).
-    #[allow(clippy::too_many_lines)]
+
     async fn dispatch_upload_method(
         upload: &crate::runtime::value::UploadData,
         method: &str,
@@ -5225,10 +5629,80 @@ impl Executor {
             // ── open() — bridge to std/file.File ────────────────────
             "open" => build_upload_file_handle(upload),
 
+            // ── save_storage(STORAGE, key?) — persist via storage driver ──
+            "save_storage" => {
+                let svc_arg = args.first().ok_or_else(|| {
+                    RuntimeControl::Error(
+                        "upload.save_storage() requires a storage handle (e.g. `storage` or \
+                         `storage.uploads`) as the first argument"
+                            .into(),
+                    )
+                })?;
+                let res = svc_arg.as_resource().ok_or_else(|| {
+                    RuntimeControl::Error(
+                        "upload.save_storage(): first argument must be a storage handle".into(),
+                    )
+                })?;
+                let (kind, config_name) = {
+                    let fields = res.fields.lock().unwrap();
+                    let kind = fields
+                        .get(&(std::sync::Arc::from("kind") as crate::runtime::value::RcStr))
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .unwrap_or_default();
+                    let name = fields
+                        .get(&(std::sync::Arc::from("config_name") as crate::runtime::value::RcStr))
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "default".to_string());
+                    (kind, name)
+                };
+                if kind != "storage" {
+                    return Err(RuntimeControl::Error(format!(
+                        "upload.save_storage(): expected a storage handle, got '{}' handle",
+                        if kind.is_empty() { "<unknown>" } else { &kind }
+                    )));
+                }
+                let key = args
+                    .get(1)
+                    .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                    .unwrap_or_else(|| upload.filename.clone());
+
+                let svc =
+                    crate::runtime::config_registry::get(&kind, &config_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "upload.save_storage(): storage '{config_name}' is not registered"
+                        ))
+                    })?;
+                let driver = svc.driver().unwrap_or("local").to_string();
+
+                match driver.as_str() {
+                    "local" => {
+                        let base_path = svc.get_str("path").unwrap_or("./storage").to_string();
+                        let final_path = std::path::PathBuf::from(&base_path).join(&key);
+                        stream_upload_to_path(upload, &final_path, "upload.save_storage()")
+                            .await
+                            .map(|_| Value::str(&key))
+                    }
+                    "s3" | "minio" => {
+                        // S3 has no streaming put in this driver yet — materialize.
+                        let buf = upload.source.read_all().map_err(|e| {
+                            RuntimeControl::Error(format!("upload.save_storage(): {e}"))
+                        })?;
+                        crate::runtime::config_drivers::s3_storage::write_bytes(&svc, &key, buf)
+                            .await
+                            .map_err(RuntimeControl::Error)?;
+                        Ok(Value::str(&key))
+                    }
+                    other => Err(RuntimeControl::Error(format!(
+                        "upload.save_storage(): driver '{other}' is not supported. \
+                         Currently supported: local, s3, minio"
+                    ))),
+                }
+            }
+
             other => Err(RuntimeControl::Error(format!(
                 "upload has no method '{other}'. \
                  Available: filename, content_type, size, temp_path, bytes, read_text, \
-                 save, save_to, hash, stream, open"
+                 save, save_to, save_storage, hash, stream, open"
             ))),
         }
     }
@@ -5264,38 +5738,62 @@ impl Executor {
         }
     }
 
-    /// Database config service methods: query, execute, transaction
+    /// Database config service methods: query, query_one, execute, exec, transaction
     async fn dispatch_database_method(
         svc: &crate::runtime::config_registry::ConfigService,
         config_name: &str,
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
+        // Helper kept inside impl scope — extracts first row of a list, or null.
+        fn first_row_or_null(rows: Value) -> Value {
+            if let Some(list) = rows.as_list()
+                && let Some(first) = list.first()
+            {
+                return first.clone();
+            }
+            Value::null()
+        }
+
         let driver = svc.driver().unwrap_or("sqlite");
+
+        // Helper: extract (sql, params) from args.
+        fn parse_sql_and_params(
+            args: &[Value],
+            method: &str,
+        ) -> Result<(String, Vec<Value>), RuntimeControl> {
+            let sql = args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                .ok_or_else(|| {
+                    RuntimeControl::Error(format!(
+                        "database.{method}() requires a SQL string argument"
+                    ))
+                })?;
+            let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
+            Ok((sql, params))
+        }
+
+        // Audit: reject `pool { ... }` block on sqlite (no connection pool concept).
+        if driver == "sqlite" && svc.blocks.iter().any(|(n, _, _)| n == "pool") {
+            return Err(RuntimeControl::Error(format!(
+                "E-DB-005: config database '{config_name}' uses driver='sqlite' but \
+                 declares a `pool {{ ... }}` block. SQLite uses a single connection — \
+                 remove the pool block or switch to driver='postgres' / 'mysql'."
+            )));
+        }
 
         match driver {
             "sqlite" => {
-                // Delegate to existing SQLite builtins
                 let db_path = svc
                     .get_str("path")
                     .or_else(|| svc.get_str("url"))
                     .unwrap_or(":memory:");
-
-                // Read DB config options (#29-#33 wire to db config)
                 let query_timeout_ms = svc.get_num("query_timeout_ms");
 
                 match method {
                     "query" => {
-                        let sql = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "database.query() requires a SQL string argument".into(),
-                                )
-                            })?;
-                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-
+                        let (sql, params) = parse_sql_and_params(args, "query")?;
                         crate::runtime::builtins::db::sqlite::config_query(
                             config_name,
                             db_path,
@@ -5306,17 +5804,21 @@ impl Executor {
                         .await
                         .map_err(RuntimeControl::Error)
                     }
-                    "execute" => {
-                        let sql = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "database.execute() requires a SQL string argument".into(),
-                                )
-                            })?;
-                        let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-
+                    "query_one" => {
+                        let (sql, params) = parse_sql_and_params(args, "query_one")?;
+                        let rows = crate::runtime::builtins::db::sqlite::config_query(
+                            config_name,
+                            db_path,
+                            &sql,
+                            &params,
+                            query_timeout_ms,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)?;
+                        Ok(first_row_or_null(rows))
+                    }
+                    "execute" | "exec" => {
+                        let (sql, params) = parse_sql_and_params(args, method)?;
                         crate::runtime::builtins::db::sqlite::config_execute(
                             config_name,
                             db_path,
@@ -5327,29 +5829,77 @@ impl Executor {
                         .await
                         .map_err(RuntimeControl::Error)
                     }
-                    "transaction" => {
-                        // #32: Returns a Transaction resource with auto-rollback
-                        crate::runtime::builtins::db::sqlite::config_transaction(
-                            config_name,
-                            db_path,
-                            query_timeout_ms,
-                        )
-                        .await
-                        .map_err(RuntimeControl::Error)
-                    }
+                    "transaction" => crate::runtime::builtins::db::sqlite::config_transaction(
+                        config_name,
+                        db_path,
+                        query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
                     other => Err(RuntimeControl::Error(format!(
-                        "database '{}' has no method '{other}'. Available: query, execute, transaction",
-                        config_name
+                        "database '{config_name}' has no method '{other}'. \
+                         Available: query, query_one, execute, exec, transaction"
                     ))),
                 }
             }
-            "postgres" | "mysql" => {
-                // Not yet implemented — provide a clear error message
-                Err(RuntimeControl::Error(format!(
-                    "Database driver '{driver}' is not yet implemented. \
-                     Currently supported: sqlite"
-                )))
-            }
+            "postgres" => match method {
+                "query" => {
+                    let (sql, params) = parse_sql_and_params(args, "query")?;
+                    crate::runtime::builtins::db::postgres::config_query(svc, &sql, &params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "query_one" => {
+                    let (sql, params) = parse_sql_and_params(args, "query_one")?;
+                    let rows =
+                        crate::runtime::builtins::db::postgres::config_query(svc, &sql, &params)
+                            .await
+                            .map_err(RuntimeControl::Error)?;
+                    Ok(first_row_or_null(rows))
+                }
+                "execute" | "exec" => {
+                    let (sql, params) = parse_sql_and_params(args, method)?;
+                    crate::runtime::builtins::db::postgres::config_execute(svc, &sql, &params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "transaction" => crate::runtime::builtins::db::postgres::config_transaction(svc)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                other => Err(RuntimeControl::Error(format!(
+                    "database '{config_name}' (postgres) has no method '{other}'. \
+                     Available: query, query_one, execute, exec, transaction"
+                ))),
+            },
+            "mysql" => match method {
+                "query" => {
+                    let (sql, params) = parse_sql_and_params(args, "query")?;
+                    crate::runtime::builtins::db::mysql::config_query(svc, &sql, &params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "query_one" => {
+                    let (sql, params) = parse_sql_and_params(args, "query_one")?;
+                    let rows =
+                        crate::runtime::builtins::db::mysql::config_query(svc, &sql, &params)
+                            .await
+                            .map_err(RuntimeControl::Error)?;
+                    Ok(first_row_or_null(rows))
+                }
+                "execute" | "exec" => {
+                    let (sql, params) = parse_sql_and_params(args, method)?;
+                    crate::runtime::builtins::db::mysql::config_execute(svc, &sql, &params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "transaction" => crate::runtime::builtins::db::mysql::config_transaction(svc)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                other => Err(RuntimeControl::Error(format!(
+                    "database '{config_name}' (mysql) has no method '{other}'. \
+                     Available: query, query_one, execute, exec, transaction"
+                ))),
+            },
             other => Err(RuntimeControl::Error(format!(
                 "Unknown database driver '{other}'. Supported: sqlite, postgres, mysql"
             ))),
@@ -5804,59 +6354,28 @@ impl Executor {
                 let base_path = svc.get_str("path").unwrap_or("./storage");
                 match method {
                     "read" => {
-                        let file_path = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("storage.read() requires a file path".into())
-                            })?;
+                        let file_path = Self::storage_path_arg(args, "read")?;
                         crate::runtime::config_drivers::local_storage::read(base_path, &file_path)
                             .await
                             .map_err(RuntimeControl::Error)
                     }
                     "write" => {
-                        let file_path = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("storage.write() requires a file path".into())
-                            })?;
-                        let content = args
-                            .get(1)
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "storage.write() requires content as second argument".into(),
-                                )
-                            })?;
+                        let (file_path, content) = Self::storage_write_args(args)?;
                         crate::runtime::config_drivers::local_storage::write(
                             base_path, &file_path, &content,
                         )
                         .await
                         .map_err(RuntimeControl::Error)
                     }
+
                     "delete" | "del" => {
-                        let file_path = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "storage.delete() requires a file path".into(),
-                                )
-                            })?;
+                        let file_path = Self::storage_path_arg(args, "delete")?;
                         crate::runtime::config_drivers::local_storage::delete(base_path, &file_path)
                             .await
                             .map_err(RuntimeControl::Error)
                     }
                     "exists" => {
-                        let file_path = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "storage.exists() requires a file path".into(),
-                                )
-                            })?;
+                        let file_path = Self::storage_path_arg(args, "exists")?;
                         Ok(Value::bool_(
                             crate::runtime::config_drivers::local_storage::exists(
                                 base_path, &file_path,
@@ -5864,10 +6383,7 @@ impl Executor {
                         ))
                     }
                     "list" => {
-                        let dir_path = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .unwrap_or_else(|| ".".to_string());
+                        let dir_path = Self::storage_list_arg(args);
                         crate::runtime::config_drivers::local_storage::list(base_path, &dir_path)
                             .await
                             .map_err(RuntimeControl::Error)
@@ -5878,13 +6394,74 @@ impl Executor {
                     ))),
                 }
             }
-            "s3" | "gcs" | "azure_blob" => Err(RuntimeControl::Error(format!(
-                "Storage driver '{driver}' is not yet implemented. Currently supported: local"
+            "s3" | "minio" => match method {
+                "read" => {
+                    let file_path = Self::storage_path_arg(args, "read")?;
+                    crate::runtime::config_drivers::s3_storage::read(svc, &file_path)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "write" => {
+                    let (file_path, content) = Self::storage_write_args(args)?;
+                    crate::runtime::config_drivers::s3_storage::write(svc, &file_path, &content)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "delete" | "del" => {
+                    let file_path = Self::storage_path_arg(args, "delete")?;
+                    crate::runtime::config_drivers::s3_storage::delete(svc, &file_path)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "exists" => {
+                    let file_path = Self::storage_path_arg(args, "exists")?;
+                    crate::runtime::config_drivers::s3_storage::exists(svc, &file_path)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                "list" => {
+                    let dir_path = Self::storage_list_arg(args);
+                    crate::runtime::config_drivers::s3_storage::list(svc, &dir_path)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                other => Err(RuntimeControl::Error(format!(
+                    "storage '{}' has no method '{other}'. Available: read, write, delete, exists, list",
+                    config_name
+                ))),
+            },
+            "gcs" | "azure_blob" => Err(RuntimeControl::Error(format!(
+                "Storage driver '{driver}' is not yet implemented. Currently supported: local, s3"
             ))),
             other => Err(RuntimeControl::Error(format!(
-                "Unknown storage driver '{other}'. Supported: local, s3, gcs, azure_blob"
+                "Unknown storage driver '{other}'. Supported: local, s3, minio, gcs, azure_blob"
             ))),
         }
+    }
+
+    fn storage_path_arg(args: &[Value], method: &str) -> Result<String, RuntimeControl> {
+        args.first()
+            .and_then(|value| value.as_str_val().map(|text| text.to_string()))
+            .ok_or_else(|| {
+                RuntimeControl::Error(format!("storage.{method}() requires a file path"))
+            })
+    }
+
+    fn storage_write_args(args: &[Value]) -> Result<(String, String), RuntimeControl> {
+        let file_path = Self::storage_path_arg(args, "write")?;
+        let content = args
+            .get(1)
+            .and_then(|value| value.as_str_val().map(|text| text.to_string()))
+            .ok_or_else(|| {
+                RuntimeControl::Error("storage.write() requires content as second argument".into())
+            })?;
+        Ok((file_path, content))
+    }
+
+    fn storage_list_arg(args: &[Value]) -> String {
+        args.first()
+            .and_then(|value| value.as_str_val().map(|text| text.to_string()))
+            .unwrap_or_else(|| ".".to_string())
     }
 
     fn dispatch_ws_socket_method(

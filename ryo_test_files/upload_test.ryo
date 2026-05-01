@@ -35,6 +35,11 @@
 
 // ─── Type declarations for typed multipart bodies ───────────────────────
 
+// File fields always arrive on the wire as a list (multipart has no
+// "list of one" encoding). The runtime accepts both shapes:
+//   * `field: upload`    — single-file route; a 1-element list is
+//                          transparently unwrapped. Reject 0 or >1.
+//   * `field: [upload]`  — multi-file route; always a list.
 type AvatarUpload {
   title: string
   avatar: upload

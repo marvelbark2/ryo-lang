@@ -1,5 +1,6 @@
 use std::{
-    collections::HashMap, convert::Infallible, net::SocketAddr, panic::AssertUnwindSafe, sync::Arc,
+    collections::HashMap, convert::Infallible, future::Future, net::SocketAddr,
+    panic::AssertUnwindSafe, sync::Arc,
 };
 
 use bytes::Bytes;
@@ -10,11 +11,12 @@ use hyper::{
     body::{Frame, Incoming},
     header::CONTENT_TYPE,
     http::{Method, StatusCode},
+    rt::Executor as HyperExecutor,
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::{
     compiler::ast::Program,
@@ -25,7 +27,7 @@ use crate::{
         exec::{Executor, PendingCookie, PendingEvent},
         value::{Value, ValueKind},
     },
-    server::routes::{RouteMatch, Router},
+    server::routes::{ERR_INVALID_HOST, ERR_UNKNOWN_HOST, RouteMatch, Router},
 };
 
 // Thread-local storage for auto-telemetry span entries within a single request.
@@ -58,6 +60,7 @@ struct ServerContext {
     /// could be JIT compiled.
     jit_cache: Option<Arc<crate::runtime::jit::JitCache>>,
     static_dirs: Vec<String>,
+    graphql_endpoints: Vec<crate::compiler::ast::GraphqlDecl>,
     ws_router: Option<crate::server::websocket::WsRouter>,
     ws_shared_state: Option<Arc<crate::server::websocket::WsSharedState>>,
     /// Pre-built HTTP responses for pure static routes (no params, no state, no DB).
@@ -77,12 +80,16 @@ struct ServerContext {
     /// Resource handle values, keyed by resource name. Populated at boot by
     /// evaluating each resource's `start` block. Injected into every request executor.
     resource_values: Arc<Vec<(String, Value)>>,
+    /// Per-request loader-resolve bridge (GQ3.9). `None` when there are no
+    /// graphql endpoints declared.
+    graphql_bridge: Option<crate::server::graphql_exec::GraphqlExecBridge>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ServeOptions {
     pub verbose: bool,
     pub admin_port: Option<u16>,
+    pub tls: Option<crate::server::tls::TlsOptions>,
 }
 
 impl ServeOptions {
@@ -90,6 +97,7 @@ impl ServeOptions {
         Self {
             verbose,
             admin_port: admin_enabled.then_some(crate::runtime::metrics::DEFAULT_ADMIN_PORT),
+            tls: None,
         }
     }
 }
@@ -99,7 +107,26 @@ impl Default for ServeOptions {
         Self {
             verbose: true,
             admin_port: Some(crate::runtime::metrics::DEFAULT_ADMIN_PORT),
+            tls: None,
         }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct TlsRequestInfo {
+    sni: Option<String>,
+    reject_sni_host_mismatch: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct LocalTokioExecutor;
+
+impl<F> HyperExecutor<F> for LocalTokioExecutor
+where
+    F: Future<Output = ()> + 'static,
+{
+    fn execute(&self, fut: F) {
+        tokio::task::spawn_local(fut);
     }
 }
 
@@ -147,6 +174,18 @@ const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10
 
 /// Maximum number of HTTP headers per request.
 const MAX_HEADER_COUNT: usize = 100;
+
+/// Maximum request body size accepted by the JSON parser path.
+/// This is a second gate after the 1 MiB body limit — it exists so that
+/// operators who raise the global body cap (multipart uploads, etc.) still
+/// keep JSON payloads bounded. Roadmap #63.
+const MAX_JSON_BODY_SIZE: usize = 512 * 1024;
+
+/// Maximum nesting depth for parsed JSON bodies. serde_json's built-in
+/// recursion limit (128) protects the parser itself from stack blow-ups, but
+/// a payload nested 100+ levels deep is hostile input for any handler that
+/// walks the structure — reject earlier. Roadmap #62.
+const MAX_JSON_DEPTH: usize = 32;
 
 /// Maximum total concurrent TCP connections server-wide.
 /// When exceeded, new connections are dropped at the accept loop.
@@ -786,7 +825,7 @@ fn apply_security_preset(config: &mut ServerConfig, mode: &str) -> Result<(), St
         }
         other => {
             return Err(format!(
-                "E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal'",
+                "RYO_SEC_004: E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal'",
                 other
             ));
         }
@@ -807,8 +846,10 @@ fn apply_security_cors(
             "expose_headers" => cors.expose_headers = parse_string_list_value(value, key)?,
             "allow_credentials" => cors.allow_credentials = parse_bool_value(value, key)?,
             "max_age" => {
-                cors.max_age_ms = parse_duration_value(value, key)?;
-                ensure_range(key, cors.max_age_ms, 0u64, 86_400_000u64)?;
+                cors.max_age_ms =
+                    parse_duration_value(value, key).map_err(|e| format!("RYO_SEC_005: {e}"))?;
+                ensure_range(key, cors.max_age_ms, 0u64, 86_400_000u64)
+                    .map_err(|e| format!("RYO_SEC_005: {e}"))?;
             }
             _ => {
                 return Err(format!(
@@ -974,7 +1015,7 @@ fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
     let wildcard_origin = config.cors.allow_origins.iter().any(|o| o == "*");
     if config.cors.allow_credentials && wildcard_origin {
         return Err(
-            "E_SERVER_SECURITY_COMBINATION: cors.allow_credentials cannot be true when cors.allow_origins contains '*'"
+            "RYO_SEC_001: E_SERVER_SECURITY_COMBINATION: cors.allow_credentials cannot be true when cors.allow_origins contains '*'"
                 .to_string(),
         );
     }
@@ -984,7 +1025,7 @@ fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
         }
         if !is_valid_origin(origin) {
             return Err(format!(
-                "E_SERVER_SECURITY_INVALID_ORIGIN: invalid CORS origin '{}' (expected scheme://host[:port])",
+                "RYO_SEC_006: E_SERVER_SECURITY_INVALID_ORIGIN: invalid CORS origin '{}' (expected scheme://host[:port])",
                 origin
             ));
         }
@@ -1007,7 +1048,7 @@ fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
     }
     if config.csrf.same_site == "None" && !config.csrf.secure {
         return Err(
-            "E_SERVER_SECURITY_COMBINATION: csrf.same_site = 'none' requires csrf.secure = true"
+            "RYO_SEC_002: E_SERVER_SECURITY_COMBINATION: csrf.same_site = 'none' requires csrf.secure = true"
                 .to_string(),
         );
     }
@@ -1015,7 +1056,7 @@ fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
     // Cookies rules.
     if config.cookies.same_site == "None" && !config.cookies.secure {
         return Err(
-            "E_SERVER_SECURITY_COMBINATION: cookies.same_site = 'none' requires cookies.secure = true"
+            "RYO_SEC_003: E_SERVER_SECURITY_COMBINATION: cookies.same_site = 'none' requires cookies.secure = true"
                 .to_string(),
         );
     }
@@ -1103,6 +1144,7 @@ pub fn resolve_listen_addr(
     cli_host: Option<String>,
     cli_port: Option<u16>,
 ) -> Result<SocketAddr, String> {
+    validate_virtual_server_hosts(program)?;
     let config = resolve_server_config(program)?;
     let host = cli_host
         .or(config.host)
@@ -1111,6 +1153,61 @@ pub fn resolve_listen_addr(
     format!("{}:{}", host, port)
         .parse::<SocketAddr>()
         .map_err(|e| format!("invalid listen address {}:{}: {}", host, port, e))
+}
+
+fn validate_virtual_server_hosts(program: &Program) -> Result<(), String> {
+    if program.servers.is_empty() {
+        return Ok(());
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let mut fallback_count = 0usize;
+
+    for server in &program.servers {
+        if server.fallback {
+            fallback_count += 1;
+            if fallback_count > 1 {
+                return Err(
+                    "RYO_SRV_002: more than one bare `server { ... }` fallback block".to_string(),
+                );
+            }
+            continue;
+        }
+
+        if server.hosts.is_empty() {
+            return Err("RYO_SRV_004: empty host array in server declaration".to_string());
+        }
+
+        for host in &server.hosts {
+            if host.trim().is_empty() {
+                return Err("RYO_SRV_004: empty host string".to_string());
+            }
+
+            let normalized = match crate::server::routes::normalize_declared_host(host) {
+                Ok(v) => v,
+                Err(reason) => {
+                    let code = match reason.as_str() {
+                        "empty host" => "RYO_SRV_004",
+                        "invalid wildcard host" => "RYO_SRV_005",
+                        _ => "RYO_SRV_003",
+                    };
+                    return Err(format!(
+                        "{}: invalid host literal '{}' ({})",
+                        code, host, reason
+                    ));
+                }
+            };
+
+            if !seen.insert(normalized.clone()) {
+                return Err(format!(
+                    "RYO_SRV_001: duplicate host '{}' across server declarations",
+                    normalized
+                ));
+            }
+        }
+    }
+
+    Ok(())
 }
 
 // ── Rate limiter ──────────────────────────────────────────────
@@ -1266,6 +1363,15 @@ pub async fn serve(
     options: ServeOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
     raise_fd_limit(options.verbose);
+    validate_virtual_server_hosts(&program)
+        .map_err(|e| format!("Server host config error: {e}"))?;
+    let tls_state = options
+        .tls
+        .as_ref()
+        .map(crate::server::tls::ConfiguredTls::from_options)
+        .transpose()
+        .map_err(|e| format!("TLS config error: {e}"))?
+        .map(Arc::new);
 
     // Record server start time for uptime tracking (#36, #40).
     crate::runtime::metrics::record_server_start();
@@ -1863,6 +1969,24 @@ pub async fn serve(
         });
     }
 
+    // GraphQL endpoints are passed through unchanged. Resolvers and loaders
+    // execute per-request via `GraphqlExecBridge` (see `graphql_exec.rs`);
+    // boot-time pre-evaluation was removed because it cannot honor request
+    // context (`keys`, `args`, `auth`) and double-fires side effects.
+    let hydrated_graphql_endpoints = program.server.graphql.clone();
+
+    let graphql_bridge = if !hydrated_graphql_endpoints.is_empty() {
+        Some(crate::server::graphql_exec::GraphqlExecBridge {
+            funcs: funcs.clone(),
+            flat_res: flat_res.clone(),
+            flat_call: flat_call.clone(),
+            state: server_state.clone(),
+            module_bindings: Arc::new(program.module_bindings.clone()),
+        })
+    } else {
+        None
+    };
+
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
         router: router.clone(),
@@ -1875,6 +1999,7 @@ pub async fn serve(
         has_deferred_html,
         jit_cache,
         static_dirs,
+        graphql_endpoints: hydrated_graphql_endpoints,
         ws_router,
         ws_shared_state,
         prebuilt_responses,
@@ -1884,6 +2009,7 @@ pub async fn serve(
         rate_limiter,
         conn_tracker,
         resource_values: Arc::new(resource_values),
+        graphql_bridge,
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -1900,11 +2026,12 @@ pub async fn serve(
     }
 
     let listener = TcpListener::bind(addr).await?;
+    let scheme = if tls_state.is_some() { "https" } else { "http" };
 
     if use_jit {
-        println!("Listening on http://{} (JIT)", addr);
+        println!("Listening on {scheme}://{} (JIT)", addr);
     } else {
-        println!("Listening on http://{} (dev)", addr);
+        println!("Listening on {scheme}://{} (dev)", addr);
     }
 
     // ── Admin server (#37, #40, #41, #42) ──────────────────────────
@@ -1972,6 +2099,7 @@ pub async fn serve(
 
         let ctx = ctx.clone();
         let event_bus = event_bus.clone();
+        let tls_state = tls_state.clone();
 
         std::thread::Builder::new()
             .name(format!("ryo-worker-{worker_id}"))
@@ -2010,7 +2138,7 @@ pub async fn serve(
 
                         // Re-register with THIS worker's IO driver so async
                         // reads/writes wake up the correct reactor.
-                        let stream = match tokio::net::TcpStream::from_std(std_stream) {
+                        let stream = match TcpStream::from_std(std_stream) {
                             Ok(s) => s,
                             Err(e) => {
                                 ctx.conn_tracker.release(peer_ip);
@@ -2019,18 +2147,54 @@ pub async fn serve(
                             }
                         };
                         let _ = stream.set_nodelay(true);
-                        let io = TokioIo::new(stream);
+
+                        enum AcceptedTransport {
+                            Plain(TcpStream),
+                            Tls(tokio_rustls::server::TlsStream<TcpStream>),
+                        }
+
+                        let (accepted_transport, tls_request_info, negotiated_http2) =
+                            if let Some(tls_state) = tls_state.as_ref() {
+                                let acceptor = tls_state.acceptor();
+                                match crate::server::tls::accept_with_meta(&acceptor, stream).await
+                                {
+                                    Ok((tls_stream, handshake_meta)) => {
+                                        let tls_request_info = TlsRequestInfo {
+                                            sni: handshake_meta.sni,
+                                            reject_sni_host_mismatch: tls_state
+                                                .reject_sni_host_mismatch(),
+                                        };
+                                        (
+                                            AcceptedTransport::Tls(tls_stream),
+                                            Some(tls_request_info),
+                                            handshake_meta.alpn.as_deref() == Some("h2"),
+                                        )
+                                    }
+                                    Err(e) => {
+                                        ctx.conn_tracker.release(peer_ip);
+                                        eprintln!("tls accept failed: {e}");
+                                        drop(permit);
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                (AcceptedTransport::Plain(stream), None, false)
+                            };
 
                         let ctx = ctx.clone();
                         let event_bus = event_bus.clone();
                         let conn_tracker = ctx.conn_tracker.clone();
                         let conn_peer_ip = peer_ip;
+                        let tls_request_info_for_service = tls_request_info.clone();
 
                         let svc = service_fn(move |mut req: Request<Incoming>| {
                             let ctx = ctx.clone();
                             let event_bus = event_bus.clone();
                             // Inject peer IP into request extensions for rate limiting.
                             req.extensions_mut().insert(conn_peer_ip);
+                            if let Some(tls_request_info) = tls_request_info_for_service.clone() {
+                                req.extensions_mut().insert(tls_request_info);
+                            }
                             async move {
                                 // ── Per-request rate limit check ──
                                 if let Some(ref limiter) = ctx.rate_limiter
@@ -2101,8 +2265,29 @@ pub async fn serve(
 
                         let http_clone = http.clone();
                         tokio::task::spawn_local(async move {
-                            let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                            let _ = tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                            match accepted_transport {
+                                AcceptedTransport::Plain(stream) => {
+                                    let io = TokioIo::new(stream);
+                                    let conn = http_clone.serve_connection(io, svc).with_upgrades();
+                                    let _ = tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                }
+                                AcceptedTransport::Tls(stream) => {
+                                    let io = TokioIo::new(stream);
+                                    if negotiated_http2 {
+                                        let conn = hyper::server::conn::http2::Builder::new(
+                                            LocalTokioExecutor,
+                                        )
+                                        .serve_connection(io, svc);
+                                        let _ =
+                                            tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                    } else {
+                                        let conn =
+                                            http_clone.serve_connection(io, svc).with_upgrades();
+                                        let _ =
+                                            tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                    }
+                                }
+                            }
                             // Release connection tracking slot + semaphore permit.
                             conn_tracker.release(conn_peer_ip);
                             drop(permit);
@@ -2133,7 +2318,10 @@ pub async fn serve(
         {
             tokio::signal::ctrl_c().await.ok();
         }
-        eprintln!("\nShutdown signal received, draining connections...");
+
+        if options.verbose {
+            eprintln!("\nShutdown signal received, draining connections...");
+        }
         // Mark readiness as false so /readyz returns 503 during drain (#41).
         crate::runtime::metrics::set_shutting_down();
         let _ = shutdown_tx.send(true);
@@ -2217,7 +2405,10 @@ pub async fn serve(
         ws_state.signal_shutdown();
     }
 
-    eprintln!("Waiting up to {CONN_LIFETIME_TIMEOUT:?} for in-flight requests...");
+    if options.verbose {
+        eprintln!("Waiting up to {CONN_LIFETIME_TIMEOUT:?} for in-flight requests...");
+    }
+
     tokio::time::sleep(CONN_LIFETIME_TIMEOUT).await;
 
     // ── Lifecycle: on drained handlers (non-fatal) ───────────────────
@@ -2260,7 +2451,7 @@ pub async fn serve(
                         "[lifecycle] resource '{}' stop error (non-fatal): {}",
                         rname, e
                     );
-                } else {
+                } else if options.verbose {
                     eprintln!("[lifecycle] resource '{}' stopped", rname);
                 }
             }
@@ -2269,7 +2460,9 @@ pub async fn serve(
 
     // ── Lifecycle: config cleanup (auto-closure) ─────────────────────
     crate::runtime::config_registry::shutdown_all();
-    eprintln!("[lifecycle] config services shut down");
+    if options.verbose {
+        eprintln!("[lifecycle] config services shut down");
+    }
 
     // ── Lifecycle: on stop handlers (non-fatal) ──────────────────────
     for handler in program
@@ -2289,7 +2482,9 @@ pub async fn serve(
         }
     }
 
-    eprintln!("Server shut down.");
+    if options.verbose {
+        eprintln!("Server shut down.");
+    }
     Ok(())
 }
 pub fn string_to_method(s: &str) -> Option<Method> {
@@ -3251,6 +3446,38 @@ async fn handle_fast(
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
 
+    match is_tls_host_mismatch(req.headers(), req.extensions().get::<TlsRequestInfo>()) {
+        Ok(true) => {
+            let mut resp = text_response(StatusCode::MISDIRECTED_REQUEST, "misdirected request");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+            return resp;
+        }
+        Err(ERR_INVALID_HOST) => {
+            let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+            return resp;
+        }
+        _ => {}
+    }
+
     let request_start = std::time::Instant::now();
 
     // ── CORS preflight (#21) ─────────────────────────────────────────
@@ -3357,11 +3584,78 @@ async fn handle_fast(
         return resp;
     }
 
+    // GQ9.6: graphql-ws upgrade — check before consuming the body.
+    if crate::server::websocket::is_ws_upgrade(&req) {
+        let ws_path = req.uri().path().to_string();
+        let gql_match = find_graphql_endpoint_for_request(
+            &ctx.graphql_endpoints,
+            &ws_path,
+            req.headers()
+                .get(hyper::header::HOST)
+                .and_then(|v| v.to_str().ok()),
+        );
+        if let Ok(Some(decl)) = gql_match {
+            let bridge = ctx.graphql_bridge.clone();
+            let decl_clone = decl.clone();
+            let resp =
+                crate::server::websocket::handle_graphql_ws_upgrade(req, decl_clone, bridge).await;
+            return resp;
+        }
+    }
+
     let (parts, body) = req.into_parts();
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().map(|q| q.to_string());
-    let matched_route = to_http_method(&method_h).and_then(|m| ctx.router.find(m, &path));
+    let request_host = parts
+        .headers
+        .get(hyper::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
+    let matched_route = match to_http_method(&method_h) {
+        Some(m) => match ctx.router.find_for_host(m, &path, request_host.as_deref()) {
+            Ok(r) => r,
+            Err(ERR_INVALID_HOST) => {
+                let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    None,
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+                return resp;
+            }
+            Err(ERR_UNKNOWN_HOST) => {
+                let mut resp = text_response(StatusCode::NOT_FOUND, "unknown host");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    None,
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+                return resp;
+            }
+            Err(_) => None,
+        },
+        None => None,
+    };
 
     // ── Header count check (defense against header-bombing) ──
     if parts.headers.len() > ctx.server_config.max_header_count {
@@ -3413,6 +3707,8 @@ async fn handle_fast(
                 k.trim() == ctx.server_config.csrf.cookie_name
             })
         });
+    let mut csrf_cookie_for_body_check: Option<String> = None;
+    let mut csrf_needs_body_check = false;
     if route_csrf_enabled && is_state_changing && !csrf_exempt {
         let csrf_cookie = parts
             .headers
@@ -3432,10 +3728,16 @@ async fn handle_fast(
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
-        match (csrf_cookie, csrf_header) {
+        match (csrf_cookie.as_deref(), csrf_header.as_deref()) {
             (Some(cookie_val), Some(header_val)) if cookie_val == header_val => { /* OK */ }
             (None, _) => {
                 // No CSRF cookie set yet — allow (first request bootstrapping).
+            }
+            (Some(_), None) => {
+                // Header missing: defer validation until body parsing so regular
+                // HTML forms can submit `__csrf` as a hidden field.
+                csrf_cookie_for_body_check = csrf_cookie;
+                csrf_needs_body_check = true;
             }
             _ => {
                 let mut resp = text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
@@ -3586,6 +3888,224 @@ async fn handle_fast(
             }
         }
     };
+
+    // ── GraphQL endpoint transport (v0 start) ───────────────────────
+    // Mounts `graphql "/path" { ... }` endpoints with host-aware matching,
+    // parses GraphQL HTTP envelopes (GET/POST + batching), and returns
+    // GraphQL-shaped responses. Schema execution lands in follow-up slices.
+    let graphql_endpoint = match find_graphql_endpoint_for_request(
+        &ctx.graphql_endpoints,
+        &path,
+        request_host.as_deref(),
+    ) {
+        Ok(found) => found,
+        Err(ERR_INVALID_HOST) => {
+            let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
+        }
+        Err(ERR_UNKNOWN_HOST) => {
+            let mut resp = text_response(StatusCode::NOT_FOUND, "unknown host");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
+        }
+        Err(_) => None,
+    };
+
+    if graphql_endpoint.is_some() {
+        // C1 fix: GraphQL POST mutations require the X-CSRF-Token header — we
+        // do NOT accept a `__csrf` body field here because GraphQL bodies are
+        // JSON and unrelated to form-encoded CSRF flows. Reject early so that
+        // the GraphQL parser never sees a request that failed CSRF.
+        if csrf_needs_body_check && method_h == Method::POST {
+            let err = crate::server::graphql::GraphqlHttpError {
+                status: 403,
+                code: "GRAPHQL_FORBIDDEN",
+                message: "Missing or invalid CSRF token (X-CSRF-Token header required)".to_string(),
+            };
+            let mut resp = graphql_response(
+                &method_h,
+                parts
+                    .headers
+                    .get(hyper::header::ACCEPT)
+                    .and_then(|v| v.to_str().ok()),
+                StatusCode::FORBIDDEN,
+                crate::server::graphql::error_body(&err, req_id.as_deref(), None),
+            );
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
+        }
+
+        let accept_header = parts
+            .headers
+            .get(hyper::header::ACCEPT)
+            .and_then(|v| v.to_str().ok());
+
+        // Detect batch shape from the raw body — a batch starts with '['
+        // (after leading whitespace). GET requests are always single.
+        let was_batch = method_h == Method::POST
+            && body_bytes
+                .as_ref()
+                .iter()
+                .find(|b| !matches!(**b, b' ' | b'\t' | b'\n' | b'\r'))
+                .map(|b| *b == b'[')
+                .unwrap_or(false);
+
+        // GQ9.9: serve a bundled GraphiQL UI on GET requests that ask for
+        // HTML, gated behind `introspection.enabled` (default true). Skips
+        // when the request looks like a standard GET-via-`?query=` call so
+        // we don't shadow API consumers.
+        if method_h == Method::GET
+            && accept_header
+                .map(|a| a.contains("text/html"))
+                .unwrap_or(false)
+            && query
+                .as_deref()
+                .map(|qs| !qs.contains("query="))
+                .unwrap_or(true)
+        {
+            let introspection_enabled = graphql_endpoint
+                .map(|d| d.schema.introspection.unwrap_or(true))
+                .unwrap_or(true);
+            if introspection_enabled {
+                let body_str = crate::server::graphql::graphiql_page(&path);
+                let mut resp = hyper::Response::builder()
+                    .status(StatusCode::OK)
+                    .header(
+                        hyper::header::CONTENT_TYPE,
+                        hyper::header::HeaderValue::from_static("text/html; charset=utf-8"),
+                    )
+                    .body(full_body(Bytes::from(body_str)))
+                    .expect("graphiql response");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                return resp;
+            }
+        }
+
+        let mut resp = match crate::server::graphql::parse_http_requests(
+            &method_h,
+            query.as_deref(),
+            content_type,
+            body_bytes.as_ref(),
+        ) {
+            Ok(requests) => {
+                let body = if let Some(decl) = graphql_endpoint {
+                    if crate::server::graphql_exec::schema_is_executable(&decl.schema) {
+                        crate::server::graphql_exec::execute_batch_async(
+                            decl,
+                            &requests,
+                            was_batch,
+                            ctx.graphql_bridge.as_ref(),
+                        )
+                        .await
+                    } else {
+                        crate::server::graphql::not_implemented_body(
+                            &requests,
+                            req_id.as_deref(),
+                            None,
+                        )
+                    }
+                } else {
+                    crate::server::graphql::not_implemented_body(&requests, req_id.as_deref(), None)
+                };
+                graphql_response(&method_h, accept_header, StatusCode::OK, body)
+            }
+            Err(err) => graphql_response(
+                &method_h,
+                accept_header,
+                StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_REQUEST),
+                crate::server::graphql::error_body(&err, req_id.as_deref(), None),
+            ),
+        };
+
+        apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+        apply_cors_headers(
+            &mut resp,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            None,
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+        return resp;
+    }
+
+    if csrf_needs_body_check {
+        let body_form_token = if let Some(map) = body_value.as_map() {
+            if let Some(value) = map.get("__csrf") {
+                if let Some(token) = value.as_str_val() {
+                    Some(token.to_string())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let multipart_form_token = multipart_result
+            .as_ref()
+            .and_then(|m| m.form.get("__csrf"))
+            .and_then(|value| value.as_str_val())
+            .map(str::to_string);
+        let csrf_body_token = body_form_token.or(multipart_form_token);
+
+        let csrf_body_valid = match (
+            csrf_cookie_for_body_check.as_deref(),
+            csrf_body_token.as_deref(),
+        ) {
+            (Some(cookie_val), Some(body_val)) => cookie_val == body_val,
+            _ => false,
+        };
+
+        if !csrf_body_valid {
+            let mut resp = text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                matched_route.as_ref(),
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            return resp;
+        }
+    }
 
     // Static file serving: check if the path starts with any static dir prefix
     if !ctx.static_dirs.is_empty()
@@ -3798,7 +4318,57 @@ async fn handle_fast(
     {
         let method = to_http_method(&method_h);
         if let Some(method) = method {
-            if let Some(rm) = ctx.router.find(method, &path) {
+            if let Some(rm) = match ctx
+                .router
+                .find_for_host(method, &path, request_host.as_deref())
+            {
+                Ok(r) => r,
+                Err(ERR_INVALID_HOST) => {
+                    let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
+                    apply_request_id_header(
+                        &mut resp,
+                        &ctx.server_config.request_id,
+                        req_id.as_deref(),
+                    );
+                    apply_cors_headers(
+                        &mut resp,
+                        &ctx.server_config.cors,
+                        &ctx.server_config.request_id,
+                        None,
+                        request_origin.as_deref(),
+                    );
+                    apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                    maybe_bootstrap_csrf_cookie(
+                        &mut resp,
+                        &ctx.server_config.csrf,
+                        has_csrf_cookie,
+                    );
+                    return resp;
+                }
+                Err(ERR_UNKNOWN_HOST) => {
+                    let mut resp = text_response(StatusCode::NOT_FOUND, "unknown host");
+                    apply_request_id_header(
+                        &mut resp,
+                        &ctx.server_config.request_id,
+                        req_id.as_deref(),
+                    );
+                    apply_cors_headers(
+                        &mut resp,
+                        &ctx.server_config.cors,
+                        &ctx.server_config.request_id,
+                        None,
+                        request_origin.as_deref(),
+                    );
+                    apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                    maybe_bootstrap_csrf_cookie(
+                        &mut resp,
+                        &ctx.server_config.csrf,
+                        has_csrf_cookie,
+                    );
+                    return resp;
+                }
+                Err(_) => None,
+            } {
                 if rm.route.sse {
                     let mut resp = handle_sse(
                         ctx,
@@ -3894,6 +4464,7 @@ async fn handle_fast(
                 body_value,
                 &parts.headers,
                 body_len,
+                request_host.as_deref(),
                 multipart_result,
             ),
         )
@@ -3911,6 +4482,7 @@ async fn handle_fast(
             body_value,
             &parts.headers,
             body_len,
+            request_host.as_deref(),
             multipart_result,
         )
         .await
@@ -4016,6 +4588,8 @@ async fn handle_fast(
             }
             text_response(StatusCode::NOT_FOUND, "Not Found")
         }
+        Err(e) if e == ERR_UNKNOWN_HOST => text_response(StatusCode::NOT_FOUND, "unknown host"),
+        Err(e) if e == ERR_INVALID_HOST => text_response(StatusCode::BAD_REQUEST, "invalid host"),
         Err(e) if e == "__413__" => text_response(
             StatusCode::PAYLOAD_TOO_LARGE,
             "Request body exceeds route limit",
@@ -4131,6 +4705,7 @@ async fn execute_route_fast(
     body: Value,
     req_headers: &hyper::HeaderMap,
     body_len: usize,
+    request_host: Option<&str>,
     multipart: Option<crate::server::multipart::MultipartResult>,
 ) -> Result<
     (
@@ -4147,7 +4722,7 @@ async fn execute_route_fast(
         return Err("Method not supported".into());
     };
 
-    let route_match = ctx.router.find(method, &path);
+    let route_match = ctx.router.find_for_host(method, &path, request_host)?;
     let Some(RouteMatch {
         route,
         params: path_params,
@@ -4204,13 +4779,13 @@ async fn execute_route_fast(
         for (key, val) in &mp.form {
             body_map.insert(key.clone(), val.clone());
         }
-        // Add file fields (single upload or list of uploads)
+        // Add file fields. File parts are ALWAYS exposed as a list, even
+        // when only one file was uploaded — otherwise a `[upload]`-typed
+        // field would semantically fail validation when the client sent a
+        // single file (multipart has no wire-level "list of one"). Routes
+        // that want a single file should declare `[upload]` and index `[0]`.
         for (key, uploads) in &mp.files {
-            if uploads.len() == 1 {
-                body_map.insert(key.clone(), uploads[0].clone());
-            } else {
-                body_map.insert(key.clone(), Value::list(uploads.clone()));
-            }
+            body_map.insert(key.clone(), Value::list(uploads.clone()));
         }
 
         let files_val = crate::server::multipart::files_to_value(&mp.files);
@@ -4227,7 +4802,7 @@ async fn execute_route_fast(
     };
 
     // Run middlewares before route handler
-    if !ctx.program.server.middlewares.is_empty() {
+    if !route.middleware_chain.is_empty() {
         let mut exec = Executor::acquire_fast(
             ctx.funcs.clone(),
             ctx.resolutions.clone(),
@@ -4688,6 +5263,13 @@ fn build_set_cookie_header(cookie: &PendingCookie, defaults: &ServerCookieDefaul
 
 /// Try to serve a static file if the request path matches any static dir.
 /// `static "/public"` means requests to `/public/foo.js` serve `./public/foo.js`.
+///
+/// Security (roadmap #60): reject traversal at the URL layer (`..`, `.`, `\`,
+/// NUL, absolute segments) AND confirm that the resolved filesystem path
+/// (after following symlinks) is contained in the canonicalized root. Either
+/// check alone is insufficient — the string check stops obvious attacks
+/// without touching disk; the canonicalization check stops symlink escapes
+/// that URL-level scrubbing can't see.
 fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<HttpBody>> {
     for dir in static_dirs {
         let prefix = if dir.starts_with('/') {
@@ -4695,41 +5277,99 @@ fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<H
         } else {
             return None;
         };
-        if req_path.starts_with(prefix)
+        if !(req_path.starts_with(prefix)
             && (req_path.len() == prefix.len()
-                || req_path.as_bytes().get(prefix.len()) == Some(&b'/'))
+                || req_path.as_bytes().get(prefix.len()) == Some(&b'/')))
         {
-            // Map URL path to filesystem path (strip leading /)
-            let fs_path = &req_path[1..]; // "/public/foo.js" → "public/foo.js"
+            continue;
+        }
 
-            // Prevent path traversal
-            if fs_path.contains("..") {
-                return Some(text_response(StatusCode::FORBIDDEN, "Forbidden"));
-            }
+        // Map URL path → relative filesystem path. Strip the matching prefix
+        // (not just the leading "/") so that `static "/assets"` mapped to
+        // `./assets` does not double-prefix.
+        let fs_rel = req_path[1..].to_string();
 
-            let path = std::path::Path::new(fs_path);
+        // URL-level defense: reject any obviously dangerous shape before we
+        // touch the filesystem. This keeps disk I/O off the attack path.
+        if !is_safe_url_path(&fs_rel) {
+            return Some(text_response(StatusCode::FORBIDDEN, "Forbidden"));
+        }
 
-            if path.is_file() {
-                match std::fs::read(path) {
-                    Ok(contents) => {
-                        let mime = guess_content_type(fs_path);
-                        let resp = Response::builder()
-                            .status(StatusCode::OK)
-                            .header("content-type", mime)
-                            .body(full_body(Bytes::from(contents)))
-                            .unwrap_or_else(|_| {
-                                Response::new(full_body(Bytes::from("Internal Server Error")))
-                            });
-                        return Some(resp);
-                    }
-                    Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
-                }
-            }
-            // Path matches prefix but file not found — don't match other dirs
+        // Resolve the canonical root once. If the configured directory does
+        // not exist we treat this as 404 rather than leaking config state.
+        let root_rel = &prefix[1..]; // "/public" → "public"
+        let root_canon = match std::fs::canonicalize(root_rel) {
+            Ok(p) => p,
+            Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
+        };
+
+        // Resolve the requested file. canonicalize() follows symlinks, so the
+        // containment check below catches "symlink inside root pointing out".
+        let target_canon = match std::fs::canonicalize(std::path::Path::new(&fs_rel)) {
+            Ok(p) => p,
+            Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
+        };
+
+        // Containment: the resolved file must live under the resolved root.
+        if !target_canon.starts_with(&root_canon) {
+            return Some(text_response(StatusCode::FORBIDDEN, "Forbidden"));
+        }
+
+        let md = match std::fs::metadata(&target_canon) {
+            Ok(m) => m,
+            Err(_) => return Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
+        };
+        if !md.is_file() {
+            // Directory listings and special files (sockets, fifos) are not
+            // served — an attacker can't turn a mounted device into content.
             return Some(text_response(StatusCode::NOT_FOUND, "Not Found"));
         }
+
+        return match std::fs::read(&target_canon) {
+            Ok(contents) => {
+                let mime = guess_content_type(&fs_rel);
+                let resp = Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", mime)
+                    .body(full_body(Bytes::from(contents)))
+                    .unwrap_or_else(|_| {
+                        Response::new(full_body(Bytes::from("Internal Server Error")))
+                    });
+                Some(resp)
+            }
+            Err(_) => Some(text_response(StatusCode::NOT_FOUND, "Not Found")),
+        };
     }
     None
+}
+
+/// Validate a relative URL→FS path before it touches disk.
+///
+/// Accepts `a/b/c.txt`; rejects `..`, `.`, empty segments, NUL bytes,
+/// backslashes (Windows traversal), percent-encoded traversal, and any
+/// absolute segment. This is a URL-level defense-in-depth; the caller must
+/// still do a canonicalize + containment check to catch symlink escapes.
+fn is_safe_url_path(rel: &str) -> bool {
+    if rel.is_empty() {
+        return false;
+    }
+    if rel.as_bytes().contains(&0) {
+        return false;
+    }
+    if rel.contains('\\') {
+        return false;
+    }
+    // `%2e%2e` / `%2E%2E` — don't rely on the OS to reject this.
+    let lowered = rel.to_ascii_lowercase();
+    if lowered.contains("%2e%2e") || lowered.contains("%2e.") || lowered.contains(".%2e") {
+        return false;
+    }
+    for seg in rel.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return false;
+        }
+    }
+    true
 }
 
 fn guess_content_type(path: &str) -> &'static str {
@@ -4887,6 +5527,20 @@ fn coerce_value_against_type_decl(
     Some(Value::map(sanitized))
 }
 
+// ── Input-validation caps (roadmap #61) ────────────────────────
+// Applied at the typed-body coercion layer. JSON bodies are already
+// bounded by #63 (size) + #62 (depth) at parse time; these caps add
+// the semantic upper bounds every handler can rely on without writing
+// its own guard. Handlers that need larger fields must declare
+// `any` / `map` / `list` and do their own validation.
+
+/// Max length of a `str`-typed field in bytes (64 KiB).
+const MAX_INPUT_STR_LEN: usize = 64 * 1024;
+/// Max element count of an array/list-typed field.
+const MAX_INPUT_ARRAY_LEN: usize = 10_000;
+/// Max entry count of a map-typed field.
+const MAX_INPUT_MAP_ENTRIES: usize = 1_000;
+
 fn coerce_value_against_type_annotation(
     value: &Value,
     type_ann: &crate::compiler::ast::TypeAnnotation,
@@ -4900,6 +5554,15 @@ fn coerce_value_against_type_annotation(
         TypeAnnotation::Any => Some(value.clone()),
         TypeAnnotation::Str => {
             if let Some(text) = value.as_str_val() {
+                if text.len() > MAX_INPUT_STR_LEN {
+                    push_validation_error(
+                        details,
+                        path,
+                        &format!("string exceeds {} bytes", MAX_INPUT_STR_LEN),
+                        "str",
+                    );
+                    return None;
+                }
                 Some(Value::str(text))
             } else {
                 push_type_mismatch(details, path, type_ann, value);
@@ -4932,6 +5595,15 @@ fn coerce_value_against_type_annotation(
                 push_type_mismatch(details, path, type_ann, value);
                 return None;
             };
+            if list.len() > MAX_INPUT_ARRAY_LEN {
+                push_validation_error(
+                    details,
+                    path,
+                    &format!("array exceeds {} items", MAX_INPUT_ARRAY_LEN),
+                    "array",
+                );
+                return None;
+            }
             let mut out = Vec::with_capacity(list.len());
             for (index, item) in list.iter().enumerate() {
                 let item_path = format!("{}[{}]", path, index);
@@ -4945,6 +5617,15 @@ fn coerce_value_against_type_annotation(
         }
         TypeAnnotation::List => {
             if let Some(list) = value.as_list() {
+                if list.len() > MAX_INPUT_ARRAY_LEN {
+                    push_validation_error(
+                        details,
+                        path,
+                        &format!("list exceeds {} items", MAX_INPUT_ARRAY_LEN),
+                        "list",
+                    );
+                    return None;
+                }
                 Some(Value::list(list.iter().cloned().collect()))
             } else {
                 push_type_mismatch(details, path, type_ann, value);
@@ -4953,6 +5634,15 @@ fn coerce_value_against_type_annotation(
         }
         TypeAnnotation::Map => {
             if let Some(map) = value.as_map() {
+                if map.len() > MAX_INPUT_MAP_ENTRIES {
+                    push_validation_error(
+                        details,
+                        path,
+                        &format!("map exceeds {} entries", MAX_INPUT_MAP_ENTRIES),
+                        "map",
+                    );
+                    return None;
+                }
                 let mut cloned = std::collections::HashMap::new();
                 for (key, value) in map.iter() {
                     cloned.insert(key.clone(), value.clone());
@@ -4984,13 +5674,21 @@ fn coerce_value_against_type_annotation(
             }
         }
         TypeAnnotation::Upload => {
-            // Accept Upload values directly; also accept bytes (e.g. from fixture).
+            // Accept Upload values directly.
             if value.as_upload().is_some() {
-                Some(value.clone())
-            } else {
-                push_type_mismatch(details, path, type_ann, value);
-                None
+                return Some(value.clone());
             }
+            // Multipart always exposes file fields as a list (it has no
+            // wire-level "list of one"). When a route declares a scalar
+            // `upload` field, transparently unwrap a single-element list
+            // so single-file uploads work without forcing `[upload]` + `[0]`.
+            if let Some(items) = value.as_list() {
+                if items.len() == 1 && items[0].as_upload().is_some() {
+                    return Some(items[0].clone());
+                }
+            }
+            push_type_mismatch(details, path, type_ann, value);
+            None
         }
     }
 }
@@ -5095,21 +5793,57 @@ fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, 
     }
 
     match normalize_content_type(content_type) {
-        Some("application/json") => serde_json::from_slice::<serde_json::Value>(body)
-            .map(|json| json_to_value(&json))
-            .map_err(|_| "Request body must be valid JSON".into()),
+        Some("application/json") => parse_json_body_checked(body),
         Some("application/x-www-form-urlencoded") => parse_form_body(body),
         Some(_) => match std::str::from_utf8(body) {
             Ok(text) => Ok(Value::str(text)),
             Err(_) => Err("Request body must be valid UTF-8".into()),
         },
-        None => match serde_json::from_slice::<serde_json::Value>(body) {
-            Ok(json) => Ok(json_to_value(&json)),
-            Err(_) => match std::str::from_utf8(body) {
+        None => {
+            // Only speculatively parse as JSON if the body is within the JSON
+            // size cap; otherwise fall back to UTF-8 text. This keeps the
+            // "no content-type" legacy fallback from turning into a DoS vector.
+            if body.len() <= MAX_JSON_BODY_SIZE {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
+                    if json_depth(&json) <= MAX_JSON_DEPTH {
+                        return Ok(json_to_value(&json));
+                    }
+                }
+            }
+            match std::str::from_utf8(body) {
                 Ok(text) => Ok(Value::str(text)),
                 Err(_) => Err("Request body must be valid UTF-8 or JSON".into()),
-            },
-        },
+            }
+        }
+    }
+}
+
+/// Parse a JSON request body with explicit size + nesting-depth caps.
+/// Roadmap #62 (depth) and #63 (size) — both return 400 via the caller.
+fn parse_json_body_checked(body: &[u8]) -> Result<Value, String> {
+    if body.len() > MAX_JSON_BODY_SIZE {
+        return Err(format!("JSON body exceeds {} bytes", MAX_JSON_BODY_SIZE));
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| "Request body must be valid JSON".to_string())?;
+    if json_depth(&parsed) > MAX_JSON_DEPTH {
+        return Err(format!(
+            "JSON body nesting exceeds {} levels",
+            MAX_JSON_DEPTH
+        ));
+    }
+    Ok(json_to_value(&parsed))
+}
+
+/// Return the maximum nesting depth of a parsed JSON value.
+/// Scalars have depth 0; a flat object/array has depth 1.
+fn json_depth(v: &serde_json::Value) -> usize {
+    match v {
+        serde_json::Value::Array(items) => 1 + items.iter().map(json_depth).max().unwrap_or(0),
+        serde_json::Value::Object(entries) => {
+            1 + entries.values().map(json_depth).max().unwrap_or(0)
+        }
+        _ => 0,
     }
 }
 
@@ -5371,7 +6105,11 @@ fn json_to_value(json: &serde_json::Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{html_body, parse_request_body};
+    use super::{
+        ERR_INVALID_HOST, ERR_UNKNOWN_HOST, find_graphql_endpoint_for_request, html_body,
+        parse_request_body,
+    };
+    use crate::compiler::ast::GraphqlDecl;
     use http_body_util::BodyExt;
 
     #[test]
@@ -5447,6 +6185,75 @@ mod tests {
         });
 
         assert_eq!(frames, expected);
+    }
+
+    #[test]
+    fn graphql_endpoint_match_prefers_exact_host_over_fallback() {
+        let endpoints = vec![
+            GraphqlDecl {
+                span: crate::core::span::Span { start: 0, end: 0 },
+                path: "/graphql".to_string(),
+                host_targets: vec!["api.example.com".to_string()],
+                fallback_host: false,
+                body_span: crate::core::span::Span { start: 0, end: 0 },
+                schema: Default::default(),
+            },
+            GraphqlDecl {
+                span: crate::core::span::Span { start: 0, end: 0 },
+                path: "/graphql".to_string(),
+                host_targets: vec![],
+                fallback_host: true,
+                body_span: crate::core::span::Span { start: 0, end: 0 },
+                schema: Default::default(),
+            },
+        ];
+
+        let matched =
+            find_graphql_endpoint_for_request(&endpoints, "/graphql", Some("api.example.com:443"))
+                .expect("host match should resolve")
+                .expect("endpoint should exist");
+
+        assert!(!matched.fallback_host);
+        assert_eq!(matched.host_targets, vec!["api.example.com".to_string()]);
+    }
+
+    #[test]
+    fn graphql_endpoint_match_reports_unknown_host_without_fallback() {
+        let endpoints = vec![GraphqlDecl {
+            span: crate::core::span::Span { start: 0, end: 0 },
+            path: "/graphql".to_string(),
+            host_targets: vec!["api.example.com".to_string()],
+            fallback_host: false,
+            body_span: crate::core::span::Span { start: 0, end: 0 },
+            schema: Default::default(),
+        }];
+
+        let err =
+            find_graphql_endpoint_for_request(&endpoints, "/graphql", Some("www.example.com"))
+                .expect_err("should fail without fallback host");
+
+        assert_eq!(err, ERR_UNKNOWN_HOST);
+    }
+
+    #[test]
+    fn graphql_endpoint_match_reports_invalid_host_header() {
+        let endpoints = vec![GraphqlDecl {
+            span: crate::core::span::Span { start: 0, end: 0 },
+            path: "/graphql".to_string(),
+            host_targets: vec!["api.example.com".to_string()],
+            fallback_host: false,
+            body_span: crate::core::span::Span { start: 0, end: 0 },
+            schema: Default::default(),
+        }];
+
+        let err = find_graphql_endpoint_for_request(
+            &endpoints,
+            "/graphql",
+            Some("https://api.example.com"),
+        )
+        .expect_err("invalid host header should fail");
+
+        assert_eq!(err, ERR_INVALID_HOST);
     }
 }
 
@@ -5935,6 +6742,114 @@ fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
 }
 
+fn is_tls_host_mismatch(
+    headers: &hyper::HeaderMap,
+    tls_request_info: Option<&TlsRequestInfo>,
+) -> Result<bool, &'static str> {
+    let Some(tls_request_info) = tls_request_info else {
+        return Ok(false);
+    };
+    if !tls_request_info.reject_sni_host_mismatch {
+        return Ok(false);
+    }
+    let Some(sni) = tls_request_info.sni.as_deref() else {
+        return Ok(false);
+    };
+    let Some(host_header) = headers
+        .get(hyper::header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return Ok(false);
+    };
+    let host =
+        crate::server::routes::normalize_request_host(host_header).map_err(|_| ERR_INVALID_HOST)?;
+    Ok(host != sni)
+}
+
+fn wildcard_graphql_host_match_len(pattern: &str, host: &str) -> Option<usize> {
+    let suffix = pattern.strip_prefix("*.")?;
+    let want = format!(".{suffix}");
+    if host.ends_with(&want) {
+        let prefix = &host[..host.len() - want.len()];
+        if !prefix.is_empty() {
+            return Some(suffix.len());
+        }
+    }
+    None
+}
+
+fn score_graphql_host_match(
+    endpoint: &crate::compiler::ast::GraphqlDecl,
+    host: &str,
+) -> Option<(u8, usize)> {
+    let mut best: Option<(u8, usize)> = None;
+    for raw in &endpoint.host_targets {
+        let Ok(target) = crate::server::routes::normalize_declared_host(raw) else {
+            continue;
+        };
+        if target.starts_with("*.") {
+            if let Some(suffix_len) = wildcard_graphql_host_match_len(&target, host) {
+                let cand = (1u8, suffix_len);
+                if best.map(|b| cand > b).unwrap_or(true) {
+                    best = Some(cand);
+                }
+            }
+        } else if target == host {
+            let cand = (2u8, target.len());
+            if best.map(|b| cand > b).unwrap_or(true) {
+                best = Some(cand);
+            }
+        }
+    }
+    best
+}
+
+fn find_graphql_endpoint_for_request<'a>(
+    endpoints: &'a [crate::compiler::ast::GraphqlDecl],
+    path: &str,
+    host_header: Option<&str>,
+) -> Result<Option<&'a crate::compiler::ast::GraphqlDecl>, &'static str> {
+    let candidates: Vec<&crate::compiler::ast::GraphqlDecl> =
+        endpoints.iter().filter(|e| e.path == path).collect();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+
+    let Some(host_header) = host_header else {
+        return Ok(candidates.first().copied());
+    };
+
+    let host =
+        crate::server::routes::normalize_request_host(host_header).map_err(|_| ERR_INVALID_HOST)?;
+
+    let mut best: Option<((u8, usize), &crate::compiler::ast::GraphqlDecl)> = None;
+    let mut fallback: Option<&crate::compiler::ast::GraphqlDecl> = None;
+
+    for endpoint in candidates {
+        if endpoint.fallback_host {
+            if fallback.is_none() {
+                fallback = Some(endpoint);
+            }
+            continue;
+        }
+        if let Some(score) = score_graphql_host_match(endpoint, &host) {
+            match &best {
+                Some((best_score, _)) if score <= *best_score => {}
+                _ => best = Some((score, endpoint)),
+            }
+        }
+    }
+
+    if let Some((_, endpoint)) = best {
+        return Ok(Some(endpoint));
+    }
+    if let Some(endpoint) = fallback {
+        return Ok(Some(endpoint));
+    }
+
+    Err(ERR_UNKNOWN_HOST)
+}
+
 /// Return a JSON error response with `{ "error": "...", "field": "..." }` shape.
 fn json_error_response(status: StatusCode, error: &str, field: Option<&str>) -> Response<HttpBody> {
     let body = if let Some(f) = field {
@@ -5969,6 +6884,38 @@ fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
+/// Build a GraphQL transport response with content-type negotiated against
+/// the client's Accept header. For `application/graphql-response+json` the
+/// HTTP status code carries semantic meaning (4xx for parse/validation
+/// errors); for legacy `application/json` we collapse to 200 unless the
+/// caller explicitly demanded a non-2xx status (CSRF 403, oversized 413, etc.)
+/// in which case we honor it.
+fn graphql_response(
+    method: &Method,
+    accept_header: Option<&str>,
+    status: StatusCode,
+    body: String,
+) -> Response<HttpBody> {
+    use crate::server::graphql::negotiate_response_media_type;
+
+    let media = negotiate_response_media_type(accept_header);
+    let mut builder = Response::builder()
+        .status(status)
+        .header("content-type", media.content_type());
+
+    // Per spec §22, GraphQL endpoints SHOULD include `Allow` on 405s so the
+    // client knows which methods are valid.
+    if status == StatusCode::METHOD_NOT_ALLOWED {
+        builder = builder.header("allow", "GET, POST, OPTIONS");
+    }
+    let _ = media;
+    let _ = method;
+
+    builder
+        .body(full_body(Bytes::from(body)))
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
+}
+
 fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Response<HttpBody> {
     Response::builder()
         .status(status)
@@ -5991,4 +6938,38 @@ fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
         .filter(|chunk| !chunk.is_empty())
         .map(|chunk| Ok::<_, Infallible>(Frame::data(Bytes::from(chunk))));
     StreamBody::new(stream::iter(frames)).boxed()
+}
+
+#[cfg(test)]
+mod tls_request_tests {
+    use super::*;
+    use hyper::{HeaderMap, header::HOST};
+
+    #[test]
+    fn tls_host_mismatch_rejects_different_host() {
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, "api.example.com:443".parse().expect("host header"));
+        let info = TlsRequestInfo {
+            sni: Some("app.example.com".to_string()),
+            reject_sni_host_mismatch: true,
+        };
+
+        let mismatch = is_tls_host_mismatch(&headers, Some(&info)).expect("host check");
+
+        assert!(mismatch);
+    }
+
+    #[test]
+    fn tls_host_mismatch_allows_matching_host() {
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, "api.example.com:8443".parse().expect("host header"));
+        let info = TlsRequestInfo {
+            sni: Some("api.example.com".to_string()),
+            reject_sni_host_mismatch: true,
+        };
+
+        let mismatch = is_tls_host_mismatch(&headers, Some(&info)).expect("host check");
+
+        assert!(!mismatch);
+    }
 }

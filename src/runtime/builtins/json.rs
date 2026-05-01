@@ -115,7 +115,7 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
         }
         ValueKind::Resource(r) => {
             buf.push_str("\"<resource ");
-            escape_json_to(&r.type_name, buf);
+            escape_json_to(r.kind.as_str(), buf);
             buf.push_str(">\"");
         }
         ValueKind::Response(_) => return Err("json() cannot serialize Response".into()),
@@ -212,4 +212,85 @@ pub fn escape_json(s: &str) -> String {
     let mut buf = String::with_capacity(s.len());
     escape_json_to(s, &mut buf);
     buf
+}
+
+/// Convert a runtime Value directly to serde_json::Value without going
+/// through an intermediate JSON string. Avoids the serialize → parse
+/// round-trip that `to_json` + `serde_json::from_str` requires.
+pub fn value_to_json_value(v: &Value) -> Result<serde_json::Value, String> {
+    use serde_json::Value as JV;
+    match v.kind() {
+        ValueKind::Null => Ok(JV::Null),
+        ValueKind::Bool(b) => Ok(JV::Bool(b)),
+        ValueKind::Number(n) => {
+            if !n.is_finite() {
+                return Ok(JV::Null);
+            }
+            let i = n as i64;
+            if (i as f64) == n {
+                Ok(JV::Number(i.into()))
+            } else {
+                Ok(serde_json::Number::from_f64(n)
+                    .map(JV::Number)
+                    .unwrap_or(JV::Null))
+            }
+        }
+        ValueKind::Str(s) => Ok(JV::String(s.to_string())),
+        ValueKind::List(items) => {
+            let mut arr = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                arr.push(value_to_json_value(item)?);
+            }
+            Ok(JV::Array(arr))
+        }
+        ValueKind::Map(map) => {
+            let mut obj = serde_json::Map::with_capacity(map.len());
+            for (k, val) in map.iter() {
+                obj.insert(k.to_string(), value_to_json_value(val)?);
+            }
+            Ok(JV::Object(obj))
+        }
+        ValueKind::StructInstance(si) => {
+            let fields = si.fields.lock().unwrap();
+            let mut obj = serde_json::Map::with_capacity(fields.len());
+            for (k, val) in fields.iter() {
+                obj.insert(k.to_string(), value_to_json_value(val)?);
+            }
+            Ok(JV::Object(obj))
+        }
+        ValueKind::Html(s) => Ok(JV::String(s.to_string())),
+        ValueKind::Bytes(b) => Ok(JV::String(hex::encode(b))),
+        ValueKind::ShellResult(r) => {
+            let mut obj = serde_json::Map::with_capacity(4);
+            obj.insert("ok".into(), JV::Bool(r.ok));
+            obj.insert("code".into(), JV::Number(r.code.into()));
+            obj.insert("stdout".into(), JV::String(r.stdout.clone()));
+            obj.insert("stderr".into(), JV::String(r.stderr.clone()));
+            Ok(JV::Object(obj))
+        }
+        ValueKind::LazyStream(ls) => {
+            if let Some(items) = ls.source.as_list() {
+                let mut arr = Vec::with_capacity(items.len());
+                for item in items.iter() {
+                    arr.push(value_to_json_value(item)?);
+                }
+                Ok(JV::Array(arr))
+            } else {
+                Err("value_to_json_value: cannot convert LazyStream with non-list source".into())
+            }
+        }
+        ValueKind::Upload(u) => {
+            let mut obj = serde_json::Map::with_capacity(3);
+            obj.insert("filename".into(), JV::String(u.filename.clone()));
+            obj.insert("content_type".into(), JV::String(u.content_type.clone()));
+            obj.insert("size".into(), JV::Number(u.size.into()));
+            Ok(JV::Object(obj))
+        }
+        ValueKind::Module(n) => Ok(JV::String(format!("<module {}>", n.name))),
+        ValueKind::Resource(r) => Ok(JV::String(format!("<resource {}>", r.kind))),
+        ValueKind::Response(_) => Err("value_to_json_value: cannot convert Response".into()),
+        ValueKind::Stream(_) => Err("value_to_json_value: cannot convert Stream".into()),
+        ValueKind::Lambda(_) => Err("value_to_json_value: cannot convert Lambda".into()),
+        ValueKind::Store(_) => Err("value_to_json_value: cannot convert Store".into()),
+    }
 }

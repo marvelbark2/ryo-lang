@@ -200,6 +200,7 @@ impl Parser {
         let mut middleware_decls = Vec::new();
         let mut providers = Vec::new();
         let mut stores = Vec::new();
+        let mut servers: Vec<crate::compiler::ast::VirtualServerDecl> = Vec::new();
         let mut configs: Vec<crate::compiler::ast::ConfigDecl> = Vec::new();
         let mut resources: Vec<crate::compiler::ast::ResourceDecl> = Vec::new();
 
@@ -268,6 +269,10 @@ impl Parser {
                     stores.push(self.parse_store_decl()?);
                     self.consume_opt_semi();
                 }
+                TokenKind::KwServer => {
+                    servers.push(self.parse_server_decl()?);
+                    self.consume_opt_semi();
+                }
                 TokenKind::KwConfig => {
                     // Top-level `config <kind> [<name>] { ... }` block.
                     // Note: inside ws routes another KwConfig is used for `config { }` sub-blocks
@@ -311,23 +316,9 @@ impl Parser {
             }
         }
 
-        // Server block is optional (library files may not have one)
-        let server = if self.check(&TokenKind::KwServer) {
-            self.parse_server_decl()?
-        } else {
-            ServerDecl {
-                span: Span { start: 0, end: 0 },
-                config: Vec::new(),
-                security: Vec::new(),
-                state: Vec::new(),
-                routes: Vec::new(),
-                ws_routes: Vec::new(),
-                statics: Vec::new(),
-                middlewares: Vec::new(),
-                telemetry: None,
-                lifecycle_handlers: Vec::new(),
-            }
-        };
+        // Keep a backward-compatible aggregate `program.server` while exposing
+        // canonical V2 declarations in `program.servers`.
+        let server = Self::merge_virtual_servers(&servers);
 
         // Allow test/fixture blocks after the server block (colocated tests)
         loop {
@@ -363,6 +354,7 @@ impl Parser {
             interfaces,
             clients,
             server,
+            servers,
             module_bindings: Vec::new(),
             database,
             schedule,
@@ -374,6 +366,72 @@ impl Parser {
             configs,
             resources,
         })
+    }
+
+    fn empty_server_decl() -> ServerDecl {
+        ServerDecl {
+            span: Span { start: 0, end: 0 },
+            config: Vec::new(),
+            security: Vec::new(),
+            state: Vec::new(),
+            routes: Vec::new(),
+            ws_routes: Vec::new(),
+            graphql: Vec::new(),
+            statics: Vec::new(),
+            middlewares: Vec::new(),
+            telemetry: None,
+            lifecycle_handlers: Vec::new(),
+        }
+    }
+
+    fn merge_virtual_servers(servers: &[crate::compiler::ast::VirtualServerDecl]) -> ServerDecl {
+        if servers.is_empty() {
+            return Self::empty_server_decl();
+        }
+
+        // Prefer fallback server metadata when present for backward-compat
+        // consumers that still read `program.server.config/security`.
+        let base_idx = servers.iter().position(|s| s.fallback).unwrap_or(0);
+        let mut merged = servers[base_idx].server.clone();
+
+        if servers.len() == 1 {
+            return merged;
+        }
+
+        merged.routes = Vec::new();
+        merged.ws_routes = Vec::new();
+        merged.graphql = Vec::new();
+        merged.statics = Vec::new();
+        merged.state = Vec::new();
+        merged.middlewares = Vec::new();
+        merged.lifecycle_handlers = Vec::new();
+
+        let mut span = servers[0].span;
+        for v in servers {
+            span = Span::join(span, v.span);
+            merged.routes.extend(v.server.routes.clone());
+            merged.ws_routes.extend(v.server.ws_routes.clone());
+            merged.graphql.extend(v.server.graphql.clone());
+            merged.statics.extend(v.server.statics.clone());
+            merged.state.extend(v.server.state.clone());
+            merged.middlewares.extend(v.server.middlewares.clone());
+            merged
+                .lifecycle_handlers
+                .extend(v.server.lifecycle_handlers.clone());
+        }
+        // If the base server (often the fallback) has no telemetry block,
+        // fall back to the first virtual server that declares one so the
+        // legacy `program.server.telemetry` consumer still sees it.
+        if merged.telemetry.is_none() {
+            if let Some(found) = servers
+                .iter()
+                .find_map(|v| v.server.telemetry.as_ref().cloned())
+            {
+                merged.telemetry = Some(found);
+            }
+        }
+        merged.span = span;
+        merged
     }
 
     fn parse_schedule_block(&mut self) -> Result<ScheduleBlock, ParseError> {
@@ -1963,10 +2021,37 @@ impl Parser {
         }
     }
 
-    fn parse_server_decl(&mut self) -> Result<ServerDecl, ParseError> {
+    fn parse_server_decl(&mut self) -> Result<crate::compiler::ast::VirtualServerDecl, ParseError> {
         use crate::compiler::ast::ConfigEntry;
 
         let start = self.expect(&TokenKind::KwServer, "Expected 'server'")?.span;
+        let mut hosts = Vec::new();
+        let mut fallback = true;
+
+        // V2 forms:
+        //   server "example.com" { ... }
+        //   server ["example.com", "www.example.com"] { ... }
+        //   server { ... }
+        if matches!(self.peek().kind, TokenKind::Str(_)) {
+            let (_, host) = self.expect_string()?;
+            hosts.push(host);
+            fallback = false;
+        } else if self.check(&TokenKind::LBracket) {
+            self.next(); // consume '['
+            fallback = false;
+            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                let (_, host) = self.expect_string()?;
+                hosts.push(host);
+                if !self.match_kind(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(
+                &TokenKind::RBracket,
+                "Expected ']' to close server host list",
+            )?;
+        }
+
         self.expect(&TokenKind::LBrace, "Expected '{' after server")?;
 
         // Optional state block: state { name = expr; ... }
@@ -1991,6 +2076,7 @@ impl Parser {
 
         let mut routes = Vec::new();
         let mut ws_routes = Vec::new();
+        let mut graphql = Vec::new();
         let mut statics = Vec::new();
         let mut middlewares = Vec::new();
         let mut lifecycle_handlers = Vec::new();
@@ -2001,8 +2087,11 @@ impl Parser {
         self.parse_server_items(
             "",
             &[],
+            &hosts,
+            fallback,
             &mut routes,
             &mut ws_routes,
+            &mut graphql,
             &mut statics,
             &mut middlewares,
             &mut lifecycle_handlers,
@@ -2014,17 +2103,25 @@ impl Parser {
         let end = self
             .expect(&TokenKind::RBrace, "Expected '}' to close server")?
             .span;
-        Ok(ServerDecl {
+        let server = ServerDecl {
             span: Span::join(start, end),
             config: config.unwrap_or_default(),
             security: security.unwrap_or_default(),
             state,
             routes,
             ws_routes,
+            graphql,
             statics,
             middlewares,
             telemetry,
             lifecycle_handlers,
+        };
+
+        Ok(crate::compiler::ast::VirtualServerDecl {
+            span: server.span,
+            hosts,
+            fallback,
+            server,
         })
     }
 
@@ -2381,8 +2478,11 @@ impl Parser {
         &mut self,
         prefix: &str,
         inherited_mw: &[MiddlewareRef],
+        host_targets: &[String],
+        fallback_host: bool,
         routes: &mut Vec<RouteDecl>,
         ws_routes: &mut Vec<WsRouteDecl>,
+        graphql: &mut Vec<GraphqlDecl>,
         statics: &mut Vec<StaticDir>,
         global_mw: &mut Vec<MiddlewareRef>,
         lifecycle_handlers: &mut Vec<crate::compiler::ast::LifecycleHandler>,
@@ -2398,6 +2498,8 @@ impl Parser {
                 let mut route = self.parse_route_decl()?;
                 // Apply path prefix
                 route.path = join_path(prefix, &route.path);
+                route.host_targets = host_targets.to_vec();
+                route.fallback_host = fallback_host;
                 // Record inherited middleware for this route
                 route.inherited_mw = scope_mw.clone();
                 routes.push(route);
@@ -2405,7 +2507,16 @@ impl Parser {
             } else if self.check(&TokenKind::KwWs) {
                 let mut ws = self.parse_ws_route_decl()?;
                 ws.path = join_path(prefix, &ws.path);
+                ws.host_targets = host_targets.to_vec();
+                ws.fallback_host = fallback_host;
                 ws_routes.push(ws);
+                self.consume_opt_semi();
+            } else if self.check_ident("graphql") {
+                let mut gql = self.parse_graphql_decl()?;
+                gql.path = join_path(prefix, &gql.path);
+                gql.host_targets = host_targets.to_vec();
+                gql.fallback_host = fallback_host;
+                graphql.push(gql);
                 self.consume_opt_semi();
             } else if self.check(&TokenKind::KwStatic) {
                 statics.push(self.parse_static_dir()?);
@@ -2439,7 +2550,7 @@ impl Parser {
                 if server_security.is_some() {
                     return Err(ParseError {
                         span: self.peek().span,
-                        message: "E_SERVER_SECURITY_DUPLICATE: only one `security { ... }` block is allowed inside `server { ... }`".into(),
+                        message: "RYO_SEC_007: E_SERVER_SECURITY_DUPLICATE: only one `security { ... }` block is allowed inside `server { ... }`".into(),
                     });
                 }
                 *server_security = Some(self.parse_server_security_block()?);
@@ -2456,8 +2567,11 @@ impl Parser {
                 self.parse_group_block(
                     prefix,
                     &scope_mw,
+                    host_targets,
+                    fallback_host,
                     routes,
                     ws_routes,
+                    graphql,
                     statics,
                     global_mw,
                     server_config,
@@ -2472,7 +2586,7 @@ impl Parser {
             } else {
                 return Err(ParseError {
                     span: self.peek().span,
-                    message: "Expected route declaration inside server block".into(),
+                    message: "RYO_SRV_006: unknown directive inside server block".into(),
                 });
             }
         }
@@ -2659,13 +2773,1888 @@ impl Parser {
         })
     }
 
+    /// Parse `graphql "/path" { ... }` declaration inside server/group blocks.
+    ///
+    /// v0 request transport wiring only needs the mount path + host scope.
+    /// Schema internals are consumed by a dedicated GraphQL pipeline later, so
+    /// this parser intentionally accepts any balanced-brace body here.
+    /// Parse `graphql "/path" { query { ... } mutation { ... } }` declaration.
+    ///
+    /// The body grammar:
+    ///
+    /// ```text
+    /// graphql "/path" {
+    ///   query {
+    ///     fieldName: ReturnType = literal
+    ///     fieldName(arg: ArgType, ...): ReturnType = literal
+    ///     ...
+    ///   }
+    ///   mutation { ... }   # same shape
+    /// }
+    /// ```
+    ///
+    /// `literal` is any expression accepted by the generic config-value
+    /// validator (string / number / bool / null / list / map). Resolvers
+    /// returning arbitrary Ryo blocks are reserved for a follow-up slice.
+    fn parse_graphql_decl(&mut self) -> Result<crate::compiler::ast::GraphqlDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlOpKind, GraphqlSchema};
+
+        let start = self.peek().span;
+
+        let (kw_span, name) = self.expect_ident()?;
+        if name != "graphql" {
+            return Err(ParseError {
+                span: kw_span,
+                message: "Expected 'graphql' directive".to_string(),
+            });
+        }
+
+        let (_, path) = self.expect_string()?;
+        let lbrace = self.expect(&TokenKind::LBrace, "Expected '{' after graphql path")?;
+        let body_start_span = lbrace.span;
+
+        let mut schema = GraphqlSchema::default();
+
+        // Top-level grammar (see spec/22-graphql-spec.md §3):
+        //
+        //   <decl> ::= "config" "{" ... "}"
+        //            | "limits" "{" ... "}"
+        //            | "introspection" "{" ... "}"
+        //            | "security" "{" ... "}"
+        //            | "telemetry" "{" ... "}"
+        //            | "enum" Name "{" ... "}"
+        //            | "input" Name "{" ... "}"
+        //            | "object" Name "{" ... "}"
+        //            | "loader" Name ":" Type "{" ... "}"
+        //            | "query" SectionOrField
+        //            | "mutation" SectionOrField
+        //            | "subscription" SectionOrField
+        //            | "paginate" SectionOrField
+        //
+        // SectionOrField is either `{ FieldShorthand* }` (legacy/section
+        // form) or `Name(args)?: Type { ... }` (single-field form).
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (sec_span, section) = self.expect_ident()?;
+            match section.as_str() {
+                "query" => self.parse_graphql_op_section_or_field(
+                    sec_span,
+                    GraphqlOpKind::Query,
+                    &mut schema,
+                )?,
+                "mutation" => self.parse_graphql_op_section_or_field(
+                    sec_span,
+                    GraphqlOpKind::Mutation,
+                    &mut schema,
+                )?,
+                "subscription" => self.parse_graphql_op_section_or_field(
+                    sec_span,
+                    GraphqlOpKind::Subscription,
+                    &mut schema,
+                )?,
+                "paginate" => self.parse_graphql_op_section_or_field(
+                    sec_span,
+                    GraphqlOpKind::Paginate,
+                    &mut schema,
+                )?,
+                "object" => {
+                    let obj = self.parse_graphql_object_decl()?;
+                    if schema.objects.iter().any(|o| o.name == obj.name) {
+                        return Err(ParseError {
+                            span: obj.span,
+                            message: format!("[E-GQL-003] Duplicate graphql object '{}'", obj.name),
+                        });
+                    }
+                    schema.objects.push(obj);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "input" => {
+                    let inp = self.parse_graphql_input_decl()?;
+                    if schema.inputs.iter().any(|i| i.name == inp.name) {
+                        return Err(ParseError {
+                            span: inp.span,
+                            message: format!("[E-GQL-003] Duplicate graphql input '{}'", inp.name),
+                        });
+                    }
+                    schema.inputs.push(inp);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "enum" => {
+                    let en = self.parse_graphql_enum_decl()?;
+                    if schema.enums.iter().any(|e| e.name == en.name) {
+                        return Err(ParseError {
+                            span: en.span,
+                            message: format!("[E-GQL-003] Duplicate graphql enum '{}'", en.name),
+                        });
+                    }
+                    schema.enums.push(en);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "loader" => {
+                    let loader = self.parse_graphql_loader_decl()?;
+                    if schema.loaders.iter().any(|l| l.name == loader.name) {
+                        return Err(ParseError {
+                            span: loader.span,
+                            message: format!(
+                                "[E-GQL-003] Duplicate graphql loader '{}'",
+                                loader.name
+                            ),
+                        });
+                    }
+                    schema.loaders.push(loader);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "config" | "limits" | "introspection" | "security" | "telemetry" => {
+                    self.parse_graphql_config_block(&section, &mut schema)?;
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "interface" => {
+                    let iface = self.parse_graphql_interface_decl()?;
+                    if schema.interfaces.iter().any(|i| i.name == iface.name) {
+                        return Err(ParseError {
+                            span: iface.span,
+                            message: format!(
+                                "[E-GQL-003] Duplicate graphql interface '{}'",
+                                iface.name
+                            ),
+                        });
+                    }
+                    schema.interfaces.push(iface);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "union" => {
+                    let u = self.parse_graphql_union_decl()?;
+                    if schema.unions.iter().any(|x| x.name == u.name) {
+                        return Err(ParseError {
+                            span: u.span,
+                            message: format!("[E-GQL-003] Duplicate graphql union '{}'", u.name),
+                        });
+                    }
+                    schema.unions.push(u);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "scalar" => {
+                    let s = self.parse_graphql_scalar_decl()?;
+                    if schema.custom_scalars.iter().any(|x| x.name == s.name) {
+                        return Err(ParseError {
+                            span: s.span,
+                            message: format!("[E-GQL-003] Duplicate graphql scalar '{}'", s.name),
+                        });
+                    }
+                    schema.custom_scalars.push(s);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                other => {
+                    return Err(ParseError {
+                        span: sec_span,
+                        message: format!(
+                            "Unknown graphql section '{}'. Expected one of: \
+                             query, mutation, subscription, paginate, object, \
+                             input, enum, loader, interface, union, scalar, \
+                             config, limits, introspection, security, telemetry.",
+                            other
+                        ),
+                    });
+                }
+            }
+        }
+
+        let rbrace = self.expect(&TokenKind::RBrace, "Expected '}' to close graphql block")?;
+        let body_end_span = rbrace.span;
+        let end = rbrace.span;
+
+        // body_span captures bytes strictly between '{' and matching '}'.
+        let body_inner_start = body_start_span.end;
+        let body_inner_end = body_end_span.start.max(body_inner_start);
+
+        Ok(crate::compiler::ast::GraphqlDecl {
+            span: Span::join(start, end),
+            path,
+            host_targets: Vec::new(),
+            fallback_host: false,
+            body_span: Span {
+                start: body_inner_start,
+                end: body_inner_end,
+            },
+            schema,
+        })
+    }
+
+    /// Push the field into the right schema bucket.
+    fn graphql_push_op(
+        schema: &mut crate::compiler::ast::GraphqlSchema,
+        kind: crate::compiler::ast::GraphqlOpKind,
+        field: crate::compiler::ast::GraphqlSchemaField,
+    ) {
+        use crate::compiler::ast::GraphqlOpKind;
+        match kind {
+            GraphqlOpKind::Query => schema.queries.push(field),
+            GraphqlOpKind::Mutation => schema.mutations.push(field),
+            GraphqlOpKind::Subscription => schema.subscriptions.push(field),
+            GraphqlOpKind::Paginate => schema.paginates.push(field),
+            GraphqlOpKind::Field => {} // not reachable for ops
+        }
+    }
+
+    /// Dispatch `query|mutation|subscription|paginate` between section form
+    /// and single-field form.
+    fn parse_graphql_op_section_or_field(
+        &mut self,
+        sec_span: Span,
+        kind: crate::compiler::ast::GraphqlOpKind,
+        schema: &mut crate::compiler::ast::GraphqlSchema,
+    ) -> Result<(), ParseError> {
+        if self.check(&TokenKind::LBrace) {
+            // Section block form: `query { f1: T = lit f2(...): T = lit ... }`.
+            self.next();
+            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                let mut field = self.parse_graphql_field_shorthand()?;
+                Self::validate_graphql_op_name(&field.name, sec_span)?;
+                field.kind = kind;
+                Self::graphql_push_op(schema, kind, field);
+                let _ = self.match_kind(&TokenKind::Comma);
+                let _ = self.match_kind(&TokenKind::Semi);
+            }
+            self.expect(&TokenKind::RBrace, "Expected '}' to close graphql section")?;
+        } else {
+            // Single-field form with body: `Name(args)?: Type { ... }`.
+            let mut field = self.parse_graphql_resolver_field()?;
+            Self::validate_graphql_op_name(&field.name, sec_span)?;
+            field.kind = kind;
+            Self::graphql_push_op(schema, kind, field);
+        }
+        let _ = self.match_kind(&TokenKind::Semi);
+        Ok(())
+    }
+
+    /// Parse `config { ... }` / `limits { ... }` / etc — record into schema.
+    fn parse_graphql_config_block(
+        &mut self,
+        kind: &str,
+        schema: &mut crate::compiler::ast::GraphqlSchema,
+    ) -> Result<(), ParseError> {
+        use serde_json::Value as JsonValue;
+        self.expect(
+            &TokenKind::LBrace,
+            "Expected '{' to open graphql config block",
+        )?;
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, key) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after config key")?;
+            let expr = self.parse_expr(0)?;
+            let value = Self::expr_to_json_literal(&expr).unwrap_or(JsonValue::Null);
+            match (kind, key.as_str()) {
+                ("limits", "max_depth") => {
+                    schema.limits.max_depth = value.as_u64().map(|v| v as u32);
+                }
+                ("limits", "max_complexity") => {
+                    schema.limits.max_complexity = value.as_u64();
+                }
+                ("limits", "max_aliases") => {
+                    schema.limits.max_aliases = value.as_u64().map(|v| v as u32);
+                }
+                ("limits", "max_tokens") => {
+                    schema.limits.max_tokens = value.as_u64().map(|v| v as u32);
+                }
+                ("limits", "timeout") | ("limits", "timeout_ms") => {
+                    schema.limits.timeout_ms = value.as_u64();
+                }
+                ("introspection", "enabled") => {
+                    schema.introspection = value.as_bool();
+                }
+                ("security", "mode") => {
+                    schema.security_mode = value.as_str().map(String::from);
+                }
+                ("telemetry", "service_name") => {
+                    schema.telemetry_service_name = value.as_str().map(String::from);
+                }
+                _ => {
+                    // Unknown keys are tolerated for forward-compat.
+                }
+            }
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        self.expect(
+            &TokenKind::RBrace,
+            "Expected '}' to close graphql config block",
+        )?;
+        Ok(())
+    }
+
+    /// Parse `enum Name { VARIANT [= "wire"] [@deprecated[(reason: "...")]] ... }`.
+    fn parse_graphql_enum_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlEnumDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlEnumDecl, GraphqlEnumVariant};
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        self.expect(&TokenKind::LBrace, "Expected '{' to open enum body")?;
+        let mut variants: Vec<GraphqlEnumVariant> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (vspan, vname) = self.expect_ident()?;
+            Self::validate_graphql_enum_variant_name(&vname, vspan)?;
+            if variants.iter().any(|v| v.name == vname) {
+                return Err(ParseError {
+                    span: vspan,
+                    message: format!("[E-GQL-003] Duplicate enum variant '{}'", vname),
+                });
+            }
+            let mut wire = vname.clone();
+            if self.match_kind(&TokenKind::Eq) {
+                let (_, w) = self.expect_string()?;
+                wire = w;
+            }
+            // GQ6.3: optional `@deprecated[(reason: "...")]` directive.
+            let deprecated = if self.check(&TokenKind::At) {
+                let saved = self.i;
+                self.next(); // consume '@'
+                let (dspan, dname) = self.expect_ident()?;
+                if dname == "deprecated" {
+                    let reason = if self.match_kind(&TokenKind::LParen) {
+                        // expect `reason: "..."`
+                        let (_, rname) = self.expect_ident()?;
+                        if rname == "reason" {
+                            self.expect(&TokenKind::Colon, "Expected ':' after 'reason'")?;
+                            let (_, msg) = self.expect_string()?;
+                            self.expect(
+                                &TokenKind::RParen,
+                                "Expected ')' after deprecated reason",
+                            )?;
+                            Some(msg)
+                        } else {
+                            self.expect(
+                                &TokenKind::RParen,
+                                "Expected ')' to close @deprecated args",
+                            )?;
+                            Some("No longer supported".to_string())
+                        }
+                    } else {
+                        Some("No longer supported".to_string())
+                    };
+                    reason
+                } else {
+                    // Not @deprecated — backtrack and ignore
+                    let _ = dspan;
+                    self.i = saved;
+                    None
+                }
+            } else {
+                None
+            };
+            variants.push(GraphqlEnumVariant {
+                name: vname,
+                wire_value: wire,
+                deprecated,
+            });
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close enum body")?
+            .span;
+        Ok(GraphqlEnumDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            variants,
+        })
+    }
+
+    /// Parse `input Name { field: T [= default] [{ validators }] ... }`.
+    fn parse_graphql_input_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlInputDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlArgDef, GraphqlInputDecl};
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        self.expect(&TokenKind::LBrace, "Expected '{' to open input body")?;
+        let mut fields: Vec<GraphqlArgDef> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (fspan, fname) = self.expect_ident()?;
+            Self::validate_graphql_field_name(&fname, fspan)?;
+            if fields.iter().any(|f| f.name == fname) {
+                return Err(ParseError {
+                    span: fspan,
+                    message: format!("[E-GQL-003] Duplicate input field '{}'", fname),
+                });
+            }
+            self.expect(&TokenKind::Colon, "Expected ':' after input field name")?;
+            let type_ref = self.parse_graphql_type_ref()?;
+            let mut default = None;
+            if self.match_kind(&TokenKind::Eq) {
+                let expr = self.parse_expr(0)?;
+                default = Self::expr_to_json_literal(&expr);
+            }
+            let mut validators = Vec::new();
+            if self.match_kind(&TokenKind::LBrace) {
+                validators = self.parse_graphql_validator_pairs()?;
+                self.expect(
+                    &TokenKind::RBrace,
+                    "Expected '}' to close input field validators",
+                )?;
+            }
+            fields.push(GraphqlArgDef {
+                name: fname,
+                type_ref,
+                default,
+                validators,
+                doc: None,
+            });
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close input body")?
+            .span;
+        Ok(GraphqlInputDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            fields,
+        })
+    }
+
+    /// Parse `object Name [implements I [& J ...]] { field x: T [{ ... }] ... }`.
+    fn parse_graphql_object_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlObjectDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlObjectDecl, GraphqlOpKind};
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        // GQ2.7: optional `implements I [, J ...]` clause before '{'.
+        let mut implements: Vec<String> = Vec::new();
+        if let TokenKind::Ident(ref s) = self.peek().kind.clone() {
+            if s == "implements" {
+                self.next(); // consume 'implements'
+                loop {
+                    let (_, iname) = self.expect_ident()?;
+                    implements.push(iname);
+                    // Optional comma separator between interface names
+                    let _ = self.match_kind(&TokenKind::Comma);
+                    // Stop when we hit '{'
+                    if matches!(&self.peek().kind, TokenKind::LBrace | TokenKind::Eof) {
+                        break;
+                    }
+                }
+            }
+        }
+        self.expect(&TokenKind::LBrace, "Expected '{' to open object body")?;
+        let mut fields: Vec<crate::compiler::ast::GraphqlSchemaField> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // Each member must start with `field`.
+            let (kw_span, kw) = self.expect_ident()?;
+            if kw != "field" {
+                return Err(ParseError {
+                    span: kw_span,
+                    message: format!(
+                        "Expected 'field' inside `object {} {{ ... }}`, found '{}'",
+                        name, kw
+                    ),
+                });
+            }
+            let mut f = self.parse_graphql_object_field()?;
+            f.kind = GraphqlOpKind::Field;
+            if fields.iter().any(|x| x.name == f.name) {
+                return Err(ParseError {
+                    span: f.span,
+                    message: format!(
+                        "[E-GQL-003] Duplicate field '{}' in object '{}'",
+                        f.name, name
+                    ),
+                });
+            }
+            fields.push(f);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close object body")?
+            .span;
+        Ok(GraphqlObjectDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            fields,
+            implements,
+        })
+    }
+
+    /// GQ2.7: Parse `interface Name { field x: T { ... } ... }`.
+    fn parse_graphql_interface_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlInterfaceDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlInterfaceDecl, GraphqlOpKind};
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        self.expect(&TokenKind::LBrace, "Expected '{' to open interface body")?;
+        let mut fields: Vec<crate::compiler::ast::GraphqlSchemaField> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (kw_span, kw) = self.expect_ident()?;
+            if kw != "field" {
+                return Err(ParseError {
+                    span: kw_span,
+                    message: format!(
+                        "Expected 'field' inside `interface {} {{ ... }}`, found '{}'",
+                        name, kw
+                    ),
+                });
+            }
+            let mut f = self.parse_graphql_object_field()?;
+            f.kind = GraphqlOpKind::Field;
+            if fields.iter().any(|x| x.name == f.name) {
+                return Err(ParseError {
+                    span: f.span,
+                    message: format!(
+                        "[E-GQL-003] Duplicate field '{}' in interface '{}'",
+                        f.name, name
+                    ),
+                });
+            }
+            fields.push(f);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close interface body")?
+            .span;
+        Ok(GraphqlInterfaceDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            fields,
+        })
+    }
+
+    /// GQ2.8: Parse `union Name { A, B, C }` (brace-list; Ryo lexer does not
+    /// allow bare `|` so we use braces instead of the standard SDL `= A | B`).
+    fn parse_graphql_union_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlUnionDecl, ParseError> {
+        use crate::compiler::ast::GraphqlUnionDecl;
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        self.expect(&TokenKind::LBrace, "Expected '{' to open union member list")?;
+        let mut members: Vec<String> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (mspan, mname) = self.expect_ident()?;
+            Self::validate_graphql_type_name(&mname, mspan)?;
+            if members.contains(&mname) {
+                return Err(ParseError {
+                    span: mspan,
+                    message: format!(
+                        "[E-GQL-003] Duplicate union member '{}' in '{}'",
+                        mname, name
+                    ),
+                });
+            }
+            members.push(mname);
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        if members.is_empty() {
+            return Err(ParseError {
+                span: name_span,
+                message: format!("Union '{}' must have at least one member type", name),
+            });
+        }
+        let end = self
+            .expect(
+                &TokenKind::RBrace,
+                "Expected '}' to close union member list",
+            )?
+            .span;
+        Ok(GraphqlUnionDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            members,
+        })
+    }
+
+    /// GQ2.11/GQ6.4: Parse `scalar Name [@specifiedBy(url: \"...\")]`.
+    fn parse_graphql_scalar_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlCustomScalarDecl, ParseError> {
+        use crate::compiler::ast::GraphqlCustomScalarDecl;
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        let mut specified_by_url = None;
+        if self.check(&TokenKind::At) {
+            let saved = self.i;
+            self.next(); // consume '@'
+            let (dspan, dname) = self.expect_ident()?;
+            if dname == "specifiedBy" {
+                self.expect(&TokenKind::LParen, "Expected '(' after @specifiedBy")?;
+                let (_, arg_name) = self.expect_ident()?;
+                if arg_name == "url" {
+                    self.expect(&TokenKind::Colon, "Expected ':' after 'url'")?;
+                    let (_, url) = self.expect_string()?;
+                    self.expect(&TokenKind::RParen, "Expected ')' to close @specifiedBy")?;
+                    specified_by_url = Some(url);
+                } else {
+                    self.expect(&TokenKind::RParen, "Expected ')' to close @specifiedBy")?;
+                }
+            } else {
+                let _ = dspan;
+                self.i = saved;
+            }
+        }
+        let mut serialize_body = None;
+        let mut parse_value_body = None;
+        if self.check(&TokenKind::LBrace) {
+            self.next(); // consume '{'
+            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                let (_, kw) = self.expect_ident()?;
+                match kw.as_str() {
+                    "serialize" => {
+                        self.expect(&TokenKind::LBrace, "Expected '{' after serialize")?;
+                        let body_start = self.peek().span;
+                        let mut stmts = Vec::new();
+                        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                            stmts.push(self.parse_stmt()?);
+                        }
+                        let body_end = self.peek().span;
+                        self.expect(&TokenKind::RBrace, "Expected '}' to close serialize")?;
+                        serialize_body = Some(Block {
+                            span: Span {
+                                start: body_start.start,
+                                end: body_end.end,
+                            },
+                            stmts,
+                        });
+                    }
+                    "parse_value" => {
+                        self.expect(&TokenKind::LBrace, "Expected '{' after parse_value")?;
+                        let body_start = self.peek().span;
+                        let mut stmts = Vec::new();
+                        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                            stmts.push(self.parse_stmt()?);
+                        }
+                        let body_end = self.peek().span;
+                        self.expect(&TokenKind::RBrace, "Expected '}' to close parse_value")?;
+                        parse_value_body = Some(Block {
+                            span: Span {
+                                start: body_start.start,
+                                end: body_end.end,
+                            },
+                            stmts,
+                        });
+                    }
+                    other => {
+                        return Err(ParseError {
+                            span: name_span,
+                            message: format!(
+                                "Unknown keyword '{}' in scalar body. Expected 'serialize' or 'parse_value'",
+                                other
+                            ),
+                        });
+                    }
+                }
+                let _ = self.match_kind(&TokenKind::Comma);
+                let _ = self.match_kind(&TokenKind::Semi);
+            }
+            self.expect(&TokenKind::RBrace, "Expected '}' to close scalar body")?;
+        }
+        Ok(GraphqlCustomScalarDecl {
+            span: name_span,
+            name,
+            doc: None,
+            specified_by_url,
+            serialize_body,
+            parse_value_body,
+        })
+    }
+
+    /// Parse a single `field name(args)?: Type [{ sub-blocks }]` member of
+    /// an object.
+    fn parse_graphql_object_field(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlSchemaField, ParseError> {
+        use crate::compiler::ast::GraphqlSchemaField;
+
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_field_name(&name, name_span)?;
+
+        let args = self.parse_graphql_field_args()?;
+
+        self.expect(&TokenKind::Colon, "Expected ':' before field type")?;
+        let return_type = self.parse_graphql_type_ref()?;
+
+        let mut field = GraphqlSchemaField::empty(&name, return_type);
+        field.span = name_span;
+        field.args = args;
+
+        if self.check(&TokenKind::LBrace) {
+            self.next(); // consume '{'
+            self.parse_graphql_field_body(&mut field)?;
+            let end = self
+                .expect(
+                    &TokenKind::RBrace,
+                    "Expected '}' to close object field body",
+                )?
+                .span;
+            field.span = Span::join(name_span, end);
+        }
+
+        Ok(field)
+    }
+
+    /// Parse the arg list `( name: T [= default] [{ validators }], ... )`.
+    fn parse_graphql_field_args(
+        &mut self,
+    ) -> Result<Vec<crate::compiler::ast::GraphqlArgDef>, ParseError> {
+        use crate::compiler::ast::GraphqlArgDef;
+        let mut args = Vec::new();
+        if self.match_kind(&TokenKind::LParen) {
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    let (aspan, arg_name) = self.expect_ident()?;
+                    Self::validate_graphql_field_name(&arg_name, aspan)?;
+                    self.expect(&TokenKind::Colon, "Expected ':' after arg name")?;
+                    let type_ref = self.parse_graphql_type_ref()?;
+                    let mut default = None;
+                    if self.match_kind(&TokenKind::Eq) {
+                        let expr = self.parse_expr(0)?;
+                        default = Self::expr_to_json_literal(&expr);
+                    }
+                    let mut validators = Vec::new();
+                    if self.check(&TokenKind::LBrace) {
+                        // Lookahead: only consume a `{` here when it appears
+                        // to be a validator block (first inner token is an
+                        // ident followed by ':'). Otherwise leave it for the
+                        // field body.
+                        if self.is_validator_block_lookahead() {
+                            self.next();
+                            validators = self.parse_graphql_validator_pairs()?;
+                            self.expect(
+                                &TokenKind::RBrace,
+                                "Expected '}' to close arg validators",
+                            )?;
+                        }
+                    }
+                    args.push(GraphqlArgDef {
+                        name: arg_name,
+                        type_ref,
+                        default,
+                        validators,
+                        doc: None,
+                    });
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(&TokenKind::RParen, "Expected ')' after arg list")?;
+        }
+        Ok(args)
+    }
+
+    fn is_validator_block_lookahead(&self) -> bool {
+        // We're at '{'. Peek tokens[i+1] and tokens[i+2].
+        let i = self.i;
+        if i + 2 >= self.tokens.len() {
+            return false;
+        }
+        let t1 = &self.tokens[i + 1];
+        let t2 = &self.tokens[i + 2];
+        matches!(&t1.kind, TokenKind::Ident(_)) && matches!(&t2.kind, TokenKind::Colon)
+    }
+
+    /// Parse `{ key: literal, ... }` validator pairs (caller has consumed '{').
+    fn parse_graphql_validator_pairs(
+        &mut self,
+    ) -> Result<Vec<crate::compiler::ast::GraphqlValidator>, ParseError> {
+        use crate::compiler::ast::GraphqlValidator;
+        let mut out = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let (_, vk) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon, "Expected ':' after validator key")?;
+            let expr = self.parse_expr(0)?;
+            let value = Self::expr_to_json_literal(&expr).unwrap_or(serde_json::Value::Null);
+            out.push(GraphqlValidator { kind: vk, value });
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        Ok(out)
+    }
+
+    /// Parse the body of a field/operation between its `{` (already consumed)
+    /// and its matching `}` (NOT consumed). Recognized inner items:
+    ///   - load LoaderName { key: <key-expr> }
+    ///   - resolve { return <literal> }
+    ///   - auth { ... }
+    ///   - cache { ... }
+    ///   - complexity { ... }
+    ///   - errors { name: "msg" }
+    ///   - audit { ... }
+    ///   - transaction <ident> { resolve { ... } }
+    ///   - stream <Event> as <binding> [{ where ... }]
+    ///   - page { ... }
+    ///   - connection: <Name>
+    ///   - deprecated { reason: "..." }
+    ///   - depends_on self.x[, self.y]
+    fn parse_graphql_field_body(
+        &mut self,
+        field: &mut crate::compiler::ast::GraphqlSchemaField,
+    ) -> Result<(), ParseError> {
+        use crate::compiler::ast::{
+            GraphqlAudit, GraphqlAuth, GraphqlAuthDenied, GraphqlAuthKind, GraphqlCache,
+            GraphqlCacheScope, GraphqlComplexity, GraphqlErrorDecl, GraphqlFieldLoaderRef,
+            GraphqlPageConfig, GraphqlStreamBinding,
+        };
+        use serde_json::Value as JsonValue;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // Capture next-ident dispatch.
+            let kw = match &self.peek().kind {
+                TokenKind::Ident(s) => s.clone(),
+                _ => {
+                    // Unknown token; skip defensively.
+                    self.next();
+                    continue;
+                }
+            };
+            match kw.as_str() {
+                "load" => {
+                    self.next();
+                    let (_, loader_name) = self.expect_ident()?;
+                    self.expect(&TokenKind::LBrace, "Expected '{' after loader name")?;
+                    let (_, key_kw) = self.expect_ident()?;
+                    if key_kw != "key" {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected `key:` inside graphql load block".to_string(),
+                        });
+                    }
+                    self.expect(&TokenKind::Colon, "Expected ':' after key")?;
+                    // key may be `argName` or `self.fieldName`.
+                    let (_, head) = self.expect_ident()?;
+                    let (key_arg, key_is_self) =
+                        if head == "self" && self.match_kind(&TokenKind::Dot) {
+                            let (_, fname) = self.expect_ident()?;
+                            (fname, true)
+                        } else {
+                            (head, false)
+                        };
+                    // Tolerate trailing options (max_size, etc.) until '}'.
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        if self.check(&TokenKind::LBrace) {
+                            self.next();
+                            self.skip_balanced_braces()?;
+                        } else {
+                            self.next();
+                        }
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close load block")?;
+                    field.loader = Some(GraphqlFieldLoaderRef {
+                        loader_name,
+                        key_arg,
+                        key_is_self,
+                    });
+                }
+                "resolve" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after resolve")?;
+                    self.parse_graphql_resolve_body(field)?;
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close resolve block")?;
+                }
+                "auth" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after auth")?;
+                    let mut auth = GraphqlAuth {
+                        kind: GraphqlAuthKind::Required,
+                        allow_src: None,
+                        role: None,
+                        on_denied: GraphqlAuthDenied::default(),
+                    };
+                    // Body forms:
+                    //   `required`
+                    //   `role: "name"`
+                    //   `allow <expr-tokens-until-newline-or-on_denied>`
+                    //   `on_denied: null | error("...")`
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        match &self.peek().kind {
+                            TokenKind::Ident(s) if s == "required" => {
+                                self.next();
+                                auth.kind = GraphqlAuthKind::Required;
+                            }
+                            TokenKind::Ident(s) if s == "role" => {
+                                self.next();
+                                self.expect(&TokenKind::Colon, "Expected ':' after role")?;
+                                let expr = self.parse_expr(0)?;
+                                auth.kind = GraphqlAuthKind::Role;
+                                auth.role = Self::expr_to_json_literal(&expr)
+                                    .and_then(|v| v.as_str().map(String::from));
+                            }
+                            TokenKind::Ident(s) if s == "allow" => {
+                                self.next();
+                                // Skip expression tokens until comma/newline-ish/on_denied/`}`.
+                                auth.kind = GraphqlAuthKind::Allow;
+                                let mut depth = 0usize;
+                                let mut buf = String::new();
+                                while !self.check(&TokenKind::Eof) {
+                                    if depth == 0 {
+                                        if self.check(&TokenKind::RBrace) {
+                                            break;
+                                        }
+                                        if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "on_denied")
+                                        {
+                                            break;
+                                        }
+                                    }
+                                    match &self.peek().kind {
+                                        TokenKind::LBrace
+                                        | TokenKind::LParen
+                                        | TokenKind::LBracket => depth += 1,
+                                        TokenKind::RBrace
+                                        | TokenKind::RParen
+                                        | TokenKind::RBracket => {
+                                            if depth == 0 {
+                                                break;
+                                            }
+                                            depth -= 1;
+                                        }
+                                        _ => {}
+                                    }
+                                    buf.push_str(&format!("{:?} ", self.peek().kind));
+                                    self.next();
+                                }
+                                auth.allow_src = Some(buf);
+                            }
+                            TokenKind::Ident(s) if s == "on_denied" => {
+                                self.next();
+                                self.expect(&TokenKind::Colon, "Expected ':' after on_denied")?;
+                                // Either `null` or `error("msg")`.
+                                if matches!(self.peek().kind, TokenKind::KwNull) {
+                                    self.next();
+                                    auth.on_denied = GraphqlAuthDenied::Null;
+                                } else if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "error")
+                                {
+                                    self.next();
+                                    self.expect(&TokenKind::LParen, "Expected '(' after error")?;
+                                    let (_, msg) = self.expect_string()?;
+                                    self.expect(
+                                        &TokenKind::RParen,
+                                        "Expected ')' after error message",
+                                    )?;
+                                    auth.on_denied = GraphqlAuthDenied::Error(msg);
+                                } else {
+                                    // Tolerate any expression by skipping.
+                                    let _ = self.parse_expr(0);
+                                }
+                            }
+                            _ => {
+                                self.next();
+                            }
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close auth")?;
+                    field.auth = Some(auth);
+                }
+                "cache" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after cache")?;
+                    let mut cache = GraphqlCache::default();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after cache key")?;
+                        match k.as_str() {
+                            "ttl" => {
+                                let expr = self.parse_expr(0)?;
+                                let v =
+                                    Self::expr_to_json_literal(&expr).unwrap_or(JsonValue::Null);
+                                cache.ttl_ms = v.as_u64();
+                            }
+                            "scope" => {
+                                let expr = self.parse_expr(0)?;
+                                if let Some(s) = Self::expr_to_json_literal(&expr)
+                                    .and_then(|v| v.as_str().map(String::from))
+                                {
+                                    cache.scope = match s.as_str() {
+                                        "user" => GraphqlCacheScope::User,
+                                        "global" => GraphqlCacheScope::Global,
+                                        _ => GraphqlCacheScope::Request,
+                                    };
+                                }
+                            }
+                            "key" => {
+                                // Accept `[ ... ]` — capture key paths.
+                                self.expect(&TokenKind::LBracket, "Expected '[' after cache key")?;
+                                while !self.check(&TokenKind::RBracket)
+                                    && !self.check(&TokenKind::Eof)
+                                {
+                                    let mut buf = String::new();
+                                    while !self.check(&TokenKind::Comma)
+                                        && !self.check(&TokenKind::RBracket)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        buf.push_str(&format!("{:?}", self.peek().kind));
+                                        self.next();
+                                    }
+                                    cache.key_src.push(buf);
+                                    let _ = self.match_kind(&TokenKind::Comma);
+                                }
+                                self.expect(
+                                    &TokenKind::RBracket,
+                                    "Expected ']' after cache key list",
+                                )?;
+                            }
+                            _ => {
+                                let _ = self.parse_expr(0);
+                            }
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close cache")?;
+                    field.cache = Some(cache);
+                }
+                "complexity" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after complexity")?;
+                    let mut comp = GraphqlComplexity::default();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after key")?;
+                        match k.as_str() {
+                            "base" => {
+                                let expr = self.parse_expr(0)?;
+                                if let Some(v) =
+                                    Self::expr_to_json_literal(&expr).and_then(|v| v.as_f64())
+                                {
+                                    comp.base = v;
+                                }
+                            }
+                            "multiplier" => {
+                                // Either an ident (arg name) or a literal.
+                                let next_kind = self.tokens.get(self.i + 1).map(|t| &t.kind);
+                                if matches!(self.peek().kind, TokenKind::Ident(_))
+                                    && !matches!(
+                                        next_kind,
+                                        Some(TokenKind::LBrace) | Some(TokenKind::LParen)
+                                    )
+                                {
+                                    let (_, ident) = self.expect_ident()?;
+                                    comp.multiplier_arg = Some(ident);
+                                } else {
+                                    let expr = self.parse_expr(0)?;
+                                    if let Some(v) =
+                                        Self::expr_to_json_literal(&expr).and_then(|v| v.as_f64())
+                                    {
+                                        comp.multiplier_const = Some(v);
+                                    }
+                                }
+                            }
+                            _ => {
+                                let _ = self.parse_expr(0);
+                            }
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close complexity")?;
+                    field.complexity = Some(comp);
+                }
+                "errors" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after errors")?;
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (espan, ename) = self.expect_ident()?;
+                        Self::validate_graphql_field_name(&ename, espan)?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after error name")?;
+                        let expr = self.parse_expr(0)?;
+                        let msg = Self::expr_to_json_literal(&expr)
+                            .and_then(|v| v.as_str().map(String::from))
+                            .unwrap_or_default();
+                        field.errors.push(GraphqlErrorDecl {
+                            name: ename,
+                            message: msg,
+                        });
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close errors")?;
+                }
+                "audit" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after audit")?;
+                    let mut audit = GraphqlAudit::default();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after audit key")?;
+                        let expr = self.parse_expr(0)?;
+                        let raw = Self::expr_to_json_literal(&expr);
+                        let s_val = raw
+                            .as_ref()
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                            .unwrap_or_default();
+                        match k.as_str() {
+                            "action" => audit.action = s_val,
+                            "scope" => audit.scope = s_val,
+                            "scope_id" => audit.scope_id_src = s_val,
+                            "actor" => audit.actor_src = Some(s_val),
+                            "metadata" => {
+                                audit.metadata_src = raw.map(|v| v.to_string());
+                            }
+                            _ => {}
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close audit")?;
+                    field.audit = Some(audit);
+                }
+                "transaction" => {
+                    self.next();
+                    let (_, source) = self.expect_ident()?;
+                    field.transaction = Some(source);
+                    self.expect(
+                        &TokenKind::LBrace,
+                        "Expected '{' after transaction <source>",
+                    )?;
+                    // Recurse into body to pick up `resolve { ... }` etc.
+                    self.parse_graphql_field_body(field)?;
+                    self.expect(
+                        &TokenKind::RBrace,
+                        "Expected '}' to close transaction block",
+                    )?;
+                }
+                "stream" => {
+                    self.next();
+                    let (_, event_type) = self.expect_ident()?;
+                    let (_, as_kw) = self.expect_ident()?;
+                    if as_kw != "as" {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message: "Expected 'as' after stream <Event>".to_string(),
+                        });
+                    }
+                    let (_, binding) = self.expect_ident()?;
+                    let mut where_src = None;
+                    if self.check(&TokenKind::LBrace) {
+                        self.next();
+                        // Look for `where <expr>`.
+                        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                            if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "where") {
+                                self.next();
+                                let mut buf = String::new();
+                                let mut depth = 0usize;
+                                while !self.check(&TokenKind::Eof) {
+                                    if depth == 0 && self.check(&TokenKind::RBrace) {
+                                        break;
+                                    }
+                                    match &self.peek().kind {
+                                        TokenKind::LBrace
+                                        | TokenKind::LParen
+                                        | TokenKind::LBracket => depth += 1,
+                                        TokenKind::RBrace
+                                        | TokenKind::RParen
+                                        | TokenKind::RBracket => {
+                                            if depth == 0 {
+                                                break;
+                                            }
+                                            depth -= 1;
+                                        }
+                                        _ => {}
+                                    }
+                                    buf.push_str(&format!("{:?} ", self.peek().kind));
+                                    self.next();
+                                }
+                                where_src = Some(buf);
+                            } else {
+                                self.next();
+                            }
+                        }
+                        self.expect(&TokenKind::RBrace, "Expected '}' to close stream block")?;
+                    }
+                    field.stream = Some(GraphqlStreamBinding {
+                        event_type,
+                        binding,
+                        where_src,
+                    });
+                }
+                "page" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after page")?;
+                    let mut p = GraphqlPageConfig::default();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after page key")?;
+                        match k.as_str() {
+                            "cursor" => {
+                                let (_, col) = self.expect_ident()?;
+                                p.cursor_column = col;
+                                if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "desc") {
+                                    self.next();
+                                    p.cursor_desc = true;
+                                } else if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "asc")
+                                {
+                                    self.next();
+                                }
+                            }
+                            "default_first" => {
+                                let expr = self.parse_expr(0)?;
+                                p.default_first =
+                                    Self::expr_to_json_literal(&expr).and_then(|v| v.as_u64());
+                            }
+                            "max_first" => {
+                                let expr = self.parse_expr(0)?;
+                                p.max_first =
+                                    Self::expr_to_json_literal(&expr).and_then(|v| v.as_u64());
+                            }
+                            "default_last" => {
+                                let expr = self.parse_expr(0)?;
+                                p.default_last =
+                                    Self::expr_to_json_literal(&expr).and_then(|v| v.as_u64());
+                            }
+                            "max_last" => {
+                                let expr = self.parse_expr(0)?;
+                                p.max_last =
+                                    Self::expr_to_json_literal(&expr).and_then(|v| v.as_u64());
+                            }
+                            _ => {
+                                let _ = self.parse_expr(0);
+                            }
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close page")?;
+                    field.page = Some(p);
+                }
+                "connection" => {
+                    self.next();
+                    self.expect(&TokenKind::Colon, "Expected ':' after connection")?;
+                    let (_, n) = self.expect_ident()?;
+                    field.connection_name = Some(n);
+                }
+                "deprecated" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after deprecated")?;
+                    let mut reason = String::new();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after key")?;
+                        let expr = self.parse_expr(0)?;
+                        if k == "reason" {
+                            reason = Self::expr_to_json_literal(&expr)
+                                .and_then(|v| v.as_str().map(String::from))
+                                .unwrap_or_default();
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close deprecated")?;
+                    field.deprecated = Some(reason);
+                }
+                "depends_on" => {
+                    self.next();
+                    loop {
+                        let (_, head) = self.expect_ident()?;
+                        let path = if head == "self" && self.match_kind(&TokenKind::Dot) {
+                            let (_, n) = self.expect_ident()?;
+                            format!("self.{}", n)
+                        } else {
+                            head
+                        };
+                        field.depends_on.push(path);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    // Tolerate unknown keywords by skipping a token (or a
+                    // balanced `{ ... }` if present).
+                    self.next();
+                    if self.match_kind(&TokenKind::LBrace) {
+                        self.skip_balanced_braces()?;
+                    }
+                }
+            }
+            let _ = self.match_kind(&TokenKind::Comma);
+            let _ = self.match_kind(&TokenKind::Semi);
+        }
+        Ok(())
+    }
+
+    /// Parse the inside of `resolve { ... }`. The opening/closing braces
+    /// are handled by the caller. The body is parsed as a normal sequence
+    /// of Ryo statements (so `print(...)`, `let`, `if`, etc. are honored).
+    ///
+    /// Fast-path: if the body is a single `return <json-literal>`, the
+    /// literal is stored directly on `field.default` so trivial cases
+    /// keep working without a runtime hydration pass.
+    ///
+    /// Otherwise the whole block (including any leading `print` calls,
+    /// branching, store accesses, etc.) is stashed in `field.resolve_body`
+    /// so the server can execute it once at startup against the live
+    /// actor-model state and snapshot the returned value into `default`.
+    fn parse_graphql_resolve_body(
+        &mut self,
+        field: &mut crate::compiler::ast::GraphqlSchemaField,
+    ) -> Result<(), ParseError> {
+        let start_span = self.peek().span;
+        let mut stmts: Vec<Stmt> = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            stmts.push(self.parse_stmt()?);
+        }
+        let end_span = self.peek().span;
+
+        // Fast-path: single `return <literal>` collapses to a static default.
+        if stmts.len() == 1
+            && let Stmt::Return { value, .. } = &stmts[0]
+            && let Some(v) = Self::expr_to_json_literal(value)
+        {
+            field.default = v;
+            return Ok(());
+        }
+
+        if !stmts.is_empty() {
+            field.resolve_body = Some(Block {
+                span: Span::join(start_span, end_span),
+                stmts,
+            });
+        }
+        Ok(())
+    }
+
+    /// Legacy short form: `name(args)?: ReturnType = literal`.
+    fn parse_graphql_field_shorthand(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlSchemaField, ParseError> {
+        use crate::compiler::ast::GraphqlSchemaField;
+
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_op_name(&name, name_span)?;
+
+        let args = self.parse_graphql_field_args()?;
+
+        self.expect(
+            &TokenKind::Colon,
+            "Expected ':' before graphql field return type",
+        )?;
+        let return_type = self.parse_graphql_type_ref()?;
+
+        self.expect(
+            &TokenKind::Eq,
+            "Expected '=' before graphql field literal value",
+        )?;
+        let value_expr = self.parse_expr(0)?;
+        Self::validate_config_value(&value_expr)?;
+        let default = Self::expr_to_json_literal(&value_expr).ok_or_else(|| ParseError {
+            span: value_expr.span,
+            message:
+                "graphql field default must be a JSON literal (string, number, bool, null, list, map)"
+                    .to_string(),
+        })?;
+
+        let span = Span::join(name_span, value_expr.span);
+
+        let mut f = GraphqlSchemaField::empty(&name, return_type);
+        f.span = span;
+        f.args = args;
+        f.default = default;
+        Ok(f)
+    }
+
+    /// Parse a top-level GraphQL loader declaration:
+    /// `loader Name: ReturnType { key: KeyType [args { ... }] [batch { ... }] resolve { return { ... } } }`.
+    fn parse_graphql_loader_decl(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlLoaderDecl, ParseError> {
+        use crate::compiler::ast::{GraphqlCacheScope, GraphqlLoaderBatch, GraphqlLoaderDecl};
+        use serde_json::Value as JsonValue;
+
+        let (name_span, name) = self.expect_ident()?;
+        Self::validate_graphql_type_name(&name, name_span)?;
+        self.expect(
+            &TokenKind::Colon,
+            "Expected ':' before graphql loader return type",
+        )?;
+        let return_type = self.parse_graphql_type_ref()?;
+        self.expect(
+            &TokenKind::LBrace,
+            "Expected '{' to open graphql loader body",
+        )?;
+
+        let mut key_type = None;
+        let mut entries = None;
+        let mut loader_resolve_body: Option<Block> = None;
+        let mut args: Vec<crate::compiler::ast::GraphqlArgDef> = Vec::new();
+        let mut batch = GraphqlLoaderBatch::default();
+        let mut cache_name: Option<String> = None;
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let kw = match &self.peek().kind {
+                TokenKind::Ident(s) => s.clone(),
+                _ => {
+                    self.next();
+                    continue;
+                }
+            };
+            match kw.as_str() {
+                "key" => {
+                    self.next();
+                    self.expect(&TokenKind::Colon, "Expected ':' after loader key")?;
+                    key_type = Some(self.parse_graphql_type_ref()?);
+                    let _ = self.match_kind(&TokenKind::Comma);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "args" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after loader args")?;
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (aspan, an) = self.expect_ident()?;
+                        Self::validate_graphql_field_name(&an, aspan)?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after arg name")?;
+                        let tref = self.parse_graphql_type_ref()?;
+                        let mut default = None;
+                        if self.match_kind(&TokenKind::Eq) {
+                            let expr = self.parse_expr(0)?;
+                            default = Self::expr_to_json_literal(&expr);
+                        }
+                        args.push(crate::compiler::ast::GraphqlArgDef {
+                            name: an,
+                            type_ref: tref,
+                            default,
+                            validators: Vec::new(),
+                            doc: None,
+                        });
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close loader args")?;
+                }
+                "batch" => {
+                    self.next();
+                    self.expect(&TokenKind::LBrace, "Expected '{' after batch")?;
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        let (_, k) = self.expect_ident()?;
+                        self.expect(&TokenKind::Colon, "Expected ':' after key")?;
+                        let expr = self.parse_expr(0)?;
+                        let v = Self::expr_to_json_literal(&expr);
+                        match k.as_str() {
+                            "max_size" => batch.max_size = v.and_then(|x| x.as_u64()),
+                            "cache" => {
+                                if let Some(s) = v.and_then(|x| x.as_str().map(String::from)) {
+                                    batch.cache = match s.as_str() {
+                                        "user" => GraphqlCacheScope::User,
+                                        "global" => GraphqlCacheScope::Global,
+                                        _ => GraphqlCacheScope::Request,
+                                    };
+                                }
+                            }
+                            _ => {}
+                        }
+                        let _ = self.match_kind(&TokenKind::Comma);
+                        let _ = self.match_kind(&TokenKind::Semi);
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' to close batch")?;
+                }
+                "cache" => {
+                    self.next();
+                    // `cache <name>` or bare `cache` (implies "default")
+                    if let TokenKind::Ident(cname) = &self.peek().kind {
+                        cache_name = Some(cname.clone());
+                        self.next();
+                    } else {
+                        cache_name = Some("default".to_string());
+                    }
+                    let _ = self.match_kind(&TokenKind::Comma);
+                    let _ = self.match_kind(&TokenKind::Semi);
+                }
+                "resolve" => {
+                    self.next();
+                    self.expect(
+                        &TokenKind::LBrace,
+                        "Expected '{' after 'resolve' inside graphql loader",
+                    )?;
+                    let body_start = self.peek().span;
+                    let mut body_stmts: Vec<Stmt> = Vec::new();
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        body_stmts.push(self.parse_stmt()?);
+                    }
+                    let body_end = self.peek().span;
+                    self.expect(
+                        &TokenKind::RBrace,
+                        "Expected '}' to close graphql loader resolve block",
+                    )?;
+                    let _ = self.match_kind(&TokenKind::Comma);
+                    let _ = self.match_kind(&TokenKind::Semi);
+
+                    // Fast-path: a single `return <json-literal-map>` becomes
+                    // the static entries table.
+                    let single_literal_map = if body_stmts.len() == 1 {
+                        if let Stmt::Return { value, .. } = &body_stmts[0] {
+                            match Self::expr_to_json_literal(value) {
+                                Some(JsonValue::Object(map)) => Some(Ok(map)),
+                                Some(_) => Some(Err(ParseError {
+                                    span: value.span,
+                                    message:
+                                        "graphql loader resolve return must be a JSON object map"
+                                            .to_string(),
+                                })),
+                                None => None,
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    match single_literal_map {
+                        Some(Ok(map)) => entries = Some(map),
+                        Some(Err(e)) => return Err(e),
+                        None => {
+                            if !body_stmts.is_empty() {
+                                loader_resolve_body = Some(Block {
+                                    span: Span::join(body_start, body_end),
+                                    stmts: body_stmts,
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    self.next();
+                    if self.match_kind(&TokenKind::LBrace) {
+                        self.skip_balanced_braces()?;
+                    }
+                }
+            }
+        }
+
+        let end = self
+            .expect(
+                &TokenKind::RBrace,
+                "Expected '}' to close graphql loader body",
+            )?
+            .span;
+
+        let key_type = key_type.ok_or_else(|| ParseError {
+            span: name_span,
+            message: format!("graphql loader '{}' is missing `key: <Type>`", name),
+        })?;
+        let entries = entries.unwrap_or_default();
+
+        Ok(GraphqlLoaderDecl {
+            span: Span::join(name_span, end),
+            name,
+            doc: None,
+            return_type,
+            key_type,
+            args,
+            batch,
+            cache_name,
+            entries,
+            resolve_body: loader_resolve_body,
+        })
+    }
+
+    /// Parse a graphql type reference. Accepts:
+    ///   - `Name`             — non-null user/scalar type
+    ///   - `Name?`            — nullable
+    ///   - `Name!`            — non-null (legacy syntax)
+    ///   - `[Name]`           — list, non-null elements, non-null list
+    ///   - `[Name?]`          — list of nullable elements
+    ///   - `[Name]?`          — nullable list
+    ///   - `[Name!]!`         — legacy syntax equivalent to `[Name]`
+    fn parse_graphql_type_ref(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlTypeRef, ParseError> {
+        use crate::compiler::ast::GraphqlTypeRef;
+
+        if self.match_kind(&TokenKind::LBracket) {
+            let inner = self.parse_graphql_type_ref()?;
+            self.expect(
+                &TokenKind::RBracket,
+                "Expected ']' to close graphql list type",
+            )?;
+            // List nullability suffix: `?` (nullable), `!` (legacy non-null),
+            // none (default non-null per Ryo spec §5.4).
+            let mut non_null = true;
+            if self.match_kind(&TokenKind::Question) {
+                non_null = false;
+            } else if self.match_kind(&TokenKind::Bang) {
+                non_null = true;
+            }
+            return Ok(GraphqlTypeRef {
+                name: inner.name,
+                list: true,
+                non_null,
+                inner_non_null: inner.non_null,
+            });
+        }
+
+        let (name_span, type_name) = self.expect_ident()?;
+        // Type names must be PascalCase or one of the Ryo primitives. We do
+        // not enforce here — duplicate `validate_graphql_type_ref_name` is
+        // applied at executor time so unknown types still parse.
+        let _ = name_span;
+        let mut non_null = true;
+        if self.match_kind(&TokenKind::Question) {
+            non_null = false;
+        } else if self.match_kind(&TokenKind::Bang) {
+            non_null = true;
+        }
+        Ok(GraphqlTypeRef {
+            name: type_name,
+            list: false,
+            non_null,
+            inner_non_null: false,
+        })
+    }
+
+    /// Parse a single-field graphql declaration with a body:
+    /// `NAME(args)?: ReturnType { sub-blocks }`.
+    fn parse_graphql_resolver_field(
+        &mut self,
+    ) -> Result<crate::compiler::ast::GraphqlSchemaField, ParseError> {
+        use crate::compiler::ast::GraphqlSchemaField;
+
+        let (name_span, name) = self.expect_ident()?;
+
+        let args = self.parse_graphql_field_args()?;
+
+        self.expect(
+            &TokenKind::Colon,
+            "Expected ':' before graphql field return type",
+        )?;
+        let return_type = self.parse_graphql_type_ref()?;
+
+        self.expect(
+            &TokenKind::LBrace,
+            "Expected '{' to open graphql resolver body",
+        )?;
+
+        let mut field = GraphqlSchemaField::empty(&name, return_type);
+        field.span = name_span;
+        field.args = args;
+
+        self.parse_graphql_field_body(&mut field)?;
+
+        let end = self
+            .expect(
+                &TokenKind::RBrace,
+                "Expected '}' to close graphql field body",
+            )?
+            .span;
+        field.span = Span::join(name_span, end);
+
+        Ok(field)
+    }
+
+    /// Reserved keyword set per spec/22-graphql-spec.md §3.5.
+    fn graphql_reserved_keywords() -> &'static [&'static str] {
+        &[
+            "query",
+            "mutation",
+            "subscription",
+            "paginate",
+            "fragment",
+            "on",
+            "true",
+            "false",
+            "null",
+            "schema",
+            "type",
+            "input",
+            "enum",
+            "scalar",
+            "interface",
+            "union",
+            "directive",
+            "implements",
+            "extend",
+            "repeatable",
+        ]
+    }
+
+    /// E-GQL-001 helper: assert PascalCase (first char uppercase, no underscore).
+    fn validate_graphql_type_name(name: &str, span: Span) -> Result<(), ParseError> {
+        Self::check_reserved_graphql(name, span)?;
+        let ok = name
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_uppercase())
+            .unwrap_or(false)
+            && !name.contains('_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric());
+        if !ok {
+            return Err(ParseError {
+                span,
+                message: format!(
+                    "[E-GQL-001] graphql type/operation/loader/enum/input name '{}' must be PascalCase",
+                    name
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// E-GQL-001 helper: assert snake_case (lower + digits + `_`).
+    fn validate_graphql_field_name(name: &str, span: Span) -> Result<(), ParseError> {
+        Self::check_reserved_graphql(name, span)?;
+        let ok = name
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_lowercase())
+            .unwrap_or(false)
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !ok {
+            return Err(ParseError {
+                span,
+                message: format!(
+                    "[E-GQL-001] graphql field/argument name '{}' must be snake_case",
+                    name
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// E-GQL-001 helper for top-level operation names: snake_case.
+    fn validate_graphql_op_name(name: &str, span: Span) -> Result<(), ParseError> {
+        Self::validate_graphql_field_name(name, span)
+    }
+
+    /// E-GQL-001 helper: assert SCREAMING_SNAKE for enum variants.
+    fn validate_graphql_enum_variant_name(name: &str, span: Span) -> Result<(), ParseError> {
+        Self::check_reserved_graphql(name, span)?;
+        let ok = name
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_uppercase())
+            .unwrap_or(false)
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !ok {
+            return Err(ParseError {
+                span,
+                message: format!(
+                    "[E-GQL-001] graphql enum variant '{}' must be SCREAMING_SNAKE_CASE",
+                    name
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    fn check_reserved_graphql(name: &str, span: Span) -> Result<(), ParseError> {
+        if Self::graphql_reserved_keywords().contains(&name) {
+            return Err(ParseError {
+                span,
+                message: format!(
+                    "[E-GQL-002] '{}' is a reserved GraphQL keyword and cannot be used as an identifier",
+                    name
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Skip tokens until the matching `}` is consumed. Assumes the caller has
+    /// already consumed the opening `{`.
+    fn skip_balanced_braces(&mut self) -> Result<(), ParseError> {
+        let mut depth: usize = 1;
+        while depth > 0 {
+            match &self.peek().kind {
+                TokenKind::Eof => {
+                    return Err(ParseError {
+                        span: self.peek().span,
+                        message: "Unexpected end of input inside braces".to_string(),
+                    });
+                }
+                TokenKind::LBrace => {
+                    self.next();
+                    depth += 1;
+                }
+                TokenKind::RBrace => {
+                    self.next();
+                    depth -= 1;
+                }
+                _ => {
+                    self.next();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Convert a parsed declarative expression into a `serde_json::Value`.
+    /// Mirrors the strict surface enforced by `validate_config_value`.
+    fn expr_to_json_literal(expr: &crate::compiler::ast::Expr) -> Option<serde_json::Value> {
+        use crate::compiler::ast::{ExprKind, UnOp};
+        use serde_json::Value as JsonValue;
+
+        match &expr.kind {
+            ExprKind::Str(s) => Some(JsonValue::String(s.clone())),
+            ExprKind::Number(n) => {
+                if n.fract() == 0.0
+                    && n.is_finite()
+                    && *n >= i64::MIN as f64
+                    && *n <= i64::MAX as f64
+                {
+                    Some(JsonValue::Number(serde_json::Number::from(*n as i64)))
+                } else {
+                    serde_json::Number::from_f64(*n).map(JsonValue::Number)
+                }
+            }
+            ExprKind::Bool(b) => Some(JsonValue::Bool(*b)),
+            ExprKind::Null => Some(JsonValue::Null),
+            ExprKind::Unary(UnOp::Neg, inner) => match &inner.kind {
+                ExprKind::Number(n) => {
+                    let neg = -*n;
+                    if neg.fract() == 0.0
+                        && neg.is_finite()
+                        && neg >= i64::MIN as f64
+                        && neg <= i64::MAX as f64
+                    {
+                        Some(JsonValue::Number(serde_json::Number::from(neg as i64)))
+                    } else {
+                        serde_json::Number::from_f64(neg).map(JsonValue::Number)
+                    }
+                }
+                _ => None,
+            },
+            ExprKind::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    out.push(Self::expr_to_json_literal(item)?);
+                }
+                Some(JsonValue::Array(out))
+            }
+            ExprKind::Map(pairs) => {
+                let mut map = serde_json::Map::with_capacity(pairs.len());
+                for (k, v) in pairs {
+                    let key = match k {
+                        crate::compiler::ast::MapKey::Ident(s)
+                        | crate::compiler::ast::MapKey::Str(s) => s.clone(),
+                    };
+                    map.insert(key, Self::expr_to_json_literal(v)?);
+                }
+                Some(JsonValue::Object(map))
+            }
+            _ => None,
+        }
+    }
+
     /// Parse `group "/prefix" { ... }` inside server block.
     fn parse_group_block(
         &mut self,
         parent_prefix: &str,
         parent_mw: &[MiddlewareRef],
+        host_targets: &[String],
+        fallback_host: bool,
         routes: &mut Vec<RouteDecl>,
         ws_routes: &mut Vec<WsRouteDecl>,
+        graphql: &mut Vec<GraphqlDecl>,
         statics: &mut Vec<StaticDir>,
         global_mw: &mut Vec<MiddlewareRef>,
         server_config: &mut Option<Vec<crate::compiler::ast::ConfigEntry>>,
@@ -2681,8 +4670,11 @@ impl Parser {
         self.parse_server_items(
             &new_prefix,
             parent_mw,
+            host_targets,
+            fallback_host,
             routes,
             ws_routes,
+            graphql,
             statics,
             global_mw,
             &mut ignored_lc,
@@ -2769,6 +4761,55 @@ impl Parser {
         })
     }
 
+    /// Parse a duration value (e.g. `5s`, `500ms`, `1m`) or a bare number (defaults to seconds).
+    /// Used by route attributes like `timeout`, `heartbeat`.
+    fn parse_duration_value(&mut self, attr: &str) -> Result<u64, ParseError> {
+        match self.peek().kind.clone() {
+            TokenKind::Duration(v, unit) => {
+                self.next();
+                Ok(duration_to_ms(v, &unit))
+            }
+            TokenKind::Number(v) => {
+                self.next();
+                Ok((v * 1000.0) as u64)
+            }
+            _ => Err(ParseError {
+                span: self.peek().span,
+                message: format!("Expected duration after '{}' (e.g. 5s, 500ms, 1m)", attr),
+            }),
+        }
+    }
+
+    /// Parse a byte size value (e.g. `4kb`, `1mb`) or a bare number (interpreted as bytes).
+    /// Used by route attributes like `max_body`.
+    fn parse_size_value(&mut self, attr: &str) -> Result<usize, ParseError> {
+        match self.peek().kind.clone() {
+            TokenKind::ByteSize(bytes) => {
+                self.next();
+                Ok(bytes)
+            }
+            TokenKind::Number(v) => {
+                self.next();
+                Ok(v as usize)
+            }
+            _ => Err(ParseError {
+                span: self.peek().span,
+                message: format!("Expected size after '{}' (e.g. 4kb, 1mb, 4096)", attr),
+            }),
+        }
+    }
+
+    /// Build a duplicate-attribute error with both the previous and current spans cited.
+    fn dup_attribute_error(&self, current: Span, _previous: Span, attr: &str) -> ParseError {
+        ParseError {
+            span: current,
+            message: format!(
+                "Route attribute '{}' specified more than once. Each route attribute may appear at most once (in any order).",
+                attr
+            ),
+        }
+    }
+
     fn parse_http_method(&mut self) -> Result<(Span, HttpMethod), ParseError> {
         let t = self.next();
         let m = match t.kind {
@@ -2792,16 +4833,44 @@ impl Parser {
     fn parse_route_decl(&mut self) -> Result<RouteDecl, ParseError> {
         let (mspan, method) = self.parse_http_method()?;
 
-        // Optional `prebuilt` keyword: `get prebuilt "/..." { ... }`
-        let prebuilt = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "prebuilt");
-        if prebuilt {
-            self.next();
+        // Optional `prebuilt` and `sse` modifiers between method and path.
+        // They may appear in any order; each at most once.
+        // `prebuilt` and `sse` are mutually exclusive: a prebuilt response is a
+        // single buffered payload, while SSE is a long-lived event stream — the
+        // two semantics are incompatible.
+        let mut prebuilt = false;
+        let mut sse = false;
+        let mut prebuilt_span: Option<Span> = None;
+        let mut sse_span: Option<Span> = None;
+        loop {
+            match &self.peek().kind {
+                TokenKind::Ident(name) if name == "prebuilt" && !prebuilt => {
+                    let tok = self.next();
+                    prebuilt = true;
+                    prebuilt_span = Some(tok.span);
+                }
+                TokenKind::Ident(name) if name == "sse" && !sse => {
+                    let tok = self.next();
+                    sse = true;
+                    sse_span = Some(tok.span);
+                }
+                _ => break,
+            }
         }
 
-        // Optional `sse` modifier: `get sse "/..." { ... }`
-        let sse = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "sse");
-        if sse {
-            self.next();
+        if prebuilt && sse {
+            // Report the second modifier (whichever appeared later) for a precise caret.
+            let (later_span, later_name, earlier_name) = match (prebuilt_span, sse_span) {
+                (Some(p), Some(s)) if s.start > p.start => (s, "sse", "prebuilt"),
+                (Some(p), Some(_s)) => (p, "prebuilt", "sse"),
+                _ => (mspan, "prebuilt", "sse"),
+            };
+            return Err(ParseError {
+                span: later_span,
+                message: format!(
+                    "`{later_name}` cannot be combined with `{earlier_name}`: a prebuilt route returns a single buffered response, while `sse` opens a long-lived event stream. Pick one."
+                ),
+            });
         }
 
         let (pspan, route_pattern) = self.expect_string()?;
@@ -2809,458 +4878,467 @@ impl Parser {
         let (path, query_params) = self.parse_route_pattern(&route_pattern)?;
         let params = self.parse_path_param(&path)?;
 
-        // Optional `heartbeat <duration>` for SSE routes
+        // ─── Order-independent route attributes ───
+        //
+        // The following attributes may appear in ANY order between the path and the
+        // handler body. Each may appear at most once; duplicates produce a clear error.
+        // Some attributes have BOTH a bare-modifier form (e.g. `timeout 5s`) AND a
+        // `with { ... }` config-block form (e.g. `with { timeout: 5s }`); we detect
+        // duplication across forms as well.
+        //
+        // Bare-modifier attributes:    heartbeat, timeout, max_body, without
+        // `with` clause:               with [Mw1, Mw2]   OR   with { key: value, ... }
+        // Typed injections:            body: T   headers: T   cookies: T   events: E
         let mut heartbeat_ms: Option<u64> = None;
-        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "heartbeat") {
-            self.next(); // consume 'heartbeat'
-            match self.peek().kind.clone() {
-                TokenKind::Duration(v, unit) => {
-                    self.next();
-                    heartbeat_ms = Some(duration_to_ms(v, &unit));
-                }
-                TokenKind::Number(v) => {
-                    // bare number defaults to seconds
-                    self.next();
-                    heartbeat_ms = Some((v * 1000.0) as u64);
-                }
-                _ => {
-                    return Err(ParseError {
-                        span: self.peek().span,
-                        message: "Expected duration after 'heartbeat' (e.g. 15s, 500ms)".into(),
-                    });
-                }
-            }
-        }
-
-        // Optional `timeout <duration>` for per-route handler timeout
+        let mut heartbeat_span: Option<Span> = None;
         let mut timeout_ms: Option<u64> = None;
-        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "timeout") {
-            self.next(); // consume 'timeout'
-            match self.peek().kind.clone() {
-                TokenKind::Duration(v, unit) => {
-                    self.next();
-                    timeout_ms = Some(duration_to_ms(v, &unit));
-                }
-                TokenKind::Number(v) => {
-                    // bare number defaults to seconds
-                    self.next();
-                    timeout_ms = Some((v * 1000.0) as u64);
-                }
-                _ => {
-                    return Err(ParseError {
-                        span: self.peek().span,
-                        message: "Expected duration after 'timeout' (e.g. 5s, 500ms)".into(),
-                    });
-                }
-            }
-        }
-
-        // Optional `max_body <number>` for per-route body size limit (bytes)
+        let mut timeout_span: Option<Span> = None;
         let mut max_body_size: Option<usize> = None;
-        if matches!(&self.peek().kind, TokenKind::Ident(name) if name == "max_body") {
-            self.next(); // consume 'max_body'
-            match self.peek().kind.clone() {
-                TokenKind::ByteSize(bytes) => {
-                    self.next();
-                    max_body_size = Some(bytes);
-                }
-                TokenKind::Number(v) => {
-                    self.next();
-                    max_body_size = Some(v as usize);
-                }
-                _ => {
-                    return Err(ParseError {
-                        span: self.peek().span,
-                        message: "Expected size after 'max_body' (e.g. 4kb, 1mb, 4096)".into(),
-                    });
-                }
-            }
-        }
-
-        // Parse optional `without [Name1, Name2]`
-        let mut without_mw = Vec::new();
-        if self.check(&TokenKind::KwWithout) {
-            self.next(); // consume 'without'
-            self.expect(&TokenKind::LBracket, "Expected '[' after 'without'")?;
-            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
-                let (ws, wname) = self.expect_ident()?;
-                if !self.middleware_names.contains(&wname) {
-                    return Err(ParseError {
-                        span: ws,
-                        message: format!("Unknown middleware '{}' in without clause", wname),
-                    });
-                }
-                without_mw.push(wname);
-                if !self.match_kind(&TokenKind::Comma) {
-                    break;
-                }
-            }
-            self.expect(&TokenKind::RBracket, "Expected ']' to close without list")?;
-        }
-
-        // Parse optional `with [Name1, Name2(args)]` middleware list
-        // OR optional `with { ... }` config block
-        let mut with_mw = Vec::new();
+        let mut max_body_span: Option<Span> = None;
+        let mut without_mw: Vec<String> = Vec::new();
+        let mut without_span: Option<Span> = None;
+        let mut with_mw: Vec<MiddlewareRef> = Vec::new();
+        let mut with_span: Option<Span> = None;
         let mut rate_limit: Option<(u32, String)> = None;
         let mut auth_mode: Option<String> = None;
         let mut csrf: Option<bool> = None;
         let mut cors_origins: Option<Vec<String>> = None;
         let mut route_headers: Vec<(String, String)> = Vec::new();
         let mut upload_config: Option<crate::compiler::ast::UploadConfig> = None;
+        let mut body_type: Option<String> = None;
+        let mut body_inj_span: Option<Span> = None;
+        let mut headers_type: Option<String> = None;
+        let mut headers_inj_span: Option<Span> = None;
+        let mut cookies_type: Option<String> = None;
+        let mut cookies_inj_span: Option<Span> = None;
+        let mut events_type: Option<String> = None;
+        let mut events_inj_span: Option<Span> = None;
 
-        if self.check(&TokenKind::KwWith) {
-            if self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::LBrace) {
-                // ── with { ... } config block ──
-                self.next(); // consume 'with'
-                self.next(); // consume '{'
-                while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-                    let (kspan, key) = self.expect_ident()?;
-                    self.expect(
-                        &TokenKind::Colon,
-                        &format!("Expected ':' after config key '{key}'"),
-                    )?;
+        loop {
+            let attr_span = self.peek().span;
 
-                    match key.as_str() {
-                        "timeout" => match self.peek().kind.clone() {
-                            TokenKind::Duration(v, unit) => {
-                                self.next();
-                                timeout_ms = Some(duration_to_ms(v, &unit));
-                            }
-                            TokenKind::Number(v) => {
-                                self.next();
-                                timeout_ms = Some((v * 1000.0) as u64);
-                            }
-                            _ => {
-                                return Err(ParseError {
-                                    span: self.peek().span,
-                                    message: "Expected duration for 'timeout' (e.g. 5s, 500ms)"
-                                        .into(),
-                                });
-                            }
-                        },
-                        "max_body" => match self.peek().kind.clone() {
-                            TokenKind::ByteSize(bytes) => {
-                                self.next();
-                                max_body_size = Some(bytes);
-                            }
-                            TokenKind::Number(v) => {
-                                self.next();
-                                max_body_size = Some(v as usize);
-                            }
-                            _ => {
-                                return Err(ParseError {
-                                    span: self.peek().span,
-                                    message: "Expected size for 'max_body' (e.g. 4kb, 1mb, 4096)"
-                                        .into(),
-                                });
-                            }
-                        },
-                        "rate_limit" => {
-                            // Parse `100/min`, `1000/s`, `50/h`
-                            match self.peek().kind.clone() {
-                                TokenKind::Number(v) => {
-                                    self.next();
-                                    self.expect(
-                                        &TokenKind::Slash,
-                                        "Expected '/' after rate limit count",
-                                    )?;
-                                    let (_, window) = self.expect_ident()?;
-                                    rate_limit = Some((v as u32, window));
-                                }
-                                _ => {
-                                    return Err(ParseError {
-                                        span: self.peek().span,
-                                        message: "Expected rate limit (e.g. 100/min, 1000/s)"
-                                            .into(),
-                                    });
-                                }
-                            }
+            // Detect typed injection: one of {body, headers, cookies, events} followed by ':'.
+            // `headers`/`cookies` are lexed as KwHeaders/KwCookies; `body`/`events` as Ident.
+            let is_inject_kw = matches!(
+                &self.peek().kind,
+                TokenKind::KwHeaders | TokenKind::KwCookies
+            ) || matches!(&self.peek().kind, TokenKind::Ident(n) if n == "body" || n == "events");
+            let is_typed_injection = is_inject_kw
+                && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
+            if is_typed_injection {
+                let (kspan, kw) = self.expect_ident()?;
+                self.expect(&TokenKind::Colon, "Expected ':' after injection keyword")?;
+                let (_, type_name) = self.expect_ident()?;
+                if kw != "events" && !self.type_names.contains(&type_name) {
+                    return Err(self.error(&format!(
+                        "Unknown type '{}'. Expected a declared type",
+                        type_name
+                    )));
+                }
+                if kw == "events" && !self.event_names.contains(&type_name) {
+                    return Err(self.error(&format!(
+                        "Unknown event '{}'. Expected a declared event name",
+                        type_name
+                    )));
+                }
+                match kw.as_str() {
+                    "body" => {
+                        if let Some(prev) = body_inj_span {
+                            return Err(self.dup_attribute_error(kspan, prev, "body:"));
                         }
-                        "auth" => {
-                            let (_, mode) = self.expect_ident()?;
-                            auth_mode = Some(mode);
+                        body_type = Some(type_name);
+                        body_inj_span = Some(kspan);
+                    }
+                    "headers" => {
+                        if let Some(prev) = headers_inj_span {
+                            return Err(self.dup_attribute_error(kspan, prev, "headers:"));
                         }
-                        "csrf" => {
-                            let (_, val) = self.expect_ident()?;
-                            match val.as_str() {
-                                "on" | "true" => csrf = Some(true),
-                                "off" | "false" => csrf = Some(false),
-                                _ => {
-                                    return Err(ParseError {
-                                        span: self.peek().span,
-                                        message: "Expected 'on' or 'off' for csrf".into(),
-                                    });
-                                }
-                            }
+                        headers_type = Some(type_name);
+                        headers_inj_span = Some(kspan);
+                    }
+                    "cookies" => {
+                        if let Some(prev) = cookies_inj_span {
+                            return Err(self.dup_attribute_error(kspan, prev, "cookies:"));
                         }
-                        "cors" => {
-                            self.expect(&TokenKind::LBrace, "Expected '{' after cors")?;
-                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-                                let (_, cors_key) = self.expect_ident()?;
-                                self.expect(
-                                    &TokenKind::Colon,
-                                    &format!("Expected ':' after '{cors_key}'"),
-                                )?;
-                                if cors_key == "origins" {
-                                    self.expect(
-                                        &TokenKind::LBracket,
-                                        "Expected '[' for origins list",
-                                    )?;
-                                    let mut origins = Vec::new();
-                                    while !self.check(&TokenKind::RBracket)
-                                        && !self.check(&TokenKind::Eof)
-                                    {
-                                        let (_, origin) = self.expect_string()?;
-                                        origins.push(origin);
-                                        if !self.match_kind(&TokenKind::Comma) {
-                                            break;
-                                        }
-                                    }
-                                    self.expect(&TokenKind::RBracket, "Expected ']'")?;
-                                    cors_origins = Some(origins);
-                                }
-                                // skip comma between cors fields
-                                self.match_kind(&TokenKind::Comma);
-                            }
-                            self.expect(&TokenKind::RBrace, "Expected '}' to close cors block")?;
+                        cookies_type = Some(type_name);
+                        cookies_inj_span = Some(kspan);
+                    }
+                    "events" => {
+                        if let Some(prev) = events_inj_span {
+                            return Err(self.dup_attribute_error(kspan, prev, "events:"));
                         }
-                        "headers" => {
-                            self.expect(&TokenKind::LBrace, "Expected '{' after headers")?;
-                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-                                let (_, hdr_key) = self.expect_ident()?;
-                                self.expect(
-                                    &TokenKind::Colon,
-                                    &format!("Expected ':' after '{hdr_key}'"),
-                                )?;
-                                let (_, hdr_val) = self.expect_string()?;
-                                // Convert underscore_case to kebab-case for HTTP headers
-                                let hdr_name = hdr_key.replace('_', "-");
-                                route_headers.push((hdr_name, hdr_val));
-                                // skip comma/newline between header entries
-                                self.match_kind(&TokenKind::Comma);
-                            }
-                            self.expect(&TokenKind::RBrace, "Expected '}' to close headers block")?;
+                        events_type = Some(type_name);
+                        events_inj_span = Some(kspan);
+                    }
+                    _ => unreachable!(),
+                }
+                continue;
+            }
+
+            match &self.peek().kind {
+                TokenKind::Ident(name) if name == "heartbeat" => {
+                    if let Some(prev) = heartbeat_span {
+                        return Err(self.dup_attribute_error(attr_span, prev, "heartbeat"));
+                    }
+                    self.next();
+                    heartbeat_ms = Some(self.parse_duration_value("heartbeat")?);
+                    heartbeat_span = Some(attr_span);
+                }
+                TokenKind::Ident(name) if name == "timeout" => {
+                    if let Some(prev) = timeout_span {
+                        return Err(self.dup_attribute_error(attr_span, prev, "timeout"));
+                    }
+                    self.next();
+                    timeout_ms = Some(self.parse_duration_value("timeout")?);
+                    timeout_span = Some(attr_span);
+                }
+                TokenKind::Ident(name) if name == "max_body" => {
+                    if let Some(prev) = max_body_span {
+                        return Err(self.dup_attribute_error(attr_span, prev, "max_body"));
+                    }
+                    self.next();
+                    max_body_size = Some(self.parse_size_value("max_body")?);
+                    max_body_span = Some(attr_span);
+                }
+                TokenKind::KwWithout => {
+                    if let Some(prev) = without_span {
+                        return Err(self.dup_attribute_error(attr_span, prev, "without"));
+                    }
+                    without_span = Some(attr_span);
+                    self.next();
+                    self.expect(&TokenKind::LBracket, "Expected '[' after 'without'")?;
+                    while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                        let (ws, wname) = self.expect_ident()?;
+                        if !self.middleware_names.contains(&wname) {
+                            return Err(ParseError {
+                                span: ws,
+                                message: format!(
+                                    "Unknown middleware '{}' in without clause",
+                                    wname
+                                ),
+                            });
                         }
-                        "middleware" => {
-                            // Allow `middleware: [Auth, RateLimit]` inside with block
-                            self.expect(&TokenKind::LBracket, "Expected '[' after middleware")?;
-                            while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof)
-                            {
-                                let mw_ref = self.parse_middleware_ref()?;
-                                with_mw.push(mw_ref);
-                                if !self.match_kind(&TokenKind::Comma) {
-                                    break;
-                                }
-                            }
+                        without_mw.push(wname);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(&TokenKind::RBracket, "Expected ']' to close without list")?;
+                }
+                TokenKind::KwWith => {
+                    if let Some(prev) = with_span {
+                        return Err(self.dup_attribute_error(attr_span, prev, "with"));
+                    }
+                    with_span = Some(attr_span);
+                    self.next(); // consume 'with'
+
+                    if self.check(&TokenKind::LBrace) {
+                        // ── with { ... } config block ──
+                        self.next(); // consume '{'
+                        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                            let (kspan, key) = self.expect_ident()?;
                             self.expect(
-                                &TokenKind::RBracket,
-                                "Expected ']' to close middleware list",
+                                &TokenKind::Colon,
+                                &format!("Expected ':' after config key '{key}'"),
                             )?;
-                        }
-                        "upload" => {
-                            // Parse `upload: { max_files: 10, max_file_size: 5mb, ... }`
-                            self.expect(&TokenKind::LBrace, "Expected '{' after upload")?;
-                            let mut ucfg = crate::compiler::ast::UploadConfig::default();
-                            while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-                                let (uspan, ukey) = self.expect_ident()?;
-                                self.expect(
-                                    &TokenKind::Colon,
-                                    &format!("Expected ':' after '{ukey}'"),
-                                )?;
-                                match ukey.as_str() {
-                                    "max_files" => match self.peek().kind.clone() {
-                                        TokenKind::Number(v) => {
-                                            self.next();
-                                            ucfg.max_files = Some(v as usize);
-                                        }
-                                        _ => {
-                                            return Err(ParseError {
-                                                span: self.peek().span,
-                                                message: "Expected number for 'max_files'".into(),
-                                            });
-                                        }
-                                    },
-                                    "max_file_size" => match self.peek().kind.clone() {
-                                        TokenKind::ByteSize(bytes) => {
-                                            self.next();
-                                            ucfg.max_file_size = Some(bytes);
-                                        }
-                                        TokenKind::Number(v) => {
-                                            self.next();
-                                            ucfg.max_file_size = Some(v as usize);
-                                        }
-                                        _ => {
-                                            return Err(ParseError {
-                                                span: self.peek().span,
-                                                message: "Expected size for 'max_file_size' (e.g. 5mb, 4096)".into(),
-                                            });
-                                        }
-                                    },
-                                    "max_total_size" => {
-                                        match self.peek().kind.clone() {
-                                            TokenKind::ByteSize(bytes) => {
-                                                self.next();
-                                                ucfg.max_total_size = Some(bytes);
-                                            }
-                                            TokenKind::Number(v) => {
-                                                self.next();
-                                                ucfg.max_total_size = Some(v as usize);
-                                            }
-                                            _ => {
-                                                return Err(ParseError {
-                                                span: self.peek().span,
-                                                message: "Expected size for 'max_total_size' (e.g. 10mb)".into(),
-                                            });
-                                            }
-                                        }
+
+                            match key.as_str() {
+                                "timeout" => {
+                                    if let Some(prev) = timeout_span {
+                                        return Err(
+                                            self.dup_attribute_error(kspan, prev, "timeout")
+                                        );
                                     }
-                                    "max_materialize_size" => match self.peek().kind.clone() {
-                                        TokenKind::ByteSize(bytes) => {
-                                            self.next();
-                                            ucfg.max_materialize_size = Some(bytes);
-                                        }
+                                    timeout_ms = Some(self.parse_duration_value("timeout")?);
+                                    timeout_span = Some(kspan);
+                                }
+                                "max_body" => {
+                                    if let Some(prev) = max_body_span {
+                                        return Err(
+                                            self.dup_attribute_error(kspan, prev, "max_body")
+                                        );
+                                    }
+                                    max_body_size = Some(self.parse_size_value("max_body")?);
+                                    max_body_span = Some(kspan);
+                                }
+                                "rate_limit" => {
+                                    if rate_limit.is_some() {
+                                        return Err(self.dup_attribute_error(
+                                            kspan,
+                                            kspan,
+                                            "rate_limit",
+                                        ));
+                                    }
+                                    match self.peek().kind.clone() {
                                         TokenKind::Number(v) => {
                                             self.next();
-                                            ucfg.max_materialize_size = Some(v as usize);
-                                        }
-                                        _ => {
-                                            return Err(ParseError {
-                                                    span: self.peek().span,
-                                                    message: "Expected size for 'max_materialize_size' (e.g. 4mb)".into(),
-                                                });
-                                        }
-                                    },
-                                    "chunk_size" => match self.peek().kind.clone() {
-                                        TokenKind::ByteSize(bytes) => {
-                                            self.next();
-                                            ucfg.chunk_size = Some(bytes);
-                                        }
-                                        TokenKind::Number(v) => {
-                                            self.next();
-                                            ucfg.chunk_size = Some(v as usize);
+                                            self.expect(
+                                                &TokenKind::Slash,
+                                                "Expected '/' after rate limit count",
+                                            )?;
+                                            let (_, window) = self.expect_ident()?;
+                                            rate_limit = Some((v as u32, window));
                                         }
                                         _ => {
                                             return Err(ParseError {
                                                 span: self.peek().span,
                                                 message:
-                                                    "Expected size for 'chunk_size' (e.g. 8kb)"
+                                                    "Expected rate limit (e.g. 100/min, 1000/s)"
                                                         .into(),
                                             });
                                         }
-                                    },
-                                    "allowed_types" | "reject_types" | "allowed_exts" => {
-                                        self.expect(
-                                            &TokenKind::LBracket,
-                                            &format!("Expected '[' for {ukey} list"),
-                                        )?;
-                                        let mut items = Vec::new();
-                                        while !self.check(&TokenKind::RBracket)
-                                            && !self.check(&TokenKind::Eof)
-                                        {
-                                            let (_, item) = self.expect_string()?;
-                                            items.push(item);
-                                            if !self.match_kind(&TokenKind::Comma) {
-                                                break;
-                                            }
-                                        }
-                                        self.expect(&TokenKind::RBracket, "Expected ']'")?;
-                                        match ukey.as_str() {
-                                            "allowed_types" => ucfg.allowed_types = Some(items),
-                                            "reject_types" => ucfg.reject_types = Some(items),
-                                            "allowed_exts" => ucfg.allowed_exts = Some(items),
-                                            _ => unreachable!(),
-                                        }
-                                    }
-                                    "temp_dir" => {
-                                        let (_, dir) = self.expect_string()?;
-                                        ucfg.temp_dir = Some(dir);
-                                    }
-                                    _ => {
-                                        return Err(ParseError {
-                                            span: uspan,
-                                            message: format!(
-                                                "Unknown upload config key '{}'. Expected: max_files, max_file_size, max_total_size, max_materialize_size, chunk_size, allowed_types, reject_types, allowed_exts, temp_dir",
-                                                ukey
-                                            ),
-                                        });
                                     }
                                 }
-                                self.match_kind(&TokenKind::Comma);
+                                "auth" => {
+                                    if auth_mode.is_some() {
+                                        return Err(self.dup_attribute_error(kspan, kspan, "auth"));
+                                    }
+                                    let (_, mode) = self.expect_ident()?;
+                                    auth_mode = Some(mode);
+                                }
+                                "csrf" => {
+                                    if csrf.is_some() {
+                                        return Err(self.dup_attribute_error(kspan, kspan, "csrf"));
+                                    }
+                                    let val_span = self.peek().span;
+                                    let (_, val) = self.expect_ident()?;
+                                    match val.as_str() {
+                                        "on" | "true" => csrf = Some(true),
+                                        "off" | "false" => csrf = Some(false),
+                                        _ => {
+                                            return Err(ParseError {
+                                                span: val_span,
+                                                message: "Expected 'on', 'off', 'true', or 'false' for csrf"
+                                                    .into(),
+                                            });
+                                        }
+                                    }
+                                }
+                                "cors" => {
+                                    if cors_origins.is_some() {
+                                        return Err(self.dup_attribute_error(kspan, kspan, "cors"));
+                                    }
+                                    self.expect(&TokenKind::LBrace, "Expected '{' after cors")?;
+                                    while !self.check(&TokenKind::RBrace)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        let (cks, cors_key) = self.expect_ident()?;
+                                        self.expect(
+                                            &TokenKind::Colon,
+                                            &format!("Expected ':' after '{cors_key}'"),
+                                        )?;
+                                        match cors_key.as_str() {
+                                            "origins" => {
+                                                self.expect(
+                                                    &TokenKind::LBracket,
+                                                    "Expected '[' for origins list",
+                                                )?;
+                                                let mut origins = Vec::new();
+                                                while !self.check(&TokenKind::RBracket)
+                                                    && !self.check(&TokenKind::Eof)
+                                                {
+                                                    let (_, origin) = self.expect_string()?;
+                                                    origins.push(origin);
+                                                    if !self.match_kind(&TokenKind::Comma) {
+                                                        break;
+                                                    }
+                                                }
+                                                self.expect(&TokenKind::RBracket, "Expected ']'")?;
+                                                cors_origins = Some(origins);
+                                            }
+                                            _ => {
+                                                return Err(ParseError {
+                                                    span: cks,
+                                                    message: format!(
+                                                        "Unknown cors config key '{}'. Expected: origins",
+                                                        cors_key
+                                                    ),
+                                                });
+                                            }
+                                        }
+                                        self.match_kind(&TokenKind::Comma);
+                                    }
+                                    self.expect(
+                                        &TokenKind::RBrace,
+                                        "Expected '}' to close cors block",
+                                    )?;
+                                }
+                                "headers" => {
+                                    self.expect(&TokenKind::LBrace, "Expected '{' after headers")?;
+                                    while !self.check(&TokenKind::RBrace)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        let (_, hdr_key) = self.expect_ident()?;
+                                        self.expect(
+                                            &TokenKind::Colon,
+                                            &format!("Expected ':' after '{hdr_key}'"),
+                                        )?;
+                                        let (_, hdr_val) = self.expect_string()?;
+                                        // Convert underscore_case to kebab-case for HTTP headers
+                                        let hdr_name = hdr_key.replace('_', "-");
+                                        route_headers.push((hdr_name, hdr_val));
+                                        self.match_kind(&TokenKind::Comma);
+                                    }
+                                    self.expect(
+                                        &TokenKind::RBrace,
+                                        "Expected '}' to close headers block",
+                                    )?;
+                                }
+                                "middleware" => {
+                                    self.expect(
+                                        &TokenKind::LBracket,
+                                        "Expected '[' after middleware",
+                                    )?;
+                                    while !self.check(&TokenKind::RBracket)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        let mw_ref = self.parse_middleware_ref()?;
+                                        with_mw.push(mw_ref);
+                                        if !self.match_kind(&TokenKind::Comma) {
+                                            break;
+                                        }
+                                    }
+                                    self.expect(
+                                        &TokenKind::RBracket,
+                                        "Expected ']' to close middleware list",
+                                    )?;
+                                }
+                                "upload" => {
+                                    if upload_config.is_some() {
+                                        return Err(
+                                            self.dup_attribute_error(kspan, kspan, "upload")
+                                        );
+                                    }
+                                    self.expect(&TokenKind::LBrace, "Expected '{' after upload")?;
+                                    let mut ucfg = crate::compiler::ast::UploadConfig::default();
+                                    while !self.check(&TokenKind::RBrace)
+                                        && !self.check(&TokenKind::Eof)
+                                    {
+                                        let (uspan, ukey) = self.expect_ident()?;
+                                        self.expect(
+                                            &TokenKind::Colon,
+                                            &format!("Expected ':' after '{ukey}'"),
+                                        )?;
+                                        match ukey.as_str() {
+                                            "max_files" => match self.peek().kind.clone() {
+                                                TokenKind::Number(v) => {
+                                                    self.next();
+                                                    ucfg.max_files = Some(v as usize);
+                                                }
+                                                _ => {
+                                                    return Err(ParseError {
+                                                        span: self.peek().span,
+                                                        message: "Expected number for 'max_files'"
+                                                            .into(),
+                                                    });
+                                                }
+                                            },
+                                            "max_file_size" => {
+                                                ucfg.max_file_size =
+                                                    Some(self.parse_size_value("max_file_size")?);
+                                            }
+                                            "max_total_size" => {
+                                                ucfg.max_total_size =
+                                                    Some(self.parse_size_value("max_total_size")?);
+                                            }
+                                            "max_materialize_size" => {
+                                                ucfg.max_materialize_size = Some(
+                                                    self.parse_size_value("max_materialize_size")?,
+                                                );
+                                            }
+                                            "chunk_size" => {
+                                                ucfg.chunk_size =
+                                                    Some(self.parse_size_value("chunk_size")?);
+                                            }
+                                            "allowed_types" | "reject_types" | "allowed_exts" => {
+                                                self.expect(
+                                                    &TokenKind::LBracket,
+                                                    &format!("Expected '[' for {ukey} list"),
+                                                )?;
+                                                let mut items = Vec::new();
+                                                while !self.check(&TokenKind::RBracket)
+                                                    && !self.check(&TokenKind::Eof)
+                                                {
+                                                    let (_, item) = self.expect_string()?;
+                                                    items.push(item);
+                                                    if !self.match_kind(&TokenKind::Comma) {
+                                                        break;
+                                                    }
+                                                }
+                                                self.expect(&TokenKind::RBracket, "Expected ']'")?;
+                                                match ukey.as_str() {
+                                                    "allowed_types" => {
+                                                        ucfg.allowed_types = Some(items)
+                                                    }
+                                                    "reject_types" => {
+                                                        ucfg.reject_types = Some(items)
+                                                    }
+                                                    "allowed_exts" => {
+                                                        ucfg.allowed_exts = Some(items)
+                                                    }
+                                                    _ => unreachable!(),
+                                                }
+                                            }
+                                            "temp_dir" => {
+                                                let (_, dir) = self.expect_string()?;
+                                                ucfg.temp_dir = Some(dir);
+                                            }
+                                            _ => {
+                                                return Err(ParseError {
+                                                    span: uspan,
+                                                    message: format!(
+                                                        "Unknown upload config key '{}'. Expected: max_files, max_file_size, max_total_size, max_materialize_size, chunk_size, allowed_types, reject_types, allowed_exts, temp_dir",
+                                                        ukey
+                                                    ),
+                                                });
+                                            }
+                                        }
+                                        self.match_kind(&TokenKind::Comma);
+                                    }
+                                    self.expect(
+                                        &TokenKind::RBrace,
+                                        "Expected '}' to close upload block",
+                                    )?;
+                                    upload_config = Some(ucfg);
+                                }
+                                _ => {
+                                    return Err(ParseError {
+                                        span: kspan,
+                                        message: format!(
+                                            "Unknown route config key '{}'. Expected: timeout, max_body, rate_limit, auth, csrf, cors, headers, middleware, upload",
+                                            key
+                                        ),
+                                    });
+                                }
                             }
-                            self.expect(&TokenKind::RBrace, "Expected '}' to close upload block")?;
-                            upload_config = Some(ucfg);
+                            // skip comma/newline between config entries
+                            self.match_kind(&TokenKind::Comma);
                         }
-                        _ => {
-                            return Err(ParseError {
-                                span: kspan,
-                                message: format!(
-                                    "Unknown route config key '{}'. Expected: timeout, max_body, rate_limit, auth, csrf, cors, headers, middleware, upload",
-                                    key
-                                ),
-                            });
+                        self.expect(
+                            &TokenKind::RBrace,
+                            "Expected '}' to close with config block",
+                        )?;
+                    } else if self.check(&TokenKind::LBracket) {
+                        // ── with [Mw1, Mw2(args)] middleware list ──
+                        self.next(); // consume '['
+                        while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
+                            let mw_ref = self.parse_middleware_ref()?;
+                            with_mw.push(mw_ref);
+                            if !self.match_kind(&TokenKind::Comma) {
+                                break;
+                            }
                         }
-                    }
-                    // skip comma/newline between config entries
-                    self.match_kind(&TokenKind::Comma);
-                }
-                self.expect(
-                    &TokenKind::RBrace,
-                    "Expected '}' to close with config block",
-                )?;
-            } else {
-                // ── with [...] middleware list (existing syntax) ──
-                self.next(); // consume 'with'
-                self.expect(&TokenKind::LBracket, "Expected '[' after 'with'")?;
-                while !self.check(&TokenKind::RBracket) && !self.check(&TokenKind::Eof) {
-                    let mw_ref = self.parse_middleware_ref()?;
-                    with_mw.push(mw_ref);
-                    if !self.match_kind(&TokenKind::Comma) {
-                        break;
+                        self.expect(&TokenKind::RBracket, "Expected ']' to close with list")?;
+                    } else {
+                        return Err(ParseError {
+                            span: self.peek().span,
+                            message:
+                                "Expected '[' (middleware list) or '{' (config block) after 'with'"
+                                    .into(),
+                        });
                     }
                 }
-                self.expect(&TokenKind::RBracket, "Expected ']' to close with list")?;
-            }
-        }
-
-        // Parse zero or more typed injections: body: T, headers: T, cookies: T, events: EventType
-        // (any order, each optional)
-        let mut body_type = None;
-        let mut headers_type = None;
-        let mut cookies_type = None;
-        let mut events_type = None;
-        loop {
-            // `headers` and `cookies` lex to KwHeaders/KwCookies; `body` and `events` stay as Ident.
-            let is_injection_kw = matches!(
-                &self.peek().kind,
-                TokenKind::KwHeaders | TokenKind::KwCookies
-            ) || matches!(&self.peek().kind, TokenKind::Ident(name) if name == "body" || name == "events");
-            let is_typed_injection = is_injection_kw
-                && self.tokens.get(self.i + 1).map(|t| &t.kind) == Some(&TokenKind::Colon);
-            if !is_typed_injection {
-                break;
-            }
-            let (_, kw) = self.expect_ident()?;
-            self.expect(&TokenKind::Colon, "Expected ':' after injection keyword")?;
-            let (_, type_name) = self.expect_ident()?;
-            // For `events:` the type must be a declared event name; for others, a type.
-            if kw != "events" && !self.type_names.contains(&type_name) {
-                return Err(self.error(&format!(
-                    "Unknown type '{}'. Expected a declared type",
-                    type_name
-                )));
-            }
-            if kw == "events" && !self.event_names.contains(&type_name) {
-                return Err(self.error(&format!(
-                    "Unknown event '{}'. Expected a declared event name",
-                    type_name
-                )));
-            }
-            match kw.as_str() {
-                "body" => body_type = Some(type_name),
-                "headers" => headers_type = Some(type_name),
-                "cookies" => cookies_type = Some(type_name),
-                "events" => events_type = Some(type_name),
-                _ => unreachable!(),
+                _ => break,
             }
         }
 
@@ -3336,6 +5414,8 @@ impl Parser {
             cors_origins,
             route_headers,
             upload_config,
+            host_targets: Vec::new(),
+            fallback_host: false,
         })
     }
 
@@ -3811,6 +5891,8 @@ impl Parser {
             upgrade,
             handlers,
             cleanup,
+            host_targets: Vec::new(),
+            fallback_host: false,
         })
     }
 

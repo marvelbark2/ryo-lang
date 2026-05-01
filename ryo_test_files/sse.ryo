@@ -51,7 +51,9 @@ type ChatMessage {
 // ─── Server ──────────────────────────────────────────────────
 
 server {
-
+  config {
+    conn_lifetime_timeout: 10m
+  }
   // ── Publisher: create an order and broadcast update ───────
   post "/orders" body: OrderUpdate {
     emit OrderUpdateEvent {
@@ -77,7 +79,7 @@ server {
   }
 
   // ── Publisher: send a chat message ────────────────────────
-  post "/chat/send" body: ChatMessage {
+  post "/chat/send" with {csrf: off} body: ChatMessage {
     emit ChatMessageEvent {
       room: body.room,
       user: body.user,
@@ -87,7 +89,7 @@ server {
   }
 
   // ── SSE: live chat stream ────────────────────────────────
-  get sse "/chat/stream" heartbeat 30s events: ChatMessageEvent {
+  get sse "/chat/stream" heartbeat 2s events: ChatMessageEvent {
     // Send retry hint on first frame
     emit { retry: 3000 }
 
@@ -106,8 +108,8 @@ server {
   // ── SSE: simple countdown (no event bus, direct emit) ────
   // Demonstrates SSE without event injection — just emitting
   // frames directly in a loop.
-  get sse  "/countdown" {
-    let i = 5
+  get sse  "/countdown" timeout 30s {
+    let i = 10
     while i >= 0 {
       sleep(1000)
       if i > 0 {

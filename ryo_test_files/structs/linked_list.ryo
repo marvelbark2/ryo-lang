@@ -1,0 +1,88 @@
+struct Node {
+  value: num,
+  next: Node
+}
+
+struct LinkedList {
+  first: Node,
+  last: Node
+}
+
+
+
+fn (self: LinkedList) add_first(value: num) {
+  let current_first_node = self.first
+  let first_node = Node {
+    value: value,
+    next: current_first_node
+  }
+
+  self.first = first_node
+
+  if(self.last == null) {
+    self.last = first_node
+  }
+}
+
+fn (self: LinkedList) add_last(value: num) {
+  let last_node = Node {
+    value: value,
+    next: null
+  }
+  if(self.first == null) {
+    self.first = last_node
+  }
+
+  if(self.last != null) {
+    self.last.next = last_node
+  }
+
+  self.last = last_node
+}
+
+fn (self: LinkedList) to_stream() {
+  stream {
+    let current = self.first
+    let i = 0
+    loop {
+      emit {value: current.value, index: i}
+      if(current == self.last) {
+        break
+      }
+      current = current.next
+      i += 1
+    }
+  }
+}
+
+fn (self: LinkedList) index_of(val: num) {
+  let stream_list = self.to_stream()
+
+  let result = stream_list |> filter(item => item.value == val) |> take(1)
+  return result[0]?.index ?? -1
+}
+
+fn (self: LinkedList) contains(val: num) {
+  let stream_list = self.to_stream()
+  let filtered = stream_list |> exists(item => item.value == val)
+  return filtered
+}
+
+fn new_linked_list() {
+  return LinkedList {}
+}
+
+
+server {
+  get "/t" {
+    let linked_list = new_linked_list()
+    linked_list.add_last(10)
+    linked_list.add_last(20)
+    linked_list.add_last(30)
+
+    let result = linked_list.index_of(40)
+
+    let contains_20 = linked_list.contains(20)
+    return json({result:result, contains_20: contains_20})
+  }
+}

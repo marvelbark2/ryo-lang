@@ -1,0 +1,76 @@
+# ───────────────────────────────────────────────────────────────────────
+# Ryo Ops — observability & data plane (open-source only)
+#
+#   • postgres            : application database (DATABASE_URL points here)
+#   • prometheus          : scrapes host.docker.internal:9095 (web) and :9091 (api)
+#   • jaeger              : OTLP collector + UI for distributed traces
+#   • grafana             : dashboards over Prometheus + Jaeger
+#
+# Bring it up:
+#   docker compose -f ryo_test_files/ops/docker-compose.yaml up -d
+#
+# UIs (after a few seconds):
+#   Prometheus   http://localhost:9093
+#   Jaeger       http://localhost:16686
+#   Grafana      http://localhost:3000   (admin / admin)
+# ───────────────────────────────────────────────────────────────────────
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ryo-ops-postgres
+    environment:
+      POSTGRES_USER:     ryo_ops
+      POSTGRES_PASSWORD: ryo_ops_dev
+      POSTGRES_DB:       ryo_ops
+    ports:
+      - "5432:5432"
+    volumes:
+      - ryo_ops_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ryo_ops -d ryo_ops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  jaeger:
+    # Jaeger v2 ships an OTLP collector on :4317 (gRPC) and :4318 (HTTP).
+    image: jaegertracing/all-in-one:1.57
+    container_name: ryo-ops-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # UI
+      - "4317:4317"     # OTLP gRPC
+      - "4318:4318"     # OTLP HTTP/JSON  ← telemetry { traces: otlp("http://localhost:4318") }
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: ryo-ops-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "9093:9090"     # host:9093 → container:9090 (app metrics live on host:9095, avoid port conflict)
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana-oss:11.2.0
+    container_name: ryo-ops-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER:     admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED:  "true"
+      GF_FEATURE_TOGGLES_ENABLE:  "traceqlEditor"
+    ports:
+      - "3002:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+      - jaeger
+
+volumes:
+  ryo_ops_pg:

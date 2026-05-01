@@ -247,6 +247,7 @@ pub fn compile_fn_expr(
         numeric_fns: &empty_numeric_fns,
         break_block: None,
         continue_block: None,
+        return_merge: None,
         numeric_locals: HashSet::new(),
     };
 
@@ -323,6 +324,9 @@ struct FnCompiler<'a, 'b> {
     break_block: Option<ir::Block>,
     /// Target block for `continue` statements (header of enclosing loop).
     continue_block: Option<ir::Block>,
+    /// When inlining a function with `return` stmts, `return` jumps here
+    /// instead of emitting a Cranelift `return` instruction.
+    return_merge: Option<ir::Block>,
     /// Variables known to hold numeric values (for skipping Add type guards).
     numeric_locals: HashSet<String>,
 }
@@ -371,8 +375,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Stmt::Return { value, .. } => {
                 let val = self.compile_expr(&value.kind)?;
-                self.builder.ins().return_(&[val]);
-                // Create an unreachable block for any statements after return.
+                if let Some(merge) = self.return_merge {
+                    self.builder
+                        .ins()
+                        .jump(merge, &[BlockArg::Value(val)]);
+                } else {
+                    self.builder.ins().return_(&[val]);
+                }
                 let after = self.builder.create_block();
                 self.builder.switch_to_block(after);
                 self.builder.seal_block(after);
@@ -486,15 +495,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprKind::Binary(lhs, op, rhs) => {
-                // Fast path: when both sides of Add are provably numeric,
-                // skip the QNAN type guard and do a direct f64 add.
-                if *op == BinOp::Add
-                    && self.is_provably_numeric(&lhs.kind)
-                    && self.is_provably_numeric(&rhs.kind)
-                {
-                    let l = self.compile_expr(&lhs.kind)?;
-                    let r = self.compile_expr(&rhs.kind)?;
-                    return Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fadd(a, c)));
+                // Short-circuit AND/OR: defer RHS compilation.
+                if *op == BinOp::And {
+                    return self.compile_short_circuit_and(lhs, rhs);
+                }
+                if *op == BinOp::Or {
+                    return self.compile_short_circuit_or(lhs, rhs);
+                }
+                let both_numeric = self.is_provably_numeric(&lhs.kind)
+                    && self.is_provably_numeric(&rhs.kind);
+                if both_numeric {
+                    match op {
+                        BinOp::Add => {
+                            let l = self.compile_expr(&lhs.kind)?;
+                            let r = self.compile_expr(&rhs.kind)?;
+                            return Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fadd(a, c)));
+                        }
+                        BinOp::Eq => {
+                            let l = self.compile_expr(&lhs.kind)?;
+                            let r = self.compile_expr(&rhs.kind)?;
+                            return Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::Equal));
+                        }
+                        BinOp::Ne => {
+                            let l = self.compile_expr(&lhs.kind)?;
+                            let r = self.compile_expr(&rhs.kind)?;
+                            return Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::NotEqual));
+                        }
+                        _ => {}
+                    }
                 }
                 let l = self.compile_expr(&lhs.kind)?;
                 let r = self.compile_expr(&rhs.kind)?;
@@ -586,8 +614,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let eq_result = self.call_binary_rt(self.rt.eq, l, r);
                 self.compile_not(eq_result)
             }
-            BinOp::And => self.compile_and(l, r),
-            BinOp::Or => self.compile_or(l, r),
+            BinOp::And | BinOp::Or => {
+                unreachable!("AND/OR handled at compile_expr level")
+            }
         }
     }
 
@@ -717,9 +746,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(self.builder.ins().select(is_true, tag_false, tag_true))
     }
 
-    /// Logical AND (non-short-circuit for now): truthy(a) && truthy(b)
-    fn compile_and(&mut self, a: ir::Value, b: ir::Value) -> Result<ir::Value, JitError> {
-        // Simplified: if a is falsy return a, else return b
+    /// Short-circuit AND: evaluate LHS; if falsy, skip RHS entirely.
+    fn compile_short_circuit_and(
+        &mut self,
+        lhs: &Expr,
+        rhs: &Expr,
+    ) -> Result<ir::Value, JitError> {
+        let a = self.compile_expr(&lhs.kind)?;
+
         let tag_false = self
             .builder
             .ins()
@@ -738,12 +772,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .ins()
             .icmp(ir::condcodes::IntCC::Equal, a, tag_null);
         let is_falsy = self.builder.ins().bor(is_false, is_null);
-        Ok(self.builder.ins().select(is_falsy, a, b))
+
+        let rhs_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        self.builder.ins().brif(
+            is_falsy,
+            merge_block,
+            &[BlockArg::Value(a)],
+            rhs_block,
+            &[],
+        );
+
+        self.builder.switch_to_block(rhs_block);
+        self.builder.seal_block(rhs_block);
+        let b = self.compile_expr(&rhs.kind)?;
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(b)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        Ok(self.builder.block_params(merge_block)[0])
     }
 
-    /// Logical OR (non-short-circuit for now): truthy(a) || truthy(b)
-    fn compile_or(&mut self, a: ir::Value, b: ir::Value) -> Result<ir::Value, JitError> {
-        // Simplified: if a is truthy return a, else return b
+    /// Short-circuit OR: evaluate LHS; if truthy, skip RHS entirely.
+    fn compile_short_circuit_or(
+        &mut self,
+        lhs: &Expr,
+        rhs: &Expr,
+    ) -> Result<ir::Value, JitError> {
+        let a = self.compile_expr(&lhs.kind)?;
+
         let tag_false = self
             .builder
             .ins()
@@ -762,7 +823,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .ins()
             .icmp(ir::condcodes::IntCC::Equal, a, tag_null);
         let is_falsy = self.builder.ins().bor(is_false, is_null);
-        Ok(self.builder.ins().select(is_falsy, b, a))
+
+        let rhs_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        self.builder.ins().brif(
+            is_falsy,
+            rhs_block,
+            &[],
+            merge_block,
+            &[BlockArg::Value(a)],
+        );
+
+        self.builder.switch_to_block(rhs_block);
+        self.builder.seal_block(rhs_block);
+        let b = self.compile_expr(&rhs.kind)?;
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(b)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        Ok(self.builder.block_params(merge_block)[0])
     }
 
     fn compile_if(
@@ -912,6 +995,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     BinOp::Gt => ir::condcodes::FloatCC::GreaterThan,
                     BinOp::Lte => ir::condcodes::FloatCC::LessThanOrEqual,
                     BinOp::Gte => ir::condcodes::FloatCC::GreaterThanOrEqual,
+                    BinOp::Eq
+                        if self.is_provably_numeric(&lhs.kind)
+                            && self.is_provably_numeric(&rhs.kind) =>
+                    {
+                        ir::condcodes::FloatCC::Equal
+                    }
+                    BinOp::Ne
+                        if self.is_provably_numeric(&lhs.kind)
+                            && self.is_provably_numeric(&rhs.kind) =>
+                    {
+                        ir::condcodes::FloatCC::NotEqual
+                    }
                     _ => return Ok(false),
                 };
                 let l = self.compile_expr(&lhs.kind)?;
@@ -948,6 +1043,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &callee.kind,
                 ExprKind::Ident(name) if self.numeric_fns.contains(name.as_str())
             ),
+            ExprKind::Coalesce(a, b) => {
+                self.is_provably_numeric(&a.kind) && self.is_provably_numeric(&b.kind)
+            }
+            ExprKind::Match { arms, .. } => {
+                arms.iter().all(|(_, body)| self.is_provably_numeric(&body.kind))
+            }
             _ => false,
         }
     }
@@ -1021,19 +1122,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Ok(self.builder.inst_results(call)[0]);
                 }
-                // Check if this is a JIT-compiled user function → direct native call
-                // Try inlining small functions first (avoids call overhead + enables
-                // Cranelift to optimise across call boundary).
-                // Only inline functions without early-return statements, since the
-                // Cranelift `return` instruction would return from the caller.
+                // Try inlining small functions (avoids call overhead + enables
+                // Cranelift to optimise across call boundaries).
+                // Uses return_merge to convert `return` stmts into jumps,
+                // allowing inlining of functions with early returns.
+                // Self-recursive calls are allowed up to the depth limit.
                 if self.inline_depth < 3 {
                     if let Some((fn_params, fn_body)) = self.inlinable_fns.get(name.as_str()) {
-                        if fn_body.stmts.len() <= 5
-                            && !body_calls_fn(fn_body, name)
-                            && !body_has_return(fn_body)
-                        {
+                        if fn_body.stmts.len() <= 8 {
                             let fn_params = fn_params.clone();
                             let fn_body = fn_body.clone();
+                            let has_return = body_has_return(&fn_body);
 
                             // Save any caller locals that the inlined params would shadow.
                             let mut saved: Vec<(String, Variable)> = Vec::new();
@@ -1051,7 +1150,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             }
 
                             self.inline_depth += 1;
-                            let result = self.compile_block(&fn_body)?;
+
+                            let result = if has_return {
+                                let merge = self.builder.create_block();
+                                self.builder.append_block_param(merge, types::I64);
+                                let prev_merge = self.return_merge.replace(merge);
+
+                                let body_val = self.compile_block(&fn_body)?;
+                                self.builder
+                                    .ins()
+                                    .jump(merge, &[BlockArg::Value(body_val)]);
+
+                                self.return_merge = prev_merge;
+                                self.builder.switch_to_block(merge);
+                                self.builder.seal_block(merge);
+                                self.builder.block_params(merge)[0]
+                            } else {
+                                self.compile_block(&fn_body)?
+                            };
+
                             self.inline_depth -= 1;
 
                             // Restore shadowed locals.
@@ -1580,46 +1697,53 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     break;
                 }
                 _ => {
-                    // Build the pattern literal value.
-                    let pat_val = match pattern {
-                        Pattern::Null => {
-                            let bits = Value::null().to_bits();
-                            self.builder.ins().iconst(types::I64, bits as i64)
-                        }
-                        Pattern::Bool(b) => {
-                            let bits = Value::bool_(*b).to_bits();
-                            self.builder.ins().iconst(types::I64, bits as i64)
-                        }
-                        Pattern::Number(n) => {
-                            let bits = Value::number(*n).to_bits();
-                            self.builder.ins().iconst(types::I64, bits as i64)
-                        }
-                        Pattern::Str(s) | Pattern::IStr(s) => self.compile_str_literal(s)?,
-                        Pattern::Wildcard => unreachable!(),
-                    };
-
-                    // Compare: rt_match_eq(ctx, scrutinee, pat_val) → u64 (bool bits)
-                    let eq_call = self
-                        .builder
-                        .ins()
-                        .call(self.rt.match_eq, &[self.ctx_ptr, scrutinee, pat_val]);
-                    let eq_result = self.builder.inst_results(eq_call)[0];
-
-                    let tag_true = self
-                        .builder
-                        .ins()
-                        .iconst(types::I64, Value::bool_(true).to_bits() as i64);
-                    let is_match =
-                        self.builder
-                            .ins()
-                            .icmp(ir::condcodes::IntCC::Equal, eq_result, tag_true);
-
                     let match_block = self.builder.create_block();
                     let next_block = self.builder.create_block();
 
-                    self.builder
-                        .ins()
-                        .brif(is_match, match_block, &[], next_block, &[]);
+                    // Null, Bool, and Number patterns can be compared inline
+                    // (their NaN-boxed bit representations are unique), avoiding
+                    // the rt_match_eq trampoline call.
+                    match pattern {
+                        Pattern::Null | Pattern::Bool(_) | Pattern::Number(_) => {
+                            let pat_bits = match pattern {
+                                Pattern::Null => Value::null().to_bits(),
+                                Pattern::Bool(b) => Value::bool_(*b).to_bits(),
+                                Pattern::Number(n) => Value::number(*n).to_bits(),
+                                _ => unreachable!(),
+                            };
+                            let pat_val =
+                                self.builder.ins().iconst(types::I64, pat_bits as i64);
+                            let is_match = self.builder.ins().icmp(
+                                ir::condcodes::IntCC::Equal,
+                                scrutinee,
+                                pat_val,
+                            );
+                            self.builder
+                                .ins()
+                                .brif(is_match, match_block, &[], next_block, &[]);
+                        }
+                        Pattern::Str(s) | Pattern::IStr(s) => {
+                            let pat_val = self.compile_str_literal(s)?;
+                            let eq_call = self.builder.ins().call(
+                                self.rt.match_eq,
+                                &[self.ctx_ptr, scrutinee, pat_val],
+                            );
+                            let eq_result = self.builder.inst_results(eq_call)[0];
+                            let tag_true = self.builder.ins().iconst(
+                                types::I64,
+                                Value::bool_(true).to_bits() as i64,
+                            );
+                            let is_match = self.builder.ins().icmp(
+                                ir::condcodes::IntCC::Equal,
+                                eq_result,
+                                tag_true,
+                            );
+                            self.builder
+                                .ins()
+                                .brif(is_match, match_block, &[], next_block, &[]);
+                        }
+                        Pattern::Wildcard => unreachable!(),
+                    }
 
                     // Match body.
                     self.builder.switch_to_block(match_block);
@@ -1911,6 +2035,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 // Pre-check: can a function body be JIT-compiled?
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Bare identifiers that resolve to dynamic runtime namespaces (config
+/// services, mail, upload). The JIT can't lower member calls into these
+/// async dispatch paths, so we skip any function body that mentions them.
+fn is_runtime_global_namespace(name: &str) -> bool {
+    matches!(
+        name,
+        "database" | "cache" | "queue" | "storage" | "secrets" | "mail" | "upload"
+    )
+}
+
 /// Returns true if every node in the block is JIT-supported.
 pub fn can_jit_block(block: &Block) -> bool {
     block.stmts.iter().all(can_jit_stmt)
@@ -2041,7 +2175,14 @@ fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
 
 fn can_jit_expr(kind: &ExprKind) -> bool {
     match kind {
-        ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Ident(_) => true,
+        ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) => true,
+        // Idents are usually fine (they resolve to locals at lowering time),
+        // but a handful of bare names resolve to dynamic runtime globals
+        // (config-service namespaces, the `mail` / `upload` namespaces, etc.)
+        // that the JIT can't lower. Reject them up-front so the route falls
+        // back to the executor silently instead of producing a misleading
+        // "unresolved variable" error during compilation.
+        ExprKind::Ident(name) => !is_runtime_global_namespace(name),
         ExprKind::Binary(l, _, r) => can_jit_expr(&l.kind) && can_jit_expr(&r.kind),
         ExprKind::Unary(_, e) => can_jit_expr(&e.kind),
         ExprKind::Assign(_, e) => can_jit_expr(&e.kind),
@@ -2092,6 +2233,7 @@ pub fn define_fn_body(
     inlinable_fns: &HashMap<String, (Vec<Param>, Block)>,
     direct_args: bool,
     numeric_fns: &HashSet<String>,
+    seed_numeric_params: bool,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
 
@@ -2309,6 +2451,13 @@ pub fn define_fn_body(
         }
     }
 
+    let mut initial_numeric_locals = HashSet::new();
+    if seed_numeric_params {
+        for p in params {
+            initial_numeric_locals.insert(p.name.clone());
+        }
+    }
+
     let mut compiler = FnCompiler {
         builder: &mut builder,
         locals: &mut locals,
@@ -2323,7 +2472,8 @@ pub fn define_fn_body(
         numeric_fns,
         break_block: None,
         continue_block: None,
-        numeric_locals: HashSet::new(),
+        return_merge: None,
+        numeric_locals: initial_numeric_locals,
     };
 
     let result = compiler.compile_block(body)?;

@@ -17,9 +17,9 @@ Imports from `std/*` are resolved at parse time. Config-service APIs (`database.
 
 ### Type Conversion
 
-| Function    | Signature                | Description                                             |
-| ----------- | ------------------------ | ------------------------------------------------------- |
-| `to_number` | `to_number(str)` → `num` | Parses a string into a number. Errors on invalid input. |
+| Function    | Signature                | Description                                                  |
+| ----------- | ------------------------ | ------------------------------------------------------------ |
+| `to_number` | `to_number(str)` → `num` | Parses a string into a number. Errors on invalid input.      |
 | `bytes`     | `bytes(value)` → `bytes` | Coerces `str` / `list` / `num` / `bytes` into a bytes value. |
 
 ### Timing
@@ -31,36 +31,36 @@ Imports from `std/*` are resolved at parse time. Config-service APIs (`database.
 
 ### Collections
 
-| Function | Signature                                 | Description                             |
-| -------- | ----------------------------------------- | --------------------------------------- |
+| Function | Signature                                                      | Description                   |
+| -------- | -------------------------------------------------------------- | ----------------------------- |
 | `range`  | `range(end)` / `range(start, end)` / `range(start, end, step)` | Generates a list of integers. |
 
 ### HTTP Responses
 
-| Function   | Signature                          | Description                                         |
-| ---------- | ---------------------------------- | --------------------------------------------------- |
-| `text`     | `text(str, status?)` → `Response`  | Plain-text HTTP response.                           |
-| `json`     | `json(value, status?)` → `Response`| JSON-serialized response. Streams `LazyStream` chunked. |
-| `redirect` | `redirect(url, status?)` → `Response` | 302 by default; pass 301 for permanent.           |
-| `file`     | `file(path)` → `Response`          | Serves a file with MIME detection.                  |
-| `raw`      | `raw(str)` → `Html`                | Wraps a string as trusted HTML (bypasses escape).   |
+| Function   | Signature                             | Description                                             |
+| ---------- | ------------------------------------- | ------------------------------------------------------- |
+| `text`     | `text(str, status?)` → `Response`     | Plain-text HTTP response.                               |
+| `json`     | `json(value, status?)` → `Response`   | JSON-serialized response. Streams `LazyStream` chunked. |
+| `redirect` | `redirect(url, status?)` → `Response` | 302 by default; pass 301 for permanent.                 |
+| `file`     | `file(path)` → `Response`             | Serves a file with MIME detection.                      |
+| `raw`      | `raw(str)` → `Html`                   | Wraps a string as trusted HTML (bypasses escape).       |
 
 ### Config / Secrets
 
-| Function | Signature                        | Description                                                |
-| -------- | -------------------------------- | ---------------------------------------------------------- |
-| `env`    | `env(key, default?)` → `str`     | Reads an environment variable with an optional fallback.   |
-| `secret` | `secret(key)` → `str`            | Reads a secret (currently aliases `env`; future: vault).   |
+| Function | Signature                    | Description                                              |
+| -------- | ---------------------------- | -------------------------------------------------------- |
+| `env`    | `env(key, default?)` → `str` | Reads an environment variable with an optional fallback. |
+| `secret` | `secret(key)` → `str`        | Reads a secret (currently aliases `env`; future: vault). |
 
 ### Runtime / Diagnostics
 
-| Function        | Signature                  | Description                                             |
-| --------------- | -------------------------- | ------------------------------------------------------- |
-| `gc`            | `gc()` → `num`             | Run the cycle collector; returns # of freed containers. |
-| `gc_count`      | `gc_count()` → `num`       | Number of tracked containers.                           |
-| `cpu_times`     | `cpu_times()` → `map`      | Per-CPU busy/idle time.                                 |
-| `cpu_usage`     | `cpu_usage()` → `num`      | Overall CPU % (0–100).                                  |
-| `memory_usage`  | `memory_usage()` → `map`   | Resident / virtual memory stats.                        |
+| Function       | Signature                | Description                                             |
+| -------------- | ------------------------ | ------------------------------------------------------- |
+| `gc`           | `gc()` → `num`           | Run the cycle collector; returns # of freed containers. |
+| `gc_count`     | `gc_count()` → `num`     | Number of tracked containers.                           |
+| `cpu_times`    | `cpu_times()` → `map`    | Per-CPU busy/idle time.                                 |
+| `cpu_usage`    | `cpu_usage()` → `num`    | Overall CPU % (0–100).                                  |
+| `memory_usage` | `memory_usage()` → `map` | Resident / virtual memory stats.                        |
 
 ---
 
@@ -68,19 +68,19 @@ Imports from `std/*` are resolved at parse time. Config-service APIs (`database.
 
 Work on **lists**, **streams**, and **lazy streams**. Chain with `|>`.
 
-| Function  | Signature                                 | Description                                                     |
-| --------- | ----------------------------------------- | --------------------------------------------------------------- |
-| `map`     | `map(source, fn)`                         | Transforms each element. Eager on lists, lazy on streams.        |
-| `filter`  | `filter(source, fn)`                      | Keeps elements where `fn` is truthy. Always lazy.                |
-| `reduce`  | `reduce(source, fn, init)`                | Folds to a single value.                                         |
-| `collect` | `collect(source)`                         | Materializes a lazy stream into a list.                          |
-| `take`    | `take(source, n)`                         | First `n` elements.                                              |
-| `sum`     | `sum(source)` → `num`                     | Sums numeric elements.                                           |
-| `count`   | `count(source)` → `num`                   | Number of elements.                                              |
-| `each`    | `each(source, fn)` → `null`               | Side effects; returns null.                                      |
-| `sort`    | `sort(source)` / `sort(source, fn)`       | Sorted list (natural or via comparator).                         |
-| `exists`  | `exists(source, fn)` → `bool`             | True if any element matches.                                     |
-| `last`    | `last(source)` → `value \| null`          | Last element of a finite source.                                 |
+| Function  | Signature                           | Description                                               |
+| --------- | ----------------------------------- | --------------------------------------------------------- |
+| `map`     | `map(source, fn)`                   | Transforms each element. Eager on lists, lazy on streams. |
+| `filter`  | `filter(source, fn)`                | Keeps elements where `fn` is truthy. Always lazy.         |
+| `reduce`  | `reduce(source, fn, init)`          | Folds to a single value.                                  |
+| `collect` | `collect(source)`                   | Materializes a lazy stream into a list.                   |
+| `take`    | `take(source, n)`                   | First `n` elements.                                       |
+| `sum`     | `sum(source)` → `num`               | Sums numeric elements.                                    |
+| `count`   | `count(source)` → `num`             | Number of elements.                                       |
+| `each`    | `each(source, fn)` → `null`         | Side effects; returns null.                               |
+| `sort`    | `sort(source)` / `sort(source, fn)` | Sorted list (natural or via comparator).                  |
+| `exists`  | `exists(source, fn)` → `bool`       | True if any element matches.                              |
+| `last`    | `last(source)` → `value \| null`    | Last element of a finite source.                          |
 
 ---
 
@@ -88,75 +88,75 @@ Work on **lists**, **streams**, and **lazy streams**. Chain with `|>`.
 
 ### String Methods
 
-| Method        | Signature                           | Description                                  |
-| ------------- | ----------------------------------- | -------------------------------------------- |
-| `len`         | `str.len()` → `num`                 | Character count.                             |
-| `is_empty`    | `str.is_empty()` → `bool`           |                                              |
-| `contains`    | `str.contains(sub)` → `bool`        |                                              |
-| `starts_with` | `str.starts_with(prefix)` → `bool`  |                                              |
-| `ends_with`   | `str.ends_with(suffix)` → `bool`    |                                              |
-| `trim`        | `str.trim()` → `str`                |                                              |
-| `to_upper`    | `str.to_upper()` → `str`            |                                              |
-| `to_lower`    | `str.to_lower()` → `str`            |                                              |
-| `split`       | `str.split(delim)` → `[str]`        |                                              |
-| `replace`     | `str.replace(from, to)` → `str`     |                                              |
-| `repeat`      | `str.repeat(n)` → `str`             |                                              |
-| `slice`       | `str.slice(start, end?)` → `str`    | Character indices.                           |
-| `index_of`    | `str.index_of(sub)` → `num \| null` |                                              |
-| `to_int`      | `str.to_int()` → `num`              |                                              |
-| `to_float`    | `str.to_float()` → `num`            |                                              |
-| `chars`       | `str.chars()` → `[str]`             |                                              |
+| Method        | Signature                           | Description        |
+| ------------- | ----------------------------------- | ------------------ |
+| `len`         | `str.len()` → `num`                 | Character count.   |
+| `is_empty`    | `str.is_empty()` → `bool`           |                    |
+| `contains`    | `str.contains(sub)` → `bool`        |                    |
+| `starts_with` | `str.starts_with(prefix)` → `bool`  |                    |
+| `ends_with`   | `str.ends_with(suffix)` → `bool`    |                    |
+| `trim`        | `str.trim()` → `str`                |                    |
+| `to_upper`    | `str.to_upper()` → `str`            |                    |
+| `to_lower`    | `str.to_lower()` → `str`            |                    |
+| `split`       | `str.split(delim)` → `[str]`        |                    |
+| `replace`     | `str.replace(from, to)` → `str`     |                    |
+| `repeat`      | `str.repeat(n)` → `str`             |                    |
+| `slice`       | `str.slice(start, end?)` → `str`    | Character indices. |
+| `index_of`    | `str.index_of(sub)` → `num \| null` |                    |
+| `to_int`      | `str.to_int()` → `num`              |                    |
+| `to_float`    | `str.to_float()` → `num`            |                    |
+| `chars`       | `str.chars()` → `[str]`             |                    |
 
 ### List Methods
 
-| Method     | Signature                              | Description                                               |
-| ---------- | -------------------------------------- | --------------------------------------------------------- |
-| `len`      | `list.len()` → `num`                   |                                                           |
-| `is_empty` | `list.is_empty()` → `bool`             |                                                           |
-| `first`    | `list.first()` → `value \| null`       |                                                           |
-| `last`     | `list.last()` → `value \| null`        |                                                           |
-| `contains` | `list.contains(value)` → `bool`        |                                                           |
-| `reverse`  | `list.reverse()` → `[value]`           | Returns a new list.                                       |
-| `slice`    | `list.slice(start, end?)` → `[value]`  |                                                           |
-| `join`     | `list.join(sep)` → `str`               |                                                           |
-| `index_of` | `list.index_of(value)` → `num \| null` |                                                           |
-| `flat`     | `list.flat()` → `[value]`              | Flattens one level.                                       |
-| `push`     | `list.push(value)` → `null`            | **Mutating.**                                             |
-| `set`      | `list.set(index, value)` → `null`      | **Mutating.**                                             |
+| Method     | Signature                              | Description         |
+| ---------- | -------------------------------------- | ------------------- |
+| `len`      | `list.len()` → `num`                   |                     |
+| `is_empty` | `list.is_empty()` → `bool`             |                     |
+| `first`    | `list.first()` → `value \| null`       |                     |
+| `last`     | `list.last()` → `value \| null`        |                     |
+| `contains` | `list.contains(value)` → `bool`        |                     |
+| `reverse`  | `list.reverse()` → `[value]`           | Returns a new list. |
+| `slice`    | `list.slice(start, end?)` → `[value]`  |                     |
+| `join`     | `list.join(sep)` → `str`               |                     |
+| `index_of` | `list.index_of(value)` → `num \| null` |                     |
+| `flat`     | `list.flat()` → `[value]`              | Flattens one level. |
+| `push`     | `list.push(value)` → `null`            | **Mutating.**       |
+| `set`      | `list.set(index, value)` → `null`      | **Mutating.**       |
 
 ### Map Methods
 
-| Method     | Signature                              | Description                                    |
-| ---------- | -------------------------------------- | ---------------------------------------------- |
-| `len`      | `map.len()` → `num`                    |                                                |
-| `is_empty` | `map.is_empty()` → `bool`              |                                                |
-| `keys`     | `map.keys()` → `[str]`                 |                                                |
-| `values`   | `map.values()` → `[value]`             |                                                |
-| `has`      | `map.has(key)` → `bool`                |                                                |
-| `get_key`  | `map.get_key(key, default?)` → `value` |                                                |
-| `entries`  | `map.entries()` → `[[key, value]]`     |                                                |
-| `insert`   | `map.insert(key, value)` → `map`       | **Mutating.**                                  |
+| Method     | Signature                              | Description   |
+| ---------- | -------------------------------------- | ------------- |
+| `len`      | `map.len()` → `num`                    |               |
+| `is_empty` | `map.is_empty()` → `bool`              |               |
+| `keys`     | `map.keys()` → `[str]`                 |               |
+| `values`   | `map.values()` → `[value]`             |               |
+| `has`      | `map.has(key)` → `bool`                |               |
+| `get_key`  | `map.get_key(key, default?)` → `value` |               |
+| `entries`  | `map.entries()` → `[[key, value]]`     |               |
+| `insert`   | `map.insert(key, value)` → `map`       | **Mutating.** |
 
 ### Number Methods
 
-| Method   | Signature              | Description                |
-| -------- | ---------------------- | -------------------------- |
-| `abs`    | `num.abs()` → `num`    |                            |
-| `floor`  | `num.floor()` → `num`  |                            |
-| `ceil`   | `num.ceil()` → `num`   |                            |
-| `round`  | `num.round()` → `num`  |                            |
-| `to_str` | `num.to_str()` → `str` |                            |
+| Method   | Signature              | Description |
+| -------- | ---------------------- | ----------- |
+| `abs`    | `num.abs()` → `num`    |             |
+| `floor`  | `num.floor()` → `num`  |             |
+| `ceil`   | `num.ceil()` → `num`   |             |
+| `round`  | `num.round()` → `num`  |             |
+| `to_str` | `num.to_str()` → `str` |             |
 
 ### Bytes Methods
 
-| Method        | Signature                         | Description                                |
-| ------------- | --------------------------------- | ------------------------------------------ |
-| `len`         | `b.len()` → `num`                 |                                            |
-| `to_hex`      | `b.to_hex()` → `str`              | Hex-encodes the buffer.                    |
-| `to_str`      | `b.to_str()` → `str`              | Interprets as UTF-8 string.                |
-| `slice`       | `b.slice(start, end?)` → `bytes`  | Byte indices.                              |
-| `concat`      | `b.concat(other)` → `bytes`       | New concatenated buffer.                   |
-| `starts_with` | `b.starts_with(prefix)` → `bool`  |                                            |
+| Method        | Signature                        | Description                 |
+| ------------- | -------------------------------- | --------------------------- |
+| `len`         | `b.len()` → `num`                |                             |
+| `to_hex`      | `b.to_hex()` → `str`             | Hex-encodes the buffer.     |
+| `to_str`      | `b.to_str()` → `str`             | Interprets as UTF-8 string. |
+| `slice`       | `b.slice(start, end?)` → `bytes` | Byte indices.               |
+| `concat`      | `b.concat(other)` → `bytes`      | New concatenated buffer.    |
+| `starts_with` | `b.starts_with(prefix)` → `bool` |                             |
 
 ---
 
@@ -290,12 +290,25 @@ queue.count(topic)            // num
 
 ```ryo
 config storage { driver: "local", path: "./storage" }
+config storage assets {
+  driver: "s3"
+  endpoint: env("S3_ENDPOINT", "http://127.0.0.1:9000")
+  bucket: env("S3_BUCKET", "app-assets")
+  region: env("S3_REGION", "us-east-1")
+  access_key: env("S3_ACCESS_KEY", "minioadmin")
+  secret_key: env("S3_SECRET_KEY", "minioadmin")
+  path_style: true
+  prefix: "uploads"
+}
 
 storage.read(path)
 storage.write(path, content)
 storage.exists(path)
+storage.list(path)
 storage.delete(path)
 ```
+
+`driver: "s3"` is MinIO-compatible. The API is the same as local storage; only the config fields change.
 
 ### mail
 
@@ -317,34 +330,34 @@ See [Mail Service](17-mail-service.md).
 
 These are not functions but language constructs:
 
-| Construct                                                 | Description                                                              |
-| --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `server { ... }`                                          | HTTP server with routes, state, lifecycle hooks.                         |
-| `get / post / put / patch / delete / head / options`      | HTTP route declarations.                                                 |
-| `ws "/path" (ctx) { on open; on text(msg); ... }`         | WebSocket route.                                                         |
-| `get sse "/path" heartbeat Ns events: E { ... }`          | SSE route.                                                               |
-| `static "/dir"`                                           | Static file serving.                                                     |
-| `with { timeout, max_body, cors, csrf, auth, headers, middleware }` | Per-route config block.                                      |
-| `middleware Name(req) { next() }`                         | Named middleware.                                                        |
-| `provide Name { ... }`                                    | Provider / DI extractor.                                                 |
-| `group "/prefix" { use ...; ... }`                        | Scoped route group with inherited middleware.                            |
-| `event Name { ...; on (e) { } on (e) where ... }`         | Event declaration with inline handlers.                                  |
-| `emit EventName { ... }`                                  | Fire an event (async in server, sync elsewhere).                         |
-| `schedule { every Ns => emit ...; cron "…" => emit ... }` | Time-driven triggers.                                                    |
-| `store Name { let; query ...; action ... }`               | In-memory stateful store.                                                |
-| `resource name { start { } stop(v) { } }`                 | Startup/shutdown-scoped resource.                                        |
+| Construct                                                           | Description                                                     |
+| ------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `server { ... }`                                                    | HTTP server with routes, state, lifecycle hooks.                |
+| `get / post / put / patch / delete / head / options`                | HTTP route declarations.                                        |
+| `ws "/path" (ctx) { on open; on text(msg); ... }`                   | WebSocket route.                                                |
+| `get sse "/path" heartbeat Ns events: E { ... }`                    | SSE route.                                                      |
+| `static "/dir"`                                                     | Static file serving.                                            |
+| `with { timeout, max_body, cors, csrf, auth, headers, middleware }` | Per-route config block.                                         |
+| `middleware Name(req) { next() }`                                   | Named middleware.                                               |
+| `provide Name { ... }`                                              | Provider / DI extractor.                                        |
+| `group "/prefix" { use ...; ... }`                                  | Scoped route group with inherited middleware.                   |
+| `event Name { ...; on (e) { } on (e) where ... }`                   | Event declaration with inline handlers.                         |
+| `emit EventName { ... }`                                            | Fire an event (async in server, sync elsewhere).                |
+| `schedule { every Ns => emit ...; cron "…" => emit ... }`           | Time-driven triggers.                                           |
+| `store Name { let; query ...; action ... }`                         | In-memory stateful store.                                       |
+| `resource name { start { } stop(v) { } }`                           | Startup/shutdown-scoped resource.                               |
 | `on start / listening / shutdown / drained / stop / reload / error` | Server lifecycle hooks.                                         |
-| `config <kind> [<name>] { ... }`                          | Backing-service declaration.                                             |
-| `client Name { base: "..."; get foo("/path") { } }`       | Typed HTTP client.                                                       |
-| `interface Name { method() -> T }`                        | Interface with optional default methods.                                 |
-| `type T { field: Type }`                                  | Typed record for validation.                                             |
-| `struct T { field: Type }`                                | Named data type with fields, methods, optional ORM `model { }`.          |
-| `test "name" { assert ... }`                              | Test case.                                                               |
-| `fixture Name { ... }`                                    | Reusable test data block.                                                |
-| `html { }` / `stream { }` / `parallel { }` / `parallel(...)` | Block expressions.                                                   |
-| `match value { ... }`                                     | Pattern matching.                                                        |
-| `memo fn name(...) { ... }`                               | Memoized function.                                                       |
-| `trace "name" { ... }`                                    | Observability span.                                                      |
-| `sh$"cmd {var}"` / `shell { ... }`                        | Shell command execution.                                                 |
-| `defer { cleanup }`                                       | Runs on scope exit.                                                      |
-| `throw value`                                             | Throws a value catchable by `catch`.                                     |
+| `config <kind> [<name>] { ... }`                                    | Backing-service declaration.                                    |
+| `client Name { base: "..."; get foo("/path") { } }`                 | Typed HTTP client.                                              |
+| `interface Name { method() -> T }`                                  | Interface with optional default methods.                        |
+| `type T { field: Type }`                                            | Typed record for validation.                                    |
+| `struct T { field: Type }`                                          | Named data type with fields, methods, optional ORM `model { }`. |
+| `test "name" { assert ... }`                                        | Test case.                                                      |
+| `fixture Name { ... }`                                              | Reusable test data block.                                       |
+| `html { }` / `stream { }` / `parallel { }` / `parallel(...)`        | Block expressions.                                              |
+| `match value { ... }`                                               | Pattern matching.                                               |
+| `memo fn name(...) { ... }`                                         | Memoized function.                                              |
+| `trace "name" { ... }`                                              | Observability span.                                             |
+| `sh$"cmd {var}"` / `shell { ... }`                                  | Shell command execution.                                        |
+| `defer { cleanup }`                                                 | Runs on scope exit.                                             |
+| `throw value`                                                       | Throws a value catchable by `catch`.                            |

@@ -2,7 +2,7 @@
   "name": "ryo-language-tools",
   "displayName": "Ryo Language Tools",
   "description": "Full language support for .ryo files — syntax highlighting, formatting, snippets, outline, hover docs, and color theme.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "ryo-lang",
   "engines": {
     "vscode": "^1.86.0"
@@ -51,6 +51,65 @@
         "language": "ryo",
         "scopeName": "source.ryo",
         "path": "./syntaxes/ryo.tmLanguage.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "ryo",
+        "scopes": {
+          "keyword": [
+            "keyword.control.ryo",
+            "keyword.other.ryo"
+          ],
+          "function": [
+            "entity.name.function.ryo"
+          ],
+          "function.declaration": [
+            "entity.name.function.ryo"
+          ],
+          "variable": [
+            "variable.other.ryo"
+          ],
+          "variable.readonly": [
+            "variable.other.constant.ryo",
+            "variable.other.ryo"
+          ],
+          "parameter": [
+            "variable.parameter.ryo"
+          ],
+          "property": [
+            "variable.other.property.ryo"
+          ],
+          "type": [
+            "entity.name.type.ryo"
+          ],
+          "struct": [
+            "entity.name.type.struct.ryo"
+          ],
+          "enumMember": [
+            "variable.other.enummember.ryo",
+            "constant.language.ryo"
+          ],
+          "namespace": [
+            "entity.name.namespace.ryo"
+          ],
+          "decorator": [
+            "entity.name.decorator.ryo",
+            "support.type.ryo"
+          ],
+          "string": [
+            "string.quoted.double.ryo"
+          ],
+          "number": [
+            "constant.numeric.ryo"
+          ],
+          "comment": [
+            "comment.line.ryo"
+          ],
+          "operator": [
+            "keyword.operator.ryo"
+          ]
+        }
       }
     ],
     "snippets": [

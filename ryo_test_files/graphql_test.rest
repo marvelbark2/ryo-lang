@@ -1,0 +1,189 @@
+### ─── GraphQL End-to-End Tests (loader-focused) ─────────────
+### Companion: ryo_test_files/graphql_test.ryo
+### Run server: cargo run -- run ryo_test_files/graphql_test.ryo
+### Then execute requests with REST Client.
+
+@host = http://127.0.0.1:8080
+
+
+### 0) Health check
+GET {{host}}/health
+
+
+### 1) Scalars from section-block query
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ health version }" }
+
+
+### 2) Base users list (resolver-block literal)
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ users { id name email } }" }
+
+### 2b) Nested object resolution: User.posts is loader-backed via self.id
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ users { id name email posts { id title body } } }" }
+
+
+### 3) Loader-backed field: comments_by_user(u1)
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ comments_by_user(user_id: \"u1\") { id body author { name } } }" }
+
+
+### 4) Loader-backed field: comments_by_user(u2)
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ comments_by_user(user_id: \"u2\") { id body author { name } } }" }
+
+
+### 5) Loader-backed field: posts_by_user(u1)
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ posts_by_user(user_id: \"u1\") { id title author { name } } }" }
+
+
+### 6) Combined query: literal resolver + loader in same operation
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ users { id name } comments_by_user(user_id: \"u1\") { body } }" }
+
+
+### 7) Loader key not found => empty list
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ comments_by_user(user_id: \"u404\") { id body } }" }
+
+
+### 8) Mutation with arguments
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "mutation { add_comment(post_id: \"p1\", body: \"Yo\") { id body author { name } } }" }
+
+
+### 9) Scalar mutation
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "mutation { ping }" }
+
+
+### 10) Named operation + operationName
+POST {{host}}/graphql
+Content-Type: application/json
+
+{
+  "query": "query A { comments_by_user(user_id: \"u1\") { id } } query B { posts_by_user(user_id: \"u2\") { id } }",
+  "operationName": "B"
+}
+
+
+### 11) Batch request
+POST {{host}}/graphql
+Content-Type: application/json
+
+[
+  { "query": "{ health }" },
+  { "query": "{ comments_by_user(user_id: \"u1\") { id } }" },
+  { "query": "{ posts_by_user(user_id: \"u2\") { title } }" }
+]
+
+
+### 12) Error: unknown field
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ wat }" }
+
+
+### 13) Error: unknown argument on loader-backed field
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ comments_by_user(user_id: \"u1\", wat: 1) { id } }" }
+
+
+### 14) GET query works
+GET {{host}}/graphql?query=%7B%20health%20%7D
+
+
+### 15) GET mutation rejected (405)
+GET {{host}}/graphql?query=mutation%20%7B%20ping%20%7D
+
+
+### 16) Duplicate query parameter rejected
+GET {{host}}/graphql?query=%7Bhealth%7D&query=%7Bversion%7D
+
+
+### 17) Unsupported media type rejected (415)
+POST {{host}}/graphql
+Content-Type: application/vnd.attacker+json
+
+{ "query": "{ health }" }
+
+
+### 18) Empty query field
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "" }
+
+
+### 19) Empty batch
+POST {{host}}/graphql
+Content-Type: application/json
+
+[]
+
+
+### 20) PUT rejected (405)
+PUT {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ health }" }
+
+
+### 21) CORS preflight
+OPTIONS {{host}}/graphql
+Origin: https://example.com
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: content-type
+
+
+### 22) Introspection: __typename at root
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ __typename }" }
+
+
+### 23) Introspection: __schema types
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ __schema { queryType { name } types { kind name } } }" }
+
+
+### 24) Introspection: __type lookup for User
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "{ __type(name: \"User\") { kind name fields { name } } }" }
+
+
+### 25) Subscriptions over HTTP rejected (E-GQL-060)
+POST {{host}}/graphql
+Content-Type: application/json
+
+{ "query": "subscription { ping }" }

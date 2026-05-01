@@ -1,0 +1,14 @@
+# Auto-provisioned dashboard folder for ryo-ops.
+# Grafana watches /var/lib/grafana/dashboards and loads any .json file found.
+
+apiVersion: 1
+
+providers:
+  - name: Ryo Ops
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

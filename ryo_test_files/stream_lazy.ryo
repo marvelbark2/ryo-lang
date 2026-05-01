@@ -31,7 +31,7 @@ fn small() {
 }
 
 stream fn server_stats() {
-  while true {
+  loop {
     emit { cpu: math.random(), ram: math.random() }
     sleep(1000) // sleep for 1 second
   }
@@ -64,13 +64,13 @@ server {
 
   get "/fibs_map" {
     let now = clock()
-    let result = fibs() |> map(x => x * 2) |> take(10)
+    let result = fibs() |> map(x => x * 2) |> take(40) |> last()
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
 
   get "/stats/live" {
-    let stats_stream = server_stats()
+    let stats_stream = server_stats() |> take(5)
     return json(stats_stream)  // Ryo will stream this response as items are emitted
   }
 

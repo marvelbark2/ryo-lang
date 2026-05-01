@@ -1,11 +1,11 @@
 fn fib(n) {
-  if n <= 1 {
-    return n
+  if n < 2 {
+    return 1
   }
   return fib(n - 1) + fib(n - 2)
 }
 
-memo fn fib_memo(n) { 
+memo fn fib_memo(n) {
   if n <= 1 {
     return n
   }
@@ -42,14 +42,14 @@ fn fib_stream() {
 fn fib_fast(n: int) {
   let a = 0
   let b = 1
-  
+
   // Ryo Range Loop: 0..n exclusive
   for i in range(0, n) {
     let temp = a
     a = b
     b = temp + b
   }
-  
+
   return a
 }
 
@@ -99,19 +99,19 @@ server {
 
   get "/fib_stream" {
     let now = clock()
-    let result = fib_stream() |> take(40)
+    let result = fib_stream() |> take(40) |> last()
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
 
   get "/fib_stream_v2" {
     let now = clock()
-    let result = fib_stream_v2() |> take(40)
+    let result = fib_stream_v2() |> take(40) |> last()
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }
 
-   get "/fib_stream_test" {
+  get "/fib_stream_test" {
     let now = clock()
     let result = fib_stream_v2()
     let elapsed = clock() - now

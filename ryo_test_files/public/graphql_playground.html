@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="user-scalable=no, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, minimal-ui">
+    <title>GraphQL Playground</title>
+    
+    <!-- Official GraphQL Playground CSS from jsDelivr CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/graphql-playground-react@1.7.28/build/static/css/index.min.css" />
+    <link rel="shortcut icon" href="https://cdn.jsdelivr.net/npm/graphql-playground-react@1.7.28/build/favicon.png" />
+    
+    <!-- Google Fonts for typography -->
+    <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,400,600,700|Source+Code+Pro:400,700" rel="stylesheet"/>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Open Sans', sans-serif;
+            background: #f5f5f5;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            position: relative;
+            z-index: 100;
+        }
+        
+        .header-content {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        .header h1 {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .header h1::before {
+            content: "🚀";
+            font-size: 28px;
+        }
+        
+        .endpoint-controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .endpoint-input-group {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            gap: 10px;
+        }
+        
+        .endpoint-input-group input {
+            flex: 1;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            font-family: 'Source Code Pro', monospace;
+            background: rgba(255, 255, 255, 0.95);
+            color: #333;
+        }
+        
+        .endpoint-input-group input::placeholder {
+            color: #999;
+        }
+        
+        .endpoint-input-group input:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3);
+        }
+        
+        .btn-connect {
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.25);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+        
+        .btn-connect:hover {
+            background: rgba(255, 255, 255, 0.35);
+            border-color: rgba(255, 255, 255, 0.7);
+        }
+        
+        .btn-connect:active {
+            transform: scale(0.98);
+        }
+        
+        .preset-endpoints {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 10px;
+        }
+        
+        .preset-endpoints label {
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.8);
+            margin-right: 8px;
+            display: flex;
+            align-items: center;
+        }
+        
+        .preset-btn {
+            padding: 6px 12px;
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s ease;
+        }
+        
+        .preset-btn:hover {
+            background: rgba(255, 255, 255, 0.25);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+        
+        .playground-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        #root {
+            flex: 1;
+            overflow: hidden;
+        }
+        
+        .status-message {
+            padding: 12px 20px;
+            background: #fff3cd;
+            color: #856404;
+            border-bottom: 1px solid #ffeaa7;
+            font-size: 13px;
+            display: none;
+        }
+        
+        .status-message.show {
+            display: block;
+        }
+        
+        .status-message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border-bottom-color: #f5c6cb;
+        }
+        
+        .status-message.success {
+            background: #d4edda;
+            color: #155724;
+            border-bottom-color: #c3e6cb;
+        }
+        
+        @media (max-width: 768px) {
+            .header {
+                padding: 15px;
+            }
+            
+            .header h1 {
+                font-size: 18px;
+            }
+            
+            .endpoint-input-group {
+                flex-direction: column;
+                min-width: 100%;
+            }
+            
+            .preset-endpoints {
+                justify-content: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="playground-container">
+        <div class="header">
+            <div class="header-content">
+                <h1>GraphQL Playground</h1>
+                <div class="endpoint-controls">
+                    <div class="endpoint-input-group">
+                        <input 
+                            type="url" 
+                            id="endpoint-input" 
+                            placeholder="Enter GraphQL endpoint URL (e.g., https://api.example.com/graphql)"
+                            value="https://countries.trevorblades.com/graphql"
+                        />
+                        <button class="btn-connect" onclick="connectToEndpoint()">Connect</button>
+                    </div>
+                </div>
+                <div class="preset-endpoints">
+                    <label>Presets:</label>
+                    <button class="preset-btn" onclick="setEndpoint('https://countries.trevorblades.com/graphql')">Countries API</button>
+                    <button class="preset-btn" onclick="setEndpoint('https://api.spacex.land/graphql/')">SpaceX API</button>
+                    <button class="preset-btn" onclick="setEndpoint('https://swapi-graphql.herokuapp.com/')">Star Wars API</button>
+                    <button class="preset-btn" onclick="setEndpoint('https://graphql.anilist.co/')">AniList API</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="status-message" id="status-message"></div>
+        
+        <div id="root">
+            <!-- GraphQL Playground will be initialized here -->
+        </div>
+    </div>
+
+    <!-- Official GraphQL Playground middleware from jsDelivr CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/graphql-playground-react@1.7.28/build/static/js/middleware.min.js"></script>
+
+    <script>
+        /**
+         * Initialize GraphQL Playground with the given endpoint
+         * @param {string} endpoint - The GraphQL endpoint URL
+         */
+        function initializePlayground(endpoint) {
+            try {
+                // Clear the root element
+                const rootElement = document.getElementById('root');
+                rootElement.innerHTML = '';
+                
+                // Validate endpoint URL
+                try {
+                    new URL(endpoint);
+                } catch (e) {
+                    showStatus('Invalid URL format. Please enter a valid GraphQL endpoint URL.', 'error');
+                    return;
+                }
+                
+                // Wait for the middleware to be ready
+                if (typeof GraphQLPlayground === 'undefined') {
+                    showStatus('GraphQL Playground is loading... Please try again in a moment.', 'warning');
+                    return;
+                }
+                
+                // Initialize the playground
+                GraphQLPlayground.init(rootElement, {
+                    endpoint: endpoint,
+                    subscriptionEndpoint: endpoint.replace(/^http/, 'ws'),
+                    settings: {
+                        'editor.fontSize': 12,
+                        'editor.fontFamily': '"Source Code Pro", monospace',
+                        'prettier.printWidth': 80,
+                    }
+                });
+                
+                showStatus(`Connected to: ${endpoint}`, 'success');
+            } catch (error) {
+                console.error('Error initializing GraphQL Playground:', error);
+                showStatus('Failed to initialize GraphQL Playground: ' + error.message, 'error');
+            }
+        }
+
+        /**
+         * Connect to a new endpoint
+         */
+        function connectToEndpoint() {
+            const endpointInput = document.getElementById('endpoint-input');
+            const endpoint = endpointInput.value.trim();
+            
+            if (!endpoint) {
+                showStatus('Please enter a GraphQL endpoint URL.', 'error');
+                endpointInput.focus();
+                return;
+            }
+            
+            initializePlayground(endpoint);
+        }
+
+        /**
+         * Set endpoint from preset button
+         * @param {string} endpoint - The endpoint URL
+         */
+        function setEndpoint(endpoint) {
+            document.getElementById('endpoint-input').value = endpoint;
+            connectToEndpoint();
+        }
+
+        /**
+         * Show status message
+         * @param {string} message - The message to display
+         * @param {string} type - The message type ('warning', 'error', 'success')
+         */
+        function showStatus(message, type = 'warning') {
+            const statusElement = document.getElementById('status-message');
+            statusElement.textContent = message;
+            statusElement.className = `status-message show ${type}`;
+            
+            // Auto-hide success messages after 3 seconds
+            if (type === 'success') {
+                setTimeout(() => {
+                    statusElement.classList.remove('show');
+                }, 3000);
+            }
+        }
+
+        /**
+         * Initialize on page load
+         */
+        window.addEventListener('load', function() {
+            // Give the middleware script time to load
+            setTimeout(() => {
+                const defaultEndpoint = document.getElementById('endpoint-input').value;
+                initializePlayground(defaultEndpoint);
+            }, 500);
+        });
+
+        /**
+         * Handle Enter key in endpoint input
+         */
+        document.addEventListener('DOMContentLoaded', function() {
+            const endpointInput = document.getElementById('endpoint-input');
+            endpointInput.addEventListener('keypress', function(event) {
+                if (event.key === 'Enter') {
+                    connectToEndpoint();
+                }
+            });
+        });
+    </script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"f0f03d0605bf45f1a3b17cf7d5e6861f","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>

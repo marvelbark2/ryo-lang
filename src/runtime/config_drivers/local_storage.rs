@@ -78,3 +78,16 @@ pub async fn list(base: &str, dir_path: &str) -> Result<Value, String> {
 
     Ok(Value::list(entries))
 }
+
+pub async fn write_stream(base: &str, file_path: &str) -> Result<tokio::fs::File, String> {
+    let path = resolve_path(base, file_path);
+    // Create parent directories if needed
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("storage.write_stream: failed to create directories: {}", e))?;
+    }
+    tokio::fs::File::create(&path)
+        .await
+        .map_err(|e| format!("storage.write_stream('{}') failed: {}", file_path, e))
+}

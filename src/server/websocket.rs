@@ -203,6 +203,221 @@ fn accept_key(key: &str) -> String {
     tungstenite::handshake::derive_accept_key(key.as_bytes())
 }
 
+// ── GQ9.6: graphql-ws (graphql-transport-ws) upgrade handler ────────────────
+
+/// Handle a WebSocket upgrade for a GraphQL endpoint using the
+/// graphql-transport-ws protocol (graphql-ws).
+pub async fn handle_graphql_ws_upgrade(
+    req: hyper::Request<hyper::body::Incoming>,
+    decl: crate::compiler::ast::GraphqlDecl,
+    _bridge: Option<crate::server::graphql_exec::GraphqlExecBridge>,
+) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
+    use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, UPGRADE};
+
+    let ws_protocol = req.headers()
+        .get("sec-websocket-protocol")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+
+    let key = req
+        .headers()
+        .get(SEC_WEBSOCKET_KEY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let accept = accept_key(&key);
+    let on_upgrade = hyper::upgrade::on(req);
+    let decl = Arc::new(decl);
+
+    tokio::spawn({
+        let decl = decl.clone();
+        async move {
+            match on_upgrade.await {
+                Ok(upgraded) => {
+                    let ws = tokio_tungstenite::WebSocketStream::from_raw_socket(
+                        hyper_util::rt::TokioIo::new(upgraded),
+                        tungstenite::protocol::Role::Server,
+                        None,
+                    )
+                    .await;
+                    drive_graphql_ws(ws, decl).await;
+                }
+                Err(e) => eprintln!("[graphql-ws] upgrade error: {e}"),
+            }
+        }
+    });
+
+    let mut builder = hyper::Response::builder()
+        .status(hyper::StatusCode::SWITCHING_PROTOCOLS)
+        .header(UPGRADE, "websocket")
+        .header(CONNECTION, "Upgrade")
+        .header(SEC_WEBSOCKET_ACCEPT, accept);
+    if ws_protocol.contains("graphql-transport-ws") {
+        builder = builder.header("sec-websocket-protocol", "graphql-transport-ws");
+    }
+    builder
+        .body(
+            http_body_util::Full::new(bytes::Bytes::new())
+                .map_err(|n| match n {})
+                .boxed(),
+        )
+        .unwrap_or_else(|_| {
+            hyper::Response::builder()
+                .status(hyper::StatusCode::INTERNAL_SERVER_ERROR)
+                .body(
+                    http_body_util::Full::new(bytes::Bytes::from("graphql-ws upgrade failed"))
+                        .map_err(|n| match n {})
+                        .boxed(),
+                )
+                .unwrap()
+        })
+}
+
+/// Main connection loop for graphql-transport-ws.
+/// Uses `execute_request` (sync) via `spawn_blocking` to avoid Send issues
+/// with the async executor.
+async fn drive_graphql_ws(
+    ws: tokio_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>,
+    decl: Arc<crate::compiler::ast::GraphqlDecl>,
+) {
+    use crate::server::graphql_exec;
+    let (mut sink, mut stream) = ws.split();
+    let timeout = tokio::time::Duration::from_secs(10);
+
+    // Wait for connection_init with timeout.
+    let init_result = tokio::time::timeout(timeout, async {
+        while let Some(msg) = stream.next().await {
+            match msg {
+                Ok(tungstenite::Message::Text(text)) => {
+                    if let Ok(graphql_exec::GraphqlWsMessage::ConnectionInit { .. }) =
+                        graphql_exec::parse_graphql_ws_message(&text)
+                    {
+                        return true;
+                    }
+                }
+                Ok(tungstenite::Message::Close(_)) | Err(_) => return false,
+                _ => {}
+            }
+        }
+        false
+    })
+    .await;
+
+    match init_result {
+        Ok(true) => {
+            let ack = graphql_exec::graphql_ws_connection_ack();
+            let _ = sink.send(tungstenite::Message::Text(ack.into())).await;
+        }
+        _ => {
+            let _ = sink
+                .send(tungstenite::Message::Close(Some(CloseFrame {
+                    code: CloseCode::Protocol,
+                    reason: "Connection initialization timeout".into(),
+                })))
+                .await;
+            return;
+        }
+    }
+
+    while let Some(msg) = stream.next().await {
+        match msg {
+            Ok(tungstenite::Message::Text(text)) => {
+                match graphql_exec::parse_graphql_ws_message(&text) {
+                    Ok(graphql_exec::GraphqlWsMessage::Subscribe {
+                        id,
+                        query,
+                        variables,
+                        operation_name,
+                    }) => {
+                        let decl_ref = decl.clone();
+                        let frames = tokio::task::spawn_blocking(move || {
+                            graphql_ws_subscribe_sync(
+                                &decl_ref,
+                                &id,
+                                &query,
+                                variables.as_ref(),
+                                operation_name.as_deref(),
+                            )
+                        })
+                        .await
+                        .unwrap_or_default();
+                        for frame in frames {
+                            if sink
+                                .send(tungstenite::Message::Text(frame.into()))
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    Ok(graphql_exec::GraphqlWsMessage::Complete { .. }) => {}
+                    Ok(graphql_exec::GraphqlWsMessage::Ping { payload }) => {
+                        let pong = graphql_exec::graphql_ws_pong(payload.as_ref());
+                        let _ = sink.send(tungstenite::Message::Text(pong.into())).await;
+                    }
+                    Ok(graphql_exec::GraphqlWsMessage::Pong { .. }) => {}
+                    Ok(graphql_exec::GraphqlWsMessage::ConnectionInit { .. }) => {
+                        let _ = sink
+                            .send(tungstenite::Message::Close(Some(CloseFrame {
+                                code: CloseCode::Protocol,
+                                reason: "Too many initialisation requests".into(),
+                            })))
+                            .await;
+                        return;
+                    }
+                    Err(e) => {
+                        eprintln!("[graphql-ws] bad message: {}", e);
+                    }
+                }
+            }
+            Ok(tungstenite::Message::Close(_)) | Err(_) => break,
+            Ok(tungstenite::Message::Ping(data)) => {
+                let _ = sink.send(tungstenite::Message::Pong(data)).await;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Sync helper for graphql-ws subscribe — runs `execute_request` (no async executor needed).
+fn graphql_ws_subscribe_sync(
+    decl: &crate::compiler::ast::GraphqlDecl,
+    id: &str,
+    query: &str,
+    variables: Option<&serde_json::Map<String, serde_json::Value>>,
+    operation_name: Option<&str>,
+) -> Vec<String> {
+    use crate::server::graphql_exec;
+    let request = crate::server::graphql::GraphqlHttpRequest {
+        query: query.to_string(),
+        operation_name: operation_name.map(|s| s.to_string()),
+        variables: variables.cloned(),
+    };
+    let result = graphql_exec::execute_request(decl, &request);
+
+    let has_errors = result
+        .get("errors")
+        .and_then(|e| e.as_array())
+        .is_some_and(|a| !a.is_empty());
+    let has_data = result.get("data").is_some();
+
+    if has_errors && !has_data {
+        let errors = result
+            .get("errors")
+            .and_then(|e| e.as_array())
+            .cloned()
+            .unwrap_or_default();
+        vec![graphql_exec::graphql_ws_error(id, &errors)]
+    } else {
+        vec![
+            graphql_exec::graphql_ws_next(id, &result),
+            graphql_exec::graphql_ws_complete(id),
+        ]
+    }
+}
+
 // ── Sink type alias ───────────────────────────────────────────
 
 type Sink = futures_util::stream::SplitSink<

@@ -1,0 +1,27 @@
+app: app.ryo
+name: ryo-ops
+
+bind:
+  host: 127.0.0.1
+  port: 443
+
+tls:
+  enabled: true
+  default:
+    cert: certs/cert.pem
+    key: certs/key.pem
+
+runtime:
+  workers: auto
+  request_timeout: 15s
+  read_timeout: 10s
+  write_timeout: 15s
+  idle_timeout: 60s
+  graceful_timeout: 30s
+
+logging:
+  level: info
+  format: json
+  destination: stdout
+
+env_file: .env

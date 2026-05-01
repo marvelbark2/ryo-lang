@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use crate::runtime::value::{GcCell, RcStr, ResourceDef, Value};
+use crate::runtime::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
 
 // ── Pool / query configuration defaults ───────────────────────
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS: u64 = 5_000; // 5 seconds before 503
@@ -777,7 +777,7 @@ async fn sqlite_open(args: &[Value]) -> Result<Value, String> {
     };
 
     Ok(Value::resource(ResourceDef {
-        type_name: "Database".into(),
+        kind: ResourceKind::SqliteDatabase,
         fields: GcCell::new(fields),
         handle: Arc::new(Mutex::new(Some(
             Box::new(DbHandle { pool }) as Box<dyn std::any::Any + Send>
@@ -827,7 +827,7 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
         let mut fields = HashMap::new();
         fields.insert(Arc::from("sql"), Value::str(&sql));
         return Some(Ok(Value::resource(ResourceDef {
-            type_name: "Statement".into(),
+            kind: ResourceKind::SqliteStatement,
             fields: GcCell::new(fields),
             handle: Arc::new(Mutex::new(Some(
                 Box::new(StmtHandle { pool, sql }) as Box<dyn std::any::Any + Send>
@@ -875,7 +875,7 @@ fn sqlite_prepare(args: &[Value]) -> Option<Result<Value, String>> {
     }
 
     Some(Ok(Value::resource(ResourceDef {
-        type_name: "Statement".into(),
+        kind: ResourceKind::SqliteStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(Mutex::new(Some(Box::new(FastStmtHandle {
             raw_stmt,
@@ -1169,7 +1169,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
         {
             let rows = all_fast_cursor(fast, &params)?;
             return Ok(Value::resource(ResourceDef {
-                type_name: "Cursor".into(),
+                kind: ResourceKind::SqliteCursor,
                 fields: GcCell::new(HashMap::new()),
                 handle: Arc::new(Mutex::new(Some(
                     Box::new(CursorHandle { rows }) as Box<dyn std::any::Any + Send>
@@ -1191,7 +1191,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
         let value_rows: VecDeque<HashMap<RcStr, Value>> =
             rows?.into_iter().map(send_row_to_map).collect();
         return Ok(Value::resource(ResourceDef {
-            type_name: "Cursor".into(),
+            kind: ResourceKind::SqliteCursor,
             fields: GcCell::new(HashMap::new()),
             handle: Arc::new(Mutex::new(Some(
                 Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
@@ -1215,7 +1215,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
         inner_res.into_iter().map(send_row_to_map).collect();
 
     Ok(Value::resource(ResourceDef {
-        type_name: "Cursor".into(),
+        kind: ResourceKind::SqliteCursor,
         fields: GcCell::new(HashMap::new()),
         handle: Arc::new(Mutex::new(Some(
             Box::new(CursorHandle { rows: value_rows }) as Box<dyn std::any::Any + Send>,
@@ -1426,7 +1426,7 @@ pub async fn config_transaction(
     fields.insert(Arc::from("db_path"), Value::str(db_path));
 
     Ok(Value::resource(ResourceDef {
-        type_name: "Transaction".into(),
+        kind: ResourceKind::SqliteTransaction,
         fields: GcCell::new(fields),
         handle: Arc::new(Mutex::new(Some(Box::new(TxHandle {
             conn,

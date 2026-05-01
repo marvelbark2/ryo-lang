@@ -2,81 +2,113 @@
 // Defines a client pointing at a public test API
 
 client JsonPlaceholder {
-    base: "https://jsonplaceholder.typicode.com"
+  base: "https://jsonplaceholder.typicode.com"
 
-    headers {
-        "Accept": "application/json"
-    }
+  headers {
+    "Accept": "application/json"
+  }
 
-    get getPost("/posts/{id}") {
-        params: {
-            id: number
-        }
+  get getPost("/posts/{id}") {
+    params: {
+      id: number
     }
+  }
 
-    get listPosts("/posts") {
-        query: {
-            _limit: number?
-        }
+  get listPosts("/posts") {
+    query: {
+      _limit: number?
     }
+  }
 
-    post createPost("/posts") {
-        body: {
-            title: string
-            body: string
-            userId: number
-        }
+  post createPost("/posts") {
+    body: {
+      title: string
+      body: string
+      userId: number
     }
+  }
+}
+
+client TextPlaceholder {
+  base: "https://doesnt-exist-fefrzfzfe.com"
+  get getText("/api") {
+    query: {
+      type: string
+      paras: number
+      format: string
+    }
+  }
+}
+
+
+fn render_error(e) {
+  return {
+    success: false,
+    error: e.message
+  }
 }
 
 server {
-    // Test: named endpoint with path params
-    get "/test-get-post" {
-        let post = JsonPlaceholder.getPost({ params: { id: 1 } })
-        json(post)
-    }
+  // Test: named endpoint with path params
+  get "/test-get-post" {
+    let post = JsonPlaceholder.getPost({ params: { id: 1 } })
+    json(post)
+  }
 
-    // Test: named endpoint with query params
-    get "/test-list-posts" {
-        let posts = JsonPlaceholder.listPosts({ query: { _limit: 2 } })
-        json(posts)
-    }
+  // Test: named endpoint with query params
+  get "/test-list-posts" {
+    let posts = JsonPlaceholder.listPosts({ query: { _limit: 2 } })
+    json(posts)
+  }
 
-    // Test: named endpoint with body
-    get "/test-create-post" {
-        let result = JsonPlaceholder.createPost({
-            body: {
-                title: "Test Title",
-                body: "Test Body",
-                userId: 1
-            }
-        })
-        json(result)
-    }
+  // Test: named endpoint with body
+  get "/test-create-post" {
+    let result = JsonPlaceholder.createPost( {
+        body: {
+          title: "Test Title",
+          body: "Test Body",
+          userId: 1
+        }
+    })
+    json(result)
+  }
 
-    // Test: dynamic verb method
-    get "/test-dynamic-get" {
-        let post = JsonPlaceholder.get("/posts/1")
-        json(post)
-    }
+  // Test: dynamic verb method
+  get "/test-dynamic-get" {
+    let post = JsonPlaceholder.get("/posts/1")
+    json(post)
+  }
 
-    // Test: dynamic verb with options
-    get "/test-dynamic-post" {
-        let result = JsonPlaceholder.post("/posts", {
-            body: {
-                title: "Dynamic",
-                body: "Created dynamically",
-                userId: 42
-            }
-        })
-        json(result)
-    }
+  // Test: dynamic verb with options
+  get "/test-dynamic-post" {
+    let result = JsonPlaceholder.post("/posts", {
+        body: {
+          title: "Dynamic",
+          body: "Created dynamically",
+          userId: 42
+        }
+    })
+    json(result)
+  }
 
-    // Test: fetch fallback
-    get "/test-fetch" {
-        let result = JsonPlaceholder.fetch("/posts/1", {
-            method: "GET"
-        })
-        json(result)
+  // Test: fetch fallback
+  get "/test-fetch" {
+    let result = JsonPlaceholder.fetch("/posts/1", {
+        method: "GET"
+    })
+    json(result)
+  }
+
+  get "/test-text-placeholder" {
+    let reqParams = {
+      query: {
+        type: "all-meat",
+        paras: 3,
+        format: "text"
+      }
     }
+    let result = TextPlaceholder.getText(reqParams) catch (e) => render_error(e)
+
+    return json(result)
+  }
 }
