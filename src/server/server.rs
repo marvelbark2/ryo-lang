@@ -147,6 +147,12 @@ struct PrebuiltResponse {
 /// session, while still reclaiming abandoned sockets.
 const CONN_LIFETIME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Maximum time to wait for in-flight requests to complete during graceful
+/// shutdown.  After the accept loop stops and worker channels are dropped,
+/// we wait up to this duration for workers to finish.  Workers exit as soon
+/// as they have no in-flight connections (no fixed sleep).
+const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Maximum concurrent TCP connections per worker thread.
 const MAX_CONNS_PER_WORKER: usize = 1024;
 
@@ -1526,15 +1532,20 @@ pub async fn serve(
                     ExprKind::Str(s) => Some(s.clone()),
                     ExprKind::Call(callee, args) => {
                         if let ExprKind::Ident(fn_name) = &callee.kind {
-                            if matches!(fn_name.as_str(), "env" | "secret") {
-                                let key = args.first().and_then(|a| {
-                                    if let ExprKind::Str(s) = &a.kind {
-                                        Some(s.clone())
-                                    } else {
-                                        None
-                                    }
-                                })?;
+                            let key = args.first().and_then(|a| {
+                                if let ExprKind::Str(s) = &a.kind {
+                                    Some(s.clone())
+                                } else {
+                                    None
+                                }
+                            })?;
+                            if fn_name.as_str() == "env" {
                                 return std::env::var(&key).ok();
+                            }
+                            if fn_name.as_str() == "secret" {
+                                return crate::runtime::builtins::secrets::resolve(&key)
+                                    .ok()
+                                    .flatten();
                             }
                         }
                         None
@@ -1957,14 +1968,15 @@ pub async fn serve(
     ));
 
     // Periodic cleanup of stale rate-limiter entries (every 2 min).
-    if rate_limiter.is_some() {
-        let rl = rate_limiter.clone();
-        std::thread::spawn(move || {
+    // Uses a tokio task that terminates cleanly when the runtime shuts down.
+    if let Some(ref rl) = rate_limiter {
+        let rl = Arc::clone(rl);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(120));
+            interval.tick().await; // first tick fires immediately, skip it
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(120));
-                if let Some(ref limiter) = rl {
-                    limiter.cleanup();
-                }
+                interval.tick().await;
+                rl.cleanup();
             }
         });
     }
@@ -2092,6 +2104,7 @@ pub async fn serve(
     // Channels carry (TcpStream, peer IpAddr).
     let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
         Vec::with_capacity(num_workers);
+    let mut worker_handles: Vec<std::thread::JoinHandle<()>> = Vec::with_capacity(num_workers);
 
     for worker_id in 0..num_workers {
         let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, std::net::IpAddr)>(1024);
@@ -2101,7 +2114,7 @@ pub async fn serve(
         let event_bus = event_bus.clone();
         let tls_state = tls_state.clone();
 
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name(format!("ryo-worker-{worker_id}"))
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
@@ -2118,11 +2131,10 @@ pub async fn serve(
                         .max_buf_size(64 * 1024)
                         .pipeline_flush(true);
 
+                    let max_conns = ctx.server_config.max_conns_per_worker;
                     // Per-worker semaphore: limits concurrent connections
                     // to prevent fd exhaustion under sustained load.
-                    let conn_sem = std::sync::Arc::new(tokio::sync::Semaphore::new(
-                        ctx.server_config.max_conns_per_worker,
-                    ));
+                    let conn_sem = std::sync::Arc::new(tokio::sync::Semaphore::new(max_conns));
 
                     while let Some((std_stream, peer_ip)) = rx.recv().await {
                         let permit = match conn_sem.clone().try_acquire_owned() {
@@ -2293,12 +2305,17 @@ pub async fn serve(
                             drop(permit);
                         });
                     }
-                    // Channel closed (shutdown). Give in-flight connections
-                    // time to drain — spawn_local tasks are still polled.
-                    tokio::time::sleep(conn_lifetime_timeout).await;
+                    // Channel closed (shutdown). Wait for all in-flight connections
+                    // to complete by acquiring all permits (blocks until released).
+                    let _ = tokio::time::timeout(
+                        conn_lifetime_timeout,
+                        conn_sem.acquire_many(max_conns as u32),
+                    )
+                    .await;
                 });
             })
             .expect("failed to spawn worker thread");
+        worker_handles.push(handle);
     }
 
     // ── Shutdown signal ──────────────────────────────────────────────
@@ -2406,10 +2423,20 @@ pub async fn serve(
     }
 
     if options.verbose {
-        eprintln!("Waiting up to {CONN_LIFETIME_TIMEOUT:?} for in-flight requests...");
+        eprintln!("Waiting up to {DRAIN_TIMEOUT:?} for in-flight requests...");
     }
 
-    tokio::time::sleep(CONN_LIFETIME_TIMEOUT).await;
+    // Join worker threads with a timeout — workers exit as soon as all their
+    // in-flight connections complete (no fixed sleep).
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, async {
+        tokio::task::spawn_blocking(move || {
+            for handle in worker_handles {
+                let _ = handle.join();
+            }
+        })
+        .await
+    })
+    .await;
 
     // ── Lifecycle: on drained handlers (non-fatal) ───────────────────
     for handler in program
@@ -3168,17 +3195,9 @@ async fn handle_sse(
         .body(StreamBody::new(body_stream).boxed())
         .unwrap_or_else(|_| Response::new(Full::from("SSE error").boxed()));
 
-    // Clean up heartbeat when the response stream ends
-    if let Some(handle) = heartbeat_handle {
-        // The heartbeat will stop naturally when frame_tx is dropped (tx.send fails)
-        // but we also abort it explicitly for immediate cleanup.
-        tokio::spawn(async move {
-            // Wait a bit then abort — the heartbeat detects tx closure itself,
-            // but this is a safety net.
-            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-            handle.abort();
-        });
-    }
+    // Heartbeat self-terminates when the client disconnects (frame_rx dropped
+    // → tx.send returns Err → loop breaks). No safety-net timer needed.
+    drop(heartbeat_handle);
 
     response
 }
@@ -5974,6 +5993,7 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
         ExprKind::Null
         | ExprKind::Bool(_)
         | ExprKind::Number(_)
+        | ExprKind::Duration(_)
         | ExprKind::Str(_)
         | ExprKind::Ident(_) => false,
         ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
@@ -6010,6 +6030,7 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
                     CatchHandler::Arrow(_, fallback) => expr_uses_deferred_html(fallback),
                 }
         }
+        ExprKind::ForceThrow(inner) => expr_uses_deferred_html(inner),
         ExprKind::Lambda(_, body) => expr_uses_deferred_html(body),
         ExprKind::Match { value, arms } => {
             expr_uses_deferred_html(value)
@@ -6347,6 +6368,10 @@ async fn normalize_value_to_http(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Cannot return an upload value as HTTP response; use upload.save() or upload.bytes",
         ),
+        ValueKind::Duration(n) => {
+            let s = crate::runtime::value::format_duration(n);
+            text_response(StatusCode::OK, &s)
+        }
     }
 }
 

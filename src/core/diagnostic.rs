@@ -157,6 +157,9 @@ fn hint_for_semantic_error(err: &SemanticError) -> Option<String> {
         EmitOutsideSse => Some(
             "SSE emission only works in routes declared with the 'sse' modifier: `get sse \"/stream\" { emit value }`.".into(),
         ),
+        UncaughtThrowable => Some(
+            "wrap throwable calls with `catch(err) => ...` (or `catch(err) { ... }`) before returning from routes/handlers.".into(),
+        ),
     }
 }
 

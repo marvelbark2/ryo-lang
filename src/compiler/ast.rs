@@ -1477,6 +1477,8 @@ pub enum ExprKind {
     Null,
     Bool(bool),
     Number(f64),
+    /// Duration literal — nanoseconds as signed i64.
+    Duration(i64),
     Str(String),
     InterpolatedStr(Vec<Expr>),
 
@@ -1527,6 +1529,15 @@ pub enum ExprKind {
     /// `html { <tag>...</tag> }` — server-side HTML block
     Html(Vec<HtmlNode>),
 
+    /// `expr!` — force-throw bypass.
+    ///
+    /// Suppresses the `UncaughtThrowable` *compiler* error for the inner
+    /// expression and emits a yellow warning instead.  At runtime the inner
+    /// expression is evaluated normally — if it throws the error still
+    /// propagates.  Use this as an explicit "I know what I'm doing" escape
+    /// hatch, not as a substitute for proper `catch` handling.
+    ForceThrow(Box<Expr>),
+
     /// `trace "Name" { body }` — lexically-scoped tracing span
     TraceBlock {
         name: Box<Expr>,
@@ -1552,6 +1563,7 @@ pub enum Pattern {
     Null,
     Bool(bool),
     Number(f64),
+    Duration(i64),
     Str(String),
     IStr(String),
 }

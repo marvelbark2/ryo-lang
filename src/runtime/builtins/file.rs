@@ -1,3 +1,4 @@
+use crate::runtime::protocol::FileOpenMode;
 use crate::runtime::value::{GcCell, ResourceDef, ResourceKind, Value};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -109,16 +110,26 @@ fn file_open(args: &[Value]) -> Option<Result<Value, String>> {
         .unwrap_or("r")
         .to_string();
 
-    let handle: FileHandle = match mode.as_str() {
-        "r" => match std::fs::File::open(&path) {
+    let open_mode = match FileOpenMode::parse(&mode) {
+        Some(m) => m,
+        None => {
+            return Some(Err(format!(
+                "__file_open: unknown mode \"{mode}\", use: {}",
+                FileOpenMode::supported_list()
+            )));
+        }
+    };
+
+    let handle: FileHandle = match open_mode {
+        FileOpenMode::Read => match std::fs::File::open(&path) {
             Ok(f) => FileHandle::Reader(BufReader::new(f)),
             Err(e) => return Some(Err(format!("open(\"{path}\"): {e}"))),
         },
-        "w" => match std::fs::File::create(&path) {
+        FileOpenMode::Write => match std::fs::File::create(&path) {
             Ok(f) => FileHandle::Writer(f),
             Err(e) => return Some(Err(format!("open(\"{path}\"): {e}"))),
         },
-        "a" => match std::fs::OpenOptions::new()
+        FileOpenMode::Append => match std::fs::OpenOptions::new()
             .append(true)
             .create(true)
             .open(&path)
@@ -126,11 +137,6 @@ fn file_open(args: &[Value]) -> Option<Result<Value, String>> {
             Ok(f) => FileHandle::Writer(f),
             Err(e) => return Some(Err(format!("open(\"{path}\"): {e}"))),
         },
-        m => {
-            return Some(Err(format!(
-                "__file_open: unknown mode \"{m}\", use \"r\", \"w\", or \"a\""
-            )));
-        }
     };
 
     let mut fields = HashMap::new();

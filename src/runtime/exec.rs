@@ -3,6 +3,11 @@ use super::control::RuntimeControl;
 use super::env::Env;
 use super::functions::FunctionRegistry;
 use super::jit::{JitContext, JitFnPtr};
+use super::protocol::{
+    CacheDriver, ConfigKind, DatabaseDriver, DatabaseMethod, MailMethod, MetricKind, QueueDriver,
+    StorageDriver, TelemetryLogLevel, TelemetryNamespace, TelemetryTraceMethod,
+    UploadHashAlgorithm, WsSocketMethod,
+};
 use super::value::{
     GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, ResourceKind, StreamDef, StructInstance,
     Value,
@@ -3323,6 +3328,7 @@ impl Executor {
             Null => Ok(Value::null()),
             Bool(b) => Ok(Value::bool_(*b)),
             Number(n) => Ok(Value::number(*n)),
+            Duration(nanos) => Ok(Value::duration(*nanos)),
             Str(s) => Ok(Value::str(s.as_str())),
 
             InterpolatedStr(exprs) => {
@@ -3388,14 +3394,14 @@ impl Executor {
                 }
 
                 // 5) Telemetry namespaces: trace, metric, log
-                if matches!(name.as_str(), "trace" | "metric" | "log") {
+                if let Some(ns) = TelemetryNamespace::parse(name.as_str()) {
                     use crate::runtime::value::ResourceDef;
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(name));
-                    let telemetry_kind = match name.as_str() {
-                        "trace" => ResourceKind::TelemetryNsTrace,
-                        "metric" => ResourceKind::TelemetryNsMetric,
-                        _ => ResourceKind::TelemetryNsLog,
+                    let telemetry_kind = match ns {
+                        TelemetryNamespace::Trace => ResourceKind::TelemetryNsTrace,
+                        TelemetryNamespace::Metric => ResourceKind::TelemetryNsMetric,
+                        TelemetryNamespace::Log => ResourceKind::TelemetryNsLog,
                     };
                     return Ok(Value::resource(ResourceDef {
                         kind: telemetry_kind,
@@ -3435,6 +3441,16 @@ impl Executor {
                     }));
                 }
 
+                // 7c) Duration namespace: duration (for duration.from_seconds() etc.)
+                if name.as_str() == "duration" {
+                    use crate::runtime::value::ResourceDef;
+                    return Ok(Value::resource(ResourceDef {
+                        kind: ResourceKind::DurationNs,
+                        fields: crate::runtime::value::GcCell::new(HashMap::new()),
+                        handle: Arc::new(std::sync::Mutex::new(None)),
+                    }));
+                }
+
                 // 8) Config service namespaces: database, cache, queue, storage, secrets
                 //    Resolves to a ConfigServiceNs resource with the kind name.
                 if crate::runtime::config_registry::has_kind(name) {
@@ -3457,10 +3473,17 @@ impl Executor {
                 let v = self.eval_expr(rhs).await?;
                 match op {
                     UnOp::Not => Ok(Value::bool_(!truthy(&v))),
-                    UnOp::Neg => match v.as_number() {
-                        Some(n) => Ok(Value::number(-n)),
-                        None => Err(RuntimeControl::Error("Unary '-' expects number".into())),
-                    },
+                    UnOp::Neg => {
+                        if let Some(n) = v.as_duration_nanos() {
+                            return Ok(Value::duration(-n));
+                        }
+                        match v.as_number() {
+                            Some(n) => Ok(Value::number(-n)),
+                            None => Err(RuntimeControl::Error(
+                                "Unary '-' expects number or duration".into(),
+                            )),
+                        }
+                    }
                 }
             }
 
@@ -3595,6 +3618,10 @@ impl Executor {
                     Ok(l)
                 }
             }
+
+            // `expr!` — force-throw bypass: at runtime just evaluate the inner expression
+            // transparently; the `!` is a compile-time-only annotation.
+            ForceThrow(inner) => self.eval_expr(inner).await,
 
             Catch(inner, handler) => match self.eval_expr(inner).await {
                 Ok(v) => Ok(v),
@@ -3879,6 +3906,7 @@ impl Executor {
                         Pattern::Wildcard => false,
                         Pattern::Bool(x) => val.as_bool() == Some(*x),
                         Pattern::Number(n) => val.as_number() == Some(*n),
+                        Pattern::Duration(n) => val.as_duration_nanos() == Some(*n),
                         Pattern::Str(s) => val.as_str_val() == Some(s.as_str()),
                         Pattern::Null => val.is_null(),
                         Pattern::IStr(s) => val.as_str_val() == Some(s.as_str()),
@@ -4102,6 +4130,7 @@ impl Executor {
                     "html" => val.as_html().is_some(),
                     "resource" => val.as_resource().is_some(),
                     "store" => val.as_store().is_some(),
+                    "duration" => val.as_duration_nanos().is_some(),
                     name => {
                         // Check struct instance type name
                         if let Some(si) = val.as_struct_instance() {
@@ -4702,6 +4731,18 @@ impl Executor {
             )));
         }
 
+        // Duration instance methods
+        if let Some(nanos) = receiver.as_duration_nanos() {
+            return dispatch_duration_method(nanos, method_name, args);
+        }
+
+        // Duration namespace (static constructors): duration.from_seconds(5) etc.
+        if let Some(res) = receiver.as_resource() {
+            if res.kind == ResourceKind::DurationNs {
+                return dispatch_duration_ns_method(method_name, args);
+            }
+        }
+
         // Store method dispatch: state.counter.increment()
         if let Some(store) = receiver.as_store() {
             return self.dispatch_store_method(store, method_name, args).await;
@@ -4852,7 +4893,10 @@ impl Executor {
             && map.contains_key(&Arc::<str>::from("id"))
         {
             // room_size returns a value directly (not a fire-and-forget action)
-            if method_name == "room_size" || method_name == "roomSize" {
+            if matches!(
+                WsSocketMethod::parse(method_name),
+                Some(WsSocketMethod::RoomSize)
+            ) {
                 let room = args.first().map(|v| v.stringify()).unwrap_or_default();
                 let count = self.room_size_fn.as_ref().map(|f| f(&room)).unwrap_or(0);
                 return Ok(Value::number(count as f64));
@@ -4869,16 +4913,14 @@ impl Executor {
             match res.kind {
                 // trace.set_attribute(key, val) / trace.add_event(name, data) / trace.set_status(status)
                 ResourceKind::TelemetryNsTrace => {
-                    let builtin_name = match method_name {
-                        "set_attribute" => "__telemetry_active_set_attribute",
-                        "add_event" => "__telemetry_active_add_event",
-                        "set_status" => "__telemetry_active_set_status",
-                        other => {
-                            return Err(RuntimeControl::Error(format!(
-                                "trace namespace has no method '{other}'"
-                            )));
-                        }
-                    };
+                    let method = TelemetryTraceMethod::parse(method_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "trace namespace has no method '{method_name}'. \
+                             Use: {}",
+                            TelemetryTraceMethod::supported_list()
+                        ))
+                    })?;
+                    let builtin_name = method.as_builtin();
                     return call_builtin(builtin_name, args)
                         .await
                         .ok_or_else(|| {
@@ -4895,15 +4937,17 @@ impl Executor {
                         .and_then(|v| v.as_str_val())
                         .map(|s| s.to_string())
                         .unwrap_or_default();
-                    let handle_kind = match method_name {
-                        "counter" => ResourceKind::MetricCounter,
-                        "histogram" => ResourceKind::MetricHistogram,
-                        "gauge" => ResourceKind::MetricGauge,
-                        other => {
-                            return Err(RuntimeControl::Error(format!(
-                                "metric namespace has no method '{other}'"
-                            )));
-                        }
+                    let kind = MetricKind::parse(method_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "metric namespace has no method '{method_name}'. \
+                             Use: {}",
+                            MetricKind::supported_list()
+                        ))
+                    })?;
+                    let handle_kind = match kind {
+                        MetricKind::Counter => ResourceKind::MetricCounter,
+                        MetricKind::Histogram => ResourceKind::MetricHistogram,
+                        MetricKind::Gauge => ResourceKind::MetricGauge,
                     };
                     let mut fields = HashMap::new();
                     fields.insert(Arc::from("name"), Value::str(&metric_name));
@@ -4916,18 +4960,14 @@ impl Executor {
 
                 // log.info(msg, data) / log.warn(...) / log.error(...) / log.debug(...)
                 ResourceKind::TelemetryNsLog => {
-                    let level = match method_name {
-                        "info" => "info",
-                        "warn" => "warn",
-                        "error" => "error",
-                        "debug" => "debug",
-                        other => {
-                            return Err(RuntimeControl::Error(format!(
-                                "log namespace has no method '{other}'"
-                            )));
-                        }
-                    };
-                    let mut log_args = vec![Value::str(level)];
+                    let log_level = TelemetryLogLevel::parse(method_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "log namespace has no method '{method_name}'. \
+                             Use: {}",
+                            TelemetryLogLevel::supported_list()
+                        ))
+                    })?;
+                    let mut log_args = vec![Value::str(log_level.as_str())];
                     log_args.extend_from_slice(args);
                     return call_builtin("__telemetry_log", &log_args)
                         .await
@@ -5083,18 +5123,19 @@ impl Executor {
                 // `mail` resolves to a MailNs resource; method calls are lowered here.
                 ResourceKind::MailNs => {
                     let config_name = "default".to_string();
-                    let builtin = match method_name {
-                        "send" => "__mail_send",
-                        "enqueue" => "__mail_enqueue",
-                        "clear_sent" => "__mail_clear_sent",
-                        other => {
-                            return Err(RuntimeControl::Error(format!(
-                                "mail namespace has no method '{other}'. \
-                                 Use mail.send(msg), mail.enqueue(msg), or mail.clear_sent()."
-                            )));
-                        }
+                    let method = MailMethod::parse(method_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "mail namespace has no method '{method_name}'. \
+                             Use: {}",
+                            MailMethod::supported_list()
+                        ))
+                    })?;
+                    let builtin = match method {
+                        MailMethod::Send => "__mail_send",
+                        MailMethod::Enqueue => "__mail_enqueue",
+                        MailMethod::ClearSent => "__mail_clear_sent",
                     };
-                    let full_args = if builtin == "__mail_clear_sent" {
+                    let full_args = if method == MailMethod::ClearSent {
                         vec![]
                     } else {
                         let mut a = vec![Value::str(&config_name)];
@@ -5116,19 +5157,20 @@ impl Executor {
                             .and_then(|v| v.as_str_val().map(|s| s.to_string()))
                             .unwrap_or_else(|| "default".to_string())
                     };
-                    let builtin = match method_name {
-                        "send" => "__mail_send",
-                        "enqueue" => "__mail_enqueue",
-                        "clear_sent" => "__mail_clear_sent",
-                        other => {
-                            return Err(RuntimeControl::Error(format!(
-                                "mail client '{}' has no method '{other}'. \
-                                 Use .send(msg), .enqueue(msg), or .clear_sent().",
-                                config_name
-                            )));
-                        }
+                    let method = MailMethod::parse(method_name).ok_or_else(|| {
+                        RuntimeControl::Error(format!(
+                            "mail client '{}' has no method '{method_name}'. \
+                             Use: {}",
+                            config_name,
+                            MailMethod::supported_list()
+                        ))
+                    })?;
+                    let builtin = match method {
+                        MailMethod::Send => "__mail_send",
+                        MailMethod::Enqueue => "__mail_enqueue",
+                        MailMethod::ClearSent => "__mail_clear_sent",
                     };
-                    let full_args = if builtin == "__mail_clear_sent" {
+                    let full_args = if method == MailMethod::ClearSent {
                         vec![]
                     } else {
                         let mut a = vec![Value::str(&config_name)];
@@ -5576,11 +5618,18 @@ impl Executor {
             "hash" => {
                 use sha1::Sha1;
                 use sha2::{Digest, Sha256};
-                let algo = args
+                let algo_str = args
                     .first()
                     .and_then(|v| v.as_str_val())
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| "sha256".to_string());
+                let algo = UploadHashAlgorithm::parse(&algo_str).ok_or_else(|| {
+                    RuntimeControl::Error(format!(
+                        "upload.hash(): unsupported algorithm '{}'. Supported: {}",
+                        algo_str,
+                        UploadHashAlgorithm::supported_list()
+                    ))
+                })?;
 
                 let mut reader = upload
                     .source
@@ -5588,8 +5637,8 @@ impl Executor {
                     .map_err(|e| RuntimeControl::Error(format!("upload.hash(): {e}")))?;
                 let mut buf = [0u8; 8192];
 
-                match algo.as_str() {
-                    "sha256" => {
+                match algo {
+                    UploadHashAlgorithm::Sha256 => {
                         use std::io::Read;
                         let mut hasher = Sha256::new();
                         loop {
@@ -5603,7 +5652,7 @@ impl Executor {
                         }
                         Ok(Value::str(&hex::encode(hasher.finalize())))
                     }
-                    "sha1" => {
+                    UploadHashAlgorithm::Sha1 => {
                         use std::io::Read;
                         let mut hasher = Sha1::new();
                         loop {
@@ -5617,9 +5666,6 @@ impl Executor {
                         }
                         Ok(Value::str(&hex::encode(hasher.finalize())))
                     }
-                    other => Err(RuntimeControl::Error(format!(
-                        "upload.hash(): unsupported algorithm '{other}'. Supported: sha256, sha1"
-                    ))),
                 }
             }
 
@@ -5672,17 +5718,23 @@ impl Executor {
                             "upload.save_storage(): storage '{config_name}' is not registered"
                         ))
                     })?;
-                let driver = svc.driver().unwrap_or("local").to_string();
+                let driver_str = svc.driver().unwrap_or("local");
+                let driver = StorageDriver::parse(driver_str).ok_or_else(|| {
+                    RuntimeControl::Error(format!(
+                        "upload.save_storage(): driver '{}' is not supported. Currently supported: local, s3, minio",
+                        driver_str
+                    ))
+                })?;
 
-                match driver.as_str() {
-                    "local" => {
+                match driver {
+                    StorageDriver::Local => {
                         let base_path = svc.get_str("path").unwrap_or("./storage").to_string();
                         let final_path = std::path::PathBuf::from(&base_path).join(&key);
                         stream_upload_to_path(upload, &final_path, "upload.save_storage()")
                             .await
                             .map(|_| Value::str(&key))
                     }
-                    "s3" | "minio" => {
+                    StorageDriver::S3 | StorageDriver::Minio => {
                         // S3 has no streaming put in this driver yet — materialize.
                         let buf = upload.source.read_all().map_err(|e| {
                             RuntimeControl::Error(format!("upload.save_storage(): {e}"))
@@ -5692,9 +5744,9 @@ impl Executor {
                             .map_err(RuntimeControl::Error)?;
                         Ok(Value::str(&key))
                     }
-                    other => Err(RuntimeControl::Error(format!(
-                        "upload.save_storage(): driver '{other}' is not supported. \
-                         Currently supported: local, s3, minio"
+                    _ => Err(RuntimeControl::Error(format!(
+                        "upload.save_storage(): driver '{}' is not supported. Currently supported: local, s3, minio",
+                        driver_str
                     ))),
                 }
             }
@@ -5726,14 +5778,26 @@ impl Executor {
             ))
         })?;
 
-        match kind {
-            "database" => Self::dispatch_database_method(&svc, config_name, method, args).await,
-            "cache" => Self::dispatch_cache_method(&svc, config_name, method, args).await,
-            "queue" => Self::dispatch_queue_method(&svc, config_name, method, args).await,
-            "storage" => Self::dispatch_storage_method(&svc, config_name, method, args).await,
-            other => Err(RuntimeControl::Error(format!(
-                "Config kind '{other}' has no built-in methods. \
+        let kind_enum = ConfigKind::parse(kind).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Config kind '{kind}' has no built-in methods. \
                  Use a custom driver or check the kind name."
+            ))
+        })?;
+
+        match kind_enum {
+            ConfigKind::Database => {
+                Self::dispatch_database_method(&svc, config_name, method, args).await
+            }
+            ConfigKind::Cache => Self::dispatch_cache_method(&svc, config_name, method, args).await,
+            ConfigKind::Queue => Self::dispatch_queue_method(&svc, config_name, method, args).await,
+            ConfigKind::Storage => {
+                Self::dispatch_storage_method(&svc, config_name, method, args).await
+            }
+            ConfigKind::Mail | ConfigKind::Secrets => Err(RuntimeControl::Error(format!(
+                "Config kind '{}' has no built-in methods. \
+                 Use a custom driver or check the kind name.",
+                kind_enum.as_str()
             ))),
         }
     }
@@ -5755,7 +5819,20 @@ impl Executor {
             Value::null()
         }
 
-        let driver = svc.driver().unwrap_or("sqlite");
+        let driver_str = svc.driver().unwrap_or("sqlite");
+        let driver = DatabaseDriver::parse(driver_str).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Unknown database driver '{}'. Supported: {}",
+                driver_str,
+                DatabaseDriver::supported_list()
+            ))
+        })?;
+        let method_enum = DatabaseMethod::parse(method).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "database '{config_name}' has no method '{method}'. Available: {}",
+                DatabaseMethod::supported_list()
+            ))
+        })?;
 
         // Helper: extract (sql, params) from args.
         fn parse_sql_and_params(
@@ -5775,7 +5852,7 @@ impl Executor {
         }
 
         // Audit: reject `pool { ... }` block on sqlite (no connection pool concept).
-        if driver == "sqlite" && svc.blocks.iter().any(|(n, _, _)| n == "pool") {
+        if driver == DatabaseDriver::Sqlite && svc.blocks.iter().any(|(n, _, _)| n == "pool") {
             return Err(RuntimeControl::Error(format!(
                 "E-DB-005: config database '{config_name}' uses driver='sqlite' but \
                  declares a `pool {{ ... }}` block. SQLite uses a single connection — \
@@ -5784,15 +5861,15 @@ impl Executor {
         }
 
         match driver {
-            "sqlite" => {
+            DatabaseDriver::Sqlite => {
                 let db_path = svc
                     .get_str("path")
                     .or_else(|| svc.get_str("url"))
                     .unwrap_or(":memory:");
                 let query_timeout_ms = svc.get_num("query_timeout_ms");
 
-                match method {
-                    "query" => {
+                match method_enum {
+                    DatabaseMethod::Query => {
                         let (sql, params) = parse_sql_and_params(args, "query")?;
                         crate::runtime::builtins::db::sqlite::config_query(
                             config_name,
@@ -5804,7 +5881,7 @@ impl Executor {
                         .await
                         .map_err(RuntimeControl::Error)
                     }
-                    "query_one" => {
+                    DatabaseMethod::QueryOne => {
                         let (sql, params) = parse_sql_and_params(args, "query_one")?;
                         let rows = crate::runtime::builtins::db::sqlite::config_query(
                             config_name,
@@ -5817,7 +5894,7 @@ impl Executor {
                         .map_err(RuntimeControl::Error)?;
                         Ok(first_row_or_null(rows))
                     }
-                    "execute" | "exec" => {
+                    DatabaseMethod::Execute => {
                         let (sql, params) = parse_sql_and_params(args, method)?;
                         crate::runtime::builtins::db::sqlite::config_execute(
                             config_name,
@@ -5829,27 +5906,25 @@ impl Executor {
                         .await
                         .map_err(RuntimeControl::Error)
                     }
-                    "transaction" => crate::runtime::builtins::db::sqlite::config_transaction(
-                        config_name,
-                        db_path,
-                        query_timeout_ms,
-                    )
-                    .await
-                    .map_err(RuntimeControl::Error),
-                    other => Err(RuntimeControl::Error(format!(
-                        "database '{config_name}' has no method '{other}'. \
-                         Available: query, query_one, execute, exec, transaction"
-                    ))),
+                    DatabaseMethod::Transaction => {
+                        crate::runtime::builtins::db::sqlite::config_transaction(
+                            config_name,
+                            db_path,
+                            query_timeout_ms,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)
+                    }
                 }
             }
-            "postgres" => match method {
-                "query" => {
+            DatabaseDriver::Postgres => match method_enum {
+                DatabaseMethod::Query => {
                     let (sql, params) = parse_sql_and_params(args, "query")?;
                     crate::runtime::builtins::db::postgres::config_query(svc, &sql, &params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
-                "query_one" => {
+                DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
                     let rows =
                         crate::runtime::builtins::db::postgres::config_query(svc, &sql, &params)
@@ -5857,28 +5932,26 @@ impl Executor {
                             .map_err(RuntimeControl::Error)?;
                     Ok(first_row_or_null(rows))
                 }
-                "execute" | "exec" => {
+                DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
                     crate::runtime::builtins::db::postgres::config_execute(svc, &sql, &params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
-                "transaction" => crate::runtime::builtins::db::postgres::config_transaction(svc)
-                    .await
-                    .map_err(RuntimeControl::Error),
-                other => Err(RuntimeControl::Error(format!(
-                    "database '{config_name}' (postgres) has no method '{other}'. \
-                     Available: query, query_one, execute, exec, transaction"
-                ))),
+                DatabaseMethod::Transaction => {
+                    crate::runtime::builtins::db::postgres::config_transaction(svc)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
             },
-            "mysql" => match method {
-                "query" => {
+            DatabaseDriver::Mysql => match method_enum {
+                DatabaseMethod::Query => {
                     let (sql, params) = parse_sql_and_params(args, "query")?;
                     crate::runtime::builtins::db::mysql::config_query(svc, &sql, &params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
-                "query_one" => {
+                DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
                     let rows =
                         crate::runtime::builtins::db::mysql::config_query(svc, &sql, &params)
@@ -5886,23 +5959,18 @@ impl Executor {
                             .map_err(RuntimeControl::Error)?;
                     Ok(first_row_or_null(rows))
                 }
-                "execute" | "exec" => {
+                DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
                     crate::runtime::builtins::db::mysql::config_execute(svc, &sql, &params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
-                "transaction" => crate::runtime::builtins::db::mysql::config_transaction(svc)
-                    .await
-                    .map_err(RuntimeControl::Error),
-                other => Err(RuntimeControl::Error(format!(
-                    "database '{config_name}' (mysql) has no method '{other}'. \
-                     Available: query, query_one, execute, exec, transaction"
-                ))),
+                DatabaseMethod::Transaction => {
+                    crate::runtime::builtins::db::mysql::config_transaction(svc)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
             },
-            other => Err(RuntimeControl::Error(format!(
-                "Unknown database driver '{other}'. Supported: sqlite, postgres, mysql"
-            ))),
         }
     }
 
@@ -5913,10 +5981,17 @@ impl Executor {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
-        let driver = svc.driver().unwrap_or("memory");
+        let driver_str = svc.driver().unwrap_or("memory");
+        let driver = CacheDriver::parse(driver_str).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Unknown cache driver '{}'. Supported: {}",
+                driver_str,
+                CacheDriver::supported_list()
+            ))
+        })?;
 
         match driver {
-            "memory" => {
+            CacheDriver::Memory => {
                 use crate::runtime::config_drivers::memory_cache;
                 match method {
                     // ── Core CRUD ──
@@ -6145,11 +6220,9 @@ impl Executor {
                     ))),
                 }
             }
-            "redis" | "memcached" => Err(RuntimeControl::Error(format!(
-                "Cache driver '{driver}' is not yet implemented. Currently supported: memory"
-            ))),
-            other => Err(RuntimeControl::Error(format!(
-                "Unknown cache driver '{other}'. Supported: memory, redis, memcached"
+            CacheDriver::Redis | CacheDriver::Memcached => Err(RuntimeControl::Error(format!(
+                "Cache driver '{}' is not yet implemented. Currently supported: memory",
+                driver_str
             ))),
         }
     }
@@ -6161,10 +6234,17 @@ impl Executor {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
-        let driver = svc.driver().unwrap_or("memory");
+        let driver_str = svc.driver().unwrap_or("memory");
+        let driver = QueueDriver::parse(driver_str).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Unknown queue driver '{}'. Supported: {}",
+                driver_str,
+                QueueDriver::supported_list()
+            ))
+        })?;
 
         match driver {
-            "memory" => {
+            QueueDriver::Memory => {
                 use crate::runtime::config_drivers::memory_queue;
 
                 // Helper: extract topic string from first arg
@@ -6334,9 +6414,6 @@ impl Executor {
                     ))),
                 }
             }
-            other => Err(RuntimeControl::Error(format!(
-                "Unknown queue driver '{other}'. Supported: memory"
-            ))),
         }
     }
 
@@ -6347,10 +6424,17 @@ impl Executor {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
-        let driver = svc.driver().unwrap_or("local");
+        let driver_str = svc.driver().unwrap_or("local");
+        let driver = StorageDriver::parse(driver_str).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Unknown storage driver '{}'. Supported: {}",
+                driver_str,
+                StorageDriver::supported_list()
+            ))
+        })?;
 
         match driver {
-            "local" => {
+            StorageDriver::Local => {
                 let base_path = svc.get_str("path").unwrap_or("./storage");
                 match method {
                     "read" => {
@@ -6394,7 +6478,7 @@ impl Executor {
                     ))),
                 }
             }
-            "s3" | "minio" => match method {
+            StorageDriver::S3 | StorageDriver::Minio => match method {
                 "read" => {
                     let file_path = Self::storage_path_arg(args, "read")?;
                     crate::runtime::config_drivers::s3_storage::read(svc, &file_path)
@@ -6430,11 +6514,9 @@ impl Executor {
                     config_name
                 ))),
             },
-            "gcs" | "azure_blob" => Err(RuntimeControl::Error(format!(
-                "Storage driver '{driver}' is not yet implemented. Currently supported: local, s3"
-            ))),
-            other => Err(RuntimeControl::Error(format!(
-                "Unknown storage driver '{other}'. Supported: local, s3, minio, gcs, azure_blob"
+            StorageDriver::Gcs | StorageDriver::AzureBlob => Err(RuntimeControl::Error(format!(
+                "Storage driver '{}' is not yet implemented. Currently supported: local, s3",
+                driver_str
             ))),
         }
     }
@@ -6469,12 +6551,16 @@ impl Executor {
         method: &str,
         args: &[Value],
     ) -> Result<Option<WsAction>, RuntimeControl> {
-        match method {
-            "send" => {
+        let Some(method_kind) = WsSocketMethod::parse(method) else {
+            return Ok(None);
+        };
+
+        match method_kind {
+            WsSocketMethod::Send => {
                 let text = args.first().map(|v| v.stringify()).unwrap_or_default();
                 Ok(Some(WsAction::Send(text)))
             }
-            "send_json" | "sendJson" => {
+            WsSocketMethod::SendJson => {
                 let json_str = args
                     .first()
                     .map(|v| {
@@ -6483,7 +6569,7 @@ impl Executor {
                     .unwrap_or_default();
                 Ok(Some(WsAction::SendJson(json_str)))
             }
-            "close" => {
+            WsSocketMethod::Close => {
                 let code = args
                     .first()
                     .and_then(|v| v.as_number())
@@ -6492,33 +6578,33 @@ impl Executor {
                 let reason = args.get(1).map(|v| v.stringify()).unwrap_or_default();
                 Ok(Some(WsAction::Close(code, reason)))
             }
-            "join" => {
+            WsSocketMethod::Join => {
                 let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
                     RuntimeControl::Error("socket.join() requires room name".into())
                 })?;
                 Ok(Some(WsAction::Join(room)))
             }
-            "leave" => {
+            WsSocketMethod::Leave => {
                 let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
                     RuntimeControl::Error("socket.leave() requires room name".into())
                 })?;
                 Ok(Some(WsAction::Leave(room)))
             }
-            "broadcast" => {
+            WsSocketMethod::Broadcast => {
                 let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
                     RuntimeControl::Error("socket.broadcast() requires room name".into())
                 })?;
                 let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
                 Ok(Some(WsAction::Broadcast(room, msg, false)))
             }
-            "broadcast_all" | "broadcastAll" => {
+            WsSocketMethod::BroadcastAll => {
                 let room = args.first().map(|v| v.stringify()).ok_or_else(|| {
                     RuntimeControl::Error("socket.broadcast_all() requires room name".into())
                 })?;
                 let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
                 Ok(Some(WsAction::Broadcast(room, msg, true)))
             }
-            _ => Ok(None),
+            WsSocketMethod::RoomSize => Ok(None),
         }
     }
 
@@ -6940,8 +7026,270 @@ impl Executor {
     }
 }
 
+// ── Duration method dispatch ─────────────────────────────────────────────────
+
+fn dispatch_duration_method(
+    nanos: i64,
+    method: &str,
+    args: &[Value],
+) -> Result<Value, RuntimeControl> {
+    use crate::runtime::value::format_duration;
+    match method {
+        // Predicates
+        "is_zero" => Ok(Value::bool_(nanos == 0)),
+        "is_positive" => Ok(Value::bool_(nanos > 0)),
+        "is_negative" => Ok(Value::bool_(nanos < 0)),
+        "sign" => Ok(Value::number(nanos.signum() as f64)),
+        "abs" => Ok(Value::duration(nanos.abs())),
+
+        // Float conversions (may be fractional)
+        "in_nanoseconds" => Ok(Value::number(nanos as f64)),
+        "in_microseconds" => Ok(Value::number(nanos as f64 / 1_000.0)),
+        "in_milliseconds" => Ok(Value::number(nanos as f64 / 1_000_000.0)),
+        "in_seconds" => Ok(Value::number(nanos as f64 / 1_000_000_000.0)),
+        "in_minutes" => Ok(Value::number(nanos as f64 / 60_000_000_000.0)),
+        "in_hours" => Ok(Value::number(nanos as f64 / 3_600_000_000_000.0)),
+        "in_days" => Ok(Value::number(nanos as f64 / 86_400_000_000_000.0)),
+
+        // Integer (truncating) conversions
+        "whole_nanoseconds" => Ok(Value::number(nanos as f64)),
+        "whole_microseconds" => Ok(Value::number((nanos / 1_000) as f64)),
+        "whole_milliseconds" => Ok(Value::number((nanos / 1_000_000) as f64)),
+        "whole_seconds" => Ok(Value::number((nanos / 1_000_000_000) as f64)),
+        "whole_minutes" => Ok(Value::number((nanos / 60_000_000_000) as f64)),
+        "whole_hours" => Ok(Value::number((nanos / 3_600_000_000_000) as f64)),
+        "whole_days" => Ok(Value::number((nanos / 86_400_000_000_000) as f64)),
+
+        // Component parts (like time struct fields)
+        "nanoseconds_part" => Ok(Value::number((nanos.abs() % 1_000) as f64)),
+        "microseconds_part" => Ok(Value::number(((nanos.abs() % 1_000_000) / 1_000) as f64)),
+        "milliseconds_part" => Ok(Value::number(
+            ((nanos.abs() % 1_000_000_000) / 1_000_000) as f64,
+        )),
+        "seconds_part" => Ok(Value::number(
+            ((nanos.abs() % 60_000_000_000) / 1_000_000_000) as f64,
+        )),
+        "minutes_part" => Ok(Value::number(
+            ((nanos.abs() % 3_600_000_000_000) / 60_000_000_000) as f64,
+        )),
+        "hours_part" => Ok(Value::number(
+            ((nanos.abs() % 86_400_000_000_000) / 3_600_000_000_000) as f64,
+        )),
+
+        // Rounding (unit = Duration argument)
+        "round" | "floor" | "ceil" | "trunc" => {
+            let unit = args
+                .first()
+                .and_then(|v| v.as_duration_nanos())
+                .unwrap_or(1_000_000_000);
+            if unit == 0 {
+                return Err(RuntimeControl::Error(
+                    "duration.round: unit must be non-zero".into(),
+                ));
+            }
+            let result = match method {
+                "floor" => {
+                    let q = nanos.div_euclid(unit);
+                    q * unit
+                }
+                "ceil" => {
+                    let q = nanos.div_euclid(unit);
+                    let rem = nanos.rem_euclid(unit);
+                    if rem == 0 { q * unit } else { (q + 1) * unit }
+                }
+                "trunc" => (nanos / unit) * unit,
+                _ => {
+                    // round-half-away-from-zero
+                    let q = nanos / unit;
+                    let rem = nanos % unit;
+                    if rem.abs() * 2 >= unit.abs() {
+                        (q + rem.signum()) * unit
+                    } else {
+                        q * unit
+                    }
+                }
+            };
+            Ok(Value::duration(result))
+        }
+
+        // Clamp
+        "clamp" => {
+            let min_ns = args
+                .first()
+                .and_then(|v| v.as_duration_nanos())
+                .ok_or_else(|| {
+                    RuntimeControl::Error("duration.clamp: first arg must be duration (min)".into())
+                })?;
+            let max_ns = args
+                .get(1)
+                .and_then(|v| v.as_duration_nanos())
+                .ok_or_else(|| {
+                    RuntimeControl::Error(
+                        "duration.clamp: second arg must be duration (max)".into(),
+                    )
+                })?;
+            Ok(Value::duration(nanos.clamp(min_ns, max_ns)))
+        }
+
+        // String
+        "to_string" => Ok(Value::str(format_duration(nanos))),
+
+        other => Err(RuntimeControl::Error(format!(
+            "duration has no method '{other}'"
+        ))),
+    }
+}
+
+fn dispatch_duration_ns_method(method: &str, args: &[Value]) -> Result<Value, RuntimeControl> {
+    fn require_num(args: &[Value], method: &str) -> Result<f64, RuntimeControl> {
+        args.first().and_then(|v| v.as_number()).ok_or_else(|| {
+            RuntimeControl::Error(format!("duration.{method}: expected a number argument"))
+        })
+    }
+    match method {
+        "from_nanoseconds" => Ok(Value::duration(require_num(args, method)? as i64)),
+        "from_microseconds" => Ok(Value::duration(
+            (require_num(args, method)? * 1_000.0) as i64,
+        )),
+        "from_milliseconds" => Ok(Value::duration(
+            (require_num(args, method)? * 1_000_000.0) as i64,
+        )),
+        "from_seconds" => Ok(Value::duration(
+            (require_num(args, method)? * 1_000_000_000.0) as i64,
+        )),
+        "from_minutes" => Ok(Value::duration(
+            (require_num(args, method)? * 60_000_000_000.0) as i64,
+        )),
+        "from_hours" => Ok(Value::duration(
+            (require_num(args, method)? * 3_600_000_000_000.0) as i64,
+        )),
+        "from_days" => Ok(Value::duration(
+            (require_num(args, method)? * 86_400_000_000_000.0) as i64,
+        )),
+        "parse" => {
+            let s = args
+                .first()
+                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                .ok_or_else(|| {
+                    RuntimeControl::Error("duration.parse: expected a string argument".into())
+                })?;
+            parse_duration_str(&s)
+        }
+        other => Err(RuntimeControl::Error(format!(
+            "duration.{other}: no such constructor"
+        ))),
+    }
+}
+
+/// Parse a human-readable duration string like "1h30m5s" into nanoseconds.
+fn parse_duration_str(s: &str) -> Result<Value, RuntimeControl> {
+    let s = s.trim();
+    let (s, sign) = if let Some(rest) = s.strip_prefix('-') {
+        (rest, -1i64)
+    } else {
+        (s, 1i64)
+    };
+    let mut total: i64 = 0;
+    let mut rem = s;
+    if rem.is_empty() {
+        return Err(RuntimeControl::Error("duration.parse: empty string".into()));
+    }
+    while !rem.is_empty() {
+        // parse digits (possibly decimal)
+        let num_end = rem.find(|c: char| c.is_alphabetic()).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "duration.parse: expected unit after number in {s:?}"
+            ))
+        })?;
+        let num_str = &rem[..num_end];
+        let value: f64 = num_str.parse().map_err(|_| {
+            RuntimeControl::Error(format!("duration.parse: invalid number {num_str:?}"))
+        })?;
+        rem = &rem[num_end..];
+        // parse unit (1-2 alpha chars)
+        let unit_end = rem.find(|c: char| c.is_ascii_digit()).unwrap_or(rem.len());
+        let unit = &rem[..unit_end];
+        rem = &rem[unit_end..];
+        let ns = match unit {
+            "ns" => value as i64,
+            "us" => (value * 1_000.0) as i64,
+            "ms" => (value * 1_000_000.0) as i64,
+            "s" => (value * 1_000_000_000.0) as i64,
+            "m" => (value * 60_000_000_000.0) as i64,
+            "h" => (value * 3_600_000_000_000.0) as i64,
+            "d" => (value * 86_400_000_000_000.0) as i64,
+            other => {
+                return Err(RuntimeControl::Error(format!(
+                    "duration.parse: unknown unit {other:?}"
+                )));
+            }
+        };
+        total += ns;
+    }
+    Ok(Value::duration(sign * total))
+}
+
 fn eval_binary(op: &BinOp, l: Value, r: Value) -> Result<Value, RuntimeControl> {
     use BinOp::*;
+    // ── Duration arithmetic ────────────────────────────────────────────────────
+    if let (Some(a), Some(b)) = (l.as_duration_nanos(), r.as_duration_nanos()) {
+        return match op {
+            Add => Ok(Value::duration(a + b)),
+            Sub => Ok(Value::duration(a - b)),
+            Mul => Err(RuntimeControl::Error(
+                "Cannot multiply two durations; use duration * number".into(),
+            )),
+            Div => {
+                if b == 0 {
+                    return Err(RuntimeControl::Error(
+                        "Division by zero (duration / duration)".into(),
+                    ));
+                }
+                Ok(Value::number(a as f64 / b as f64))
+            }
+            Mod => {
+                if b == 0 {
+                    return Err(RuntimeControl::Error(
+                        "Division by zero (duration % duration)".into(),
+                    ));
+                }
+                Ok(Value::duration(a % b))
+            }
+            Eq => Ok(Value::bool_(a == b)),
+            Ne => Ok(Value::bool_(a != b)),
+            Lt => Ok(Value::bool_(a < b)),
+            Lte => Ok(Value::bool_(a <= b)),
+            Gt => Ok(Value::bool_(a > b)),
+            Gte => Ok(Value::bool_(a >= b)),
+            And | Or => Err(RuntimeControl::Error(
+                "Logical operators not valid for duration".into(),
+            )),
+        };
+    }
+    if let (Some(a), Some(b)) = (l.as_duration_nanos(), r.as_number()) {
+        return match op {
+            Mul => Ok(Value::duration((a as f64 * b) as i64)),
+            Div => {
+                if b == 0.0 {
+                    return Err(RuntimeControl::Error(
+                        "Division by zero (duration / number)".into(),
+                    ));
+                }
+                Ok(Value::duration((a as f64 / b) as i64))
+            }
+            _ => Err(RuntimeControl::Error(format!(
+                "Operator '{op:?}' not supported between duration and number"
+            ))),
+        };
+    }
+    if let (Some(a), Some(b)) = (l.as_number(), r.as_duration_nanos()) {
+        return match op {
+            Mul => Ok(Value::duration((a * b as f64) as i64)),
+            _ => Err(RuntimeControl::Error(format!(
+                "Operator '{op:?}' not supported between number and duration"
+            ))),
+        };
+    }
     match op {
         Add => {
             if let (Some(a), Some(b)) = (l.as_number(), r.as_number()) {

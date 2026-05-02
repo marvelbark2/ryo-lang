@@ -249,6 +249,7 @@ pub fn compile_fn_expr(
         continue_block: None,
         return_merge: None,
         numeric_locals: HashSet::new(),
+        throw_target: None,
     };
 
     // Compile the function body.
@@ -329,6 +330,10 @@ struct FnCompiler<'a, 'b> {
     return_merge: Option<ir::Block>,
     /// Variables known to hold numeric values (for skipping Add type guards).
     numeric_locals: HashSet<String>,
+    /// Target block when a throw is detected after a call.
+    /// `None` → emit early return (propagate throw to caller).
+    /// `Some(block)` → jump to catch handler block (inside a `catch` expr).
+    throw_target: Option<ir::Block>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -376,9 +381,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Stmt::Return { value, .. } => {
                 let val = self.compile_expr(&value.kind)?;
                 if let Some(merge) = self.return_merge {
-                    self.builder
-                        .ins()
-                        .jump(merge, &[BlockArg::Value(val)]);
+                    self.builder.ins().jump(merge, &[BlockArg::Value(val)]);
                 } else {
                     self.builder.ins().return_(&[val]);
                 }
@@ -427,9 +430,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Stmt::Loop { body, .. } => self.compile_loop(body),
             Stmt::Throw { value, .. } => {
                 let val = self.compile_expr(&value.kind)?;
-                let call = self.builder.ins().call(self.rt.throw, &[self.ctx_ptr, val]);
-                let _discard = self.builder.inst_results(call)[0];
-                self.builder.ins().return_(&[val]);
+                let _call = self.builder.ins().call(self.rt.throw, &[self.ctx_ptr, val]);
+
+                // Route the throw appropriately:
+                if let Some(catch_block) = self.throw_target {
+                    // Inside a catch — jump to the handler.
+                    self.builder.ins().jump(catch_block, &[]);
+                } else if let Some(merge) = self.return_merge {
+                    // Inside an inlined function — jump to return merge.
+                    let null_bits = Value::null().to_bits();
+                    let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+                    self.builder.ins().jump(merge, &[BlockArg::Value(null_val)]);
+                } else {
+                    // Top-level — return from the function.
+                    let null_bits = Value::null().to_bits();
+                    let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+                    self.builder.ins().return_(&[null_val]);
+                }
+
                 let after = self.builder.create_block();
                 self.builder.switch_to_block(after);
                 self.builder.seal_block(after);
@@ -485,6 +503,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let bits = Value::number(*n).to_bits();
                 Ok(self.builder.ins().iconst(types::I64, bits as i64))
             }
+            ExprKind::Duration(_nanos) => {
+                // Duration values require heap allocation — not supported in JIT fast-path.
+                Err(JitError::Unsupported(
+                    "Duration literals not supported in JIT".into(),
+                ))
+            }
             ExprKind::Ident(name) => {
                 if let Some(&var) = self.locals.get(name.as_str()) {
                     Ok(self.builder.use_var(var))
@@ -502,8 +526,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if *op == BinOp::Or {
                     return self.compile_short_circuit_or(lhs, rhs);
                 }
-                let both_numeric = self.is_provably_numeric(&lhs.kind)
-                    && self.is_provably_numeric(&rhs.kind);
+                let both_numeric =
+                    self.is_provably_numeric(&lhs.kind) && self.is_provably_numeric(&rhs.kind);
                 if both_numeric {
                     match op {
                         BinOp::Add => {
@@ -567,7 +591,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprKind::FieldAssign(obj, field, val) => self.compile_field_assign(obj, field, val),
             ExprKind::IndexAssign(obj, idx, val) => self.compile_index_assign(obj, idx, val),
             ExprKind::Catch(inner, handler) => self.compile_catch(inner, handler),
-            ExprKind::Pipe(_, _)
+            ExprKind::ForceThrow(_)
+            | ExprKind::Pipe(_, _)
             | ExprKind::Stream(_)
             | ExprKind::Lambda(_, _)
             | ExprKind::ParallelStream { .. }
@@ -747,11 +772,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Short-circuit AND: evaluate LHS; if falsy, skip RHS entirely.
-    fn compile_short_circuit_and(
-        &mut self,
-        lhs: &Expr,
-        rhs: &Expr,
-    ) -> Result<ir::Value, JitError> {
+    fn compile_short_circuit_and(&mut self, lhs: &Expr, rhs: &Expr) -> Result<ir::Value, JitError> {
         let a = self.compile_expr(&lhs.kind)?;
 
         let tag_false = self
@@ -777,20 +798,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let merge_block = self.builder.create_block();
         self.builder.append_block_param(merge_block, types::I64);
 
-        self.builder.ins().brif(
-            is_falsy,
-            merge_block,
-            &[BlockArg::Value(a)],
-            rhs_block,
-            &[],
-        );
+        self.builder
+            .ins()
+            .brif(is_falsy, merge_block, &[BlockArg::Value(a)], rhs_block, &[]);
 
         self.builder.switch_to_block(rhs_block);
         self.builder.seal_block(rhs_block);
         let b = self.compile_expr(&rhs.kind)?;
-        self.builder
-            .ins()
-            .jump(merge_block, &[BlockArg::Value(b)]);
+        self.builder.ins().jump(merge_block, &[BlockArg::Value(b)]);
 
         self.builder.switch_to_block(merge_block);
         self.builder.seal_block(merge_block);
@@ -798,11 +813,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Short-circuit OR: evaluate LHS; if truthy, skip RHS entirely.
-    fn compile_short_circuit_or(
-        &mut self,
-        lhs: &Expr,
-        rhs: &Expr,
-    ) -> Result<ir::Value, JitError> {
+    fn compile_short_circuit_or(&mut self, lhs: &Expr, rhs: &Expr) -> Result<ir::Value, JitError> {
         let a = self.compile_expr(&lhs.kind)?;
 
         let tag_false = self
@@ -828,20 +839,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let merge_block = self.builder.create_block();
         self.builder.append_block_param(merge_block, types::I64);
 
-        self.builder.ins().brif(
-            is_falsy,
-            rhs_block,
-            &[],
-            merge_block,
-            &[BlockArg::Value(a)],
-        );
+        self.builder
+            .ins()
+            .brif(is_falsy, rhs_block, &[], merge_block, &[BlockArg::Value(a)]);
 
         self.builder.switch_to_block(rhs_block);
         self.builder.seal_block(rhs_block);
         let b = self.compile_expr(&rhs.kind)?;
-        self.builder
-            .ins()
-            .jump(merge_block, &[BlockArg::Value(b)]);
+        self.builder.ins().jump(merge_block, &[BlockArg::Value(b)]);
 
         self.builder.switch_to_block(merge_block);
         self.builder.seal_block(merge_block);
@@ -1046,9 +1051,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprKind::Coalesce(a, b) => {
                 self.is_provably_numeric(&a.kind) && self.is_provably_numeric(&b.kind)
             }
-            ExprKind::Match { arms, .. } => {
-                arms.iter().all(|(_, body)| self.is_provably_numeric(&body.kind))
-            }
+            ExprKind::Match { arms, .. } => arms
+                .iter()
+                .all(|(_, body)| self.is_provably_numeric(&body.kind)),
             _ => false,
         }
     }
@@ -1120,7 +1125,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.rt.call_memo,
                         &[self.ctx_ptr, fn_idx_val, args_ptr, nargs],
                     );
-                    return Ok(self.builder.inst_results(call)[0]);
+                    let result = self.builder.inst_results(call)[0];
+                    let checked = self.emit_throw_check(result);
+                    return Ok(checked);
                 }
                 // Try inlining small functions (avoids call overhead + enables
                 // Cranelift to optimise across call boundaries).
@@ -1157,9 +1164,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 let prev_merge = self.return_merge.replace(merge);
 
                                 let body_val = self.compile_block(&fn_body)?;
-                                self.builder
-                                    .ins()
-                                    .jump(merge, &[BlockArg::Value(body_val)]);
+                                self.builder.ins().jump(merge, &[BlockArg::Value(body_val)]);
 
                                 self.return_merge = prev_merge;
                                 self.builder.switch_to_block(merge);
@@ -1196,7 +1201,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             call_args.push(self.builder.ins().iconst(types::I64, null_bits as i64));
                         }
                         let call = self.builder.ins().call(fn_ref, &call_args);
-                        return Ok(self.builder.inst_results(call)[0]);
+                        let result = self.builder.inst_results(call)[0];
+                        let checked = self.emit_throw_check(result);
+                        return Ok(checked);
                     }
                     // Generic calling convention fallback (memo fns excluded
                     // from user_fn_refs, so this path is normally unreachable).
@@ -1206,7 +1213,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .builder
                         .ins()
                         .call(fn_ref, &[self.ctx_ptr, args_ptr, nargs]);
-                    return Ok(self.builder.inst_results(call)[0]);
+                    let result = self.builder.inst_results(call)[0];
+                    let checked = self.emit_throw_check(result);
+                    return Ok(checked);
                 }
                 // Fallback: call by name via rt_call_builtin(ctx, name_ptr, name_len, args_ptr, nargs)
                 let name_bytes = name.as_bytes();
@@ -1221,7 +1230,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.rt.call_builtin,
                     &[self.ctx_ptr, name_ptr, name_len, args_ptr, nargs],
                 );
-                Ok(self.builder.inst_results(call)[0])
+                let result = self.builder.inst_results(call)[0];
+                let checked = self.emit_throw_check(result);
+                Ok(checked)
             }
             ExprKind::Member(obj, method) => {
                 // Method call: rt_call_method(ctx, receiver, name_ptr, name_len, args_ptr, nargs)
@@ -1245,7 +1256,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         nargs,
                     ],
                 );
-                Ok(self.builder.inst_results(call)[0])
+                let result = self.builder.inst_results(call)[0];
+                let checked = self.emit_throw_check(result);
+                Ok(checked)
             }
             _ => Err(JitError::Unsupported("dynamic callee".into())),
         }
@@ -1711,8 +1724,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 Pattern::Number(n) => Value::number(*n).to_bits(),
                                 _ => unreachable!(),
                             };
-                            let pat_val =
-                                self.builder.ins().iconst(types::I64, pat_bits as i64);
+                            let pat_val = self.builder.ins().iconst(types::I64, pat_bits as i64);
                             let is_match = self.builder.ins().icmp(
                                 ir::condcodes::IntCC::Equal,
                                 scrutinee,
@@ -1724,15 +1736,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         Pattern::Str(s) | Pattern::IStr(s) => {
                             let pat_val = self.compile_str_literal(s)?;
-                            let eq_call = self.builder.ins().call(
-                                self.rt.match_eq,
-                                &[self.ctx_ptr, scrutinee, pat_val],
-                            );
+                            let eq_call = self
+                                .builder
+                                .ins()
+                                .call(self.rt.match_eq, &[self.ctx_ptr, scrutinee, pat_val]);
                             let eq_result = self.builder.inst_results(eq_call)[0];
-                            let tag_true = self.builder.ins().iconst(
-                                types::I64,
-                                Value::bool_(true).to_bits() as i64,
-                            );
+                            let tag_true = self
+                                .builder
+                                .ins()
+                                .iconst(types::I64, Value::bool_(true).to_bits() as i64);
                             let is_match = self.builder.ins().icmp(
                                 ir::condcodes::IntCC::Equal,
                                 eq_result,
@@ -1743,6 +1755,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .brif(is_match, match_block, &[], next_block, &[]);
                         }
                         Pattern::Wildcard => unreachable!(),
+                        Pattern::Duration(_) => {
+                            // Duration heap-comparison not supported in JIT fast-path.
+                            return Err(JitError::Unsupported(
+                                "Duration match patterns not supported in JIT".into(),
+                            ));
+                        }
                     }
 
                     // Match body.
@@ -1896,17 +1914,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
     }
 
-    // ── Catch expression ────────────────────────────────────────────
+    // ── Throw check after calls ──────────────────────────────────────
 
-    fn compile_catch(
-        &mut self,
-        inner: &Expr,
-        handler: &CatchHandler,
-    ) -> Result<ir::Value, JitError> {
-        // Compile the inner expression.
-        let inner_val = self.compile_expr(&inner.kind)?;
-
-        // Check if a throw occurred: rt_check_thrown(ctx) → u64
+    /// Emit a throw-check after a call that may set `ctx.thrown`.
+    /// If a throw is detected:
+    ///   - With `throw_target` (inside catch): jumps to the catch handler.
+    ///   - Without `throw_target`: returns immediately (propagates throw).
+    /// Returns the call result value for the non-thrown continuation.
+    fn emit_throw_check(&mut self, call_result: ir::Value) -> ir::Value {
         let check_call = self
             .builder
             .ins()
@@ -1919,21 +1934,73 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .ins()
             .icmp(ir::condcodes::IntCC::NotEqual, thrown_bits, zero);
 
+        let continue_block = self.builder.create_block();
+
+        if let Some(catch_block) = self.throw_target {
+            // Inside a catch expression — route to the handler.
+            self.builder
+                .ins()
+                .brif(has_thrown, catch_block, &[], continue_block, &[]);
+        } else {
+            // No catch — propagate by returning immediately.
+            let throw_return_block = self.builder.create_block();
+            self.builder
+                .ins()
+                .brif(has_thrown, throw_return_block, &[], continue_block, &[]);
+
+            self.builder.switch_to_block(throw_return_block);
+            self.builder.seal_block(throw_return_block);
+            let null_bits = Value::null().to_bits();
+            let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+            if let Some(merge) = self.return_merge {
+                // Inside an inlined function — jump to return merge.
+                self.builder.ins().jump(merge, &[BlockArg::Value(null_val)]);
+            } else {
+                self.builder.ins().return_(&[null_val]);
+            }
+        }
+
+        self.builder.switch_to_block(continue_block);
+        self.builder.seal_block(continue_block);
+        call_result
+    }
+
+    // ── Catch expression ────────────────────────────────────────────
+
+    fn compile_catch(
+        &mut self,
+        inner: &Expr,
+        handler: &CatchHandler,
+    ) -> Result<ir::Value, JitError> {
         let catch_block = self.builder.create_block();
         let merge_block = self.builder.create_block();
         self.builder.append_block_param(merge_block, types::I64);
 
-        self.builder.ins().brif(
-            has_thrown,
-            catch_block,
-            &[],
-            merge_block,
-            &[BlockArg::Value(inner_val)],
-        );
+        // Set throw_target so sub-calls route throws to catch_block.
+        let prev_throw_target = self.throw_target.replace(catch_block);
+
+        // Compile the inner expression. If any sub-call throws,
+        // emit_throw_check will jump to catch_block.
+        let inner_val = self.compile_expr(&inner.kind)?;
+
+        // Restore previous throw_target.
+        self.throw_target = prev_throw_target;
+
+        // Inner completed without throw → jump to merge with inner value.
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(inner_val)]);
 
         // Catch block: clear thrown, bind error var, compile handler body.
         self.builder.switch_to_block(catch_block);
         self.builder.seal_block(catch_block);
+
+        // Read the thrown value before clearing.
+        let check_call = self
+            .builder
+            .ins()
+            .call(self.rt.check_thrown, &[self.ctx_ptr]);
+        let thrown_bits = self.builder.inst_results(check_call)[0];
 
         // Clear the thrown state.
         let _clear_call = self
@@ -2211,6 +2278,7 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
                     CatchHandler::Arrow(_, expr) => can_jit_expr(&expr.kind),
                 }
         }
+        ExprKind::ForceThrow(_) => false,
         _ => false,
     }
 }
@@ -2474,6 +2542,7 @@ pub fn define_fn_body(
         continue_block: None,
         return_merge: None,
         numeric_locals: initial_numeric_locals,
+        throw_target: None,
     };
 
     let result = compiler.compile_block(body)?;
@@ -2636,6 +2705,7 @@ fn expr_is_numeric_safe(
             expr_is_numeric_safe(&a.kind, user_fns) && expr_is_numeric_safe(&b.kind, user_fns)
         }
         ExprKind::Catch(inner, _) => expr_is_numeric_safe(&inner.kind, user_fns),
+        ExprKind::ForceThrow(inner) => expr_is_numeric_safe(&inner.kind, user_fns),
         _ => false,
     }
 }

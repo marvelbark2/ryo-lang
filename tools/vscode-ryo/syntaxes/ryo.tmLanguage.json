@@ -333,7 +333,7 @@
         },
         {
           "name": "keyword.other.ryo",
-          "match": "\\b(html|parallel|ws|upgrade|cleanup|protocol|client|with|without)\\b"
+          "match": "\\b(html|parallel|ws|upgrade|cleanup|subscribe|protocol|client|with|without)\\b"
         }
       ]
     },

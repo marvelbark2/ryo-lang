@@ -4,16 +4,27 @@ use crate::core::error::ParseError;
 use crate::core::span::Span;
 use std::collections::HashSet;
 
-/// Convert a duration value + unit to milliseconds.
-fn duration_to_ms(value: f64, unit: &str) -> u64 {
-    let ms = match unit {
-        "ms" => value,
-        "s" => value * 1000.0,
-        "m" => value * 60_000.0,
-        "h" => value * 3_600_000.0,
-        _ => value * 1000.0, // default to seconds
+/// Convert a duration value + unit to nanoseconds (i64).
+fn duration_to_ns(value: f64, unit: &str) -> i64 {
+    let ns = match unit {
+        "ns" => value,
+        "us" => value * 1_000.0,
+        "ms" => value * 1_000_000.0,
+        "s" => value * 1_000_000_000.0,
+        "m" => value * 60_000_000_000.0,
+        "h" => value * 3_600_000_000_000.0,
+        "d" => value * 86_400_000_000_000.0,
+        other => {
+            debug_assert!(false, "duration_to_ns: unexpected unit '{other}'");
+            value * 1_000_000_000.0 // fallback: treat as seconds
+        }
     };
-    ms as u64
+    ns as i64
+}
+
+/// Convert a duration value + unit to milliseconds (for internal route attrs).
+fn duration_to_ms(value: f64, unit: &str) -> u64 {
+    (duration_to_ns(value, unit) / 1_000_000) as u64
 }
 
 /// Concatenate a group path prefix with a child path.
@@ -4594,6 +4605,9 @@ impl Parser {
         use serde_json::Value as JsonValue;
 
         match &expr.kind {
+            ExprKind::Duration(nanos) => Some(JsonValue::String(
+                crate::runtime::value::format_duration(*nanos),
+            )),
             ExprKind::Str(s) => Some(JsonValue::String(s.clone())),
             ExprKind::Number(n) => {
                 if n.fract() == 0.0
@@ -5863,6 +5877,8 @@ impl Parser {
                 });
             } else if self.check(&TokenKind::KwOn) {
                 handlers.push(self.parse_ws_event_handler()?);
+            } else if self.check(&TokenKind::KwSubscribe) {
+                handlers.push(self.parse_ws_subscribe_handler()?);
             } else if self.check(&TokenKind::KwCleanup) {
                 self.next();
                 cleanup = Some(self.parse_block()?);
@@ -5871,7 +5887,7 @@ impl Parser {
             } else {
                 return Err(ParseError {
                     span: self.peek().span,
-                    message: "Expected 'config', 'upgrade', 'on', 'cleanup', or '}' in ws route"
+                    message: "Expected 'config', 'upgrade', 'on', 'subscribe', 'cleanup', or '}' in ws route"
                         .into(),
                 });
             }
@@ -5913,6 +5929,52 @@ impl Parser {
         Ok(entries)
     }
 
+    /// Parse `subscribe EventName(param) { ... }` — attaches a custom-event subscription to a ws route.
+    fn parse_ws_subscribe_handler(&mut self) -> Result<WsEventHandler, ParseError> {
+        let start = self
+            .expect(&TokenKind::KwSubscribe, "Expected 'subscribe'")?
+            .span;
+
+        let (ev_span, event_name) = self.expect_ident()?;
+        if !self.event_names.contains(event_name.as_str()) {
+            return Err(ParseError {
+                span: ev_span,
+                message: format!(
+                    "Unknown event '{}'. 'subscribe' is only for declared events (e.g. `event {0} {{ ... }}`)",
+                    event_name
+                ),
+            });
+        }
+
+        // Optional parameter: (e)
+        let param = if self.check(&TokenKind::LParen) {
+            self.next();
+            let (_, name) = self.expect_ident()?;
+            self.expect(&TokenKind::RParen, "Expected ')' after subscribe parameter")?;
+            Some(name)
+        } else {
+            None
+        };
+
+        // Optional guard: where <expr>
+        let guard = if self.match_kind(&TokenKind::KwWhere) {
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+
+        let body = self.parse_block()?;
+
+        Ok(WsEventHandler {
+            span: Span::join(start, body.span),
+            event: WsEventKind::Subscribe(event_name),
+            param,
+            guard,
+            body,
+            local_count: 0,
+        })
+    }
+
     /// Parse `on open { ... }` or `on message(msg) { ... }`.
     fn parse_ws_event_handler(&mut self) -> Result<WsEventHandler, ParseError> {
         let start = self.expect(&TokenKind::KwOn, "Expected 'on'")?.span;
@@ -5929,7 +5991,14 @@ impl Parser {
             "pong" => WsEventKind::Pong,
             "close" => WsEventKind::Close,
             "error" => WsEventKind::Error,
-            c if self.event_names.contains(c) => WsEventKind::Subscribe(c.to_string()),
+            c if self.event_names.contains(c) => {
+                return Err(ParseError {
+                    span: self.peek().span,
+                    message: format!(
+                        "Custom event '{c}' must use 'subscribe {c}(...)' instead of 'on {c}(...)'"
+                    ),
+                });
+            }
             _ => {
                 return Err(ParseError {
                     span: self.peek().span,
@@ -6094,6 +6163,7 @@ impl Parser {
             TokenKind::KwTrue => Pattern::Bool(true),
             TokenKind::KwFalse => Pattern::Bool(false),
             TokenKind::Number(n) => Pattern::Number(n),
+            TokenKind::Duration(v, unit) => Pattern::Duration(duration_to_ns(v, &unit)),
             TokenKind::Str(s) => Pattern::Str(s),
             TokenKind::Ident(s) => Pattern::Str(s),
             TokenKind::IStr(s) => Pattern::IStr(s),
@@ -6505,6 +6575,13 @@ impl Parser {
                         );
                         continue;
                     }
+
+                    PostfixKind::Unwrap => {
+                        let bang = self.next(); // consume `!`
+                        let span = Span::join(span_of(&left), bang.span);
+                        left = self.mk_expr(span, ExprKind::ForceThrow(Box::new(left)));
+                        continue;
+                    }
                 }
             }
 
@@ -6903,6 +6980,18 @@ impl Parser {
             TokenKind::KwTrue => Ok(self.mk_expr(t.span, ExprKind::Bool(true))),
             TokenKind::KwFalse => Ok(self.mk_expr(t.span, ExprKind::Bool(false))),
             TokenKind::Number(n) => Ok(self.mk_expr(t.span, ExprKind::Number(n))),
+            // Duration literal: accumulate consecutive Duration tokens for compound forms
+            // like `1h30m` (lexed as two tokens: Duration(1.0,"h") Duration(30.0,"m")).
+            TokenKind::Duration(v, unit) => {
+                let mut nanos = duration_to_ns(v, &unit);
+                let mut end_span = t.span;
+                while let TokenKind::Duration(v2, unit2) = self.peek().kind.clone() {
+                    end_span = self.next().span;
+                    nanos += duration_to_ns(v2, &unit2);
+                }
+                let span = Span::join(t.span, end_span);
+                Ok(self.mk_expr(span, ExprKind::Duration(nanos)))
+            }
             TokenKind::Str(s) => self.parse_str_expr(t.span, s),
             TokenKind::IStr(s) => self.parse_interp_str_expr(t.span, s),
             TokenKind::Ident(s) => {
@@ -7720,6 +7809,7 @@ impl Parser {
             TokenKind::Dot => Some((90, 91, PostfixKind::Member)),
             TokenKind::QDot => Some((90, 91, PostfixKind::OptMember)),
             TokenKind::LBracket => Some((90, 91, PostfixKind::Index)),
+            TokenKind::Bang => Some((90, 91, PostfixKind::Unwrap)),
             _ => None,
         }
     }
@@ -7790,6 +7880,8 @@ enum PostfixKind {
     Member,
     OptMember,
     Index,
+    /// Postfix `!` — force-throw bypass (`expr!`)
+    Unwrap,
 }
 
 fn span_of(e: &Expr) -> Span {

@@ -598,6 +598,7 @@ impl UploadData {
 pub enum Heap {
     Str(String),
     Bytes(Vec<u8>),
+    Duration(i64),
     List(GcCell<Vec<Value>>),
     Map(GcCell<RyoMap>),
     Response(Response),
@@ -622,6 +623,7 @@ impl Clone for Heap {
             Heap::Resource(r) => Heap::Resource(r.clone()),
             Heap::Str(s) => Heap::Str(s.clone()),
             Heap::Bytes(b) => Heap::Bytes(b.clone()),
+            Heap::Duration(n) => Heap::Duration(*n),
             Heap::Response(r) => Heap::Response(r.clone()),
             Heap::Stream(s) => Heap::Stream(s.clone()),
             Heap::Lambda(l) => Heap::Lambda(l.clone()),
@@ -793,6 +795,9 @@ pub enum ResourceKind {
     // ── Upload namespace ──────────────────────────────────────────────────────
     UploadNs,
 
+    // ── Duration namespace ────────────────────────────────────────────────────
+    DurationNs,
+
     // ── Config-service ────────────────────────────────────────────────────────
     ConfigServiceNs,
     ConfigServiceClient,
@@ -840,6 +845,7 @@ impl ResourceKind {
             ResourceKind::MailIncomingSource => "MailIncomingSource",
             ResourceKind::ShNs => "ShNs",
             ResourceKind::UploadNs => "UploadNs",
+            ResourceKind::DurationNs => "DurationNs",
             ResourceKind::ConfigServiceNs => "ConfigServiceNs",
             ResourceKind::ConfigServiceClient => "ConfigServiceClient",
             ResourceKind::TelemetryNsTrace => "TelemetryNs_trace",
@@ -1022,6 +1028,24 @@ impl Value {
         Self::from_heap(Heap::Bytes(b))
     }
 
+    /// Construct a Duration Value from nanoseconds.
+    #[inline]
+    pub fn duration(nanos: i64) -> Self {
+        Self::from_heap(Heap::Duration(nanos))
+    }
+
+    /// Extract the nanosecond count if this is a Duration value.
+    #[inline]
+    pub fn as_duration_nanos(&self) -> Option<i64> {
+        if !self.is_heap() {
+            return None;
+        }
+        match self.heap_ref() {
+            Heap::Duration(n) => Some(*n),
+            _ => None,
+        }
+    }
+
     /// Extract the raw bytes slice if this is a `bytes` Value.
     #[inline]
     pub fn as_bytes_val(&self) -> Option<&[u8]> {
@@ -1163,6 +1187,7 @@ impl Value {
             (ValueKind::Null, ValueKind::Null) => Some(std::cmp::Ordering::Equal),
             (ValueKind::Bool(a), ValueKind::Bool(b)) => a.partial_cmp(&b),
             (ValueKind::Number(a), ValueKind::Number(b)) => a.partial_cmp(&b),
+            (ValueKind::Duration(a), ValueKind::Duration(b)) => a.partial_cmp(&b),
             (ValueKind::Str(a), ValueKind::Str(b)) => a.partial_cmp(b),
             _ => None,
         }
@@ -1544,6 +1569,7 @@ pub enum ValueKind<'a> {
     Null,
     Bool(bool),
     Number(f64),
+    Duration(i64),
     Str(&'a str),
     Bytes(&'a [u8]),
     List(GcCellGuard<'a, Vec<Value>>),
@@ -1574,6 +1600,7 @@ impl Value {
             _ => match self.heap_ref() {
                 Heap::Str(s) => ValueKind::Str(s.as_str()),
                 Heap::Bytes(b) => ValueKind::Bytes(b.as_slice()),
+                Heap::Duration(n) => ValueKind::Duration(*n),
                 Heap::List(l) => ValueKind::List(l.lock().unwrap()),
                 Heap::Map(m) => ValueKind::Map(m.lock().unwrap()),
                 Heap::Response(r) => ValueKind::Response(r),
@@ -1592,6 +1619,58 @@ impl Value {
     }
 }
 
+// Duration formatting
+
+/// Format a nanosecond duration value as a canonical compact string.
+/// E.g. `5_000_000_000` → `"5s"`, `90_000_000_000` → `"1m30s"`, `500_000` → `"500us"`.
+pub fn format_duration(mut nanos: i64) -> String {
+    if nanos == 0 {
+        return "0s".to_string();
+    }
+    let sign = if nanos < 0 {
+        nanos = -nanos;
+        "-"
+    } else {
+        ""
+    };
+    let d = nanos / 86_400_000_000_000;
+    nanos %= 86_400_000_000_000;
+    let h = nanos / 3_600_000_000_000;
+    nanos %= 3_600_000_000_000;
+    let m = nanos / 60_000_000_000;
+    nanos %= 60_000_000_000;
+    let s = nanos / 1_000_000_000;
+    nanos %= 1_000_000_000;
+    let ms = nanos / 1_000_000;
+    nanos %= 1_000_000;
+    let us = nanos / 1_000;
+    let ns = nanos % 1_000;
+
+    let mut out = String::from(sign);
+    if d > 0 {
+        out.push_str(&format!("{d}d"));
+    }
+    if h > 0 {
+        out.push_str(&format!("{h}h"));
+    }
+    if m > 0 {
+        out.push_str(&format!("{m}m"));
+    }
+    if s > 0 {
+        out.push_str(&format!("{s}s"));
+    }
+    if ms > 0 {
+        out.push_str(&format!("{ms}ms"));
+    }
+    if us > 0 {
+        out.push_str(&format!("{us}us"));
+    }
+    if ns > 0 {
+        out.push_str(&format!("{ns}ns"));
+    }
+    out
+}
+
 // Stringify
 
 impl Value {
@@ -1600,6 +1679,7 @@ impl Value {
             ValueKind::Null => "null".into(),
             ValueKind::Bool(b) => b.to_string(),
             ValueKind::Number(n) => n.to_string(),
+            ValueKind::Duration(n) => format_duration(n),
             ValueKind::Str(s) => s.to_string(),
             ValueKind::Bytes(b) => format!("<bytes len={}>", b.len()),
             ValueKind::List(list) => {
@@ -1641,6 +1721,7 @@ impl Value {
             ValueKind::Null => "null",
             ValueKind::Bool(_) => "bool",
             ValueKind::Number(_) => "num",
+            ValueKind::Duration(_) => "duration",
             ValueKind::Str(_) => "str",
             ValueKind::Bytes(_) => "bytes",
             ValueKind::List(_) => "list",
@@ -1729,6 +1810,7 @@ impl fmt::Debug for Value {
             ValueKind::Store(s) => write!(f, "Store({})", s.inner.name),
             ValueKind::ShellResult(r) => write!(f, "ShellResult(code={})", r.code),
             ValueKind::Upload(u) => write!(f, "Upload(filename={})", u.filename),
+            ValueKind::Duration(n) => write!(f, "Duration({})", format_duration(n)),
         }
     }
 }
@@ -1744,6 +1826,7 @@ impl PartialEq for Value {
             (ValueKind::Null, ValueKind::Null) => true,
             (ValueKind::Bool(a), ValueKind::Bool(b)) => a == b,
             (ValueKind::Number(a), ValueKind::Number(b)) => a.to_bits() == b.to_bits(),
+            (ValueKind::Duration(a), ValueKind::Duration(b)) => a == b,
             (ValueKind::Str(a), ValueKind::Str(b)) => a == b,
             (ValueKind::Bytes(a), ValueKind::Bytes(b)) => a == b,
             (ValueKind::List(a), ValueKind::List(b)) => *a == *b,
@@ -1773,6 +1856,10 @@ impl Hash for Value {
             ValueKind::Number(n) => {
                 2u8.hash(state);
                 n.to_bits().hash(state);
+            }
+            ValueKind::Duration(n) => {
+                17u8.hash(state);
+                n.hash(state);
             }
             ValueKind::Str(s) => {
                 3u8.hash(state);

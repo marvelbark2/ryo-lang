@@ -10,6 +10,7 @@ pub mod json;
 pub mod mail;
 pub mod math;
 pub mod orm;
+pub mod secrets;
 pub mod socket;
 pub mod sys;
 pub mod telemetry;
@@ -372,7 +373,7 @@ define_builtins! {
             name: "secret",
             arity: (1, 1),
             reserved: false,
-            doc: "**secret**(key) — Read a secret from the environment (alias for env, future-proof for secret backends).",
+            doc: "**secret**(key) — Resolve a secret via a three-tier lookup: (1) `<KEY>` env var, (2) `<KEY>_FILE` env var → file, (3) `<KEY>_ENC` env var → decrypt with `RYO_MASTER_KEY`. Returns null when the key is absent in all sources. Prefer over `env()` for sensitive values.",
             sig: "secret(key)",
             ret: "str | null",
         },
@@ -440,6 +441,16 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
                 Some(Ok(Value::response(resp)))
             }
             Builtin::Sleep => {
+                // Accept Duration value (preferred) or plain number (milliseconds, backward compat).
+                if let Some(nanos) = args.first().and_then(|v| v.as_duration_nanos()) {
+                    let ms = (nanos.max(0) as u64) / 1_000_000;
+                    if tokio::runtime::Handle::try_current().is_ok() {
+                        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                    }
+                    return Some(Ok(Value::null()));
+                }
                 if let Some(n) = args.first().and_then(|v| v.as_number()) {
                     if n.is_finite() && n >= 0.0 {
                         let ms = n as u64;
@@ -452,7 +463,9 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
                     }
                     return Some(Err("sleep() expects non-negative finite number".into()));
                 }
-                Some(Err("sleep() expects number".into()))
+                Some(Err(
+                    "sleep() expects a duration (e.g. 5s) or number (ms)".into()
+                ))
             }
 
             // ── Sync core builtins ──────────────────────────────────────
@@ -554,13 +567,9 @@ pub fn is_reserved_builtin(name: &str) -> bool {
 /// SQLite uses a file path; Postgres uses a `postgres://` URL; MySQL is not
 /// yet supported by the migration tool and returns `E-MIG-005`.
 async fn handle_migrate(args: &[Value]) -> Result<Value, String> {
-    let res = args
-        .first()
-        .and_then(|v| v.as_resource())
-        .ok_or_else(|| {
-            "migrate(database, dir?) — expected a config service resource (e.g. `database`)"
-                .to_string()
-        })?;
+    let res = args.first().and_then(|v| v.as_resource()).ok_or_else(|| {
+        "migrate(database, dir?) — expected a config service resource (e.g. `database`)".to_string()
+    })?;
 
     // Resolve (kind, config_name) from either ConfigServiceNs or ConfigServiceClient.
     let (kind, config_name) = {
@@ -635,4 +644,3 @@ async fn handle_migrate(args: &[Value]) -> Result<Value, String> {
     result.map_err(|e| format!("E-MIG-007: {e}"))?;
     Ok(Value::null())
 }
-

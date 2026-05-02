@@ -554,6 +554,7 @@ fn collect_expr_dependencies(
         ExprKind::Null
         | ExprKind::Bool(_)
         | ExprKind::Number(_)
+        | ExprKind::Duration(_)
         | ExprKind::Str(_)
         | ExprKind::Ident(_) => {}
         ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
@@ -601,6 +602,9 @@ fn collect_expr_dependencies(
             collect_expr_dependencies(target, module, closure, pending_functions, pending_events);
             collect_expr_dependencies(index, module, closure, pending_functions, pending_events);
             collect_expr_dependencies(value, module, closure, pending_functions, pending_events);
+        }
+        ExprKind::ForceThrow(inner) => {
+            collect_expr_dependencies(inner, module, closure, pending_functions, pending_events);
         }
         ExprKind::Catch(target, handler) => {
             collect_expr_dependencies(target, module, closure, pending_functions, pending_events);

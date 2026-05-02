@@ -199,8 +199,8 @@ fn resolve_state_namespace_and_injected_body() {
                 db = { name: "main" }
             }
 
-            post "/users?q" {
-                return json({ db: state.db.name, q: q ?? "", body: body })
+            post "/users?q" (req) {
+                return json({ db: state.db.name, q: q ?? "", body: req.body })
             }
         }
     "#,
@@ -475,6 +475,170 @@ fn resolve_parallel_join_void_and_detach() {
                     fire_forget()
                 }
                 return result
+            }
+        }
+    "#,
+    );
+}
+
+// ── Throwable/catch compile checks ───────────────────────────────────────
+
+#[test]
+fn resolve_error_uncaught_throwable_fn_call_in_route() {
+    let err = resolve_err(
+        r#"
+        fn risky(x) {
+            if x < 0 {
+                throw "negative"
+            }
+            return x * 2
+        }
+
+        server {
+            get "/x" {
+                let v = risky(-1)
+                return json({ v: v })
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::UncaughtThrowable);
+}
+
+#[test]
+fn resolve_ok_caught_throwable_fn_call_in_route() {
+    resolve_ok(
+        r#"
+        fn risky(x) {
+            if x < 0 {
+                throw "negative"
+            }
+            return x * 2
+        }
+
+        server {
+            get "/x" {
+                let v = risky(-1) catch(e) => 0
+                return json({ v: v })
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn resolve_error_uncaught_db_io_call_in_route() {
+    let err = resolve_err(
+        r#"
+        server {
+            state {
+                db = null
+            }
+
+            get "/x" {
+                let rows = state.db.query("SELECT 1", [])
+                return json(rows)
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::UncaughtThrowable);
+}
+
+#[test]
+fn resolve_ok_caught_db_io_call_in_route() {
+    resolve_ok(
+        r#"
+        server {
+            state {
+                db = null
+            }
+
+            get "/x" {
+                let rows = state.db.query("SELECT 1", []) catch(e) => []
+                return json(rows)
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn resolve_error_uncaught_throw_stmt_in_route() {
+    let err = resolve_err(
+        r#"
+        server {
+            get "/x" {
+                throw "boom"
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::UncaughtThrowable);
+}
+
+#[test]
+fn resolve_error_uncaught_named_database_io_call_in_route() {
+    let err = resolve_err(
+        r#"
+        config database reports {
+            driver: "sqlite"
+            path: ":memory:"
+        }
+
+        server {
+            get "/x" {
+                let rows = database.reports.query("SELECT 1")
+                return json(rows)
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::UncaughtThrowable);
+}
+
+#[test]
+fn resolve_ok_caught_named_database_io_call_in_route() {
+    resolve_ok(
+        r#"
+        config database reports {
+            driver: "sqlite"
+            path: ":memory:"
+        }
+
+        server {
+            get "/x" {
+                let rows = database.reports.query("SELECT 1") catch(e) => []
+                return json(rows)
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn resolve_error_uncaught_throwable_builtin_call() {
+    let err = resolve_err(
+        r#"
+        server {
+            get "/x" {
+                let ok = migrate()
+                return json({ ok: ok })
+            }
+        }
+    "#,
+    );
+    assert_eq!(err.code, SemanticErrorCode::UncaughtThrowable);
+}
+
+#[test]
+fn resolve_ok_caught_throwable_builtin_call() {
+    resolve_ok(
+        r#"
+        server {
+            get "/x" {
+                let ok = migrate() catch(e) => false
+                return json({ ok: ok })
             }
         }
     "#,

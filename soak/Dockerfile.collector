@@ -1,0 +1,8 @@
+FROM alpine:3.21
+
+RUN apk add --no-cache coreutils
+
+COPY collector.sh /app/collector.sh
+RUN chmod +x /app/collector.sh
+
+ENTRYPOINT ["/app/collector.sh"]

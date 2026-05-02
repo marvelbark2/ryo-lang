@@ -12,6 +12,7 @@ pub mod jit;
 pub mod method;
 pub mod metrics;
 pub mod orm;
+pub mod protocol;
 pub mod scheduler;
 pub mod test_runner;
 pub mod value;

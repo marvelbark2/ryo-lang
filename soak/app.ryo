@@ -1,0 +1,75 @@
+fn busy_loop(n) {
+  let x = 0
+  let i = 0
+  while i < n {
+    x = (x + i) % 1000003
+    i = i + 1
+  }
+  x
+}
+
+fn fib(n) {
+  if n <= 1 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+server {
+  get "/ping" {
+    return text("pong")
+  }
+
+  get "/json" {
+    return json({
+      ok: true,
+      ts: clock()
+    })
+  }
+
+  get "/alloc" (req) {
+    let sz = to_number(req.query.n ?? "100") catch => 100
+    let items = []
+    let i = 0
+    while i < sz {
+      items.push({ id: i, label: $"item-{i}", nested: { a: i, b: i * 2 } })
+      i = i + 1
+    }
+    return json({ size: sz, first: items[0] })
+  }
+
+  get "/cpu" {
+    let r = busy_loop(50000)
+    return json({ checksum: r })
+  }
+
+  get "/fib" {
+    let r = fib(20)
+    return json({ result: r })
+  }
+
+  get "/cycle" {
+    let a = { name: "a", ref: null }
+    let b = { name: "b", ref: null }
+    a.ref = b
+    b.ref = a
+    return json({ ok: true })
+  }
+
+  get "/string-heavy" {
+    let s = ""
+    let i = 0
+    while i < 200 {
+      s = s + $"chunk-{i}-"
+      i = i + 1
+    }
+    return json({ len: len(s) })
+  }
+
+  get "/error" {
+    throw "intentional error"
+  }
+
+  get "/caught" {
+    let r = fib(-1) catch(e) => "recovered"
+    return json({ result: r })
+  }
+}

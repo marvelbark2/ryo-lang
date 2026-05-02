@@ -168,6 +168,12 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
             let _ = write!(buf, "{}", u.size);
             buf.push('}');
         }
+        ValueKind::Duration(n) => {
+            buf.push('"');
+            let s = crate::runtime::value::format_duration(n);
+            escape_json_to(&s, buf);
+            buf.push('"');
+        }
     }
     Ok(())
 }
@@ -260,6 +266,7 @@ pub fn value_to_json_value(v: &Value) -> Result<serde_json::Value, String> {
         }
         ValueKind::Html(s) => Ok(JV::String(s.to_string())),
         ValueKind::Bytes(b) => Ok(JV::String(hex::encode(b))),
+        ValueKind::Duration(n) => Ok(JV::String(crate::runtime::value::format_duration(n))),
         ValueKind::ShellResult(r) => {
             let mut obj = serde_json::Map::with_capacity(4);
             obj.insert("ok".into(), JV::Bool(r.ok));

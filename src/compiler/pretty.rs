@@ -869,6 +869,7 @@ impl<'a> Formatter<'a> {
             ExprKind::Null => self.line("Null"),
             ExprKind::Bool(b) => self.line(format!("Bool({})", b)),
             ExprKind::Number(n) => self.line(format!("Number({})", n)),
+            ExprKind::Duration(n) => self.line(format!("Duration({}ns)", n)),
             ExprKind::Str(s) => self.line(format!("String({:?})", s)),
             ExprKind::Ident(s) => self.line(format!("Ident({})", s)),
             ExprKind::Index(obj, index) => {
@@ -963,6 +964,11 @@ impl<'a> Formatter<'a> {
                     this.line("Right")?;
                     this.with_indent(|this| this.expr(right))
                 })
+            }
+
+            ExprKind::ForceThrow(inner) => {
+                self.line("ForceThrow(!)")?;
+                self.with_indent(|this| this.expr(inner))
             }
 
             ExprKind::Catch(expr, handler) => {
@@ -1343,6 +1349,7 @@ fn fmt_pattern(p: &Pattern) -> String {
         Pattern::Null => "null".into(),
         Pattern::Bool(b) => b.to_string(),
         Pattern::Number(n) => n.to_string(),
+        Pattern::Duration(n) => crate::runtime::value::format_duration(*n),
         Pattern::Str(s) => format!("{:?}", s),
         Pattern::IStr(s) => format!("`{}`", s),
     }

@@ -1,0 +1,38 @@
+fn might_throw(x) {
+  if x < 0 {
+    throw "negative value"
+  }
+  return x * 2
+}
+
+fn safe_double(x) {
+  return might_throw(x) catch(e) => -1
+}
+
+fn chain_after_throw(x) {
+  let a = might_throw(x)
+  let b = a + 100
+  return b
+}
+
+server {
+  get "/ok" {
+    let result = safe_double(5)
+    return json({ result: result })
+  }
+
+  get "/caught" {
+    let result = safe_double(-3)
+    return json({ result: result })
+  }
+
+  get "/propagate" {
+    let result = chain_after_throw(-1) catch(e) => "caught at route"
+    return json({ result: result })
+  }
+
+  get "/no_catch" {
+    let result = chain_after_throw(-1)!
+    return json({ result: result })
+  }
+}

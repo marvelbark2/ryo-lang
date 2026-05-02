@@ -44,6 +44,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::runtime::protocol::{MailEncryption, MailTransport};
 use crate::runtime::value::Value;
 
 // ── Registry ─────────────────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ pub struct SmtpConfig {
     pub username: Option<String>,
     pub password: Option<String>,
     /// `"tls"` (STARTTLS, default) | `"ssl"` | `"none"` (insecure/testing)
-    pub encryption: String,
+    pub encryption: MailEncryption,
     pub auth: bool,
 }
 
@@ -92,7 +93,7 @@ pub struct MailClientConfig {
     pub reply_to: Option<String>,
     pub smtp: Option<SmtpConfig>,
     /// Transport mode: `"smtp"` (default), `"memory"`, `"log"`.
-    pub transport: String,
+    pub transport: MailTransport,
     /// Incoming mail sources declared in this config block.
     pub incoming: Vec<IncomingConfig>,
 }
@@ -346,7 +347,7 @@ async fn do_send(args: &[Value], _enqueue: bool) -> Result<Value, String> {
     })?;
 
     // ── Memory transport: store in sent log, no actual send ──────────────────
-    if config.transport == "memory" {
+    if config.transport == MailTransport::Memory {
         let mut record: HashMap<Arc<str>, Value> = HashMap::new();
         record.insert(Arc::from("config"), Value::str(&config_name));
         record.insert(Arc::from("from"), Value::str(&config.from_addr));
@@ -360,7 +361,7 @@ async fn do_send(args: &[Value], _enqueue: bool) -> Result<Value, String> {
     }
 
     // ── Log transport: log to stderr, no actual send ─────────────────────────
-    if config.transport == "log" {
+    if config.transport == MailTransport::Log {
         let to = msg_map
             .get("to")
             .and_then(|v| v.as_str_val())
@@ -539,19 +540,19 @@ async fn do_send(args: &[Value], _enqueue: bool) -> Result<Value, String> {
         }};
     }
 
-    let transport: AsyncSmtpTransport<Tokio1Executor> = match smtp.encryption.as_str() {
-        "ssl" => {
+    let transport: AsyncSmtpTransport<Tokio1Executor> = match smtp.encryption {
+        MailEncryption::Ssl => {
             let builder = AsyncSmtpTransport::<Tokio1Executor>::relay(&host)
                 .map_err(|e| format!("mail: SMTP relay error for '{}': {}", host, e))?
                 .port(port);
             apply_creds!(builder).build()
         }
-        "none" => {
+        MailEncryption::None_ => {
             let builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host).port(port);
             apply_creds!(builder).build()
         }
-        // "tls" | "starttls" | anything else → STARTTLS (default)
-        _ => {
+        // Tls (STARTTLS) — default
+        MailEncryption::Tls => {
             let builder = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
                 .map_err(|e| format!("mail: SMTP relay error for '{}': {}", host, e))?
                 .port(port);
@@ -584,7 +585,7 @@ pub fn extract_config(
     let mut from_name: Option<String> = None;
     let mut reply_to: Option<String> = None;
     let mut smtp: Option<SmtpConfig> = None;
-    let mut transport = "smtp".to_string();
+    let mut transport = MailTransport::Smtp;
     let mut incoming: Vec<IncomingConfig> = Vec::new();
 
     for entry in entries {
@@ -593,7 +594,9 @@ pub fn extract_config(
                 "from" => from_addr = eval_str(value).unwrap_or_default(),
                 "from_name" => from_name = eval_str(value),
                 "reply_to" => reply_to = eval_str(value),
-                "transport" => transport = eval_str(value).unwrap_or_else(|| "smtp".into()),
+                "transport" => transport = eval_str(value)
+                    .and_then(|s| MailTransport::parse(&s))
+                    .unwrap_or_default(),
                 _ => {}
             },
             ConfigEntry::Block {
@@ -638,7 +641,7 @@ fn extract_smtp(
     let mut port: u16 = 587;
     let mut username: Option<String> = None;
     let mut password: Option<String> = None;
-    let mut encryption = "tls".to_string();
+    let mut encryption = MailEncryption::Tls;
     let mut auth = true;
 
     for entry in entries {
@@ -648,7 +651,9 @@ fn extract_smtp(
                 "port" => port = eval_num(value).map(|n| n as u16).unwrap_or(587),
                 "username" => username = eval_str(value),
                 "password" => password = eval_str(value),
-                "encryption" => encryption = eval_str(value).unwrap_or_else(|| "tls".into()),
+                "encryption" => encryption = eval_str(value)
+                    .and_then(|s| MailEncryption::parse(&s))
+                    .unwrap_or_default(),
                 "auth" => auth = eval_bool(value).unwrap_or(true),
                 _ => {}
             }

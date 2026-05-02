@@ -700,7 +700,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         use ExprKind::*;
 
         match &e.kind {
-            Null | Bool(_) | Number(_) | Str(_) => Ok(()),
+            Null | Bool(_) | Number(_) | Duration(_) | Str(_) => Ok(()),
 
             InterpolatedStr(exprs) => {
                 for ex in exprs {
@@ -864,6 +864,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             Html(nodes) => self.walk_html_nodes(nodes),
+
+            ForceThrow(inner) => self.walk_expr(inner),
 
             TraceBlock { name, body } => {
                 self.walk_expr(name)?;

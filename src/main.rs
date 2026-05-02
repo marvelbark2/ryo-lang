@@ -233,6 +233,33 @@ enum Commands {
         #[command(subcommand)]
         command: MigrateCommands,
     },
+    /// Manage encrypted secrets (generate keys, seal/unseal values)
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommands {
+    /// Generate a new random 32-byte master key and print it as hex
+    GenKey,
+    /// Encrypt a plaintext value with the master key (reads RYO_MASTER_KEY by default)
+    Seal {
+        /// Plaintext value to encrypt
+        value: String,
+        /// Override master key (hex-encoded 32 bytes); defaults to $RYO_MASTER_KEY
+        #[arg(long)]
+        master_key: Option<String>,
+    },
+    /// Decrypt and verify an encrypted blob (reads RYO_MASTER_KEY by default)
+    Unseal {
+        /// Encrypted blob (ryo:enc:v1:...)
+        blob: String,
+        /// Override master key (hex-encoded 32 bytes); defaults to $RYO_MASTER_KEY
+        #[arg(long)]
+        master_key: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1953,6 +1980,9 @@ async fn main() {
         Commands::Migrate { command } => {
             run_migrate(command);
         }
+        Commands::Secret { command } => {
+            run_secret(command);
+        }
     }
 }
 
@@ -2096,6 +2126,55 @@ fn run_migrate(command: MigrateCommands) {
             if let Err(e) = ryo::migrate::new_pair(&dir, &name) {
                 eprintln!("migrate new failed: {e}");
                 std::process::exit(1);
+            }
+        }
+    }
+}
+
+fn run_secret(command: SecretCommands) {
+    use ryo::runtime::builtins::secrets;
+
+    match command {
+        SecretCommands::GenKey => {
+            let key = secrets::gen_key();
+            println!("{}", hex::encode(key));
+        }
+        SecretCommands::Seal { value, master_key } => {
+            let key_hex = master_key
+                .or_else(|| std::env::var("RYO_MASTER_KEY").ok())
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "error: master key not provided — set RYO_MASTER_KEY or pass --master-key\n\
+                         Tip: generate one with: ryo secret gen-key"
+                    );
+                    std::process::exit(1);
+                });
+            let master = secrets::parse_master_key(&key_hex).unwrap_or_else(|e| {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            });
+            let blob = secrets::seal(&master, value.as_bytes());
+            println!("{blob}");
+        }
+        SecretCommands::Unseal { blob, master_key } => {
+            let key_hex = master_key
+                .or_else(|| std::env::var("RYO_MASTER_KEY").ok())
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "error: master key not provided — set RYO_MASTER_KEY or pass --master-key"
+                    );
+                    std::process::exit(1);
+                });
+            let master = secrets::parse_master_key(&key_hex).unwrap_or_else(|e| {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            });
+            match secrets::unseal(&master, blob.trim()) {
+                Ok(plaintext) => println!("{plaintext}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
             }
         }
     }

@@ -16,6 +16,12 @@ fn sem_err(span: Span, code: SemanticErrorCode, message: impl Into<String>) -> S
     }
 }
 
+#[derive(Debug, Clone)]
+struct ThrowableViolation {
+    span: Span,
+    message: String,
+}
+
 #[derive(Debug)]
 pub struct Resolver {
     // compile-time scope stack: name -> slot
@@ -162,6 +168,7 @@ impl Resolver {
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
         self.check_interface_compliance(program)?;
+        self.check_uncaught_throwables(program)?;
         run_pass(program, self)
     }
 
@@ -188,6 +195,829 @@ impl Resolver {
             ExprKind::Index(inner, _) => Self::expr_is_state_root(inner),
             _ => false,
         }
+    }
+
+    /// Reject entrypoint blocks that can perform throwable operations without
+    /// an enclosing `catch(...)` expression.
+    fn check_uncaught_throwables(&mut self, program: &Program) -> Result<(), SemanticError> {
+        // Fixed-point: mark functions that may throw uncaught.
+        let mut may_throw_fns: HashSet<String> = HashSet::new();
+        loop {
+            let mut changed = false;
+            for f in &program.functions {
+                if self
+                    .find_uncaught_in_block(&f.body, &may_throw_fns, false)
+                    .is_some()
+                    && may_throw_fns.insert(f.name.clone())
+                {
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        if program.servers.is_empty() {
+            if let Some(v) = self.find_uncaught_in_server(&program.server, &may_throw_fns) {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+        } else {
+            for vserver in &program.servers {
+                if let Some(v) = self.find_uncaught_in_server(&vserver.server, &may_throw_fns) {
+                    return Err(sem_err(
+                        v.span,
+                        SemanticErrorCode::UncaughtThrowable,
+                        v.message,
+                    ));
+                }
+            }
+        }
+
+        for provider in &program.providers {
+            if let Some(v) = self.find_uncaught_in_block(&provider.body, &may_throw_fns, false) {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+        }
+
+        for middleware in &program.middleware_decls {
+            if let Some(v) = self.find_uncaught_in_block(&middleware.body, &may_throw_fns, false) {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+        }
+
+        for resource in &program.resources {
+            if let Some(v) =
+                self.find_uncaught_in_block(&resource.start_body, &may_throw_fns, false)
+            {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+            if let Some(stop) = &resource.stop {
+                if let Some(v) = self.find_uncaught_in_block(&stop.body, &may_throw_fns, false) {
+                    return Err(sem_err(
+                        v.span,
+                        SemanticErrorCode::UncaughtThrowable,
+                        v.message,
+                    ));
+                }
+            }
+        }
+
+        for event in &program.events {
+            for handler in &event.handlers {
+                match handler {
+                    EventHandler::Block { body, guard, .. } => {
+                        if let Some(g) = guard {
+                            if let Some(v) = self.find_uncaught_in_expr(g, &may_throw_fns, false) {
+                                return Err(sem_err(
+                                    v.span,
+                                    SemanticErrorCode::UncaughtThrowable,
+                                    v.message,
+                                ));
+                            }
+                        }
+                        if let Some(v) = self.find_uncaught_in_block(body, &may_throw_fns, false) {
+                            return Err(sem_err(
+                                v.span,
+                                SemanticErrorCode::UncaughtThrowable,
+                                v.message,
+                            ));
+                        }
+                    }
+                    EventHandler::Pipeline { pipeline, .. } => {
+                        if let Some(v) = self.find_uncaught_in_expr(pipeline, &may_throw_fns, false)
+                        {
+                            return Err(sem_err(
+                                v.span,
+                                SemanticErrorCode::UncaughtThrowable,
+                                v.message,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        for test in &program.tests {
+            if let Some(v) = self.find_uncaught_in_block(&test.body, &may_throw_fns, false) {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+        }
+
+        for fixture in &program.fixtures {
+            if let Some(v) = self.find_uncaught_in_block(&fixture.body, &may_throw_fns, false) {
+                return Err(sem_err(
+                    v.span,
+                    SemanticErrorCode::UncaughtThrowable,
+                    v.message,
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
+    fn find_uncaught_in_server(
+        &mut self,
+        server: &ServerDecl,
+        may_throw_fns: &HashSet<String>,
+    ) -> Option<ThrowableViolation> {
+        for route in &server.routes {
+            if let Some(v) = self.find_uncaught_in_block(&route.handler.body, may_throw_fns, false)
+            {
+                return Some(v);
+            }
+        }
+
+        for ws in &server.ws_routes {
+            for cfg in &ws.config {
+                if let Some(v) = self.find_uncaught_in_expr(&cfg.value, may_throw_fns, false) {
+                    return Some(v);
+                }
+            }
+
+            if let Some(upgrade) = &ws.upgrade {
+                if let Some(v) = self.find_uncaught_in_block(&upgrade.body, may_throw_fns, false) {
+                    return Some(v);
+                }
+            }
+
+            for handler in &ws.handlers {
+                if let Some(guard) = &handler.guard {
+                    if let Some(v) = self.find_uncaught_in_expr(guard, may_throw_fns, false) {
+                        return Some(v);
+                    }
+                }
+                if let Some(v) = self.find_uncaught_in_block(&handler.body, may_throw_fns, false) {
+                    return Some(v);
+                }
+            }
+
+            if let Some(cleanup) = &ws.cleanup {
+                if let Some(v) = self.find_uncaught_in_block(cleanup, may_throw_fns, false) {
+                    return Some(v);
+                }
+            }
+        }
+
+        for lifecycle in &server.lifecycle_handlers {
+            if let Some(v) = self.find_uncaught_in_block(&lifecycle.body, may_throw_fns, false) {
+                return Some(v);
+            }
+        }
+
+        None
+    }
+
+    fn find_uncaught_in_block(
+        &mut self,
+        block: &Block,
+        may_throw_fns: &HashSet<String>,
+        caught: bool,
+    ) -> Option<ThrowableViolation> {
+        for stmt in &block.stmts {
+            if let Some(v) = self.find_uncaught_in_stmt(stmt, may_throw_fns, caught) {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn find_uncaught_in_stmt(
+        &mut self,
+        stmt: &Stmt,
+        may_throw_fns: &HashSet<String>,
+        caught: bool,
+    ) -> Option<ThrowableViolation> {
+        match stmt {
+            Stmt::Let { init, .. }
+            | Stmt::Return { value: init, .. }
+            | Stmt::Is { cond: init, .. }
+            | Stmt::Emit { value: init, .. }
+            | Stmt::EmitFrom { value: init, .. }
+            | Stmt::Expr { expr: init, .. } => {
+                self.find_uncaught_in_expr(init, may_throw_fns, caught)
+            }
+
+            Stmt::Throw { span, .. } => {
+                if caught {
+                    None
+                } else {
+                    Some(ThrowableViolation {
+                        span: *span,
+                        message: "Uncaught `throw` statement. Wrap throwable calls with `catch(err) => ...` or `catch(err) { ... }`.".to_string(),
+                    })
+                }
+            }
+
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                if let Some(v) = self.find_uncaught_in_expr(cond, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(v) = self.find_uncaught_in_block(then_, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(else_block) = else_ {
+                    if let Some(v) = self.find_uncaught_in_block(else_block, may_throw_fns, caught)
+                    {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::While { cond, body, .. } => {
+                if let Some(v) = self.find_uncaught_in_expr(cond, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_block(body, may_throw_fns, caught)
+            }
+
+            Stmt::ForIn { iterable, body, .. } => {
+                if let Some(v) = self.find_uncaught_in_expr(iterable, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_block(body, may_throw_fns, caught)
+            }
+
+            Stmt::EmitEvent { fields, .. } => {
+                for (_, value) in fields {
+                    if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
+                self.find_uncaught_in_block(body, may_throw_fns, caught)
+            }
+
+            Stmt::Break { .. } | Stmt::Continue { .. } => None,
+
+            Stmt::Parallel { tasks, .. } => {
+                for task in tasks {
+                    if let Some(v) = self.find_uncaught_in_expr(&task.expr, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::SetHeaders { fields, .. } => {
+                for (_, value) in fields {
+                    if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::SetCookies { entries, .. } => {
+                for entry in entries {
+                    if let Some(v) = self.find_uncaught_in_expr(&entry.value, may_throw_fns, caught)
+                    {
+                        return Some(v);
+                    }
+                    for opt in &entry.options {
+                        if let CookieOption::MaxAge(expr) = opt {
+                            if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, caught)
+                            {
+                                return Some(v);
+                            }
+                        }
+                    }
+                }
+                None
+            }
+
+            Stmt::Assert { expr, message, .. } => {
+                if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(msg) = message {
+                    if let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::AssertThrows {
+                expr, expected_msg, ..
+            } => {
+                if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, true) {
+                    return Some(v);
+                }
+                if let Some(msg) = expected_msg {
+                    if let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
+                if let Some(v) = self.find_uncaught_in_expr(left, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(v) = self.find_uncaught_in_expr(right, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(tol) = tolerance {
+                    if let Some(v) = self.find_uncaught_in_expr(tol, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    fn find_uncaught_in_expr(
+        &mut self,
+        expr: &Expr,
+        may_throw_fns: &HashSet<String>,
+        caught: bool,
+    ) -> Option<ThrowableViolation> {
+        match &expr.kind {
+            ExprKind::Null
+            | ExprKind::Bool(_)
+            | ExprKind::Number(_)
+            | ExprKind::Duration(_)
+            | ExprKind::Str(_)
+            | ExprKind::Ident(_) => None,
+
+            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
+                for part in parts {
+                    if let Some(v) = self.find_uncaught_in_expr(part, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            ExprKind::Map(entries) => {
+                for (_, value) in entries {
+                    if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => {
+                self.find_uncaught_in_expr(obj, may_throw_fns, caught)
+            }
+
+            ExprKind::Unary(_, rhs) => self.find_uncaught_in_expr(rhs, may_throw_fns, caught),
+
+            ExprKind::Index(left, right)
+            | ExprKind::Binary(left, _, right)
+            | ExprKind::Coalesce(left, right)
+            | ExprKind::Pipe(left, right) => {
+                if let Some(v) = self.find_uncaught_in_expr(left, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_expr(right, may_throw_fns, caught)
+            }
+
+            ExprKind::Call(callee, args) => {
+                if let Some(v) = self.find_uncaught_in_expr(callee, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                for arg in args {
+                    if let Some(v) = self.find_uncaught_in_expr(arg, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+
+                if !caught {
+                    if let Some(label) = Self::throwable_call_label(callee, may_throw_fns) {
+                        return Some(ThrowableViolation {
+                            span: expr.span,
+                            message: format!(
+                                "Uncaught throwable call to {label}. Wrap it with `catch(err) => ...` or `catch(err) {{ ... }}`."
+                            ),
+                        });
+                    }
+                }
+                None
+            }
+
+            ExprKind::Assign(_, value) => self.find_uncaught_in_expr(value, may_throw_fns, caught),
+
+            ExprKind::Catch(inner, handler) => {
+                if let Some(v) = self.find_uncaught_in_expr(inner, may_throw_fns, true) {
+                    return Some(v);
+                }
+                match handler {
+                    CatchHandler::Block(_, block) => {
+                        self.find_uncaught_in_block(block, may_throw_fns, caught)
+                    }
+                    CatchHandler::Arrow(_, fallback) => {
+                        self.find_uncaught_in_expr(fallback, may_throw_fns, caught)
+                    }
+                }
+            }
+
+            ExprKind::ForceThrow(inner) => {
+                let label: Option<String> = if let ExprKind::Call(callee, _) = &inner.kind {
+                    Self::throwable_call_label(callee, may_throw_fns)
+                } else {
+                    None
+                };
+
+                let call_desc = label.as_deref().unwrap_or("throwable expression");
+                let call_name = if let ExprKind::Call(callee, _) = &inner.kind {
+                    Self::call_name(callee).unwrap_or_else(|| call_desc.to_string())
+                } else {
+                    call_desc.to_string()
+                };
+                let offset = inner.span.start;
+                self.warnings.push(format!(
+                    "\x1b[1;33mwarning[W-THROW-001]\x1b[0m: uncaught throwable silenced by `!`\n  \
+                     \x1b[1;34m-->\x1b[0m {call_desc} at byte offset {offset}\n  \
+                     \x1b[1;34m=\x1b[0m \x1b[1mnote\x1b[0m: `!` suppresses the compile-time check but does NOT catch at runtime.\n         \
+                     If `{call_name}` throws, the error propagates to the caller.\n  \
+                     \x1b[1;34m=\x1b[0m \x1b[1mhint\x1b[0m: use `{call_name}(...) catch(err) => ...` to handle the error safely."
+                ));
+
+                self.find_uncaught_in_expr(inner, may_throw_fns, true)
+            }
+
+            ExprKind::Stream(block) => self.find_uncaught_in_block(block, may_throw_fns, caught),
+
+            ExprKind::ParallelStream {
+                source,
+                limit,
+                body,
+                ..
+            } => {
+                if let Some(v) = self.find_uncaught_in_expr(source, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(limit_expr) = limit {
+                    if let Some(v) = self.find_uncaught_in_expr(limit_expr, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                self.find_uncaught_in_block(body, may_throw_fns, caught)
+            }
+
+            ExprKind::Lambda(_, _) => None,
+
+            ExprKind::Match { value, arms } => {
+                if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                for (_, body) in arms {
+                    if let Some(v) = self.find_uncaught_in_expr(body, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            ExprKind::StructInit(_, fields) => {
+                for (_, value) in fields {
+                    if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            ExprKind::FieldAssign(obj, _, value) => {
+                if let Some(v) = self.find_uncaught_in_expr(obj, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_expr(value, may_throw_fns, caught)
+            }
+
+            ExprKind::IndexAssign(obj, index, value) => {
+                if let Some(v) = self.find_uncaught_in_expr(obj, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(v) = self.find_uncaught_in_expr(index, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_expr(value, may_throw_fns, caught)
+            }
+
+            ExprKind::IsType(inner, _) => self.find_uncaught_in_expr(inner, may_throw_fns, caught),
+
+            ExprKind::Html(nodes) => self.find_uncaught_in_html_nodes(nodes, may_throw_fns, caught),
+
+            ExprKind::TraceBlock { name, body } => {
+                if let Some(v) = self.find_uncaught_in_expr(name, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_block(body, may_throw_fns, caught)
+            }
+
+            ExprKind::ShCmd { parts, opts: _ } => {
+                for part in parts {
+                    if let Some(v) = self.find_uncaught_in_expr(part, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
+            ExprKind::ShBlock { lines, opts: _ } => {
+                for line in lines {
+                    for part in line {
+                        if let Some(v) = self.find_uncaught_in_expr(part, may_throw_fns, caught) {
+                            return Some(v);
+                        }
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    fn find_uncaught_in_html_nodes(
+        &mut self,
+        nodes: &[HtmlNode],
+        may_throw_fns: &HashSet<String>,
+        caught: bool,
+    ) -> Option<ThrowableViolation> {
+        for node in nodes {
+            if let Some(v) = self.find_uncaught_in_html_node(node, may_throw_fns, caught) {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn find_uncaught_in_html_node(
+        &mut self,
+        node: &HtmlNode,
+        may_throw_fns: &HashSet<String>,
+        caught: bool,
+    ) -> Option<ThrowableViolation> {
+        match node {
+            HtmlNode::Text(_) => None,
+            HtmlNode::Interpolation(expr) => {
+                self.find_uncaught_in_expr(expr, may_throw_fns, caught)
+            }
+            HtmlNode::Element {
+                attrs, children, ..
+            }
+            | HtmlNode::Component {
+                attrs, children, ..
+            } => {
+                for attr in attrs {
+                    if let HtmlAttr::Dynamic { value, .. } = attr {
+                        if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                            return Some(v);
+                        }
+                    }
+                }
+                self.find_uncaught_in_html_nodes(children, may_throw_fns, caught)
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                if let Some(v) = self.find_uncaught_in_expr(cond, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(v) = self.find_uncaught_in_html_nodes(then_, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_html_nodes(else_, may_throw_fns, caught)
+            }
+            HtmlNode::ForIn {
+                iterable,
+                body,
+                fallback,
+                ..
+            } => {
+                if let Some(v) = self.find_uncaught_in_expr(iterable, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                if let Some(v) = self.find_uncaught_in_html_nodes(body, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                self.find_uncaught_in_html_nodes(fallback, may_throw_fns, caught)
+            }
+        }
+    }
+
+    fn throwable_call_label(callee: &Expr, may_throw_fns: &HashSet<String>) -> Option<String> {
+        match &callee.kind {
+            ExprKind::Ident(name) => {
+                if may_throw_fns.contains(name) {
+                    Some(format!("function '{name}()'"))
+                } else if Self::is_throwable_builtin_ident(name) {
+                    Some(format!("I/O builtin '{name}()'"))
+                } else {
+                    None
+                }
+            }
+            ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => {
+                let path = Self::member_path(callee)?;
+                if Self::is_throwable_io_method_call(&path) {
+                    Some(format!("I/O call '{}()'", path.join(".")))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn call_name(callee: &Expr) -> Option<String> {
+        match &callee.kind {
+            ExprKind::Ident(name) => Some(name.clone()),
+            ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => {
+                Self::member_path(callee).map(|p| p.join("."))
+            }
+            _ => None,
+        }
+    }
+
+    fn is_throwable_builtin_ident(name: &str) -> bool {
+        matches!(
+            name,
+            "fetch" | "read_file" | "write_file" | "append_file" | "delete_file" | "migrate"
+        )
+    }
+
+    fn member_path(expr: &Expr) -> Option<Vec<String>> {
+        fn walk(expr: &Expr, out: &mut Vec<String>) -> bool {
+            match &expr.kind {
+                ExprKind::Ident(name) => {
+                    out.push(name.clone());
+                    true
+                }
+                ExprKind::Member(inner, name) | ExprKind::OptMember(inner, name) => {
+                    if walk(inner, out) {
+                        out.push(name.clone());
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            }
+        }
+
+        let mut parts = Vec::new();
+        if walk(expr, &mut parts) {
+            Some(parts)
+        } else {
+            None
+        }
+    }
+
+    fn is_throwable_io_method_call(path: &[String]) -> bool {
+        if path.len() < 2 {
+            return false;
+        }
+        let method = path[path.len() - 1].as_str();
+        let chain = &path[..path.len() - 1];
+
+        let has_any = |candidates: &[&str]| -> bool {
+            chain
+                .iter()
+                .any(|segment| candidates.contains(&segment.as_str()))
+        };
+
+        // Database services and aliases: db.query(...), state.db.query(...),
+        // database.query(...), database.reports.execute(...)
+        if has_any(&["db", "database"]) {
+            return matches!(
+                method,
+                "query" | "query_one" | "execute" | "exec" | "run" | "transaction"
+            );
+        }
+
+        // Storage/file services and aliases.
+        if has_any(&["file", "storage"]) {
+            return matches!(
+                method,
+                "read"
+                    | "read_text"
+                    | "write"
+                    | "write_text"
+                    | "append"
+                    | "delete"
+                    | "del"
+                    | "remove"
+                    | "copy"
+                    | "move"
+                    | "exists"
+                    | "list"
+            );
+        }
+
+        // HTTP namespace calls.
+        if has_any(&["http"]) {
+            return matches!(
+                method,
+                "get"
+                    | "post"
+                    | "put"
+                    | "patch"
+                    | "delete"
+                    | "request"
+                    | "send"
+                    | "head"
+                    | "options"
+            );
+        }
+
+        // Cache service API (provided element): cache.get/set/...
+        if has_any(&["cache"]) {
+            return matches!(
+                method,
+                "get"
+                    | "set"
+                    | "del"
+                    | "delete"
+                    | "has"
+                    | "clear"
+                    | "keys"
+                    | "values"
+                    | "entries"
+                    | "size"
+                    | "len"
+                    | "get_many"
+                    | "set_many"
+                    | "del_many"
+                    | "take"
+                    | "get_or_set"
+                    | "rename"
+                    | "increment"
+                    | "incr"
+                    | "decrement"
+                    | "decr"
+                    | "ttl"
+                    | "expire"
+                    | "persist"
+                    | "stats"
+            );
+        }
+
+        // Queue service API (provided element): queue.publish/pop/...
+        if has_any(&["queue"]) {
+            return matches!(
+                method,
+                "publish"
+                    | "push"
+                    | "publish_many"
+                    | "pop"
+                    | "pop_many"
+                    | "peek"
+                    | "peek_many"
+                    | "ack"
+                    | "nack"
+                    | "retry"
+                    | "dead_letter"
+                    | "count"
+                    | "len"
+                    | "size"
+                    | "pending"
+                    | "dead_count"
+                    | "dead_letters"
+                    | "drain"
+                    | "topics"
+                    | "has_topic"
+                    | "clear"
+                    | "purge"
+                    | "stats"
+            );
+        }
+
+        false
     }
 
     /// Validate that every struct which declares `implements [I1, I2, ...]` provides
@@ -876,8 +1706,7 @@ impl AstPass for Resolver {
         // ── sh: warn when used without explicit import ────────────────────────
         if name == "sh" && !self.module_aliases.contains("sh") {
             let msg = "'sh' used without import".to_string();
-            let hint = "Add `import sh from \"std/sh\"` to make shell access explicit."
-                .to_string();
+            let hint = "Add `import sh from \"std/sh\"` to make shell access explicit.".to_string();
             self.warnings.push(format!("warning: {msg}. {hint}"));
             self.diagnostics.push(Diagnostic {
                 code: DiagnosticCode::SoftChange,

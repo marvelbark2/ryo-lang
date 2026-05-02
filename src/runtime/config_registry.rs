@@ -198,11 +198,11 @@ pub fn shutdown_all() {
     // Clear per-kind in-memory resources
     let services = all_services();
     for (kind, name) in &services {
-        match kind.as_str() {
-            "cache" => {
+        match crate::runtime::protocol::ConfigKind::parse(kind.as_str()) {
+            Some(crate::runtime::protocol::ConfigKind::Cache) => {
                 crate::runtime::config_drivers::memory_cache::clear(name);
             }
-            "queue" => {
+            Some(crate::runtime::protocol::ConfigKind::Queue) => {
                 crate::runtime::config_drivers::memory_queue::clear(name, None);
             }
             _ => {}
@@ -277,12 +277,12 @@ pub fn eval_config_value(expr: &crate::compiler::ast::Expr) -> Result<ConfigValu
                             })
                             .ok_or_else(|| "secret() requires a string key argument".to_string())?;
 
-                        match std::env::var(&key) {
-                            Ok(val) => Ok(ConfigValue::Secret(val)),
-                            Err(_) => Err(format!(
-                                "E-CONFIG-024: required secret '{}' is missing at boot",
-                                key
+                        match crate::runtime::builtins::secrets::resolve(&key) {
+                            Ok(Some(val)) => Ok(ConfigValue::Secret(val)),
+                            Ok(None) => Err(format!(
+                                "E-CONFIG-024: required secret '{key}' is missing at boot"
                             )),
+                            Err(e) => Err(e),
                         }
                     }
                     other => Err(format!(

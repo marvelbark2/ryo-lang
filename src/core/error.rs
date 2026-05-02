@@ -49,4 +49,6 @@ pub enum SemanticErrorCode {
     MissingReqParam,
     /// `emit value` used outside an SSE route context.
     EmitOutsideSse,
+    /// A throwable operation can escape without an enclosing `catch`.
+    UncaughtThrowable,
 }

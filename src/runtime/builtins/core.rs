@@ -108,41 +108,19 @@ pub fn call(b: Builtin, args: &[Value]) -> Option<Result<Value, String>> {
             }
         }
         Builtin::Secret => {
-            // Resolution order (roadmap #85):
-            //   1. env var `<KEY>`                 — plain 12-factor
-            //   2. env var `<KEY>_FILE` → read file — Docker / k8s secrets
-            //   3. null
-            //
-            // The trailing newline of `<KEY>_FILE` contents is stripped so
-            // `printf 'x\n' > secret` yields the value `"x"`, which matches
-            // how Docker secrets land on disk.
+            // Resolution order (three-tier, see src/runtime/builtins/secrets.rs):
+            //   1. env var `<KEY>`           — plain 12-factor
+            //   2. env var `<KEY>_FILE`      — Docker / k8s file secrets
+            //   3. env var `<KEY>_ENC`       — encrypted with RYO_MASTER_KEY
             let key = match args.first().and_then(|v| v.as_str_val()) {
                 Some(k) => k.to_string(),
                 None => return Some(Err("secret() expects a string key".into())),
             };
-            if let Ok(val) = std::env::var(&key) {
-                return Some(Ok(Value::str(&val)));
+            match super::secrets::resolve(&key) {
+                Ok(Some(val)) => Some(Ok(Value::str(&val))),
+                Ok(None) => Some(Ok(Value::null())),
+                Err(e) => Some(Err(e)),
             }
-            let file_key = format!("{key}_FILE");
-            if let Ok(path) = std::env::var(&file_key) {
-                match std::fs::read_to_string(&path) {
-                    Ok(mut contents) => {
-                        if contents.ends_with('\n') {
-                            contents.pop();
-                            if contents.ends_with('\r') {
-                                contents.pop();
-                            }
-                        }
-                        return Some(Ok(Value::str(&contents)));
-                    }
-                    Err(e) => {
-                        return Some(Err(format!(
-                            "secret('{key}'): cannot read {file_key}={path:?}: {e}"
-                        )));
-                    }
-                }
-            }
-            Some(Ok(Value::null()))
         }
         _ => None,
     }

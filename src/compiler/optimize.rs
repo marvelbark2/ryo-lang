@@ -29,6 +29,7 @@ enum Const {
     Bool(bool),
     Str(String),
     Null,
+    Duration(i64),
 }
 
 impl Const {
@@ -38,6 +39,7 @@ impl Const {
             Const::Bool(b) => ExprKind::Bool(*b),
             Const::Str(s) => ExprKind::Str(s.clone()),
             Const::Null => ExprKind::Null,
+            Const::Duration(n) => ExprKind::Duration(*n),
         }
     }
 }
@@ -49,6 +51,7 @@ fn as_const(kind: &ExprKind) -> Option<Const> {
         ExprKind::Bool(b) => Some(Const::Bool(*b)),
         ExprKind::Str(s) => Some(Const::Str(s.clone())),
         ExprKind::Null => Some(Const::Null),
+        ExprKind::Duration(n) => Some(Const::Duration(*n)),
         _ => None,
     }
 }
@@ -59,6 +62,7 @@ fn is_truthy(c: &Const) -> bool {
         Const::Bool(b) => *b,
         Const::Num(n) => *n != 0.0,
         Const::Str(s) => !s.is_empty(),
+        Const::Duration(n) => *n != 0,
     }
 }
 
@@ -611,6 +615,10 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
             optimize_expr(&mut val.kind, ctx);
         }
 
+        ExprKind::ForceThrow(inner) => {
+            optimize_expr(&mut inner.kind, ctx);
+        }
+
         ExprKind::Catch(inner, handler) => {
             optimize_expr(&mut inner.kind, ctx);
             match handler {
@@ -629,7 +637,11 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
         }
 
         // Literals and unsupported — nothing to optimize.
-        ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Str(_) => {}
+        ExprKind::Null
+        | ExprKind::Bool(_)
+        | ExprKind::Number(_)
+        | ExprKind::Duration(_)
+        | ExprKind::Str(_) => {}
 
         ExprKind::Stream(_) | ExprKind::ParallelStream { .. } | ExprKind::Html(_) => {}
 
@@ -702,6 +714,32 @@ fn fold_binary(lhs: &Const, op: BinOp, rhs: &Const) -> Option<Const> {
         (Const::Null, BinOp::Eq, _) | (_, BinOp::Eq, Const::Null) => Some(Const::Bool(false)),
         (Const::Null, BinOp::Ne, _) | (_, BinOp::Ne, Const::Null) => Some(Const::Bool(true)),
 
+        // Duration arithmetic
+        (Const::Duration(a), BinOp::Add, Const::Duration(b)) => Some(Const::Duration(a + b)),
+        (Const::Duration(a), BinOp::Sub, Const::Duration(b)) => Some(Const::Duration(a - b)),
+        (Const::Duration(a), BinOp::Mul, Const::Num(b)) => {
+            Some(Const::Duration((*a as f64 * b) as i64))
+        }
+        (Const::Num(a), BinOp::Mul, Const::Duration(b)) => {
+            Some(Const::Duration((a * *b as f64) as i64))
+        }
+        (Const::Duration(a), BinOp::Div, Const::Num(b)) if *b != 0.0 => {
+            Some(Const::Duration((*a as f64 / b) as i64))
+        }
+        (Const::Duration(a), BinOp::Div, Const::Duration(b)) if *b != 0 => {
+            Some(Const::Num(*a as f64 / *b as f64))
+        }
+        (Const::Duration(a), BinOp::Mod, Const::Duration(b)) if *b != 0 => {
+            Some(Const::Duration(a % b))
+        }
+        // Duration comparisons
+        (Const::Duration(a), BinOp::Lt, Const::Duration(b)) => Some(Const::Bool(a < b)),
+        (Const::Duration(a), BinOp::Lte, Const::Duration(b)) => Some(Const::Bool(a <= b)),
+        (Const::Duration(a), BinOp::Gt, Const::Duration(b)) => Some(Const::Bool(a > b)),
+        (Const::Duration(a), BinOp::Gte, Const::Duration(b)) => Some(Const::Bool(a >= b)),
+        (Const::Duration(a), BinOp::Eq, Const::Duration(b)) => Some(Const::Bool(a == b)),
+        (Const::Duration(a), BinOp::Ne, Const::Duration(b)) => Some(Const::Bool(a != b)),
+
         _ => None,
     }
 }
@@ -709,6 +747,7 @@ fn fold_binary(lhs: &Const, op: BinOp, rhs: &Const) -> Option<Const> {
 fn fold_unary(op: UnOp, val: &Const) -> Option<Const> {
     match (op, val) {
         (UnOp::Neg, Const::Num(n)) => Some(Const::Num(-n)),
+        (UnOp::Neg, Const::Duration(n)) => Some(Const::Duration(-n)),
         (UnOp::Not, Const::Bool(b)) => Some(Const::Bool(!b)),
         (UnOp::Not, Const::Null) => Some(Const::Bool(true)),
         (UnOp::Not, Const::Num(n)) => Some(Const::Bool(*n == 0.0)),

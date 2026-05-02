@@ -1739,15 +1739,19 @@ fn exec_throw_catch_arrow() {
 
 #[test]
 fn exec_throw_uncaught_becomes_error() {
-    // uncaught throw propagates as an error string
-    let err = run_route_err(
+    // A bare `throw` in a route is now a compile-time UncaughtThrowable error.
+    // The resolver rejects it so developers must catch or propagate intentionally.
+    let err = resolve_err(
         r#"
         server { get "/" {
             throw {code: "FATAL", message: "boom"}
         } }
     "#,
     );
-    assert!(err.contains("boom"));
+    assert!(
+        err.contains("Uncaught") || err.contains("throw"),
+        "expected uncaught-throw error, got: {err}"
+    );
 }
 
 #[test]

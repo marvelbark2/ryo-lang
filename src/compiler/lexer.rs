@@ -354,7 +354,7 @@ impl<'a> Lexer<'a> {
 
                 if matches!(
                     self.peek(),
-                    Some(b's' | b'm' | b'h' | b'd' | b'k' | b'g' | b'b')
+                    Some(b'n' | b'u' | b's' | b'm' | b'h' | b'd' | b'k' | b'g' | b'b')
                 ) {
                     let mut unit = String::new();
                     while let Some(ch) = self.peek() {
@@ -366,7 +366,9 @@ impl<'a> Lexer<'a> {
                         }
                     }
                     match unit.as_str() {
-                        "ms" | "s" | "m" | "h" | "d" => TokenKind::Duration(num, unit),
+                        "ns" | "us" | "ms" | "s" | "m" | "h" | "d" => {
+                            TokenKind::Duration(num, unit)
+                        }
                         "b" => TokenKind::ByteSize(num as usize),
                         "kb" => TokenKind::ByteSize(num as usize * 1024),
                         "mb" => TokenKind::ByteSize(num as usize * 1024 * 1024),
@@ -463,6 +465,7 @@ fn keyword_or_ident(s: &str) -> TokenKind {
         "upgrade" => KwUpgrade,
         "cleanup" => KwCleanup,
         "on" => KwOn,
+        "subscribe" => KwSubscribe,
         "reject" => KwReject,
         "protocol" => KwProtocol,
         "config" => KwConfig,

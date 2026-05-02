@@ -9,9 +9,13 @@
 event PaymentEvent {
   amount: num
   currency: str
+
+  on (pe) {
+    print($"PaymentEvent received: {pe.amount} {pe.currency}")
+  }
 }
 
-server {  
+server {
   static "/ryo_test_files/public"
 
   get "/" (req) {
@@ -63,7 +67,7 @@ server {
       socket.leave(room)
     }
 
-    on PaymentEvent(event) {
+    subscribe PaymentEvent(event) {
       let msg = $"Payment received: {event.amount} {event.currency}"
       socket.broadcast(room, msg)
     }

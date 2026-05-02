@@ -30,6 +30,7 @@ use std::mem::ManuallyDrop;
 
 use cranelift_jit::JITBuilder;
 
+use crate::runtime::protocol::WsSocketMethod;
 use crate::runtime::value::{RyoMap, Value};
 
 use super::JitContext;
@@ -74,6 +75,50 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
     builder.symbol("rt_match_eq", rt_match_eq as *const u8);
     builder.symbol("rt_lookup_injected", rt_lookup_injected as *const u8);
     builder.symbol("rt_call_memo", rt_call_memo as *const u8);
+}
+
+// ── Throw/error signaling helpers ──────────────────────────────────────
+
+/// Signal a runtime error to the JIT context by setting `ctx.thrown` to a
+/// `{ code: "RUNTIME_ERROR", message: "..." }` map (mirrors executor behavior).
+///
+/// # Safety
+/// `ctx` must be a valid, non-null pointer to a live `JitContext`.
+fn signal_error(ctx: *mut JitContext, msg: &str) {
+    let mut map = std::collections::HashMap::new();
+    map.insert(std::sync::Arc::<str>::from("code"), Value::str("RUNTIME_ERROR"));
+    map.insert(std::sync::Arc::<str>::from("message"), Value::str(msg));
+    let error_val = Value::map(map);
+    let bits = error_val.to_bits();
+    std::mem::forget(error_val);
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.thrown = bits;
+}
+
+/// Signal a RuntimeControl result to the JIT context.
+/// Throw → sets ctx.thrown to the thrown value bits.
+/// Error → wraps in {code, message} map (matching executor `Catch` behavior).
+/// Other variants (Return/Break/Continue/Emit) are not expected here but
+/// treated as errors for safety.
+///
+/// # Safety
+/// `ctx` must be a valid, non-null pointer to a live `JitContext`.
+fn signal_control(ctx: *mut JitContext, ctrl: crate::runtime::control::RuntimeControl) {
+    use crate::runtime::control::RuntimeControl;
+    match ctrl {
+        RuntimeControl::Throw(val) => {
+            let bits = val.to_bits();
+            std::mem::forget(val);
+            let ctx_ref = unsafe { &mut *ctx };
+            ctx_ref.thrown = bits;
+        }
+        RuntimeControl::Error(msg) => {
+            signal_error(ctx, &msg);
+        }
+        _ => {
+            signal_error(ctx, "unexpected control flow in JIT trampoline");
+        }
+    }
 }
 
 // ── Arithmetic trampolines ──────────────────────────────────────────
@@ -295,7 +340,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                     std::mem::forget(v);
                     return bits;
                 }
-                Err(_e) => return Value::null().to_bits(),
+                Err(e) => {
+                    signal_error(ctx, &e);
+                    return Value::null().to_bits();
+                }
             }
         }
     }
@@ -309,7 +357,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_e) => return Value::null().to_bits(),
+            Err(e) => {
+                signal_error(ctx, &e);
+                return Value::null().to_bits();
+            }
         }
     }
     // Time builtins are sync
@@ -322,7 +373,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_e) => return Value::null().to_bits(),
+            Err(e) => {
+                signal_error(ctx, &e);
+                return Value::null().to_bits();
+            }
         }
     }
     // File builtins are sync
@@ -335,7 +389,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_e) => return Value::null().to_bits(),
+            Err(e) => {
+                signal_error(ctx, &e);
+                return Value::null().to_bits();
+            }
         }
     }
     // Telemetry builtins are sync
@@ -348,7 +405,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_e) => return Value::null().to_bits(),
+            Err(e) => {
+                signal_error(ctx, &e);
+                return Value::null().to_bits();
+            }
         }
     }
 
@@ -362,7 +422,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_e) => return Value::null().to_bits(),
+            Err(e) => {
+                signal_error(ctx, &e);
+                return Value::null().to_bits();
+            }
         }
     }
 
@@ -383,7 +446,10 @@ pub unsafe extern "C" fn rt_call_builtin(
                 std::mem::forget(v);
                 return bits;
             }
-            Err(_) => return Value::null().to_bits(),
+            Err(ctrl) => {
+                signal_control(ctx, ctrl);
+                return Value::null().to_bits();
+            }
         }
     }
 
@@ -418,17 +484,19 @@ pub unsafe extern "C" fn rt_call_method(
     if let Some(map) = recv.as_map()
         && map.contains_key(&std::sync::Arc::<str>::from("id"))
     {
-        // room_size returns a value directly (not a fire-and-forget action)
-        if method == "room_size" || method == "roomSize" {
-            let room = args.first().map(|v| v.stringify()).unwrap_or_default();
-            let ctx_ref = unsafe { &*ctx };
-            let count = ctx_ref.room_size_fn.as_ref().map(|f| f(&room)).unwrap_or(0);
-            return Value::number(count as f64).to_bits();
-        }
-        if let Some(action) = dispatch_ws_method(method, &args) {
-            let ctx_ref = unsafe { &mut *ctx };
-            ctx_ref.ws_actions.push(action);
-            return Value::null().to_bits();
+        if let Some(ws_method) = WsSocketMethod::parse(method) {
+            // room_size returns a value directly (not a fire-and-forget action)
+            if ws_method == WsSocketMethod::RoomSize {
+                let room = args.first().map(|v| v.stringify()).unwrap_or_default();
+                let ctx_ref = unsafe { &*ctx };
+                let count = ctx_ref.room_size_fn.as_ref().map(|f| f(&room)).unwrap_or(0);
+                return Value::number(count as f64).to_bits();
+            }
+            if let Some(action) = dispatch_ws_method(ws_method, &args) {
+                let ctx_ref = unsafe { &mut *ctx };
+                ctx_ref.ws_actions.push(action);
+                return Value::null().to_bits();
+            }
         }
     }
 
@@ -463,19 +531,25 @@ pub unsafe extern "C" fn rt_call_method(
             std::mem::forget(v);
             bits
         }
-        Err(_) => Value::null().to_bits(),
+        Err(ctrl) => {
+            signal_control(ctx, ctrl);
+            Value::null().to_bits()
+        }
     }
 }
 
 /// Dispatch a WebSocket socket method call directly, returning the action.
-fn dispatch_ws_method(method: &str, args: &[Value]) -> Option<crate::runtime::exec::WsAction> {
+fn dispatch_ws_method(
+    method: WsSocketMethod,
+    args: &[Value],
+) -> Option<crate::runtime::exec::WsAction> {
     use crate::runtime::exec::WsAction;
     match method {
-        "send" => {
+        WsSocketMethod::Send => {
             let text = args.first().map(|v| v.stringify()).unwrap_or_default();
             Some(WsAction::Send(text))
         }
-        "send_json" | "sendJson" => {
+        WsSocketMethod::SendJson => {
             let json_str = args
                 .first()
                 .map(|v| {
@@ -484,7 +558,7 @@ fn dispatch_ws_method(method: &str, args: &[Value]) -> Option<crate::runtime::ex
                 .unwrap_or_default();
             Some(WsAction::SendJson(json_str))
         }
-        "close" => {
+        WsSocketMethod::Close => {
             let code = args
                 .first()
                 .and_then(|v| v.as_number())
@@ -493,25 +567,25 @@ fn dispatch_ws_method(method: &str, args: &[Value]) -> Option<crate::runtime::ex
             let reason = args.get(1).map(|v| v.stringify()).unwrap_or_default();
             Some(WsAction::Close(code, reason))
         }
-        "join" => {
+        WsSocketMethod::Join => {
             let room = args.first().map(|v| v.stringify())?;
             Some(WsAction::Join(room))
         }
-        "leave" => {
+        WsSocketMethod::Leave => {
             let room = args.first().map(|v| v.stringify())?;
             Some(WsAction::Leave(room))
         }
-        "broadcast" => {
+        WsSocketMethod::Broadcast => {
             let room = args.first().map(|v| v.stringify())?;
             let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
             Some(WsAction::Broadcast(room, msg, false))
         }
-        "broadcast_all" | "broadcastAll" => {
+        WsSocketMethod::BroadcastAll => {
             let room = args.first().map(|v| v.stringify())?;
             let msg = args.get(1).map(|v| v.stringify()).unwrap_or_default();
             Some(WsAction::Broadcast(room, msg, true))
         }
-        _ => None,
+        WsSocketMethod::RoomSize => None,
     }
 }
 
@@ -906,14 +980,17 @@ pub unsafe extern "C" fn rt_call_memo(
                     std::mem::forget(v);
                     bits
                 }
-                Err(_) => Value::null().to_bits(),
+                Err(ctrl) => {
+                    signal_control(ctx, ctrl);
+                    Value::null().to_bits()
+                }
             }
         }
     };
 
-    // Store result in cache
-    {
-        let ctx_ref = unsafe { &mut *ctx };
+    // Only cache if the call did not throw (avoid poisoning the cache).
+    let ctx_ref = unsafe { &mut *ctx };
+    if ctx_ref.thrown == 0 {
         ctx_ref.memo_cache[fn_idx].insert(args, result);
     }
 
