@@ -13,15 +13,19 @@ fn fib(n) {
   return fib(n - 1) + fib(n - 2)
 }
 
+fn throwable_fn() {
+  throw "this is throwable"
+}
+
 server {
   get "/ping" {
     return text("pong")
   }
 
   get "/json" {
-    return json({
-      ok: true,
-      ts: clock()
+    return json( {
+        ok: true,
+        ts: clock()
     })
   }
 
@@ -61,11 +65,12 @@ server {
       s = s + $"chunk-{i}-"
       i = i + 1
     }
-    return json({ len: len(s) })
+    return json({ len: s.len() })
   }
 
   get "/error" {
-    throw "intentional error"
+    throwable_fn()!
+    return text("this will never be reached")
   }
 
   get "/caught" {
