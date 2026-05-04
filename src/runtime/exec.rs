@@ -466,6 +466,7 @@ impl Executor {
             memo_fn_ptrs,
             ws_actions: Vec::new(),
             room_size_fn: None,
+            blocking_fns: std::sync::Arc::new(self.funcs.blocking.clone()),
         }));
     }
 
@@ -3513,17 +3514,64 @@ impl Executor {
             }
 
             Call(callee, args) => {
-                // Eval args first.
-                let mut arg_vals = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_vals.push(self.eval_expr(a).await?);
-                }
+                let has_named = args.iter().any(|a| a.is_named());
 
                 // FAST PATH: pre-resolved user function index (no string hash)
                 let call_id = expr.id.0 as usize;
-                if call_id < self.call_resolutions.len()
-                    && let Some(fn_idx) = self.call_resolutions[call_id]
-                {
+                let fn_idx_opt = if call_id < self.call_resolutions.len() {
+                    self.call_resolutions[call_id]
+                } else {
+                    None
+                };
+
+                let arg_vals: Vec<Value> = if !has_named {
+                    // Fast path: all positional, no reordering needed
+                    let mut vals = Vec::with_capacity(args.len());
+                    for a in args {
+                        vals.push(self.eval_expr(a.expr()).await?);
+                    }
+                    vals
+                } else {
+                    // Named args: evaluate all, then reorder to match parameter positions
+                    let mut evaled: Vec<(Option<String>, Value)> = Vec::with_capacity(args.len());
+                    for a in args {
+                        let val = self.eval_expr(a.expr()).await?;
+                        evaled.push((a.name().map(|s| s.to_string()), val));
+                    }
+                    if let Some(fn_idx) = fn_idx_opt {
+                        let params: Vec<String> = self
+                            .funcs
+                            .get(fn_idx)
+                            .params
+                            .iter()
+                            .map(|p| p.name.clone())
+                            .collect();
+                        let mut result = vec![Value::null(); params.len().max(evaled.len())];
+                        let mut pos_idx = 0;
+                        for (name, val) in &evaled {
+                            if name.is_none() {
+                                result[pos_idx] = val.clone();
+                                pos_idx += 1;
+                            }
+                        }
+                        for (name, val) in evaled {
+                            if let Some(n) = name {
+                                if let Some(idx) = params.iter().position(|p| p == &n) {
+                                    result[idx] = val;
+                                }
+                            }
+                        }
+                        // Trim trailing nulls that are beyond param count
+                        result.truncate(params.len());
+                        result
+                    } else {
+                        // Unknown function, just use positional order of values
+                        evaled.into_iter().map(|(_, v)| v).collect()
+                    }
+                };
+
+                // FAST PATH: pre-resolved user function index (no string hash)
+                if let Some(fn_idx) = fn_idx_opt {
                     return self.execute_user_fn(fn_idx, &arg_vals).await;
                 }
 
@@ -4237,7 +4285,7 @@ impl Executor {
                         // Eval existing args
                         let mut arg_vals = vec![source];
                         for a in args {
-                            arg_vals.push(self.eval_expr(a).await?);
+                            arg_vals.push(self.eval_expr(a.expr()).await?);
                         }
 
                         if let ExprKind::Ident(name) = &callee.kind {
@@ -5915,6 +5963,9 @@ impl Executor {
                         .await
                         .map_err(RuntimeControl::Error)
                     }
+                    DatabaseMethod::Prepare => {
+                        todo!("database.prepare() is not yet implemented for sqlite driver")
+                    }
                 }
             }
             DatabaseDriver::Postgres => match method_enum {
@@ -5940,6 +5991,20 @@ impl Executor {
                 }
                 DatabaseMethod::Transaction => {
                     crate::runtime::builtins::db::postgres::config_transaction(svc)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+
+                DatabaseMethod::Prepare => {
+                    let sql = args
+                        .first()
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .ok_or_else(|| {
+                            RuntimeControl::Error(
+                                "database.prepare() requires a SQL string argument".into(),
+                            )
+                        })?;
+                    crate::runtime::builtins::db::postgres::config_prepare(svc, &sql)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
@@ -5969,6 +6034,10 @@ impl Executor {
                     crate::runtime::builtins::db::mysql::config_transaction(svc)
                         .await
                         .map_err(RuntimeControl::Error)
+                }
+
+                DatabaseMethod::Prepare => {
+                    todo!("database.prepare() is not yet implemented for mysql driver")
                 }
             },
         }

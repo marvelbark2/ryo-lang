@@ -26,130 +26,130 @@ type UpdateProfileBody { display_name: string, bio: string }
 
 server {
 
-    // ── 1. Set response headers ─────────────────────────────────
-    get "/ping" {
-        headers {
-            "X-Powered-By": "Ryo"
-            "Cache-Control": "no-store"
-            "X-Response-Time": "fast"
-        }
-
-        return json({ ok: true, message: "pong" })
+  // ── 1. Set response headers ─────────────────────────────────
+  get "/ping" {
+    headers {
+      "X-Powered-By": "Ryo"
+      "Cache-Control": "no-store"
+      "X-Response-Time": "fast"
     }
 
-    // ── 2. Set cookies on login (with options) ──────────────────
-    post "/login" {
-        cookies {
-            session: "abc123" (http_only: true, secure: false, max_age: 3600, path: "/")
-            theme:   "dark"   (max_age: 86400)
-        }
+    return json({ ok: true, message: "pong" })
+  }
 
-        headers {
-            "X-Auth-Status": "ok"
-        }
-
-        return json({ ok: true, message: "logged in" })
+  // ── 2. Set cookies on login (with options) ──────────────────
+  post "/login" {
+    cookies {
+      session: "abc123" (http_only: true, secure: false, max_age: 3600, path: "/")
+      theme:   "dark"   (max_age: 86400)
     }
 
-    // ── 3. Inject request cookies into scope ────────────────────
-    //    `cookies` map is populated from the request Cookie header.
-    //    Only extracted when the route declares cookies: <Type>.
-    get "/me" cookies: RequestCookies {
-        let session = cookies.session
-
-        if session == null {
-            return json({ ok: false, error: "no session cookie" })
-        }
-
-        return json({ ok: true, session: session })
+    headers {
+      "X-Auth-Status": "ok"
     }
 
-    // ── 4. Inject request headers into scope ────────────────────
-    //    `headers` map is populated from all request headers.
-    //    Only extracted when the route declares headers: <Type>.
-    get "/whoami" headers: RequestHeaders {
-        let user_id = headers.x_user_id
-        let role    = headers.x_role
+    return json({ ok: true, message: "logged in" })
+  }
 
-        return json({
-            ok:      true,
-            user_id: user_id,
-            role:    role
-        })
+  // ── 3. Inject request cookies into scope ────────────────────
+  //    `cookies` map is populated from the request Cookie header.
+  //    Only extracted when the route declares cookies: <Type>.
+  get "/me" cookies: RequestCookies {
+    let session = cookies.session
+
+    if session == null {
+      return json({ ok: false, error: "no session cookie" })
     }
 
-    // ── 5. Read request cookie + rotate it ─────────────────────
-    get "/refresh" cookies: SessionCookies {
-        let old_session = cookies.session
+    return json({ ok: true, session: session })
+  }
 
-        if old_session == null {
-            return json({ ok: false, error: "not logged in" })
-        }
+  // ── 4. Inject request headers into scope ────────────────────
+  //    `headers` map is populated from all request headers.
+  //    Only extracted when the route declares headers: <Type>.
+  get "/whoami" headers: RequestHeaders {
+    let user_id = headers.x_user_id
+    let role    = headers.x_role
 
-        cookies {
-            session: "new-rotated-token" (http_only: true, max_age: 3600, path: "/")
-        }
+    return json( {
+        ok:      true,
+        user_id: user_id,
+        role:    role
+    })
+  }
 
-        return json({ ok: true, rotated: true, previous: old_session })
+  // ── 5. Read request cookie + rotate it ─────────────────────
+  get "/refresh" cookies: SessionCookies {
+    let old_session = cookies.session
+
+    if old_session == null {
+      return json({ ok: false, error: "not logged in" })
     }
 
-    // ── 6. Logout: expire the cookie with max_age: 0 ───────────
-    post "/logout" {
-        cookies {
-            session: "" (http_only: true, max_age: 0, path: "/")
-        }
-
-        return json({ ok: true, message: "logged out" })
+    cookies {
+      session: "new-rotated-token" (http_only: true, max_age: 3600, path: "/")
     }
 
-    // ── 7. CORS headers ─────────────────────────────────────────
-    get "/api/data" {
-        headers {
-            "Access-Control-Allow-Origin":  "*"
-            "Access-Control-Allow-Methods": "GET, POST"
-            "Content-Type":                 "application/json"
-        }
+    return json({ ok: true, rotated: true, previous: old_session })
+  }
 
-        return json({ data: [1, 2, 3] })
+  // ── 6. Logout: expire the cookie with max_age: 0 ───────────
+  post "/logout" {
+    cookies {
+      session: "" (http_only: true, max_age: 0, path: "/")
     }
 
-    // ── 8. Combined: body + cookies + headers ───────────────────
-    //    Read session from cookie, user info from headers,
-    //    profile data from the JSON body, all on one route.
-    //
-    //    curl -v -X POST http://localhost:8080/profile \
-    //      -H "Cookie: session=abc123" \
-    //      -H "x-user-id: 42" -H "x-role: admin" \
-    //      -H "Content-Type: application/json" \
-    //      -d '{"display_name":"Alice","bio":"Hello world"}'
-    post "/profile" 
-        body: UpdateProfileBody 
-        cookies: SessionCookies 
-        headers: RequestHeaders 
-    {
-        let session = cookies.session
+    return json({ ok: true, message: "logged out" })
+  }
 
-        if session == null {
-            return json({ ok: false, error: "not authenticated" }, 401)
-        }
-
-        let user_id = headers.x_user_id
-        let role    = headers.x_role
-
-        cookies {
-            session: session (http_only: true, max_age: 3600, path: "/")
-        }
-
-        headers {
-            "X-Updated-By": user_id
-        }
-
-        return json({
-            ok:           true,
-            user_id:      user_id,
-            role:         role,
-            display_name: body.display_name,
-            bio:          body.bio
-        })
+  // ── 7. CORS headers ─────────────────────────────────────────
+  get "/api/data" {
+    headers {
+      "Access-Control-Allow-Origin":  "*"
+      "Access-Control-Allow-Methods": "GET, POST"
+      "Content-Type":                 "application/json"
     }
+
+    return json({ data: [1, 2, 3] })
+  }
+
+  // ── 8. Combined: body + cookies + headers ───────────────────
+  //    Read session from cookie, user info from headers,
+  //    profile data from the JSON body, all on one route.
+  //
+  //    curl -v -X POST http://localhost:8080/profile \
+  //      -H "Cookie: session=abc123" \
+  //      -H "x-user-id: 42" -H "x-role: admin" \
+  //      -H "Content-Type: application/json" \
+  //      -d '{"display_name":"Alice","bio":"Hello world"}'
+  post "/profile"
+  body: UpdateProfileBody
+  cookies: SessionCookies
+  headers: RequestHeaders
+  {
+    let session = cookies.session
+
+    if session == null {
+      return json({ ok: false, error: "not authenticated" }, 401)
+    }
+
+    let user_id = headers.x_user_id
+    let role    = headers.x_role
+
+    cookies {
+      session: session (http_only: true, max_age: 3600, path: "/")
+    }
+
+    headers {
+      "X-Updated-By": user_id
+    }
+
+    return json( {
+        ok:           true,
+        user_id:      user_id,
+        role:         role,
+        display_name: body.display_name,
+        bio:          body.bio
+    })
+  }
 }

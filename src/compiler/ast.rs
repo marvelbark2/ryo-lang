@@ -1453,6 +1453,29 @@ pub struct ParallelTask {
     pub expr: Expr,
 }
 
+/// A function call argument — positional or named.
+#[derive(Debug, Clone)]
+pub enum Arg {
+    Pos(Expr),
+    Named(String, Expr),
+}
+
+impl Arg {
+    pub fn expr(&self) -> &Expr {
+        match self { Arg::Pos(e) | Arg::Named(_, e) => e }
+    }
+    pub fn expr_mut(&mut self) -> &mut Expr {
+        match self { Arg::Pos(e) | Arg::Named(_, e) => e }
+    }
+    pub fn into_expr(self) -> Expr {
+        match self { Arg::Pos(e) | Arg::Named(_, e) => e }
+    }
+    pub fn name(&self) -> Option<&str> {
+        match self { Arg::Pos(_) => None, Arg::Named(n, _) => Some(n) }
+    }
+    pub fn is_named(&self) -> bool { matches!(self, Arg::Named(..)) }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExprId(pub u32);
 
@@ -1488,7 +1511,7 @@ pub enum ExprKind {
     List(Vec<Expr>),
     Map(Vec<(MapKey, Expr)>),
 
-    Call(Box<Expr>, Vec<Expr>),
+    Call(Box<Expr>, Vec<Arg>),
     Member(Box<Expr>, String),
     OptMember(Box<Expr>, String),
 

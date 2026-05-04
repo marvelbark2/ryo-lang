@@ -430,7 +430,7 @@ fn collect_assigns_expr(kind: &ExprKind, assigns: &mut std::collections::HashSet
         ExprKind::Call(callee, args) => {
             collect_assigns_expr(&callee.kind, assigns);
             for a in args {
-                collect_assigns_expr(&a.kind, assigns);
+                collect_assigns_expr(&a.expr().kind, assigns);
             }
         }
         ExprKind::Index(a, b) => {
@@ -461,7 +461,7 @@ fn references_any(kind: &ExprKind, names: &std::collections::HashSet<String>) ->
         ExprKind::Unary(_, e) => references_any(&e.kind, names),
         ExprKind::Call(callee, args) => {
             references_any(&callee.kind, names)
-                || args.iter().any(|a| references_any(&a.kind, names))
+                || args.iter().any(|a| references_any(&a.expr().kind, names))
         }
         ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => references_any(&obj.kind, names),
         ExprKind::Index(obj, idx) => {
@@ -547,7 +547,7 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
         ExprKind::Call(callee, args) => {
             optimize_expr(&mut callee.kind, ctx);
             for arg in args {
-                optimize_expr(&mut arg.kind, ctx);
+                optimize_expr(&mut arg.expr_mut().kind, ctx);
             }
         }
 

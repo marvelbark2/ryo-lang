@@ -1107,11 +1107,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     // ── Function calls ──────────────────────────────────────────────
 
-    fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<ir::Value, JitError> {
+    fn compile_call(&mut self, callee: &Expr, args: &[Arg]) -> Result<ir::Value, JitError> {
+        // Reorder named args to positional order if needed
+        let positional_exprs: Vec<&Expr> = if args.iter().any(|a| a.is_named()) {
+            if let ExprKind::Ident(name) = &callee.kind {
+                if let Some((fn_params, _)) = self.inlinable_fns.get(name.as_str()).map(|(p, b)| (p.clone(), b.clone())) {
+                    let params = fn_params;
+                    let mut result: Vec<Option<&Expr>> = vec![None; params.len().max(args.len())];
+                    let mut pos_idx = 0;
+                    for arg in args {
+                        if arg.name().is_none() {
+                            result[pos_idx] = Some(arg.expr());
+                            pos_idx += 1;
+                        }
+                    }
+                    for arg in args {
+                        if let Some(n) = arg.name() {
+                            if let Some(idx) = params.iter().position(|p| p.name == n) {
+                                result[idx] = Some(arg.expr());
+                            }
+                        }
+                    }
+                    result.iter().filter_map(|e| *e).collect()
+                } else {
+                    args.iter().map(|a| a.expr()).collect()
+                }
+            } else {
+                args.iter().map(|a| a.expr()).collect()
+            }
+        } else {
+            args.iter().map(|a| a.expr()).collect()
+        };
+
         // Compile arguments into a stack array
-        let mut arg_vals = Vec::with_capacity(args.len());
-        for arg in args {
-            arg_vals.push(self.compile_expr(&arg.kind)?);
+        let mut arg_vals = Vec::with_capacity(positional_exprs.len());
+        for expr in positional_exprs {
+            arg_vals.push(self.compile_expr(&expr.kind)?);
         }
 
         match &callee.kind {
@@ -1496,21 +1527,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_for_range(
         &mut self,
         var_name: &str,
-        args: &[Expr],
+        args: &[Arg],
         body: &Block,
     ) -> Result<ir::Value, JitError> {
         // Parse range args: range(end), range(start, end), range(start, end, step)
         let (start_f64, end_f64, step_f64, step_positive) = match args.len() {
             1 => {
-                let end = self.compile_expr(&args[0].kind)?;
+                let end = self.compile_expr(&args[0].expr().kind)?;
                 let end_f = self.builder.ins().bitcast(types::F64, MemFlags::new(), end);
                 let start_f = self.builder.ins().f64const(0.0);
                 let step_f = self.builder.ins().f64const(1.0);
                 (start_f, end_f, step_f, Some(true))
             }
             2 => {
-                let start = self.compile_expr(&args[0].kind)?;
-                let end = self.compile_expr(&args[1].kind)?;
+                let start = self.compile_expr(&args[0].expr().kind)?;
+                let end = self.compile_expr(&args[1].expr().kind)?;
                 let start_f = self
                     .builder
                     .ins()
@@ -1520,9 +1551,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 (start_f, end_f, step_f, Some(true))
             }
             3 => {
-                let start = self.compile_expr(&args[0].kind)?;
-                let end = self.compile_expr(&args[1].kind)?;
-                let step = self.compile_expr(&args[2].kind)?;
+                let start = self.compile_expr(&args[0].expr().kind)?;
+                let end = self.compile_expr(&args[1].expr().kind)?;
+                let step = self.compile_expr(&args[2].expr().kind)?;
                 let start_f = self
                     .builder
                     .ins()
@@ -1532,7 +1563,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .builder
                     .ins()
                     .bitcast(types::F64, MemFlags::new(), step);
-                let sign = Self::static_step_sign(&args[2]);
+                let sign = Self::static_step_sign(args[2].expr());
                 (start_f, end_f, step_f, sign)
             }
             _ => unreachable!(),
@@ -2222,7 +2253,7 @@ fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
                     return true;
                 }
             }
-            expr_calls_fn(&callee.kind, name) || args.iter().any(|a| expr_calls_fn(&a.kind, name))
+            expr_calls_fn(&callee.kind, name) || args.iter().any(|a| expr_calls_fn(&a.expr().kind, name))
         }
         ExprKind::Binary(l, _, r) => expr_calls_fn(&l.kind, name) || expr_calls_fn(&r.kind, name),
         ExprKind::Unary(_, e) | ExprKind::Assign(_, e) => expr_calls_fn(&e.kind, name),
@@ -2256,7 +2287,7 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
         ExprKind::Str(_) => true,
         ExprKind::InterpolatedStr(parts) => parts.iter().all(|p| can_jit_expr(&p.kind)),
         ExprKind::Call(callee, args) => {
-            can_jit_expr(&callee.kind) && args.iter().all(|a| can_jit_expr(&a.kind))
+            can_jit_expr(&callee.kind) && args.iter().all(|a| can_jit_expr(&a.expr().kind))
         }
         ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => can_jit_expr(&obj.kind),
         ExprKind::Index(obj, idx) => can_jit_expr(&obj.kind) && can_jit_expr(&idx.kind),
@@ -2683,7 +2714,7 @@ fn expr_is_numeric_safe(
             // Only calls to known JIT-compiled user functions are safe
             let callee_ok = matches!(&callee.kind, ExprKind::Ident(name)
                 if user_fns.contains_key(name.as_str()));
-            callee_ok && args.iter().all(|a| expr_is_numeric_safe(&a.kind, user_fns))
+            callee_ok && args.iter().all(|a| expr_is_numeric_safe(&a.expr().kind, user_fns))
         }
         // These produce non-numeric values → function is NOT numeric-safe
         ExprKind::Str(_)

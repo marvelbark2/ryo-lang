@@ -83,6 +83,9 @@ struct ServerContext {
     /// Per-request loader-resolve bridge (GQ3.9). `None` when there are no
     /// graphql endpoints declared.
     graphql_bridge: Option<crate::server::graphql_exec::GraphqlExecBridge>,
+    /// Route span keys (handler.span.start, handler.span.end) for routes whose
+    /// handler body may block the event loop. Checked at the JIT call site.
+    blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1382,7 +1385,7 @@ pub async fn serve(
     // Record server start time for uptime tracking (#36, #40).
     crate::runtime::metrics::record_server_start();
 
-    let funcs = runtime::functions::build_registry(&program);
+    let funcs = runtime::functions::build_registry(&program, &resolver.blocking_fn_names);
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     let has_state = !program.server.state.is_empty();
@@ -1533,7 +1536,7 @@ pub async fn serve(
                     ExprKind::Call(callee, args) => {
                         if let ExprKind::Ident(fn_name) = &callee.kind {
                             let key = args.first().and_then(|a| {
-                                if let ExprKind::Str(s) = &a.kind {
+                                if let ExprKind::Str(s) = &a.expr().kind {
                                     Some(s.clone())
                                 } else {
                                     None
@@ -1999,6 +2002,27 @@ pub async fn serve(
         None
     };
 
+    // Pre-compute which routes may block the event loop.
+    // O(routes × body_size) at startup, zero cost per request.
+    let blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>> = {
+        use crate::compiler::resolver::Resolver;
+        let mut spans = std::collections::HashSet::new();
+        let blocking_names = &resolver.blocking_fn_names;
+        for route in &program.server.routes {
+            if Resolver::block_is_blocking(&route.handler.body, blocking_names) {
+                spans.insert((route.handler.span.start, route.handler.span.end));
+            }
+        }
+        for vserver in &program.servers {
+            for route in &vserver.server.routes {
+                if Resolver::block_is_blocking(&route.handler.body, blocking_names) {
+                    spans.insert((route.handler.span.start, route.handler.span.end));
+                }
+            }
+        }
+        std::sync::Arc::new(spans)
+    };
+
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
         router: router.clone(),
@@ -2022,6 +2046,7 @@ pub async fn serve(
         conn_tracker,
         resource_values: Arc::new(resource_values),
         graphql_bridge,
+        blocking_route_spans,
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -2552,7 +2577,7 @@ pub async fn execute_route_for_test(
     body: Option<Value>,
     use_jit: bool,
 ) -> Result<(Value, Vec<String>, Vec<PendingEvent>), String> {
-    let funcs = runtime::functions::build_registry(&program);
+    let funcs = runtime::functions::build_registry(&program, &resolver.blocking_fn_names);
     let (flat_res, flat_call) = resolver.build_flat_arrays();
     let has_state = !program.server.state.is_empty();
 
@@ -2761,6 +2786,7 @@ pub async fn execute_route_for_test(
                 memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
                 ws_actions: Vec::new(),
                 room_size_fn: None,
+                blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
             };
             let raw = if route.handler.params.is_empty() {
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
@@ -2839,7 +2865,7 @@ pub fn execute_route_with_body(
             Err(response) => return Ok((response, Vec::new())),
         };
 
-    let funcs = runtime::functions::build_registry(&program);
+    let funcs = runtime::functions::build_registry(&program, &resolver.blocking_fn_names);
     let has_state = !program.server.state.is_empty();
 
     let mut exec = Executor::new(
@@ -2853,7 +2879,7 @@ pub fn execute_route_with_body(
 
     // Inject server state (lazily initialized per-thread)
     if has_state {
-        let funcs2 = runtime::functions::build_registry(&program);
+        let funcs2 = runtime::functions::build_registry(&program, &resolver.blocking_fn_names);
         let mut init_exec = Executor::new(
             funcs2,
             resolver.resolutions.clone(),
@@ -4992,7 +5018,7 @@ async fn execute_route_fast(
         let jit_key = (route.handler.span.start, route.handler.span.end);
         let result = if let Some(ref cache) = ctx.jit_cache {
             if let Some(&fn_ptr) = cache.route_fns.get(&jit_key) {
-                let mut jit_ctx = crate::runtime::jit::JitContext {
+                let jit_ctx = crate::runtime::jit::JitContext {
                     funcs: ctx.funcs.clone(),
                     resolutions: ctx.resolutions.clone(),
                     call_resolutions: ctx.call_resolutions.clone(),
@@ -5012,10 +5038,11 @@ async fn execute_route_fast(
                     memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
                     ws_actions: Vec::new(),
                     room_size_fn: None,
+                    blocking_fns: std::sync::Arc::new(ctx.funcs.blocking.clone()),
                 };
-                let raw = if route.handler.params.is_empty() {
-                    unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
-                } else {
+
+                // Pre-compute req bits before conditionally moving jit_ctx.
+                let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                     let req_val = req_arg.unwrap_or_else(|| {
                         build_request_value(
                             &method_h,
@@ -5027,11 +5054,40 @@ async fn execute_route_fast(
                             mp_form.as_ref(),
                         )
                     });
-                    let args = [req_val.to_bits()];
-                    unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
+                    Some(req_val.to_bits())
+                } else {
+                    None
                 };
+
+                let (raw, jit_headers) = if ctx.blocking_route_spans.contains(&jit_key) {
+                    // Blocking route: run native code on tokio's blocking thread pool
+                    // so this LocalSet remains free to serve /ping and other light routes.
+                    tokio::task::spawn_blocking(move || {
+                        let mut jit_ctx = jit_ctx;
+                        let raw = if let Some(bits) = req_bits {
+                            let args = [bits];
+                            unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+                        } else {
+                            unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+                        };
+                        let headers = std::mem::take(&mut jit_ctx.pending_headers);
+                        (raw, headers)
+                    })
+                    .await
+                    .unwrap_or_else(|_| (Value::null().to_bits(), Vec::new()))
+                } else {
+                    // Non-blocking route: direct call, zero spawn_blocking overhead.
+                    let mut jit_ctx = jit_ctx;
+                    let raw = if let Some(bits) = req_bits {
+                        let args = [bits];
+                        unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+                    } else {
+                        unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+                    };
+                    (raw, std::mem::take(&mut jit_ctx.pending_headers))
+                };
+
                 // Collect pending headers from JIT context.
-                let jit_headers = std::mem::take(&mut jit_ctx.pending_headers);
                 let pending = exec.take_pending_events();
                 let chunks = exec.take_html_chunks();
                 exec.release();
@@ -5079,7 +5135,7 @@ async fn execute_route_fast(
     if let Some(ref cache) = ctx.jit_cache {
         let key = (route.handler.span.start, route.handler.span.end);
         if let Some(&fn_ptr) = cache.route_fns.get(&key) {
-            let mut jit_ctx = crate::runtime::jit::JitContext {
+            let jit_ctx = crate::runtime::jit::JitContext {
                 funcs: ctx.funcs.clone(),
                 resolutions: ctx.resolutions.clone(),
                 call_resolutions: ctx.call_resolutions.clone(),
@@ -5099,12 +5155,11 @@ async fn execute_route_fast(
                 memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
                 ws_actions: Vec::new(),
                 room_size_fn: None,
+                blocking_fns: std::sync::Arc::new(ctx.funcs.blocking.clone()),
             };
-            // Arena is already activated by handle_fast (the outer caller),
-            // so JIT Values benefit from bump allocation automatically.
-            let raw = if route.handler.params.is_empty() {
-                unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
-            } else {
+
+            // Pre-compute req bits before conditionally moving jit_ctx.
+            let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                 let req_val = build_request_value(
                     &method_h,
                     &path,
@@ -5114,11 +5169,38 @@ async fn execute_route_fast(
                     mp_files.as_ref(),
                     mp_form.as_ref(),
                 );
-                let args = [req_val.to_bits()];
-                unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
+                Some(req_val.to_bits())
+            } else {
+                None
             };
-            let result = Value::from_bits(raw);
-            let pending_headers = std::mem::take(&mut jit_ctx.pending_headers);
+
+            let (result, pending_headers) = if ctx.blocking_route_spans.contains(&key) {
+                // Blocking route: offload to tokio's blocking thread pool.
+                tokio::task::spawn_blocking(move || {
+                    let mut jit_ctx = jit_ctx;
+                    let raw = if let Some(bits) = req_bits {
+                        let args = [bits];
+                        unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+                    } else {
+                        unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+                    };
+                    let headers = std::mem::take(&mut jit_ctx.pending_headers);
+                    (Value::from_bits(raw), headers)
+                })
+                .await
+                .unwrap_or_else(|_| (Value::null(), Vec::new()))
+            } else {
+                // Non-blocking route: direct call, zero overhead.
+                let mut jit_ctx = jit_ctx;
+                let raw = if let Some(bits) = req_bits {
+                    let args = [bits];
+                    unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+                } else {
+                    unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+                };
+                (Value::from_bits(raw), std::mem::take(&mut jit_ctx.pending_headers))
+            };
+
             return Ok((result, Vec::new(), Vec::new(), pending_headers, Vec::new()));
         }
     }
@@ -6015,7 +6097,7 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
             expr_uses_deferred_html(left) || expr_uses_deferred_html(right)
         }
         ExprKind::Call(callee, args) => {
-            expr_uses_deferred_html(callee) || args.iter().any(expr_uses_deferred_html)
+            expr_uses_deferred_html(callee) || args.iter().any(|a| expr_uses_deferred_html(a.expr()))
         }
         ExprKind::Assign(_, value) => expr_uses_deferred_html(value),
         ExprKind::IndexAssign(target, index, value) => {

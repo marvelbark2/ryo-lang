@@ -150,6 +150,7 @@ pub enum DatabaseMethod {
     QueryOne,
     Execute,
     Transaction,
+    Prepare, // not yet implemented
 }
 
 impl DatabaseMethod {
@@ -159,6 +160,7 @@ impl DatabaseMethod {
             "query_one" => Some(Self::QueryOne),
             "execute" | "exec" => Some(Self::Execute),
             "transaction" => Some(Self::Transaction),
+            "prepare" => Some(Self::Prepare),
             _ => None,
         }
     }

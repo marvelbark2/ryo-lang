@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::cell::{Cell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -1673,8 +1673,23 @@ pub fn format_duration(mut nanos: i64) -> String {
 
 // Stringify
 
+thread_local! {
+    static STRINGIFY_VISITED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
 impl Value {
     pub fn stringify(&self) -> String {
+        STRINGIFY_VISITED.with(|visited| {
+            let is_root = visited.borrow().is_empty();
+            let result = self.stringify_inner(visited);
+            if is_root {
+                visited.borrow_mut().clear();
+            }
+            result
+        })
+    }
+
+    fn stringify_inner(&self, visited: &RefCell<Vec<usize>>) -> String {
         match self.kind() {
             ValueKind::Null => "null".into(),
             ValueKind::Bool(b) => b.to_string(),
@@ -1683,14 +1698,26 @@ impl Value {
             ValueKind::Str(s) => s.to_string(),
             ValueKind::Bytes(b) => format!("<bytes len={}>", b.len()),
             ValueKind::List(list) => {
-                let items: Vec<String> = list.iter().map(|v| v.stringify()).collect();
+                let ptr = self.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    return "<circular ref>".into();
+                }
+                visited.borrow_mut().push(ptr);
+                let items: Vec<String> = list.iter().map(|v| v.stringify_inner(visited)).collect();
+                visited.borrow_mut().pop();
                 format!("[{}]", items.join(", "))
             }
             ValueKind::Map(map) => {
+                let ptr = self.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    return "<circular ref>".into();
+                }
+                visited.borrow_mut().push(ptr);
                 let items: Vec<String> = map
                     .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v.stringify()))
+                    .map(|(k, v)| format!("{}: {}", k, v.stringify_inner(visited)))
                     .collect();
+                visited.borrow_mut().pop();
                 format!("{{{}}}", items.join(", "))
             }
             ValueKind::Response(_) => "<response>".into(),
@@ -1698,13 +1725,19 @@ impl Value {
             ValueKind::Lambda(_) => "<lambda>".into(),
             ValueKind::LazyStream(_) => "<lazy_stream>".into(),
             ValueKind::StructInstance(s) => {
+                let ptr = self.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    return "<circular ref>".into();
+                }
+                visited.borrow_mut().push(ptr);
                 let fields: Vec<String> = s
                     .fields
                     .lock()
                     .unwrap()
                     .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v.stringify()))
+                    .map(|(k, v)| format!("{}: {}", k, v.stringify_inner(visited)))
                     .collect();
+                visited.borrow_mut().pop();
                 format!("{} {{{}}}", s.type_name, fields.join(", "))
             }
             ValueKind::Module(m) => format!("<module {}>", m.name),

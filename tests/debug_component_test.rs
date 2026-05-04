@@ -30,7 +30,7 @@ server {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = &program.server.routes[0];
     let mut exec = Executor::new(
         funcs,
@@ -173,7 +173,7 @@ server {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
 
     // /status is route index 2
     let route = &program.server.routes[2];

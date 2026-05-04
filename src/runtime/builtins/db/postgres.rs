@@ -1207,6 +1207,36 @@ pub async fn config_execute(
     Ok(Value::number(n as f64))
 }
 
+pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+
+    let stmt = client
+        .prepare(sql)
+        .await
+        .map_err(|e| format!("E-DB-003: postgres prepare error: {}", e))?;
+
+    let col_names = stmt_col_names(&stmt);
+
+    let mut fields = HashMap::new();
+    fields.insert(Arc::from("sql"), Value::str(sql));
+
+    Ok(Value::resource(ResourceDef {
+        kind: ResourceKind::PgStatement,
+        fields: GcCell::new(fields),
+        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
+            pool,
+            sql: sql.to_string(),
+            col_names,
+        })
+            as Box<dyn std::any::Any + Send>))),
+    }))
+}
+
 // ── Transaction handle (postgres) ──────────────────────────────
 
 /// Returned to user as a `Transaction` resource. Exec/dispatcher in exec.rs

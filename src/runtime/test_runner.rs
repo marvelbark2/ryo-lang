@@ -69,7 +69,7 @@ pub async fn run_tests(
 ) -> TestRunSummary {
     let start = Instant::now();
 
-    let funcs = build_registry(program);
+    let funcs = build_registry(program, &resolver.blocking_fn_names);
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     // Build fixture registry: name -> &FixtureDecl

@@ -237,6 +237,16 @@ impl Router {
             if let Some(routes) = root.walk(&segments, &mut params) {
                 return Some((routes, params));
             }
+            // 3. `/*` global catch-all: the trie walk above returns None when
+            //    `segments` is empty (e.g. path == "/") even though a `/*` route
+            //    exists at the root wildcard child.  Try it explicitly so that
+            //    `/*` matches every path, including `/` itself.
+            if let Some(wc) = &root.wildcard_child {
+                if !wc.routes.is_empty() {
+                    let captured = path.trim_start_matches('/').to_string();
+                    return Some((wc.routes.clone(), vec![("*".to_string(), captured)]));
+                }
+            }
         }
         None
     }

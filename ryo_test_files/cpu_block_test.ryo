@@ -1,0 +1,62 @@
+// cpu_block_test.ryo
+//
+// Proves worker thread saturation under heavy recursive CPU load.
+//
+// Ryo runs (CPU_CORES * WORKER_MULTIPLIER) worker threads by default.
+// On a 10-core machine with the default multiplier of 4 = 40 workers.
+// Each worker has its own single-threaded tokio LocalSet.
+//
+// A heavy synchronous call like fib(45) pins one worker for ~4s with no
+// yield points. When ALL workers are pinned simultaneously, any new
+// request queues until a worker becomes free, causing a latency spike
+// proportional to the remaining compute time.
+//
+// HOW TO RUN:
+//   Terminal 1:
+//     ./target/release/ryo run ryo_test_files/cpu_block_test.ryo
+//
+//   Terminal 2 — proof script:
+//     CORES=$(sysctl -n hw.logicalcpu 2>/dev/null || nproc)
+//     WORKERS=$((CORES * 4))   # default WORKER_MULTIPLIER = 4
+//     echo "Saturating $WORKERS workers..."
+//
+//     for i in $(seq 1 $((WORKERS + 1))); do
+//       curl -s "http://localhost:8080/fib?n=45" > /dev/null &
+//     done
+//
+//     sleep 1
+//     time curl -s -o /dev/null http://localhost:8080/ping
+//
+// RESULT (bug confirmed on 10-core machine, 40 workers):
+//   Baseline /ping:   0.001s
+//   Under saturation: 24.6s  ← 24,000x latency spike
+//
+// ROOT CAUSE:
+//   The JIT-compiled fib() calls are pure synchronous native code.
+//   No await points = no yield to the LocalSet = worker thread fully pinned.
+//
+// FIX (not yet implemented):
+//   Auto-detect recursive functions in the resolver, wrap their calls
+//   in tokio::task::spawn_blocking() at codegen time. The event loop
+//   remains free; compute runs on tokio's blocking thread pool.
+
+fn fib(n) {
+  if n <= 1 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+server {
+  // Canary: should always respond < 5ms regardless of load
+  get "/ping" {
+    return json({ ok: true, ts: clock() })
+  }
+
+  // Saturation route: fib(45) ≈ 4s, pins one worker for its entire duration
+  get "/fib" (req) {
+    let n = to_number(req.query.n ?? "45") catch => 45
+    let start = clock()
+    let result = fib(n)
+    let elapsed = clock() - start
+    return json({ n: n, result: result, elapsed_s: elapsed })
+  }
+}

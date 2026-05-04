@@ -1086,7 +1086,7 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
 
 fn build_binary(
     program: ast::Program,
-    _resolver: resolver::Resolver,
+    resolver: resolver::Resolver,
     module_loader: loader::ModuleLoader,
     source_file: &str,
     output: Option<&str>,
@@ -1109,7 +1109,7 @@ fn build_binary(
     println!("   Compiling  {source_file}");
 
     // Build function registry.
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &resolver.blocking_fn_names);
 
     // AOT compile all eligible route handlers.
     let aot_output = match aot::compile(&program.server.routes, &funcs) {

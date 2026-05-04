@@ -242,7 +242,7 @@ pub fn eval_config_value(expr: &crate::compiler::ast::Expr) -> Result<ConfigValu
                         let key = args
                             .first()
                             .and_then(|a| {
-                                if let ExprKind::Str(s) = &a.kind {
+                                if let ExprKind::Str(s) = &a.expr().kind {
                                     Some(s.clone())
                                 } else {
                                     None
@@ -255,7 +255,7 @@ pub fn eval_config_value(expr: &crate::compiler::ast::Expr) -> Result<ConfigValu
                             Err(_) => {
                                 // Check for fallback/default argument
                                 if let Some(fallback) = args.get(1) {
-                                    eval_config_value(fallback)
+                                    eval_config_value(fallback.expr())
                                 } else {
                                     Err(format!(
                                         "E-CONFIG-020: required env var '{}' is missing at boot",
@@ -269,7 +269,7 @@ pub fn eval_config_value(expr: &crate::compiler::ast::Expr) -> Result<ConfigValu
                         let key = args
                             .first()
                             .and_then(|a| {
-                                if let ExprKind::Str(s) = &a.kind {
+                                if let ExprKind::Str(s) = &a.expr().kind {
                                     Some(s.clone())
                                 } else {
                                     None

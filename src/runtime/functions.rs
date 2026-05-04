@@ -24,6 +24,8 @@ pub struct FunctionRegistry {
     pub struct_interfaces: HashMap<String, HashSet<String>>,
     /// store_name → store AST declaration
     pub store_defs: HashMap<String, Arc<StoreDecl>>,
+    /// fn indices that may block the event loop (recursive / I/O / heavy loops).
+    pub blocking: HashSet<usize>,
 }
 
 impl FunctionRegistry {
@@ -38,6 +40,11 @@ impl FunctionRegistry {
     /// Returns `true` if the function at `idx` was declared with `memo`.
     pub fn is_memo(&self, idx: usize) -> bool {
         self.funcs[idx].memo
+    }
+
+    /// Returns `true` if the function at `idx` may block the event loop.
+    pub fn is_blocking(&self, idx: usize) -> bool {
+        self.blocking.contains(&idx)
     }
 
     /// Look up struct field names by struct name.
@@ -77,7 +84,7 @@ impl FunctionRegistry {
     }
 }
 
-pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
+pub fn build_registry(program: &Program, blocking_fn_names: &HashSet<String>) -> Arc<FunctionRegistry> {
     let mut funcs = Vec::with_capacity(program.functions.len() + program.methods.len());
     let mut by_name = HashMap::with_capacity(program.functions.len());
 
@@ -162,6 +169,12 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         store_defs.insert(s.name.clone(), Arc::new(s.clone()));
     }
 
+    // Translate blocking function names → indices using the just-built by_name map.
+    let blocking: HashSet<usize> = blocking_fn_names
+        .iter()
+        .filter_map(|name| by_name.get(name).copied())
+        .collect();
+
     Arc::new(FunctionRegistry {
         funcs,
         by_name,
@@ -172,5 +185,6 @@ pub fn build_registry(program: &Program) -> Arc<FunctionRegistry> {
         interface_methods,
         struct_interfaces,
         store_defs,
+        blocking,
     })
 }

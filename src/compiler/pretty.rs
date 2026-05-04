@@ -922,7 +922,7 @@ impl<'a> Formatter<'a> {
                         this.line(format!("Args [{}]", args.len()))?;
                         this.with_indent(|this| {
                             for a in args {
-                                this.expr(a)?;
+                                this.expr(a.expr())?;
                             }
                             Ok(())
                         })?;

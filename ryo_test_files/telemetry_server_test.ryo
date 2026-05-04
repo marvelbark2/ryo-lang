@@ -1,57 +1,3 @@
-// ─── Telemetry Full Showcase ──────────────────────────────────
-//
-// Demonstrates EVERY telemetry feature in one server:
-//
-//  ┌── Auto-instrumentation (zero-code) ──────────────────────┐
-//  │  • telemetry {} block with all config options             │
-//  │  • resource attributes (service version, environment)     │
-//  │  • Middleware spans (short-circuit detection)              │
-//  │  • Provider spans (reject detection)                      │
-//  │  • Route handler spans with status codes                  │
-//  │  • Framework Overhead span (math gap fix)                 │
-//  │  • Per-request trace_id in tree header + log lines        │
-//  └──────────────────────────────────────────────────────────┘
-//
-//  ┌── Spec-compliant manual instrumentation ─────────────────┐
-//  │  • trace "Name" { body } — lexically-scoped spans        │
-//  │  • trace.set_attribute(key, val) on active span           │
-//  │  • trace.add_event(name, data) for span events            │
-//  │  • metric.counter("name").inc()                           │
-//  │  • metric.histogram("name").record(val)                   │
-//  │  • metric.gauge("name").set(val)                          │
-//  │  • log.info("msg", data) / log.warn / log.error           │
-//  │  • metrics_snapshot() to expose collected metrics          │
-//  └──────────────────────────────────────────────────────────┘
-//
-// Run:
-//   cargo run -- run ryo_test_files/telemetry_server_test.ryo
-//
-// Test with curl:
-//   curl http://localhost:3000/health
-//   curl http://localhost:3000/api/users
-//   curl http://localhost:3000/api/users/1
-//   curl http://localhost:3000/api/users/999
-//   curl -X POST http://localhost:3000/api/orders \
-//        -H "Content-Type: application/json" \
-//        -d '{"item":"widget","qty":3}'
-//   curl -X POST http://localhost:3000/api/orders \
-//        -H "Content-Type: application/json" \
-//        -d '{"item":"gadget","qty":0}'
-//   curl http://localhost:3000/api/orders
-//   curl http://localhost:3000/api/slow
-//   curl http://localhost:3000/api/dashboard
-//   curl http://localhost:3000/api/metrics
-//   curl http://localhost:3000/api/admin/config  (no auth → 401)
-//   curl -H "Authorization: Bearer tok_123" http://localhost:3000/api/admin/config
-//   curl http://localhost:3000/stats
-//
-// ──────────────────────────────────────────────────────────────
-
-// ── Import only metrics_snapshot (everything else uses spec API) ──
-// Auto-instrumentation needs ZERO imports. The trace/metric/log
-// namespaces are built-in to the language. Only metrics_snapshot
-// is still from the stdlib for the /api/metrics endpoint.
-
 import { metrics_snapshot } from "std/telemetry"
 
 
@@ -61,7 +7,6 @@ type OrderBody { item: string, qty: number }
 
 type AuthHeaders { authorization: string }
 
-// ── Middleware (auto-traced — each gets its own span) ─────────
 
 middleware Logger {
   // Auto-traced as "MW: Logger" — just call next()

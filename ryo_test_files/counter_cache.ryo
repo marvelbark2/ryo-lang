@@ -1,0 +1,31 @@
+config cache {
+  driver: "memory"
+  max_size: 1000
+}
+
+
+server {
+  get "/" {
+    let count = cache.get("counter")! ?? 0
+    print(cache)
+    return json({ count: count })
+  }
+
+  get "/increment" {
+    //state.counter.increment()
+    let count = cache.incr("counter") catch => 0 ?? 0
+    return json({ counter: count })
+  }
+
+  get "/decrement" {
+    //state.counter.decrement()
+    let count = cache.decr("counter") catch => 0 ?? 0
+    return json({ count: count })
+  }
+
+  get "/reset" {
+    //state.counter.reset()
+    cache.set("counter", 0) catch => 0
+    return json({ count: 0 })
+  }
+}

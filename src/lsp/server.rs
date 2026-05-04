@@ -1395,7 +1395,7 @@ fn collect_vars_expr(idx: &LineIndex, expr: &ast::Expr, scope: Range, out: &mut 
         ast::ExprKind::Call(callee, args) => {
             collect_vars_expr(idx, callee, scope, out);
             for a in args {
-                collect_vars_expr(idx, a, scope, out);
+                collect_vars_expr(idx, a.expr(), scope, out);
             }
         }
         ast::ExprKind::Binary(l, _, r) => {

@@ -55,7 +55,9 @@ server {
     let b = { name: "b", ref: null }
     a.ref = b
     b.ref = a
-    return json({ ok: true })
+    let obj = { a: a, b: b }
+    print(obj)
+    return json(obj)
   }
 
   get "/string-heavy" {
@@ -76,5 +78,9 @@ server {
   get "/caught" {
     let r = fib(-1) catch(e) => "recovered"
     return json({ result: r })
+  }
+
+  get "/*" {
+    return text("No route available", 404)
   }
 }

@@ -116,6 +116,11 @@ pub struct Resolver {
     in_sse_route: bool,
     /// True when the current route handler has at least one explicit param (e.g. `(req)`).
     route_has_explicit_params: bool,
+
+    // ── Blocking-function analysis ────────────────────────────────
+    /// Names of functions that may block the event loop (recursive, heavy loops, I/O).
+    /// Populated by `analyze_blocking_functions()`, consumed by codegen / server startup.
+    pub blocking_fn_names: HashSet<String>,
 }
 
 impl Default for Resolver {
@@ -163,12 +168,20 @@ impl Resolver {
             diagnostics: Vec::new(),
             in_sse_route: false,
             route_has_explicit_params: false,
+            blocking_fn_names: HashSet::new(),
         }
+    }
+
+    /// Returns `true` if `block` (a route handler or function body) may block
+    /// the event loop given the set of already-known blocking function names.
+    pub fn block_is_blocking(block: &Block, blocking_fn_names: &HashSet<String>) -> bool {
+        Self::is_blocking_in_block(block, blocking_fn_names)
     }
 
     pub fn resolve(&mut self, program: &mut Program) -> Result<(), SemanticError> {
         self.check_interface_compliance(program)?;
         self.check_uncaught_throwables(program)?;
+        self.analyze_blocking_functions(program);
         run_pass(program, self)
     }
 
@@ -614,7 +627,7 @@ impl Resolver {
                     return Some(v);
                 }
                 for arg in args {
-                    if let Some(v) = self.find_uncaught_in_expr(arg, may_throw_fns, caught) {
+                    if let Some(v) = self.find_uncaught_in_expr(arg.expr(), may_throw_fns, caught) {
                         return Some(v);
                     }
                 }
@@ -827,6 +840,490 @@ impl Resolver {
                     return Some(v);
                 }
                 self.find_uncaught_in_html_nodes(fallback, may_throw_fns, caught)
+            }
+        }
+    }
+
+    // ── Blocking-function analysis ─────────────────────────────────────────
+
+    /// Fixed-point propagation: mark all functions that may block the event loop.
+    /// Seeds: While, Loop, Parallel, ShCmd/ShBlock, I/O builtins/methods, recursion.
+    fn analyze_blocking_functions(&mut self, program: &Program) {
+        // Step 1: Build a call graph (fn_name → set of directly-called fn names).
+        let call_graph: HashMap<String, HashSet<String>> = program
+            .functions
+            .iter()
+            .map(|f| {
+                let callees = Self::collect_fn_calls_in_block(&f.body);
+                (f.name.clone(), callees)
+            })
+            .collect();
+
+        let mut may_block: HashSet<String> = HashSet::new();
+
+        // Step 2: Seed with all recursive functions (direct OR mutual).
+        // A function is recursive if it can reach itself in the call graph.
+        for f in &program.functions {
+            if Self::can_reach_self(&f.name, &call_graph) {
+                may_block.insert(f.name.clone());
+            }
+        }
+
+        // Step 3: Fixed-point — structural seeds (While, Loop, Shell, I/O) and
+        // any function that calls an already-blocking function.
+        loop {
+            let mut changed = false;
+            for f in &program.functions {
+                if !may_block.contains(&f.name)
+                    && Self::is_blocking_in_block(&f.body, &may_block)
+                    && may_block.insert(f.name.clone())
+                {
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        self.blocking_fn_names = may_block;
+    }
+
+    /// Collect the names of all user-defined functions directly called in a block.
+    fn collect_fn_calls_in_block(block: &Block) -> HashSet<String> {
+        let mut out = HashSet::new();
+        Self::collect_calls_block(block, &mut out);
+        out
+    }
+
+    fn collect_calls_block(block: &Block, out: &mut HashSet<String>) {
+        for stmt in &block.stmts {
+            Self::collect_calls_stmt(stmt, out);
+        }
+    }
+
+    fn collect_calls_stmt(stmt: &Stmt, out: &mut HashSet<String>) {
+        match stmt {
+            Stmt::Let { init, .. }
+            | Stmt::Return { value: init, .. }
+            | Stmt::Is { cond: init, .. }
+            | Stmt::Emit { value: init, .. }
+            | Stmt::EmitFrom { value: init, .. }
+            | Stmt::Expr { expr: init, .. } => Self::collect_calls_expr(init, out),
+
+            Stmt::If { cond, then_, else_, .. } => {
+                Self::collect_calls_expr(cond, out);
+                Self::collect_calls_block(then_, out);
+                if let Some(e) = else_ {
+                    Self::collect_calls_block(e, out);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                Self::collect_calls_expr(cond, out);
+                Self::collect_calls_block(body, out);
+            }
+            Stmt::ForIn { iterable, body, .. } => {
+                Self::collect_calls_expr(iterable, out);
+                Self::collect_calls_block(body, out);
+            }
+            Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
+                Self::collect_calls_block(body, out);
+            }
+            Stmt::Parallel { tasks, .. } => {
+                for t in tasks {
+                    Self::collect_calls_expr(&t.expr, out);
+                }
+            }
+            Stmt::Assert { expr, message, .. } => {
+                Self::collect_calls_expr(expr, out);
+                if let Some(m) = message {
+                    Self::collect_calls_expr(m, out);
+                }
+            }
+            Stmt::EmitEvent { fields, .. } => {
+                for (_, v) in fields {
+                    Self::collect_calls_expr(v, out);
+                }
+            }
+            Stmt::SetHeaders { fields, .. } => {
+                for (_, v) in fields {
+                    Self::collect_calls_expr(v, out);
+                }
+            }
+            Stmt::SetCookies { entries, .. } => {
+                for e in entries {
+                    Self::collect_calls_expr(&e.value, out);
+                }
+            }
+            Stmt::AssertThrows { expr, expected_msg, .. } => {
+                Self::collect_calls_expr(expr, out);
+                if let Some(m) = expected_msg {
+                    Self::collect_calls_expr(m, out);
+                }
+            }
+            Stmt::AssertApprox { left, right, tolerance, .. } => {
+                Self::collect_calls_expr(left, out);
+                Self::collect_calls_expr(right, out);
+                if let Some(t) = tolerance {
+                    Self::collect_calls_expr(t, out);
+                }
+            }
+            Stmt::Throw { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        }
+    }
+
+    fn collect_calls_expr(expr: &Expr, out: &mut HashSet<String>) {
+        match &expr.kind {
+            ExprKind::Call(callee, args) => {
+                // Record the call target if it's a bare identifier (user-defined fn).
+                if let ExprKind::Ident(name) = &callee.kind {
+                    out.insert(name.clone());
+                }
+                Self::collect_calls_expr(callee, out);
+                for a in args {
+                    Self::collect_calls_expr(a.expr(), out);
+                }
+            }
+            ExprKind::Binary(l, _, r) | ExprKind::Index(l, r) | ExprKind::Coalesce(l, r)
+            | ExprKind::Pipe(l, r) => {
+                Self::collect_calls_expr(l, out);
+                Self::collect_calls_expr(r, out);
+            }
+            ExprKind::Unary(_, e) | ExprKind::Member(e, _) | ExprKind::OptMember(e, _)
+            | ExprKind::ForceThrow(e) | ExprKind::IsType(e, _) => {
+                Self::collect_calls_expr(e, out);
+            }
+            ExprKind::Assign(_, e) => Self::collect_calls_expr(e, out),
+            ExprKind::FieldAssign(o, _, v) => {
+                Self::collect_calls_expr(o, out);
+                Self::collect_calls_expr(v, out);
+            }
+            ExprKind::IndexAssign(o, i, v) => {
+                Self::collect_calls_expr(o, out);
+                Self::collect_calls_expr(i, out);
+                Self::collect_calls_expr(v, out);
+            }
+            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
+                for p in parts { Self::collect_calls_expr(p, out); }
+            }
+            ExprKind::Map(entries) => {
+                for (_, v) in entries { Self::collect_calls_expr(v, out); }
+            }
+            ExprKind::StructInit(_, fields) => {
+                for (_, v) in fields { Self::collect_calls_expr(v, out); }
+            }
+            ExprKind::Catch(inner, handler) => {
+                Self::collect_calls_expr(inner, out);
+                match handler {
+                    CatchHandler::Block(_, b) => Self::collect_calls_block(b, out),
+                    CatchHandler::Arrow(_, e) => Self::collect_calls_expr(e, out),
+                }
+            }
+            ExprKind::Stream(b) => Self::collect_calls_block(b, out),
+            ExprKind::ParallelStream { source, limit, body, .. } => {
+                Self::collect_calls_expr(source, out);
+                if let Some(l) = limit { Self::collect_calls_expr(l, out); }
+                Self::collect_calls_block(body, out);
+            }
+            ExprKind::Match { value, arms } => {
+                Self::collect_calls_expr(value, out);
+                for (_, b) in arms { Self::collect_calls_expr(b, out); }
+            }
+            ExprKind::TraceBlock { name, body } => {
+                Self::collect_calls_expr(name, out);
+                Self::collect_calls_block(body, out);
+            }
+            ExprKind::ShCmd { parts, .. } => {
+                for p in parts { Self::collect_calls_expr(p, out); }
+            }
+            ExprKind::ShBlock { lines, .. } => {
+                for line in lines { for p in line { Self::collect_calls_expr(p, out); } }
+            }
+            ExprKind::Html(nodes) => {
+                for n in nodes { Self::collect_calls_html_node(n, out); }
+            }
+            // True leaf nodes
+            ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Duration(_)
+            | ExprKind::Str(_) | ExprKind::Ident(_) | ExprKind::Lambda(_, _) => {}
+        }
+    }
+
+    fn collect_calls_html_node(node: &HtmlNode, out: &mut HashSet<String>) {
+        match node {
+            HtmlNode::Text(_) => {}
+            HtmlNode::Interpolation(e) => Self::collect_calls_expr(e, out),
+            HtmlNode::Element { attrs, children, .. } | HtmlNode::Component { attrs, children, .. } => {
+                for a in attrs {
+                    if let HtmlAttr::Dynamic { value, .. } = a {
+                        Self::collect_calls_expr(value, out);
+                    }
+                }
+                for c in children { Self::collect_calls_html_node(c, out); }
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                Self::collect_calls_expr(cond, out);
+                for n in then_ { Self::collect_calls_html_node(n, out); }
+                for n in else_ { Self::collect_calls_html_node(n, out); }
+            }
+            HtmlNode::ForIn { iterable, body, fallback, .. } => {
+                Self::collect_calls_expr(iterable, out);
+                for n in body { Self::collect_calls_html_node(n, out); }
+                for n in fallback { Self::collect_calls_html_node(n, out); }
+            }
+        }
+    }
+
+    /// Returns `true` if `name` can reach itself in `call_graph` (direct or mutual recursion).
+    fn can_reach_self(name: &str, call_graph: &HashMap<String, HashSet<String>>) -> bool {
+        let mut visited: HashSet<&str> = HashSet::new();
+        let mut stack: Vec<&str> = Vec::new();
+        if let Some(callees) = call_graph.get(name) {
+            for callee in callees {
+                stack.push(callee.as_str());
+            }
+        }
+        while let Some(current) = stack.pop() {
+            if current == name {
+                return true;
+            }
+            if visited.insert(current) {
+                if let Some(callees) = call_graph.get(current) {
+                    for callee in callees {
+                        stack.push(callee.as_str());
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn is_blocking_in_block(block: &Block, may_block: &HashSet<String>) -> bool {
+        block.stmts.iter().any(|s| Self::is_blocking_in_stmt(s, may_block))
+    }
+
+    fn is_blocking_in_stmt(stmt: &Stmt, may_block: &HashSet<String>) -> bool {
+        match stmt {
+            // Unbounded iteration — always a blocking seed.
+            Stmt::While { cond, body, .. } => {
+                Self::is_blocking_in_expr(cond, may_block)
+                    || Self::is_blocking_in_block(body, may_block)
+                    // While itself is a blocking seed (iteration count unknown at compile time).
+                    || true
+            }
+            Stmt::Loop { body, .. } => {
+                // Infinite loop — always blocking.
+                let _ = Self::is_blocking_in_block(body, may_block);
+                true
+            }
+            Stmt::Parallel { tasks, .. } => {
+                // Spawns concurrent work — considered blocking at the task level.
+                tasks.iter().any(|t| Self::is_blocking_in_expr(&t.expr, may_block)) || true
+            }
+
+            // Recurse into sub-blocks / expressions.
+            Stmt::Let { init, .. }
+            | Stmt::Return { value: init, .. }
+            | Stmt::Is { cond: init, .. }
+            | Stmt::Emit { value: init, .. }
+            | Stmt::EmitFrom { value: init, .. }
+            | Stmt::Expr { expr: init, .. } => Self::is_blocking_in_expr(init, may_block),
+
+            Stmt::If { cond, then_, else_, .. } => {
+                Self::is_blocking_in_expr(cond, may_block)
+                    || Self::is_blocking_in_block(then_, may_block)
+                    || else_
+                        .as_ref()
+                        .map(|b| Self::is_blocking_in_block(b, may_block))
+                        .unwrap_or(false)
+            }
+
+            Stmt::ForIn { iterable, body, .. } => {
+                Self::is_blocking_in_expr(iterable, may_block)
+                    || Self::is_blocking_in_block(body, may_block)
+            }
+
+            Stmt::Defer { body, .. } | Stmt::Block(body) => {
+                Self::is_blocking_in_block(body, may_block)
+            }
+
+            Stmt::SetHeaders { fields, .. } => {
+                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
+            }
+
+            Stmt::SetCookies { entries, .. } => entries.iter().any(|e| {
+                Self::is_blocking_in_expr(&e.value, may_block)
+                    || e.options.iter().any(|opt| {
+                        if let CookieOption::MaxAge(expr) = opt {
+                            Self::is_blocking_in_expr(expr, may_block)
+                        } else {
+                            false
+                        }
+                    })
+            }),
+
+            Stmt::EmitEvent { fields, .. } => {
+                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
+            }
+
+            Stmt::Assert { expr, message, .. } => {
+                Self::is_blocking_in_expr(expr, may_block)
+                    || message
+                        .as_ref()
+                        .map(|m| Self::is_blocking_in_expr(m, may_block))
+                        .unwrap_or(false)
+            }
+
+            Stmt::AssertThrows { expr, expected_msg, .. } => {
+                Self::is_blocking_in_expr(expr, may_block)
+                    || expected_msg
+                        .as_ref()
+                        .map(|m| Self::is_blocking_in_expr(m, may_block))
+                        .unwrap_or(false)
+            }
+
+            Stmt::AssertApprox { left, right, tolerance, .. } => {
+                Self::is_blocking_in_expr(left, may_block)
+                    || Self::is_blocking_in_expr(right, may_block)
+                    || tolerance
+                        .as_ref()
+                        .map(|t| Self::is_blocking_in_expr(t, may_block))
+                        .unwrap_or(false)
+            }
+
+            Stmt::Throw { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => false,
+        }
+    }
+
+    fn is_blocking_in_expr(expr: &Expr, may_block: &HashSet<String>) -> bool {
+        match &expr.kind {
+            // Leaf nodes — never blocking on their own.
+            ExprKind::Null
+            | ExprKind::Bool(_)
+            | ExprKind::Number(_)
+            | ExprKind::Duration(_)
+            | ExprKind::Str(_)
+            | ExprKind::Lambda(_, _) => false,
+
+            ExprKind::Ident(_) => false,
+
+            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
+                parts.iter().any(|p| Self::is_blocking_in_expr(p, may_block))
+            }
+
+            ExprKind::Map(entries) => {
+                entries.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
+            }
+
+            ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => {
+                Self::is_blocking_in_expr(obj, may_block)
+            }
+
+            ExprKind::Unary(_, rhs) => Self::is_blocking_in_expr(rhs, may_block),
+
+            ExprKind::Index(l, r)
+            | ExprKind::Binary(l, _, r)
+            | ExprKind::Coalesce(l, r)
+            | ExprKind::Pipe(l, r) => {
+                Self::is_blocking_in_expr(l, may_block) || Self::is_blocking_in_expr(r, may_block)
+            }
+
+            ExprKind::Call(callee, args) => {
+                // Check if this call itself is a blocking seed.
+                let callee_blocks = match &callee.kind {
+                    ExprKind::Ident(name) => {
+                        // User-defined function in may_block, or I/O builtin.
+                        may_block.contains(name) || Self::is_throwable_builtin_ident(name)
+                            || name == "sleep"
+                    }
+                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => {
+                        Self::member_path(callee)
+                            .map(|p| Self::is_throwable_io_method_call(&p))
+                            .unwrap_or(false)
+                    }
+                    _ => false,
+                };
+                callee_blocks
+                    || Self::is_blocking_in_expr(callee, may_block)
+                    || args.iter().any(|a| Self::is_blocking_in_expr(a.expr(), may_block))
+            }
+
+            ExprKind::Assign(_, value) => Self::is_blocking_in_expr(value, may_block),
+
+            ExprKind::Catch(inner, handler) => {
+                Self::is_blocking_in_expr(inner, may_block)
+                    || match handler {
+                        CatchHandler::Block(_, block) => Self::is_blocking_in_block(block, may_block),
+                        CatchHandler::Arrow(_, fallback) => {
+                            Self::is_blocking_in_expr(fallback, may_block)
+                        }
+                    }
+            }
+
+            ExprKind::ForceThrow(inner) => Self::is_blocking_in_expr(inner, may_block),
+
+            ExprKind::Stream(block) => Self::is_blocking_in_block(block, may_block),
+
+            ExprKind::ParallelStream { source, limit, body, .. } => {
+                Self::is_blocking_in_expr(source, may_block)
+                    || limit
+                        .as_ref()
+                        .map(|l| Self::is_blocking_in_expr(l, may_block))
+                        .unwrap_or(false)
+                    || Self::is_blocking_in_block(body, may_block)
+            }
+
+            // Shell commands — fork an OS process, always blocking.
+            ExprKind::ShCmd { .. } | ExprKind::ShBlock { .. } => true,
+
+            ExprKind::Match { value, arms } => {
+                Self::is_blocking_in_expr(value, may_block)
+                    || arms.iter().any(|(_, b)| Self::is_blocking_in_expr(b, may_block))
+            }
+
+            ExprKind::StructInit(_, fields) => {
+                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
+            }
+
+            ExprKind::FieldAssign(obj, _, value) => {
+                Self::is_blocking_in_expr(obj, may_block)
+                    || Self::is_blocking_in_expr(value, may_block)
+            }
+
+            ExprKind::IndexAssign(obj, index, value) => {
+                Self::is_blocking_in_expr(obj, may_block)
+                    || Self::is_blocking_in_expr(index, may_block)
+                    || Self::is_blocking_in_expr(value, may_block)
+            }
+
+            ExprKind::IsType(inner, _) => Self::is_blocking_in_expr(inner, may_block),
+
+            ExprKind::Html(nodes) => nodes.iter().any(|n| Self::is_blocking_in_html_node(n, may_block)),
+
+            ExprKind::TraceBlock { name, body } => {
+                Self::is_blocking_in_expr(name, may_block)
+                    || Self::is_blocking_in_block(body, may_block)
+            }
+        }
+    }
+
+    fn is_blocking_in_html_node(node: &HtmlNode, may_block: &HashSet<String>) -> bool {
+        match node {
+            HtmlNode::Text(_) => false,
+            HtmlNode::Interpolation(expr) => Self::is_blocking_in_expr(expr, may_block),
+            HtmlNode::Element { attrs, children, .. } | HtmlNode::Component { attrs, children, .. } => {
+                attrs.iter().any(|a| match a {
+                    HtmlAttr::Dynamic { value, .. } => Self::is_blocking_in_expr(value, may_block),
+                    HtmlAttr::Static { .. } => false,
+                }) || children.iter().any(|c| Self::is_blocking_in_html_node(c, may_block))
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                Self::is_blocking_in_expr(cond, may_block)
+                    || then_.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || else_.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
+            }
+            HtmlNode::ForIn { iterable, body, fallback, .. } => {
+                Self::is_blocking_in_expr(iterable, may_block)
+                    || body.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || fallback.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
             }
         }
     }

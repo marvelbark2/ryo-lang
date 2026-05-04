@@ -18,7 +18,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(

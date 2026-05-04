@@ -10,7 +10,7 @@ pub mod error;
 pub mod lowering;
 pub mod runtime_calls;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use cranelift_codegen::settings::{self, Configurable};
@@ -51,7 +51,13 @@ pub struct JitContext {
     pub ws_actions: Vec<WsAction>,
     /// Optional callback to query room size from the WS shared state.
     pub room_size_fn: Option<crate::runtime::exec::RoomSizeFn>,
+    /// Set of fn indices that may block the event loop; used for spawn_blocking routing.
+    pub blocking_fns: Arc<HashSet<usize>>,
 }
+
+// SAFETY: JitContext is per-request and never aliased across threads.
+// Each spawn_blocking call moves an owned JitContext into the blocking thread.
+unsafe impl Send for JitContext {}
 
 /// A cache of JIT-compiled route handlers, analogous to the old `CompiledCache`.
 pub struct JitCache {

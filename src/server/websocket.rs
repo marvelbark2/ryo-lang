@@ -1036,6 +1036,7 @@ async fn fire(
                 memo_fn_ptrs,
                 ws_actions: Vec::new(),
                 room_size_fn: Some(room_size_fn.clone()),
+                blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
             };
 
             let mut args: Vec<u64> = Vec::with_capacity(3);

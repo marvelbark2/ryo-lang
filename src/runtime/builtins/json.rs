@@ -1,4 +1,10 @@
+use std::cell::RefCell;
+
 use crate::runtime::value::{Value, ValueKind};
+
+thread_local! {
+    static JSON_VISITED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
 
 /// Fast integer-to-string: writes an i64 directly into a String buffer,
 /// bypassing the `fmt::Formatter` machinery used by `write!()`.
@@ -31,23 +37,33 @@ fn write_i64_fast(n: i64, buf: &mut String) {
 
 /// Serialize a Value to a JSON string.
 pub fn to_json(v: &Value) -> Result<String, String> {
-    // Pre-allocate a reasonably sized buffer to avoid repeated growth.
     let mut buf = String::with_capacity(128);
-    write_json(v, &mut buf)?;
+    JSON_VISITED.with(|visited| {
+        let result = write_json_inner(v, &mut buf, visited);
+        visited.borrow_mut().clear();
+        result
+    })?;
     Ok(buf)
 }
 
 /// Serialize a Value directly into an existing String buffer (zero intermediate allocations).
 pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
+    JSON_VISITED.with(|visited| {
+        let result = write_json_inner(v, buf, visited);
+        visited.borrow_mut().clear();
+        result
+    })
+}
+
+fn write_json_inner(v: &Value, buf: &mut String, visited: &RefCell<Vec<usize>>) -> Result<(), String> {
     match v.kind() {
         ValueKind::Null => buf.push_str("null"),
         ValueKind::Bool(true) => buf.push_str("true"),
         ValueKind::Bool(false) => buf.push_str("false"),
         ValueKind::Number(n) => {
             if !n.is_finite() {
-                buf.push_str("null"); // JSON has no Infinity/NaN
+                buf.push_str("null");
             } else {
-                // Fast path: integer-valued doubles (very common for ids, counts, etc.)
                 let i = n as i64;
                 if (i as f64) == n {
                     write_i64_fast(i, buf);
@@ -63,16 +79,35 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
             buf.push('"');
         }
         ValueKind::List(items) => {
+            if v.is_heap() {
+                let ptr = v.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    buf.push_str("null");
+                    return Ok(());
+                }
+                visited.borrow_mut().push(ptr);
+            }
             buf.push('[');
             for (i, it) in items.iter().enumerate() {
                 if i > 0 {
                     buf.push(',');
                 }
-                write_json(it, buf)?;
+                write_json_inner(it, buf, visited)?;
             }
             buf.push(']');
+            if v.is_heap() {
+                visited.borrow_mut().pop();
+            }
         }
         ValueKind::Map(map) => {
+            if v.is_heap() {
+                let ptr = v.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    buf.push_str("null");
+                    return Ok(());
+                }
+                visited.borrow_mut().push(ptr);
+            }
             buf.push('{');
             let mut first = true;
             for (k, val) in map.iter() {
@@ -83,11 +118,22 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
                 buf.push('"');
                 escape_json_to(k, buf);
                 buf.push_str("\":");
-                write_json(val, buf)?;
+                write_json_inner(val, buf, visited)?;
             }
             buf.push('}');
+            if v.is_heap() {
+                visited.borrow_mut().pop();
+            }
         }
         ValueKind::StructInstance(si) => {
+            if v.is_heap() {
+                let ptr = v.raw_heap_ptr();
+                if visited.borrow().contains(&ptr) {
+                    buf.push_str("null");
+                    return Ok(());
+                }
+                visited.borrow_mut().push(ptr);
+            }
             let fields = si.fields.lock().unwrap();
             buf.push('{');
             let mut first = true;
@@ -99,9 +145,12 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
                 buf.push('"');
                 escape_json_to(k, buf);
                 buf.push_str("\":");
-                write_json(val, buf)?;
+                write_json_inner(val, buf, visited)?;
             }
             buf.push('}');
+            if v.is_heap() {
+                visited.borrow_mut().pop();
+            }
         }
         ValueKind::Html(s) => {
             buf.push('"');
@@ -136,15 +185,13 @@ pub fn write_json(v: &Value, buf: &mut String) -> Result<(), String> {
             buf.push_str("\"}");
         }
         ValueKind::LazyStream(ls) => {
-            // Materialize the LazyStream source and serialize as a JSON array.
-            // The source is always a list when produced by parallel().
             if let Some(items) = ls.source.as_list() {
                 buf.push('[');
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 {
                         buf.push(',');
                     }
-                    write_json(item, buf)?;
+                    write_json_inner(item, buf, visited)?;
                 }
                 buf.push(']');
             } else {

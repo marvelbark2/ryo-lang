@@ -587,7 +587,7 @@ fn collect_expr_dependencies(
             }
             collect_expr_dependencies(callee, module, closure, pending_functions, pending_events);
             for arg in args {
-                collect_expr_dependencies(arg, module, closure, pending_functions, pending_events);
+                collect_expr_dependencies(arg.expr(), module, closure, pending_functions, pending_events);
             }
         }
         ExprKind::Member(target, _)

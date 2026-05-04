@@ -120,7 +120,8 @@ server {
 
   get "/fib_cache" {
     let now = clock()
-    let result = fib_cached(40)
+    // TODO: BUG - LSP shows errors of handling it!
+    let result = fib_cached(40)!
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }

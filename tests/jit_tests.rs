@@ -32,7 +32,7 @@ fn jit_route(src: &str) -> Option<Value> {
 
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let routes = &program.server.routes;
     assert!(!routes.is_empty(), "No routes in program");
 
@@ -60,6 +60,7 @@ fn jit_route(src: &str) -> Option<Value> {
         memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
         ws_actions: Vec::new(),
         room_size_fn: None,
+        blocking_fns: std::sync::Arc::new(std::collections::HashSet::new()),
     };
 
     let raw = if route.handler.params.is_empty() {
@@ -87,7 +88,7 @@ fn exec_route(src: &str) -> Value {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = &program.server.routes[0];
 
     let mut exec = Executor::new(
@@ -750,7 +751,7 @@ fn jit_cache_compiles_multiple_routes() {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
         .expect("JIT compilation failed");
 
@@ -772,7 +773,7 @@ fn jit_cache_skips_unsupported() {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
         .expect("JIT compilation failed");
 
@@ -975,7 +976,7 @@ fn parity_fallback_to_executor_seamless() {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
         .expect("JIT compilation failed");
 
@@ -1014,7 +1015,7 @@ fn parity_jit_fn_callable_from_executor_context() {
     optimize::optimize_program(&mut program);
 
     let (flat_res, flat_call) = resolver.build_flat_arrays();
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
         .expect("JIT compilation failed");
 

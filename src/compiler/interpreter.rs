@@ -755,7 +755,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 }
                 self.walk_expr(callee)?;
                 for a in args {
-                    self.walk_expr(a)?;
+                    self.walk_expr(a.expr())?;
                 }
                 Ok(())
             }

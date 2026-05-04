@@ -1,0 +1,129 @@
+import { random_int, min } from "std/math"
+
+config database {
+  driver: "postgres"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database/hello_world"
+}
+
+fn get_world_by_id(db, id) {
+  return db.query_one('SELECT id, "randomNumber" FROM world WHERE id = $1', [id])
+}
+
+fn update_world(db, id, randomnumber) {
+  return db.execute('UPDATE world SET "randomNumber" = $1 WHERE id = $2', [randomnumber, id])
+}
+
+fn get_random_number(max_rows) {
+  return random_int(1, max_rows)
+}
+
+stream fn get_random_numbers(max_rows) {
+  emit get_random_number(max_rows)
+}
+
+
+
+fn get_random_world(database, max_rows) {
+  let id = get_random_number(max_rows)
+  return get_world_by_id(database, id)
+}
+
+fn sorted_fortunes(rows) {
+  let results = [
+    { id: 0, message: "Additional fortune added at request time." }
+  ]
+
+  for row in rows {
+    results.push(row)
+  }
+
+  return results
+}
+server {
+  state {
+    MaxRows = 10000
+  }
+  get "/plaintext" {
+    return text("Hello, World!")
+  }
+
+  get "/json" {
+    return json({ message: "Hello, World!" })
+  }
+
+  get "/db" {
+    let row = get_random_world(database, state.MaxRows) catch {
+      return text("Database error")
+    }
+    return json(row)
+  }
+
+  get "/queries?queries" {
+    queries = to_number(queries) catch => 1
+    let queries_num = min(queries, 500)
+    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
+
+    let results = parallel(numbers, limit: queries_num) { num =>
+      emit get_world_by_id(database, num) catch {
+        emit { error: "Database error" }
+      }
+    }
+
+    return json(results)
+
+  }
+
+  get "/updates?queries" {
+    queries = to_number(queries) catch => 1
+    let queries_num = min(queries, 500)
+    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
+
+    let results = parallel(numbers, limit: queries_num) { num =>
+      let world = get_world_by_id(database, num) catch {
+        emit { error: "Database error" }
+      }
+
+      let new_random = get_random_number(state.MaxRows)
+      world.randomNumber = new_random
+
+      let update_result = update_world(database, world.id, new_random) catch {
+        emit { error: "Database error" }
+      }
+
+      emit world
+    }
+
+    return json(results)
+  }
+
+  get "/fortunes" {
+    let fortunes = database.query('SELECT id, message FROM fortune') catch {
+      return text("Database error")
+    }
+
+    let fortunes_sorted = sorted_fortunes(fortunes)
+    return html {
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Fortunes</title>
+        </head>
+        <body>
+          <table>
+            <tr>
+              <th>id</th>
+              <th>message</th>
+            </tr>
+            {for fortune in fortunes_sorted {
+                <tr>
+                  <td>{fortune.id}</td>
+                  <td>{fortune.message}</td>
+                </tr>
+            }}
+          </table>
+        </body>
+      </html>
+    }
+  }
+
+}

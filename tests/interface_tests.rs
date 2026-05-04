@@ -48,7 +48,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(
@@ -398,7 +398,7 @@ fn registry_knows_interface() {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
 
     assert!(
         funcs.is_interface("Logger"),
@@ -431,7 +431,7 @@ fn registry_knows_struct_implements() {
     let mut program = parser.parse_program().expect("Parse failed");
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
 
     assert!(funcs.struct_implements("User", "Logger"));
     assert!(funcs.struct_implements("User", "Serializable"));

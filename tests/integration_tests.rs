@@ -530,7 +530,7 @@ fn fn_registry_build() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     assert!(registry.get_index("foo").is_some());
     assert!(registry.get_index("bar").is_some());
     assert!(registry.get_index("baz").is_none());
@@ -544,7 +544,7 @@ fn fn_registry_get_by_index() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     let idx = registry.get_index("hello").expect("hello not found");
     let f = registry.get(idx);
     assert_eq!(f.name, "hello");
@@ -562,7 +562,7 @@ fn fn_registry_preserves_order() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     let a = registry.get_index("aaa").unwrap();
     let b = registry.get_index("bbb").unwrap();
     let c = registry.get_index("ccc").unwrap();
@@ -576,7 +576,7 @@ fn fn_registry_preserves_order() {
 #[test]
 fn executor_new_empty() {
     let (program, resolver) = compile(r#"server { get "/" { return null } }"#);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let exec = Executor::new(
         funcs,
         resolver.resolutions.clone(),
@@ -589,7 +589,7 @@ fn executor_new_empty() {
 #[test]
 fn executor_define_path_param() {
     let (program, resolver) = compile(r#"server { get "/users/{id}" { return text(id) } }"#);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let mut exec = Executor::new(
         funcs,
         resolver.resolutions.clone(),

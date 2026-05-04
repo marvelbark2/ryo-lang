@@ -102,6 +102,12 @@ impl Parser {
             .unwrap_or_else(|| self.tokens.last().unwrap())
     }
 
+    fn peek_at(&self, offset: usize) -> &Token {
+        self.tokens
+            .get(self.i + offset)
+            .unwrap_or_else(|| self.tokens.last().unwrap())
+    }
+
     fn prev(&self) -> &Token {
         self.tokens.get(self.i.saturating_sub(1)).unwrap()
     }
@@ -1636,7 +1642,7 @@ impl Parser {
                     if name == "env" || name == "secret" {
                         // Validate that all arguments are also declarative
                         for arg in args {
-                            Self::validate_config_value(arg)?;
+                            Self::validate_config_value(arg.expr())?;
                         }
                         return Ok(());
                     }
@@ -7788,12 +7794,30 @@ impl Parser {
         true
     }
 
-    fn parse_arg_list(&mut self, terminator: TokenKind) -> Result<Vec<Expr>, ParseError> {
-        let mut args = Vec::new();
+    fn parse_arg_list(&mut self, terminator: TokenKind) -> Result<Vec<Arg>, ParseError> {
+        let mut args: Vec<Arg> = Vec::new();
+        let mut seen_named = false;
         if !self.check(&terminator) {
             loop {
-                args.push(self.parse_expr(0)?);
+                // Named arg: lookahead is `Ident ':'`
+                let is_named = matches!(&self.peek().kind, TokenKind::Ident(_))
+                    && self.peek_at(1).kind == TokenKind::Colon;
+                if is_named {
+                    seen_named = true;
+                    let (_, name) = self.expect_ident()?;
+                    self.expect(&TokenKind::Colon, "Expected ':' after named argument")?;
+                    let value = self.parse_expr(0)?;
+                    args.push(Arg::Named(name, value));
+                } else {
+                    if seen_named {
+                        return Err(self.error("Positional argument after named argument"));
+                    }
+                    let value = self.parse_expr(0)?;
+                    args.push(Arg::Pos(value));
+                }
                 if self.match_kind(&TokenKind::Comma) {
+                    // Allow trailing comma
+                    if self.check(&terminator) { break; }
                     continue;
                 }
                 break;
