@@ -1,4 +1,4 @@
-import { random_int, min } from "std/math"
+import { random_int, min, max } from "std/math"
 
 config database {
   driver: "postgres"
@@ -82,6 +82,9 @@ server {
   }
 
   get "/db" {
+    headers {
+      "Server": "Ryo"
+    }
     let row = get_random_world(database, state.MaxRows)
     return json(row)
   }
@@ -91,7 +94,7 @@ server {
       "Server": "Ryo"
     }
     let n_queries = to_number(queries) catch => 1
-    let queries_num = min(n_queries, 500)
+    let queries_num = max(1, min(n_queries, 500))
 
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
