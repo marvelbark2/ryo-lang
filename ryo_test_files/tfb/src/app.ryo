@@ -34,10 +34,7 @@ stream fn get_random_numbers(max_rows) {
 
 fn get_random_world(database, max_rows) {
   let id = get_random_number(max_rows)
-  let world = get_world_by_id(database, id) catch (e) {
-    print($"Error fetching world with id {id}: {e}")
-    return null
-  }
+  let world = get_world_by_id(database, id)!
 
   return world
 }
