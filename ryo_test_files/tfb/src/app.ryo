@@ -25,14 +25,19 @@ fn get_random_number(max_rows) {
 }
 
 stream fn get_random_numbers(max_rows) {
-  emit get_random_number(max_rows)
+  loop {
+    emit get_random_number(max_rows)
+  }
 }
 
 
 
 fn get_random_world(database, max_rows) {
   let id = get_random_number(max_rows)
-  let world = get_world_by_id(database, id) catch => null
+  let world = get_world_by_id(database, id) catch (e) {
+    print($"Error fetching world with id {id}: {e}")
+    return null
+  }
   print({"id":id, "world":world})
   return world
 }
@@ -55,6 +60,8 @@ server {
   }
 
   config {
+    conn_lifetime_timeout: 10m
+    max_conns_per_ip: 0
     rate_limit {
       enabled: false
     }
@@ -83,14 +90,14 @@ server {
     headers {
       "Server": "Ryo"
     }
-    queries = to_number(queries) catch => 1
-    let queries_num = min(queries, 500)
+    let n_queries = to_number(queries) catch => 1
+    let queries_num = min(n_queries, 500)
+
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = parallel(numbers, limit: queries_num) { num =>
-      emit get_world_by_id(database, num) catch {
-        emit { error: "Database error" }
-      }
+    let results = parallel(numbers, limit: 2) { q_num =>
+      let row = get_world_by_id(database, q_num)!
+      emit row
     }
 
     return json(results)
@@ -106,16 +113,12 @@ server {
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
     let results = parallel(numbers, limit: queries_num) { num =>
-      let world = get_world_by_id(database, num) catch {
-        emit { error: "Database error" }
-      }
+      let world = get_world_by_id(database, num)!
 
       let new_random = get_random_number(state.MaxRows)
       world.randomnumber = new_random
 
-      let update_result = update_world(database, world.id, new_random) catch {
-        emit { error: "Database error" }
-      }
+      let update_result = update_world(database, world.id, new_random)!
 
       emit world
     }
