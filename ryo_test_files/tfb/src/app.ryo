@@ -4,11 +4,10 @@ config database {
   driver: "postgres"
   url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
   pool {
-    min: 256
-    max: 256
+    min: 50
+    max: 100
+    idle_timeout_secs: 10
   }
-  connect_timeout_secs: 5
-  query_timeout_secs: 5
 }
 
 fn get_world_by_id(db, id) {
@@ -58,6 +57,9 @@ server {
   config {
     conn_lifetime_timeout: 10m
     max_conns_per_ip: 0
+    rate_limit {
+      enabled: false
+    }
   }
 
   security {
