@@ -6,7 +6,6 @@ config database {
   pool {
     min: 254
     max: 254
-    idle_timeout_secs: 10
   }
 }
 
