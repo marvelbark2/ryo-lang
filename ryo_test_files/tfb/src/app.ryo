@@ -99,7 +99,7 @@ server {
     return json(row)
   }
 
-  get "/queries?queries" {
+  get "/query?queries" {
     headers {
       "Server": "Ryo"
     }
@@ -117,7 +117,7 @@ server {
 
   }
 
-  get "/updates?queries" {
+  get "/update?queries" {
     headers {
       "Server": "Ryo"
     }
