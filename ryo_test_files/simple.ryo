@@ -96,6 +96,19 @@ server {
     return json({ result: result })
   }
 
+  get "/test-sort" {
+    let result = {
+      "k1": "apple" < "banana", // true
+      "k2": "apple" > "banana", // false
+      "k3": "apple" == "apple", // true
+      "k4": "apple" != "banana", // true
+      "k5": "apple" < "apple", // false
+      "k6": "car" > "cat"
+    }
+
+    return json(result)
+  }
+
   get "/x" {
     let ok = (1 + 2 * 3) == 7 && true || false
     return json({ ok: ok ?? true })

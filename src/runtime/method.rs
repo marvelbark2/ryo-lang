@@ -227,6 +227,46 @@ define_methods! {
             sig: "chars()",
             ret: "array",
         },
+        Lt => {
+            name: "lt",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Lexicographic less-than → bool",
+            sig: "lt(other)",
+            ret: "bool",
+        },
+        Lte => {
+            name: "lte",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Lexicographic less-than-or-equal → bool",
+            sig: "lte(other)",
+            ret: "bool",
+        },
+        Gt => {
+            name: "gt",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Lexicographic greater-than → bool",
+            sig: "gt(other)",
+            ret: "bool",
+        },
+        Gte => {
+            name: "gte",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Lexicographic greater-than-or-equal → bool",
+            sig: "gte(other)",
+            ret: "bool",
+        },
+        Eq => {
+            name: "eq",
+            arity: (1, 1),
+            mutating: false,
+            doc: "String equality → bool",
+            sig: "eq(other)",
+            ret: "bool",
+        },
     }
 }
 

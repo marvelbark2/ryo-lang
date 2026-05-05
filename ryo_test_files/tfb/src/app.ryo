@@ -4,8 +4,8 @@ config database {
   driver: "postgres"
   url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
   pool {
-    min: 50
-    max: 100
+    min: 254
+    max: 254
     idle_timeout_secs: 10
   }
 }
@@ -38,11 +38,14 @@ fn get_random_world(database, max_rows) {
 }
 
 
+
+
+
 fn sort_fortunes(fortunes) {
   let n = fortunes.len()
   for i in range(0, n) {
     for j in range(0, n - i - 1) {
-      if fortunes[j].message.len() > fortunes[j + 1].message.len() {
+      if fortunes[j].message.gt(fortunes[j + 1].message) {
         let temp = fortunes[j]
         fortunes[j] = fortunes[j + 1]
         fortunes[j + 1] = temp

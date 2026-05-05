@@ -186,6 +186,11 @@ fn exec_str(s: &str, m: StrMethod, args: &[Value]) -> Result<Value, String> {
         StrMethod::Chars => Ok(Value::list(
             s.chars().map(|c| Value::str(c.to_string())).collect(),
         )),
+        StrMethod::Lt => Ok(Value::bool_(s < require_str(m.name(), &args[0])?)),
+        StrMethod::Lte => Ok(Value::bool_(s <= require_str(m.name(), &args[0])?)),
+        StrMethod::Gt => Ok(Value::bool_(s > require_str(m.name(), &args[0])?)),
+        StrMethod::Gte => Ok(Value::bool_(s >= require_str(m.name(), &args[0])?)),
+        StrMethod::Eq => Ok(Value::bool_(s == require_str(m.name(), &args[0])?)),
     }
 }
 
