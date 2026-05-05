@@ -206,6 +206,15 @@ pub trait AstPass {
         Ok(())
     }
 
+    /// Fired when entering the body of a `parallel(source) { param => ... }` expression.
+    fn on_parallel_stream_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    /// Fired when leaving the body of a `parallel(source) { param => ... }` expression.
+    fn on_parallel_stream_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     fn on_map_entry(
         &mut self,
         _span: Span,
@@ -816,10 +825,12 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 if let Some(limit_expr) = limit {
                     self.walk_expr(limit_expr)?;
                 }
+                self.pass.on_parallel_stream_start(e.span)?;
                 self.pass
                     .on_lambda_start(e.span, std::slice::from_ref(param))?;
                 self.walk_block(body)?;
-                self.pass.on_lambda_end(e.span)
+                self.pass.on_lambda_end(e.span)?;
+                self.pass.on_parallel_stream_end(e.span)
             }
 
             Lambda(params, body) => {

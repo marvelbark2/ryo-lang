@@ -2,15 +2,22 @@ import { random_int, min } from "std/math"
 
 config database {
   driver: "postgres"
-  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database/hello_world"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
+  pool {
+    min: 2
+    max: 20
+    idle_timeout_secs: 600
+  }
+  connect_timeout_secs: 10
+  query_timeout_secs: 15
 }
 
 fn get_world_by_id(db, id) {
-  return db.query_one('SELECT id, "randomNumber" FROM world WHERE id = $1', [id])
+  return db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
 }
 
 fn update_world(db, id, randomnumber) {
-  return db.execute('UPDATE world SET "randomNumber" = $1 WHERE id = $2', [randomnumber, id])
+  return db.execute("UPDATE world SET randomnumber = $1 WHERE id = $2", [randomnumber, id])
 }
 
 fn get_random_number(max_rows) {
@@ -25,7 +32,9 @@ stream fn get_random_numbers(max_rows) {
 
 fn get_random_world(database, max_rows) {
   let id = get_random_number(max_rows)
-  return get_world_by_id(database, id)
+  let world = get_world_by_id(database, id) catch => null
+  print({"id":id, "world":world})
+  return world
 }
 
 fn sorted_fortunes(rows) {
@@ -39,26 +48,41 @@ fn sorted_fortunes(rows) {
 
   return results
 }
+
 server {
   state {
     MaxRows = 10000
   }
+
+  config {
+    rate_limit {
+      enabled: false
+    }
+  }
+
   get "/plaintext" {
+    headers {
+      "Server": "Ryo"
+    }
     return text("Hello, World!")
   }
 
   get "/json" {
+    headers {
+      "Server": "Ryo"
+    }
     return json({ message: "Hello, World!" })
   }
 
   get "/db" {
-    let row = get_random_world(database, state.MaxRows) catch {
-      return text("Database error")
-    }
+    let row = get_random_world(database, state.MaxRows)
     return json(row)
   }
 
   get "/queries?queries" {
+    headers {
+      "Server": "Ryo"
+    }
     queries = to_number(queries) catch => 1
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
@@ -74,6 +98,9 @@ server {
   }
 
   get "/updates?queries" {
+    headers {
+      "Server": "Ryo"
+    }
     queries = to_number(queries) catch => 1
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
@@ -84,7 +111,7 @@ server {
       }
 
       let new_random = get_random_number(state.MaxRows)
-      world.randomNumber = new_random
+      world.randomnumber = new_random
 
       let update_result = update_world(database, world.id, new_random) catch {
         emit { error: "Database error" }
@@ -97,6 +124,9 @@ server {
   }
 
   get "/fortunes" {
+    headers {
+      "Server": "Ryo"
+    }
     let fortunes = database.query('SELECT id, message FROM fortune') catch {
       return text("Database error")
     }
@@ -125,5 +155,4 @@ server {
       </html>
     }
   }
-
 }

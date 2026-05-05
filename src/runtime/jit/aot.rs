@@ -158,6 +158,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     }
 
     // ── Phase 4: Emit the object file ───────────────────────────────
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut product = module.finish();
 
     // Stamp the platform into the Mach-O object so the linker knows the

@@ -1609,6 +1609,13 @@ pub async fn serve(
         }
     }
 
+    // Eagerly probe every postgres config database so connection errors
+    // are visible on startup rather than silently hanging on the first request.
+    if let Err(e) = crate::runtime::builtins::db::postgres::warmup_pg_pools().await {
+        eprintln!("[ryo] FATAL: database startup failed: {e}");
+        std::process::exit(1);
+    }
+
     // Register HTTP client declarations.
     for client in &program.clients {
         use crate::runtime::builtins::http_client::{EndpointMeta, HttpClientMeta};
@@ -5198,7 +5205,10 @@ async fn execute_route_fast(
                 } else {
                     unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
                 };
-                (Value::from_bits(raw), std::mem::take(&mut jit_ctx.pending_headers))
+                (
+                    Value::from_bits(raw),
+                    std::mem::take(&mut jit_ctx.pending_headers),
+                )
             };
 
             return Ok((result, Vec::new(), Vec::new(), pending_headers, Vec::new()));
@@ -6097,7 +6107,8 @@ fn expr_uses_deferred_html(expr: &crate::compiler::ast::Expr) -> bool {
             expr_uses_deferred_html(left) || expr_uses_deferred_html(right)
         }
         ExprKind::Call(callee, args) => {
-            expr_uses_deferred_html(callee) || args.iter().any(|a| expr_uses_deferred_html(a.expr()))
+            expr_uses_deferred_html(callee)
+                || args.iter().any(|a| expr_uses_deferred_html(a.expr()))
         }
         ExprKind::Assign(_, value) => expr_uses_deferred_html(value),
         ExprKind::IndexAssign(target, index, value) => {

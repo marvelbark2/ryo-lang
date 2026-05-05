@@ -979,6 +979,36 @@ pub fn close_all_config_pools() {
     }
 }
 
+/// Eagerly warm up every `config database { driver: "postgres" }` pool.
+///
+/// Called during server startup so connection errors surface immediately
+/// instead of on the first request. Returns an error listing all configs
+/// that failed to connect.
+pub async fn warmup_pg_pools() -> Result<(), String> {
+    let services = crate::runtime::config_registry::all_services();
+    let mut errors: Vec<String> = Vec::new();
+    for (kind, name) in services {
+        if kind != "database" {
+            continue;
+        }
+        let svc = match crate::runtime::config_registry::get(&kind, &name) {
+            Some(s) => s,
+            None => continue,
+        };
+        if svc.driver() != Some("postgres") {
+            continue;
+        }
+        if let Err(e) = get_or_build_pool(&svc).await {
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
 /// Build a Postgres connection URL from a [`ConfigService`].
 ///
 /// Accepts either:
@@ -1100,21 +1130,71 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
         recycling_method: RecyclingMethod::Fast,
     });
 
+    let connect_timeout_secs = svc.get_num("connect_timeout_secs").unwrap_or(10.0) as u64;
+    let wait_timeout_secs = svc.get_num("query_timeout_secs").unwrap_or(15.0) as u64;
+
+    let connect_dur = std::time::Duration::from_secs(connect_timeout_secs);
+    let wait_dur = std::time::Duration::from_secs(wait_timeout_secs);
+    cfg.pool = Some(deadpool_postgres::PoolConfig {
+        timeouts: deadpool_postgres::Timeouts {
+            create: Some(connect_dur),
+            wait: Some(wait_dur),
+            recycle: Some(connect_dur),
+        },
+        max_size,
+        queue_mode: Default::default(),
+    });
+
     let pool = cfg.create_pool(Some(Runtime::Tokio1), NoTls).map_err(|e| {
         format!(
             "E-DB-030: failed to create postgres pool for '{}': {}",
             svc.name, e
         )
     })?;
-    pool.resize(max_size);
 
-    // Verify connectivity once (cheap).
-    let _ = pool.get().await.map_err(|e| {
-        format!(
-            "E-DB-030: postgres connect failed for '{}': {}",
-            svc.name, e
-        )
-    })?;
+    // Verify connectivity with retries (3 attempts, 5s between each).
+    const MAX_RETRIES: u32 = 3;
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+    let connect_timeout = std::time::Duration::from_secs(connect_timeout_secs);
+
+    let mut last_err = String::new();
+    let mut connected = false;
+    for attempt in 1..=MAX_RETRIES {
+        match tokio::time::timeout(connect_timeout, pool.get()).await {
+            Ok(Ok(_)) => {
+                connected = true;
+                break;
+            }
+            Ok(Err(e)) => {
+                last_err = format!("{e}");
+                eprintln!(
+                    "[ryo] E-DB-030: postgres '{}' connect attempt {}/{} failed: {}",
+                    svc.name, attempt, MAX_RETRIES, last_err
+                );
+            }
+            Err(_) => {
+                last_err = format!("timed out after {connect_timeout_secs}s");
+                eprintln!(
+                    "[ryo] E-DB-030: postgres '{}' connect attempt {}/{} failed: {}",
+                    svc.name, attempt, MAX_RETRIES, last_err
+                );
+            }
+        }
+        if attempt < MAX_RETRIES {
+            eprintln!(
+                "[ryo] retrying postgres '{}' in {}s...",
+                svc.name,
+                RETRY_DELAY.as_secs()
+            );
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
+    }
+    if !connected {
+        return Err(format!(
+            "E-DB-030: postgres '{}' unreachable after {MAX_RETRIES} attempts: {}",
+            svc.name, last_err
+        ));
+    }
 
     // Cache & return.
     let mut map = config_pools().lock().unwrap();

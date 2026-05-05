@@ -114,6 +114,9 @@ pub struct Resolver {
     // ── Route context flags ───────────────────────────────────────
     /// True when the current route is an SSE route (`get sse "/path" { ... }`).
     in_sse_route: bool,
+    /// Depth counter for `parallel(source) { ... }` bodies.
+    /// `emit` inside a parallel stream body is intentional and must not warn.
+    in_parallel_stream: u32,
     /// True when the current route handler has at least one explicit param (e.g. `(req)`).
     route_has_explicit_params: bool,
 
@@ -167,6 +170,7 @@ impl Resolver {
             warnings: Vec::new(),
             diagnostics: Vec::new(),
             in_sse_route: false,
+            in_parallel_stream: 0,
             route_has_explicit_params: false,
             blocking_fn_names: HashSet::new(),
         }
@@ -910,7 +914,9 @@ impl Resolver {
             | Stmt::EmitFrom { value: init, .. }
             | Stmt::Expr { expr: init, .. } => Self::collect_calls_expr(init, out),
 
-            Stmt::If { cond, then_, else_, .. } => {
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
                 Self::collect_calls_expr(cond, out);
                 Self::collect_calls_block(then_, out);
                 if let Some(e) = else_ {
@@ -954,13 +960,20 @@ impl Resolver {
                     Self::collect_calls_expr(&e.value, out);
                 }
             }
-            Stmt::AssertThrows { expr, expected_msg, .. } => {
+            Stmt::AssertThrows {
+                expr, expected_msg, ..
+            } => {
                 Self::collect_calls_expr(expr, out);
                 if let Some(m) = expected_msg {
                     Self::collect_calls_expr(m, out);
                 }
             }
-            Stmt::AssertApprox { left, right, tolerance, .. } => {
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
                 Self::collect_calls_expr(left, out);
                 Self::collect_calls_expr(right, out);
                 if let Some(t) = tolerance {
@@ -983,13 +996,18 @@ impl Resolver {
                     Self::collect_calls_expr(a.expr(), out);
                 }
             }
-            ExprKind::Binary(l, _, r) | ExprKind::Index(l, r) | ExprKind::Coalesce(l, r)
+            ExprKind::Binary(l, _, r)
+            | ExprKind::Index(l, r)
+            | ExprKind::Coalesce(l, r)
             | ExprKind::Pipe(l, r) => {
                 Self::collect_calls_expr(l, out);
                 Self::collect_calls_expr(r, out);
             }
-            ExprKind::Unary(_, e) | ExprKind::Member(e, _) | ExprKind::OptMember(e, _)
-            | ExprKind::ForceThrow(e) | ExprKind::IsType(e, _) => {
+            ExprKind::Unary(_, e)
+            | ExprKind::Member(e, _)
+            | ExprKind::OptMember(e, _)
+            | ExprKind::ForceThrow(e)
+            | ExprKind::IsType(e, _) => {
                 Self::collect_calls_expr(e, out);
             }
             ExprKind::Assign(_, e) => Self::collect_calls_expr(e, out),
@@ -1003,13 +1021,19 @@ impl Resolver {
                 Self::collect_calls_expr(v, out);
             }
             ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
-                for p in parts { Self::collect_calls_expr(p, out); }
+                for p in parts {
+                    Self::collect_calls_expr(p, out);
+                }
             }
             ExprKind::Map(entries) => {
-                for (_, v) in entries { Self::collect_calls_expr(v, out); }
+                for (_, v) in entries {
+                    Self::collect_calls_expr(v, out);
+                }
             }
             ExprKind::StructInit(_, fields) => {
-                for (_, v) in fields { Self::collect_calls_expr(v, out); }
+                for (_, v) in fields {
+                    Self::collect_calls_expr(v, out);
+                }
             }
             ExprKind::Catch(inner, handler) => {
                 Self::collect_calls_expr(inner, out);
@@ -1019,31 +1043,53 @@ impl Resolver {
                 }
             }
             ExprKind::Stream(b) => Self::collect_calls_block(b, out),
-            ExprKind::ParallelStream { source, limit, body, .. } => {
+            ExprKind::ParallelStream {
+                source,
+                limit,
+                body,
+                ..
+            } => {
                 Self::collect_calls_expr(source, out);
-                if let Some(l) = limit { Self::collect_calls_expr(l, out); }
+                if let Some(l) = limit {
+                    Self::collect_calls_expr(l, out);
+                }
                 Self::collect_calls_block(body, out);
             }
             ExprKind::Match { value, arms } => {
                 Self::collect_calls_expr(value, out);
-                for (_, b) in arms { Self::collect_calls_expr(b, out); }
+                for (_, b) in arms {
+                    Self::collect_calls_expr(b, out);
+                }
             }
             ExprKind::TraceBlock { name, body } => {
                 Self::collect_calls_expr(name, out);
                 Self::collect_calls_block(body, out);
             }
             ExprKind::ShCmd { parts, .. } => {
-                for p in parts { Self::collect_calls_expr(p, out); }
+                for p in parts {
+                    Self::collect_calls_expr(p, out);
+                }
             }
             ExprKind::ShBlock { lines, .. } => {
-                for line in lines { for p in line { Self::collect_calls_expr(p, out); } }
+                for line in lines {
+                    for p in line {
+                        Self::collect_calls_expr(p, out);
+                    }
+                }
             }
             ExprKind::Html(nodes) => {
-                for n in nodes { Self::collect_calls_html_node(n, out); }
+                for n in nodes {
+                    Self::collect_calls_html_node(n, out);
+                }
             }
             // True leaf nodes
-            ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Duration(_)
-            | ExprKind::Str(_) | ExprKind::Ident(_) | ExprKind::Lambda(_, _) => {}
+            ExprKind::Null
+            | ExprKind::Bool(_)
+            | ExprKind::Number(_)
+            | ExprKind::Duration(_)
+            | ExprKind::Str(_)
+            | ExprKind::Ident(_)
+            | ExprKind::Lambda(_, _) => {}
         }
     }
 
@@ -1051,23 +1097,43 @@ impl Resolver {
         match node {
             HtmlNode::Text(_) => {}
             HtmlNode::Interpolation(e) => Self::collect_calls_expr(e, out),
-            HtmlNode::Element { attrs, children, .. } | HtmlNode::Component { attrs, children, .. } => {
+            HtmlNode::Element {
+                attrs, children, ..
+            }
+            | HtmlNode::Component {
+                attrs, children, ..
+            } => {
                 for a in attrs {
                     if let HtmlAttr::Dynamic { value, .. } = a {
                         Self::collect_calls_expr(value, out);
                     }
                 }
-                for c in children { Self::collect_calls_html_node(c, out); }
+                for c in children {
+                    Self::collect_calls_html_node(c, out);
+                }
             }
             HtmlNode::If { cond, then_, else_ } => {
                 Self::collect_calls_expr(cond, out);
-                for n in then_ { Self::collect_calls_html_node(n, out); }
-                for n in else_ { Self::collect_calls_html_node(n, out); }
+                for n in then_ {
+                    Self::collect_calls_html_node(n, out);
+                }
+                for n in else_ {
+                    Self::collect_calls_html_node(n, out);
+                }
             }
-            HtmlNode::ForIn { iterable, body, fallback, .. } => {
+            HtmlNode::ForIn {
+                iterable,
+                body,
+                fallback,
+                ..
+            } => {
                 Self::collect_calls_expr(iterable, out);
-                for n in body { Self::collect_calls_html_node(n, out); }
-                for n in fallback { Self::collect_calls_html_node(n, out); }
+                for n in body {
+                    Self::collect_calls_html_node(n, out);
+                }
+                for n in fallback {
+                    Self::collect_calls_html_node(n, out);
+                }
             }
         }
     }
@@ -1097,7 +1163,10 @@ impl Resolver {
     }
 
     fn is_blocking_in_block(block: &Block, may_block: &HashSet<String>) -> bool {
-        block.stmts.iter().any(|s| Self::is_blocking_in_stmt(s, may_block))
+        block
+            .stmts
+            .iter()
+            .any(|s| Self::is_blocking_in_stmt(s, may_block))
     }
 
     fn is_blocking_in_stmt(stmt: &Stmt, may_block: &HashSet<String>) -> bool {
@@ -1116,7 +1185,10 @@ impl Resolver {
             }
             Stmt::Parallel { tasks, .. } => {
                 // Spawns concurrent work — considered blocking at the task level.
-                tasks.iter().any(|t| Self::is_blocking_in_expr(&t.expr, may_block)) || true
+                tasks
+                    .iter()
+                    .any(|t| Self::is_blocking_in_expr(&t.expr, may_block))
+                    || true
             }
 
             // Recurse into sub-blocks / expressions.
@@ -1127,7 +1199,9 @@ impl Resolver {
             | Stmt::EmitFrom { value: init, .. }
             | Stmt::Expr { expr: init, .. } => Self::is_blocking_in_expr(init, may_block),
 
-            Stmt::If { cond, then_, else_, .. } => {
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
                 Self::is_blocking_in_expr(cond, may_block)
                     || Self::is_blocking_in_block(then_, may_block)
                     || else_
@@ -1145,9 +1219,9 @@ impl Resolver {
                 Self::is_blocking_in_block(body, may_block)
             }
 
-            Stmt::SetHeaders { fields, .. } => {
-                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
-            }
+            Stmt::SetHeaders { fields, .. } => fields
+                .iter()
+                .any(|(_, v)| Self::is_blocking_in_expr(v, may_block)),
 
             Stmt::SetCookies { entries, .. } => entries.iter().any(|e| {
                 Self::is_blocking_in_expr(&e.value, may_block)
@@ -1160,9 +1234,9 @@ impl Resolver {
                     })
             }),
 
-            Stmt::EmitEvent { fields, .. } => {
-                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
-            }
+            Stmt::EmitEvent { fields, .. } => fields
+                .iter()
+                .any(|(_, v)| Self::is_blocking_in_expr(v, may_block)),
 
             Stmt::Assert { expr, message, .. } => {
                 Self::is_blocking_in_expr(expr, may_block)
@@ -1172,7 +1246,9 @@ impl Resolver {
                         .unwrap_or(false)
             }
 
-            Stmt::AssertThrows { expr, expected_msg, .. } => {
+            Stmt::AssertThrows {
+                expr, expected_msg, ..
+            } => {
                 Self::is_blocking_in_expr(expr, may_block)
                     || expected_msg
                         .as_ref()
@@ -1180,7 +1256,12 @@ impl Resolver {
                         .unwrap_or(false)
             }
 
-            Stmt::AssertApprox { left, right, tolerance, .. } => {
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
                 Self::is_blocking_in_expr(left, may_block)
                     || Self::is_blocking_in_expr(right, may_block)
                     || tolerance
@@ -1205,13 +1286,13 @@ impl Resolver {
 
             ExprKind::Ident(_) => false,
 
-            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => {
-                parts.iter().any(|p| Self::is_blocking_in_expr(p, may_block))
-            }
+            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => parts
+                .iter()
+                .any(|p| Self::is_blocking_in_expr(p, may_block)),
 
-            ExprKind::Map(entries) => {
-                entries.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
-            }
+            ExprKind::Map(entries) => entries
+                .iter()
+                .any(|(_, v)| Self::is_blocking_in_expr(v, may_block)),
 
             ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => {
                 Self::is_blocking_in_expr(obj, may_block)
@@ -1231,19 +1312,20 @@ impl Resolver {
                 let callee_blocks = match &callee.kind {
                     ExprKind::Ident(name) => {
                         // User-defined function in may_block, or I/O builtin.
-                        may_block.contains(name) || Self::is_throwable_builtin_ident(name)
+                        may_block.contains(name)
+                            || Self::is_throwable_builtin_ident(name)
                             || name == "sleep"
                     }
-                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => {
-                        Self::member_path(callee)
-                            .map(|p| Self::is_throwable_io_method_call(&p))
-                            .unwrap_or(false)
-                    }
+                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => Self::member_path(callee)
+                        .map(|p| Self::is_throwable_io_method_call(&p))
+                        .unwrap_or(false),
                     _ => false,
                 };
                 callee_blocks
                     || Self::is_blocking_in_expr(callee, may_block)
-                    || args.iter().any(|a| Self::is_blocking_in_expr(a.expr(), may_block))
+                    || args
+                        .iter()
+                        .any(|a| Self::is_blocking_in_expr(a.expr(), may_block))
             }
 
             ExprKind::Assign(_, value) => Self::is_blocking_in_expr(value, may_block),
@@ -1251,7 +1333,9 @@ impl Resolver {
             ExprKind::Catch(inner, handler) => {
                 Self::is_blocking_in_expr(inner, may_block)
                     || match handler {
-                        CatchHandler::Block(_, block) => Self::is_blocking_in_block(block, may_block),
+                        CatchHandler::Block(_, block) => {
+                            Self::is_blocking_in_block(block, may_block)
+                        }
                         CatchHandler::Arrow(_, fallback) => {
                             Self::is_blocking_in_expr(fallback, may_block)
                         }
@@ -1262,7 +1346,12 @@ impl Resolver {
 
             ExprKind::Stream(block) => Self::is_blocking_in_block(block, may_block),
 
-            ExprKind::ParallelStream { source, limit, body, .. } => {
+            ExprKind::ParallelStream {
+                source,
+                limit,
+                body,
+                ..
+            } => {
                 Self::is_blocking_in_expr(source, may_block)
                     || limit
                         .as_ref()
@@ -1276,12 +1365,14 @@ impl Resolver {
 
             ExprKind::Match { value, arms } => {
                 Self::is_blocking_in_expr(value, may_block)
-                    || arms.iter().any(|(_, b)| Self::is_blocking_in_expr(b, may_block))
+                    || arms
+                        .iter()
+                        .any(|(_, b)| Self::is_blocking_in_expr(b, may_block))
             }
 
-            ExprKind::StructInit(_, fields) => {
-                fields.iter().any(|(_, v)| Self::is_blocking_in_expr(v, may_block))
-            }
+            ExprKind::StructInit(_, fields) => fields
+                .iter()
+                .any(|(_, v)| Self::is_blocking_in_expr(v, may_block)),
 
             ExprKind::FieldAssign(obj, _, value) => {
                 Self::is_blocking_in_expr(obj, may_block)
@@ -1296,7 +1387,9 @@ impl Resolver {
 
             ExprKind::IsType(inner, _) => Self::is_blocking_in_expr(inner, may_block),
 
-            ExprKind::Html(nodes) => nodes.iter().any(|n| Self::is_blocking_in_html_node(n, may_block)),
+            ExprKind::Html(nodes) => nodes
+                .iter()
+                .any(|n| Self::is_blocking_in_html_node(n, may_block)),
 
             ExprKind::TraceBlock { name, body } => {
                 Self::is_blocking_in_expr(name, may_block)
@@ -1309,21 +1402,41 @@ impl Resolver {
         match node {
             HtmlNode::Text(_) => false,
             HtmlNode::Interpolation(expr) => Self::is_blocking_in_expr(expr, may_block),
-            HtmlNode::Element { attrs, children, .. } | HtmlNode::Component { attrs, children, .. } => {
+            HtmlNode::Element {
+                attrs, children, ..
+            }
+            | HtmlNode::Component {
+                attrs, children, ..
+            } => {
                 attrs.iter().any(|a| match a {
                     HtmlAttr::Dynamic { value, .. } => Self::is_blocking_in_expr(value, may_block),
                     HtmlAttr::Static { .. } => false,
-                }) || children.iter().any(|c| Self::is_blocking_in_html_node(c, may_block))
+                }) || children
+                    .iter()
+                    .any(|c| Self::is_blocking_in_html_node(c, may_block))
             }
             HtmlNode::If { cond, then_, else_ } => {
                 Self::is_blocking_in_expr(cond, may_block)
-                    || then_.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
-                    || else_.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || then_
+                        .iter()
+                        .any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || else_
+                        .iter()
+                        .any(|n| Self::is_blocking_in_html_node(n, may_block))
             }
-            HtmlNode::ForIn { iterable, body, fallback, .. } => {
+            HtmlNode::ForIn {
+                iterable,
+                body,
+                fallback,
+                ..
+            } => {
                 Self::is_blocking_in_expr(iterable, may_block)
-                    || body.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
-                    || fallback.iter().any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || body
+                        .iter()
+                        .any(|n| Self::is_blocking_in_html_node(n, may_block))
+                    || fallback
+                        .iter()
+                        .any(|n| Self::is_blocking_in_html_node(n, may_block))
             }
         }
     }
@@ -2727,6 +2840,16 @@ impl AstPass for Resolver {
         Ok(())
     }
 
+    fn on_parallel_stream_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+        self.in_parallel_stream += 1;
+        Ok(())
+    }
+
+    fn on_parallel_stream_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+        self.in_parallel_stream = self.in_parallel_stream.saturating_sub(1);
+        Ok(())
+    }
+
     // ── Store callbacks ───────────────────────────────────────────
     fn on_store_decl(&mut self, s: &StoreDecl) -> Result<(), Self::Err> {
         self.current_store_name = Some(s.name.clone());
@@ -2770,10 +2893,10 @@ impl AstPass for Resolver {
     }
 
     fn on_emit_stmt(&mut self, span: Span, is_event_emit: bool) -> Result<(), Self::Err> {
-        // `emit value` (stream emission) in a regular non-SSE route is likely a mistake.
-        // Emit a non-breaking warning: the user may be dispatching a struct value.
-        // To make this an error when the feature matures, return Err(EmitOutsideSse).
-        if !is_event_emit && self.in_route && !self.in_sse_route {
+        // `emit value` (stream emission) in a regular non-SSE route is likely a mistake,
+        // UNLESS it's inside a `parallel(source) { ... }` body — there `emit` is the
+        // canonical way to yield values from a parallel stream back to the results list.
+        if !is_event_emit && self.in_route && !self.in_sse_route && self.in_parallel_stream == 0 {
             let msg = "'emit value' in a non-SSE route".to_string();
             let hint = "For SSE streaming, use `get sse \"/path\" { emit value }`. \
                  For domain events, use `emit EventType { field: value }`."
