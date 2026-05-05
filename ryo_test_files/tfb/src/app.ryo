@@ -7,7 +7,6 @@ config database {
     min: 254
     max: 254
   }
-  recycle_timeout_secs: 1.5
   query_timeout_secs: 30
 }
 
@@ -144,7 +143,7 @@ server {
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = parallel(numbers, limit: queries_num) { num =>
+    let results = parallel(numbers, limit: 2) { num =>
       let world = get_world_by_id(database, num)!
 
       let new_random = get_random_number(state.MaxRows)

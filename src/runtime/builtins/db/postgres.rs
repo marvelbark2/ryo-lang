@@ -716,8 +716,9 @@ async fn pg_connect(args: &[Value]) -> Result<Value, String> {
     if let Some(dbname) = pg_config.get_dbname() {
         cfg.dbname = Some(dbname.to_string());
     }
+    // Fast recycling: no SELECT 1 round-trip (same reason as get_or_build_pool above).
     cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Verified,
+        recycling_method: RecyclingMethod::Fast,
     });
 
     let pool = cfg
@@ -1126,20 +1127,25 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
     if let Some(dbname) = pg_config.get_dbname() {
         cfg.dbname = Some(dbname.to_string());
     }
+    // RecyclingMethod::Fast: checks client.is_closed() only — no SELECT 1 round-trip.
+    // Previously used Verified (SELECT 1) to detect connections whose tokio-postgres
+    // Connection background task was parked on a dead WORKER_RT.  That root cause is
+    // fixed: parallel workers now use Handle::current().block_on(), so Connection tasks
+    // live on the main multi-thread runtime and are always driven.  Verified SELECT 1
+    // under high concurrency (20k+ pool.get() calls) caused recycle timeouts which
+    // forced new connection creation, exhausting PostgreSQL's max_connections → E-DB-031.
     cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Verified,
+        recycling_method: RecyclingMethod::Fast,
     });
 
     let connect_timeout_secs = svc.get_num("connect_timeout_secs").unwrap_or(10.0) as u64;
     let wait_timeout_secs = svc.get_num("query_timeout_secs").unwrap_or(15.0) as u64;
-    // recycle_timeout must be short: RecyclingMethod::Verified sends SELECT 1 which
-    // should return in <10ms on a live connection.  A connection whose background
-    // I/O task is parked on a dead WORKER_RT will never respond, so we must fail-fast
-    // and create a fresh connection rather than stalling for connect_timeout_secs (10s).
+    // recycle_timeout: with Fast recycling there is no network round-trip, so the
+    // default 5s is generous.  Kept configurable in case operators switch to Verified.
     let recycle_timeout_ms = svc
         .get_num("recycle_timeout_secs")
         .map(|s| (s * 1000.0) as u64)
-        .unwrap_or(1500); // 1.5s default
+        .unwrap_or(5000); // 5s default (Fast = instant, Verified = SELECT 1)
 
     let connect_dur = std::time::Duration::from_secs(connect_timeout_secs);
     let wait_dur = std::time::Duration::from_secs(wait_timeout_secs);
