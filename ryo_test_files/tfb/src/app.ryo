@@ -37,6 +37,21 @@ fn get_random_world(database, max_rows) {
   return world
 }
 
+
+fn sort_fortunes(fortunes) {
+  let n = fortunes.len()
+  for i in range(0, n) {
+    for j in range(0, n - i - 1) {
+      if fortunes[j].message.len() > fortunes[j + 1].message.len() {
+        let temp = fortunes[j]
+        fortunes[j] = fortunes[j + 1]
+        fortunes[j + 1] = temp
+      }
+    }
+  }
+  return fortunes
+}
+
 fn sorted_fortunes(rows) {
   let results = [
     { id: 0, message: "Additional fortune added at request time." }
@@ -46,7 +61,7 @@ fn sorted_fortunes(rows) {
     results.push(row)
   }
 
-  return results
+  return sort_fortunes(results)
 }
 
 server {
@@ -148,8 +163,9 @@ server {
     }
 
     let fortunes_sorted = sorted_fortunes(fortunes)
+
     return html {
-      <!DOCTYPE html>
+      ${raw("<!DOCTYPE html>")}
       <html>
         <head>
           <title>Fortunes</title>

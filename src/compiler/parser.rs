@@ -7373,11 +7373,16 @@ impl Parser {
     fn parse_html_doctype(&mut self) -> Result<HtmlNode, ParseError> {
         self.next(); // <
         self.next(); // !
-        // consume tokens until >
+        // consume tokens until >, preserving spaces between them
         let mut text = String::from("<!");
+        let mut first = true;
         while !self.check(&TokenKind::Gt) && !self.check(&TokenKind::Eof) {
             let tok = self.next();
+            if !first {
+                text.push(' ');
+            }
             text.push_str(&self.token_to_text(&tok));
+            first = false;
         }
         self.expect(&TokenKind::Gt, "Expected '>' to close doctype")?;
         text.push('>');
