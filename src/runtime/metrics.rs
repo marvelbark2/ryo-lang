@@ -246,20 +246,114 @@ pub fn metrics_json() -> String {
 
 // ── Structured JSON startup log (item #36) ────────────────────
 
-/// Emit a single JSON startup log line to stdout.
-/// This is default-on, no configuration required.
-pub fn emit_startup_log(addr: &std::net::SocketAddr, admin_port: Option<u16>, workers: usize) {
-    let ts = std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+pub struct StartupInfo {
+    pub addr: std::net::SocketAddr,
+    pub admin_port: Option<u16>,
+    pub workers: usize,
+    pub cores: usize,
+    pub jit_routes: usize,
+    pub jit_fns: usize,
+    pub total_routes: usize,
+    pub blocking_routes: usize,
+    pub tls: bool,
+    pub db_services: Vec<(String, String)>,
+    pub ws_routes: usize,
+    pub prebuilt_routes: usize,
+}
+
+pub fn emit_startup_log(info: &StartupInfo) {
+    use colored::Colorize;
+
     let pid = std::process::id();
-    let admin_port = admin_port
-        .map(|port| port.to_string())
-        .unwrap_or_else(|| "null".to_string());
+    let protocol = if info.tls { "https" } else { "http" };
+    let url = format!("{}://{}",  protocol, info.addr);
+
+    println!();
+    println!("  {} {}", "Ryo".bold().cyan(), "server ready".dimmed());
+    println!("  {}", "─".repeat(44).dimmed());
+    println!();
+    println!("  {}  {}", "▸ url".bold(), url.green().bold());
+    if let Some(port) = info.admin_port {
+        println!("  {}  http://{}:{}", "▸ admin".bold(), info.addr.ip(), port);
+    }
+    println!();
     println!(
-        r#"{{"level":"INFO","ts":{ts},"msg":"server_started","addr":"{addr}","admin_port":{admin_port},"workers":{workers},"pid":{pid}}}"#,
+        "  {}  {}",
+        "▸ pid".dimmed(),
+        pid.to_string().white()
     );
+    println!(
+        "  {}  {} workers on {} cpu cores",
+        "▸ runtime".dimmed(),
+        info.workers.to_string().white(),
+        info.cores.to_string().white()
+    );
+    if info.tls {
+        println!("  {}  {}", "▸ tls".dimmed(), "enabled".green());
+    }
+    println!();
+
+    // Routes summary
+    let jit_label = if info.jit_routes > 0 || info.jit_fns > 0 {
+        format!(
+            "{} jit, {} interpreted",
+            info.jit_routes.to_string().green(),
+            (info.total_routes - info.jit_routes).to_string().yellow()
+        )
+    } else {
+        "all interpreted".yellow().to_string()
+    };
+    println!(
+        "  {}  {} routes ({})",
+        "▸ routes".dimmed(),
+        info.total_routes.to_string().white(),
+        jit_label
+    );
+    if info.blocking_routes > 0 {
+        println!(
+            "  {}  {} blocking (spawn_blocking)",
+            "         ".dimmed(),
+            info.blocking_routes.to_string().yellow()
+        );
+    }
+    if info.prebuilt_routes > 0 {
+        println!(
+            "  {}  {} prebuilt (cached at startup)",
+            "         ".dimmed(),
+            info.prebuilt_routes.to_string().cyan()
+        );
+    }
+    if info.ws_routes > 0 {
+        println!(
+            "  {}  {} websocket",
+            "         ".dimmed(),
+            info.ws_routes.to_string().magenta()
+        );
+    }
+    if info.jit_fns > 0 {
+        println!(
+            "  {}  {} functions compiled to native",
+            "▸ jit".dimmed(),
+            info.jit_fns.to_string().green()
+        );
+    }
+
+    // Database
+    if !info.db_services.is_empty() {
+        println!();
+        for (name, driver) in &info.db_services {
+            println!(
+                "  {}  {} ({})",
+                "▸ db".dimmed(),
+                name.white(),
+                driver.cyan()
+            );
+        }
+    }
+
+    println!();
+    println!("  {}", "─".repeat(44).dimmed());
+    println!();
 }
 
 /// Emit a single JSON request log line to stdout (default-on, item #36).

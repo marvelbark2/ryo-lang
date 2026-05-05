@@ -2121,17 +2121,51 @@ pub async fn serve(
     // accept loop and distributes TcpStreams round-robin via channels.
     // This keeps Executor (!Send / Rc-based) on a single thread while
     // spreading load across all cores.
-    let num_workers = std::thread::available_parallelism()
-        .map(|n| n.get() * ctx.server_config.worker_multiplier)
-        .unwrap_or(4 * ctx.server_config.worker_multiplier);
+    let num_cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let num_workers = num_cores * ctx.server_config.worker_multiplier;
 
+    // ── Pretty startup log to stdout ──────────────────────────────
     if options.verbose {
-        println!("Spawning {num_workers} worker core(s)");
-    }
+        let db_services: Vec<(String, String)> = crate::runtime::config_registry::all_services()
+            .into_iter()
+            .filter(|(kind, _)| kind == "database")
+            .map(|(_, name)| {
+                let driver = crate::runtime::config_registry::get("database", &name)
+                    .and_then(|s| s.driver().map(|d| d.to_string()))
+                    .unwrap_or_else(|| "unknown".into());
+                (name, driver)
+            })
+            .collect();
 
-    // ── Structured startup log to stdout (#36) ─────────────────────
-    if options.verbose {
-        crate::runtime::metrics::emit_startup_log(&addr, admin_port, num_workers);
+        let jit_routes = ctx
+            .jit_cache
+            .as_ref()
+            .map(|c| c.route_fns.len())
+            .unwrap_or(0);
+        let jit_fns = ctx
+            .jit_cache
+            .as_ref()
+            .map(|c| c.fn_ptrs.len())
+            .unwrap_or(0);
+        let prebuilt_routes = ctx.prebuilt_responses.len();
+        let ws_routes = program.server.ws_routes.len();
+
+        crate::runtime::metrics::emit_startup_log(&crate::runtime::metrics::StartupInfo {
+            addr,
+            admin_port,
+            workers: num_workers,
+            cores: num_cores,
+            jit_routes,
+            jit_fns,
+            total_routes: program.server.routes.len(),
+            blocking_routes: ctx.blocking_route_spans.len(),
+            tls: options.tls.is_some(),
+            db_services,
+            ws_routes,
+            prebuilt_routes,
+        });
     }
     // Channels carry (TcpStream, peer IpAddr).
     let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
