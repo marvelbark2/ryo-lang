@@ -38,7 +38,7 @@ fn get_random_world(database, max_rows) {
     print($"Error fetching world with id {id}: {e}")
     return null
   }
-  print({"id":id, "world":world})
+
   return world
 }
 
