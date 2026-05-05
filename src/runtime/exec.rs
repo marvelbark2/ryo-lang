@@ -917,7 +917,14 @@ impl Executor {
         }
 
         // ---- JIT fast-path: call native code instead of tree-walking ----
-        if !is_memo && let Some(Some(fn_ptr)) = self.jit_fn_ptrs.get(fn_idx) {
+        // Skip JIT for blocking functions: their rt_call_method uses
+        // futures::executor::block_on which deadlocks the worker's
+        // single-threaded event loop (prevents pool connections from
+        // being established). The interpreter path properly .await's.
+        if !is_memo
+            && !self.funcs.blocking.contains(&fn_idx)
+            && let Some(Some(fn_ptr)) = self.jit_fn_ptrs.get(fn_idx)
+        {
             let fn_ptr = *fn_ptr;
             if let Some(ref mut jit_ctx) = self.jit_ctx {
                 let nan_args: Vec<u64> = args.iter().map(|v| v.to_bits()).collect();

@@ -6,6 +6,8 @@ services:
       POSTGRES_DB: hello_world
       POSTGRES_USER: benchmarkdbuser
       POSTGRES_PASSWORD: benchmarkdbpass
+    ports:
+      - "5432:5432"
     networks:
       - tfb
     healthcheck:
