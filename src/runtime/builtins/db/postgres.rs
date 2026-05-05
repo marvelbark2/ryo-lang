@@ -717,7 +717,7 @@ async fn pg_connect(args: &[Value]) -> Result<Value, String> {
         cfg.dbname = Some(dbname.to_string());
     }
     cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Fast,
+        recycling_method: RecyclingMethod::Verified,
     });
 
     let pool = cfg
@@ -1127,7 +1127,7 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
         cfg.dbname = Some(dbname.to_string());
     }
     cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Fast,
+        recycling_method: RecyclingMethod::Verified,
     });
 
     let connect_timeout_secs = svc.get_num("connect_timeout_secs").unwrap_or(10.0) as u64;
