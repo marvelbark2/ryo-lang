@@ -7,6 +7,8 @@ config database {
     min: 254
     max: 254
   }
+  recycle_timeout_secs: 1.5
+  query_timeout_secs: 30
 }
 
 fn get_world_by_id(db, id) {

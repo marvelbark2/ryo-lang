@@ -1472,6 +1472,10 @@ impl Executor {
                     assign_join_result!(val, task);
                 } else if maybe_handle.is_some() {
                     // ── Tokio: dispatch N-1 to pool, run Nth inline on self ──
+                    // Use the main runtime handle so that any tokio::spawn calls
+                    // inside eval_expr (e.g. DB Connection tasks) target the
+                    // main multi-thread runtime and stay driven across threads.
+                    let join_handle = tokio::runtime::Handle::current();
                     let env_snap = env_snapshot.unwrap();
                     let locals_snap = locals_snapshot.unwrap();
                     let frames_snap = frames_snapshot.unwrap();
@@ -1487,15 +1491,14 @@ impl Executor {
                         let frames_snap = Arc::clone(&frames_snap);
                         let expr = task.expr.clone();
                         let mode = task.mode.clone();
+                        let rt = join_handle.clone();
 
                         let jh = tokio::task::spawn_blocking(move || {
-                            WORKER_RT.with(|rt| {
-                                let mut child = Executor::new_fast(funcs, res, call_res);
-                                child.env = (*env_snap).clone();
-                                child.locals_slab = (*locals_snap).clone();
-                                child.frames = (*frames_snap).clone();
-                                (mode, rt.block_on(child.eval_expr(&expr)))
-                            })
+                            let mut child = Executor::new_fast(funcs, res, call_res);
+                            child.env = (*env_snap).clone();
+                            child.locals_slab = (*locals_snap).clone();
+                            child.frames = (*frames_snap).clone();
+                            (mode, rt.block_on(child.eval_expr(&expr)))
                         });
                         handles.push(jh);
                     }
@@ -1830,6 +1833,27 @@ impl Executor {
         let param_owned: Arc<str> = Arc::from(param);
 
         // ── 5. Spawn one blocking task per item ────────────────────────────
+        //
+        // IMPORTANT: capture the main Tokio runtime handle HERE, while we are
+        // still in an async context on the main multi-thread runtime.  Each
+        // spawn_blocking worker then uses `main_handle.block_on(...)` instead
+        // of the thread-local WORKER_RT (a per-thread current_thread runtime).
+        //
+        // Why this matters for DB connections:
+        //   deadpool-postgres creates a tokio-postgres `Connection` background
+        //   task via `tokio::spawn()`.  That spawn goes to whichever Tokio
+        //   runtime is current at the time.  With WORKER_RT (current_thread,
+        //   per spawn_blocking thread), the Connection task is pinned to that
+        //   one thread and is ONLY driven while `block_on` is active on that
+        //   same thread.  If another spawn_blocking thread checks the same
+        //   connection out of the pool, its WORKER_RT cannot drive the task →
+        //   the recycle SELECT 1 / next query sees "connection closed".
+        //
+        //   With `main_handle.block_on(...)`, `tokio::spawn()` targets the
+        //   main multi-thread runtime, which is ALWAYS running.  Connection
+        //   tasks are driven regardless of which blocking thread is using the
+        //   Client, so connections stay healthy across parallel workers.
+        let main_handle = tokio::runtime::Handle::current();
         let mut handles = Vec::with_capacity(n);
 
         for (idx, item) in items.into_iter().enumerate() {
@@ -1845,40 +1869,38 @@ impl Executor {
             let body = Arc::clone(&body_arc);
             let param_name = Arc::clone(&param_owned);
             let send_item = value_to_send(&item);
+            let rt = main_handle.clone();
 
             let jh = tokio::task::spawn_blocking(move || {
-                WORKER_RT.with(|rt| {
-                    let _permit = rt.block_on(sem.clone().acquire_owned()).map_err(|_| ())?;
+                let _permit = rt.block_on(sem.clone().acquire_owned()).map_err(|_| ())?;
 
-                    let mut child = Executor::new_fast(funcs, res, call_res);
-                    // Clone from the shared snapshot (cheap: Vec clone from Arc deref).
-                    child.env = (*shared_env).clone();
-                    child.locals_slab = (*shared_locals).clone();
-                    child.frames = (*shared_frames).clone();
-                    child
-                        .env
-                        .define(param_name.to_string(), send_to_value(&send_item));
+                let mut child = Executor::new_fast(funcs, res, call_res);
+                // Clone from the shared snapshot (cheap: Vec clone from Arc deref).
+                child.env = (*shared_env).clone();
+                child.locals_slab = (*shared_locals).clone();
+                child.frames = (*shared_frames).clone();
+                child
+                    .env
+                    .define(param_name.to_string(), send_to_value(&send_item));
 
-                    let mut emitted: Vec<Value> = Vec::new();
-                    let result =
-                        rt.block_on(child.execute_block_collecting_emits(&body, &mut emitted));
+                let mut emitted: Vec<Value> = Vec::new();
+                let result = rt.block_on(child.execute_block_collecting_emits(&body, &mut emitted));
 
-                    match result {
-                        Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
-                            let send_emitted: Vec<SendValue> =
-                                emitted.iter().map(value_to_send).collect();
-                            all_results.lock().unwrap().push((idx, send_emitted));
-                            Ok(())
-                        }
-                        Err(e) => {
-                            let mut guard = first_error.lock().unwrap();
-                            if guard.is_none() {
-                                *guard = Some(e);
-                            }
-                            Err(())
-                        }
+                match result {
+                    Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
+                        let send_emitted: Vec<SendValue> =
+                            emitted.iter().map(value_to_send).collect();
+                        all_results.lock().unwrap().push((idx, send_emitted));
+                        Ok(())
                     }
-                })
+                    Err(e) => {
+                        let mut guard = first_error.lock().unwrap();
+                        if guard.is_none() {
+                            *guard = Some(e);
+                        }
+                        Err(())
+                    }
+                }
             });
             handles.push(jh);
         }

@@ -2144,11 +2144,7 @@ pub async fn serve(
             .as_ref()
             .map(|c| c.route_fns.len())
             .unwrap_or(0);
-        let jit_fns = ctx
-            .jit_cache
-            .as_ref()
-            .map(|c| c.fn_ptrs.len())
-            .unwrap_or(0);
+        let jit_fns = ctx.jit_cache.as_ref().map(|c| c.fn_ptrs.len()).unwrap_or(0);
         let prebuilt_routes = ctx.prebuilt_responses.len();
         let ws_routes = program.server.ws_routes.len();
 
@@ -2986,6 +2982,7 @@ struct ImmediateResponse {
 
 impl ImmediateResponse {
     fn error(msg: String) -> Self {
+        eprintln!("[ryo] 500 — {msg}");
         ImmediateResponse {
             status: 500,
             content_type: "text/plain; charset=utf-8",
@@ -3505,6 +3502,7 @@ async fn handle_streaming(
             match result_rx.await {
                 Ok(imm) => imm.into_response(),
                 Err(_) => {
+                    eprintln!("[ryo] 500 — route execution channel dropped unexpectedly");
                     text_response(StatusCode::INTERNAL_SERVER_ERROR, "Route execution failed")
                 }
             }
@@ -4685,6 +4683,7 @@ async fn handle_fast(
             text_response(StatusCode::REQUEST_TIMEOUT, "Route handler timed out")
         }
         Err(e) => {
+            eprintln!("[ryo] 500 {} {} — {}", telem_method, telem_path, e);
             // ── Auto-telemetry for 500 ──
             if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
                 let total_dur = start.elapsed().as_micros();

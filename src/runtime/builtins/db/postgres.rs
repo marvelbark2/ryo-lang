@@ -1132,14 +1132,23 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
 
     let connect_timeout_secs = svc.get_num("connect_timeout_secs").unwrap_or(10.0) as u64;
     let wait_timeout_secs = svc.get_num("query_timeout_secs").unwrap_or(15.0) as u64;
+    // recycle_timeout must be short: RecyclingMethod::Verified sends SELECT 1 which
+    // should return in <10ms on a live connection.  A connection whose background
+    // I/O task is parked on a dead WORKER_RT will never respond, so we must fail-fast
+    // and create a fresh connection rather than stalling for connect_timeout_secs (10s).
+    let recycle_timeout_ms = svc
+        .get_num("recycle_timeout_secs")
+        .map(|s| (s * 1000.0) as u64)
+        .unwrap_or(1500); // 1.5s default
 
     let connect_dur = std::time::Duration::from_secs(connect_timeout_secs);
     let wait_dur = std::time::Duration::from_secs(wait_timeout_secs);
+    let recycle_dur = std::time::Duration::from_millis(recycle_timeout_ms);
     cfg.pool = Some(deadpool_postgres::PoolConfig {
         timeouts: deadpool_postgres::Timeouts {
             create: Some(connect_dur),
             wait: Some(wait_dur),
-            recycle: Some(connect_dur),
+            recycle: Some(recycle_dur),
         },
         max_size,
         queue_mode: Default::default(),

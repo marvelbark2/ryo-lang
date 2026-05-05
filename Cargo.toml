@@ -60,6 +60,8 @@ colored = "2.1"
 rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pemfile = "2"
 tokio-rustls = "0.26"
+openssl = { version = "0.10", features = ["vendored"] }
+
 
 [dev-dependencies]
 proptest = "1"

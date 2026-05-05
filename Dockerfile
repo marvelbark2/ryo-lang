@@ -1,63 +1,51 @@
-# ─── Ryo Language — Multi-stage Docker Build ──────────────────
+# ─── Ryo Language — Multi-platform Docker Image ───────────────
 #
-# Produces a minimal image (~30MB compressed) with:
-#   • statically-linked ryo binary (musl)
-#   • std/ library files
+# This Dockerfile does NOT compile Rust. Binaries are cross-compiled
+# on the host via `cross` and staged into dist/{amd64,arm64}/ before
+# this build runs. That keeps QEMU entirely out of the Rust hot path.
 #
-# Build:
-#   docker build -t ryo .
+# Build (via Makefile — preferred):
+#   make docker-build          # local multi-arch, no push
+#   make docker-push           # build + push to registry
+#   make release TAG=v1.2.3    # tagged release
 #
-# Run a script:
+# Manual single-arch (for debugging):
+#   make stage
+#   docker build --build-arg TARGETARCH=arm64 -t ryo:arm64-debug .
+#
+# Run:
 #   docker run --rm ryo run /app/examples/basics/hello.ryo
-#
-# Run a server:
 #   docker run --rm -p 8080:8080 ryo run my_server.ryo
-#
-# Mount your .ryo files:
 #   docker run --rm -p 8080:8080 -v $(pwd)/my_app:/app/src ryo run /app/src/server.ryo
 #
 # ──────────────────────────────────────────────────────────────
 
-# ── Stage 1: Build ────────────────────────────────────────────
-FROM rust:1.93-alpine AS builder
+# ── Stage 1: Strip ────────────────────────────────────────────
+# Run strip inside Alpine so we're always targeting Linux ELF —
+# macOS `strip` only handles Mach-O and will silently corrupt the binary.
+FROM alpine:3.21 AS stripper
 
-# Reproducible-build input (roadmap #82). CI sets this to the commit's
-# author timestamp; standalone `docker build` falls back to the Unix
-# epoch (0) so every local build is identical.
+ARG TARGETARCH
+RUN apk add --no-cache binutils
+
+COPY dist/${TARGETARCH}/ryo /ryo
+RUN strip /ryo
+
+# ── Stage 2: Minimal runtime ──────────────────────────────────
+FROM alpine:3.21
+
+# Reproducible-build metadata. CI sets SOURCE_DATE_EPOCH to the commit's
+# author timestamp; local builds fall back to epoch 0.
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
-RUN apk add --no-cache musl-dev pkgconfig openssl-dev openssl-libs-static perl make git
-
-WORKDIR /build
-
-# Cache dependency layer — copy manifests first
-COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && \
-  echo 'fn main() {}' > src/main.rs && \
-  echo '' > src/lib.rs && \
-  cargo build --release --locked 2>/dev/null || true && \
-  rm -rf src
-
-# Copy build.rs + source. `.git` is in .dockerignore, so build.rs's SHA
-# lookup will fall back to "unknown" unless the caller passes RYO_BUILD_SHA
-# via --build-arg (CI does this from the GitHub Actions context).
+# Embed build SHA as an image label (set by CI via --build-arg).
 ARG RYO_BUILD_SHA=unknown
-ENV RYO_BUILD_SHA_OVERRIDE=${RYO_BUILD_SHA}
-COPY build.rs ./
-COPY src/ src/
-COPY benches/ benches/
-COPY fuzz/ fuzz/
+LABEL org.opencontainers.image.revision="${RYO_BUILD_SHA}" \
+  org.opencontainers.image.source="https://github.com/yourorg/ryo" \
+  org.opencontainers.image.title="ryo"
 
-# Build the real binary — --locked keeps Cargo.lock pinned so the output
-# is bit-for-bit reproducible across machines that share SOURCE_DATE_EPOCH.
-RUN cargo build --release --locked && \
-  strip /build/target/release/ryo
-
-# ── Stage 2: Minimal runtime ─────────────────────────────────
-FROM alpine:3.21
-
-# ca-certificates for HTTPS (reqwest/TLS), sqlite libs already bundled
+# ca-certificates for HTTPS (reqwest/TLS), tzdata for time zone support
 RUN apk add --no-cache ca-certificates tzdata
 
 # Non-root user
@@ -65,19 +53,16 @@ RUN addgroup -S ryo && adduser -S ryo -G ryo
 
 WORKDIR /app
 
-# Copy binary
-COPY --from=builder /build/target/release/ryo /usr/local/bin/ryo
+# Stripped binary from stage 1
+COPY --from=stripper /ryo /usr/local/bin/ryo
 
-# Copy stdlib
-COPY std/ /app/std/
-
-# Copy examples (useful for quick testing)
+# Stdlib, examples
+COPY std/      /app/std/
 COPY examples/ /app/examples/
 
-# Set stdlib path so the binary always finds it
+# Binary always finds the stdlib
 ENV RYO_STDLIB=/app/std
 
-# Default port for ryo servers
 EXPOSE 8080
 
 USER ryo
