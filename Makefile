@@ -198,7 +198,6 @@ HOSTARCH := $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 .PHONY: local-push
 
 local-push:                     ## Build Linux binary for host arch, stage, docker build + push (no buildx)
-	cross build --release --locked --target $(if $(filter arm64,$(HOSTARCH)),$(TARGET_ARM64),$(TARGET_AMD64))
 	mkdir -p dist/$(HOSTARCH)
 	cp target/$(if $(filter arm64,$(HOSTARCH)),$(TARGET_ARM64),$(TARGET_AMD64))/release/ryo dist/$(HOSTARCH)/ryo
 	@echo "Staged dist/$(HOSTARCH)/ryo  ($$(du -sh dist/$(HOSTARCH)/ryo | cut -f1))"

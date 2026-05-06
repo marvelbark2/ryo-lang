@@ -140,12 +140,6 @@ server {
     let n_queries = to_number(queries) catch => 1
     let queries_num = max(1, min(n_queries, 500))
 
-    // let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
-
-    // let results = parallel(numbers, limit: 512) { q_num =>
-    //   let row = get_world_by_id(database, q_num)!
-    //   emit row
-    // }
 
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
     let results = numbers |> async(num => get_world_by_id(database, num)!)
