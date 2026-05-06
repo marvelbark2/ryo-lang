@@ -959,23 +959,27 @@ fn pg_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
 // Config-aware API — used by `config database { driver: "postgres" }`
 // ════════════════════════════════════════════════════════════════════════════
 
+use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use ryo_value::config_registry::ConfigService;
 
 const DEFAULT_PG_POOL_SIZE: usize = 10;
 
+thread_local! {
+    static TL_POOLS: RefCell<HashMap<String, Pool>> = RefCell::new(HashMap::new());
+}
+
 /// Per-config pool cache, keyed by config name (e.g. "default", "reports").
 /// Built lazily on first access; reused across requests.
-fn config_pools() -> &'static std::sync::Mutex<HashMap<String, Pool>> {
-    static POOLS: OnceLock<std::sync::Mutex<HashMap<String, Pool>>> = OnceLock::new();
-    POOLS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+fn config_pools() -> &'static std::sync::RwLock<HashMap<String, Pool>> {
+    static POOLS: OnceLock<std::sync::RwLock<HashMap<String, Pool>>> = OnceLock::new();
+    POOLS.get_or_init(|| std::sync::RwLock::new(HashMap::new()))
 }
 
 /// Drop all cached pools. Called at server shutdown.
 pub fn close_all_config_pools() {
-    if let Ok(mut map) = config_pools().lock() {
-        // Pools drop their connections on Drop.
+    if let Ok(mut map) = config_pools().write() {
         map.clear();
     }
 }
@@ -1082,8 +1086,15 @@ fn urlencode(s: &str) -> String {
 
 /// Get or build a pool for a named config. The pool is cached for reuse.
 async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
-    // Fast path: already cached.
-    if let Some(p) = config_pools().lock().unwrap().get(&svc.name).cloned() {
+    // Ultra-fast path: thread-local cache (zero synchronization).
+    let tl_hit = TL_POOLS.with(|c| c.borrow().get(&svc.name).cloned());
+    if let Some(p) = tl_hit {
+        return Ok(p);
+    }
+
+    // Fast path: read-only lock for cached lookup.
+    if let Some(p) = config_pools().read().unwrap().get(&svc.name).cloned() {
+        TL_POOLS.with(|c| c.borrow_mut().insert(svc.name.clone(), p.clone()));
         return Ok(p);
     }
 
@@ -1212,7 +1223,7 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
 
     // Cache & return.
     let cached = {
-        let mut map = config_pools().lock().unwrap();
+        let mut map = config_pools().write().unwrap();
         // Race: another task may have inserted. Prefer the one already there.
         map.entry(svc.name.clone()).or_insert(pool).clone()
     };
@@ -1225,7 +1236,33 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
             ));
         }
     }
+    TL_POOLS.with(|c| c.borrow_mut().insert(svc.name.clone(), cached.clone()));
     Ok(cached)
+}
+
+fn format_query_error(e: &tokio_postgres::Error, sql: &str) -> String {
+    let mut msg = format!("E-DB-003: postgres query error: {}", e);
+    if let Some(db_err) = e.as_db_error() {
+        msg.push_str(&format!("\n  message:  {}", db_err.message()));
+        msg.push_str(&format!("\n  code:     {}", db_err.code().code()));
+        if let Some(detail) = db_err.detail() {
+            msg.push_str(&format!("\n  detail:   {}", detail));
+        }
+        if let Some(hint) = db_err.hint() {
+            msg.push_str(&format!("\n  hint:     {}", hint));
+        }
+        if let Some(column) = db_err.column() {
+            msg.push_str(&format!("\n  column:   {}", column));
+        }
+        if let Some(constraint) = db_err.constraint() {
+            msg.push_str(&format!("\n  constraint: {}", constraint));
+        }
+        if let Some(table) = db_err.table() {
+            msg.push_str(&format!("\n  table:    {}", table));
+        }
+        msg.push_str(&format!("\n  SQL:    {}", sql));
+    }
+    msg
 }
 
 /// `database.query(sql, params?)` for postgres driver.
@@ -1243,33 +1280,15 @@ pub async fn config_query(
         .await
         .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
 
-    let rows = client.query(sql, &param_refs).await.map_err(|e| {
-        let mut msg = format!("E-DB-003: postgres query error: {}", e);
+    let stmt = client
+        .prepare_cached(sql)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
 
-        if let Some(db_err) = e.as_db_error() {
-            msg.push_str(&format!("\n  message:  {}", db_err.message()));
-            msg.push_str(&format!("\n  code:     {}", db_err.code().code()));
-            if let Some(detail) = db_err.detail() {
-                msg.push_str(&format!("\n  detail:   {}", detail));
-            }
-            if let Some(hint) = db_err.hint() {
-                msg.push_str(&format!("\n  hint:     {}", hint));
-            }
-            if let Some(column) = db_err.column() {
-                msg.push_str(&format!("\n  column:   {}", column));
-            }
-            if let Some(constraint) = db_err.constraint() {
-                msg.push_str(&format!("\n  constraint: {}", constraint));
-            }
-            if let Some(table) = db_err.table() {
-                msg.push_str(&format!("\n  table:    {}", table));
-            }
-
-            msg.push_str(&format!("\n  SQL:    {}", sql));
-        }
-
-        msg
-    })?;
+    let rows = client
+        .query(&stmt, &param_refs)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
 
     let col_names: Vec<RcStr> = if let Some(first) = rows.first() {
         first
@@ -1288,6 +1307,41 @@ pub async fn config_query(
     Ok(Value::list(values))
 }
 
+/// `database.query_one(sql, params?)` — returns first row or null, no list allocation.
+pub async fn config_query_one(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+
+    let stmt = client
+        .prepare_cached(sql)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    let row = client
+        .query_opt(&stmt, &param_refs)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    match row {
+        Some(r) => {
+            let col_names: Vec<RcStr> =
+                r.columns().iter().map(|c| Arc::from(c.name())).collect();
+            Ok(Value::map(row_to_map(&r, &col_names)))
+        }
+        None => Ok(Value::null()),
+    }
+}
+
 /// `database.execute(sql, params?)` for postgres driver. Returns rows-affected as a number.
 pub async fn config_execute(
     svc: &ConfigService,
@@ -1303,7 +1357,12 @@ pub async fn config_execute(
         .await
         .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
 
-    let n = client.execute(sql, &param_refs).await.map_err(|e| {
+    let stmt = client
+        .prepare_cached(sql)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    let n = client.execute(&stmt, &param_refs).await.map_err(|e| {
         format!(
             "E-DB-003: postgres execute error: {} for sql '{}' and params {:?}",
             e, sql, param_refs

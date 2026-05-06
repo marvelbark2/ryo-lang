@@ -17,9 +17,7 @@ use ryo_value::value::{
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
-
-static ASYNC_GLOBAL_SEMAPHORE: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+use std::sync::Arc;
 
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive
 // for their entire lifetime, avoiding ~30K runtime constructions/sec.
@@ -39,24 +37,6 @@ fn configured_usize_env(name: &str) -> Option<usize> {
         .ok()
         .and_then(|raw| raw.trim().parse::<usize>().ok())
         .filter(|value| *value > 0)
-}
-
-fn default_async_global_limit() -> usize {
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    (workers * 64).clamp(64, 2048)
-}
-
-fn async_global_semaphore() -> Arc<tokio::sync::Semaphore> {
-    ASYNC_GLOBAL_SEMAPHORE
-        .get_or_init(|| {
-            Arc::new(tokio::sync::Semaphore::new(
-                configured_usize_env("RYO_ASYNC_GLOBAL_LIMIT")
-                    .unwrap_or_else(default_async_global_limit),
-            ))
-        })
-        .clone()
 }
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -347,6 +327,48 @@ impl Executor {
             Arc::from(Vec::new()),
             Arc::from(Vec::new()),
         )
+    }
+
+    /// Lightweight constructor for short-lived async() children.
+    /// Starts with empty env/locals/frames — `call_lambda` replaces the env
+    /// with the lambda's own `env_snapshot` immediately, so cloning the
+    /// parent's state is wasted work.
+    fn new_child(
+        funcs: Arc<FunctionRegistry>,
+        resolutions: Arc<[Option<VarRef>]>,
+        call_resolutions: Arc<[Option<usize>]>,
+    ) -> Self {
+        Self {
+            env: Env::new(),
+            funcs,
+            locals_slab: Vec::new(),
+            frames: Vec::new(),
+            resolutions,
+            call_resolutions,
+            memo_cache: Vec::new(),
+            injected_bindings: HashMap::new(),
+            pipeline_ops: Vec::new(),
+            async_events: false,
+            pending_events: Vec::new(),
+            record_html_chunks: false,
+            html_render_depth: 0,
+            html_chunks: Vec::new(),
+            html_chunk_sender: None,
+            html_has_chunks: false,
+            defer_stack: Vec::new(),
+            deferred_queue: Vec::new(),
+            deferred_id_counter: 0,
+            ws_actions: Vec::new(),
+            room_size_fn: None,
+            pending_response_headers: Vec::new(),
+            pending_response_cookies: Vec::new(),
+            sse_frame_sender: None,
+            sse_event_rx: None,
+            jit_fn_ptrs: Vec::new(),
+            jit_ctx: None,
+            #[cfg(feature = "trace")]
+            exec_trace_depth: 0,
+        }
     }
 
     /// Reset all per-request state while keeping allocated buffers.
@@ -2631,22 +2653,29 @@ impl Executor {
         let funcs = self.funcs.clone();
         let resolutions = self.resolutions.clone();
         let call_resolutions = self.call_resolutions.clone();
-        let shared_env = Arc::new(self.env.clone());
-        let shared_locals = Arc::new(self.locals_slab.clone());
-        let shared_frames = Arc::new(self.frames.clone());
         let lambda = Arc::new(lambda.clone());
-        let global_sem = async_global_semaphore();
 
-        // Green-thread style fan-out: keep all work cooperative within the
-        // current async runtime task instead of spawning Send tasks that may
-        // migrate across OS threads.
-        let mut in_flight = FuturesUnordered::<
-            std::pin::Pin<
-                Box<
-                    dyn std::future::Future<Output = Result<(usize, Value), RuntimeControl>> + Send,
-                >,
+        let spawn_task = |idx: usize,
+                          item: Value,
+                          funcs: Arc<FunctionRegistry>,
+                          resolutions: Arc<[Option<VarRef>]>,
+                          call_resolutions: Arc<[Option<usize>]>,
+                          lambda: Arc<LambdaDef>|
+         -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<(usize, Value), RuntimeControl>> + Send,
             >,
-        >::new();
+        > {
+            Box::pin(async move {
+                let mut child = Executor::new_child(funcs, resolutions, call_resolutions);
+                child
+                    .call_lambda(lambda.as_ref(), &[item])
+                    .await
+                    .map(|value| (idx, value))
+            })
+        };
+
+        let mut in_flight = FuturesUnordered::new();
         let mut iter = items.into_iter().enumerate();
         let mut results = vec![None; item_count];
 
@@ -2654,30 +2683,14 @@ impl Executor {
             let Some((idx, item)) = iter.next() else {
                 break;
             };
-
-            let funcs = funcs.clone();
-            let resolutions = resolutions.clone();
-            let call_resolutions = call_resolutions.clone();
-            let shared_env = Arc::clone(&shared_env);
-            let shared_locals = Arc::clone(&shared_locals);
-            let shared_frames = Arc::clone(&shared_frames);
-            let lambda = Arc::clone(&lambda);
-            let global_sem = Arc::clone(&global_sem);
-
-            in_flight.push(Box::pin(async move {
-                let _permit = global_sem
-                    .acquire_owned()
-                    .await
-                    .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
-                let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
-                child.env = (*shared_env).clone();
-                child.locals_slab = (*shared_locals).clone();
-                child.frames = (*shared_frames).clone();
-                child
-                    .call_lambda(lambda.as_ref(), &[item])
-                    .await
-                    .map(|value| (idx, value))
-            }));
+            in_flight.push(spawn_task(
+                idx,
+                item,
+                funcs.clone(),
+                resolutions.clone(),
+                call_resolutions.clone(),
+                Arc::clone(&lambda),
+            ));
         }
 
         while let Some(next_result) = in_flight.next().await {
@@ -2685,29 +2698,14 @@ impl Executor {
             results[idx] = Some(value);
 
             if let Some((next_idx, next_item)) = iter.next() {
-                let funcs = funcs.clone();
-                let resolutions = resolutions.clone();
-                let call_resolutions = call_resolutions.clone();
-                let shared_env = Arc::clone(&shared_env);
-                let shared_locals = Arc::clone(&shared_locals);
-                let shared_frames = Arc::clone(&shared_frames);
-                let lambda = Arc::clone(&lambda);
-                let global_sem = Arc::clone(&global_sem);
-
-                in_flight.push(Box::pin(async move {
-                    let _permit = global_sem
-                        .acquire_owned()
-                        .await
-                        .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
-                    let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
-                    child.env = (*shared_env).clone();
-                    child.locals_slab = (*shared_locals).clone();
-                    child.frames = (*shared_frames).clone();
-                    child
-                        .call_lambda(lambda.as_ref(), &[next_item])
-                        .await
-                        .map(|value| (next_idx, value))
-                }));
+                in_flight.push(spawn_task(
+                    next_idx,
+                    next_item,
+                    funcs.clone(),
+                    resolutions.clone(),
+                    call_resolutions.clone(),
+                    Arc::clone(&lambda),
+                ));
             }
         }
 
@@ -6221,10 +6219,9 @@ impl Executor {
                 }
                 DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
-                    let rows = ryo_db::postgres::config_query(svc, &sql, &params)
+                    ryo_db::postgres::config_query_one(svc, &sql, &params)
                         .await
-                        .map_err(RuntimeControl::Error)?;
-                    Ok(first_row_or_null(rows))
+                        .map_err(RuntimeControl::Error)
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;

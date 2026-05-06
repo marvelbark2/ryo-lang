@@ -2,7 +2,7 @@ import { random_int, min, max } from "std/math"
 
 config database {
   driver: "postgres"
-  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@127.0.0.1:5432/hello_world"
 
   pool {
     min: 0
@@ -143,6 +143,22 @@ server {
 
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
     let results = numbers |> async(num => get_world_by_id(database, num)!)
+
+    return json(results)
+  }
+
+  get "/query-parallel?queries" {
+    headers {
+      "Server": "Ryo"
+    }
+    let n_queries = to_number(queries) catch => 1
+    let queries_num = max(1, min(n_queries, 500))
+
+    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
+
+    let results = parallel(numbers, limit: 5) { num =>
+      emit get_world_by_id(database, num)!
+    }
 
     return json(results)
   }

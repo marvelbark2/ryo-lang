@@ -8,45 +8,43 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 # Direct deps used by main.rs / lib.rs / migrate.rs
-tokio          = { workspace = true }
-clap           = { workspace = true }
-serde          = { workspace = true }
-serde_json     = { workspace = true }
-serde_yaml     = { workspace = true }
-colored        = { workspace = true }
-hex            = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+colored = { workspace = true }
+hex = { workspace = true }
 # Workspace crates (everything else arrives transitively)
-ryo-core       = { path = "crates/ryo-core" }
-ryo-compiler   = { path = "crates/ryo-compiler" }
-ryo-value      = { path = "crates/ryo-value" }
-ryo-builtins   = { path = "crates/ryo-builtins" }
-ryo-db         = { path = "crates/ryo-db" }
-ryo-storage    = { path = "crates/ryo-storage" }
+ryo-core = { path = "crates/ryo-core" }
+ryo-compiler = { path = "crates/ryo-compiler" }
+ryo-value = { path = "crates/ryo-value" }
+ryo-builtins = { path = "crates/ryo-builtins" }
+ryo-db = { path = "crates/ryo-db" }
+ryo-storage = { path = "crates/ryo-storage" }
 ryo-http-client = { path = "crates/ryo-http-client" }
-ryo-mail       = { path = "crates/ryo-mail" }
-ryo-runtime    = { path = "crates/ryo-runtime" }
-ryo-server     = { path = "crates/ryo-server" }
-ryo-lsp        = { path = "crates/ryo-lsp" }
+ryo-mail = { path = "crates/ryo-mail" }
+ryo-runtime = { path = "crates/ryo-runtime" }
+ryo-server = { path = "crates/ryo-server" }
+ryo-lsp = { path = "crates/ryo-lsp" }
 ryo-supervisor = { path = "crates/ryo-supervisor" }
 
 [dev-dependencies]
-proptest          = { workspace = true }
-criterion         = { workspace = true }
-futures           = { workspace = true }
-futures-util      = { workspace = true }
+proptest = { workspace = true }
+criterion = { workspace = true }
+futures = { workspace = true }
+futures-util = { workspace = true }
 tokio-tungstenite = { workspace = true }
-hyper             = { workspace = true }
-tempfile          = { workspace = true }
+hyper = { workspace = true }
+tempfile = { workspace = true }
 
 [features]
 trace = []
 
 [profile.release]
-opt-level = 3
-lto = "fat"
-codegen-units = 1
-panic = "unwind"
-strip = true
+debug = true
+split-debuginfo = "packed"
+
 
 [profile.dev.package."*"]
 opt-level = 1
