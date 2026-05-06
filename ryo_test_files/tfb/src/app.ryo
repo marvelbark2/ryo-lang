@@ -130,8 +130,8 @@ server {
     //   emit row
     // }
     let results = get_random_numbers(state.MaxRows)
-      |> async(num => get_world_by_id(database, num)!)
       |> take(queries_num)
+      |> async(num => get_world_by_id(database, num)!)
 
     return json(results)
   }
