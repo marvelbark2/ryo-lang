@@ -193,7 +193,16 @@ release: stage builder          ## Cross-compile, build, and push :TAG + :latest
 
 # Host arch normalised to Docker names (amd64 / arm64).
 # macOS arm64 → arm64, Linux aarch64 → arm64, x86_64 → amd64.
-HOSTARCH := local
+UNAME_M := $(shell uname -m)
+ifeq ($(UNAME_M),x86_64)
+  HOSTARCH := amd64
+else ifeq ($(UNAME_M),aarch64)
+  HOSTARCH := arm64
+else ifeq ($(UNAME_M),arm64)   # macOS Apple Silicon reports arm64
+  HOSTARCH := arm64
+else
+  HOSTARCH := $(UNAME_M)
+endif
 
 .PHONY: local-push
 
