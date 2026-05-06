@@ -14,9 +14,12 @@ use ryo_value::value::{
     Value,
 };
 
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+static ASYNC_GLOBAL_SEMAPHORE: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
 
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive
 // for their entire lifetime, avoiding ~30K runtime constructions/sec.
@@ -29,6 +32,31 @@ thread_local! {
     /// Per-worker Executor pool: avoids ~20 allocations per request by
     /// recycling Executor structs (and their pre-allocated Vecs/HashMaps).
     static EXEC_POOL: RefCell<Vec<Executor>> = const { RefCell::new(Vec::new()) };
+}
+
+fn configured_usize_env(name: &str) -> Option<usize> {
+    std::env::var(name)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+}
+
+fn default_async_global_limit() -> usize {
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    (workers * 64).clamp(64, 2048)
+}
+
+fn async_global_semaphore() -> Arc<tokio::sync::Semaphore> {
+    ASYNC_GLOBAL_SEMAPHORE
+        .get_or_init(|| {
+            Arc::new(tokio::sync::Semaphore::new(
+                configured_usize_env("RYO_ASYNC_GLOBAL_LIMIT")
+                    .unwrap_or_else(default_async_global_limit),
+            ))
+        })
+        .clone()
 }
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -2516,6 +2544,14 @@ impl Executor {
         (workers * 16).clamp(16, 256).min(item_count.max(1))
     }
 
+    fn async_call_limit() -> usize {
+        configured_usize_env("RYO_ASYNC_CALL_LIMIT").unwrap_or(256)
+    }
+
+    fn async_stream_item_cap() -> usize {
+        configured_usize_env("RYO_ASYNC_STREAM_ITEM_CAP").unwrap_or(50_000)
+    }
+
     fn async_concurrency(
         limit: Option<&Value>,
         item_count: usize,
@@ -2533,7 +2569,9 @@ impl Executor {
         } else {
             Self::default_async_concurrency(item_count)
         };
-        Ok(requested.min(item_count.max(1)))
+        Ok(requested
+            .min(item_count.max(1))
+            .min(Self::async_call_limit().max(1)))
     }
 
     async fn async_map_iterable(
@@ -2551,7 +2589,21 @@ impl Executor {
             ));
         }
 
-        let items = self.materialize_pipeline(source, &[], None).await?;
+        let items = if source.as_list().is_some() {
+            self.materialize_pipeline(source, &[], None).await?
+        } else {
+            let cap = Self::async_stream_item_cap();
+            let probe_limit = cap.saturating_add(1);
+            let items = self
+                .materialize_pipeline(source, &[], Some(probe_limit))
+                .await?;
+            if items.len() > cap {
+                return Err(RuntimeControl::Error(format!(
+                    "async() over streams must be bounded before async(); collected more than {cap} items. Use take(n) before async() or raise RYO_ASYNC_STREAM_ITEM_CAP."
+                )));
+            }
+            items
+        };
         let results = self.apply_lambda_concurrently(items, lambda, limit).await?;
         Ok(Value::list(results))
     }
@@ -2583,18 +2635,56 @@ impl Executor {
         let shared_locals = Arc::new(self.locals_slab.clone());
         let shared_frames = Arc::new(self.frames.clone());
         let lambda = Arc::new(lambda.clone());
+        let global_sem = async_global_semaphore();
 
-        let mut join_set = tokio::task::JoinSet::new();
+        // Green-thread style fan-out: keep all work cooperative within the
+        // current async runtime task instead of spawning Send tasks that may
+        // migrate across OS threads.
+        let mut in_flight = FuturesUnordered::<
+            std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<(usize, Value), RuntimeControl>> + Send,
+                >,
+            >,
+        >::new();
         let mut iter = items.into_iter().enumerate();
-        let mut in_flight = 0usize;
         let mut results = vec![None; item_count];
 
-        loop {
-            while in_flight < concurrency {
-                let Some((idx, item)) = iter.next() else {
-                    break;
-                };
+        while in_flight.len() < concurrency {
+            let Some((idx, item)) = iter.next() else {
+                break;
+            };
 
+            let funcs = funcs.clone();
+            let resolutions = resolutions.clone();
+            let call_resolutions = call_resolutions.clone();
+            let shared_env = Arc::clone(&shared_env);
+            let shared_locals = Arc::clone(&shared_locals);
+            let shared_frames = Arc::clone(&shared_frames);
+            let lambda = Arc::clone(&lambda);
+            let global_sem = Arc::clone(&global_sem);
+
+            in_flight.push(Box::pin(async move {
+                let _permit = global_sem
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
+                let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
+                child.env = (*shared_env).clone();
+                child.locals_slab = (*shared_locals).clone();
+                child.frames = (*shared_frames).clone();
+                child
+                    .call_lambda(lambda.as_ref(), &[item])
+                    .await
+                    .map(|value| (idx, value))
+            }));
+        }
+
+        while let Some(next_result) = in_flight.next().await {
+            let (idx, value) = next_result?;
+            results[idx] = Some(value);
+
+            if let Some((next_idx, next_item)) = iter.next() {
                 let funcs = funcs.clone();
                 let resolutions = resolutions.clone();
                 let call_resolutions = call_resolutions.clone();
@@ -2602,40 +2692,22 @@ impl Executor {
                 let shared_locals = Arc::clone(&shared_locals);
                 let shared_frames = Arc::clone(&shared_frames);
                 let lambda = Arc::clone(&lambda);
+                let global_sem = Arc::clone(&global_sem);
 
-                join_set.spawn(async move {
+                in_flight.push(Box::pin(async move {
+                    let _permit = global_sem
+                        .acquire_owned()
+                        .await
+                        .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
                     let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
                     child.env = (*shared_env).clone();
                     child.locals_slab = (*shared_locals).clone();
                     child.frames = (*shared_frames).clone();
                     child
-                        .call_lambda(lambda.as_ref(), &[item])
+                        .call_lambda(lambda.as_ref(), &[next_item])
                         .await
-                        .map(|value| (idx, value))
-                });
-                in_flight += 1;
-            }
-
-            if in_flight == 0 {
-                break;
-            }
-
-            match join_set.join_next().await {
-                Some(Ok(Ok((idx, value)))) => {
-                    results[idx] = Some(value);
-                    in_flight -= 1;
-                }
-                Some(Ok(Err(err))) => {
-                    join_set.abort_all();
-                    return Err(err);
-                }
-                Some(Err(err)) => {
-                    join_set.abort_all();
-                    return Err(RuntimeControl::Error(format!(
-                        "async() worker panicked: {err}"
-                    )));
-                }
-                None => break,
+                        .map(|value| (next_idx, value))
+                }));
             }
         }
 

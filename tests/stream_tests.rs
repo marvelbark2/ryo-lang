@@ -545,6 +545,30 @@ server { get "/test" {
 }
 
 #[test]
+fn async_maps_taken_infinite_stream() {
+    let nums = eval_list(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  return nums()
+    |> take(4)
+    |> async(x => x + 10, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![11.0, 12.0, 13.0, 14.0]);
+}
+
+#[test]
 fn pipe_reduce_over_list() {
     let src = r#"
 server { get "/test" {
