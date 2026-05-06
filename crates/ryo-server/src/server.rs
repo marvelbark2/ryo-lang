@@ -4482,11 +4482,15 @@ async fn handle_fast(
         return resp;
     }
 
-    // ── Request-scoped arena: enable bump allocation for map/str/list ──
-    // Arena values are ~2ns (pointer bump) vs ~25ns (Arc::new + malloc).
-    // The arena stays alive until the hyper Response is fully built,
-    // then all arena memory is freed in one shot.
-    ryo_value::value::ARENA_ACTIVE.with(|a| a.set(true));
+    // ── Request-scoped arena ─────────────────────────────────────────
+    // Keep this off by default for async HTTP serving. The current arena is
+    // thread-local, while Tokio can interleave multiple in-flight requests on
+    // the same worker thread; resetting one request's arena can invalidate
+    // values still owned by another suspended request.
+    let request_arena_enabled = std::env::var("RYO_ENABLE_REQUEST_ARENA")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
+    ryo_value::value::ARENA_ACTIVE.with(|a| a.set(request_arena_enabled));
 
     // ── Auto-telemetry: start request timing ──────────────────────────
     let telem_service = ctx.telemetry_service_name.clone();
@@ -4745,10 +4749,12 @@ async fn handle_fast(
         );
     }
 
-    // ── Arena reset: all data has been serialized into the hyper Response.
-    // Free all arena memory in one shot.
-    ryo_value::value::ARENA_ACTIVE.with(|a| a.set(false));
-    ryo_value::value::arena_reset();
+    if request_arena_enabled {
+        // ── Arena reset: all data has been serialized into the hyper Response.
+        // Free all arena memory in one shot.
+        ryo_value::value::ARENA_ACTIVE.with(|a| a.set(false));
+        ryo_value::value::arena_reset();
+    }
 
     response
 }
