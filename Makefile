@@ -191,6 +191,25 @@ release: stage builder          ## Cross-compile, build, and push :TAG + :latest
 	  .
 	@echo "Pushed $(IMAGE):$(TAG) and $(IMAGE):latest"
 
+# Host arch normalised to Docker names (amd64 / arm64).
+# macOS arm64 → arm64, Linux aarch64 → arm64, x86_64 → amd64.
+HOSTARCH := $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+
+.PHONY: local-push
+
+local-push:                     ## Build Linux binary for host arch, stage, docker build + push (no buildx)
+	cross build --release --locked --target $(if $(filter arm64,$(HOSTARCH)),$(TARGET_ARM64),$(TARGET_AMD64))
+	mkdir -p dist/$(HOSTARCH)
+	cp target/$(if $(filter arm64,$(HOSTARCH)),$(TARGET_ARM64),$(TARGET_AMD64))/release/ryo dist/$(HOSTARCH)/ryo
+	@echo "Staged dist/$(HOSTARCH)/ryo  ($$(du -sh dist/$(HOSTARCH)/ryo | cut -f1))"
+	docker build \
+	  --build-arg TARGETARCH=$(HOSTARCH) \
+	  --build-arg RYO_BUILD_SHA=$(GIT_SHA) \
+	  -t $(IMAGE):$(TAG) \
+	  .
+	docker push $(IMAGE):$(TAG)
+	@echo "Pushed $(IMAGE):$(TAG)"
+
 inspect:                        ## Inspect the pushed multi-arch manifest
 	docker buildx imagetools inspect $(IMAGE):$(TAG)
 
