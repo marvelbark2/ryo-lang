@@ -1,0 +1,39 @@
+[package]
+name = "ryo-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ryo-core = { path = "../ryo-core" }
+ryo-metrics = { path = "../ryo-metrics" }
+ryo-compiler = { path = "../ryo-compiler" }
+ryo-value = { path = "../ryo-value" }
+ryo-builtins = { path = "../ryo-builtins" }
+ryo-db = { path = "../ryo-db" }
+ryo-storage = { path = "../ryo-storage" }
+ryo-http-client = { path = "../ryo-http-client" }
+ryo-mail = { path = "../ryo-mail" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+colored = { workspace = true }
+futures = { workspace = true }
+futures-util = { workspace = true }
+async-recursion = { workspace = true }
+cranelift-codegen = { workspace = true }
+cranelift-frontend = { workspace = true }
+cranelift-module = { workspace = true }
+cranelift-jit = { workspace = true }
+cranelift-native = { workspace = true }
+cranelift-object = { workspace = true }
+object = { workspace = true }
+bumpalo = { workspace = true }
+url = { workspace = true }
+bytes = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[features]
+trace = []

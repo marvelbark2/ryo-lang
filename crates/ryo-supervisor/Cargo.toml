@@ -1,0 +1,13 @@
+[package]
+name = "ryo-supervisor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ryo-core = { path = "../ryo-core" }
+tokio = { workspace = true }
+serde = { workspace = true }
+libc = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+chrono = { workspace = true }

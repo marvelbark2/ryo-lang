@@ -1,0 +1,11 @@
+[package]
+name = "ryo-mail"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ryo-value = { path = "../ryo-value" }
+tokio = { workspace = true }
+lettre = { workspace = true }
+serde_json = { workspace = true }
+ryo-compiler = { path = "../ryo-compiler" }

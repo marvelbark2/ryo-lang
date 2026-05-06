@@ -3427,17 +3427,137 @@ dependencies = [
 name = "ryo"
 version = "0.1.0"
 dependencies = [
+ "clap",
+ "colored",
+ "criterion",
+ "futures",
+ "futures-util",
+ "hex",
+ "hyper 1.8.1",
+ "proptest",
+ "ryo-builtins",
+ "ryo-compiler",
+ "ryo-core",
+ "ryo-db",
+ "ryo-http-client",
+ "ryo-lsp",
+ "ryo-mail",
+ "ryo-runtime",
+ "ryo-server",
+ "ryo-storage",
+ "ryo-supervisor",
+ "ryo-value",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "ryo-builtins"
+version = "0.1.0"
+dependencies = [
  "argon2",
- "async-recursion",
- "aws-config",
- "aws-credential-types",
- "aws-sdk-s3",
  "base64 0.22.1",
  "bcrypt",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "jsonwebtoken",
+ "libc",
+ "reqwest",
+ "ryo-compiler",
+ "ryo-db",
+ "ryo-mail",
+ "ryo-value",
+ "serde_json",
+ "sha1 0.10.6",
+ "sha2 0.10.9",
+ "sqlite",
+ "tempfile",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
+name = "ryo-compiler"
+version = "0.1.0"
+dependencies = [
+ "ryo-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ryo-core"
+version = "0.1.0"
+
+[[package]]
+name = "ryo-db"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "deadpool-postgres",
+ "mysql_async",
+ "postgres-types",
+ "ryo-metrics",
+ "ryo-value",
+ "serde_json",
+ "sqlite",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
+name = "ryo-http-client"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "ryo-value",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ryo-lsp"
+version = "0.1.0"
+dependencies = [
+ "lsp-server",
+ "lsp-types",
+ "ryo-builtins",
+ "ryo-compiler",
+ "ryo-core",
+ "ryo-value",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ryo-mail"
+version = "0.1.0"
+dependencies = [
+ "lettre",
+ "ryo-compiler",
+ "ryo-value",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ryo-metrics"
+version = "0.1.0"
+
+[[package]]
+name = "ryo-runtime"
+version = "0.1.0"
+dependencies = [
+ "async-recursion",
  "bumpalo",
  "bytes",
  "chrono",
- "clap",
  "colored",
  "cranelift-codegen",
  "cranelift-frontend",
@@ -3445,8 +3565,32 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "cranelift-object",
- "criterion",
- "deadpool-postgres",
+ "futures",
+ "futures-util",
+ "hex",
+ "object",
+ "ryo-builtins",
+ "ryo-compiler",
+ "ryo-core",
+ "ryo-db",
+ "ryo-http-client",
+ "ryo-mail",
+ "ryo-metrics",
+ "ryo-storage",
+ "ryo-value",
+ "serde",
+ "serde_json",
+ "sha1 0.10.6",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "ryo-server"
+version = "0.1.0"
+dependencies = [
+ "bytes",
  "futures",
  "futures-util",
  "hex",
@@ -3454,31 +3598,66 @@ dependencies = [
  "http-body-util",
  "hyper 1.8.1",
  "hyper-util",
- "jsonwebtoken",
- "lettre",
  "libc",
- "lsp-server",
- "lsp-types",
- "mysql_async",
- "object",
  "openssl",
- "postgres-types",
- "proptest",
- "reqwest",
  "rustls 0.23.37",
  "rustls-pemfile",
+ "ryo-builtins",
+ "ryo-compiler",
+ "ryo-core",
+ "ryo-db",
+ "ryo-http-client",
+ "ryo-mail",
+ "ryo-runtime",
+ "ryo-storage",
+ "ryo-value",
  "serde",
  "serde_json",
- "serde_yaml",
- "sha1 0.10.6",
  "sha2 0.10.9",
- "sqlite",
  "tempfile",
  "tokio",
- "tokio-postgres",
  "tokio-rustls 0.26.4",
  "tokio-tungstenite",
  "url",
+]
+
+[[package]]
+name = "ryo-storage"
+version = "0.1.0"
+dependencies = [
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-s3",
+ "ryo-value",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ryo-supervisor"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "libc",
+ "ryo-core",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tokio",
+]
+
+[[package]]
+name = "ryo-value"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bumpalo",
+ "hex",
+ "ryo-compiler",
+ "ryo-core",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

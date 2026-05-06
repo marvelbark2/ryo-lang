@@ -1,13 +1,8 @@
 import { random_int, min, max } from "std/math"
 
 config database {
-  driver: "postgres"
-  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
-  pool {
-    min: 254
-    max: 254
-  }
-  query_timeout_secs: 30
+  driver: "sqlite"
+  url: ":memory:"
 }
 
 fn get_world_by_id(db, id) {
@@ -124,15 +119,17 @@ server {
     let n_queries = to_number(queries) catch => 1
     let queries_num = max(1, min(n_queries, 500))
 
-    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
+    // let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = parallel(numbers, limit: 2) { q_num =>
-      let row = get_world_by_id(database, q_num)!
-      emit row
-    }
+    // let results = parallel(numbers, limit: 512) { q_num =>
+    //   let row = get_world_by_id(database, q_num)!
+    //   emit row
+    // }
+    let results = get_random_numbers(state.MaxRows)
+      |> async(num => get_world_by_id(database, num)!)
+      |> take(queries_num)
 
     return json(results)
-
   }
 
   get "/update?queries" {
@@ -143,7 +140,7 @@ server {
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = parallel(numbers, limit: 2) { num =>
+    let results = parallel(numbers, limit: queries_num) { num =>
       let world = get_world_by_id(database, num)!
 
       let new_random = get_random_number(state.MaxRows)

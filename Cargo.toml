@@ -7,22 +7,92 @@ edition = "2024"
 crate-type = ["lib", "staticlib"]
 
 [dependencies]
+# Direct deps used by main.rs / lib.rs / migrate.rs
+tokio          = { workspace = true }
+clap           = { workspace = true }
+serde          = { workspace = true }
+serde_json     = { workspace = true }
+serde_yaml     = { workspace = true }
+colored        = { workspace = true }
+hex            = { workspace = true }
+# Workspace crates (everything else arrives transitively)
+ryo-core       = { path = "crates/ryo-core" }
+ryo-compiler   = { path = "crates/ryo-compiler" }
+ryo-value      = { path = "crates/ryo-value" }
+ryo-builtins   = { path = "crates/ryo-builtins" }
+ryo-db         = { path = "crates/ryo-db" }
+ryo-storage    = { path = "crates/ryo-storage" }
+ryo-http-client = { path = "crates/ryo-http-client" }
+ryo-mail       = { path = "crates/ryo-mail" }
+ryo-runtime    = { path = "crates/ryo-runtime" }
+ryo-server     = { path = "crates/ryo-server" }
+ryo-lsp        = { path = "crates/ryo-lsp" }
+ryo-supervisor = { path = "crates/ryo-supervisor" }
+
+[dev-dependencies]
+proptest          = { workspace = true }
+criterion         = { workspace = true }
+futures           = { workspace = true }
+futures-util      = { workspace = true }
+tokio-tungstenite = { workspace = true }
+hyper             = { workspace = true }
+tempfile          = { workspace = true }
+
+[features]
+trace = []
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[workspace]
+resolver = "2"
+members = [
+  ".",
+  "crates/ryo-core",
+  "crates/ryo-compiler",
+  "crates/ryo-value",
+  "crates/ryo-builtins",
+  "crates/ryo-metrics",
+  "crates/ryo-db",
+  "crates/ryo-storage",
+  "crates/ryo-http-client",
+  "crates/ryo-mail",
+  "crates/ryo-runtime",
+  "crates/ryo-server",
+  "crates/ryo-lsp",
+  "crates/ryo-supervisor",
+]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+# ── Shared dependency versions (DRY) ────────────────────────────────────────
+[workspace.dependencies]
+# async
 tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+futures-util = "0.3"
+async-recursion = "1"
+# serialisation
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+# HTTP
 hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["server", "tokio"] }
 http-body-util = "0.1"
-futures-util = "0.3"
-futures = "0.3"
-async-recursion = "1"
 bytes = "1"
-clap = { version = "4", features = ["derive"] }
-chrono = "0.4"
-sqlite = { version = "0.37", features = ["bundled"] }
-# preserve_order: GraphQL responses must mirror selection-set order
-# (spec §6.4.4); without this flag serde_json's Map is BTreeMap.
-serde_json = { version = "1", features = ["preserve_order"] }
-url = "2"
-tokio-tungstenite = "0.26"
+reqwest = { version = "0.12", features = ["json"] }
+# Crypto / hashing
 sha1 = "0.10"
 sha2 = "0.10"
 hmac = "0.12"
@@ -31,6 +101,7 @@ jsonwebtoken = "9"
 bcrypt = "0.15"
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
+# JIT
 cranelift-codegen = "0.130"
 cranelift-frontend = "0.130"
 cranelift-module = "0.130"
@@ -39,45 +110,37 @@ cranelift-native = "0.130"
 cranelift-object = "0.130"
 object = { version = "0.38", features = ["write", "macho"] }
 bumpalo = "3"
+# Databases
+sqlite = { version = "0.37", features = ["bundled"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 postgres-types = { version = "0.2", features = ["with-serde_json-1"] }
 deadpool-postgres = "0.14"
 mysql_async = { version = "0.34", default-features = false, features = [
   "minimal",
 ] }
-libc = "0.2"
-tempfile = "3"
-reqwest = { version = "0.12", features = ["json"] }
+# Cloud / Storage
 aws-config = "1"
 aws-credential-types = "1"
 aws-sdk-s3 = "1"
+# Mail
 lettre = { version = "0.11", features = ["tokio1", "tokio1-native-tls"] }
-lsp-server = "0.7"
-lsp-types = "0.97"
-serde = { version = "1", features = ["derive"] }
-serde_yaml = "0.9"
-colored = "2.1"
+# TLS
 rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pemfile = "2"
 tokio-rustls = "0.26"
 openssl = { version = "0.10", features = ["vendored"] }
-
-
-[dev-dependencies]
+# WebSocket
+tokio-tungstenite = "0.26"
+# LSP
+lsp-server = "0.7"
+lsp-types = "0.97"
+# Misc
+chrono = "0.4"
+url = "2"
+colored = "2.1"
+libc = "0.2"
+tempfile = "3"
+clap = { version = "4", features = ["derive"] }
+# Dev
 proptest = "1"
 criterion = { version = "0.5", features = ["html_reports"] }
-
-
-[features]
-trace = []
-
-[profile.release]
-opt-level = 3
-lto = "fat"       # Link-time optimization across all crates
-codegen-units = 1 # Single codegen unit = max inlining
-panic = "unwind"  # Allow catch_unwind for server fault isolation
-strip = true      # Smaller binary = better cache usage
-
-[workspace]
-members = ["."]
-exclude = ["fuzz"]

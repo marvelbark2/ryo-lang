@@ -1,4 +1,4 @@
-FROM ymasaoudi/ryo:V0.0.1
+FROM ymasaoudi/ryo:latest
 
 # Copy the application source
 COPY src/app.ryo /app/tfb_v2.ryo

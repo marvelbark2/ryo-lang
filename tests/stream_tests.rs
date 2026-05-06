@@ -485,6 +485,66 @@ server { get "/test" {
 }
 
 #[test]
+fn async_method_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return [1, 2, 3, 4].async(x => x * 10, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![10.0, 20.0, 30.0, 40.0]);
+}
+
+#[test]
+fn pipe_async_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return [1, 2, 3, 4] |> async(x => x + 100, 3)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![101.0, 102.0, 103.0, 104.0]);
+}
+
+#[test]
+fn async_function_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return async([1, 2, 3], x => x * x, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![1.0, 4.0, 9.0]);
+}
+
+#[test]
+fn async_maps_lazy_stream_after_filter() {
+    let nums = eval_list(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    while i <= 6 {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  return nums()
+    |> filter(x => x % 2 == 0)
+    |> async(x => x * 5, 3)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![10.0, 20.0, 30.0]);
+}
+
+#[test]
 fn pipe_reduce_over_list() {
     let src = r#"
 server { get "/test" {

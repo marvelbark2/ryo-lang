@@ -1,0 +1,7 @@
+[package]
+name = "ryo-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# zero external deps — pure Rust

@@ -17,4 +17,4 @@ pub mod supervisor;
 pub mod lsp;
 
 // ── Schema migration tool (roadmap #87) ────────────────────────────────────
-pub mod migrate;
+pub use ryo_builtins::migrate;

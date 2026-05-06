@@ -1,5 +1,5 @@
-use ryo::runtime::builtins::{call_builtin as call_builtin_async, is_builtin};
-use ryo::runtime::value::{ResourceKind, Value};
+use ryo_builtins::{call_builtin as call_builtin_async, is_builtin};
+use ryo_value::value::{ResourceKind, Value};
 
 fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     futures::executor::block_on(call_builtin_async(name, args))
