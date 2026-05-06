@@ -193,13 +193,13 @@ release: stage builder          ## Cross-compile, build, and push :TAG + :latest
 
 # Host arch normalised to Docker names (amd64 / arm64).
 # macOS arm64 → arm64, Linux aarch64 → arm64, x86_64 → amd64.
-HOSTARCH := $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+HOSTARCH := local
 
 .PHONY: local-push
 
 local-push:                     ## Build Linux binary for host arch, stage, docker build + push (no buildx)
 	mkdir -p dist/$(HOSTARCH)
-	cp target/$(if $(filter arm64,$(HOSTARCH)),$(TARGET_ARM64),$(TARGET_AMD64))/release/ryo dist/$(HOSTARCH)/ryo
+	cp target/release/ryo dist/$(HOSTARCH)/ryo
 	@echo "Staged dist/$(HOSTARCH)/ryo  ($$(du -sh dist/$(HOSTARCH)/ryo | cut -f1))"
 	docker build \
 	  --build-arg TARGETARCH=$(HOSTARCH) \
