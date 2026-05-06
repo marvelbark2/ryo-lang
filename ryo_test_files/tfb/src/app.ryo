@@ -1,8 +1,12 @@
 import { random_int, min, max } from "std/math"
 
 config database {
-  driver: "sqlite"
-  url: ":memory:"
+  driver: "postgres"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
+  pool {
+    min: 254
+    max: 512
+  }
 }
 
 fn get_world_by_id(db, id) {
