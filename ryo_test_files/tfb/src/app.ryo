@@ -66,6 +66,17 @@ fn sorted_fortunes(rows) {
   return sort_fortunes(results)
 }
 
+
+fn update_world_worker(database, num, max_rows) {
+  let world = get_world_by_id(database, num)!
+
+  let new_random = get_random_number(max_rows)
+  world.randomnumber = new_random
+
+  let update_result = update_world(database, world.id, new_random)!
+
+  emit world
+}
 server {
   state {
     MaxRows = 10000
@@ -136,23 +147,6 @@ server {
     return json(results)
   }
 
-  get "/query-parallel?queries" {
-    headers {
-      "Server": "Ryo"
-    }
-    let n_queries = to_number(queries) catch => 1
-    let queries_num = max(1, min(n_queries, 500))
-
-    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
-
-    let results = parallel(numbers, limit: 512) { q_num =>
-      let row = get_world_by_id(database, q_num)!
-      emit row
-    }
-
-
-    return json(results)
-  }
 
   get "/update?queries" {
     headers {
@@ -162,16 +156,7 @@ server {
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = parallel(numbers, limit: queries_num) { num =>
-      let world = get_world_by_id(database, num)!
-
-      let new_random = get_random_number(state.MaxRows)
-      world.randomnumber = new_random
-
-      let update_result = update_world(database, world.id, new_random)!
-
-      emit world
-    }
+    let results = numbers |> async(num => update_world_worker(database, num, state.MaxRows))
 
     return json(results)
   }
