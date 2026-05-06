@@ -1132,13 +1132,7 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
     if let Some(dbname) = pg_config.get_dbname() {
         cfg.dbname = Some(dbname.to_string());
     }
-    // RecyclingMethod::Fast: checks client.is_closed() only — no SELECT 1 round-trip.
-    // Previously used Verified (SELECT 1) to detect connections whose tokio-postgres
-    // Connection background task was parked on a dead WORKER_RT.  That root cause is
-    // fixed: parallel workers now use Handle::current().block_on(), so Connection tasks
-    // live on the main multi-thread runtime and are always driven.  Verified SELECT 1
-    // under high concurrency (20k+ pool.get() calls) caused recycle timeouts which
-    // forced new connection creation, exhausting PostgreSQL's max_connections → E-DB-031.
+    
     cfg.manager = Some(ManagerConfig {
         recycling_method: RecyclingMethod::Fast,
     });

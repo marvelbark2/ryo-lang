@@ -3,11 +3,17 @@ import { random_int, min, max } from "std/math"
 config database {
   driver: "postgres"
   url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
+
   pool {
-    min: 254
-    max: 512
+    min: 0
+    max: 50
   }
+
+  connect_timeout_secs: 10
+  query_timeout_secs: 15
+  recycle_timeout_secs: 5
 }
+
 
 fn get_world_by_id(db, id) {
   return db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
@@ -75,7 +81,7 @@ fn update_world_worker(database, num, max_rows) {
 
   let update_result = update_world(database, world.id, new_random)!
 
-  emit world
+  return world
 }
 server {
   state {
