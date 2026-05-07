@@ -2244,10 +2244,14 @@ pub async fn serve(
     let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
         Vec::with_capacity(num_workers);
     let mut worker_handles: Vec<std::thread::JoinHandle<()>> = Vec::with_capacity(num_workers);
+    let mut worker_ready_rxs: Vec<tokio::sync::oneshot::Receiver<Result<(), String>>> =
+        Vec::with_capacity(num_workers);
 
     for worker_id in 0..num_workers {
         let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, std::net::IpAddr)>(1024);
         worker_txs.push(tx);
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+        worker_ready_rxs.push(ready_rx);
 
         let ctx = ctx.clone();
         let event_bus = event_bus.clone();
@@ -2263,6 +2267,13 @@ pub async fn serve(
 
                 let local = tokio::task::LocalSet::new();
                 local.block_on(&rt, async move {
+                    let worker_warmup = ryo_db::postgres::warmup_pg_worker_thread().await;
+                    let warmup_ok = worker_warmup.is_ok();
+                    let _ = ready_tx.send(worker_warmup);
+                    if !warmup_ok {
+                        return;
+                    }
+
                     let mut rx = rx;
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
@@ -2500,6 +2511,26 @@ pub async fn serve(
             })
             .expect("failed to spawn worker thread");
         worker_handles.push(handle);
+    }
+
+    for (worker_id, ready_rx) in worker_ready_rxs.into_iter().enumerate() {
+        match ready_rx.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                eprintln!(
+                    "[ryo] FATAL: postgres worker warmup failed on worker {}: {}",
+                    worker_id, e
+                );
+                std::process::exit(1);
+            }
+            Err(_) => {
+                eprintln!(
+                    "[ryo] FATAL: postgres worker warmup status channel closed on worker {}",
+                    worker_id
+                );
+                std::process::exit(1);
+            }
+        }
     }
 
     // ── Shutdown signal ──────────────────────────────────────────────

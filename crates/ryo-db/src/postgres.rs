@@ -968,14 +968,8 @@ async fn warm_worker_connection(svc: &ConfigService) -> Result<(), String> {
     Ok(())
 }
 
-/// Eagerly open one PostgreSQL connection **per Tokio worker thread** for every
-/// `config database { driver: "postgres" }` service.
-///
-/// A `Barrier` synchronises all spawned tasks so the Tokio scheduler is forced
-/// to spread them across worker OS threads, guaranteeing that each worker gets
-/// its own live connection before the server starts accepting requests.
-pub async fn warmup_pg_pools() -> Result<(), String> {
-    let pg_services: Vec<ConfigService> = ryo_value::config_registry::all_services()
+fn postgres_services() -> Vec<ConfigService> {
+    ryo_value::config_registry::all_services()
         .into_iter()
         .filter_map(|(kind, name)| {
             if kind != "database" {
@@ -987,45 +981,45 @@ pub async fn warmup_pg_pools() -> Result<(), String> {
             }
             Some(svc)
         })
-        .collect();
+        .collect()
+}
+
+/// Startup probe: validate every postgres config can connect.
+///
+/// This runs in the bootstrap runtime and intentionally does not populate
+/// thread-local worker caches.
+pub async fn warmup_pg_pools() -> Result<(), String> {
+    let pg_services = postgres_services();
 
     if pg_services.is_empty() {
         return Ok(());
     }
-
-    // Use the actual number of Tokio worker threads.
-    let n_workers = tokio::runtime::Handle::current()
-        .metrics()
-        .num_workers()
-        .max(1);
-
-    // Spawn 4× more tasks than workers.  Tokio work-stealing means a single
-    // wave of exactly n_workers tasks can land on fewer distinct OS threads;
-    // with 4× tasks each yielding once, the probability of missing any thread
-    // is negligible.  `warm_worker_connection` is idempotent — the
-    // `already_warm` guard ensures each thread opens at most one connection.
-    let n_tasks = n_workers * 4;
-
-    let mut handles = Vec::with_capacity(n_tasks * pg_services.len());
-    for svc in pg_services {
-        let svc = Arc::new(svc);
-        for _ in 0..n_tasks {
-            let svc = Arc::clone(&svc);
-            handles.push(tokio::spawn(async move {
-                // Yield once so the scheduler can migrate this task to a
-                // different OS thread before we touch the thread-local.
-                tokio::task::yield_now().await;
-                warm_worker_connection(&svc).await
-            }));
+    let mut errors: Vec<String> = Vec::new();
+    for svc in &pg_services {
+        if let Err(e) = build_connection(svc).await {
+            errors.push(e);
         }
     }
 
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// Worker-thread warmup: open one postgres client per service for the current
+/// OS thread.  Call this once inside each server worker thread runtime.
+pub async fn warmup_pg_worker_thread() -> Result<(), String> {
+    let pg_services = postgres_services();
+    if pg_services.is_empty() {
+        return Ok(());
+    }
+
     let mut errors: Vec<String> = Vec::new();
-    for handle in handles {
-        match handle.await {
-            Ok(Err(e)) => errors.push(e),
-            Err(e) => errors.push(format!("warmup task panicked: {e}")),
-            Ok(Ok(())) => {}
+    for svc in &pg_services {
+        if let Err(e) = warm_worker_connection(svc).await {
+            errors.push(e);
         }
     }
 
