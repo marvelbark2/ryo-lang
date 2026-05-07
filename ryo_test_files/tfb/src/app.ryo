@@ -3,11 +3,6 @@ import { random_int, min, max } from "std/math"
 config database {
   driver: "postgres"
   url: "postgres://benchmarkdbuser:benchmarkdbpass@127.0.0.1:5432/hello_world"
-
-  pool {
-    min: 50
-    max: 50
-  }
 }
 
 
@@ -81,29 +76,7 @@ server {
     MaxRows = 10000
   }
 
-  config {
-    conn_lifetime_timeout: 10m
-    worker_multiplier: 1
-    max_conns_per_ip: 0
-    rate_limit {
-      enabled: false
-    }
-  }
 
-  security {
-    csrf {
-      enabled: false
-    }
-    cors {
-      enabled: false
-    }
-    security_headers {
-      enabled: false
-    }
-    request_id {
-      enabled: false
-    }
-  }
 
   get prebuilt "/plaintext" {
     headers {

@@ -18,9 +18,10 @@ struct PgHandle {
 
 /// Prepared statement handle: caches the SQL + column metadata.
 struct PgStmtHandle {
-    url: String,
-    sql: String,
-    col_names: Vec<RcStr>,
+    /// Keep the client alive for the lifetime of this prepared statement.
+    client: Arc<tokio_postgres::Client>,
+    stmt: Statement,
+    col_names: Arc<[RcStr]>,
 }
 
 /// Cursor: rows pre-fetched in one batch for streaming.
@@ -555,7 +556,9 @@ fn get_url(res: &ResourceDef) -> Result<String, String> {
     Ok(db.url.clone())
 }
 
-fn get_stmt_parts(res: &ResourceDef) -> Result<(String, String, Vec<RcStr>), String> {
+fn get_stmt_prepared(
+    res: &ResourceDef,
+) -> Result<(Arc<tokio_postgres::Client>, Statement, Arc<[RcStr]>), String> {
     let borrow = res.handle.lock().unwrap();
     let any = borrow
         .as_ref()
@@ -563,7 +566,11 @@ fn get_stmt_parts(res: &ResourceDef) -> Result<(String, String, Vec<RcStr>), Str
     let h = any
         .downcast_ref::<PgStmtHandle>()
         .ok_or_else(|| "Resource is not a PostgreSQL Statement".to_string())?;
-    Ok((h.url.clone(), h.sql.clone(), h.col_names.clone()))
+    Ok((
+        Arc::clone(&h.client),
+        h.stmt.clone(),
+        Arc::clone(&h.col_names),
+    ))
 }
 
 /// Convert a postgres Row into a Ryo Value::map using pre-cached column names.
@@ -744,13 +751,13 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
     let url = get_url(db_res)?;
 
     // Connect and prepare to get column metadata
-    let client = connect(&url).await?;
+    let client = Arc::new(connect(&url).await?);
     let stmt = client
         .prepare(&sql)
         .await
         .map_err(|e| format!("Prepare error: {}", e))?;
 
-    let col_names = stmt_col_names(&stmt);
+    let col_names: Arc<[RcStr]> = Arc::from(stmt_col_names(&stmt));
 
     let mut fields = HashMap::new();
     fields.insert(Arc::from("sql"), Value::str(&sql));
@@ -759,8 +766,8 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
-            url,
-            sql,
+            client,
+            stmt,
             col_names,
         })
             as Box<dyn std::any::Any + Send>))),
@@ -789,12 +796,10 @@ async fn pg_run(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (url, sql, _col_names) = get_stmt_parts(res)?;
-
-    let client = connect(&url).await?;
+    let (client, stmt, _col_names) = get_stmt_prepared(res)?;
 
     let rows_affected = client
-        .execute(&sql as &str, &param_refs)
+        .execute(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL execute error: {}", e))?;
 
@@ -814,17 +819,15 @@ async fn pg_get(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (url, sql, col_names) = get_stmt_parts(res)?;
-
-    let client = connect(&url).await?;
+    let (client, stmt, col_names) = get_stmt_prepared(res)?;
 
     let row = client
-        .query_opt(&sql as &str, &param_refs)
+        .query_opt(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
     match row {
-        Some(r) => Ok(Value::map(row_to_map(&r, &col_names))),
+        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
         None => Ok(Value::null()),
     }
 }
@@ -840,18 +843,16 @@ async fn pg_all(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (url, sql, col_names) = get_stmt_parts(res)?;
-
-    let client = connect(&url).await?;
+    let (client, stmt, col_names) = get_stmt_prepared(res)?;
 
     let rows = client
-        .query(&sql as &str, &param_refs)
+        .query(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
     let values: Vec<Value> = rows
         .iter()
-        .map(|r| Value::map(row_to_map(r, &col_names)))
+        .map(|r| Value::map(row_to_map(r, col_names.as_ref())))
         .collect();
 
     Ok(Value::list(values))
@@ -869,17 +870,17 @@ async fn pg_open_cursor(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (url, sql, col_names) = get_stmt_parts(res)?;
-
-    let client = connect(&url).await?;
+    let (client, stmt, col_names) = get_stmt_prepared(res)?;
 
     let rows = client
-        .query(&sql as &str, &param_refs)
+        .query(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
-    let value_rows: std::collections::VecDeque<HashMap<RcStr, Value>> =
-        rows.iter().map(|r| row_to_map(r, &col_names)).collect();
+    let value_rows: std::collections::VecDeque<HashMap<RcStr, Value>> = rows
+        .iter()
+        .map(|r| row_to_map(r, col_names.as_ref()))
+        .collect();
 
     Ok(Value::resource(ResourceDef {
         kind: ResourceKind::PgCursor,
@@ -1162,8 +1163,13 @@ static PG_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// automatically invalidates the cache.
 struct WorkerEntry {
     client: Arc<tokio_postgres::Client>,
-    /// sql → prepared Statement (valid for the lifetime of `client`).
-    stmts: HashMap<String, Statement>,
+    /// sql → prepared Statement + cached column names (both bound to `client`).
+    stmts: HashMap<String, CachedStmt>,
+}
+
+struct CachedStmt {
+    stmt: Statement,
+    col_names: Arc<[RcStr]>,
 }
 
 thread_local! {
@@ -1178,12 +1184,12 @@ thread_local! {
 async fn get_worker_prepared(
     svc: &ConfigService,
     sql: &str,
-) -> Result<(Arc<tokio_postgres::Client>, Statement), String> {
+) -> Result<(Arc<tokio_postgres::Client>, Statement, Arc<[RcStr]>), String> {
     let generation = PG_GENERATION.load(Ordering::Relaxed);
 
     enum Step {
         /// Both client and statement cached — return immediately.
-        Hit(Arc<tokio_postgres::Client>, Statement),
+        Hit(Arc<tokio_postgres::Client>, Statement, Arc<[RcStr]>),
         /// Client alive but statement not yet prepared for this SQL.
         NeedPrepare(Arc<tokio_postgres::Client>),
         /// No client (first use or generation bump).
@@ -1199,8 +1205,12 @@ async fn get_worker_prepared(
         }
         if let Some(entry) = guard.1.get(&svc.name) {
             if !entry.client.is_closed() {
-                if let Some(stmt) = entry.stmts.get(sql) {
-                    return Step::Hit(Arc::clone(&entry.client), stmt.clone());
+                if let Some(cached) = entry.stmts.get(sql) {
+                    return Step::Hit(
+                        Arc::clone(&entry.client),
+                        cached.stmt.clone(),
+                        Arc::clone(&cached.col_names),
+                    );
                 }
                 return Step::NeedPrepare(Arc::clone(&entry.client));
             }
@@ -1209,7 +1219,7 @@ async fn get_worker_prepared(
     });
 
     match step {
-        Step::Hit(client, stmt) => Ok((client, stmt)),
+        Step::Hit(client, stmt, col_names) => Ok((client, stmt, col_names)),
 
         Step::NeedPrepare(client) => {
             // Prepare once; no lock held during await.
@@ -1217,13 +1227,20 @@ async fn get_worker_prepared(
                 .prepare(sql)
                 .await
                 .map_err(|e| format_query_error(&e, sql))?;
+            let col_names: Arc<[RcStr]> = Arc::from(stmt_col_names(&stmt));
             TL_PG_CLIENTS.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(entry) = guard.1.get_mut(&svc.name) {
-                    entry.stmts.insert(sql.to_string(), stmt.clone());
+                    entry.stmts.insert(
+                        sql.to_string(),
+                        CachedStmt {
+                            stmt: stmt.clone(),
+                            col_names: Arc::clone(&col_names),
+                        },
+                    );
                 }
             });
-            Ok((client, stmt))
+            Ok((client, stmt, col_names))
         }
 
         Step::NeedConnect => {
@@ -1232,11 +1249,18 @@ async fn get_worker_prepared(
                 .prepare(sql)
                 .await
                 .map_err(|e| format_query_error(&e, sql))?;
+            let col_names: Arc<[RcStr]> = Arc::from(stmt_col_names(&stmt));
             TL_PG_CLIENTS.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 guard.0 = generation;
                 let mut stmts = HashMap::new();
-                stmts.insert(sql.to_string(), stmt.clone());
+                stmts.insert(
+                    sql.to_string(),
+                    CachedStmt {
+                        stmt: stmt.clone(),
+                        col_names: Arc::clone(&col_names),
+                    },
+                );
                 guard.1.insert(
                     svc.name.clone(),
                     WorkerEntry {
@@ -1245,7 +1269,7 @@ async fn get_worker_prepared(
                     },
                 );
             });
-            Ok((new_client, stmt))
+            Ok((new_client, stmt, col_names))
         }
     }
 }
@@ -1281,7 +1305,7 @@ pub async fn config_query(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let (client, stmt) = get_worker_prepared(svc, sql).await?;
+    let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
 
@@ -1290,19 +1314,9 @@ pub async fn config_query(
         .await
         .map_err(|e| format_query_error(&e, sql))?;
 
-    let col_names: Vec<RcStr> = if let Some(first) = rows.first() {
-        first
-            .columns()
-            .iter()
-            .map(|c| Arc::from(c.name()))
-            .collect()
-    } else {
-        Vec::new()
-    };
-
     let values: Vec<Value> = rows
         .iter()
-        .map(|r| Value::map(row_to_map(r, &col_names)))
+        .map(|r| Value::map(row_to_map(r, col_names.as_ref())))
         .collect();
     Ok(Value::list(values))
 }
@@ -1313,7 +1327,7 @@ pub async fn config_query_one(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let (client, stmt) = get_worker_prepared(svc, sql).await?;
+    let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
 
@@ -1323,10 +1337,7 @@ pub async fn config_query_one(
         .map_err(|e| format_query_error(&e, sql))?;
 
     match row {
-        Some(r) => {
-            let col_names: Vec<RcStr> = r.columns().iter().map(|c| Arc::from(c.name())).collect();
-            Ok(Value::map(row_to_map(&r, &col_names)))
-        }
+        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
         None => Ok(Value::null()),
     }
 }
@@ -1337,7 +1348,7 @@ pub async fn config_execute(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let (client, stmt) = get_worker_prepared(svc, sql).await?;
+    let (client, stmt, _col_names) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
 
@@ -1352,14 +1363,14 @@ pub async fn config_execute(
 
 pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, String> {
     let url = build_pg_url(svc)?;
-    let client = connect(&url).await?;
+    let client = Arc::new(connect(&url).await?);
 
     let stmt = client
         .prepare(sql)
         .await
         .map_err(|e| format!("E-DB-003: postgres prepare error: {}", e))?;
 
-    let col_names = stmt_col_names(&stmt);
+    let col_names: Arc<[RcStr]> = Arc::from(stmt_col_names(&stmt));
 
     let mut fields = HashMap::new();
     fields.insert(Arc::from("sql"), Value::str(sql));
@@ -1368,8 +1379,8 @@ pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, Str
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
-            url,
-            sql: sql.to_string(),
+            client,
+            stmt,
             col_names,
         })
             as Box<dyn std::any::Any + Send>))),

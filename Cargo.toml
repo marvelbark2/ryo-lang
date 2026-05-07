@@ -28,6 +28,7 @@ ryo-runtime = { path = "crates/ryo-runtime" }
 ryo-server = { path = "crates/ryo-server" }
 ryo-lsp = { path = "crates/ryo-lsp" }
 ryo-supervisor = { path = "crates/ryo-supervisor" }
+mimalloc = "0.1.50"
 
 [dev-dependencies]
 proptest = { workspace = true }

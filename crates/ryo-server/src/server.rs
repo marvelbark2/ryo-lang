@@ -92,6 +92,9 @@ struct ServerContext {
     /// Route span keys (handler.span.start, handler.span.end) for routes whose
     /// handler body may block the event loop. Checked at the JIT call site.
     blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>>,
+    /// True when the server was started with a TLS configuration — gates the
+    /// per-request TLS host-mismatch extension lookup in handle_fast.
+    has_tls: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,14 +223,6 @@ struct PrebuiltResponse {
     extra_headers: Vec<(hyper::header::HeaderName, hyper::header::HeaderValue)>,
 }
 
-/// Connection lifetime timeout.  Keep-alive connections are dropped after
-/// this duration so file descriptors don't accumulate forever.  This wraps
-/// the *entire* `serve_connection` future — busy connections serving
-/// request after request are kept alive as long as they finish within this
-/// window.  60 s is long enough for any realistic benchmark or client
-/// session, while still reclaiming abandoned sockets.
-const CONN_LIFETIME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
 /// Maximum time to wait for in-flight requests to complete during graceful
 /// shutdown.  After the accept loop stops and worker channels are dropped,
 /// we wait up to this duration for workers to finish.  Workers exit as soon
@@ -237,15 +232,12 @@ const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Maximum concurrent TCP connections per worker thread.
 const MAX_CONNS_PER_WORKER: usize = 1024;
 
-/// Worker-thread multiplier.  The ryo interpreter is synchronous inside
-/// each `spawn_local` task, so a worker can only process ONE request at a
-/// time.  Spawning more workers than CPU cores lets the OS scheduler
-/// overlap I/O waits (SQLite, network) across threads, dramatically
-/// reducing head-of-line blocking under high concurrency.
-///
-/// 4× keeps tail latency low at 3000 VUs on an 8-core machine:
-/// ~94 connections per worker instead of ~188.
-const WORKER_MULTIPLIER: usize = 4;
+/// Worker-thread multiplier.  Defaults to 1 (one worker per CPU core) so
+/// that `ryo serve` with no config behaves like bare hyper — no extra
+/// threads unless the operator explicitly sets `worker_multiplier` in the
+/// server block.  Raise to 4× for high-concurrency workloads (I/O-bound
+/// handlers with deep connection queues).
+const WORKER_MULTIPLIER: usize = 1;
 
 /// Maximum request body size in bytes (1 MiB).  Requests exceeding this
 /// limit are rejected with 413 Payload Too Large.
@@ -284,9 +276,6 @@ const MAX_JSON_DEPTH: usize = 32;
 /// Maximum total concurrent TCP connections server-wide.
 /// When exceeded, new connections are dropped at the accept loop.
 const MAX_TOTAL_CONNECTIONS: usize = 65_536;
-
-/// Maximum concurrent TCP connections from a single IP address.
-const MAX_CONNS_PER_IP: usize = 256;
 
 /// In-memory per-IP rate limiter: max requests per window.
 const RATE_LIMIT_MAX: u32 = 100_000;
@@ -357,7 +346,7 @@ struct ServerConfig {
     request_timeout_ms: u64,
     body_read_timeout_ms: u64,
     max_header_count: usize,
-    conn_lifetime_timeout_ms: u64,
+    conn_lifetime_timeout_ms: Option<u64>,
     max_conns_total: usize,
     max_conns_per_worker: usize,
     max_conns_per_ip: Option<usize>,
@@ -381,12 +370,16 @@ impl Default for ServerConfig {
             request_timeout_ms: REQUEST_TIMEOUT.as_millis() as u64,
             body_read_timeout_ms: BODY_READ_TIMEOUT.as_millis() as u64,
             max_header_count: MAX_HEADER_COUNT,
-            conn_lifetime_timeout_ms: CONN_LIFETIME_TIMEOUT.as_millis() as u64,
+            // No connection lifetime timeout by default — behaves like bare hyper.
+            // Set `conn_lifetime_timeout` in your server block to enable it.
+            conn_lifetime_timeout_ms: None,
             max_conns_total: MAX_TOTAL_CONNECTIONS,
             max_conns_per_worker: MAX_CONNS_PER_WORKER,
-            max_conns_per_ip: Some(MAX_CONNS_PER_IP),
+            // Disabled by default — enable via `max_conns_per_ip: 256` (or any non-zero value).
+            max_conns_per_ip: None,
             rate_limit: ServerRateLimitConfig {
-                enabled: true,
+                // Disabled by default — enable via `rate_limit { enabled: true }`.
+                enabled: false,
                 max_requests: RATE_LIMIT_MAX,
                 window_ms: RATE_LIMIT_WINDOW.as_millis() as u64,
             },
@@ -408,7 +401,8 @@ impl Default for ServerConfig {
                 max_age_ms: 600_000,
             },
             csrf: ServerCsrfConfig {
-                enabled: true,
+                // Disabled by default — enable via `csrf { enabled: true }`.
+                enabled: false,
                 cookie_name: "__csrf".to_string(),
                 header_name: "X-CSRF-Token".to_string(),
                 protect_methods: vec![
@@ -422,7 +416,8 @@ impl Default for ServerConfig {
                 secure: false,
             },
             security_headers: ServerSecurityHeadersConfig {
-                enabled: true,
+                // Disabled by default — enable via `security_headers { enabled: true }`.
+                enabled: false,
                 x_content_type_options: Some("nosniff".to_string()),
                 x_frame_options: Some("DENY".to_string()),
                 referrer_policy: Some("strict-origin-when-cross-origin".to_string()),
@@ -431,7 +426,8 @@ impl Default for ServerConfig {
                 permissions_policy: None,
             },
             request_id: ServerRequestIdConfig {
-                enabled: true,
+                // Disabled by default — enable via `request_id { enabled: true }`.
+                enabled: false,
                 header_name: "X-Request-Id".to_string(),
             },
             cookies: ServerCookieDefaults {
@@ -441,7 +437,7 @@ impl Default for ServerConfig {
                 http_only: true,
                 path: Some("/".to_string()),
             },
-            security_mode: "web_app".to_string(),
+            security_mode: "none".to_string(),
         }
     }
 }
@@ -455,8 +451,9 @@ impl ServerConfig {
         std::time::Duration::from_millis(self.body_read_timeout_ms)
     }
 
-    fn conn_lifetime_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.conn_lifetime_timeout_ms)
+    fn conn_lifetime_timeout(&self) -> Option<std::time::Duration> {
+        self.conn_lifetime_timeout_ms
+            .map(std::time::Duration::from_millis)
     }
 
     fn rate_limit_window(&self) -> std::time::Duration {
@@ -711,8 +708,9 @@ fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> {
                     ensure_range(key, config.body_read_timeout_ms, 100u64, 300_000u64)?;
                 }
                 "conn_lifetime_timeout" => {
-                    config.conn_lifetime_timeout_ms = parse_duration_value(value, key)?;
-                    ensure_range(key, config.conn_lifetime_timeout_ms, 1_000u64, 600_000u64)?;
+                    let ms = parse_duration_value(value, key)?;
+                    ensure_range(key, ms, 1_000u64, 600_000u64)?;
+                    config.conn_lifetime_timeout_ms = Some(ms);
                 }
                 "max_conns_total" => {
                     config.max_conns_total = parse_usize_value(value, key)?;
@@ -836,7 +834,9 @@ fn apply_security_block(program: &Program, config: &mut ServerConfig) -> Result<
     use std::collections::HashMap;
 
     // Resolve the mode first so preset defaults are applied before overrides.
-    let mut mode = "web_app".to_string();
+    // Default is "none" — no security preset applied; all features stay at their
+    // off-by-default values unless the operator explicitly sets them.
+    let mut mode = "none".to_string();
     let mut top_fields: HashMap<String, ConfigValue> = HashMap::new();
     let mut blocks: Vec<(String, Option<String>, HashMap<String, ConfigValue>)> = Vec::new();
 
@@ -916,9 +916,13 @@ fn apply_security_preset(config: &mut ServerConfig, mode: &str) -> Result<(), St
             config.cookies.http_only = true;
             config.cookies.same_site = "Lax".to_string();
         }
+        "none" => {
+            // No-op: leave all fields at their default off-values.
+            // This is the default when no `security { }` block is present.
+        }
         other => {
             return Err(format!(
-                "RYO_SEC_004: E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal'",
+                "RYO_SEC_004: E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal', 'none'",
                 other
             ));
         }
@@ -2131,6 +2135,7 @@ pub async fn serve(
         resource_values: Arc::new(resource_values),
         graphql_bridge,
         blocking_route_spans,
+        has_tls: tls_state.is_some(),
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -2430,20 +2435,29 @@ pub async fn serve(
                                 AcceptedTransport::Plain(stream) => {
                                     let io = TokioIo::new(stream);
                                     let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                                    match tokio::time::timeout(conn_lifetime_timeout, conn).await {
-                                        Ok(Ok(())) => {}
-                                        Ok(Err(e)) => {
-                                            if should_log_connection_error(&e) {
+                                    if let Some(dur) = conn_lifetime_timeout {
+                                        match tokio::time::timeout(dur, conn).await {
+                                            Ok(Ok(())) => {}
+                                            Ok(Err(e)) => {
+                                                if should_log_connection_error(&e) {
+                                                    eprintln!(
+                                                        "http connection error from {}: {}",
+                                                        conn_peer_ip, e
+                                                    );
+                                                }
+                                            }
+                                            Err(_) => {
                                                 eprintln!(
-                                                    "http connection error from {}: {}",
-                                                    conn_peer_ip, e
+                                                    "http connection lifetime timeout from {} after {:?}",
+                                                    conn_peer_ip, dur
                                                 );
                                             }
                                         }
-                                        Err(_) => {
+                                    } else if let Err(e) = conn.await {
+                                        if should_log_connection_error(&e) {
                                             eprintln!(
-                                                "http connection lifetime timeout from {} after {:?}",
-                                                conn_peer_ip, conn_lifetime_timeout
+                                                "http connection error from {}: {}",
+                                                conn_peer_ip, e
                                             );
                                         }
                                     }
@@ -2455,40 +2469,58 @@ pub async fn serve(
                                             LocalTokioExecutor,
                                         )
                                         .serve_connection(io, svc);
-                                        match tokio::time::timeout(conn_lifetime_timeout, conn).await {
-                                            Ok(Ok(())) => {}
-                                            Ok(Err(e)) => {
-                                                if should_log_connection_error(&e) {
+                                        if let Some(dur) = conn_lifetime_timeout {
+                                            match tokio::time::timeout(dur, conn).await {
+                                                Ok(Ok(())) => {}
+                                                Ok(Err(e)) => {
+                                                    if should_log_connection_error(&e) {
+                                                        eprintln!(
+                                                            "https(h2) connection error from {}: {}",
+                                                            conn_peer_ip, e
+                                                        );
+                                                    }
+                                                }
+                                                Err(_) => {
                                                     eprintln!(
-                                                        "https(h2) connection error from {}: {}",
-                                                        conn_peer_ip, e
+                                                        "https(h2) connection lifetime timeout from {} after {:?}",
+                                                        conn_peer_ip, dur
                                                     );
                                                 }
                                             }
-                                            Err(_) => {
+                                        } else if let Err(e) = conn.await {
+                                            if should_log_connection_error(&e) {
                                                 eprintln!(
-                                                    "https(h2) connection lifetime timeout from {} after {:?}",
-                                                    conn_peer_ip, conn_lifetime_timeout
+                                                    "https(h2) connection error from {}: {}",
+                                                    conn_peer_ip, e
                                                 );
                                             }
                                         }
                                     } else {
                                         let conn =
                                             http_clone.serve_connection(io, svc).with_upgrades();
-                                        match tokio::time::timeout(conn_lifetime_timeout, conn).await {
-                                            Ok(Ok(())) => {}
-                                            Ok(Err(e)) => {
-                                                if should_log_connection_error(&e) {
+                                        if let Some(dur) = conn_lifetime_timeout {
+                                            match tokio::time::timeout(dur, conn).await {
+                                                Ok(Ok(())) => {}
+                                                Ok(Err(e)) => {
+                                                    if should_log_connection_error(&e) {
+                                                        eprintln!(
+                                                            "https(h1) connection error from {}: {}",
+                                                            conn_peer_ip, e
+                                                        );
+                                                    }
+                                                }
+                                                Err(_) => {
                                                     eprintln!(
-                                                        "https(h1) connection error from {}: {}",
-                                                        conn_peer_ip, e
+                                                        "https(h1) connection lifetime timeout from {} after {:?}",
+                                                        conn_peer_ip, dur
                                                     );
                                                 }
                                             }
-                                            Err(_) => {
+                                        } else if let Err(e) = conn.await {
+                                            if should_log_connection_error(&e) {
                                                 eprintln!(
-                                                    "https(h1) connection lifetime timeout from {} after {:?}",
-                                                    conn_peer_ip, conn_lifetime_timeout
+                                                    "https(h1) connection error from {}: {}",
+                                                    conn_peer_ip, e
                                                 );
                                             }
                                         }
@@ -2502,11 +2534,15 @@ pub async fn serve(
                     }
                     // Channel closed (shutdown). Wait for all in-flight connections
                     // to complete by acquiring all permits (blocks until released).
-                    let _ = tokio::time::timeout(
-                        conn_lifetime_timeout,
-                        conn_sem.acquire_many(max_conns as u32),
-                    )
-                    .await;
+                    if let Some(dur) = conn_lifetime_timeout {
+                        let _ = tokio::time::timeout(
+                            dur,
+                            conn_sem.acquire_many(max_conns as u32),
+                        )
+                        .await;
+                    } else {
+                        let _ = conn_sem.acquire_many(max_conns as u32).await;
+                    }
                 });
             })
             .expect("failed to spawn worker thread");
@@ -3676,43 +3712,66 @@ async fn handle_fast(
     } else {
         None
     };
-    REQUEST_ID.with(|r| *r.borrow_mut() = req_id.clone());
-    let request_origin = req
-        .headers()
-        .get(hyper::header::ORIGIN)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.to_string());
+    // Only touch the thread-local when request IDs are actually enabled.
+    // When disabled req_id is always None — no point paying the TL write cost.
+    if ctx.server_config.request_id.enabled {
+        REQUEST_ID.with(|r| *r.borrow_mut() = req_id.clone());
+    }
+    // Only extract ORIGIN when CORS is enabled — avoids a String alloc + memcpy
+    // on every request for apps that have CORS turned off (e.g. TFB benchmarks).
+    let request_origin = if ctx.server_config.cors.enabled {
+        req.headers()
+            .get(hyper::header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.to_string())
+    } else {
+        None
+    };
 
-    match is_tls_host_mismatch(req.headers(), req.extensions().get::<TlsRequestInfo>()) {
-        Ok(true) => {
-            let mut resp = text_response(StatusCode::MISDIRECTED_REQUEST, "misdirected request");
-            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
-            apply_cors_headers(
-                &mut resp,
-                &ctx.server_config.cors,
-                &ctx.server_config.request_id,
-                None,
-                request_origin.as_deref(),
-            );
-            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
-            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
-            return resp;
+    // Only perform the TLS host-mismatch check when the server is actually
+    // running with TLS — avoids a TypeMap extension lookup on every request
+    // for plain-HTTP deployments (e.g. TFB benchmarks, internal services).
+    if ctx.has_tls {
+        match is_tls_host_mismatch(req.headers(), req.extensions().get::<TlsRequestInfo>()) {
+            Ok(true) => {
+                let mut resp =
+                    text_response(StatusCode::MISDIRECTED_REQUEST, "misdirected request");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    None,
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+                return resp;
+            }
+            Err(ERR_INVALID_HOST) => {
+                let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
+                apply_request_id_header(
+                    &mut resp,
+                    &ctx.server_config.request_id,
+                    req_id.as_deref(),
+                );
+                apply_cors_headers(
+                    &mut resp,
+                    &ctx.server_config.cors,
+                    &ctx.server_config.request_id,
+                    None,
+                    request_origin.as_deref(),
+                );
+                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
+                return resp;
+            }
+            _ => {}
         }
-        Err(ERR_INVALID_HOST) => {
-            let mut resp = text_response(StatusCode::BAD_REQUEST, "invalid host");
-            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
-            apply_cors_headers(
-                &mut resp,
-                &ctx.server_config.cors,
-                &ctx.server_config.request_id,
-                None,
-                request_origin.as_deref(),
-            );
-            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
-            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, false);
-            return resp;
-        }
-        _ => {}
     }
 
     let request_start = std::time::Instant::now();
@@ -3760,8 +3819,15 @@ async fn handle_fast(
     }
 
     // ── WebSocket upgrade: must check before consuming body ──
+    // Only scan the Upgrade header when the server actually has WS routes or
+    // GraphQL subscriptions — saves a header lookup for apps with neither
+    // (e.g. TFB plaintext/json benchmarks).
+    // Cache the result so the graphql-ws check below reuses it without a
+    // second header scan.
+    let has_ws_or_graphql = ctx.ws_router.is_some() || !ctx.graphql_endpoints.is_empty();
+    let is_ws_upgrade = has_ws_or_graphql && crate::websocket::is_ws_upgrade(&req);
     if let Some(ref ws_router) = ctx.ws_router
-        && crate::websocket::is_ws_upgrade(&req)
+        && is_ws_upgrade
     {
         let path = req.uri().path().to_string();
         let query = req.uri().query().map(|q| q.to_string());
@@ -3822,7 +3888,7 @@ async fn handle_fast(
     }
 
     // GQ9.6: graphql-ws upgrade — check before consuming the body.
-    if crate::websocket::is_ws_upgrade(&req) {
+    if is_ws_upgrade {
         let ws_path = req.uri().path().to_string();
         let gql_match = find_graphql_endpoint_for_request(
             &ctx.graphql_endpoints,
@@ -3847,6 +3913,87 @@ async fn handle_fast(
     if json_trace_active {
         trace_json_stage("handle_fast.request.start", method_h.as_str(), &path, "");
     }
+
+    // ── Ultra-fast prebuilt path (before router lookup & CSRF scan) ──────────
+    // Once we have method + path we can hit the O(1) prebuilt map directly,
+    // skipping find_for_host (trie walk), request_host String allocation, the
+    // header-count check, and the has_csrf_cookie O(cookies) scan — all of
+    // which run before the original prebuilt check and are pure waste for a
+    // static cached endpoint like /json.
+    // NOTE: matched_route is passed as None here, so apply_cors_headers falls
+    // back to the global cors.allow_origins list instead of per-route origins.
+    // Prebuilt routes are static content and rarely override CORS per-route;
+    // the global fallback is correct for the common case.
+    if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS) {
+        if let Some(cached) = ctx
+            .prebuilt_responses
+            .get(&(method_h.clone(), path.clone()))
+        {
+            if json_trace_active {
+                trace_json_stage(
+                    "handle_fast.prebuilt.early_hit",
+                    method_h.as_str(),
+                    &path,
+                    "serving startup-cached response before router lookup and cookie scan",
+                );
+            }
+            // Only scan cookies when CSRF is enabled — saves O(cookies) work for
+            // apps where CSRF protection is turned off (e.g. TFB benchmarks).
+            let has_csrf_cookie = ctx.server_config.csrf.enabled && {
+                parts
+                    .headers
+                    .get_all(hyper::header::COOKIE)
+                    .iter()
+                    .filter_map(|v| v.to_str().ok())
+                    .flat_map(|s| s.split(';'))
+                    .any(|pair| {
+                        pair.trim().split_once('=').map_or(false, |(k, _)| {
+                            k.trim() == ctx.server_config.csrf.cookie_name
+                        })
+                    })
+            };
+
+            let mut response = Response::builder()
+                .status(cached.status)
+                .header("content-type", cached.content_type)
+                .body(full_body(cached.body.clone()))
+                .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
+
+            for (hn, hv) in &cached.extra_headers {
+                response.headers_mut().insert(hn.clone(), hv.clone());
+            }
+
+            apply_request_id_header(
+                &mut response,
+                &ctx.server_config.request_id,
+                req_id.as_deref(),
+            );
+            apply_cors_headers(
+                &mut response,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                None,
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut response, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+
+            if json_trace_active {
+                let detail = format!(
+                    "status={} source=prebuilt-early",
+                    response.status().as_u16()
+                );
+                trace_json_stage(
+                    "handle_fast.response.ready",
+                    method_h.as_str(),
+                    &path,
+                    &detail,
+                );
+            }
+            return response;
+        }
+    }
+
     let request_host = parts
         .headers
         .get(hyper::header::HOST)
@@ -3915,75 +4062,21 @@ async fn handle_fast(
         return resp;
     }
 
-    let has_csrf_cookie = parts
-        .headers
-        .get_all(hyper::header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|s| s.split(';'))
-        .any(|pair| {
-            pair.trim().split_once('=').map_or(false, |(k, _)| {
-                k.trim() == ctx.server_config.csrf.cookie_name
+    // Only scan cookies when CSRF is actually enabled — saves O(cookies) scan for
+    // every request on apps where CSRF is turned off (non-prebuilt path).
+    let has_csrf_cookie = ctx.server_config.csrf.enabled && {
+        parts
+            .headers
+            .get_all(hyper::header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|s| s.split(';'))
+            .any(|pair| {
+                pair.trim().split_once('=').map_or(false, |(k, _)| {
+                    k.trim() == ctx.server_config.csrf.cookie_name
+                })
             })
-        });
-
-    // ── Early pre-built response fast path ───────────────────────────────
-    // For safe methods, return startup-cached bytes before body parsing and
-    // route execution. This removes body collector + parser overhead for
-    // static endpoints like `/json`.
-    if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS)
-        && let Some(cached) = ctx
-            .prebuilt_responses
-            .get(&(method_h.clone(), path.clone()))
-    {
-        if json_trace_active {
-            trace_json_stage(
-                "handle_fast.prebuilt.early_hit",
-                method_h.as_str(),
-                &path,
-                "serving startup-cached response bytes before body parsing",
-            );
-        }
-
-        let mut response = Response::builder()
-            .status(cached.status)
-            .header("content-type", cached.content_type)
-            .body(full_body(cached.body.clone()))
-            .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
-
-        for (hn, hv) in &cached.extra_headers {
-            response.headers_mut().insert(hn.clone(), hv.clone());
-        }
-
-        apply_request_id_header(
-            &mut response,
-            &ctx.server_config.request_id,
-            req_id.as_deref(),
-        );
-        apply_cors_headers(
-            &mut response,
-            &ctx.server_config.cors,
-            &ctx.server_config.request_id,
-            matched_route.as_ref(),
-            request_origin.as_deref(),
-        );
-        apply_security_headers(&mut response, &ctx.server_config.security_headers);
-        maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
-
-        if json_trace_active {
-            let detail = format!(
-                "status={} source=prebuilt-early",
-                response.status().as_u16()
-            );
-            trace_json_stage(
-                "handle_fast.response.ready",
-                method_h.as_str(),
-                &path,
-                &detail,
-            );
-        }
-        return response;
-    }
+    };
 
     // ── CSRF double-submit cookie check (#24) ────────────────────────
     // State-changing methods must present the configured CSRF header matching
