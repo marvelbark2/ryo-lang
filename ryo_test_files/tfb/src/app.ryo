@@ -2,7 +2,7 @@ import { random_int, min, max } from "std/math"
 
 config database {
   driver: "postgres"
-  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database/hello_world"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@tfb-database:5432/hello_world"
 }
 
 
@@ -75,8 +75,6 @@ server {
   state {
     MaxRows = 10000
   }
-
-
 
   get prebuilt "/plaintext" {
     headers {

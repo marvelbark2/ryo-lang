@@ -95,6 +95,11 @@ struct ServerContext {
     /// True when the server was started with a TLS configuration — gates the
     /// per-request TLS host-mismatch extension lookup in handle_fast.
     has_tls: bool,
+    /// When true, per-request RED metrics (latency + status counters) are
+    /// recorded.  Enabled only when the admin server is active (`--admin` flag
+    /// or `admin_port` configured).  Off by default to eliminate Instant::now()
+    /// and 3 atomic writes from the hot path.
+    metrics_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -229,9 +234,6 @@ struct PrebuiltResponse {
 /// as they have no in-flight connections (no fixed sleep).
 const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Maximum concurrent TCP connections per worker thread.
-const MAX_CONNS_PER_WORKER: usize = 1024;
-
 /// Worker-thread multiplier.  Defaults to 1 (one worker per CPU core) so
 /// that `ryo serve` with no config behaves like bare hyper — no extra
 /// threads unless the operator explicitly sets `worker_multiplier` in the
@@ -249,10 +251,6 @@ const MAX_REQUEST_BODY_SIZE: usize = 1_048_576;
 /// large request bursts on a single socket. A too-small cap causes read-side
 /// failures and throughput collapse under otherwise healthy load.
 const HTTP1_MAX_BUF_SIZE: usize = 2 * 1024 * 1024;
-
-/// Per-request processing timeout.  If a route handler takes longer,
-/// the response is 504 Gateway Timeout.
-const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Timeout for reading the full request body.
 /// Protects against slow-loris / trickle attacks.
@@ -343,12 +341,13 @@ struct ServerConfig {
     port: Option<u16>,
     worker_multiplier: usize,
     max_request_body_size: usize,
-    request_timeout_ms: u64,
+    request_timeout_ms: Option<u64>,
     body_read_timeout_ms: u64,
     max_header_count: usize,
     conn_lifetime_timeout_ms: Option<u64>,
     max_conns_total: usize,
-    max_conns_per_worker: usize,
+    /// `None` = no per-worker cap; semaphore sized to `max_conns_total` for drain tracking only.
+    max_conns_per_worker: Option<usize>,
     max_conns_per_ip: Option<usize>,
     rate_limit: ServerRateLimitConfig,
     cors: ServerCorsConfig,
@@ -367,14 +366,17 @@ impl Default for ServerConfig {
             port: None,
             worker_multiplier: WORKER_MULTIPLIER,
             max_request_body_size: MAX_REQUEST_BODY_SIZE,
-            request_timeout_ms: REQUEST_TIMEOUT.as_millis() as u64,
+            // No request timeout by default — avoids tokio::time::timeout overhead on
+            // every request.  Set `request_timeout` in your server block to enable.
+            request_timeout_ms: None,
             body_read_timeout_ms: BODY_READ_TIMEOUT.as_millis() as u64,
             max_header_count: MAX_HEADER_COUNT,
             // No connection lifetime timeout by default — behaves like bare hyper.
             // Set `conn_lifetime_timeout` in your server block to enable it.
             conn_lifetime_timeout_ms: None,
             max_conns_total: MAX_TOTAL_CONNECTIONS,
-            max_conns_per_worker: MAX_CONNS_PER_WORKER,
+            // None = unlimited per-worker; semaphore is sized to max_conns_total for drain.
+            max_conns_per_worker: None,
             // Disabled by default — enable via `max_conns_per_ip: 256` (or any non-zero value).
             max_conns_per_ip: None,
             rate_limit: ServerRateLimitConfig {
@@ -443,8 +445,9 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
-    fn request_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.request_timeout_ms)
+    fn request_timeout(&self) -> Option<std::time::Duration> {
+        self.request_timeout_ms
+            .map(std::time::Duration::from_millis)
     }
 
     fn body_read_timeout(&self) -> std::time::Duration {
@@ -700,8 +703,9 @@ fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> {
                     ensure_range(key, config.max_header_count, 8usize, 1024usize)?;
                 }
                 "request_timeout" => {
-                    config.request_timeout_ms = parse_duration_value(value, key)?;
-                    ensure_range(key, config.request_timeout_ms, 100u64, 600_000u64)?;
+                    let ms = parse_duration_value(value, key)?;
+                    ensure_range(key, ms, 100u64, 600_000u64)?;
+                    config.request_timeout_ms = Some(ms);
                 }
                 "body_read_timeout" => {
                     config.body_read_timeout_ms = parse_duration_value(value, key)?;
@@ -717,8 +721,9 @@ fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> {
                     ensure_range(key, config.max_conns_total, 16usize, 1_000_000usize)?;
                 }
                 "max_conns_per_worker" => {
-                    config.max_conns_per_worker = parse_usize_value(value, key)?;
-                    ensure_range(key, config.max_conns_per_worker, 16usize, 65_536usize)?;
+                    let cap = parse_usize_value(value, key)?;
+                    ensure_range(key, cap, 16usize, 65_536usize)?;
+                    config.max_conns_per_worker = Some(cap);
                 }
                 "max_conns_per_ip" => {
                     let raw = parse_usize_value(value, key)?;
@@ -1357,7 +1362,7 @@ impl RateLimiter {
 /// Tracks active connections globally and per-IP for back-pressure.
 struct ConnectionTracker {
     total: std::sync::atomic::AtomicUsize,
-    per_ip: std::sync::Mutex<HashMap<std::net::IpAddr, usize>>,
+    per_ip: Option<std::sync::Mutex<HashMap<std::net::IpAddr, usize>>>,
     max_total: usize,
     max_per_ip: Option<usize>,
 }
@@ -1366,7 +1371,7 @@ impl ConnectionTracker {
     fn new(max_total: usize, max_per_ip: Option<usize>) -> Self {
         Self {
             total: std::sync::atomic::AtomicUsize::new(0),
-            per_ip: std::sync::Mutex::new(HashMap::new()),
+            per_ip: max_per_ip.map(|_| std::sync::Mutex::new(HashMap::new())),
             max_total,
             max_per_ip,
         }
@@ -1374,11 +1379,29 @@ impl ConnectionTracker {
 
     /// Try to admit a connection. Returns false if limits exceeded.
     fn try_admit(&self, ip: std::net::IpAddr) -> bool {
+        // Fast path: when per-IP limiting is disabled, avoid the mutex and
+        // HashMap entirely and rely on a lock-free global connection cap.
+        if self.max_per_ip.is_none() {
+            return self
+                .total
+                .fetch_update(
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                    |current| (current < self.max_total).then_some(current + 1),
+                )
+                .is_ok();
+        }
+
+        let mut per_ip = self
+            .per_ip
+            .as_ref()
+            .expect("per-IP tracker missing while max_conns_per_ip is enabled")
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let current = self.total.load(std::sync::atomic::Ordering::Relaxed);
         if current >= self.max_total {
             return false;
         }
-        let mut per_ip = self.per_ip.lock().unwrap_or_else(|e| e.into_inner());
         let count = per_ip.entry(ip).or_insert(0);
         if let Some(max_per_ip) = self.max_per_ip
             && *count >= max_per_ip
@@ -1395,7 +1418,10 @@ impl ConnectionTracker {
     fn release(&self, ip: std::net::IpAddr) {
         self.total
             .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        let mut per_ip = self.per_ip.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(per_ip) = &self.per_ip else {
+            return;
+        };
+        let mut per_ip = per_ip.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(count) = per_ip.get_mut(&ip) {
             *count = count.saturating_sub(1);
             if *count == 0 {
@@ -1448,6 +1474,204 @@ fn raise_fd_limit(verbose: bool) {
         }
     }
 }
+
+fn bind_worker_listeners(
+    addr: SocketAddr,
+    num_workers: usize,
+    verbose: bool,
+) -> std::io::Result<Vec<std::net::TcpListener>> {
+    if num_workers == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "num_workers must be > 0",
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        match bind_reuseport_listeners(addr, num_workers) {
+            Ok(listeners) => return Ok(listeners),
+            Err(e) => {
+                if verbose {
+                    eprintln!(
+                        "[server] SO_REUSEPORT unavailable ({e}); falling back to shared listener clones"
+                    );
+                }
+            }
+        }
+    }
+
+    bind_cloned_listeners(addr, num_workers)
+}
+
+fn bind_cloned_listeners(
+    addr: SocketAddr,
+    num_workers: usize,
+) -> std::io::Result<Vec<std::net::TcpListener>> {
+    let base = std::net::TcpListener::bind(addr)?;
+    base.set_nonblocking(true)?;
+
+    let mut listeners = Vec::with_capacity(num_workers);
+    for _ in 1..num_workers {
+        listeners.push(base.try_clone()?);
+    }
+    listeners.push(base);
+    Ok(listeners)
+}
+
+#[cfg(unix)]
+fn bind_reuseport_listeners(
+    addr: SocketAddr,
+    num_workers: usize,
+) -> std::io::Result<Vec<std::net::TcpListener>> {
+    let mut listeners = Vec::with_capacity(num_workers);
+    for _ in 0..num_workers {
+        listeners.push(bind_one_reuseport_listener(addr)?);
+    }
+    Ok(listeners)
+}
+
+#[cfg(unix)]
+fn bind_one_reuseport_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    use std::os::fd::FromRawFd;
+
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            unsafe {
+                libc::close(self.0);
+            }
+        }
+    }
+
+    let domain = match addr {
+        SocketAddr::V4(_) => libc::AF_INET,
+        SocketAddr::V6(_) => libc::AF_INET6,
+    };
+    let fd = unsafe { libc::socket(domain, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let guard = FdGuard(fd);
+
+    let one: libc::c_int = 1;
+    let set_opt = |level: libc::c_int, name: libc::c_int| -> std::io::Result<()> {
+        let rc = unsafe {
+            libc::setsockopt(
+                fd,
+                level,
+                name,
+                (&one as *const libc::c_int).cast::<libc::c_void>(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    };
+
+    set_opt(libc::SOL_SOCKET, libc::SO_REUSEADDR)?;
+    set_opt(libc::SOL_SOCKET, libc::SO_REUSEPORT)?;
+
+    match addr {
+        SocketAddr::V4(addr4) => {
+            let mut raw: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+            raw.sin_family = libc::AF_INET as libc::sa_family_t;
+            set_sockaddr_in_len(&mut raw);
+            raw.sin_port = addr4.port().to_be();
+            raw.sin_addr = libc::in_addr {
+                s_addr: u32::from_ne_bytes(addr4.ip().octets()).to_be(),
+            };
+            let rc = unsafe {
+                libc::bind(
+                    fd,
+                    (&raw as *const libc::sockaddr_in).cast::<libc::sockaddr>(),
+                    std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+                )
+            };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        SocketAddr::V6(addr6) => {
+            let mut raw: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+            raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            set_sockaddr_in6_len(&mut raw);
+            raw.sin6_port = addr6.port().to_be();
+            raw.sin6_flowinfo = addr6.flowinfo();
+            raw.sin6_scope_id = addr6.scope_id();
+            raw.sin6_addr = libc::in6_addr {
+                s6_addr: addr6.ip().octets(),
+            };
+            let rc = unsafe {
+                libc::bind(
+                    fd,
+                    (&raw as *const libc::sockaddr_in6).cast::<libc::sockaddr>(),
+                    std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+                )
+            };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+
+    let rc = unsafe { libc::listen(fd, libc::SOMAXCONN) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
+    std::mem::forget(guard);
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+fn set_sockaddr_in_len(addr: &mut libc::sockaddr_in) {
+    addr.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+)))]
+fn set_sockaddr_in_len(_: &mut libc::sockaddr_in) {}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+fn set_sockaddr_in6_len(addr: &mut libc::sockaddr_in6) {
+    addr.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+)))]
+fn set_sockaddr_in6_len(_: &mut libc::sockaddr_in6) {}
 
 pub async fn serve(
     program: Arc<Program>,
@@ -2136,6 +2360,7 @@ pub async fn serve(
         graphql_bridge,
         blocking_route_spans,
         has_tls: tls_state.is_some(),
+        metrics_enabled: options.admin_port.is_some(),
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -2151,9 +2376,18 @@ pub async fn serve(
         ryo_runtime::scheduler::start(schedule, shared, event_bus.clone());
     }
 
-    let listener = TcpListener::bind(addr).await?;
-    let scheme = if tls_state.is_some() { "https" } else { "http" };
+    // ── Multi-core reactor ─────────────────────────────────────────────
+    // Spawn N worker threads (one per CPU core), each with a dedicated
+    // single-threaded tokio runtime + LocalSet.  Each worker owns its own
+    // listening socket (SO_REUSEPORT when available), accepts directly,
+    // and handles requests locally — no cross-thread socket dispatch path.
+    let num_cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let num_workers = (num_cores * ctx.server_config.worker_multiplier).max(1);
+    let worker_listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
 
+    let scheme = if tls_state.is_some() { "https" } else { "http" };
     if use_jit {
         println!("Listening on {scheme}://{} (JIT)", addr);
     } else {
@@ -2185,10 +2419,7 @@ pub async fn serve(
             // Build info object: { addr, workers, pid }
             let mut info_map: HashMap<ryo_value::value::RcStr, Value> = HashMap::new();
             info_map.insert(Arc::from("addr"), Value::str(&addr.to_string()));
-            let num_cpus = std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(4);
-            info_map.insert(Arc::from("workers"), Value::number(num_cpus as f64));
+            info_map.insert(Arc::from("workers"), Value::number(num_workers as f64));
             info_map.insert(Arc::from("pid"), Value::number(std::process::id() as f64));
             listen_exec.env_set(param_name, Value::map(info_map));
         }
@@ -2196,17 +2427,6 @@ pub async fn serve(
             eprintln!("[lifecycle] on listening handler error (non-fatal): {}", e);
         }
     }
-
-    // ── Multi-core reactor ─────────────────────────────────────────────
-    // Spawn N worker threads (one per CPU core), each with a dedicated
-    // single-threaded tokio runtime + LocalSet.  The main thread runs the
-    // accept loop and distributes TcpStreams round-robin via channels.
-    // This keeps Executor (!Send / Rc-based) on a single thread while
-    // spreading load across all cores.
-    let num_cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    let num_workers = num_cores * ctx.server_config.worker_multiplier;
 
     // ── Pretty startup log to stdout ──────────────────────────────
     if options.verbose {
@@ -2245,22 +2465,46 @@ pub async fn serve(
             prebuilt_routes,
         });
     }
-    // Channels carry (TcpStream, peer IpAddr).
-    let mut worker_txs: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, std::net::IpAddr)>> =
-        Vec::with_capacity(num_workers);
+
+    // ── Shutdown signal ──────────────────────────────────────────────
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let shutdown_verbose = options.verbose;
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            let mut sigterm =
+                signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {},
+                _ = sigterm.recv() => {},
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            tokio::signal::ctrl_c().await.ok();
+        }
+
+        if shutdown_verbose {
+            eprintln!("\nShutdown signal received, draining connections...");
+        }
+        // Mark readiness as false so /readyz returns 503 during drain (#41).
+        ryo_runtime::metrics::set_shutting_down();
+        let _ = shutdown_tx.send(true);
+    });
+
     let mut worker_handles: Vec<std::thread::JoinHandle<()>> = Vec::with_capacity(num_workers);
     let mut worker_ready_rxs: Vec<tokio::sync::oneshot::Receiver<Result<(), String>>> =
         Vec::with_capacity(num_workers);
 
-    for worker_id in 0..num_workers {
-        let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, std::net::IpAddr)>(1024);
-        worker_txs.push(tx);
+    for (worker_id, worker_listener) in worker_listeners.into_iter().enumerate() {
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         worker_ready_rxs.push(ready_rx);
 
         let ctx = ctx.clone();
         let event_bus = event_bus.clone();
         let tls_state = tls_state.clone();
+        let mut shutdown_rx = shutdown_rx.clone();
 
         let handle = std::thread::Builder::new()
             .name(format!("ryo-worker-{worker_id}"))
@@ -2272,173 +2516,223 @@ pub async fn serve(
 
                 let local = tokio::task::LocalSet::new();
                 local.block_on(&rt, async move {
-                    let worker_warmup = ryo_db::postgres::warmup_pg_worker_thread().await;
-                    let warmup_ok = worker_warmup.is_ok();
-                    let _ = ready_tx.send(worker_warmup);
-                    if !warmup_ok {
+                    let listener = match TcpListener::from_std(worker_listener) {
+                        Ok(l) => l,
+                        Err(e) => {
+                            let _ = ready_tx.send(Err(format!(
+                                "worker listener init failed on worker {worker_id}: {e}"
+                            )));
+                            return;
+                        }
+                    };
+
+                    if let Err(e) = ryo_db::postgres::warmup_pg_worker_thread().await {
+                        let _ = ready_tx.send(Err(e));
                         return;
                     }
+                    let _ = ready_tx.send(Ok(()));
 
-                    let mut rx = rx;
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
                     http.keep_alive(true)
                         .max_buf_size(HTTP1_MAX_BUF_SIZE)
                         .pipeline_flush(true);
 
-                    let max_conns = ctx.server_config.max_conns_per_worker;
-                    // Per-worker semaphore: limits concurrent connections
-                    // to prevent fd exhaustion under sustained load.
-                    let conn_sem = std::sync::Arc::new(tokio::sync::Semaphore::new(max_conns));
+                    // Per-worker semaphore: enforces optional per-worker cap and
+                    // tracks in-flight connections for graceful drain on shutdown.
+                    // When max_conns_per_worker is None, size to the global total —
+                    // the global conn_tracker is the real gate, so try_acquire always
+                    // succeeds under normal operation.
+                    let max_conns_cap = ctx
+                        .server_config
+                        .max_conns_per_worker
+                        .unwrap_or(ctx.server_config.max_conns_total);
+                    let conn_sem =
+                        std::sync::Arc::new(tokio::sync::Semaphore::new(max_conns_cap));
 
-                    while let Some((std_stream, peer_ip)) = rx.recv().await {
-                        let permit = match conn_sem.clone().try_acquire_owned() {
-                            Ok(p) => p,
-                            Err(_) => {
-                                // At capacity — drop the TCP stream immediately.
-                                // The client sees a connection-reset and retries.
-                                ctx.conn_tracker.release(peer_ip);
-                                drop(std_stream);
-                                continue;
+                    loop {
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                break;
                             }
-                        };
-
-                        // Re-register with THIS worker's IO driver so async
-                        // reads/writes wake up the correct reactor.
-                        let stream = match TcpStream::from_std(std_stream) {
-                            Ok(s) => s,
-                            Err(e) => {
-                                ctx.conn_tracker.release(peer_ip);
-                                eprintln!("worker: from_std failed: {e}");
-                                continue;
-                            }
-                        };
-                        let _ = stream.set_nodelay(true);
-
-                        enum AcceptedTransport {
-                            Plain(TcpStream),
-                            Tls(tokio_rustls::server::TlsStream<TcpStream>),
-                        }
-
-                        let (accepted_transport, tls_request_info, negotiated_http2) =
-                            if let Some(tls_state) = tls_state.as_ref() {
-                                let acceptor = tls_state.acceptor();
-                                match crate::tls::accept_with_meta(&acceptor, stream).await {
-                                    Ok((tls_stream, handshake_meta)) => {
-                                        let tls_request_info = TlsRequestInfo {
-                                            sni: handshake_meta.sni,
-                                            reject_sni_host_mismatch: tls_state
-                                                .reject_sni_host_mismatch(),
-                                        };
-                                        (
-                                            AcceptedTransport::Tls(tls_stream),
-                                            Some(tls_request_info),
-                                            handshake_meta.alpn.as_deref() == Some("h2"),
-                                        )
-                                    }
+                            result = listener.accept() => {
+                                let (stream, peer_addr) = match result {
+                                    Ok(v) => v,
                                     Err(e) => {
-                                        ctx.conn_tracker.release(peer_ip);
-                                        eprintln!("tls accept failed: {e}");
-                                        drop(permit);
+                                        eprintln!("worker accept error: {e}");
+                                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                                         continue;
                                     }
-                                }
-                            } else {
-                                (AcceptedTransport::Plain(stream), None, false)
-                            };
+                                };
 
-                        let ctx = ctx.clone();
-                        let event_bus = event_bus.clone();
-                        let conn_tracker = ctx.conn_tracker.clone();
-                        let conn_peer_ip = peer_ip;
-                        let tls_request_info_for_service = tls_request_info.clone();
+                                let peer_ip = peer_addr.ip();
 
-                        let svc = service_fn(move |mut req: Request<Incoming>| {
-                            let ctx = ctx.clone();
-                            let event_bus = event_bus.clone();
-                            // Inject peer IP into request extensions for rate limiting.
-                            req.extensions_mut().insert(conn_peer_ip);
-                            if let Some(tls_request_info) = tls_request_info_for_service.clone() {
-                                req.extensions_mut().insert(tls_request_info);
-                            }
-                            async move {
-                                // ── Per-request rate limit check ──
-                                if let Some(ref limiter) = ctx.rate_limiter
-                                    && !limiter.check(conn_peer_ip)
-                                {
-                                    let mut resp = Response::builder()
-                                        .status(StatusCode::TOO_MANY_REQUESTS)
-                                        .header(
-                                            "retry-after",
-                                            (ctx.server_config.rate_limit.window_ms / 1000)
-                                                .max(1)
-                                                .to_string(),
-                                        )
-                                        .header("content-type", "text/plain; charset=utf-8")
-                                        .body(full_body(Bytes::from("Rate limit exceeded")))
-                                        .unwrap_or_else(|_| {
-                                            Response::new(full_body(Bytes::from(
-                                                "Rate limit exceeded",
-                                            )))
-                                        });
-                                    apply_security_headers(
-                                        &mut resp,
-                                        &ctx.server_config.security_headers,
-                                    );
-                                    return Ok::<_, Infallible>(resp);
+                                // ── Global + per-IP connection limit (#18, #19) ──
+                                if !ctx.conn_tracker.try_admit(peer_ip) {
+                                    drop(stream);
+                                    continue;
                                 }
 
-                                let req_start = std::time::Instant::now();
-                                let result = AssertUnwindSafe(async {
-                                    match tokio::time::timeout(
-                                        ctx.server_config.request_timeout(),
-                                        handle_fast(&ctx, event_bus, req),
-                                    )
-                                    .await
-                                    {
-                                        Ok(resp) => resp,
-                                        Err(_) => text_response(
-                                            StatusCode::GATEWAY_TIMEOUT,
-                                            "Request timed out",
-                                        ),
-                                    }
-                                })
-                                .catch_unwind()
-                                .await;
-                                let response = match result {
-                                    Ok(resp) => resp,
+                                let permit = match conn_sem.clone().try_acquire_owned() {
+                                    Ok(p) => p,
                                     Err(_) => {
-                                        eprintln!(
-                                            "Panic caught in request handler — returning 500"
-                                        );
-                                        // Increment panic counter (#45).
-                                        ryo_runtime::metrics::record_panic();
-                                        text_response(
-                                            StatusCode::INTERNAL_SERVER_ERROR,
-                                            "Internal Server Error",
-                                        )
+                                        // Per-worker cap hit (only when explicitly configured).
+                                        ctx.conn_tracker.release(peer_ip);
+                                        drop(stream);
+                                        continue;
                                     }
                                 };
-                                // #38 — record RED metrics for ALL paths (timeouts,
-                                // panics, OPTIONS, streaming, early returns, etc.).
-                                ryo_runtime::metrics::record_request(
-                                    req_start.elapsed(),
-                                    response.status().as_u16(),
-                                );
-                                Ok::<_, Infallible>(response)
-                            }
-                        });
 
-                        let http_clone = http.clone();
-                        tokio::task::spawn_local(async move {
-                            match accepted_transport {
-                                AcceptedTransport::Plain(stream) => {
-                                    let io = TokioIo::new(stream);
-                                    let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                                    if let Some(dur) = conn_lifetime_timeout {
-                                        match tokio::time::timeout(dur, conn).await {
-                                            Ok(Ok(())) => {}
-                                            Ok(Err(e)) => {
+                                let _ = stream.set_nodelay(true);
+
+                                enum AcceptedTransport {
+                                    Plain(TcpStream),
+                                    Tls(tokio_rustls::server::TlsStream<TcpStream>),
+                                }
+
+                                let (accepted_transport, tls_request_info, negotiated_http2) =
+                                    if let Some(tls_state) = tls_state.as_ref() {
+                                        let acceptor = tls_state.acceptor();
+                                        match crate::tls::accept_with_meta(&acceptor, stream).await {
+                                            Ok((tls_stream, handshake_meta)) => {
+                                                let tls_request_info = TlsRequestInfo {
+                                                    sni: handshake_meta.sni,
+                                                    reject_sni_host_mismatch: tls_state
+                                                        .reject_sni_host_mismatch(),
+                                                };
+                                                (
+                                                    AcceptedTransport::Tls(tls_stream),
+                                                    Some(tls_request_info),
+                                                    handshake_meta.alpn.as_deref() == Some("h2"),
+                                                )
+                                            }
+                                            Err(e) => {
+                                                ctx.conn_tracker.release(peer_ip);
+                                                eprintln!("tls accept failed: {e}");
+                                                drop(permit);
+                                                continue;
+                                            }
+                                        }
+                                    } else {
+                                        (AcceptedTransport::Plain(stream), None, false)
+                                    };
+
+                                let ctx = ctx.clone();
+                                let event_bus = event_bus.clone();
+                                let conn_tracker = ctx.conn_tracker.clone();
+                                let conn_peer_ip = peer_ip;
+                                let tls_request_info_for_service = tls_request_info.clone();
+
+                                let svc = service_fn(move |mut req: Request<Incoming>| {
+                                    let ctx = ctx.clone();
+                                    let event_bus = event_bus.clone();
+                                    // Inject peer IP into request extensions for rate limiting.
+                                    req.extensions_mut().insert(conn_peer_ip);
+                                    if let Some(tls_request_info) = tls_request_info_for_service.clone() {
+                                        req.extensions_mut().insert(tls_request_info);
+                                    }
+                                    async move {
+                                        // ── Per-request rate limit check ──
+                                        if let Some(ref limiter) = ctx.rate_limiter
+                                            && !limiter.check(conn_peer_ip)
+                                        {
+                                            let mut resp = Response::builder()
+                                                .status(StatusCode::TOO_MANY_REQUESTS)
+                                                .header(
+                                                    "retry-after",
+                                                    (ctx.server_config.rate_limit.window_ms / 1000)
+                                                        .max(1)
+                                                        .to_string(),
+                                                )
+                                                .header("content-type", "text/plain; charset=utf-8")
+                                                .body(full_body(Bytes::from("Rate limit exceeded")))
+                                                .unwrap_or_else(|_| {
+                                                    Response::new(full_body(Bytes::from(
+                                                        "Rate limit exceeded",
+                                                    )))
+                                                });
+                                            apply_security_headers(
+                                                &mut resp,
+                                                &ctx.server_config.security_headers,
+                                            );
+                                            return Ok::<_, Infallible>(resp);
+                                        }
+
+                                        let req_start = if ctx.metrics_enabled {
+                                            Some(std::time::Instant::now())
+                                        } else {
+                                            None
+                                        };
+                                        let result = AssertUnwindSafe(async {
+                                            if let Some(timeout) = ctx.server_config.request_timeout() {
+                                                match tokio::time::timeout(
+                                                    timeout,
+                                                    handle_fast(&ctx, event_bus, req),
+                                                )
+                                                .await
+                                                {
+                                                    Ok(resp) => resp,
+                                                    Err(_) => text_response(
+                                                        StatusCode::GATEWAY_TIMEOUT,
+                                                        "Request timed out",
+                                                    ),
+                                                }
+                                            } else {
+                                                handle_fast(&ctx, event_bus, req).await
+                                            }
+                                        })
+                                        .catch_unwind()
+                                        .await;
+                                        let response = match result {
+                                            Ok(resp) => resp,
+                                            Err(_) => {
+                                                eprintln!(
+                                                    "Panic caught in request handler — returning 500"
+                                                );
+                                                // Increment panic counter (#45).
+                                                ryo_runtime::metrics::record_panic();
+                                                text_response(
+                                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                                    "Internal Server Error",
+                                                )
+                                            }
+                                        };
+                                        // Record RED metrics only when admin/metrics is enabled.
+                                        if let Some(start) = req_start {
+                                            ryo_runtime::metrics::record_request(
+                                                start.elapsed(),
+                                                response.status().as_u16(),
+                                            );
+                                        }
+                                        Ok::<_, Infallible>(response)
+                                    }
+                                });
+
+                                let http_clone = http.clone();
+                                tokio::task::spawn_local(async move {
+                                    match accepted_transport {
+                                        AcceptedTransport::Plain(stream) => {
+                                            let io = TokioIo::new(stream);
+                                            let conn = http_clone.serve_connection(io, svc).with_upgrades();
+                                            if let Some(dur) = conn_lifetime_timeout {
+                                                match tokio::time::timeout(dur, conn).await {
+                                                    Ok(Ok(())) => {}
+                                                    Ok(Err(e)) => {
+                                                        if should_log_connection_error(&e) {
+                                                            eprintln!(
+                                                                "http connection error from {}: {}",
+                                                                conn_peer_ip, e
+                                                            );
+                                                        }
+                                                    }
+                                                    Err(_) => {
+                                                        eprintln!(
+                                                            "http connection lifetime timeout from {} after {:?}",
+                                                            conn_peer_ip, dur
+                                                        );
+                                                    }
+                                                }
+                                            } else if let Err(e) = conn.await {
                                                 if should_log_connection_error(&e) {
                                                     eprintln!(
                                                         "http connection error from {}: {}",
@@ -2446,33 +2740,33 @@ pub async fn serve(
                                                     );
                                                 }
                                             }
-                                            Err(_) => {
-                                                eprintln!(
-                                                    "http connection lifetime timeout from {} after {:?}",
-                                                    conn_peer_ip, dur
-                                                );
-                                            }
                                         }
-                                    } else if let Err(e) = conn.await {
-                                        if should_log_connection_error(&e) {
-                                            eprintln!(
-                                                "http connection error from {}: {}",
-                                                conn_peer_ip, e
-                                            );
-                                        }
-                                    }
-                                }
-                                AcceptedTransport::Tls(stream) => {
-                                    let io = TokioIo::new(stream);
-                                    if negotiated_http2 {
-                                        let conn = hyper::server::conn::http2::Builder::new(
-                                            LocalTokioExecutor,
-                                        )
-                                        .serve_connection(io, svc);
-                                        if let Some(dur) = conn_lifetime_timeout {
-                                            match tokio::time::timeout(dur, conn).await {
-                                                Ok(Ok(())) => {}
-                                                Ok(Err(e)) => {
+                                        AcceptedTransport::Tls(stream) => {
+                                            let io = TokioIo::new(stream);
+                                            if negotiated_http2 {
+                                                let conn = hyper::server::conn::http2::Builder::new(
+                                                    LocalTokioExecutor,
+                                                )
+                                                .serve_connection(io, svc);
+                                                if let Some(dur) = conn_lifetime_timeout {
+                                                    match tokio::time::timeout(dur, conn).await {
+                                                        Ok(Ok(())) => {}
+                                                        Ok(Err(e)) => {
+                                                            if should_log_connection_error(&e) {
+                                                                eprintln!(
+                                                                    "https(h2) connection error from {}: {}",
+                                                                    conn_peer_ip, e
+                                                                );
+                                                            }
+                                                        }
+                                                        Err(_) => {
+                                                            eprintln!(
+                                                                "https(h2) connection lifetime timeout from {} after {:?}",
+                                                                conn_peer_ip, dur
+                                                            );
+                                                        }
+                                                    }
+                                                } else if let Err(e) = conn.await {
                                                     if should_log_connection_error(&e) {
                                                         eprintln!(
                                                             "https(h2) connection error from {}: {}",
@@ -2480,28 +2774,28 @@ pub async fn serve(
                                                         );
                                                     }
                                                 }
-                                                Err(_) => {
-                                                    eprintln!(
-                                                        "https(h2) connection lifetime timeout from {} after {:?}",
-                                                        conn_peer_ip, dur
-                                                    );
-                                                }
-                                            }
-                                        } else if let Err(e) = conn.await {
-                                            if should_log_connection_error(&e) {
-                                                eprintln!(
-                                                    "https(h2) connection error from {}: {}",
-                                                    conn_peer_ip, e
-                                                );
-                                            }
-                                        }
-                                    } else {
-                                        let conn =
-                                            http_clone.serve_connection(io, svc).with_upgrades();
-                                        if let Some(dur) = conn_lifetime_timeout {
-                                            match tokio::time::timeout(dur, conn).await {
-                                                Ok(Ok(())) => {}
-                                                Ok(Err(e)) => {
+                                            } else {
+                                                let conn =
+                                                    http_clone.serve_connection(io, svc).with_upgrades();
+                                                if let Some(dur) = conn_lifetime_timeout {
+                                                    match tokio::time::timeout(dur, conn).await {
+                                                        Ok(Ok(())) => {}
+                                                        Ok(Err(e)) => {
+                                                            if should_log_connection_error(&e) {
+                                                                eprintln!(
+                                                                    "https(h1) connection error from {}: {}",
+                                                                    conn_peer_ip, e
+                                                                );
+                                                            }
+                                                        }
+                                                        Err(_) => {
+                                                            eprintln!(
+                                                                "https(h1) connection lifetime timeout from {} after {:?}",
+                                                                conn_peer_ip, dur
+                                                            );
+                                                        }
+                                                    }
+                                                } else if let Err(e) = conn.await {
                                                     if should_log_connection_error(&e) {
                                                         eprintln!(
                                                             "https(h1) connection error from {}: {}",
@@ -2509,40 +2803,25 @@ pub async fn serve(
                                                         );
                                                     }
                                                 }
-                                                Err(_) => {
-                                                    eprintln!(
-                                                        "https(h1) connection lifetime timeout from {} after {:?}",
-                                                        conn_peer_ip, dur
-                                                    );
-                                                }
-                                            }
-                                        } else if let Err(e) = conn.await {
-                                            if should_log_connection_error(&e) {
-                                                eprintln!(
-                                                    "https(h1) connection error from {}: {}",
-                                                    conn_peer_ip, e
-                                                );
                                             }
                                         }
                                     }
-                                }
+                                    // Release connection tracking slot + semaphore permit.
+                                    conn_tracker.release(conn_peer_ip);
+                                    drop(permit);
+                                });
                             }
-                            // Release connection tracking slot + semaphore permit.
-                            conn_tracker.release(conn_peer_ip);
-                            drop(permit);
-                        });
+                        }
                     }
-                    // Channel closed (shutdown). Wait for all in-flight connections
-                    // to complete by acquiring all permits (blocks until released).
-                    if let Some(dur) = conn_lifetime_timeout {
-                        let _ = tokio::time::timeout(
-                            dur,
-                            conn_sem.acquire_many(max_conns as u32),
-                        )
-                        .await;
-                    } else {
-                        let _ = conn_sem.acquire_many(max_conns as u32).await;
-                    }
+
+                    // Shutdown: wait for all in-flight connections to complete
+                    // before returning from block_on (otherwise LocalSet drops
+                    // and cancels remaining spawn_local tasks).
+                    let _ = tokio::time::timeout(
+                        DRAIN_TIMEOUT,
+                        conn_sem.acquire_many(max_conns_cap as u32),
+                    )
+                    .await;
                 });
             })
             .expect("failed to spawn worker thread");
@@ -2569,77 +2848,9 @@ pub async fn serve(
         }
     }
 
-    // ── Shutdown signal ──────────────────────────────────────────────
-    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
-    tokio::spawn(async move {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            let mut sigterm =
-                signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {},
-                _ = sigterm.recv() => {},
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            tokio::signal::ctrl_c().await.ok();
-        }
-
-        if options.verbose {
-            eprintln!("\nShutdown signal received, draining connections...");
-        }
-        // Mark readiness as false so /readyz returns 503 during drain (#41).
-        ryo_runtime::metrics::set_shutting_down();
-        let _ = shutdown_tx.send(true);
-    });
-
-    // Accept loop: round-robin connections to worker cores.
-    let mut next_worker: usize = 0;
-    loop {
-        tokio::select! {
-            result = listener.accept() => {
-                match result {
-                    Ok((stream, peer_addr)) => {
-                        let peer_ip = peer_addr.ip();
-
-                        // ── Global + per-IP connection limit (#18, #19) ──
-                        if !ctx.conn_tracker.try_admit(peer_ip) {
-                            drop(stream);
-                            continue;
-                        }
-
-                        let idx = next_worker % num_workers;
-                        next_worker = next_worker.wrapping_add(1);
-                        match stream.into_std() {
-                            Ok(std_stream) => {
-                                // Bounded channel (#20): if full, back-pressure →
-                                // drop connection and release tracker slot.
-                                if worker_txs[idx]
-                                    .try_send((std_stream, peer_ip))
-                                    .is_err()
-                                {
-                                    ctx.conn_tracker.release(peer_ip);
-                                }
-                            }
-                            Err(e) => {
-                                ctx.conn_tracker.release(peer_ip);
-                                eprintln!("accept: into_std failed: {e}");
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("accept error: {e}");
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
-                }
-            }
-            _ = shutdown_rx.changed() => {
-                break;
-            }
-        }
-    }
+    // Wait for shutdown signal while workers accept directly.
+    let mut shutdown_wait_rx = shutdown_rx.clone();
+    let _ = shutdown_wait_rx.changed().await;
 
     // ── Lifecycle: on shutdown handlers (non-fatal) ────────────────
     for handler in program
@@ -2664,9 +2875,8 @@ pub async fn serve(
         }
     }
 
-    // Graceful drain: drop worker channels so workers finish in-flight
-    // requests, then exit when rx.recv() returns None.
-    drop(worker_txs);
+    // Graceful drain: workers stop accepting on shutdown signal and
+    // then finish in-flight connections before exiting.
 
     // Signal WebSocket connections to send close frames.
     if let Some(ref ws_state) = ctx.ws_shared_state {
@@ -2765,6 +2975,7 @@ pub async fn serve(
     }
     Ok(())
 }
+
 pub fn string_to_method(s: &str) -> Option<Method> {
     match s.to_uppercase().as_str() {
         "GET" => Some(Method::GET),
@@ -2864,7 +3075,6 @@ pub async fn execute_route_for_test(
         }
     }
 
-    // Initialize state the same way serve() does — async, no block_on.
     let server_state: Option<Arc<HashMap<String, Value>>> = if has_state {
         let mut init_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
         init_exec.define_module_bindings(&program.module_bindings);
@@ -2883,7 +3093,6 @@ pub async fn execute_route_for_test(
         None
     };
 
-    // Compile JIT cache the same way serve() does.
     let jit_cache: Option<ryo_runtime::jit::JitCache> = if use_jit {
         match ryo_runtime::jit::JitCache::compile_routes(
             &program.server.routes,
@@ -3774,7 +3983,11 @@ async fn handle_fast(
         }
     }
 
-    let request_start = std::time::Instant::now();
+    let request_start = if ctx.verbose {
+        Some(std::time::Instant::now())
+    } else {
+        None
+    };
 
     // ── CORS preflight (#21) ─────────────────────────────────────────
     if req.method() == Method::OPTIONS && ctx.server_config.cors.enabled {
@@ -5079,10 +5292,10 @@ async fn handle_fast(
     maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
 
     // ── Structured request log (#15) ──────────────────────────────────
-    let elapsed = request_start.elapsed();
-    let status = response.status().as_u16();
-    let log_req_id = req_id.as_deref().unwrap_or("");
-    if ctx.verbose {
+    if let Some(request_start) = request_start {
+        let elapsed = request_start.elapsed();
+        let status = response.status().as_u16();
+        let log_req_id = req_id.as_deref().unwrap_or("");
         eprintln!(
             "{{\"ts\":\"{}\",\"method\":\"{}\",\"path\":\"{}\",\"status\":{},\"dur_ms\":{:.2},\"req_id\":\"{}\"}}",
             chrono_now_iso(),
