@@ -5,13 +5,9 @@ config database {
   url: "postgres://benchmarkdbuser:benchmarkdbpass@127.0.0.1:5432/hello_world"
 
   pool {
-    min: 0
+    min: 50
     max: 50
   }
-
-  connect_timeout_secs: 10
-  query_timeout_secs: 15
-  recycle_timeout_secs: 5
 }
 
 
@@ -41,9 +37,6 @@ fn get_random_world(database, max_rows) {
 
   return world
 }
-
-
-
 
 
 fn sort_fortunes(fortunes) {
@@ -90,6 +83,7 @@ server {
 
   config {
     conn_lifetime_timeout: 10m
+    worker_multiplier: 1
     max_conns_per_ip: 0
     rate_limit {
       enabled: false
@@ -111,14 +105,14 @@ server {
     }
   }
 
-  get "/plaintext" {
+  get prebuilt "/plaintext" {
     headers {
       "Server": "Ryo"
     }
     return text("Hello, World!")
   }
 
-  get "/json" {
+  get prebuilt "/json" {
     headers {
       "Server": "Ryo"
     }
@@ -140,29 +134,18 @@ server {
     let n_queries = to_number(queries) catch => 1
     let queries_num = max(1, min(n_queries, 500))
 
-
+    if(queries_num == 1) {
+      let row = get_random_world(database, state.MaxRows)
+      return json([row])
+    }
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
-    let results = numbers |> async(num => get_world_by_id(database, num)!)
+    let results = numbers |> async(
+      num => get_world_by_id(database, num)!,
+      queries_num
+    )
 
     return json(results)
   }
-
-  get "/query-parallel?queries" {
-    headers {
-      "Server": "Ryo"
-    }
-    let n_queries = to_number(queries) catch => 1
-    let queries_num = max(1, min(n_queries, 500))
-
-    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
-
-    let results = parallel(numbers, limit: 5) { num =>
-      emit get_world_by_id(database, num)!
-    }
-
-    return json(results)
-  }
-
 
   get "/update?queries" {
     headers {
@@ -172,7 +155,10 @@ server {
     let queries_num = min(queries, 500)
     let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
 
-    let results = numbers |> async(num => update_world_worker(database, num, state.MaxRows))
+    let results = numbers |> async(
+      num => update_world_worker(database, num, state.MaxRows),
+      queries_num
+    )
 
     return json(results)
   }

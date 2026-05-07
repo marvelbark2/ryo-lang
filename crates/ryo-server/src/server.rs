@@ -1,6 +1,14 @@
 use std::{
-    collections::HashMap, convert::Infallible, future::Future, net::SocketAddr,
-    panic::AssertUnwindSafe, sync::Arc,
+    backtrace::Backtrace,
+    collections::HashMap,
+    convert::Infallible,
+    future::Future,
+    net::SocketAddr,
+    panic::AssertUnwindSafe,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use bytes::Bytes;
@@ -86,6 +94,77 @@ struct ServerContext {
     blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum JsonTraceMode {
+    /// Print stage transitions only.
+    Stages,
+    /// Print stage transitions and a backtrace at each stage.
+    Stack,
+    /// Alias for the most verbose mode (same behavior as Stack for now).
+    Full,
+}
+
+static JSON_TRACE_MODE: OnceLock<Option<JsonTraceMode>> = OnceLock::new();
+static JSON_TRACE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn json_trace_mode() -> Option<JsonTraceMode> {
+    *JSON_TRACE_MODE.get_or_init(|| {
+        let raw = std::env::var("RYO_TRACE_JSON_STACK")
+            .or_else(|_| std::env::var("RYO_TRACE_JSON"))
+            .ok()?;
+        let normalized = raw.trim().to_ascii_lowercase();
+
+        match normalized.as_str() {
+            "0" | "false" | "no" | "off" => None,
+            "stages" | "trace" => Some(JsonTraceMode::Stages),
+            "stack" => Some(JsonTraceMode::Stack),
+            "1" | "true" | "yes" | "on" | "full" => Some(JsonTraceMode::Full),
+            // Unknown non-empty value: default to full trace because this
+            // feature is only enabled explicitly via env var.
+            _ => Some(JsonTraceMode::Full),
+        }
+    })
+}
+
+fn should_trace_json_path(path: &str) -> bool {
+    path == "/json" && json_trace_mode().is_some()
+}
+
+fn should_log_connection_error(e: &hyper::Error) -> bool {
+    // Bench clients can close keep-alive sockets while a new request is being
+    // parsed; this surfaces as "connection closed before message completed".
+    // Treat it as benign disconnect noise and keep logging real transport issues.
+    !(e.is_closed() || e.is_incomplete_message())
+}
+
+fn trace_json_stage(stage: &str, method: &str, path: &str, detail: &str) {
+    let Some(mode) = json_trace_mode() else {
+        return;
+    };
+    if path != "/json" {
+        return;
+    }
+
+    let seq = JSON_TRACE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let thread = std::thread::current();
+    let tid = thread.id();
+    let tname = thread.name().unwrap_or("unnamed");
+    if detail.is_empty() {
+        eprintln!(
+            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname}"
+        );
+    } else {
+        eprintln!(
+            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname} detail={detail}"
+        );
+    }
+
+    if matches!(mode, JsonTraceMode::Stack | JsonTraceMode::Full) {
+        let bt = Backtrace::force_capture();
+        eprintln!("[json-trace#{seq}] backtrace(stage={stage})\n{bt}");
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ServeOptions {
     pub verbose: bool,
@@ -137,7 +216,8 @@ struct PrebuiltResponse {
     status: StatusCode,
     content_type: &'static str,
     body: Bytes,
-    extra_headers: Vec<(String, String)>,
+    // Header names/values are parsed once at startup and cloned per request.
+    extra_headers: Vec<(hyper::header::HeaderName, hyper::header::HeaderValue)>,
 }
 
 /// Connection lifetime timeout.  Keep-alive connections are dropped after
@@ -170,6 +250,13 @@ const WORKER_MULTIPLIER: usize = 4;
 /// Maximum request body size in bytes (1 MiB).  Requests exceeding this
 /// limit are rejected with 413 Payload Too Large.
 const MAX_REQUEST_BODY_SIZE: usize = 1_048_576;
+
+/// Maximum HTTP/1 read buffer size per connection.
+///
+/// Deep pipelining workloads (TechEmpower plaintext at 16384) can queue
+/// large request bursts on a single socket. A too-small cap causes read-side
+/// failures and throughput collapse under otherwise healthy load.
+const HTTP1_MAX_BUF_SIZE: usize = 2 * 1024 * 1024;
 
 /// Per-request processing timeout.  If a route handler takes longer,
 /// the response is 504 Gateway Timeout.
@@ -1846,6 +1933,15 @@ pub async fn serve(
                             } else {
                                 "text/plain; charset=utf-8"
                             };
+                            let typed_headers = resp_headers
+                                .into_iter()
+                                .filter_map(|(name, value)| {
+                                    let hn = hyper::header::HeaderName::from_bytes(name.as_bytes())
+                                        .ok()?;
+                                    let hv = hyper::header::HeaderValue::from_str(&value).ok()?;
+                                    Some((hn, hv))
+                                })
+                                .collect();
                             cache.insert(
                                 (method_h, route.path.clone()),
                                 PrebuiltResponse {
@@ -1853,7 +1949,7 @@ pub async fn serve(
                                         .unwrap_or(StatusCode::OK),
                                     content_type: ct,
                                     body: Bytes::from(r.body.to_string()),
-                                    extra_headers: resp_headers,
+                                    extra_headers: typed_headers,
                                 },
                             );
                         }
@@ -2171,7 +2267,7 @@ pub async fn serve(
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
                     http.keep_alive(true)
-                        .max_buf_size(64 * 1024)
+                        .max_buf_size(HTTP1_MAX_BUF_SIZE)
                         .pipeline_flush(true);
 
                     let max_conns = ctx.server_config.max_conns_per_worker;
@@ -2323,7 +2419,23 @@ pub async fn serve(
                                 AcceptedTransport::Plain(stream) => {
                                     let io = TokioIo::new(stream);
                                     let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                                    let _ = tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                    match tokio::time::timeout(conn_lifetime_timeout, conn).await {
+                                        Ok(Ok(())) => {}
+                                        Ok(Err(e)) => {
+                                            if should_log_connection_error(&e) {
+                                                eprintln!(
+                                                    "http connection error from {}: {}",
+                                                    conn_peer_ip, e
+                                                );
+                                            }
+                                        }
+                                        Err(_) => {
+                                            eprintln!(
+                                                "http connection lifetime timeout from {} after {:?}",
+                                                conn_peer_ip, conn_lifetime_timeout
+                                            );
+                                        }
+                                    }
                                 }
                                 AcceptedTransport::Tls(stream) => {
                                     let io = TokioIo::new(stream);
@@ -2332,13 +2444,43 @@ pub async fn serve(
                                             LocalTokioExecutor,
                                         )
                                         .serve_connection(io, svc);
-                                        let _ =
-                                            tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                        match tokio::time::timeout(conn_lifetime_timeout, conn).await {
+                                            Ok(Ok(())) => {}
+                                            Ok(Err(e)) => {
+                                                if should_log_connection_error(&e) {
+                                                    eprintln!(
+                                                        "https(h2) connection error from {}: {}",
+                                                        conn_peer_ip, e
+                                                    );
+                                                }
+                                            }
+                                            Err(_) => {
+                                                eprintln!(
+                                                    "https(h2) connection lifetime timeout from {} after {:?}",
+                                                    conn_peer_ip, conn_lifetime_timeout
+                                                );
+                                            }
+                                        }
                                     } else {
                                         let conn =
                                             http_clone.serve_connection(io, svc).with_upgrades();
-                                        let _ =
-                                            tokio::time::timeout(conn_lifetime_timeout, conn).await;
+                                        match tokio::time::timeout(conn_lifetime_timeout, conn).await {
+                                            Ok(Ok(())) => {}
+                                            Ok(Err(e)) => {
+                                                if should_log_connection_error(&e) {
+                                                    eprintln!(
+                                                        "https(h1) connection error from {}: {}",
+                                                        conn_peer_ip, e
+                                                    );
+                                                }
+                                            }
+                                            Err(_) => {
+                                                eprintln!(
+                                                    "https(h1) connection lifetime timeout from {} after {:?}",
+                                                    conn_peer_ip, conn_lifetime_timeout
+                                                );
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3670,6 +3812,10 @@ async fn handle_fast(
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().map(|q| q.to_string());
+    let json_trace_active = should_trace_json_path(&path);
+    if json_trace_active {
+        trace_json_stage("handle_fast.request.start", method_h.as_str(), &path, "");
+    }
     let request_host = parts
         .headers
         .get(hyper::header::HOST)
@@ -3738,6 +3884,76 @@ async fn handle_fast(
         return resp;
     }
 
+    let has_csrf_cookie = parts
+        .headers
+        .get_all(hyper::header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .any(|pair| {
+            pair.trim().split_once('=').map_or(false, |(k, _)| {
+                k.trim() == ctx.server_config.csrf.cookie_name
+            })
+        });
+
+    // ── Early pre-built response fast path ───────────────────────────────
+    // For safe methods, return startup-cached bytes before body parsing and
+    // route execution. This removes body collector + parser overhead for
+    // static endpoints like `/json`.
+    if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS)
+        && let Some(cached) = ctx
+            .prebuilt_responses
+            .get(&(method_h.clone(), path.clone()))
+    {
+        if json_trace_active {
+            trace_json_stage(
+                "handle_fast.prebuilt.early_hit",
+                method_h.as_str(),
+                &path,
+                "serving startup-cached response bytes before body parsing",
+            );
+        }
+
+        let mut response = Response::builder()
+            .status(cached.status)
+            .header("content-type", cached.content_type)
+            .body(full_body(cached.body.clone()))
+            .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
+
+        for (hn, hv) in &cached.extra_headers {
+            response.headers_mut().insert(hn.clone(), hv.clone());
+        }
+
+        apply_request_id_header(
+            &mut response,
+            &ctx.server_config.request_id,
+            req_id.as_deref(),
+        );
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            matched_route.as_ref(),
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut response, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+
+        if json_trace_active {
+            let detail = format!(
+                "status={} source=prebuilt-early",
+                response.status().as_u16()
+            );
+            trace_json_stage(
+                "handle_fast.response.ready",
+                method_h.as_str(),
+                &path,
+                &detail,
+            );
+        }
+        return response;
+    }
+
     // ── CSRF double-submit cookie check (#24) ────────────────────────
     // State-changing methods must present the configured CSRF header matching
     // the configured CSRF cookie unless disabled globally or per-route.
@@ -3759,17 +3975,6 @@ async fn handle_fast(
         .iter()
         .any(|prefix| path.starts_with(prefix));
 
-    let has_csrf_cookie = parts
-        .headers
-        .get_all(hyper::header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|s| s.split(';'))
-        .any(|pair| {
-            pair.trim().split_once('=').map_or(false, |(k, _)| {
-                k.trim() == ctx.server_config.csrf.cookie_name
-            })
-        });
     let mut csrf_cookie_for_body_check: Option<String> = None;
     let mut csrf_needs_body_check = false;
     if route_csrf_enabled && is_state_changing && !csrf_exempt {
@@ -4189,18 +4394,22 @@ async fn handle_fast(
         .prebuilt_responses
         .get(&(method_h.clone(), path.clone()))
     {
+        if json_trace_active {
+            trace_json_stage(
+                "handle_fast.prebuilt.hit",
+                method_h.as_str(),
+                &path,
+                "serving startup-cached response bytes",
+            );
+        }
+
         let mut response = Response::builder()
             .status(cached.status)
             .header("content-type", cached.content_type)
             .body(full_body(cached.body.clone()))
             .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
-        for (name, value) in &cached.extra_headers {
-            if let (Ok(hn), Ok(hv)) = (
-                hyper::header::HeaderName::from_bytes(name.as_bytes()),
-                hyper::header::HeaderValue::from_str(value),
-            ) {
-                response.headers_mut().insert(hn, hv);
-            }
+        for (hn, hv) in &cached.extra_headers {
+            response.headers_mut().insert(hn.clone(), hv.clone());
         }
         apply_request_id_header(
             &mut response,
@@ -4216,6 +4425,16 @@ async fn handle_fast(
         );
         apply_security_headers(&mut response, &ctx.server_config.security_headers);
         maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+
+        if json_trace_active {
+            let detail = format!("status={} source=prebuilt", response.status().as_u16());
+            trace_json_stage(
+                "handle_fast.response.ready",
+                method_h.as_str(),
+                &path,
+                &detail,
+            );
+        }
         return response;
     }
 
@@ -4515,6 +4734,18 @@ async fn handle_fast(
     // ── Per-route timeout (#17) ───────────────────────────────────────
     let route_timeout = matched_route.as_ref().and_then(|rm| rm.route.timeout_ms);
 
+    if json_trace_active {
+        let detail = route_timeout
+            .map(|ms| format!("route_timeout_ms={ms}"))
+            .unwrap_or_else(|| "route_timeout_ms=none".to_string());
+        trace_json_stage(
+            "handle_fast.execute_route_fast.call",
+            method_h.as_str(),
+            &path,
+            &detail,
+        );
+    }
+
     let route_result = if let Some(ms) = route_timeout {
         match tokio::time::timeout(
             std::time::Duration::from_millis(ms),
@@ -4780,6 +5011,11 @@ async fn execute_route_fast(
     ),
     String,
 > {
+    let json_trace_active = should_trace_json_path(&path);
+    if json_trace_active {
+        trace_json_stage("execute_route_fast.enter", method_h.as_str(), &path, "");
+    }
+
     let method = to_http_method(&method_h);
     let Some(method) = method else {
         return Err("Method not supported".into());
@@ -4793,6 +5029,19 @@ async fn execute_route_fast(
     else {
         return Err("Not Found".into());
     };
+
+    if json_trace_active {
+        let detail = format!(
+            "matched_route={} uses_state={} prebuilt={} sse={}",
+            route.path, route.uses_state, route.prebuilt, route.sse
+        );
+        trace_json_stage(
+            "execute_route_fast.route.matched",
+            method_h.as_str(),
+            &path,
+            &detail,
+        );
+    }
 
     // ── Per-route body-size limit (#16) ──────────────────────────
     if let Some(max) = route.max_body_size {
@@ -4831,6 +5080,19 @@ async fn execute_route_fast(
     }
 
     let query_map = crate::query::parse_query(&query.unwrap_or("".into()));
+    if json_trace_active {
+        let detail = format!(
+            "query_params={} path_params={}",
+            query_map.len(),
+            path_params.len()
+        );
+        trace_json_stage(
+            "execute_route_fast.query.parsed",
+            method_h.as_str(),
+            &path,
+            &detail,
+        );
+    }
 
     // ── Multipart body assembly ───────────────────────────────────
     // When multipart data is present and route has body:Type, assemble the
@@ -5036,6 +5298,15 @@ async fn execute_route_fast(
         let jit_key = (route.handler.span.start, route.handler.span.end);
         let result = if let Some(ref cache) = ctx.jit_cache {
             if let Some(&fn_ptr) = cache.route_fns.get(&jit_key) {
+                if json_trace_active {
+                    trace_json_stage(
+                        "execute_route_fast.route.jit.hit",
+                        method_h.as_str(),
+                        &path,
+                        "dispatching native route fn",
+                    );
+                }
+
                 let jit_ctx = ryo_runtime::jit::JitContext {
                     funcs: ctx.funcs.clone(),
                     resolutions: ctx.resolutions.clone(),
@@ -5109,6 +5380,14 @@ async fn execute_route_fast(
                 let pending = exec.take_pending_events();
                 let chunks = exec.take_html_chunks();
                 exec.release();
+                if json_trace_active {
+                    trace_json_stage(
+                        "execute_route_fast.route.jit.return",
+                        method_h.as_str(),
+                        &path,
+                        "route value returned from JIT",
+                    );
+                }
                 return Ok((
                     Value::from_bits(raw),
                     pending,
@@ -5153,6 +5432,15 @@ async fn execute_route_fast(
     if let Some(ref cache) = ctx.jit_cache {
         let key = (route.handler.span.start, route.handler.span.end);
         if let Some(&fn_ptr) = cache.route_fns.get(&key) {
+            if json_trace_active {
+                trace_json_stage(
+                    "execute_route_fast.jit.fastpath.hit",
+                    method_h.as_str(),
+                    &path,
+                    "dispatching JIT fast path",
+                );
+            }
+
             let jit_ctx = ryo_runtime::jit::JitContext {
                 funcs: ctx.funcs.clone(),
                 resolutions: ctx.resolutions.clone(),
@@ -5222,11 +5510,27 @@ async fn execute_route_fast(
                 )
             };
 
+            if json_trace_active {
+                trace_json_stage(
+                    "execute_route_fast.jit.fastpath.return",
+                    method_h.as_str(),
+                    &path,
+                    "route value returned from JIT fast path",
+                );
+            }
             return Ok((result, Vec::new(), Vec::new(), pending_headers, Vec::new()));
         }
     }
 
     // ── Executor fallback ──
+    if json_trace_active {
+        trace_json_stage(
+            "execute_route_fast.executor.fallback",
+            method_h.as_str(),
+            &path,
+            "running executor path",
+        );
+    }
     let mut exec = Executor::acquire_fast(
         ctx.funcs.clone(),
         ctx.resolutions.clone(),
@@ -5304,6 +5608,14 @@ async fn execute_route_fast(
     let resp_cookies = exec.take_response_cookies();
     let chunks = exec.take_html_chunks();
     exec.release();
+    if json_trace_active {
+        trace_json_stage(
+            "execute_route_fast.executor.return",
+            method_h.as_str(),
+            &path,
+            "route value returned from executor",
+        );
+    }
     Ok((result, pending, chunks, resp_headers, resp_cookies))
 }
 

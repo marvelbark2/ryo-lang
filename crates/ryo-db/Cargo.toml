@@ -11,6 +11,5 @@ serde_json = { workspace = true }
 sqlite = { workspace = true }
 tokio-postgres = { workspace = true }
 postgres-types = { workspace = true }
-deadpool-postgres = { workspace = true }
 mysql_async = { workspace = true }
 bytes = { workspace = true }

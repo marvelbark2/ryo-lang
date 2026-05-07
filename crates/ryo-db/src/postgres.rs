@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::BytesMut;
-use deadpool_postgres::{Config, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
 
@@ -10,14 +11,14 @@ use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
-/// Database handle wrapping a high-performance connection pool.
+/// Database handle holding the connection URL for re-connecting.
 struct PgHandle {
-    pool: Pool,
+    url: String,
 }
 
 /// Prepared statement handle: caches the SQL + column metadata.
 struct PgStmtHandle {
-    pool: Pool,
+    url: String,
     sql: String,
     col_names: Vec<RcStr>,
 }
@@ -543,7 +544,7 @@ fn params_as_refs(params: &[PgParam]) -> Vec<&(dyn ToSql + Sync)> {
     params.iter().map(|p| p.as_sql()).collect()
 }
 
-fn get_pool(res: &ResourceDef) -> Result<Pool, String> {
+fn get_url(res: &ResourceDef) -> Result<String, String> {
     let borrow = res.handle.lock().unwrap();
     let any = borrow
         .as_ref()
@@ -551,10 +552,10 @@ fn get_pool(res: &ResourceDef) -> Result<Pool, String> {
     let db = any
         .downcast_ref::<PgHandle>()
         .ok_or_else(|| "Resource is not a PostgreSQL Database".to_string())?;
-    Ok(db.pool.clone())
+    Ok(db.url.clone())
 }
 
-fn get_stmt_parts(res: &ResourceDef) -> Result<(Pool, String, Vec<RcStr>), String> {
+fn get_stmt_parts(res: &ResourceDef) -> Result<(String, String, Vec<RcStr>), String> {
     let borrow = res.handle.lock().unwrap();
     let any = borrow
         .as_ref()
@@ -562,7 +563,7 @@ fn get_stmt_parts(res: &ResourceDef) -> Result<(Pool, String, Vec<RcStr>), Strin
     let h = any
         .downcast_ref::<PgStmtHandle>()
         .ok_or_else(|| "Resource is not a PostgreSQL Statement".to_string())?;
-    Ok((h.pool.clone(), h.sql.clone(), h.col_names.clone()))
+    Ok((h.url.clone(), h.sql.clone(), h.col_names.clone()))
 }
 
 /// Convert a postgres Row into a Ryo Value::map using pre-cached column names.
@@ -668,6 +669,19 @@ fn parse_connection_string(url: &str) -> Result<tokio_postgres::Config, String> 
         .map_err(|e| format!("Invalid PostgreSQL connection string: {}", e))
 }
 
+/// Open a single direct tokio-postgres connection and spawn the connection task.
+async fn connect(url: &str) -> Result<tokio_postgres::Client, String> {
+    let (client, connection) = tokio_postgres::connect(url, NoTls)
+        .await
+        .map_err(|e| format!("PostgreSQL connection error: {}", e))?;
+    tokio::spawn(async move {
+        if let Err(e) = connection.await {
+            eprintln!("[ryo] postgres connection error: {}", e);
+        }
+    });
+    Ok(client)
+}
+
 // ── Builtin Implementations ───────────────────────────────────
 
 /// `__pg_connect(url, [max_connections])` → Resource("PgDatabase")
@@ -681,56 +695,11 @@ async fn pg_connect(args: &[Value]) -> Result<Value, String> {
         .ok_or("__pg_connect() expects a connection string")?
         .to_string();
 
-    let max_connections = args
-        .get(1)
-        .and_then(|v| v.as_number())
-        .map(|n| n as usize)
-        .unwrap_or(10)
-        .max(1);
+    // Validate the connection string parses before connecting
+    parse_connection_string(&url)?;
 
-    // Validate the connection string parses before building pool
-    let pg_config = parse_connection_string(&url)?;
-
-    let mut cfg = Config::new();
-    // Extract parts from the parsed config for deadpool
-    if let Some(hosts) = pg_config.get_hosts().first() {
-        match hosts {
-            tokio_postgres::config::Host::Tcp(h) => cfg.host = Some(h.clone()),
-            #[cfg(unix)]
-            tokio_postgres::config::Host::Unix(p) => {
-                cfg.host = Some(p.to_string_lossy().into_owned())
-            }
-            #[cfg(not(unix))]
-            _ => {}
-        }
-    }
-    if let Some(ports) = pg_config.get_ports().first() {
-        cfg.port = Some(*ports);
-    }
-    if let Some(user) = pg_config.get_user() {
-        cfg.user = Some(user.to_string());
-    }
-    if let Some(pass) = pg_config.get_password() {
-        cfg.password = Some(String::from_utf8_lossy(pass).into_owned());
-    }
-    if let Some(dbname) = pg_config.get_dbname() {
-        cfg.dbname = Some(dbname.to_string());
-    }
-    // Fast recycling: no SELECT 1 round-trip (same reason as get_or_build_pool above).
-    cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Fast,
-    });
-
-    let pool = cfg
-        .create_pool(Some(Runtime::Tokio1), NoTls)
-        .map_err(|e| format!("Failed to create connection pool: {}", e))?;
-
-    // Resize pool to requested max
-    pool.resize(max_connections);
-
-    // Verify connectivity by getting one connection
-    let _conn = pool
-        .get()
+    // Verify connectivity with a test connection
+    let _conn = connect(&url)
         .await
         .map_err(|e| format!("Failed to connect to PostgreSQL: {}", e))?;
 
@@ -741,7 +710,7 @@ async fn pg_connect(args: &[Value]) -> Result<Value, String> {
         kind: ResourceKind::PgDatabase,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(
-            Box::new(PgHandle { pool }) as Box<dyn std::any::Any + Send>
+            Box::new(PgHandle { url }) as Box<dyn std::any::Any + Send>
         ))),
     }))
 }
@@ -772,11 +741,10 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
         .ok_or("__pg_prepare() second arg must be a SQL string")?
         .to_string();
 
-    let pool = get_pool(db_res)?;
+    let url = get_url(db_res)?;
 
-    // Prepare statement to get column metadata
-    let client = pool.get().await.map_err(|e| format!("Pool error: {}", e))?;
-
+    // Connect and prepare to get column metadata
+    let client = connect(&url).await?;
     let stmt = client
         .prepare(&sql)
         .await
@@ -791,7 +759,7 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
-            pool,
+            url,
             sql,
             col_names,
         })
@@ -821,9 +789,9 @@ async fn pg_run(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (pool, sql, _col_names) = get_stmt_parts(res)?;
+    let (url, sql, _col_names) = get_stmt_parts(res)?;
 
-    let client = pool.get().await.map_err(|e| format!("Pool error: {}", e))?;
+    let client = connect(&url).await?;
 
     let rows_affected = client
         .execute(&sql as &str, &param_refs)
@@ -846,9 +814,9 @@ async fn pg_get(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (pool, sql, col_names) = get_stmt_parts(res)?;
+    let (url, sql, col_names) = get_stmt_parts(res)?;
 
-    let client = pool.get().await.map_err(|e| format!("Pool error: {}", e))?;
+    let client = connect(&url).await?;
 
     let row = client
         .query_opt(&sql as &str, &param_refs)
@@ -872,9 +840,9 @@ async fn pg_all(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (pool, sql, col_names) = get_stmt_parts(res)?;
+    let (url, sql, col_names) = get_stmt_parts(res)?;
 
-    let client = pool.get().await.map_err(|e| format!("Pool error: {}", e))?;
+    let client = connect(&url).await?;
 
     let rows = client
         .query(&sql as &str, &param_refs)
@@ -901,9 +869,9 @@ async fn pg_open_cursor(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (pool, sql, col_names) = get_stmt_parts(res)?;
+    let (url, sql, col_names) = get_stmt_parts(res)?;
 
-    let client = pool.get().await.map_err(|e| format!("Pool error: {}", e))?;
+    let client = connect(&url).await?;
 
     let rows = client
         .query(&sql as &str, &param_refs)
@@ -959,54 +927,108 @@ fn pg_close_cursor(args: &[Value]) -> Option<Result<Value, String>> {
 // Config-aware API — used by `config database { driver: "postgres" }`
 // ════════════════════════════════════════════════════════════════════════════
 
-use std::cell::RefCell;
-use std::sync::OnceLock;
-
 use ryo_value::config_registry::ConfigService;
 
-const DEFAULT_PG_POOL_SIZE: usize = 10;
-
-thread_local! {
-    static TL_POOLS: RefCell<HashMap<String, Pool>> = RefCell::new(HashMap::new());
-}
-
-/// Per-config pool cache, keyed by config name (e.g. "default", "reports").
-/// Built lazily on first access; reused across requests.
-fn config_pools() -> &'static std::sync::RwLock<HashMap<String, Pool>> {
-    static POOLS: OnceLock<std::sync::RwLock<HashMap<String, Pool>>> = OnceLock::new();
-    POOLS.get_or_init(|| std::sync::RwLock::new(HashMap::new()))
-}
-
-/// Drop all cached pools. Called at server shutdown.
+/// Invalidate all per-worker postgres connections (e.g. during graceful shutdown).
+/// Each thread will close its `Arc<Client>` and reconnect on next use.
 pub fn close_all_config_pools() {
-    if let Ok(mut map) = config_pools().write() {
-        map.clear();
-    }
+    PG_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Eagerly warm up every `config database { driver: "postgres" }` pool.
+/// Stores a fresh client (no statement cache yet) in the calling Tokio worker
+/// thread's local cache.  Called from spawned tasks during startup so the
+/// connection is ready before the first request arrives.
+async fn warm_worker_connection(svc: &ConfigService) -> Result<(), String> {
+    let generation = PG_GENERATION.load(Ordering::Relaxed);
+    // Check if this thread already has a live client (barrier may have caused
+    // another task to run here first).
+    let already_warm = TL_PG_CLIENTS.with(|cell| {
+        let guard = cell.borrow();
+        guard.0 == generation
+            && guard
+                .1
+                .get(&svc.name)
+                .is_some_and(|e| !e.client.is_closed())
+    });
+    if already_warm {
+        return Ok(());
+    }
+    let client = Arc::new(build_connection(svc).await?);
+    TL_PG_CLIENTS.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        guard.0 = generation;
+        guard
+            .1
+            .entry(svc.name.clone())
+            .or_insert_with(|| WorkerEntry {
+                client,
+                stmts: HashMap::new(),
+            });
+    });
+    Ok(())
+}
+
+/// Eagerly open one PostgreSQL connection **per Tokio worker thread** for every
+/// `config database { driver: "postgres" }` service.
 ///
-/// Called during server startup so connection errors surface immediately
-/// instead of on the first request. Returns an error listing all configs
-/// that failed to connect.
+/// A `Barrier` synchronises all spawned tasks so the Tokio scheduler is forced
+/// to spread them across worker OS threads, guaranteeing that each worker gets
+/// its own live connection before the server starts accepting requests.
 pub async fn warmup_pg_pools() -> Result<(), String> {
-    let services = ryo_value::config_registry::all_services();
-    let mut errors: Vec<String> = Vec::new();
-    for (kind, name) in services {
-        if kind != "database" {
-            continue;
-        }
-        let svc = match ryo_value::config_registry::get(&kind, &name) {
-            Some(s) => s,
-            None => continue,
-        };
-        if svc.driver() != Some("postgres") {
-            continue;
-        }
-        if let Err(e) = get_or_build_pool(&svc).await {
-            errors.push(e);
+    let pg_services: Vec<ConfigService> = ryo_value::config_registry::all_services()
+        .into_iter()
+        .filter_map(|(kind, name)| {
+            if kind != "database" {
+                return None;
+            }
+            let svc = ryo_value::config_registry::get(&kind, &name)?;
+            if svc.driver() != Some("postgres") {
+                return None;
+            }
+            Some(svc)
+        })
+        .collect();
+
+    if pg_services.is_empty() {
+        return Ok(());
+    }
+
+    // Use the actual number of Tokio worker threads.
+    let n_workers = tokio::runtime::Handle::current()
+        .metrics()
+        .num_workers()
+        .max(1);
+
+    // Spawn 4× more tasks than workers.  Tokio work-stealing means a single
+    // wave of exactly n_workers tasks can land on fewer distinct OS threads;
+    // with 4× tasks each yielding once, the probability of missing any thread
+    // is negligible.  `warm_worker_connection` is idempotent — the
+    // `already_warm` guard ensures each thread opens at most one connection.
+    let n_tasks = n_workers * 4;
+
+    let mut handles = Vec::with_capacity(n_tasks * pg_services.len());
+    for svc in pg_services {
+        let svc = Arc::new(svc);
+        for _ in 0..n_tasks {
+            let svc = Arc::clone(&svc);
+            handles.push(tokio::spawn(async move {
+                // Yield once so the scheduler can migrate this task to a
+                // different OS thread before we touch the thread-local.
+                tokio::task::yield_now().await;
+                warm_worker_connection(&svc).await
+            }));
         }
     }
+
+    let mut errors: Vec<String> = Vec::new();
+    for handle in handles {
+        match handle.await {
+            Ok(Err(e)) => errors.push(e),
+            Err(e) => errors.push(format!("warmup task panicked: {e}")),
+            Ok(Ok(())) => {}
+        }
+    }
+
     if errors.is_empty() {
         Ok(())
     } else {
@@ -1084,114 +1106,22 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-/// Get or build a pool for a named config. The pool is cached for reuse.
-async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
-    // Ultra-fast path: thread-local cache (zero synchronization).
-    let tl_hit = TL_POOLS.with(|c| c.borrow().get(&svc.name).cloned());
-    if let Some(p) = tl_hit {
-        return Ok(p);
-    }
-
-    // Fast path: read-only lock for cached lookup.
-    if let Some(p) = config_pools().read().unwrap().get(&svc.name).cloned() {
-        TL_POOLS.with(|c| c.borrow_mut().insert(svc.name.clone(), p.clone()));
-        return Ok(p);
-    }
-
-    // Build URL.
+/// Build a direct postgres connection for a named config with retries.
+async fn build_connection(svc: &ConfigService) -> Result<tokio_postgres::Client, String> {
     let url = build_pg_url(svc)?;
-    let pg_config = parse_connection_string(&url)?;
-
-    // Read pool fields.
-    let pool_block = svc
-        .blocks
-        .iter()
-        .find(|(n, _, _)| n == "pool")
-        .map(|(_, _, f)| f);
-
-    let min_size = pool_block
-        .and_then(|f| f.get("min").and_then(|v| v.as_num()))
-        .map(|n| n as usize)
-        .unwrap_or(0);
-    let max_size = pool_block
-        .and_then(|f| f.get("max").and_then(|v| v.as_num()))
-        .map(|n| n as usize)
-        .unwrap_or(DEFAULT_PG_POOL_SIZE)
-        .max(1);
-
-    let mut cfg = Config::new();
-    if let Some(host) = pg_config.get_hosts().first() {
-        match host {
-            tokio_postgres::config::Host::Tcp(h) => cfg.host = Some(h.clone()),
-            #[cfg(unix)]
-            tokio_postgres::config::Host::Unix(p) => {
-                cfg.host = Some(p.to_string_lossy().into_owned())
-            }
-            #[cfg(not(unix))]
-            _ => {}
-        }
-    }
-    if let Some(port) = pg_config.get_ports().first() {
-        cfg.port = Some(*port);
-    }
-    if let Some(user) = pg_config.get_user() {
-        cfg.user = Some(user.to_string());
-    }
-    if let Some(pass) = pg_config.get_password() {
-        cfg.password = Some(String::from_utf8_lossy(pass).into_owned());
-    }
-    if let Some(dbname) = pg_config.get_dbname() {
-        cfg.dbname = Some(dbname.to_string());
-    }
-    
-    cfg.manager = Some(ManagerConfig {
-        recycling_method: RecyclingMethod::Fast,
-    });
 
     let connect_timeout_secs = svc.get_num("connect_timeout_secs").unwrap_or(10.0) as u64;
-    let wait_timeout_secs = svc.get_num("query_timeout_secs").unwrap_or(15.0) as u64;
-    // recycle_timeout: with Fast recycling there is no network round-trip, so the
-    // default 5s is generous.  Kept configurable in case operators switch to Verified.
-    let recycle_timeout_ms = svc
-        .get_num("recycle_timeout_secs")
-        .map(|s| (s * 1000.0) as u64)
-        .unwrap_or(5000); // 5s default (Fast = instant, Verified = SELECT 1)
-
-    let connect_dur = std::time::Duration::from_secs(connect_timeout_secs);
-    let wait_dur = std::time::Duration::from_secs(wait_timeout_secs);
-    let recycle_dur = std::time::Duration::from_millis(recycle_timeout_ms);
-    cfg.pool = Some(deadpool_postgres::PoolConfig {
-        timeouts: deadpool_postgres::Timeouts {
-            create: Some(connect_dur),
-            wait: Some(wait_dur),
-            recycle: Some(recycle_dur),
-        },
-        max_size,
-        queue_mode: Default::default(),
-    });
-
-    let pool = cfg.create_pool(Some(Runtime::Tokio1), NoTls).map_err(|e| {
-        format!(
-            "E-DB-030: failed to create postgres pool for '{}': {}",
-            svc.name, e
-        )
-    })?;
-
-    // Verify connectivity with retries (3 attempts, 5s between each).
-    const MAX_RETRIES: u32 = 3;
-    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
     let connect_timeout = std::time::Duration::from_secs(connect_timeout_secs);
 
+    const MAX_RETRIES: u32 = 3;
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
     let mut last_err = String::new();
-    let mut connected = false;
     for attempt in 1..=MAX_RETRIES {
-        match tokio::time::timeout(connect_timeout, pool.get()).await {
-            Ok(Ok(_)) => {
-                connected = true;
-                break;
-            }
+        match tokio::time::timeout(connect_timeout, connect(&url)).await {
+            Ok(Ok(client)) => return Ok(client),
             Ok(Err(e)) => {
-                last_err = format!("{e}");
+                last_err = e;
                 eprintln!(
                     "[ryo] E-DB-030: postgres '{}' connect attempt {}/{} failed: {}",
                     svc.name, attempt, MAX_RETRIES, last_err
@@ -1214,30 +1144,116 @@ async fn get_or_build_pool(svc: &ConfigService) -> Result<Pool, String> {
             tokio::time::sleep(RETRY_DELAY).await;
         }
     }
-    if !connected {
-        return Err(format!(
-            "E-DB-030: postgres '{}' unreachable after {MAX_RETRIES} attempts: {}",
-            svc.name, last_err
-        ));
+    Err(format!(
+        "E-DB-030: postgres '{}' unreachable after {MAX_RETRIES} attempts: {}",
+        svc.name, last_err
+    ))
+}
+
+// ── Per-worker connection registry (1 Client per Tokio worker thread per svc) ──
+//
+// Tokio's work-stealing scheduler assigns each task to a worker OS thread.
+// Storing one `Arc<Client>` per thread per service name eliminates all lock
+// contention on the hot path — reads and writes to the thread-local are
+// purely synchronous and never held across `.await`.
+//
+// Connection invalidation (e.g. graceful shutdown) is handled via a global
+// generation counter: bumping `PG_GENERATION` causes each thread to silently
+// discard and re-open its client on next use.
+
+static PG_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Per-worker-thread entry: one live client + its statement cache.
+/// Statements are bound to the client that prepared them — clearing the client
+/// automatically invalidates the cache.
+struct WorkerEntry {
+    client: Arc<tokio_postgres::Client>,
+    /// sql → prepared Statement (valid for the lifetime of `client`).
+    stmts: HashMap<String, Statement>,
+}
+
+thread_local! {
+    /// Per-thread map: (generation, svc_name → WorkerEntry).
+    static TL_PG_CLIENTS: RefCell<(u64, HashMap<String, WorkerEntry>)> =
+        RefCell::new((0, HashMap::new()));
+}
+
+/// Returns the per-worker client + a cached (or freshly prepared) `Statement`
+/// for `sql`.  Hot path: zero await, zero allocation when both are cached.
+/// The thread-local borrow is never held across an `.await`.
+async fn get_worker_prepared(
+    svc: &ConfigService,
+    sql: &str,
+) -> Result<(Arc<tokio_postgres::Client>, Statement), String> {
+    let generation = PG_GENERATION.load(Ordering::Relaxed);
+
+    enum Step {
+        /// Both client and statement cached — return immediately.
+        Hit(Arc<tokio_postgres::Client>, Statement),
+        /// Client alive but statement not yet prepared for this SQL.
+        NeedPrepare(Arc<tokio_postgres::Client>),
+        /// No client (first use or generation bump).
+        NeedConnect,
     }
 
-    // Cache & return.
-    let cached = {
-        let mut map = config_pools().write().unwrap();
-        // Race: another task may have inserted. Prefer the one already there.
-        map.entry(svc.name.clone()).or_insert(pool).clone()
-    };
+    let step = TL_PG_CLIENTS.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.0 != generation {
+            guard.1.clear();
+            guard.0 = generation;
+            return Step::NeedConnect;
+        }
+        if let Some(entry) = guard.1.get(&svc.name) {
+            if !entry.client.is_closed() {
+                if let Some(stmt) = entry.stmts.get(sql) {
+                    return Step::Hit(Arc::clone(&entry.client), stmt.clone());
+                }
+                return Step::NeedPrepare(Arc::clone(&entry.client));
+            }
+        }
+        Step::NeedConnect
+    });
 
-    for _ in 0..min_size {
-        if let Err(e) = cached.get().await {
-            return Err(format!(
-                "E-DB-030: postgres '{}' pool warmup failed: {}",
-                svc.name, e
-            ));
+    match step {
+        Step::Hit(client, stmt) => Ok((client, stmt)),
+
+        Step::NeedPrepare(client) => {
+            // Prepare once; no lock held during await.
+            let stmt = client
+                .prepare(sql)
+                .await
+                .map_err(|e| format_query_error(&e, sql))?;
+            TL_PG_CLIENTS.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if let Some(entry) = guard.1.get_mut(&svc.name) {
+                    entry.stmts.insert(sql.to_string(), stmt.clone());
+                }
+            });
+            Ok((client, stmt))
+        }
+
+        Step::NeedConnect => {
+            let new_client = Arc::new(build_connection(svc).await?);
+            let stmt = new_client
+                .prepare(sql)
+                .await
+                .map_err(|e| format_query_error(&e, sql))?;
+            TL_PG_CLIENTS.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                guard.0 = generation;
+                let mut stmts = HashMap::new();
+                stmts.insert(sql.to_string(), stmt.clone());
+                guard.1.insert(
+                    svc.name.clone(),
+                    WorkerEntry {
+                        client: Arc::clone(&new_client),
+                        stmts,
+                    },
+                );
+            });
+            Ok((new_client, stmt))
         }
     }
-    TL_POOLS.with(|c| c.borrow_mut().insert(svc.name.clone(), cached.clone()));
-    Ok(cached)
 }
 
 fn format_query_error(e: &tokio_postgres::Error, sql: &str) -> String {
@@ -1271,19 +1287,9 @@ pub async fn config_query(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let pool = get_or_build_pool(svc).await?;
+    let (client, stmt) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
-
-    let client = pool
-        .get()
-        .await
-        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
-
-    let stmt = client
-        .prepare_cached(sql)
-        .await
-        .map_err(|e| format_query_error(&e, sql))?;
 
     let rows = client
         .query(&stmt, &param_refs)
@@ -1313,19 +1319,9 @@ pub async fn config_query_one(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let pool = get_or_build_pool(svc).await?;
+    let (client, stmt) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
-
-    let client = pool
-        .get()
-        .await
-        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
-
-    let stmt = client
-        .prepare_cached(sql)
-        .await
-        .map_err(|e| format_query_error(&e, sql))?;
 
     let row = client
         .query_opt(&stmt, &param_refs)
@@ -1334,8 +1330,7 @@ pub async fn config_query_one(
 
     match row {
         Some(r) => {
-            let col_names: Vec<RcStr> =
-                r.columns().iter().map(|c| Arc::from(c.name())).collect();
+            let col_names: Vec<RcStr> = r.columns().iter().map(|c| Arc::from(c.name())).collect();
             Ok(Value::map(row_to_map(&r, &col_names)))
         }
         None => Ok(Value::null()),
@@ -1348,19 +1343,9 @@ pub async fn config_execute(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
-    let pool = get_or_build_pool(svc).await?;
+    let (client, stmt) = get_worker_prepared(svc, sql).await?;
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
-
-    let client = pool
-        .get()
-        .await
-        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
-
-    let stmt = client
-        .prepare_cached(sql)
-        .await
-        .map_err(|e| format_query_error(&e, sql))?;
 
     let n = client.execute(&stmt, &param_refs).await.map_err(|e| {
         format!(
@@ -1372,12 +1357,8 @@ pub async fn config_execute(
 }
 
 pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, String> {
-    let pool = get_or_build_pool(svc).await?;
-
-    let client = pool
-        .get()
-        .await
-        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+    let url = build_pg_url(svc)?;
+    let client = connect(&url).await?;
 
     let stmt = client
         .prepare(sql)
@@ -1393,7 +1374,7 @@ pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, Str
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
         handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
-            pool,
+            url,
             sql: sql.to_string(),
             col_names,
         })
@@ -1408,7 +1389,7 @@ pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, Str
 /// we add postgres-specific entry points and reuse the same resource type.
 pub struct PgTxHandle {
     /// `Some(client)` while open, `None` after commit/rollback.
-    pub client: Option<deadpool_postgres::Object>,
+    pub client: Option<tokio_postgres::Client>,
     pub committed: bool,
     pub config_name: String,
 }
@@ -1424,11 +1405,7 @@ impl Drop for PgTxHandle {
 
 /// `database.transaction { ... }` returns a `PgTransaction` resource with a pinned client.
 pub async fn config_transaction(svc: &ConfigService) -> Result<Value, String> {
-    let pool = get_or_build_pool(svc).await?;
-    let client = pool
-        .get()
-        .await
-        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+    let client = build_connection(svc).await?;
     client
         .batch_execute("BEGIN")
         .await
