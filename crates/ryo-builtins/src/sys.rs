@@ -3,7 +3,7 @@ use ryo_value::value::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub fn call(b: Builtin, _args: &[Value]) -> Option<Result<Value, String>> {
+pub fn call(b: Builtin) -> Option<Result<Value, String>> {
     match b {
         Builtin::CpuTimes => Some(Ok(read_cpu_times())),
         Builtin::CpuUsage => Some(Ok(read_cpu_usage())),

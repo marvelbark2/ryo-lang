@@ -492,7 +492,7 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
             Builtin::Bytes => bytes::cast(args),
 
             // ── System builtins ─────────────────────────────────────────
-            Builtin::CpuTimes | Builtin::CpuUsage => sys::call(b, args),
+            Builtin::CpuTimes | Builtin::CpuUsage => sys::call(b),
 
             // ── Config helpers ──────────────────────────────────────────
             Builtin::Env | Builtin::Secret => core::call(b, args),
@@ -522,7 +522,7 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
         return ryo_db::postgres::call(name, args).await;
     }
     if name.starts_with("__mysql_") {
-        return ryo_db::mysql::call(name, args).await;
+        return ryo_db::mysql::call(name).await;
     }
     if name.starts_with("__orm_") {
         return ryo_db::orm_builtins::call(name, args).await;

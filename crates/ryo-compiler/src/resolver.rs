@@ -2008,7 +2008,6 @@ impl AstPass for Resolver {
 
     fn on_middleware_decl_start(
         &mut self,
-        _mw: &mut crate::ast::MiddlewareDeclTop,
     ) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
@@ -2035,7 +2034,6 @@ impl AstPass for Resolver {
 
     fn on_provider_decl_start(
         &mut self,
-        _prov: &mut crate::ast::ProviderDecl,
     ) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
@@ -2135,7 +2133,6 @@ impl AstPass for Resolver {
 
     fn on_event_handler_end(
         &mut self,
-        _span: Span,
         local_count: &mut u16,
     ) -> Result<(), Self::Err> {
         *local_count = self.next_slot;
@@ -2164,12 +2161,12 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_block_start(&mut self, _b: &Block) -> Result<(), Self::Err> {
+    fn on_block_start(&mut self) -> Result<(), Self::Err> {
         self.begin_scope();
         Ok(())
     }
 
-    fn on_block_end(&mut self, _b: &Block) -> Result<(), Self::Err> {
+    fn on_block_end(&mut self) -> Result<(), Self::Err> {
         self.end_scope();
         Ok(())
     }
@@ -2179,7 +2176,6 @@ impl AstPass for Resolver {
         id: ExprId,
         span: Span,
         name: &str,
-        _mutable: bool,
     ) -> Result<(), Self::Err> {
         if self.in_function {
             let slot = self.alloc_local(span, name)?;
@@ -2377,7 +2373,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_map_entry(&mut self, span: Span, _key: &MapKey, value: &Expr) -> Result<(), Self::Err> {
+    fn on_map_entry(&mut self, span: Span, value: &Expr) -> Result<(), Self::Err> {
         if matches!(value.kind, ExprKind::Lambda(..)) {
             return Err(sem_err(
                 span,
@@ -2703,7 +2699,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_ws_route_end(&mut self, _ws: &WsRouteDecl) -> Result<(), Self::Err> {
+    fn on_ws_route_end(&mut self) -> Result<(), Self::Err> {
         self.route_injected_vars.clear();
         Ok(())
     }
@@ -2718,23 +2714,22 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_ws_handler_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_ws_handler_end(&mut self, local_count: &mut u16) -> Result<(), Self::Err> {
         *local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
         Ok(())
     }
 
-    fn on_ws_upgrade_start(&mut self, span: Span) -> Result<(), Self::Err> {
+    fn on_ws_upgrade_start(&mut self) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
         self.begin_scope();
         // Make 'reject' and 'protocol' known as builtins — they're handled at runtime
-        let _ = span;
         Ok(())
     }
 
-    fn on_ws_upgrade_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_ws_upgrade_end(&mut self, local_count: &mut u16) -> Result<(), Self::Err> {
         *local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
@@ -2780,7 +2775,6 @@ impl AstPass for Resolver {
 
     fn on_resource_stop_start(
         &mut self,
-        _res_name: &str,
         stop: &ResourceStopBlock,
     ) -> Result<(), Self::Err> {
         self.in_function = true;
@@ -2797,7 +2791,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_lambda_start(&mut self, _span: Span, params: &[String]) -> Result<(), Self::Err> {
+    fn on_lambda_start(&mut self, params: &[String]) -> Result<(), Self::Err> {
         self.begin_scope();
         // Insert lambda params with sentinel slot u16::MAX
         // so on_ident knows they exist but won't assign VarRef::Local
@@ -2809,7 +2803,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_lambda_end(&mut self) -> Result<(), Self::Err> {
         self.end_scope();
         Ok(())
     }
@@ -2833,17 +2827,17 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+    fn on_parallel_end(&mut self) -> Result<(), Self::Err> {
         self.parallel_sibling_defs.clear();
         Ok(())
     }
 
-    fn on_parallel_stream_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_parallel_stream_start(&mut self) -> Result<(), Self::Err> {
         self.in_parallel_stream += 1;
         Ok(())
     }
 
-    fn on_parallel_stream_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_parallel_stream_end(&mut self) -> Result<(), Self::Err> {
         self.in_parallel_stream = self.in_parallel_stream.saturating_sub(1);
         Ok(())
     }
@@ -2858,9 +2852,7 @@ impl AstPass for Resolver {
     fn on_store_fn_start(
         &mut self,
         span: Span,
-        _name: &str,
         params: &[Param],
-        _is_action: bool,
     ) -> Result<(), Self::Err> {
         self.in_function = true;
         self.in_store = true;
@@ -2882,7 +2874,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_store_fn_end(&mut self, _span: Span, local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_store_fn_end(&mut self, local_count: &mut u16) -> Result<(), Self::Err> {
         *local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;

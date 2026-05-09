@@ -1,15 +1,4 @@
-use std::{
-    backtrace::Backtrace,
-    collections::HashMap,
-    convert::Infallible,
-    future::Future,
-    net::SocketAddr,
-    panic::AssertUnwindSafe,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{convert::Infallible, panic::AssertUnwindSafe, sync::Arc};
 
 use bytes::Bytes;
 use futures_util::{FutureExt, stream};
@@ -19,22 +8,20 @@ use hyper::{
     body::{Frame, Incoming},
     header::CONTENT_TYPE,
     http::{Method, StatusCode},
-    rt::Executor as HyperExecutor,
-    service::service_fn,
 };
-use hyper_util::rt::TokioIo;
-use serde::Serialize;
-use tokio::net::{TcpListener, TcpStream};
 
-use crate::routes::{ERR_INVALID_HOST, ERR_UNKNOWN_HOST, RouteMatch, Router};
+use crate::routes::{ERR_INVALID_HOST, ERR_UNKNOWN_HOST, RouteMatch};
 use ryo_builtins::telemetry::AutoSpanEntry;
 use ryo_compiler::ast::Program;
 use ryo_runtime::{
-    event_bus::{EventBus, SharedExecutorState},
+    event_bus::EventBus,
     exec::{Executor, PendingCookie, PendingEvent},
 };
-
 use ryo_value::value::{Value, ValueKind};
+
+use super::config::*;
+use super::connection::*;
+use super::context::*;
 
 // Thread-local storage for auto-telemetry span entries within a single request.
 thread_local! {
@@ -47,3339 +34,22 @@ thread_local! {
     static REQUEST_ID: std::cell::RefCell<Option<String>> =
         std::cell::RefCell::new(None);
 }
-
-/// Pre-computed, immutable state shared across all requests (zero per-request alloc).
-struct ServerContext {
-    program: Arc<Program>,
-    router: Arc<Router>,
-    funcs: Arc<ryo_value::functions::FunctionRegistry>,
-    resolutions: Arc<[Option<ryo_runtime::exec::VarRef>]>,
-    call_resolutions: Arc<[Option<usize>]>,
-    has_state: bool,
-    /// Server state eagerly initialized once at startup, shared across all requests.
-    state: Option<Arc<HashMap<String, Value>>>,
-    /// Pre-built `state` map Value — avoids re-constructing HashMap per request.
-    state_value: Option<Value>,
-    has_deferred_html: bool,
-    /// JIT-compiled route cache. `Some` when `ryo serve` and at least one
-    /// route was successfully compiled. `None` when `ryo dev` or no routes
-    /// could be JIT compiled.
-    jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
-    static_dirs: Vec<String>,
-    graphql_endpoints: Vec<ryo_compiler::ast::GraphqlDecl>,
-    ws_router: Option<crate::websocket::WsRouter>,
-    ws_shared_state: Option<Arc<crate::websocket::WsSharedState>>,
-    /// Pre-built HTTP responses for pure static routes (no params, no state, no DB).
-    /// Key: (Method, path). Value: (status, content_type, body_bytes).
-    prebuilt_responses: HashMap<(Method, String), PrebuiltResponse>,
-    /// Telemetry auto-instrumentation config. When Some, every request is
-    /// automatically traced with zero user code.
-    telemetry_service_name: Option<Arc<str>>,
-    /// Resolved declarative server config.
-    server_config: Arc<ServerConfig>,
-    /// Enables informational startup and request logs.
-    verbose: bool,
-    /// Per-IP rate limiter shared across all workers.
-    rate_limiter: Option<Arc<RateLimiter>>,
-    /// Global + per-IP connection tracker shared across all workers.
-    conn_tracker: Arc<ConnectionTracker>,
-    /// Resource handle values, keyed by resource name. Populated at boot by
-    /// evaluating each resource's `start` block. Injected into every request executor.
-    resource_values: Arc<Vec<(String, Value)>>,
-    /// Per-request loader-resolve bridge (GQ3.9). `None` when there are no
-    /// graphql endpoints declared.
-    graphql_bridge: Option<crate::graphql_exec::GraphqlExecBridge>,
-    /// Route span keys (handler.span.start, handler.span.end) for routes whose
-    /// handler body may block the event loop. Checked at the JIT call site.
-    blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>>,
-    /// True when the server was started with a TLS configuration — gates the
-    /// per-request TLS host-mismatch extension lookup in handle_fast.
-    has_tls: bool,
-    /// When true, per-request RED metrics (latency + status counters) are
-    /// recorded.  Enabled only when the admin server is active (`--admin` flag
-    /// or `admin_port` configured).  Off by default to eliminate Instant::now()
-    /// and 3 atomic writes from the hot path.
-    metrics_enabled: bool,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum JsonTraceMode {
-    /// Print stage transitions only.
-    Stages,
-    /// Print stage transitions and a backtrace at each stage.
-    Stack,
-    /// Alias for the most verbose mode (same behavior as Stack for now).
-    Full,
-}
-
-static JSON_TRACE_MODE: OnceLock<Option<JsonTraceMode>> = OnceLock::new();
-static JSON_TRACE_SEQ: AtomicU64 = AtomicU64::new(1);
-
-fn json_trace_mode() -> Option<JsonTraceMode> {
-    *JSON_TRACE_MODE.get_or_init(|| {
-        let raw = std::env::var("RYO_TRACE_JSON_STACK")
-            .or_else(|_| std::env::var("RYO_TRACE_JSON"))
-            .ok()?;
-        let normalized = raw.trim().to_ascii_lowercase();
-
-        match normalized.as_str() {
-            "0" | "false" | "no" | "off" => None,
-            "stages" | "trace" => Some(JsonTraceMode::Stages),
-            "stack" => Some(JsonTraceMode::Stack),
-            "1" | "true" | "yes" | "on" | "full" => Some(JsonTraceMode::Full),
-            // Unknown non-empty value: default to full trace because this
-            // feature is only enabled explicitly via env var.
-            _ => Some(JsonTraceMode::Full),
-        }
-    })
-}
-
-fn should_trace_json_path(path: &str) -> bool {
-    path == "/json" && json_trace_mode().is_some()
-}
-
-fn should_log_connection_error(e: &hyper::Error) -> bool {
-    // Bench clients can close keep-alive sockets while a new request is being
-    // parsed; this surfaces as "connection closed before message completed".
-    // Treat it as benign disconnect noise and keep logging real transport issues.
-    !(e.is_closed() || e.is_incomplete_message())
-}
-
-fn trace_json_stage(stage: &str, method: &str, path: &str, detail: &str) {
-    let Some(mode) = json_trace_mode() else {
-        return;
-    };
-    if path != "/json" {
-        return;
-    }
-
-    let seq = JSON_TRACE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let thread = std::thread::current();
-    let tid = thread.id();
-    let tname = thread.name().unwrap_or("unnamed");
-    if detail.is_empty() {
-        eprintln!(
-            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname}"
-        );
-    } else {
-        eprintln!(
-            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname} detail={detail}"
-        );
-    }
-
-    if matches!(mode, JsonTraceMode::Stack | JsonTraceMode::Full) {
-        let bt = Backtrace::force_capture();
-        eprintln!("[json-trace#{seq}] backtrace(stage={stage})\n{bt}");
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct ServeOptions {
-    pub verbose: bool,
-    pub admin_port: Option<u16>,
-    pub tls: Option<crate::tls::TlsOptions>,
-}
-
-impl ServeOptions {
-    pub fn for_cli(verbose: bool, admin_enabled: bool) -> Self {
-        Self {
-            verbose,
-            admin_port: admin_enabled.then_some(ryo_runtime::metrics::DEFAULT_ADMIN_PORT),
-            tls: None,
-        }
-    }
-}
-
-impl Default for ServeOptions {
-    fn default() -> Self {
-        Self {
-            verbose: true,
-            admin_port: Some(ryo_runtime::metrics::DEFAULT_ADMIN_PORT),
-            tls: None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct TlsRequestInfo {
-    sni: Option<String>,
-    reject_sni_host_mismatch: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct LocalTokioExecutor;
-
-impl<F> HyperExecutor<F> for LocalTokioExecutor
-where
-    F: Future<Output = ()> + 'static,
-{
-    fn execute(&self, fut: F) {
-        tokio::task::spawn_local(fut);
-    }
-}
-
-/// A fully-serialized HTTP response cached at startup for zero-compute serving.
-#[derive(Clone)]
-struct PrebuiltResponse {
-    status: StatusCode,
-    content_type: &'static str,
-    body: Bytes,
-    // Header names/values are parsed once at startup and cloned per request.
-    extra_headers: Vec<(hyper::header::HeaderName, hyper::header::HeaderValue)>,
-}
-
-/// Maximum time to wait for in-flight requests to complete during graceful
-/// shutdown.  After the accept loop stops and worker channels are dropped,
-/// we wait up to this duration for workers to finish.  Workers exit as soon
-/// as they have no in-flight connections (no fixed sleep).
-const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Worker-thread multiplier.  Defaults to 1 (one worker per CPU core) so
-/// that `ryo serve` with no config behaves like bare hyper — no extra
-/// threads unless the operator explicitly sets `worker_multiplier` in the
-/// server block.  Raise to 4× for high-concurrency workloads (I/O-bound
-/// handlers with deep connection queues).
-const WORKER_MULTIPLIER: usize = 1;
-
-/// Maximum request body size in bytes (1 MiB).  Requests exceeding this
-/// limit are rejected with 413 Payload Too Large.
-const MAX_REQUEST_BODY_SIZE: usize = 1_048_576;
-
-/// Maximum HTTP/1 read buffer size per connection.
-///
-/// Deep pipelining workloads (TechEmpower plaintext at 16384) can queue
-/// large request bursts on a single socket. A too-small cap causes read-side
-/// failures and throughput collapse under otherwise healthy load.
-const HTTP1_MAX_BUF_SIZE: usize = 2 * 1024 * 1024;
-
-/// Timeout for reading the full request body.
-/// Protects against slow-loris / trickle attacks.
-const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Maximum number of HTTP headers per request.
-const MAX_HEADER_COUNT: usize = 100;
-
-/// Maximum request body size accepted by the JSON parser path.
-/// This is a second gate after the 1 MiB body limit — it exists so that
-/// operators who raise the global body cap (multipart uploads, etc.) still
-/// keep JSON payloads bounded. Roadmap #63.
-const MAX_JSON_BODY_SIZE: usize = 512 * 1024;
-
-/// Maximum nesting depth for parsed JSON bodies. serde_json's built-in
-/// recursion limit (128) protects the parser itself from stack blow-ups, but
-/// a payload nested 100+ levels deep is hostile input for any handler that
-/// walks the structure — reject earlier. Roadmap #62.
-const MAX_JSON_DEPTH: usize = 32;
-
-/// Maximum total concurrent TCP connections server-wide.
-/// When exceeded, new connections are dropped at the accept loop.
-const MAX_TOTAL_CONNECTIONS: usize = 65_536;
-
-/// In-memory per-IP rate limiter: max requests per window.
-const RATE_LIMIT_MAX: u32 = 100_000;
-
-/// Rate-limit sliding window duration.
-const RATE_LIMIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerRateLimitConfig {
-    enabled: bool,
-    max_requests: u32,
-    window_ms: u64,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerCorsConfig {
-    enabled: bool,
-    allow_origins: Vec<String>,
-    allow_methods: Vec<String>,
-    allow_headers: Vec<String>,
-    expose_headers: Vec<String>,
-    allow_credentials: bool,
-    max_age_ms: u64,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerCsrfConfig {
-    enabled: bool,
-    cookie_name: String,
-    header_name: String,
-    protect_methods: Vec<String>,
-    exempt_paths: Vec<String>,
-    same_site: String,
-    secure: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerSecurityHeadersConfig {
-    enabled: bool,
-    x_content_type_options: Option<String>,
-    x_frame_options: Option<String>,
-    referrer_policy: Option<String>,
-    cross_origin_opener_policy: Option<String>,
-    content_security_policy: Option<String>,
-    permissions_policy: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerRequestIdConfig {
-    enabled: bool,
-    header_name: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerCookieDefaults {
-    same_site: String,
-    secure: bool,
-    http_only: bool,
-    path: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct ServerConfig {
-    host: Option<String>,
-    port: Option<u16>,
-    worker_multiplier: usize,
-    max_request_body_size: usize,
-    request_timeout_ms: Option<u64>,
-    body_read_timeout_ms: u64,
-    max_header_count: usize,
-    conn_lifetime_timeout_ms: Option<u64>,
-    max_conns_total: usize,
-    /// `None` = no per-worker cap; semaphore sized to `max_conns_total` for drain tracking only.
-    max_conns_per_worker: Option<usize>,
-    max_conns_per_ip: Option<usize>,
-    rate_limit: ServerRateLimitConfig,
-    cors: ServerCorsConfig,
-    csrf: ServerCsrfConfig,
-    security_headers: ServerSecurityHeadersConfig,
-    request_id: ServerRequestIdConfig,
-    cookies: ServerCookieDefaults,
-    /// Resolved `security { }` preset (see spec/18-server-config-spec-v2.md).
-    security_mode: String,
-}
-
-impl Default for ServerConfig {
-    fn default() -> Self {
-        Self {
-            host: None,
-            port: None,
-            worker_multiplier: WORKER_MULTIPLIER,
-            max_request_body_size: MAX_REQUEST_BODY_SIZE,
-            // No request timeout by default — avoids tokio::time::timeout overhead on
-            // every request.  Set `request_timeout` in your server block to enable.
-            request_timeout_ms: None,
-            body_read_timeout_ms: BODY_READ_TIMEOUT.as_millis() as u64,
-            max_header_count: MAX_HEADER_COUNT,
-            // No connection lifetime timeout by default — behaves like bare hyper.
-            // Set `conn_lifetime_timeout` in your server block to enable it.
-            conn_lifetime_timeout_ms: None,
-            max_conns_total: MAX_TOTAL_CONNECTIONS,
-            // None = unlimited per-worker; semaphore is sized to max_conns_total for drain.
-            max_conns_per_worker: None,
-            // Disabled by default — enable via `max_conns_per_ip: 256` (or any non-zero value).
-            max_conns_per_ip: None,
-            rate_limit: ServerRateLimitConfig {
-                // Disabled by default — enable via `rate_limit { enabled: true }`.
-                enabled: false,
-                max_requests: RATE_LIMIT_MAX,
-                window_ms: RATE_LIMIT_WINDOW.as_millis() as u64,
-            },
-            cors: ServerCorsConfig {
-                // V2 (spec/18-server-config-spec-v2.md): CORS is OFF by default.
-                enabled: false,
-                allow_origins: Vec::new(),
-                allow_methods: vec![
-                    "GET".to_string(),
-                    "POST".to_string(),
-                    "PUT".to_string(),
-                    "PATCH".to_string(),
-                    "DELETE".to_string(),
-                    "OPTIONS".to_string(),
-                ],
-                allow_headers: vec!["Content-Type".to_string(), "Authorization".to_string()],
-                expose_headers: Vec::new(),
-                allow_credentials: false,
-                max_age_ms: 600_000,
-            },
-            csrf: ServerCsrfConfig {
-                // Disabled by default — enable via `csrf { enabled: true }`.
-                enabled: false,
-                cookie_name: "__csrf".to_string(),
-                header_name: "X-CSRF-Token".to_string(),
-                protect_methods: vec![
-                    "POST".to_string(),
-                    "PUT".to_string(),
-                    "PATCH".to_string(),
-                    "DELETE".to_string(),
-                ],
-                exempt_paths: Vec::new(),
-                same_site: "Lax".to_string(),
-                secure: false,
-            },
-            security_headers: ServerSecurityHeadersConfig {
-                // Disabled by default — enable via `security_headers { enabled: true }`.
-                enabled: false,
-                x_content_type_options: Some("nosniff".to_string()),
-                x_frame_options: Some("DENY".to_string()),
-                referrer_policy: Some("strict-origin-when-cross-origin".to_string()),
-                cross_origin_opener_policy: Some("same-origin".to_string()),
-                content_security_policy: None,
-                permissions_policy: None,
-            },
-            request_id: ServerRequestIdConfig {
-                // Disabled by default — enable via `request_id { enabled: true }`.
-                enabled: false,
-                header_name: "X-Request-Id".to_string(),
-            },
-            cookies: ServerCookieDefaults {
-                same_site: "Lax".to_string(),
-                secure: false,
-                // V2: HttpOnly defaults to true.
-                http_only: true,
-                path: Some("/".to_string()),
-            },
-            security_mode: "none".to_string(),
-        }
-    }
-}
-
-impl ServerConfig {
-    fn request_timeout(&self) -> Option<std::time::Duration> {
-        self.request_timeout_ms
-            .map(std::time::Duration::from_millis)
-    }
-
-    fn body_read_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.body_read_timeout_ms)
-    }
-
-    fn conn_lifetime_timeout(&self) -> Option<std::time::Duration> {
-        self.conn_lifetime_timeout_ms
-            .map(std::time::Duration::from_millis)
-    }
-
-    fn rate_limit_window(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.rate_limit.window_ms)
-    }
-}
-
-fn parse_duration_literal(input: &str) -> Result<u64, String> {
-    let trimmed = input.trim();
-    let split = trimmed
-        .find(|c: char| !c.is_ascii_digit() && c != '.')
-        .ok_or_else(|| {
-            format!(
-                "expected duration with unit (for example 5s or 500ms), got '{}'",
-                input
-            )
-        })?;
-    let (num, unit) = trimmed.split_at(split);
-    let value = num
-        .parse::<f64>()
-        .map_err(|_| format!("invalid duration number '{}'", input))?;
-    Ok(match unit.trim().to_ascii_lowercase().as_str() {
-        "ms" => value as u64,
-        "s" => (value * 1000.0) as u64,
-        "m" => (value * 60_000.0) as u64,
-        "h" => (value * 3_600_000.0) as u64,
-        "d" => (value * 86_400_000.0) as u64,
-        other => return Err(format!("unsupported duration unit '{}'", other)),
-    })
-}
-
-fn parse_byte_size_literal(input: &str) -> Result<usize, String> {
-    let trimmed = input.trim();
-    let split = trimmed
-        .find(|c: char| !c.is_ascii_digit() && c != '.')
-        .ok_or_else(|| {
-            format!(
-                "expected byte-size with unit (for example 16mb or 1024), got '{}'",
-                input
-            )
-        })?;
-    let (num, unit) = trimmed.split_at(split);
-    let value = num
-        .parse::<f64>()
-        .map_err(|_| format!("invalid byte-size number '{}'", input))?;
-    Ok(match unit.trim().to_ascii_lowercase().as_str() {
-        "b" => value as usize,
-        "kb" | "kib" => (value * 1024.0) as usize,
-        "mb" | "mib" => (value * 1024.0 * 1024.0) as usize,
-        "gb" | "gib" => (value * 1024.0 * 1024.0 * 1024.0) as usize,
-        other => return Err(format!("unsupported byte-size unit '{}'", other)),
-    })
-}
-
-fn parse_bool_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<bool, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Bool(v) => Ok(*v),
-        ryo_value::config_registry::ConfigValue::Str(v) => {
-            match v.trim().to_ascii_lowercase().as_str() {
-                "true" => Ok(true),
-                "false" => Ok(false),
-                _ => Err(format!(
-                    "server config '{}' expects a bool, got '{}'",
-                    key, v
-                )),
-            }
-        }
-        _ => Err(format!("server config '{}' expects a bool", key)),
-    }
-}
-
-fn parse_u64_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<u64, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as u64),
-        ryo_value::config_registry::ConfigValue::Str(v) => v
-            .trim()
-            .parse::<u64>()
-            .map_err(|_| format!("server config '{}' expects an integer, got '{}'", key, v)),
-        _ => Err(format!("server config '{}' expects an integer", key)),
-    }
-}
-
-fn parse_u32_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<u32, String> {
-    let v = parse_u64_value(value, key)?;
-    u32::try_from(v).map_err(|_| format!("server config '{}' is too large", key))
-}
-
-fn parse_u16_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<u16, String> {
-    let v = parse_u64_value(value, key)?;
-    u16::try_from(v).map_err(|_| format!("server config '{}' is out of range for a port", key))
-}
-
-fn parse_usize_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<usize, String> {
-    let v = parse_u64_value(value, key)?;
-    usize::try_from(v).map_err(|_| format!("server config '{}' is too large", key))
-}
-
-fn parse_string_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<String, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Str(v)
-        | ryo_value::config_registry::ConfigValue::Secret(v) => Ok(v.clone()),
-        _ => Err(format!("server config '{}' expects a string", key)),
-    }
-}
-
-fn parse_optional_string_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<Option<String>, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Null => Ok(None),
-        _ => parse_string_value(value, key).map(Some),
-    }
-}
-
-fn parse_string_list_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<Vec<String>, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::List(items) => items
-            .iter()
-            .map(|item| parse_string_value(item, key))
-            .collect(),
-        _ => Err(format!("server config '{}' expects a string list", key)),
-    }
-}
-
-fn parse_duration_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<u64, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as u64),
-        ryo_value::config_registry::ConfigValue::Str(v) => {
-            parse_duration_literal(v).map_err(|e| format!("server config '{}': {}", key, e))
-        }
-        _ => Err(format!("server config '{}' expects a duration", key)),
-    }
-}
-
-fn parse_byte_size_value(
-    value: &ryo_value::config_registry::ConfigValue,
-    key: &str,
-) -> Result<usize, String> {
-    match value {
-        ryo_value::config_registry::ConfigValue::Num(v) if *v >= 0.0 => Ok(*v as usize),
-        ryo_value::config_registry::ConfigValue::Str(v) => {
-            parse_byte_size_literal(v).map_err(|e| format!("server config '{}': {}", key, e))
-        }
-        _ => Err(format!("server config '{}' expects a byte size", key)),
-    }
-}
-
-fn canonical_same_site(value: &str, key: &str) -> Result<String, String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "lax" => Ok("Lax".to_string()),
-        "strict" => Ok("Strict".to_string()),
-        "none" => Ok("None".to_string()),
-        _ => Err(format!(
-            "server config '{}' expects one of lax, strict, none",
-            key
-        )),
-    }
-}
-
-fn ensure_range<T>(key: &str, value: T, min: T, max: T) -> Result<(), String>
-where
-    T: std::fmt::Display + Ord,
-{
-    if value < min || value > max {
-        Err(format!(
-            "server config '{}' out of bounds: got {}, expected {}..={} ",
-            key, value, min, max
-        ))
-    } else {
-        Ok(())
-    }
-}
-
-fn validate_server_config_shape(
-    entries: &[ryo_compiler::ast::ConfigEntry],
-    depth: usize,
-) -> Result<(), String> {
-    for entry in entries {
-        if let ryo_compiler::ast::ConfigEntry::Block { label, entries, .. } = entry {
-            if label.is_some() {
-                return Err("server config does not support labeled sub-blocks".to_string());
-            }
-            if depth >= 1 {
-                return Err("server config supports only one nested block level".to_string());
-            }
-            validate_server_config_shape(entries, depth + 1)?;
-        }
-    }
-    Ok(())
-}
-
-fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> {
-    let mut config = ServerConfig::default();
-
-    if !program.server.config.is_empty() {
-        validate_server_config_shape(&program.server.config, 0)?;
-        let (fields, blocks) =
-            ryo_value::config_registry::eval_config_entries(&program.server.config)?;
-
-        for (key, value) in &fields {
-            match key.as_str() {
-                "host" => config.host = Some(parse_string_value(value, key)?),
-                "port" => config.port = Some(parse_u16_value(value, key)?),
-                "worker_multiplier" => {
-                    config.worker_multiplier = parse_usize_value(value, key)?;
-                    ensure_range(key, config.worker_multiplier, 1usize, 32usize)?;
-                }
-                "max_body_size" => {
-                    config.max_request_body_size = parse_byte_size_value(value, key)?;
-                    ensure_range(
-                        key,
-                        config.max_request_body_size,
-                        1024usize,
-                        1024usize * 1024usize * 1024usize,
-                    )?;
-                }
-                "max_header_count" => {
-                    config.max_header_count = parse_usize_value(value, key)?;
-                    ensure_range(key, config.max_header_count, 8usize, 1024usize)?;
-                }
-                "request_timeout" => {
-                    let ms = parse_duration_value(value, key)?;
-                    ensure_range(key, ms, 100u64, 600_000u64)?;
-                    config.request_timeout_ms = Some(ms);
-                }
-                "body_read_timeout" => {
-                    config.body_read_timeout_ms = parse_duration_value(value, key)?;
-                    ensure_range(key, config.body_read_timeout_ms, 100u64, 300_000u64)?;
-                }
-                "conn_lifetime_timeout" => {
-                    let ms = parse_duration_value(value, key)?;
-                    ensure_range(key, ms, 1_000u64, 600_000u64)?;
-                    config.conn_lifetime_timeout_ms = Some(ms);
-                }
-                "max_conns_total" => {
-                    config.max_conns_total = parse_usize_value(value, key)?;
-                    ensure_range(key, config.max_conns_total, 16usize, 1_000_000usize)?;
-                }
-                "max_conns_per_worker" => {
-                    let cap = parse_usize_value(value, key)?;
-                    ensure_range(key, cap, 16usize, 65_536usize)?;
-                    config.max_conns_per_worker = Some(cap);
-                }
-                "max_conns_per_ip" => {
-                    let raw = parse_usize_value(value, key)?;
-                    config.max_conns_per_ip = if raw == 0 { None } else { Some(raw) };
-                    if let Some(v) = config.max_conns_per_ip {
-                        ensure_range(key, v, 1usize, 65_536usize)?;
-                    }
-                }
-                // V2 §4.6 reserved keys.
-                "tls" | "http2" | "compression" | "trusted_proxies" | "routes" => {
-                    return Err(format!(
-                        "E_SERVER_CONFIG_RESERVED: server config key '{}' is reserved for a future spec",
-                        key
-                    ));
-                }
-                _ => {
-                    // V2 moved these into `security { }` (spec/18-server-config-spec-v2.md).
-                    if matches!(
-                        key.as_str(),
-                        "cors" | "csrf" | "security_headers" | "request_id" | "cookies"
-                    ) {
-                        return Err(format!(
-                            "E_SERVER_CONFIG_UNKNOWN_KEY: '{}' moved to `server {{ security {{ ... }} }}` in V2; see spec/18-server-config-spec-v2.md",
-                            key
-                        ));
-                    }
-                    return Err(format!(
-                        "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key '{}'",
-                        key
-                    ));
-                }
-            }
-        }
-
-        let mut seen_blocks = std::collections::HashSet::new();
-        for (name, _label, fields) in blocks {
-            if !seen_blocks.insert(name.clone()) {
-                return Err(format!(
-                    "E_SERVER_CONFIG_DUPLICATE: duplicate server config block '{}'",
-                    name
-                ));
-            }
-            match name.as_str() {
-                "rate_limit" => {
-                    for (key, value) in &fields {
-                        match key.as_str() {
-                            "enabled" => config.rate_limit.enabled = parse_bool_value(value, key)?,
-                            "max_requests" => {
-                                config.rate_limit.max_requests = parse_u32_value(value, key)?;
-                                ensure_range(
-                                    key,
-                                    config.rate_limit.max_requests,
-                                    1u32,
-                                    10_000_000u32,
-                                )?;
-                            }
-                            "window" => {
-                                config.rate_limit.window_ms = parse_duration_value(value, key)?;
-                                ensure_range(
-                                    key,
-                                    config.rate_limit.window_ms,
-                                    1_000u64,
-                                    3_600_000u64,
-                                )?;
-                            }
-                            _ => {
-                                return Err(format!(
-                                    "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key 'rate_limit.{}'",
-                                    key
-                                ));
-                            }
-                        }
-                    }
-                }
-                // V2: security keys have moved to `security { }`.
-                "cors" | "csrf" | "security_headers" | "request_id" | "cookies" => {
-                    return Err(format!(
-                        "E_SERVER_CONFIG_UNKNOWN_KEY: `{}` block moved to `server {{ security {{ ... }} }}` in V2; see spec/18-server-config-spec-v2.md",
-                        name
-                    ));
-                }
-                // V2 §4.6 reserved keys.
-                "tls" | "http2" | "compression" | "trusted_proxies" | "routes" => {
-                    return Err(format!(
-                        "E_SERVER_CONFIG_RESERVED: server config block '{}' is reserved for a future spec",
-                        name
-                    ));
-                }
-                _ => {
-                    return Err(format!(
-                        "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config block '{}'",
-                        name
-                    ));
-                }
-            }
-        }
-    }
-
-    apply_security_block(program, &mut config)?;
-
-    Ok(config)
-}
-
-/// Apply the V2 `server { security { ... } }` block.
-///
-/// If the block is missing, the `"web_app"` preset is applied. The preset sets
-/// safe defaults; any explicit sub-block (`cors`, `csrf`, `security_headers`,
-/// `request_id`, `cookies`) overrides those defaults.
-///
-/// See spec/18-server-config-spec-v2.md.
-fn apply_security_block(program: &Program, config: &mut ServerConfig) -> Result<(), String> {
-    use ryo_value::config_registry::ConfigValue;
-    use std::collections::HashMap;
-
-    // Resolve the mode first so preset defaults are applied before overrides.
-    // Default is "none" — no security preset applied; all features stay at their
-    // off-by-default values unless the operator explicitly sets them.
-    let mut mode = "none".to_string();
-    let mut top_fields: HashMap<String, ConfigValue> = HashMap::new();
-    let mut blocks: Vec<(String, Option<String>, HashMap<String, ConfigValue>)> = Vec::new();
-
-    if !program.server.security.is_empty() {
-        validate_server_config_shape(&program.server.security, 0)?;
-        let (f, b) = ryo_value::config_registry::eval_config_entries(&program.server.security)?;
-        top_fields = f;
-        blocks = b;
-        if let Some(v) = top_fields.remove("mode") {
-            mode = parse_string_value(&v, "mode")?;
-        }
-    }
-
-    apply_security_preset(config, &mode)?;
-    config.security_mode = mode;
-
-    // Top-level fields other than `mode` are not allowed in V2.
-    if let Some(k) = top_fields.keys().next() {
-        return Err(format!(
-            "E_SERVER_SECURITY_UNKNOWN_KEY: unknown security key '{}' (did you mean to put it inside a sub-block?)",
-            k
-        ));
-    }
-
-    let mut seen = std::collections::HashSet::new();
-    for (name, _label, fields) in blocks {
-        if !seen.insert(name.clone()) {
-            return Err(format!(
-                "E_SERVER_SECURITY_DUPLICATE: duplicate security sub-block '{}'",
-                name
-            ));
-        }
-        match name.as_str() {
-            "cors" => apply_security_cors(&mut config.cors, &fields)?,
-            "csrf" => apply_security_csrf(&mut config.csrf, &fields)?,
-            "security_headers" => {
-                apply_security_headers_block(&mut config.security_headers, &fields)?
-            }
-            "request_id" => apply_security_request_id(&mut config.request_id, &fields)?,
-            "cookies" => apply_security_cookies(&mut config.cookies, &fields)?,
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown security block '{}'",
-                    name
-                ));
-            }
-        }
-    }
-
-    validate_security_invariants(config)
-}
-
-fn apply_security_preset(config: &mut ServerConfig, mode: &str) -> Result<(), String> {
-    match mode {
-        "web_app" => {
-            config.cors.enabled = false;
-            config.cors.allow_origins.clear();
-            config.cors.allow_credentials = false;
-            config.csrf.enabled = true;
-            config.security_headers.enabled = true;
-            config.cookies.http_only = true;
-            config.cookies.same_site = "Lax".to_string();
-        }
-        "api" => {
-            config.cors.enabled = true;
-            config.cors.allow_origins.clear();
-            config.csrf.enabled = false;
-            config.security_headers.enabled = true;
-            config.cookies.http_only = true;
-            config.cookies.same_site = "Lax".to_string();
-        }
-        "internal" => {
-            config.cors.enabled = false;
-            config.cors.allow_origins.clear();
-            config.csrf.enabled = false;
-            config.security_headers.enabled = true;
-            config.cookies.http_only = true;
-            config.cookies.same_site = "Lax".to_string();
-        }
-        "none" => {
-            // No-op: leave all fields at their default off-values.
-            // This is the default when no `security { }` block is present.
-        }
-        other => {
-            return Err(format!(
-                "RYO_SEC_004: E_SERVER_SECURITY_INVALID_MODE: unknown preset '{}'; expected one of 'web_app', 'api', 'internal', 'none'",
-                other
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn apply_security_cors(
-    cors: &mut ServerCorsConfig,
-    fields: &std::collections::HashMap<String, ryo_value::config_registry::ConfigValue>,
-) -> Result<(), String> {
-    for (key, value) in fields {
-        match key.as_str() {
-            "enabled" => cors.enabled = parse_bool_value(value, key)?,
-            "allow_origins" => cors.allow_origins = parse_string_list_value(value, key)?,
-            "allow_methods" => cors.allow_methods = parse_string_list_value(value, key)?,
-            "allow_headers" => cors.allow_headers = parse_string_list_value(value, key)?,
-            "expose_headers" => cors.expose_headers = parse_string_list_value(value, key)?,
-            "allow_credentials" => cors.allow_credentials = parse_bool_value(value, key)?,
-            "max_age" => {
-                cors.max_age_ms =
-                    parse_duration_value(value, key).map_err(|e| format!("RYO_SEC_005: {e}"))?;
-                ensure_range(key, cors.max_age_ms, 0u64, 86_400_000u64)
-                    .map_err(|e| format!("RYO_SEC_005: {e}"))?;
-            }
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'cors.{}'",
-                    key
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_security_csrf(
-    csrf: &mut ServerCsrfConfig,
-    fields: &std::collections::HashMap<String, ryo_value::config_registry::ConfigValue>,
-) -> Result<(), String> {
-    for (key, value) in fields {
-        match key.as_str() {
-            "enabled" => csrf.enabled = parse_bool_value(value, key)?,
-            "cookie_name" => csrf.cookie_name = parse_string_value(value, key)?,
-            "header_name" => csrf.header_name = parse_string_value(value, key)?,
-            "protect_methods" => {
-                csrf.protect_methods = parse_string_list_value(value, key)?
-                    .into_iter()
-                    .map(|m| m.to_ascii_uppercase())
-                    .collect();
-            }
-            "exempt_paths" => csrf.exempt_paths = parse_string_list_value(value, key)?,
-            "same_site" => {
-                csrf.same_site = canonical_same_site(&parse_string_value(value, key)?, key)?;
-            }
-            "secure" => csrf.secure = parse_bool_value(value, key)?,
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'csrf.{}'",
-                    key
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_security_headers_block(
-    security: &mut ServerSecurityHeadersConfig,
-    fields: &std::collections::HashMap<String, ryo_value::config_registry::ConfigValue>,
-) -> Result<(), String> {
-    for (key, value) in fields {
-        match key.as_str() {
-            "enabled" => security.enabled = parse_bool_value(value, key)?,
-            "x_content_type_options" => {
-                // V2 §5.3: `x_content_type_options` is a bool.
-                let as_bool = matches!(value, ryo_value::config_registry::ConfigValue::Bool(_));
-                if as_bool {
-                    security.x_content_type_options = if parse_bool_value(value, key)? {
-                        Some("nosniff".to_string())
-                    } else {
-                        None
-                    };
-                } else {
-                    security.x_content_type_options = parse_optional_string_value(value, key)?;
-                }
-            }
-            "x_frame_options" => {
-                security.x_frame_options = parse_optional_string_value(value, key)?
-            }
-            "referrer_policy" => {
-                security.referrer_policy = parse_optional_string_value(value, key)?
-            }
-            "cross_origin_opener_policy" => {
-                security.cross_origin_opener_policy = parse_optional_string_value(value, key)?
-            }
-            "content_security_policy" => {
-                security.content_security_policy = parse_optional_string_value(value, key)?
-            }
-            "permissions_policy" => {
-                security.permissions_policy = parse_optional_string_value(value, key)?
-            }
-            // V2 §5.3 rule 1: x_xss_protection removed; §5.3 rule 2: HSTS out of scope.
-            "x_xss_protection" | "strict_transport_security" => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: 'security_headers.{}' was removed in V2",
-                    key
-                ));
-            }
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'security_headers.{}'",
-                    key
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_security_request_id(
-    request_id: &mut ServerRequestIdConfig,
-    fields: &std::collections::HashMap<String, ryo_value::config_registry::ConfigValue>,
-) -> Result<(), String> {
-    for (key, value) in fields {
-        match key.as_str() {
-            "enabled" => request_id.enabled = parse_bool_value(value, key)?,
-            "header_name" => request_id.header_name = parse_string_value(value, key)?,
-            // V2 §5.4 rule 1: inbound request IDs are never trusted; key removed.
-            "trust_inbound" => {
-                return Err(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: 'request_id.trust_inbound' was removed in V2"
-                        .to_string(),
-                );
-            }
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'request_id.{}'",
-                    key
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_security_cookies(
-    cookies: &mut ServerCookieDefaults,
-    fields: &std::collections::HashMap<String, ryo_value::config_registry::ConfigValue>,
-) -> Result<(), String> {
-    for (key, value) in fields {
-        match key.as_str() {
-            "same_site" => {
-                cookies.same_site = canonical_same_site(&parse_string_value(value, key)?, key)?;
-            }
-            "secure" => cookies.secure = parse_bool_value(value, key)?,
-            "http_only" => cookies.http_only = parse_bool_value(value, key)?,
-            "path" => {
-                let path = parse_string_value(value, key)?;
-                if !path.starts_with('/') {
-                    return Err(format!(
-                        "E_SERVER_SECURITY_COMBINATION: cookies.path must start with '/' (got '{}')",
-                        path
-                    ));
-                }
-                cookies.path = Some(path);
-            }
-            _ => {
-                return Err(format!(
-                    "E_SERVER_SECURITY_UNKNOWN_KEY: unknown 'cookies.{}'",
-                    key
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_security_invariants(config: &ServerConfig) -> Result<(), String> {
-    // CORS rules.
-    if config.cors.enabled && config.cors.allow_origins.is_empty() {
-        return Err(
-            "E_SERVER_SECURITY_CORS_REQUIRES_ORIGINS: cors.enabled = true but cors.allow_origins is empty".to_string(),
-        );
-    }
-    let wildcard_origin = config.cors.allow_origins.iter().any(|o| o == "*");
-    if config.cors.allow_credentials && wildcard_origin {
-        return Err(
-            "RYO_SEC_001: E_SERVER_SECURITY_COMBINATION: cors.allow_credentials cannot be true when cors.allow_origins contains '*'"
-                .to_string(),
-        );
-    }
-    for origin in &config.cors.allow_origins {
-        if origin == "*" {
-            continue;
-        }
-        if !is_valid_origin(origin) {
-            return Err(format!(
-                "RYO_SEC_006: E_SERVER_SECURITY_INVALID_ORIGIN: invalid CORS origin '{}' (expected scheme://host[:port])",
-                origin
-            ));
-        }
-    }
-
-    // CSRF rules.
-    if !is_valid_cookie_name(&config.csrf.cookie_name) {
-        return Err(format!(
-            "E_SERVER_SECURITY_INVALID_COOKIE_NAME: invalid csrf.cookie_name '{}'",
-            config.csrf.cookie_name
-        ));
-    }
-    for path in &config.csrf.exempt_paths {
-        if !path.starts_with('/') || path.contains("//") || path.contains("..") {
-            return Err(format!(
-                "E_SERVER_SECURITY_CSRF_EXEMPT_PATH: csrf.exempt_paths must be normalized absolute paths (got '{}')",
-                path
-            ));
-        }
-    }
-    if config.csrf.same_site == "None" && !config.csrf.secure {
-        return Err(
-            "RYO_SEC_002: E_SERVER_SECURITY_COMBINATION: csrf.same_site = 'none' requires csrf.secure = true"
-                .to_string(),
-        );
-    }
-
-    // Cookies rules.
-    if config.cookies.same_site == "None" && !config.cookies.secure {
-        return Err(
-            "RYO_SEC_003: E_SERVER_SECURITY_COMBINATION: cookies.same_site = 'none' requires cookies.secure = true"
-                .to_string(),
-        );
-    }
-    if let Some(path) = &config.cookies.path
-        && !path.starts_with('/')
-    {
-        return Err(format!(
-            "E_SERVER_SECURITY_COMBINATION: cookies.path must start with '/' (got '{}')",
-            path
-        ));
-    }
-
-    // Header names.
-    hyper::header::HeaderName::from_bytes(config.request_id.header_name.as_bytes()).map_err(
-        |_| {
-            format!(
-                "E_SERVER_SECURITY_INVALID_HEADER_NAME: invalid request_id.header_name '{}'",
-                config.request_id.header_name
-            )
-        },
-    )?;
-    hyper::header::HeaderName::from_bytes(config.csrf.header_name.as_bytes()).map_err(|_| {
-        format!(
-            "E_SERVER_SECURITY_INVALID_HEADER_NAME: invalid csrf.header_name '{}'",
-            config.csrf.header_name
-        )
-    })?;
-
-    Ok(())
-}
-
-/// Valid absolute origin per RFC 6454: scheme "://" host [":" port], and
-/// nothing else. No path, no query, no fragment, no trailing slash.
-fn is_valid_origin(origin: &str) -> bool {
-    let Some((scheme, rest)) = origin.split_once("://") else {
-        return false;
-    };
-    if scheme.is_empty()
-        || !scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
-    {
-        return false;
-    }
-    if rest.is_empty() || rest.contains('/') || rest.contains('?') || rest.contains('#') {
-        return false;
-    }
-    // host[:port] — allow IPv6 brackets.
-    true
-}
-
-/// RFC 6265 token rule — safe subset suitable for cookie names.
-fn is_valid_cookie_name(name: &str) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-    name.chars().all(|c| {
-        c.is_ascii_graphic()
-            && !matches!(
-                c,
-                '(' | ')'
-                    | '<'
-                    | '>'
-                    | '@'
-                    | ','
-                    | ';'
-                    | ':'
-                    | '\\'
-                    | '"'
-                    | '/'
-                    | '['
-                    | ']'
-                    | '?'
-                    | '='
-                    | '{'
-                    | '}'
-                    | ' '
-                    | '\t'
-            )
-    })
-}
-
-pub fn resolve_listen_addr(
-    program: &Program,
-    cli_host: Option<String>,
-    cli_port: Option<u16>,
-) -> Result<SocketAddr, String> {
-    validate_virtual_server_hosts(program)?;
-    let config = resolve_server_config(program)?;
-    let host = cli_host
-        .or(config.host)
-        .unwrap_or_else(|| "127.0.0.1".to_string());
-    let port = cli_port.or(config.port).unwrap_or(8080);
-    format!("{}:{}", host, port)
-        .parse::<SocketAddr>()
-        .map_err(|e| format!("invalid listen address {}:{}: {}", host, port, e))
-}
-
-fn validate_virtual_server_hosts(program: &Program) -> Result<(), String> {
-    if program.servers.is_empty() {
-        return Ok(());
-    }
-
-    let mut seen = std::collections::HashSet::new();
-    let mut fallback_count = 0usize;
-
-    for server in &program.servers {
-        if server.fallback {
-            fallback_count += 1;
-            if fallback_count > 1 {
-                return Err(
-                    "RYO_SRV_002: more than one bare `server { ... }` fallback block".to_string(),
-                );
-            }
-            continue;
-        }
-
-        if server.hosts.is_empty() {
-            return Err("RYO_SRV_004: empty host array in server declaration".to_string());
-        }
-
-        for host in &server.hosts {
-            if host.trim().is_empty() {
-                return Err("RYO_SRV_004: empty host string".to_string());
-            }
-
-            let normalized = match crate::routes::normalize_declared_host(host) {
-                Ok(v) => v,
-                Err(reason) => {
-                    let code = match reason.as_str() {
-                        "empty host" => "RYO_SRV_004",
-                        "invalid wildcard host" => "RYO_SRV_005",
-                        _ => "RYO_SRV_003",
-                    };
-                    return Err(format!(
-                        "{}: invalid host literal '{}' ({})",
-                        code, host, reason
-                    ));
-                }
-            };
-
-            if !seen.insert(normalized.clone()) {
-                return Err(format!(
-                    "RYO_SRV_001: duplicate host '{}' across server declarations",
-                    normalized
-                ));
-            }
-        }
-    }
-
-    Ok(())
-}
-
-// ── Rate limiter ──────────────────────────────────────────────
-
-/// Simple in-memory per-IP token-bucket rate limiter.
-struct RateLimiter {
-    buckets: std::sync::Mutex<HashMap<std::net::IpAddr, (u32, std::time::Instant)>>,
-    max_requests: u32,
-    window: std::time::Duration,
-}
-
-impl RateLimiter {
-    fn new(max_requests: u32, window: std::time::Duration) -> Self {
-        Self {
-            buckets: std::sync::Mutex::new(HashMap::new()),
-            max_requests,
-            window,
-        }
-    }
-
-    /// Returns `true` if the request is allowed, `false` if rate-limited.
-    fn check(&self, ip: std::net::IpAddr) -> bool {
-        let now = std::time::Instant::now();
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = buckets.entry(ip).or_insert((0, now));
-        if now.duration_since(entry.1) >= self.window {
-            // Window expired — reset.
-            entry.0 = 1;
-            entry.1 = now;
-            true
-        } else if entry.0 < self.max_requests {
-            entry.0 += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Remove stale entries older than 2× window.
-    fn cleanup(&self) {
-        let cutoff = std::time::Instant::now() - self.window * 2;
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        buckets.retain(|_, (_, ts)| *ts > cutoff);
-        // Release backing allocation so peak-burst capacity doesn't inflate RSS.
-        buckets.shrink_to_fit();
-    }
-}
-
-// ── Connection tracker ────────────────────────────────────────
-
-/// Tracks active connections globally and per-IP for back-pressure.
-struct ConnectionTracker {
-    total: std::sync::atomic::AtomicUsize,
-    per_ip: Option<std::sync::Mutex<HashMap<std::net::IpAddr, usize>>>,
-    max_total: usize,
-    max_per_ip: Option<usize>,
-}
-
-impl ConnectionTracker {
-    fn new(max_total: usize, max_per_ip: Option<usize>) -> Self {
-        Self {
-            total: std::sync::atomic::AtomicUsize::new(0),
-            per_ip: max_per_ip.map(|_| std::sync::Mutex::new(HashMap::new())),
-            max_total,
-            max_per_ip,
-        }
-    }
-
-    /// Try to admit a connection. Returns false if limits exceeded.
-    fn try_admit(&self, ip: std::net::IpAddr) -> bool {
-        // Fast path: when per-IP limiting is disabled, avoid the mutex and
-        // HashMap entirely and rely on a lock-free global connection cap.
-        if self.max_per_ip.is_none() {
-            return self
-                .total
-                .fetch_update(
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                    |current| (current < self.max_total).then_some(current + 1),
-                )
-                .is_ok();
-        }
-
-        let mut per_ip = self
-            .per_ip
-            .as_ref()
-            .expect("per-IP tracker missing while max_conns_per_ip is enabled")
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let current = self.total.load(std::sync::atomic::Ordering::Relaxed);
-        if current >= self.max_total {
-            return false;
-        }
-        let count = per_ip.entry(ip).or_insert(0);
-        if let Some(max_per_ip) = self.max_per_ip
-            && *count >= max_per_ip
-        {
-            return false;
-        }
-        *count += 1;
-        self.total
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        true
-    }
-
-    /// Release a connection slot.
-    fn release(&self, ip: std::net::IpAddr) {
-        self.total
-            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        let Some(per_ip) = &self.per_ip else {
-            return;
-        };
-        let mut per_ip = per_ip.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = per_ip.get_mut(&ip) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                per_ip.remove(&ip);
-                // Reclaim capacity after connection bursts.
-                per_ip.shrink_to_fit();
-            }
-        }
-    }
-}
-
-/// Generate a short request ID (16 hex chars) for X-Request-Id.
-fn generate_request_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64;
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{:08x}{:08x}", (ts >> 16) as u32, seq as u32)
-}
-
-/// Raise the process file-descriptor limit as high as the OS allows.
-/// Similar to what Bun / Node do at startup.
-fn raise_fd_limit(verbose: bool) {
-    #[cfg(unix)]
-    {
-        use std::io;
-        // libc::getrlimit / setrlimit
-        let mut rlim = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
-        unsafe {
-            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut rlim) == 0 {
-                let target = rlim.rlim_max.min(1 << 16); // cap at 65 536
-                if rlim.rlim_cur < target {
-                    rlim.rlim_cur = target;
-                    if libc::setrlimit(libc::RLIMIT_NOFILE, &rlim) == 0 {
-                        if verbose {
-                            println!("fd limit raised to {target}");
-                        }
-                    } else {
-                        let e = io::Error::last_os_error();
-                        eprintln!("warning: could not raise fd limit: {e}");
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn bind_worker_listeners(
-    addr: SocketAddr,
-    num_workers: usize,
-    verbose: bool,
-) -> std::io::Result<Vec<std::net::TcpListener>> {
-    if num_workers == 0 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "num_workers must be > 0",
-        ));
-    }
-
-    #[cfg(unix)]
-    {
-        match bind_reuseport_listeners(addr, num_workers) {
-            Ok(listeners) => return Ok(listeners),
-            Err(e) => {
-                if verbose {
-                    eprintln!(
-                        "[server] SO_REUSEPORT unavailable ({e}); falling back to shared listener clones"
-                    );
-                }
-            }
-        }
-    }
-
-    bind_cloned_listeners(addr, num_workers)
-}
-
-fn bind_cloned_listeners(
-    addr: SocketAddr,
-    num_workers: usize,
-) -> std::io::Result<Vec<std::net::TcpListener>> {
-    let base = std::net::TcpListener::bind(addr)?;
-    base.set_nonblocking(true)?;
-
-    let mut listeners = Vec::with_capacity(num_workers);
-    for _ in 1..num_workers {
-        listeners.push(base.try_clone()?);
-    }
-    listeners.push(base);
-    Ok(listeners)
-}
-
-#[cfg(unix)]
-fn bind_reuseport_listeners(
-    addr: SocketAddr,
-    num_workers: usize,
-) -> std::io::Result<Vec<std::net::TcpListener>> {
-    let mut listeners = Vec::with_capacity(num_workers);
-    for _ in 0..num_workers {
-        listeners.push(bind_one_reuseport_listener(addr)?);
-    }
-    Ok(listeners)
-}
-
-#[cfg(unix)]
-fn bind_one_reuseport_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
-    use std::os::fd::FromRawFd;
-
-    struct FdGuard(libc::c_int);
-    impl Drop for FdGuard {
-        fn drop(&mut self) {
-            unsafe {
-                libc::close(self.0);
-            }
-        }
-    }
-
-    let domain = match addr {
-        SocketAddr::V4(_) => libc::AF_INET,
-        SocketAddr::V6(_) => libc::AF_INET6,
-    };
-    let fd = unsafe { libc::socket(domain, libc::SOCK_STREAM, 0) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let guard = FdGuard(fd);
-
-    let one: libc::c_int = 1;
-    let set_opt = |level: libc::c_int, name: libc::c_int| -> std::io::Result<()> {
-        let rc = unsafe {
-            libc::setsockopt(
-                fd,
-                level,
-                name,
-                (&one as *const libc::c_int).cast::<libc::c_void>(),
-                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-            )
-        };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error())
-        }
-    };
-
-    set_opt(libc::SOL_SOCKET, libc::SO_REUSEADDR)?;
-    set_opt(libc::SOL_SOCKET, libc::SO_REUSEPORT)?;
-
-    match addr {
-        SocketAddr::V4(addr4) => {
-            let mut raw: libc::sockaddr_in = unsafe { std::mem::zeroed() };
-            raw.sin_family = libc::AF_INET as libc::sa_family_t;
-            set_sockaddr_in_len(&mut raw);
-            raw.sin_port = addr4.port().to_be();
-            raw.sin_addr = libc::in_addr {
-                s_addr: u32::from_ne_bytes(addr4.ip().octets()).to_be(),
-            };
-            let rc = unsafe {
-                libc::bind(
-                    fd,
-                    (&raw as *const libc::sockaddr_in).cast::<libc::sockaddr>(),
-                    std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
-                )
-            };
-            if rc != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        SocketAddr::V6(addr6) => {
-            let mut raw: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
-            raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-            set_sockaddr_in6_len(&mut raw);
-            raw.sin6_port = addr6.port().to_be();
-            raw.sin6_flowinfo = addr6.flowinfo();
-            raw.sin6_scope_id = addr6.scope_id();
-            raw.sin6_addr = libc::in6_addr {
-                s6_addr: addr6.ip().octets(),
-            };
-            let rc = unsafe {
-                libc::bind(
-                    fd,
-                    (&raw as *const libc::sockaddr_in6).cast::<libc::sockaddr>(),
-                    std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
-                )
-            };
-            if rc != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-    }
-
-    let rc = unsafe { libc::listen(fd, libc::SOMAXCONN) };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-
-    let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
-    std::mem::forget(guard);
-    listener.set_nonblocking(true)?;
-    Ok(listener)
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "dragonfly",
-    target_os = "netbsd",
-    target_os = "openbsd"
-))]
-fn set_sockaddr_in_len(addr: &mut libc::sockaddr_in) {
-    addr.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
-}
-
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "dragonfly",
-    target_os = "netbsd",
-    target_os = "openbsd"
-)))]
-fn set_sockaddr_in_len(_: &mut libc::sockaddr_in) {}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "dragonfly",
-    target_os = "netbsd",
-    target_os = "openbsd"
-))]
-fn set_sockaddr_in6_len(addr: &mut libc::sockaddr_in6) {
-    addr.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
-}
-
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "dragonfly",
-    target_os = "netbsd",
-    target_os = "openbsd"
-)))]
-fn set_sockaddr_in6_len(_: &mut libc::sockaddr_in6) {}
-
-pub async fn serve(
-    program: Arc<Program>,
-    router: Arc<Router>,
-    resolver: Arc<ryo_compiler::resolver::Resolver>,
-    addr: SocketAddr,
-    use_jit: bool,
-    prebuilt_cache: Option<ryo_runtime::jit::JitCache>,
-    options: ServeOptions,
-) -> Result<(), Box<dyn std::error::Error>> {
-    raise_fd_limit(options.verbose);
-    validate_virtual_server_hosts(&program)
-        .map_err(|e| format!("Server host config error: {e}"))?;
-    let tls_state = options
-        .tls
-        .as_ref()
-        .map(crate::tls::ConfiguredTls::from_options)
-        .transpose()
-        .map_err(|e| format!("TLS config error: {e}"))?
-        .map(Arc::new);
-
-    // Record server start time for uptime tracking (#36, #40).
-    ryo_runtime::metrics::record_server_start();
-
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
-    let (flat_res, flat_call) = resolver.build_flat_arrays();
-
-    let has_state = !program.server.state.is_empty();
-    let has_deferred_html = program_uses_deferred_html(&program);
-
-    // Eagerly initialize server state once before accepting connections.
-    // All request handlers share this Arc — no per-thread re-evaluation.
-    let server_state: Option<Arc<HashMap<String, Value>>> = if has_state {
-        let mut init_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        init_exec.define_module_bindings(&program.module_bindings);
-        let state = init_exec
-            .evaluate_state(&program.server.state)
-            .await
-            .map_err(|e| format!("State init error: {}", e))?;
-
-        // Deep-freeze all state values: marks every nested container as immutable.
-        // Any runtime attempt to mutate (field assign, index assign, push, insert, etc.)
-        // will fail with a clear error pointing the user to Store.
-        for value in state.values() {
-            value.deep_freeze();
-        }
-
-        Some(Arc::new(state))
-    } else {
-        None
-    };
-
-    // Pre-build the `state` map Value once so per-request inject_state
-    // doesn't re-construct the HashMap/RyoMap every time.
-    let state_value: Option<Value> = server_state.as_ref().map(|s| {
-        let map: HashMap<ryo_value::value::RcStr, Value> = s
-            .iter()
-            .map(|(k, v)| (Arc::<str>::from(k.as_str()), v.clone()))
-            .collect();
-        let val = Value::map(map);
-        val.deep_freeze(); // freeze the `state` map itself too
-        val
-    });
-
-    // Initialize ORM: open the database connection and register all model structs.
-    if let Some(db_config) = &program.database {
-        let mut orm_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        orm_exec.define_module_bindings(&program.module_bindings);
-
-        let url_val = orm_exec
-            .eval_one_expr(&db_config.url_expr)
-            .await
-            .map_err(|e| format!("ORM: failed to eval database URL: {e}"))?;
-
-        let max_conns_val = if let Some(expr) = &db_config.max_connections_expr {
-            orm_exec
-                .eval_one_expr(expr)
-                .await
-                .map_err(|e| format!("ORM: failed to eval max_connections: {e}"))?
-        } else {
-            ryo_value::value::Value::number(10.0)
-        };
-
-        let db_val = ryo_builtins::call_builtin("__sqlite_open", &[url_val, max_conns_val])
-            .await
-            .ok_or("ORM: __sqlite_open returned None")?
-            .map_err(|e| format!("ORM: failed to open database: {e}"))?;
-
-        ryo_db::orm::set_connection(db_val);
-
-        // Register every struct that has a `model {}` block.
-        for s in &program.structs {
-            if let Some(model) = &s.model {
-                use ryo_compiler::ast::FieldDirective;
-                use ryo_compiler::ast::RelationKind;
-                use ryo_db::orm::{OrmModelMeta, OrmRelation, OrmRelationKind};
-
-                let pk_field = model
-                    .field_meta
-                    .iter()
-                    .find(|(_, meta)| {
-                        meta.directives
-                            .iter()
-                            .any(|d| matches!(d, FieldDirective::PrimaryKey { .. }))
-                    })
-                    .map(|(k, _)| k.clone())
-                    .unwrap_or_else(|| "id".to_string());
-
-                let auto_incr = model
-                    .field_meta
-                    .get(&pk_field)
-                    .map(|meta| {
-                        meta.directives.iter().any(|d| {
-                            matches!(d, FieldDirective::PrimaryKey { auto_increment } if *auto_increment)
-                        })
-                    })
-                    .unwrap_or(false);
-
-                let relations: Vec<OrmRelation> = model
-                    .relations
-                    .iter()
-                    .map(|r| {
-                        let (kind, target, fk) = match &r.kind {
-                            RelationKind::HasMany { target, fk } => {
-                                (OrmRelationKind::HasMany, target.clone(), fk.clone())
-                            }
-                            RelationKind::BelongsTo { target, fk } => {
-                                (OrmRelationKind::BelongsTo, target.clone(), fk.clone())
-                            }
-                            RelationKind::HasOne { target, fk } => {
-                                (OrmRelationKind::HasOne, target.clone(), fk.clone())
-                            }
-                        };
-                        OrmRelation {
-                            field: r.field.clone(),
-                            kind,
-                            target,
-                            fk,
-                        }
-                    })
-                    .collect();
-
-                ryo_db::orm::register_model(
-                    s.name.clone(),
-                    OrmModelMeta {
-                        table: model.table.clone(),
-                        primary_key: pk_field,
-                        auto_increment_pk: auto_incr,
-                        fields: s.fields.iter().map(|f| f.name.clone()).collect(),
-                        relations,
-                    },
-                );
-            }
-        }
-    }
-
-    // Freeze ORM registry into an immutable snapshot for lock-free reads.
-    ryo_db::orm::freeze();
-
-    // Process mail configs — evaluate declarative config entries and register SMTP clients.
-    for cfg in &program.configs {
-        if cfg.kind == "mail" {
-            let config_name = cfg.name.clone().unwrap_or_else(|| "default".to_string());
-
-            // Lightweight expression evaluator for declarative config values.
-            // Handles: string literals, number literals, bool literals,
-            // env("KEY") calls, and secret("KEY") calls.
-            let eval_str = |expr: &ryo_compiler::ast::Expr| -> Option<String> {
-                use ryo_compiler::ast::ExprKind;
-                match &expr.kind {
-                    ExprKind::Str(s) => Some(s.clone()),
-                    ExprKind::Call(callee, args) => {
-                        if let ExprKind::Ident(fn_name) = &callee.kind {
-                            let key = args.first().and_then(|a| {
-                                if let ExprKind::Str(s) = &a.expr().kind {
-                                    Some(s.clone())
-                                } else {
-                                    None
-                                }
-                            })?;
-                            if fn_name.as_str() == "env" {
-                                return std::env::var(&key).ok();
-                            }
-                            if fn_name.as_str() == "secret" {
-                                return ryo_builtins::secrets::resolve(&key).ok().flatten();
-                            }
-                        }
-                        None
-                    }
-                    _ => None,
-                }
-            };
-            let eval_num = |expr: &ryo_compiler::ast::Expr| -> Option<f64> {
-                if let ryo_compiler::ast::ExprKind::Number(n) = &expr.kind {
-                    Some(*n)
-                } else {
-                    None
-                }
-            };
-            let eval_bool = |expr: &ryo_compiler::ast::Expr| -> Option<bool> {
-                if let ryo_compiler::ast::ExprKind::Bool(b) = &expr.kind {
-                    Some(*b)
-                } else {
-                    None
-                }
-            };
-
-            let mail_cfg = ryo_mail::extract_config(
-                &config_name,
-                &cfg.entries,
-                &eval_str,
-                &eval_num,
-                &eval_bool,
-            );
-            ryo_mail::register(mail_cfg);
-        }
-    }
-
-    // ── Register all config services into the central config registry ──
-    // This evaluates config declarations at boot time, resolving env()/secret()
-    // and making config services available at runtime.
-    ryo_value::config_registry::clear(); // reset between runs
-    for cfg in &program.configs {
-        match ryo_value::config_registry::build_from_decl(cfg) {
-            Ok(svc) => {
-                if options.verbose {
-                    eprintln!(
-                        "[config] Registered {} '{}' (test_only={})",
-                        svc.kind, svc.name, svc.test_only
-                    );
-                }
-                ryo_value::config_registry::register(svc);
-            }
-            Err(e) => {
-                eprintln!(
-                    "[config] FATAL: failed to boot config {} '{}': {}",
-                    cfg.kind,
-                    cfg.name.as_deref().unwrap_or("default"),
-                    e
-                );
-                std::process::exit(1);
-            }
-        }
-    }
-
-    // Eagerly probe every postgres config database so connection errors
-    // are visible on startup rather than silently hanging on the first request.
-    if let Err(e) = ryo_db::postgres::warmup_pg_pools().await {
-        eprintln!("[ryo] FATAL: database startup failed: {e}");
-        std::process::exit(1);
-    }
-
-    // Register HTTP client declarations.
-    for client in &program.clients {
-        use ryo_http_client::{EndpointMeta, HttpClientMeta};
-
-        // Evaluate base_url expression
-        let mut client_exec =
-            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        client_exec.define_module_bindings(&program.module_bindings);
-
-        let base_url = client_exec
-            .eval_one_expr(&client.base_url)
-            .await
-            .map(|v| v.stringify())
-            .unwrap_or_default();
-
-        // Evaluate header expressions
-        let mut headers = Vec::new();
-        for (k, v_expr) in &client.headers {
-            let val = client_exec
-                .eval_one_expr(v_expr)
-                .await
-                .map(|v| v.stringify())
-                .unwrap_or_default();
-            headers.push((k.clone(), val));
-        }
-
-        // Build endpoint metadata
-        let mut endpoints = std::collections::HashMap::new();
-        for ep in &client.endpoints {
-            let method_str = match ep.method {
-                ryo_compiler::ast::HttpMethod::Get => "GET",
-                ryo_compiler::ast::HttpMethod::Post => "POST",
-                ryo_compiler::ast::HttpMethod::Put => "PUT",
-                ryo_compiler::ast::HttpMethod::Patch => "PATCH",
-                ryo_compiler::ast::HttpMethod::Delete => "DELETE",
-                ryo_compiler::ast::HttpMethod::Head => "HEAD",
-                ryo_compiler::ast::HttpMethod::Options => "OPTIONS",
-            };
-            endpoints.insert(
-                ep.name.clone(),
-                EndpointMeta {
-                    method: method_str.to_string(),
-                    path: ep.path.clone(),
-                    path_params: ep.path_params.clone(),
-                },
-            );
-        }
-
-        ryo_http_client::register_client(
-            client.name.clone(),
-            HttpClientMeta {
-                base_url,
-                headers,
-                endpoints,
-            },
-        );
-    }
-
-    // ── Lifecycle: resource start blocks (declaration order) ────────
-    // Each resource's `start` block is evaluated. The returned value is
-    // stored so it can be passed to the `stop` block during teardown.
-    // If any resource start fails, already-started resources are torn
-    // down in reverse order and the server exits.
-    let mut resource_values: Vec<(String, Value)> = Vec::new();
-    for res in &program.resources {
-        let mut res_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        res_exec.define_module_bindings(&program.module_bindings);
-        match res_exec.execute_block_pub(&res.start_body).await {
-            Ok(val) => {
-                if options.verbose {
-                    eprintln!("[lifecycle] resource '{}' started", res.name);
-                }
-                resource_values.push((res.name.clone(), val));
-            }
-            Err(e) => {
-                eprintln!(
-                    "[lifecycle] FATAL: resource '{}' start failed: {}",
-                    res.name, e
-                );
-                // Rollback: stop already-started resources in reverse order.
-                for (rname, rval) in resource_values.iter().rev() {
-                    // Find the matching ResourceDecl to get the stop block.
-                    if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-                        if let Some(ref stop_block) = rdecl.stop {
-                            let mut stop_exec = Executor::new_fast(
-                                funcs.clone(),
-                                flat_res.clone(),
-                                flat_call.clone(),
-                            );
-                            stop_exec.define_module_bindings(&program.module_bindings);
-                            stop_exec.env_set(&stop_block.param, rval.clone());
-                            if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
-                                eprintln!(
-                                    "[lifecycle] resource '{}' rollback stop error: {}",
-                                    rname, se
-                                );
-                            }
-                        }
-                    }
-                }
-                std::process::exit(1);
-            }
-        }
-    }
-
-    // ── Lifecycle: on start handlers (fatal on error) ────────────────
-    for handler in program
-        .server
-        .lifecycle_handlers
-        .iter()
-        .filter(|h| h.event == ryo_compiler::ast::LifecycleEvent::Start)
-    {
-        let mut start_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        start_exec.define_module_bindings(&program.module_bindings);
-        if let Err(e) = start_exec.execute_block_pub(&handler.body).await {
-            eprintln!("[lifecycle] FATAL: on start handler failed: {}", e);
-            // Tear down resources in reverse order.
-            for (rname, rval) in resource_values.iter().rev() {
-                if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-                    if let Some(ref stop_block) = rdecl.stop {
-                        let mut stop_exec =
-                            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-                        stop_exec.define_module_bindings(&program.module_bindings);
-                        stop_exec.env_set(&stop_block.param, rval.clone());
-                        if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
-                            eprintln!(
-                                "[lifecycle] resource '{}' rollback stop error: {}",
-                                rname, se
-                            );
-                        }
-                    }
-                }
-            }
-            std::process::exit(1);
-        }
-    }
-
-    let static_dirs: Vec<String> = program
-        .server
-        .statics
-        .iter()
-        .map(|s| s.path.clone())
-        .collect();
-    // Build WebSocket router if any ws routes declared
-    let ws_router = if program.server.ws_routes.is_empty() {
-        None
-    } else {
-        Some(crate::websocket::WsRouter::compile(
-            &program.server.ws_routes,
-        ))
-    };
-    let ws_shared_state = ws_router
-        .as_ref()
-        .map(|_| Arc::new(crate::websocket::WsSharedState::new()));
-
-    // Use prebuilt AOT cache if provided, otherwise JIT-compile at startup.
-    let jit_cache = if let Some(cache) = prebuilt_cache {
-        let n = cache.route_fns.len();
-        if n > 0 || !cache.fn_ptrs.is_empty() {
-            Some(Arc::new(cache))
-        } else {
-            None
-        }
-    } else if use_jit {
-        match ryo_runtime::jit::JitCache::compile_routes(
-            &program.server.routes,
-            &program.server.ws_routes,
-            &funcs,
-        ) {
-            Ok(cache) => {
-                let nr = cache.route_fns.len();
-                let nf = cache.fn_ptrs.len();
-                let nw = cache.ws_handler_fns.len();
-                if nr > 0 || nf > 0 || nw > 0 {
-                    if options.verbose {
-                        println!(
-                            "JIT: compiled {nr} route(s) + {nf} function(s) + {nw} ws handler(s) to native code"
-                        );
-                    }
-                    Some(Arc::new(cache))
-                } else {
-                    if options.verbose {
-                        println!("JIT: no routes compiled (all fall back to executor)");
-                    }
-                    None
-                }
-            }
-            Err(e) => {
-                eprintln!("JIT compilation failed, falling back to executor: {e}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    // ── Pre-build responses for pure static routes ──────────────────────
-    // Routes with no path params, no query params, and no state dependencies
-    // are evaluated once at startup.  At request time we return the cached
-    // bytes directly — zero executor, zero allocation.
-    let prebuilt_responses = {
-        let mut cache: HashMap<(Method, String), PrebuiltResponse> = HashMap::new();
-        for route in &program.server.routes {
-            // Only cache routes explicitly marked `prebuilt`.
-            if !route.prebuilt {
-                continue;
-            }
-            let method_h = match route.method {
-                ryo_compiler::ast::HttpMethod::Get => Method::GET,
-                ryo_compiler::ast::HttpMethod::Post => Method::POST,
-                ryo_compiler::ast::HttpMethod::Put => Method::PUT,
-                ryo_compiler::ast::HttpMethod::Patch => Method::PATCH,
-                ryo_compiler::ast::HttpMethod::Delete => Method::DELETE,
-                ryo_compiler::ast::HttpMethod::Head => Method::HEAD,
-                ryo_compiler::ast::HttpMethod::Options => Method::OPTIONS,
-            };
-            // Try evaluating the route handler at startup.
-            let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-            exec.define_module_bindings(&program.module_bindings);
-            for (rname, rval) in &resource_values {
-                exec.env_set(rname, rval.clone());
-            }
-            exec.set_async_events(true);
-            exec.enable_html_chunk_recording();
-
-            match tokio::task::block_in_place(|| {
-                tokio::runtime::Handle::current().block_on(exec.execute_fn(&route.handler))
-            }) {
-                Ok(v) => {
-                    let resp_headers = exec.take_response_headers();
-                    match v.kind() {
-                        ValueKind::Response(r) => {
-                            let ct = if r.content_type.as_str() == "application/json" {
-                                "application/json; charset=utf-8"
-                            } else {
-                                "text/plain; charset=utf-8"
-                            };
-                            let typed_headers = resp_headers
-                                .into_iter()
-                                .filter_map(|(name, value)| {
-                                    let hn = hyper::header::HeaderName::from_bytes(name.as_bytes())
-                                        .ok()?;
-                                    let hv = hyper::header::HeaderValue::from_str(&value).ok()?;
-                                    Some((hn, hv))
-                                })
-                                .collect();
-                            cache.insert(
-                                (method_h, route.path.clone()),
-                                PrebuiltResponse {
-                                    status: StatusCode::from_u16(r.status)
-                                        .unwrap_or(StatusCode::OK),
-                                    content_type: ct,
-                                    body: Bytes::from(r.body.to_string()),
-                                    extra_headers: typed_headers,
-                                },
-                            );
-                        }
-                        _ => {} // Non-Response values can't be reliably cached
-                    }
-                }
-                Err(_) => {} // Route has side effects or errors — skip caching
-            }
-        }
-        if options.verbose && !cache.is_empty() {
-            println!("Pre-built {} static route response(s)", cache.len());
-        }
-        cache
-    };
-
-    // ── Telemetry auto-instrumentation init ─────────────────────────
-    let telemetry_service_name: Option<Arc<str>> = if let Some(ref telem) = program.server.telemetry
-    {
-        // Check enabled flag (defaults to true)
-        if telem.enabled.unwrap_or(true) {
-            let silent = telem.silent.unwrap_or(false);
-            // Initialize exporters based on config
-            let exporter_desc = match &telem.exporter {
-                ryo_compiler::ast::TelemetryExporter::Console => {
-                    ryo_builtins::telemetry::auto_init_console(None, silent);
-                    "console()".to_string()
-                }
-                ryo_compiler::ast::TelemetryExporter::ConsoleFile(f) => {
-                    ryo_builtins::telemetry::auto_init_console(Some(f.as_str()), silent);
-                    format!("console({{file: \"{}\"}})", f)
-                }
-                ryo_compiler::ast::TelemetryExporter::Otlp(cfg) => {
-                    // Initialize console as fallback display + OTLP sender
-                    ryo_builtins::telemetry::auto_init_console(telem.file_path.as_deref(), silent);
-                    ryo_builtins::telemetry::init_otlp_exporter(cfg, false);
-                    format!("otlp(\"{}\")", cfg.endpoint)
-                }
-                ryo_compiler::ast::TelemetryExporter::OtlpGrpc(cfg) => {
-                    ryo_builtins::telemetry::auto_init_console(telem.file_path.as_deref(), silent);
-                    ryo_builtins::telemetry::init_otlp_exporter(cfg, true);
-                    format!("otlp_grpc(\"{}\")", cfg.endpoint)
-                }
-                ryo_compiler::ast::TelemetryExporter::Prometheus(cfg) => {
-                    ryo_builtins::telemetry::auto_init_console(telem.file_path.as_deref(), silent);
-                    ryo_builtins::telemetry::init_prometheus_endpoint(cfg.port);
-                    format!("prometheus({{port: {}}})", cfg.port)
-                }
-            };
-
-            // Initialize per-signal exporters if configured
-            if let Some(ref traces_exp) = telem.traces_exporter {
-                ryo_builtins::telemetry::init_signal_exporter("traces", traces_exp);
-            }
-            if let Some(ref metrics_exp) = telem.metrics_exporter {
-                ryo_builtins::telemetry::init_signal_exporter("metrics", metrics_exp);
-            }
-            if let Some(ref logs_exp) = telem.logs_exporter {
-                ryo_builtins::telemetry::init_signal_exporter("logs", logs_exp);
-            }
-
-            // Store resource attributes
-            if let Some(ref resource) = telem.resource {
-                ryo_builtins::telemetry::set_resource_attributes(resource.clone());
-            }
-
-            if options.verbose {
-                println!(
-                    "Telemetry enabled: service={}, exporter={}",
-                    telem.service_name, exporter_desc
-                );
-            }
-            Some(Arc::from(telem.service_name.as_str()))
-        } else {
-            if options.verbose {
-                println!("Telemetry configured but disabled");
-            }
-            None
-        }
-    } else {
-        None
-    };
-
-    let server_config =
-        Arc::new(resolve_server_config(&program).map_err(|e| format!("Server config error: {e}"))?);
-    if let Ok(config_json) = serde_json::to_string_pretty(&*server_config) {
-        if options.verbose {
-            eprintln!("ryo: server config (effective)\n{}", config_json);
-        }
-        crate::admin::set_config_snapshot(config_json);
-    }
-
-    let rate_limiter = if server_config.rate_limit.enabled {
-        Some(Arc::new(RateLimiter::new(
-            server_config.rate_limit.max_requests,
-            server_config.rate_limit_window(),
-        )))
-    } else {
-        None
-    };
-    let conn_tracker = Arc::new(ConnectionTracker::new(
-        server_config.max_conns_total,
-        server_config.max_conns_per_ip,
-    ));
-
-    // Periodic cleanup of stale rate-limiter entries (every 2 min).
-    // Uses a tokio task that terminates cleanly when the runtime shuts down.
-    if let Some(ref rl) = rate_limiter {
-        let rl = Arc::clone(rl);
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(120));
-            interval.tick().await; // first tick fires immediately, skip it
-            loop {
-                interval.tick().await;
-                rl.cleanup();
-            }
-        });
-    }
-
-    // GraphQL endpoints are passed through unchanged. Resolvers and loaders
-    // execute per-request via `GraphqlExecBridge` (see `graphql_exec.rs`);
-    // boot-time pre-evaluation was removed because it cannot honor request
-    // context (`keys`, `args`, `auth`) and double-fires side effects.
-    let hydrated_graphql_endpoints = program.server.graphql.clone();
-
-    let graphql_bridge = if !hydrated_graphql_endpoints.is_empty() {
-        Some(crate::graphql_exec::GraphqlExecBridge {
-            funcs: funcs.clone(),
-            flat_res: flat_res.clone(),
-            flat_call: flat_call.clone(),
-            state: server_state.clone(),
-            module_bindings: Arc::new(program.module_bindings.clone()),
-        })
-    } else {
-        None
-    };
-
-    // Pre-compute which routes may block the event loop.
-    // O(routes × body_size) at startup, zero cost per request.
-    let blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>> = {
-        use ryo_compiler::resolver::Resolver;
-        let mut spans = std::collections::HashSet::new();
-        let blocking_names = &resolver.blocking_fn_names;
-        for route in &program.server.routes {
-            if Resolver::block_is_blocking(&route.handler.body, blocking_names) {
-                spans.insert((route.handler.span.start, route.handler.span.end));
-            }
-        }
-        for vserver in &program.servers {
-            for route in &vserver.server.routes {
-                if Resolver::block_is_blocking(&route.handler.body, blocking_names) {
-                    spans.insert((route.handler.span.start, route.handler.span.end));
-                }
-            }
-        }
-        std::sync::Arc::new(spans)
-    };
-
-    let ctx = Arc::new(ServerContext {
-        program: program.clone(),
-        router: router.clone(),
-        funcs: funcs.clone(),
-        resolutions: flat_res.clone(),
-        call_resolutions: flat_call.clone(),
-        has_state,
-        state: server_state,
-        state_value,
-        has_deferred_html,
-        jit_cache,
-        static_dirs,
-        graphql_endpoints: hydrated_graphql_endpoints,
-        ws_router,
-        ws_shared_state,
-        prebuilt_responses,
-        telemetry_service_name,
-        server_config,
-        verbose: options.verbose,
-        rate_limiter,
-        conn_tracker,
-        resource_values: Arc::new(resource_values),
-        graphql_bridge,
-        blocking_route_spans,
-        has_tls: tls_state.is_some(),
-        metrics_enabled: options.admin_port.is_some(),
-    });
-
-    let shared = Arc::new(SharedExecutorState {
-        funcs,
-        resolutions: flat_res,
-        call_resolutions: flat_call,
-    });
-
-    let event_bus = EventBus::start(shared.clone());
-
-    // Start the scheduler (if a `schedule { ... }` block was defined).
-    if let Some(schedule) = &program.schedule {
-        ryo_runtime::scheduler::start(schedule, shared, event_bus.clone());
-    }
-
-    // ── Multi-core reactor ─────────────────────────────────────────────
-    // Spawn N worker threads (one per CPU core), each with a dedicated
-    // single-threaded tokio runtime + LocalSet.  Each worker owns its own
-    // listening socket (SO_REUSEPORT when available), accepts directly,
-    // and handles requests locally — no cross-thread socket dispatch path.
-    let num_cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    let num_workers = (num_cores * ctx.server_config.worker_multiplier).max(1);
-    let worker_listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
-
-    let scheme = if tls_state.is_some() { "https" } else { "http" };
-    if use_jit {
-        println!("Listening on {scheme}://{} (JIT)", addr);
-    } else {
-        println!("Listening on {scheme}://{} (dev)", addr);
-    }
-
-    // ── Admin server (#37, #40, #41, #42) ──────────────────────────
-    // Spawn a lightweight HTTP server on port 9090 for /healthz, /readyz,
-    // /metrics (Prometheus) and /runtime without touching the main port.
-    let admin_port = options.admin_port;
-    if let Some(admin_port) = admin_port {
-        crate::admin::start(admin_port, options.verbose);
-    }
-
-    // ── Lifecycle: on listening handlers (non-fatal) ─────────────────
-    for handler in program
-        .server
-        .lifecycle_handlers
-        .iter()
-        .filter(|h| h.event == ryo_compiler::ast::LifecycleEvent::Listening)
-    {
-        let mut listen_exec = Executor::new_fast(
-            ctx.funcs.clone(),
-            ctx.resolutions.clone(),
-            ctx.call_resolutions.clone(),
-        );
-        listen_exec.define_module_bindings(&program.module_bindings);
-        if let Some(ref param_name) = handler.param {
-            // Build info object: { addr, workers, pid }
-            let mut info_map: HashMap<ryo_value::value::RcStr, Value> = HashMap::new();
-            info_map.insert(Arc::from("addr"), Value::str(&addr.to_string()));
-            info_map.insert(Arc::from("workers"), Value::number(num_workers as f64));
-            info_map.insert(Arc::from("pid"), Value::number(std::process::id() as f64));
-            listen_exec.env_set(param_name, Value::map(info_map));
-        }
-        if let Err(e) = listen_exec.execute_block_pub(&handler.body).await {
-            eprintln!("[lifecycle] on listening handler error (non-fatal): {}", e);
-        }
-    }
-
-    // ── Pretty startup log to stdout ──────────────────────────────
-    if options.verbose {
-        let db_services: Vec<(String, String)> = ryo_value::config_registry::all_services()
-            .into_iter()
-            .filter(|(kind, _)| kind == "database")
-            .map(|(_, name)| {
-                let driver = ryo_value::config_registry::get("database", &name)
-                    .and_then(|s| s.driver().map(|d| d.to_string()))
-                    .unwrap_or_else(|| "unknown".into());
-                (name, driver)
-            })
-            .collect();
-
-        let jit_routes = ctx
-            .jit_cache
-            .as_ref()
-            .map(|c| c.route_fns.len())
-            .unwrap_or(0);
-        let jit_fns = ctx.jit_cache.as_ref().map(|c| c.fn_ptrs.len()).unwrap_or(0);
-        let prebuilt_routes = ctx.prebuilt_responses.len();
-        let ws_routes = program.server.ws_routes.len();
-
-        ryo_runtime::metrics::emit_startup_log(&ryo_runtime::metrics::StartupInfo {
-            addr,
-            admin_port,
-            workers: num_workers,
-            cores: num_cores,
-            jit_routes,
-            jit_fns,
-            total_routes: program.server.routes.len(),
-            blocking_routes: ctx.blocking_route_spans.len(),
-            tls: options.tls.is_some(),
-            db_services,
-            ws_routes,
-            prebuilt_routes,
-        });
-    }
-
-    // ── Shutdown signal ──────────────────────────────────────────────
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let shutdown_verbose = options.verbose;
-    tokio::spawn(async move {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            let mut sigterm =
-                signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {},
-                _ = sigterm.recv() => {},
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            tokio::signal::ctrl_c().await.ok();
-        }
-
-        if shutdown_verbose {
-            eprintln!("\nShutdown signal received, draining connections...");
-        }
-        // Mark readiness as false so /readyz returns 503 during drain (#41).
-        ryo_runtime::metrics::set_shutting_down();
-        let _ = shutdown_tx.send(true);
-    });
-
-    let mut worker_handles: Vec<std::thread::JoinHandle<()>> = Vec::with_capacity(num_workers);
-    let mut worker_ready_rxs: Vec<tokio::sync::oneshot::Receiver<Result<(), String>>> =
-        Vec::with_capacity(num_workers);
-
-    for (worker_id, worker_listener) in worker_listeners.into_iter().enumerate() {
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
-        worker_ready_rxs.push(ready_rx);
-
-        let ctx = ctx.clone();
-        let event_bus = event_bus.clone();
-        let tls_state = tls_state.clone();
-        let mut shutdown_rx = shutdown_rx.clone();
-
-        let handle = std::thread::Builder::new()
-            .name(format!("ryo-worker-{worker_id}"))
-            .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("failed to build worker runtime");
-
-                let local = tokio::task::LocalSet::new();
-                local.block_on(&rt, async move {
-                    let listener = match TcpListener::from_std(worker_listener) {
-                        Ok(l) => l,
-                        Err(e) => {
-                            let _ = ready_tx.send(Err(format!(
-                                "worker listener init failed on worker {worker_id}: {e}"
-                            )));
-                            return;
-                        }
-                    };
-
-                    if let Err(e) = ryo_db::postgres::warmup_pg_worker_thread().await {
-                        let _ = ready_tx.send(Err(e));
-                        return;
-                    }
-                    let _ = ready_tx.send(Ok(()));
-
-                    let mut http = hyper::server::conn::http1::Builder::new();
-                    let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
-                    http.keep_alive(true)
-                        .max_buf_size(HTTP1_MAX_BUF_SIZE)
-                        .pipeline_flush(true);
-
-                    // Per-worker semaphore: enforces optional per-worker cap and
-                    // tracks in-flight connections for graceful drain on shutdown.
-                    // When max_conns_per_worker is None, size to the global total —
-                    // the global conn_tracker is the real gate, so try_acquire always
-                    // succeeds under normal operation.
-                    let max_conns_cap = ctx
-                        .server_config
-                        .max_conns_per_worker
-                        .unwrap_or(ctx.server_config.max_conns_total);
-                    let conn_sem =
-                        std::sync::Arc::new(tokio::sync::Semaphore::new(max_conns_cap));
-
-                    loop {
-                        tokio::select! {
-                            _ = shutdown_rx.changed() => {
-                                break;
-                            }
-                            result = listener.accept() => {
-                                let (stream, peer_addr) = match result {
-                                    Ok(v) => v,
-                                    Err(e) => {
-                                        eprintln!("worker accept error: {e}");
-                                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                                        continue;
-                                    }
-                                };
-
-                                let peer_ip = peer_addr.ip();
-
-                                // ── Global + per-IP connection limit (#18, #19) ──
-                                if !ctx.conn_tracker.try_admit(peer_ip) {
-                                    drop(stream);
-                                    continue;
-                                }
-
-                                let permit = match conn_sem.clone().try_acquire_owned() {
-                                    Ok(p) => p,
-                                    Err(_) => {
-                                        // Per-worker cap hit (only when explicitly configured).
-                                        ctx.conn_tracker.release(peer_ip);
-                                        drop(stream);
-                                        continue;
-                                    }
-                                };
-
-                                let _ = stream.set_nodelay(true);
-
-                                enum AcceptedTransport {
-                                    Plain(TcpStream),
-                                    Tls(tokio_rustls::server::TlsStream<TcpStream>),
-                                }
-
-                                let (accepted_transport, tls_request_info, negotiated_http2) =
-                                    if let Some(tls_state) = tls_state.as_ref() {
-                                        let acceptor = tls_state.acceptor();
-                                        match crate::tls::accept_with_meta(&acceptor, stream).await {
-                                            Ok((tls_stream, handshake_meta)) => {
-                                                let tls_request_info = TlsRequestInfo {
-                                                    sni: handshake_meta.sni,
-                                                    reject_sni_host_mismatch: tls_state
-                                                        .reject_sni_host_mismatch(),
-                                                };
-                                                (
-                                                    AcceptedTransport::Tls(tls_stream),
-                                                    Some(tls_request_info),
-                                                    handshake_meta.alpn.as_deref() == Some("h2"),
-                                                )
-                                            }
-                                            Err(e) => {
-                                                ctx.conn_tracker.release(peer_ip);
-                                                eprintln!("tls accept failed: {e}");
-                                                drop(permit);
-                                                continue;
-                                            }
-                                        }
-                                    } else {
-                                        (AcceptedTransport::Plain(stream), None, false)
-                                    };
-
-                                let ctx = ctx.clone();
-                                let event_bus = event_bus.clone();
-                                let conn_tracker = ctx.conn_tracker.clone();
-                                let conn_peer_ip = peer_ip;
-                                let tls_request_info_for_service = tls_request_info.clone();
-
-                                let svc = service_fn(move |mut req: Request<Incoming>| {
-                                    let ctx = ctx.clone();
-                                    let event_bus = event_bus.clone();
-                                    // Inject peer IP into request extensions for rate limiting.
-                                    req.extensions_mut().insert(conn_peer_ip);
-                                    if let Some(tls_request_info) = tls_request_info_for_service.clone() {
-                                        req.extensions_mut().insert(tls_request_info);
-                                    }
-                                    async move {
-                                        // ── Per-request rate limit check ──
-                                        if let Some(ref limiter) = ctx.rate_limiter
-                                            && !limiter.check(conn_peer_ip)
-                                        {
-                                            let mut resp = Response::builder()
-                                                .status(StatusCode::TOO_MANY_REQUESTS)
-                                                .header(
-                                                    "retry-after",
-                                                    (ctx.server_config.rate_limit.window_ms / 1000)
-                                                        .max(1)
-                                                        .to_string(),
-                                                )
-                                                .header("content-type", "text/plain; charset=utf-8")
-                                                .body(full_body(Bytes::from("Rate limit exceeded")))
-                                                .unwrap_or_else(|_| {
-                                                    Response::new(full_body(Bytes::from(
-                                                        "Rate limit exceeded",
-                                                    )))
-                                                });
-                                            apply_security_headers(
-                                                &mut resp,
-                                                &ctx.server_config.security_headers,
-                                            );
-                                            return Ok::<_, Infallible>(resp);
-                                        }
-
-                                        let req_start = if ctx.metrics_enabled {
-                                            Some(std::time::Instant::now())
-                                        } else {
-                                            None
-                                        };
-                                        let result = AssertUnwindSafe(async {
-                                            if let Some(timeout) = ctx.server_config.request_timeout() {
-                                                match tokio::time::timeout(
-                                                    timeout,
-                                                    handle_fast(&ctx, event_bus, req),
-                                                )
-                                                .await
-                                                {
-                                                    Ok(resp) => resp,
-                                                    Err(_) => text_response(
-                                                        StatusCode::GATEWAY_TIMEOUT,
-                                                        "Request timed out",
-                                                    ),
-                                                }
-                                            } else {
-                                                handle_fast(&ctx, event_bus, req).await
-                                            }
-                                        })
-                                        .catch_unwind()
-                                        .await;
-                                        let response = match result {
-                                            Ok(resp) => resp,
-                                            Err(_) => {
-                                                eprintln!(
-                                                    "Panic caught in request handler — returning 500"
-                                                );
-                                                // Increment panic counter (#45).
-                                                ryo_runtime::metrics::record_panic();
-                                                text_response(
-                                                    StatusCode::INTERNAL_SERVER_ERROR,
-                                                    "Internal Server Error",
-                                                )
-                                            }
-                                        };
-                                        // Record RED metrics only when admin/metrics is enabled.
-                                        if let Some(start) = req_start {
-                                            ryo_runtime::metrics::record_request(
-                                                start.elapsed(),
-                                                response.status().as_u16(),
-                                            );
-                                        }
-                                        Ok::<_, Infallible>(response)
-                                    }
-                                });
-
-                                let http_clone = http.clone();
-                                tokio::task::spawn_local(async move {
-                                    match accepted_transport {
-                                        AcceptedTransport::Plain(stream) => {
-                                            let io = TokioIo::new(stream);
-                                            let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                                            if let Some(dur) = conn_lifetime_timeout {
-                                                match tokio::time::timeout(dur, conn).await {
-                                                    Ok(Ok(())) => {}
-                                                    Ok(Err(e)) => {
-                                                        if should_log_connection_error(&e) {
-                                                            eprintln!(
-                                                                "http connection error from {}: {}",
-                                                                conn_peer_ip, e
-                                                            );
-                                                        }
-                                                    }
-                                                    Err(_) => {
-                                                        eprintln!(
-                                                            "http connection lifetime timeout from {} after {:?}",
-                                                            conn_peer_ip, dur
-                                                        );
-                                                    }
-                                                }
-                                            } else if let Err(e) = conn.await {
-                                                if should_log_connection_error(&e) {
-                                                    eprintln!(
-                                                        "http connection error from {}: {}",
-                                                        conn_peer_ip, e
-                                                    );
-                                                }
-                                            }
-                                        }
-                                        AcceptedTransport::Tls(stream) => {
-                                            let io = TokioIo::new(stream);
-                                            if negotiated_http2 {
-                                                let conn = hyper::server::conn::http2::Builder::new(
-                                                    LocalTokioExecutor,
-                                                )
-                                                .serve_connection(io, svc);
-                                                if let Some(dur) = conn_lifetime_timeout {
-                                                    match tokio::time::timeout(dur, conn).await {
-                                                        Ok(Ok(())) => {}
-                                                        Ok(Err(e)) => {
-                                                            if should_log_connection_error(&e) {
-                                                                eprintln!(
-                                                                    "https(h2) connection error from {}: {}",
-                                                                    conn_peer_ip, e
-                                                                );
-                                                            }
-                                                        }
-                                                        Err(_) => {
-                                                            eprintln!(
-                                                                "https(h2) connection lifetime timeout from {} after {:?}",
-                                                                conn_peer_ip, dur
-                                                            );
-                                                        }
-                                                    }
-                                                } else if let Err(e) = conn.await {
-                                                    if should_log_connection_error(&e) {
-                                                        eprintln!(
-                                                            "https(h2) connection error from {}: {}",
-                                                            conn_peer_ip, e
-                                                        );
-                                                    }
-                                                }
-                                            } else {
-                                                let conn =
-                                                    http_clone.serve_connection(io, svc).with_upgrades();
-                                                if let Some(dur) = conn_lifetime_timeout {
-                                                    match tokio::time::timeout(dur, conn).await {
-                                                        Ok(Ok(())) => {}
-                                                        Ok(Err(e)) => {
-                                                            if should_log_connection_error(&e) {
-                                                                eprintln!(
-                                                                    "https(h1) connection error from {}: {}",
-                                                                    conn_peer_ip, e
-                                                                );
-                                                            }
-                                                        }
-                                                        Err(_) => {
-                                                            eprintln!(
-                                                                "https(h1) connection lifetime timeout from {} after {:?}",
-                                                                conn_peer_ip, dur
-                                                            );
-                                                        }
-                                                    }
-                                                } else if let Err(e) = conn.await {
-                                                    if should_log_connection_error(&e) {
-                                                        eprintln!(
-                                                            "https(h1) connection error from {}: {}",
-                                                            conn_peer_ip, e
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    // Release connection tracking slot + semaphore permit.
-                                    conn_tracker.release(conn_peer_ip);
-                                    drop(permit);
-                                });
-                            }
-                        }
-                    }
-
-                    // Shutdown: wait for all in-flight connections to complete
-                    // before returning from block_on (otherwise LocalSet drops
-                    // and cancels remaining spawn_local tasks).
-                    let _ = tokio::time::timeout(
-                        DRAIN_TIMEOUT,
-                        conn_sem.acquire_many(max_conns_cap as u32),
-                    )
-                    .await;
-                });
-            })
-            .expect("failed to spawn worker thread");
-        worker_handles.push(handle);
-    }
-
-    for (worker_id, ready_rx) in worker_ready_rxs.into_iter().enumerate() {
-        match ready_rx.await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                eprintln!(
-                    "[ryo] FATAL: postgres worker warmup failed on worker {}: {}",
-                    worker_id, e
-                );
-                std::process::exit(1);
-            }
-            Err(_) => {
-                eprintln!(
-                    "[ryo] FATAL: postgres worker warmup status channel closed on worker {}",
-                    worker_id
-                );
-                std::process::exit(1);
-            }
-        }
-    }
-
-    // Wait for shutdown signal while workers accept directly.
-    let mut shutdown_wait_rx = shutdown_rx.clone();
-    let _ = shutdown_wait_rx.changed().await;
-
-    // ── Lifecycle: on shutdown handlers (non-fatal) ────────────────
-    for handler in program
-        .server
-        .lifecycle_handlers
-        .iter()
-        .filter(|h| h.event == ryo_compiler::ast::LifecycleEvent::Shutdown)
-    {
-        let mut sd_exec = Executor::new_fast(
-            ctx.funcs.clone(),
-            ctx.resolutions.clone(),
-            ctx.call_resolutions.clone(),
-        );
-        sd_exec.define_module_bindings(&program.module_bindings);
-        if let Some(ref param_name) = handler.param {
-            let mut ctx_map: HashMap<ryo_value::value::RcStr, Value> = HashMap::new();
-            ctx_map.insert(Arc::from("reason"), Value::str("signal"));
-            sd_exec.env_set(param_name, Value::map(ctx_map));
-        }
-        if let Err(e) = sd_exec.execute_block_pub(&handler.body).await {
-            eprintln!("[lifecycle] on shutdown handler error (non-fatal): {}", e);
-        }
-    }
-
-    // Graceful drain: workers stop accepting on shutdown signal and
-    // then finish in-flight connections before exiting.
-
-    // Signal WebSocket connections to send close frames.
-    if let Some(ref ws_state) = ctx.ws_shared_state {
-        ws_state.signal_shutdown();
-    }
-
-    if options.verbose {
-        eprintln!("Waiting up to {DRAIN_TIMEOUT:?} for in-flight requests...");
-    }
-
-    // Join worker threads with a timeout — workers exit as soon as all their
-    // in-flight connections complete (no fixed sleep).
-    let _ = tokio::time::timeout(DRAIN_TIMEOUT, async {
-        tokio::task::spawn_blocking(move || {
-            for handle in worker_handles {
-                let _ = handle.join();
-            }
-        })
-        .await
-    })
-    .await;
-
-    // ── Lifecycle: on drained handlers (non-fatal) ───────────────────
-    for handler in program
-        .server
-        .lifecycle_handlers
-        .iter()
-        .filter(|h| h.event == ryo_compiler::ast::LifecycleEvent::Drained)
-    {
-        let mut dr_exec = Executor::new_fast(
-            ctx.funcs.clone(),
-            ctx.resolutions.clone(),
-            ctx.call_resolutions.clone(),
-        );
-        dr_exec.define_module_bindings(&program.module_bindings);
-        if let Some(ref param_name) = handler.param {
-            let mut ctx_map: HashMap<ryo_value::value::RcStr, Value> = HashMap::new();
-            ctx_map.insert(Arc::from("cleanly"), Value::bool_(true));
-            ctx_map.insert(Arc::from("aborted"), Value::number(0.0));
-            dr_exec.env_set(param_name, Value::map(ctx_map));
-        }
-        if let Err(e) = dr_exec.execute_block_pub(&handler.body).await {
-            eprintln!("[lifecycle] on drained handler error (non-fatal): {}", e);
-        }
-    }
-
-    // ── Lifecycle: resource stop blocks (reverse declaration order) ──
-    for (rname, rval) in ctx.resource_values.iter().rev() {
-        if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-            if let Some(ref stop_block) = rdecl.stop {
-                let mut stop_exec = Executor::new_fast(
-                    ctx.funcs.clone(),
-                    ctx.resolutions.clone(),
-                    ctx.call_resolutions.clone(),
-                );
-                stop_exec.define_module_bindings(&program.module_bindings);
-                stop_exec.env_set(&stop_block.param, rval.clone());
-                if let Err(e) = stop_exec.execute_block_pub(&stop_block.body).await {
-                    eprintln!(
-                        "[lifecycle] resource '{}' stop error (non-fatal): {}",
-                        rname, e
-                    );
-                } else if options.verbose {
-                    eprintln!("[lifecycle] resource '{}' stopped", rname);
-                }
-            }
-        }
-    }
-
-    // ── Lifecycle: config cleanup (auto-closure) ─────────────────────
-    ryo_value::config_registry::shutdown_all();
-    if options.verbose {
-        eprintln!("[lifecycle] config services shut down");
-    }
-
-    // ── Lifecycle: on stop handlers (non-fatal) ──────────────────────
-    for handler in program
-        .server
-        .lifecycle_handlers
-        .iter()
-        .filter(|h| h.event == ryo_compiler::ast::LifecycleEvent::Stop)
-    {
-        let mut stop_exec = Executor::new_fast(
-            ctx.funcs.clone(),
-            ctx.resolutions.clone(),
-            ctx.call_resolutions.clone(),
-        );
-        stop_exec.define_module_bindings(&program.module_bindings);
-        if let Err(e) = stop_exec.execute_block_pub(&handler.body).await {
-            eprintln!("[lifecycle] on stop handler error (non-fatal): {}", e);
-        }
-    }
-
-    if options.verbose {
-        eprintln!("Server shut down.");
-    }
-    Ok(())
-}
-
-pub fn string_to_method(s: &str) -> Option<Method> {
-    match s.to_uppercase().as_str() {
-        "GET" => Some(Method::GET),
-        "POST" => Some(Method::POST),
-        "PUT" => Some(Method::PUT),
-        "PATCH" => Some(Method::PATCH),
-        "DELETE" => Some(Method::DELETE),
-        "HEAD" => Some(Method::HEAD),
-        "OPTIONS" => Some(Method::OPTIONS),
-        _ => None,
-    }
-}
-pub fn execute_route(
-    program: Arc<Program>,
-    router: Arc<Router>,
-    resolver: Arc<ryo_compiler::resolver::Resolver>,
-    path: String,
-    method_h: Method,
-    query: Option<String>,
-) -> Result<(Value, Vec<PendingEvent>), String> {
-    execute_route_with_body(program, router, resolver, path, method_h, query, None)
-}
-
-/// Execute a single route request using the same path as the real server:
-/// flat resolver arrays, async state init, middleware execution, HTML chunk
-/// recording, and header/cookie injection (with an empty header map).
-/// Intended for the `ryo test` CLI subcommand.
-#[allow(clippy::too_many_arguments)]
-pub async fn execute_route_for_test(
-    program: Arc<Program>,
-    router: Arc<Router>,
-    resolver: Arc<ryo_compiler::resolver::Resolver>,
-    path: String,
-    method_h: Method,
-    query: Option<String>,
-    body: Option<Value>,
-    use_jit: bool,
-) -> Result<(Value, Vec<String>, Vec<PendingEvent>), String> {
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
-    let (flat_res, flat_call) = resolver.build_flat_arrays();
-    let has_state = !program.server.state.is_empty();
-
-    // Register HTTP client declarations (evaluate base_url / headers expressions).
-    if !program.clients.is_empty() {
-        let mut client_exec =
-            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        client_exec.define_module_bindings(&program.module_bindings);
-
-        for client in &program.clients {
-            use ryo_http_client::{EndpointMeta, HttpClientMeta};
-
-            let base_url = client_exec
-                .eval_one_expr(&client.base_url)
-                .await
-                .map(|v| v.stringify())
-                .unwrap_or_default();
-
-            let mut headers = Vec::new();
-            for (k, v_expr) in &client.headers {
-                let val = client_exec
-                    .eval_one_expr(v_expr)
-                    .await
-                    .map(|v| v.stringify())
-                    .unwrap_or_default();
-                headers.push((k.clone(), val));
-            }
-
-            let mut endpoints = std::collections::HashMap::new();
-            for ep in &client.endpoints {
-                let method_str = match ep.method {
-                    ryo_compiler::ast::HttpMethod::Get => "GET",
-                    ryo_compiler::ast::HttpMethod::Post => "POST",
-                    ryo_compiler::ast::HttpMethod::Put => "PUT",
-                    ryo_compiler::ast::HttpMethod::Patch => "PATCH",
-                    ryo_compiler::ast::HttpMethod::Delete => "DELETE",
-                    ryo_compiler::ast::HttpMethod::Head => "HEAD",
-                    ryo_compiler::ast::HttpMethod::Options => "OPTIONS",
-                };
-                endpoints.insert(
-                    ep.name.clone(),
-                    EndpointMeta {
-                        method: method_str.to_string(),
-                        path: ep.path.clone(),
-                        path_params: ep.path_params.clone(),
-                    },
-                );
-            }
-
-            ryo_http_client::register_client(
-                client.name.clone(),
-                HttpClientMeta {
-                    base_url,
-                    headers,
-                    endpoints,
-                },
-            );
-        }
-    }
-
-    let server_state: Option<Arc<HashMap<String, Value>>> = if has_state {
-        let mut init_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        init_exec.define_module_bindings(&program.module_bindings);
-        let state = init_exec
-            .evaluate_state(&program.server.state)
-            .await
-            .map_err(|e| format!("State init error: {e}"))?;
-
-        // Deep-freeze all state values for runtime immutability enforcement.
-        for value in state.values() {
-            value.deep_freeze();
-        }
-
-        Some(Arc::new(state))
-    } else {
-        None
-    };
-
-    let jit_cache: Option<ryo_runtime::jit::JitCache> = if use_jit {
-        match ryo_runtime::jit::JitCache::compile_routes(
-            &program.server.routes,
-            &program.server.ws_routes,
-            &funcs,
-        ) {
-            Ok(cache)
-                if !cache.route_fns.is_empty()
-                    || !cache.fn_ptrs.is_empty()
-                    || !cache.ws_handler_fns.is_empty() =>
-            {
-                println!(
-                    "JIT: compiled {} route(s) + {} function(s) + {} ws handler(s) to native code",
-                    cache.route_fns.len(),
-                    cache.fn_ptrs.len(),
-                    cache.ws_handler_fns.len(),
-                );
-                Some(cache)
-            }
-            Ok(_) => None,
-            Err(e) => {
-                eprintln!("JIT compilation failed, falling back to executor: {e}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    let method = to_http_method(&method_h).ok_or("Method not supported")?;
-    let query_str = query.unwrap_or_default();
-    let query_map = crate::query::parse_query(&query_str);
-
-    let route_match = router.find(method, &path);
-    let Some(RouteMatch {
-        route,
-        params: path_params,
-    }) = route_match
-    else {
-        return Err("Not Found".into());
-    };
-
-    let body_val = body.unwrap_or_else(Value::null);
-    let body_val = match prepare_route_body(program.as_ref(), &route, body_val) {
-        Ok(v) => v,
-        Err(response) => return Ok((response, Vec::new(), Vec::new())),
-    };
-
-    // Empty header map — test command has no real HTTP headers.
-    let empty_headers = hyper::HeaderMap::new();
-
-    let req_val = build_request_value(
-        &method_h,
-        &path,
-        &query_map,
-        &body_val,
-        &empty_headers,
-        None,
-        None,
-    );
-
-    // ── Middleware phase ─────────────────────────────────────────────────────
-    if !program.server.middlewares.is_empty() {
-        let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        exec.define_module_bindings(&program.module_bindings);
-        if has_state {
-            exec.inject_state(server_state.as_ref().unwrap());
-        }
-        exec.set_async_events(true);
-        inject_request_headers_into_exec(&mut exec, &empty_headers, &route);
-        inject_request_cookies_into_exec(&mut exec, &empty_headers, &route);
-
-        for mw_ref in &route.middleware_chain {
-            if let Some(mw_decl) = program
-                .middleware_decls
-                .iter()
-                .find(|d| d.name == mw_ref.name)
-            {
-                exec.inject_binding("req", req_val.clone());
-                exec.inject_binding("next", Value::null());
-                // Skip `req`/`next` in params: they are always bound above; call-site args
-                // correspond only to the extra declared params.
-                let extra_params = mw_decl
-                    .params
-                    .iter()
-                    .filter(|p| p.name != "req" && p.name != "next");
-                for (param, arg_expr) in extra_params.zip(mw_ref.args.iter()) {
-                    let arg_val = exec
-                        .eval_expr(arg_expr)
-                        .await
-                        .map_err(runtime_control_to_string)?;
-                    exec.inject_binding(&param.name, arg_val);
-                }
-                let mw_fn = mw_decl_to_fn_expr(mw_decl);
-                let mw_result = exec.execute_fn(&mw_fn).await?;
-                if !mw_result.is_null() {
-                    let pending = exec.take_pending_events();
-                    let chunks = exec.take_html_chunks();
-                    return Ok((mw_result, chunks, pending));
-                }
-            }
-        }
-    }
-
-    // ── JIT path ─────────────────────────────────────────────────────────────
-    if let Some(ref cache) = jit_cache {
-        let key = (route.handler.span.start, route.handler.span.end);
-        if let Some(&fn_ptr) = cache.route_fns.get(&key) {
-            let mut jit_ctx = ryo_runtime::jit::JitContext {
-                funcs: funcs.clone(),
-                resolutions: flat_res.clone(),
-                call_resolutions: flat_call.clone(),
-                globals: std::collections::HashMap::new(),
-                path_params: path_params.iter().cloned().collect(),
-                query_params: query_map.clone(),
-                body: body_val.clone(),
-                state: server_state.clone(),
-                pending_headers: Vec::new(),
-                pending_cookies: Vec::new(),
-                thrown: 0,
-                memo_cache: if cache.has_memo_fns {
-                    vec![std::collections::HashMap::new(); funcs.funcs.len()]
-                } else {
-                    Vec::new()
-                },
-                memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
-                ws_actions: Vec::new(),
-                room_size_fn: None,
-                blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
-            };
-            let raw = if route.handler.params.is_empty() {
-                unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
-            } else {
-                let args = [req_val.to_bits()];
-                unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
-            };
-            let result = Value::from_bits(raw);
-            return Ok((result, Vec::new(), Vec::new()));
-        }
-    }
-
-    // ── Executor fallback ─────────────────────────────────────────────────────
-    let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-    if let Some(ref cache) = jit_cache {
-        exec.install_jit(cache);
-    }
-    exec.define_module_bindings(&program.module_bindings);
-    if has_state && route.uses_state {
-        exec.inject_state(server_state.as_ref().unwrap());
-    }
-    exec.set_async_events(true);
-    exec.enable_html_chunk_recording();
-    exec.define_body(body_val.clone());
-    inject_request_headers_into_exec(&mut exec, &empty_headers, &route);
-    inject_request_cookies_into_exec(&mut exec, &empty_headers, &route);
-
-    for (k, v) in &path_params {
-        exec.define_path_param(k, v);
-    }
-    for name in &route.query_params {
-        if let Some(value) = query_map.get(name) {
-            exec.define_query_param(name, value);
-        }
-    }
-
-    let result = if route.handler.params.len() == 1 {
-        exec.execute_fn_with_args(&route.handler, &[req_val]).await
-    } else {
-        exec.execute_fn(&route.handler).await
-    }
-    .map_err(|e| e.to_string())?;
-
-    let pending = exec.take_pending_events();
-    let chunks = exec.take_html_chunks();
-    Ok((result, chunks, pending))
-}
-
-pub fn execute_route_with_body(
-    program: Arc<Program>,
-    router: Arc<Router>,
-    resolver: Arc<ryo_compiler::resolver::Resolver>,
-    path: String,
-    method_h: Method,
-    query: Option<String>,
-    body: Option<Value>,
-) -> Result<(Value, Vec<PendingEvent>), String> {
-    let method = to_http_method(&method_h);
-    let Some(method) = method else {
-        return Err("Method not supported".into());
-    };
-
-    let route_match = router.find(method, &path);
-    let Some(RouteMatch {
-        route,
-        params: path_params,
-    }) = route_match
-    else {
-        return Err("Not Found".into());
-    };
-
-    let query_map = crate::query::parse_query(&query.unwrap_or("".into()));
-    let body_value =
-        match prepare_route_body(program.as_ref(), &route, body.unwrap_or_else(Value::null)) {
-            Ok(value) => value,
-            Err(response) => return Ok((response, Vec::new())),
-        };
-
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
-    let has_state = !program.server.state.is_empty();
-
-    let mut exec = Executor::new(
-        funcs,
-        resolver.resolutions.clone(),
-        resolver.call_resolutions.clone(),
-    );
-
-    // Initialize module bindings (import math from "std/math" → math.sqrt())
-    exec.define_module_bindings(&program.module_bindings);
-
-    // Inject server state (lazily initialized per-thread)
-    if has_state {
-        let funcs2 = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
-        let mut init_exec = Executor::new(
-            funcs2,
-            resolver.resolutions.clone(),
-            resolver.call_resolutions.clone(),
-        );
-        init_exec.define_module_bindings(&program.module_bindings);
-        let state = futures::executor::block_on(init_exec.evaluate_state(&program.server.state))?;
-
-        // Deep-freeze all state values for runtime immutability enforcement.
-        for value in state.values() {
-            value.deep_freeze();
-        }
-
-        exec.inject_state(&state);
-    }
-    exec.define_body(body_value.clone());
-
-    // Enable async events so emit queues rather than blocking
-    exec.set_async_events(true);
-
-    for (k, v) in &path_params {
-        exec.define_path_param(k, v);
-    }
-    for name in &route.query_params {
-        if let Some(value) = query_map.get(name) {
-            exec.define_query_param(name, value);
-        }
-    }
-
-    let result = if route.handler.params.len() == 1 {
-        let empty_headers = hyper::HeaderMap::new();
-        let req_val = build_request_value(
-            &method_h,
-            &path,
-            &query_map,
-            &body_value,
-            &empty_headers,
-            None,
-            None,
-        );
-        futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
-    } else {
-        futures::executor::block_on(exec.execute_fn(&route.handler))
-    }
-    .map_err(|e| e.to_string())?;
-    let pending = exec.take_pending_events();
-    Ok((result, pending))
-}
-
-type HttpBody = BoxBody<Bytes, Infallible>;
+pub type HttpBody = BoxBody<Bytes, Infallible>;
 
 // ── Send-safe response for cross-thread transfer ──────────────
 
 /// A Send-safe HTTP response representation that can cross thread boundaries.
 /// Used by the streaming execution path where `Value` (which is `!Send`) must
 /// be converted before leaving `spawn_blocking`.
-struct ImmediateResponse {
-    status: u16,
-    content_type: &'static str,
-    body: String,
-    location: Option<String>,
+pub struct ImmediateResponse {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: String,
+    pub location: Option<String>,
 }
 
 impl ImmediateResponse {
-    fn error(msg: String) -> Self {
+    pub fn error(msg: String) -> Self {
         eprintln!("[ryo] 500 — {msg}");
         ImmediateResponse {
             status: 500,
@@ -3389,7 +59,7 @@ impl ImmediateResponse {
         }
     }
 
-    fn into_response(self) -> Response<HttpBody> {
+    pub fn into_response(self) -> Response<HttpBody> {
         let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::OK);
         if let Some(loc) = &self.location {
             let ct = self.content_type;
@@ -3411,7 +81,7 @@ impl ImmediateResponse {
 
 /// Convert a `Value` (on the current thread) to a Send-safe `ImmediateResponse`.
 /// This is called inside `spawn_blocking` where the Value lives.
-async fn value_to_immediate(v: Value) -> ImmediateResponse {
+pub async fn value_to_immediate(v: Value) -> ImmediateResponse {
     let kind = v.kind();
     match kind {
         ValueKind::Response(r) => {
@@ -3487,7 +157,7 @@ async fn value_to_immediate(v: Value) -> ImmediateResponse {
 /// The executor runs inside `spawn_blocking` (Executor is !Send). SSE frames
 /// are sent through an unbounded channel and streamed via `StreamBody`.
 #[allow(clippy::too_many_arguments)]
-async fn handle_sse(
+pub async fn handle_sse(
     ctx: &Arc<ServerContext>,
     event_bus: EventBus,
     route: Arc<ryo_compiler::ast::RouteDecl>,
@@ -3669,7 +339,7 @@ async fn handle_sse(
 /// Executes a route in `spawn_blocking` with a channel-backed chunk sender.
 /// The response starts streaming immediately — the browser receives the shell HTML
 /// before slow `<@Component />`s finish rendering (true incremental streaming).
-async fn handle_streaming(
+pub async fn handle_streaming(
     ctx: &Arc<ServerContext>,
     event_bus: EventBus,
     path: String,
@@ -3908,7 +578,7 @@ async fn handle_streaming(
     }
 }
 
-async fn handle_fast(
+pub async fn handle_fast(
     ctx: &Arc<ServerContext>,
     event_bus: EventBus,
     req: Request<Incoming>,
@@ -4111,9 +781,8 @@ async fn handle_fast(
                 .and_then(|v| v.to_str().ok()),
         );
         if let Ok(Some(decl)) = gql_match {
-            let bridge = ctx.graphql_bridge.clone();
             let decl_clone = decl.clone();
-            let resp = crate::websocket::handle_graphql_ws_upgrade(req, decl_clone, bridge).await;
+            let resp = crate::websocket::handle_graphql_ws_upgrade(req, decl_clone).await;
             return resp;
         }
     }
@@ -5328,7 +1997,7 @@ async fn handle_fast(
 }
 
 /// Hot path: uses pre-computed ServerContext (zero build_registry / HashMap clone per request).
-async fn execute_route_fast(
+pub async fn execute_route_fast(
     ctx: &ServerContext,
     path: String,
     method_h: Method,
@@ -5959,7 +2628,7 @@ async fn execute_route_fast(
 /// Inject request headers as a typed map into the executor.
 /// Only injects when the route declares a `headers: TypeName` injection.
 /// Only fields declared in the type are extracted (no leaking all headers).
-fn inject_request_headers_into_exec(
+pub fn inject_request_headers_into_exec(
     exec: &mut Executor,
     req_headers: &hyper::HeaderMap,
     route: &ryo_compiler::ast::RouteDecl,
@@ -5981,7 +2650,7 @@ fn inject_request_headers_into_exec(
 
 /// Inject request cookies as a typed map into the executor.
 /// Only injects when the route declares a `cookies: TypeName` injection.
-fn inject_request_cookies_into_exec(
+pub fn inject_request_cookies_into_exec(
     exec: &mut Executor,
     req_headers: &hyper::HeaderMap,
     route: &ryo_compiler::ast::RouteDecl,
@@ -6008,7 +2677,7 @@ fn inject_request_cookies_into_exec(
 }
 
 /// Build a `Set-Cookie` header string from a `PendingCookie`.
-fn build_set_cookie_header(cookie: &PendingCookie, defaults: &ServerCookieDefaults) -> String {
+pub fn build_set_cookie_header(cookie: &PendingCookie, defaults: &ServerCookieDefaults) -> String {
     let mut s = format!("{}={}", cookie.name, cookie.value);
     if let Some(ref path) = cookie.path.as_ref().or(defaults.path.as_ref()) {
         s.push_str(&format!("; Path={}", path));
@@ -6041,7 +2710,7 @@ fn build_set_cookie_header(cookie: &PendingCookie, defaults: &ServerCookieDefaul
 /// check alone is insufficient — the string check stops obvious attacks
 /// without touching disk; the canonicalization check stops symlink escapes
 /// that URL-level scrubbing can't see.
-fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<HttpBody>> {
+pub fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<HttpBody>> {
     for dir in static_dirs {
         let prefix = if dir.starts_with('/') {
             dir.as_str()
@@ -6120,7 +2789,7 @@ fn try_serve_static(static_dirs: &[String], req_path: &str) -> Option<Response<H
 /// backslashes (Windows traversal), percent-encoded traversal, and any
 /// absolute segment. This is a URL-level defense-in-depth; the caller must
 /// still do a canonicalize + containment check to catch symlink escapes.
-fn is_safe_url_path(rel: &str) -> bool {
+pub fn is_safe_url_path(rel: &str) -> bool {
     if rel.is_empty() {
         return false;
     }
@@ -6143,7 +2812,7 @@ fn is_safe_url_path(rel: &str) -> bool {
     true
 }
 
-fn guess_content_type(path: &str) -> &'static str {
+pub fn guess_content_type(path: &str) -> &'static str {
     if let Some(ext) = path.rsplit('.').next() {
         match ext {
             "html" | "htm" => "text/html; charset=utf-8",
@@ -6170,7 +2839,7 @@ fn guess_content_type(path: &str) -> &'static str {
 }
 
 /// Build a request Value map (used by middlewares and route handlers).
-fn build_request_value(
+pub fn build_request_value(
     method_h: &Method,
     path: &str,
     query_map: &std::collections::HashMap<String, String>,
@@ -6211,7 +2880,7 @@ fn build_request_value(
     Value::map(req)
 }
 
-fn prepare_route_body(
+pub fn prepare_route_body(
     program: &Program,
     route: &ryo_compiler::ast::RouteDecl,
     body: Value,
@@ -6233,7 +2902,7 @@ fn prepare_route_body(
     }
 }
 
-fn coerce_value_against_type_decl(
+pub fn coerce_value_against_type_decl(
     value: &Value,
     type_decl: &ryo_compiler::ast::TypeDecl,
     program: &Program,
@@ -6306,13 +2975,13 @@ fn coerce_value_against_type_decl(
 // `any` / `map` / `list` and do their own validation.
 
 /// Max length of a `str`-typed field in bytes (64 KiB).
-const MAX_INPUT_STR_LEN: usize = 64 * 1024;
+pub const MAX_INPUT_STR_LEN: usize = 64 * 1024;
 /// Max element count of an array/list-typed field.
-const MAX_INPUT_ARRAY_LEN: usize = 10_000;
+pub const MAX_INPUT_ARRAY_LEN: usize = 10_000;
 /// Max entry count of a map-typed field.
-const MAX_INPUT_MAP_ENTRIES: usize = 1_000;
+pub const MAX_INPUT_MAP_ENTRIES: usize = 1_000;
 
-fn coerce_value_against_type_annotation(
+pub fn coerce_value_against_type_annotation(
     value: &Value,
     type_ann: &ryo_compiler::ast::TypeAnnotation,
     program: &Program,
@@ -6464,7 +3133,7 @@ fn coerce_value_against_type_annotation(
     }
 }
 
-fn coerce_numeric_value(
+pub fn coerce_numeric_value(
     value: &Value,
     path: &str,
     details: &mut Vec<serde_json::Value>,
@@ -6489,7 +3158,7 @@ fn coerce_numeric_value(
     None
 }
 
-fn push_type_mismatch(
+pub fn push_type_mismatch(
     details: &mut Vec<serde_json::Value>,
     path: &str,
     expected: &ryo_compiler::ast::TypeAnnotation,
@@ -6503,7 +3172,7 @@ fn push_type_mismatch(
     );
 }
 
-fn push_validation_error(
+pub fn push_validation_error(
     details: &mut Vec<serde_json::Value>,
     field: &str,
     message: &str,
@@ -6516,7 +3185,7 @@ fn push_validation_error(
     }));
 }
 
-fn join_field_path(prefix: &str, field: &str) -> String {
+pub fn join_field_path(prefix: &str, field: &str) -> String {
     if prefix.is_empty() {
         field.to_string()
     } else {
@@ -6524,11 +3193,11 @@ fn join_field_path(prefix: &str, field: &str) -> String {
     }
 }
 
-fn display_field_path(path: &str) -> &str {
+pub fn display_field_path(path: &str) -> &str {
     if path.is_empty() { "body" } else { path }
 }
 
-fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
+pub fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
     let body = serde_json::json!({
         "error": "validation_failed",
         "details": details,
@@ -6543,7 +3212,7 @@ fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
     })
 }
 
-fn internal_validation_error_response(type_name: &str) -> Value {
+pub fn internal_validation_error_response(type_name: &str) -> Value {
     let body = serde_json::json!({
         "error": "invalid_route_body_type",
         "type": type_name,
@@ -6558,7 +3227,7 @@ fn internal_validation_error_response(type_name: &str) -> Value {
     })
 }
 
-fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, String> {
+pub fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, String> {
     if body.is_empty() {
         return Ok(Value::null());
     }
@@ -6591,7 +3260,7 @@ fn parse_request_body(body: &[u8], content_type: Option<&str>) -> Result<Value, 
 
 /// Parse a JSON request body with explicit size + nesting-depth caps.
 /// Roadmap #62 (depth) and #63 (size) — both return 400 via the caller.
-fn parse_json_body_checked(body: &[u8]) -> Result<Value, String> {
+pub fn parse_json_body_checked(body: &[u8]) -> Result<Value, String> {
     if body.len() > MAX_JSON_BODY_SIZE {
         return Err(format!("JSON body exceeds {} bytes", MAX_JSON_BODY_SIZE));
     }
@@ -6608,7 +3277,7 @@ fn parse_json_body_checked(body: &[u8]) -> Result<Value, String> {
 
 /// Return the maximum nesting depth of a parsed JSON value.
 /// Scalars have depth 0; a flat object/array has depth 1.
-fn json_depth(v: &serde_json::Value) -> usize {
+pub fn json_depth(v: &serde_json::Value) -> usize {
     match v {
         serde_json::Value::Array(items) => 1 + items.iter().map(json_depth).max().unwrap_or(0),
         serde_json::Value::Object(entries) => {
@@ -6618,7 +3287,7 @@ fn json_depth(v: &serde_json::Value) -> usize {
     }
 }
 
-fn program_uses_deferred_html(program: &Program) -> bool {
+pub fn program_uses_deferred_html(program: &Program) -> bool {
     program
         .functions
         .iter()
@@ -6635,7 +3304,7 @@ fn program_uses_deferred_html(program: &Program) -> bool {
 }
 
 /// Build a temporary `FnExpr` wrapping a middleware body for execution.
-fn mw_decl_to_fn_expr(mw: &ryo_compiler::ast::MiddlewareDeclTop) -> ryo_compiler::ast::FnExpr {
+pub fn mw_decl_to_fn_expr(mw: &ryo_compiler::ast::MiddlewareDeclTop) -> ryo_compiler::ast::FnExpr {
     ryo_compiler::ast::FnExpr {
         span: mw.span,
         params: vec![],
@@ -6644,7 +3313,7 @@ fn mw_decl_to_fn_expr(mw: &ryo_compiler::ast::MiddlewareDeclTop) -> ryo_compiler
     }
 }
 
-fn provider_decl_to_fn_expr(p: &ryo_compiler::ast::ProviderDecl) -> ryo_compiler::ast::FnExpr {
+pub fn provider_decl_to_fn_expr(p: &ryo_compiler::ast::ProviderDecl) -> ryo_compiler::ast::FnExpr {
     ryo_compiler::ast::FnExpr {
         span: p.span,
         params: vec![],
@@ -6654,7 +3323,7 @@ fn provider_decl_to_fn_expr(p: &ryo_compiler::ast::ProviderDecl) -> ryo_compiler
 }
 
 /// Format a `RuntimeControl` error for user-facing messages.
-fn runtime_control_to_string(e: ryo_value::control::RuntimeControl) -> String {
+pub fn runtime_control_to_string(e: ryo_value::control::RuntimeControl) -> String {
     use ryo_value::control::RuntimeControl;
     match e {
         RuntimeControl::Error(msg) => msg,
@@ -6663,11 +3332,11 @@ fn runtime_control_to_string(e: ryo_value::control::RuntimeControl) -> String {
     }
 }
 
-fn block_uses_deferred_html(block: &ryo_compiler::ast::Block) -> bool {
+pub fn block_uses_deferred_html(block: &ryo_compiler::ast::Block) -> bool {
     block.stmts.iter().any(stmt_uses_deferred_html)
 }
 
-fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
+pub fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
     use ryo_compiler::ast::Stmt;
 
     match stmt {
@@ -6734,7 +3403,7 @@ fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
     }
 }
 
-fn expr_uses_deferred_html(expr: &ryo_compiler::ast::Expr) -> bool {
+pub fn expr_uses_deferred_html(expr: &ryo_compiler::ast::Expr) -> bool {
     use ryo_compiler::ast::{CatchHandler, ExprKind};
 
     match &expr.kind {
@@ -6800,7 +3469,7 @@ fn expr_uses_deferred_html(expr: &ryo_compiler::ast::Expr) -> bool {
     }
 }
 
-fn html_nodes_use_deferred(nodes: &[ryo_compiler::ast::HtmlNode]) -> bool {
+pub fn html_nodes_use_deferred(nodes: &[ryo_compiler::ast::HtmlNode]) -> bool {
     use ryo_compiler::ast::HtmlNode;
 
     nodes.iter().any(|node| match node {
@@ -6833,14 +3502,14 @@ fn html_nodes_use_deferred(nodes: &[ryo_compiler::ast::HtmlNode]) -> bool {
     })
 }
 
-fn html_attr_uses_deferred(attr: &ryo_compiler::ast::HtmlAttr) -> bool {
+pub fn html_attr_uses_deferred(attr: &ryo_compiler::ast::HtmlAttr) -> bool {
     match attr {
         ryo_compiler::ast::HtmlAttr::Static { .. } => false,
         ryo_compiler::ast::HtmlAttr::Dynamic { value, .. } => expr_uses_deferred_html(value),
     }
 }
 
-fn normalize_content_type(content_type: Option<&str>) -> Option<&str> {
+pub fn normalize_content_type(content_type: Option<&str>) -> Option<&str> {
     content_type
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -6848,7 +3517,7 @@ fn normalize_content_type(content_type: Option<&str>) -> Option<&str> {
         .filter(|value| !value.is_empty())
 }
 
-fn parse_form_body(body: &[u8]) -> Result<Value, String> {
+pub fn parse_form_body(body: &[u8]) -> Result<Value, String> {
     let mut map = std::collections::HashMap::new();
     for (key, value) in url::form_urlencoded::parse(body) {
         map.insert(Arc::<str>::from(key.as_ref()), Value::str(value.as_ref()));
@@ -6856,7 +3525,7 @@ fn parse_form_body(body: &[u8]) -> Result<Value, String> {
     Ok(Value::map(map))
 }
 
-fn json_to_value(json: &serde_json::Value) -> Value {
+pub fn json_to_value(json: &serde_json::Value) -> Value {
     match json {
         serde_json::Value::Null => Value::null(),
         serde_json::Value::Bool(value) => Value::bool_(*value),
@@ -7030,7 +3699,7 @@ mod tests {
     }
 }
 
-fn to_http_method(m: &Method) -> Option<ryo_compiler::ast::HttpMethod> {
+pub fn to_http_method(m: &Method) -> Option<ryo_compiler::ast::HttpMethod> {
     use ryo_compiler::ast::HttpMethod as H;
     match *m {
         Method::GET => Some(H::Get),
@@ -7044,7 +3713,7 @@ fn to_http_method(m: &Method) -> Option<ryo_compiler::ast::HttpMethod> {
     }
 }
 
-async fn normalize_value_to_http(
+pub async fn normalize_value_to_http(
     ctx: &Arc<ServerContext>,
     v: Value,
     html_chunks: Vec<String>,
@@ -7127,7 +3796,7 @@ async fn normalize_value_to_http(
     }
 }
 
-async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
+pub async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
     // Bounded frame channel: a slow HTTP client backpressures the producer
     // via `try_send` instead of letting unbounded queueing exhaust memory
     // (production-readiness item #35).
@@ -7225,14 +3894,14 @@ async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBody> {
         .unwrap_or_else(|_| Response::new(Full::from("Streaming error").boxed()))
 }
 
-async fn serialize_json_response(v: Value) -> Response<HttpBody> {
+pub async fn serialize_json_response(v: Value) -> Response<HttpBody> {
     match ryo_builtins::json::to_json(&v) {
         Ok(body) => json_body_owned(StatusCode::OK, body),
         Err(e) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 
-fn redirect_response(location: &str) -> Response<HttpBody> {
+pub fn redirect_response(location: &str) -> Response<HttpBody> {
     println!("[Server] Redirecting to {}", location);
     Response::builder()
         .status(StatusCode::FOUND) // 302
@@ -7242,7 +3911,7 @@ fn redirect_response(location: &str) -> Response<HttpBody> {
 }
 
 // ── CORS response header injection (#21) ────────────────────────
-fn insert_header_if_valid(response: &mut Response<HttpBody>, name: &str, value: &str) {
+pub fn insert_header_if_valid(response: &mut Response<HttpBody>, name: &str, value: &str) {
     if let (Ok(header_name), Ok(header_value)) = (
         hyper::header::HeaderName::from_bytes(name.as_bytes()),
         hyper::header::HeaderValue::from_str(value),
@@ -7251,7 +3920,7 @@ fn insert_header_if_valid(response: &mut Response<HttpBody>, name: &str, value: 
     }
 }
 
-fn apply_request_id_header(
+pub fn apply_request_id_header(
     response: &mut Response<HttpBody>,
     request_id: &ServerRequestIdConfig,
     req_id: Option<&str>,
@@ -7263,7 +3932,7 @@ fn apply_request_id_header(
     }
 }
 
-fn append_vary_header(response: &mut Response<HttpBody>, value: &str) {
+pub fn append_vary_header(response: &mut Response<HttpBody>, value: &str) {
     let already_present = response
         .headers()
         .get_all(hyper::header::VARY)
@@ -7282,7 +3951,7 @@ fn append_vary_header(response: &mut Response<HttpBody>, value: &str) {
     }
 }
 
-fn resolve_cors_response_origin(
+pub fn resolve_cors_response_origin(
     origins: &[String],
     request_origin: Option<&str>,
 ) -> Option<String> {
@@ -7310,7 +3979,7 @@ fn resolve_cors_response_origin(
     }
 }
 
-fn apply_cors_headers(
+pub fn apply_cors_headers(
     response: &mut Response<HttpBody>,
     cors: &ServerCorsConfig,
     request_id: &ServerRequestIdConfig,
@@ -7348,7 +4017,7 @@ fn apply_cors_headers(
     }
 }
 
-fn apply_cors_preflight_headers(
+pub fn apply_cors_preflight_headers(
     response: &mut Response<HttpBody>,
     cors: &ServerCorsConfig,
     request_id: &ServerRequestIdConfig,
@@ -7406,7 +4075,7 @@ fn apply_cors_preflight_headers(
 }
 
 // ── Security response headers (#22) ─────────────────────────────
-fn apply_security_headers(
+pub fn apply_security_headers(
     response: &mut Response<HttpBody>,
     security: &ServerSecurityHeadersConfig,
 ) {
@@ -7463,7 +4132,7 @@ fn apply_security_headers(
     }
 }
 
-fn maybe_bootstrap_csrf_cookie(
+pub fn maybe_bootstrap_csrf_cookie(
     response: &mut Response<HttpBody>,
     csrf: &ServerCsrfConfig,
     has_csrf_cookie: bool,
@@ -7485,7 +4154,7 @@ fn maybe_bootstrap_csrf_cookie(
 }
 
 /// Compact ISO-8601 timestamp for structured log lines (no external crate).
-fn chrono_now_iso() -> String {
+pub fn chrono_now_iso() -> String {
     let dur = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
@@ -7510,7 +4179,7 @@ fn chrono_now_iso() -> String {
     format!("{yr:04}-{mon:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
-fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
+pub fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "text/plain; charset=utf-8")
@@ -7518,7 +4187,7 @@ fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
 }
 
-fn is_tls_host_mismatch(
+pub fn is_tls_host_mismatch(
     headers: &hyper::HeaderMap,
     tls_request_info: Option<&TlsRequestInfo>,
 ) -> Result<bool, &'static str> {
@@ -7541,7 +4210,7 @@ fn is_tls_host_mismatch(
     Ok(host != sni)
 }
 
-fn wildcard_graphql_host_match_len(pattern: &str, host: &str) -> Option<usize> {
+pub fn wildcard_graphql_host_match_len(pattern: &str, host: &str) -> Option<usize> {
     let suffix = pattern.strip_prefix("*.")?;
     let want = format!(".{suffix}");
     if host.ends_with(&want) {
@@ -7553,7 +4222,7 @@ fn wildcard_graphql_host_match_len(pattern: &str, host: &str) -> Option<usize> {
     None
 }
 
-fn score_graphql_host_match(
+pub fn score_graphql_host_match(
     endpoint: &ryo_compiler::ast::GraphqlDecl,
     host: &str,
 ) -> Option<(u8, usize)> {
@@ -7579,7 +4248,7 @@ fn score_graphql_host_match(
     best
 }
 
-fn find_graphql_endpoint_for_request<'a>(
+pub fn find_graphql_endpoint_for_request<'a>(
     endpoints: &'a [ryo_compiler::ast::GraphqlDecl],
     path: &str,
     host_header: Option<&str>,
@@ -7625,7 +4294,11 @@ fn find_graphql_endpoint_for_request<'a>(
 }
 
 /// Return a JSON error response with `{ "error": "...", "field": "..." }` shape.
-fn json_error_response(status: StatusCode, error: &str, field: Option<&str>) -> Response<HttpBody> {
+pub fn json_error_response(
+    status: StatusCode,
+    error: &str,
+    field: Option<&str>,
+) -> Response<HttpBody> {
     let body = if let Some(f) = field {
         format!(
             r#"{{"error":"{}","field":"{}"}}"#,
@@ -7642,7 +4315,7 @@ fn json_error_response(status: StatusCode, error: &str, field: Option<&str>) -> 
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
-fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
+pub fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "application/json; charset=utf-8")
@@ -7650,7 +4323,7 @@ fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
-fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
+pub fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "application/json; charset=utf-8")
@@ -7664,7 +4337,7 @@ fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
 /// errors); for legacy `application/json` we collapse to 200 unless the
 /// caller explicitly demanded a non-2xx status (CSRF 403, oversized 413, etc.)
 /// in which case we honor it.
-fn graphql_response(
+pub fn graphql_response(
     method: &Method,
     accept_header: Option<&str>,
     status: StatusCode,
@@ -7690,7 +4363,11 @@ fn graphql_response(
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
 }
 
-fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Response<HttpBody> {
+pub fn html_response(
+    status: StatusCode,
+    body: &str,
+    html_chunks: Vec<String>,
+) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header("content-type", "text/html; charset=utf-8")
@@ -7698,11 +4375,11 @@ fn html_response(status: StatusCode, body: &str, html_chunks: Vec<String>) -> Re
         .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
 }
 
-fn full_body(body: Bytes) -> HttpBody {
+pub fn full_body(body: Bytes) -> HttpBody {
     Full::new(body).boxed()
 }
 
-fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
+pub fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
     if html_chunks.is_empty() {
         return full_body(Bytes::from(body.to_string()));
     }

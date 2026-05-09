@@ -487,7 +487,7 @@ pub async fn mytx_rollback(res: &ResourceDef) -> Result<Value, String> {
 
 // ── Low-level builtin dispatcher (parallel to __pg_*) ─────────
 
-pub async fn call(name: &str, _args: &[Value]) -> Option<Result<Value, String>> {
+pub async fn call(name: &str) -> Option<Result<Value, String>> {
     match name {
         // No low-level builtins are wired yet; the high-level config API
         // covers all `database.*` calls. Reserved for parity with `__pg_*`

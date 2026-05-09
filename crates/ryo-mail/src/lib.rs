@@ -275,8 +275,8 @@ pub fn clear_all() {
 /// - `__mail_fetch`   → `[config_name: str, source: str]`
 pub async fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
-        "__mail_send" => Some(do_send(args, false).await),
-        "__mail_enqueue" => Some(do_send(args, true).await),
+        "__mail_send" => Some(do_send(args).await),
+        "__mail_enqueue" => Some(do_send(args).await),
         "__mail_sent" => Some(Ok(Value::list(get_sent()))),
         "__mail_clear_sent" => {
             clear_sent();
@@ -323,7 +323,7 @@ fn do_fetch(args: &[Value]) -> Result<Value, String> {
 
 // ── Sending ───────────────────────────────────────────────────────────────────
 
-async fn do_send(args: &[Value], _enqueue: bool) -> Result<Value, String> {
+async fn do_send(args: &[Value]) -> Result<Value, String> {
     // args[0] = config name ("default", "billing", …)
     let config_name = args
         .first()

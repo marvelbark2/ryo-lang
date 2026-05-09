@@ -13,7 +13,6 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
 use ryo_compiler::ast::*;
-use ryo_value::functions::FunctionRegistry;
 use ryo_value::value::Value;
 
 use super::JitFnPtr;
@@ -21,11 +20,7 @@ use super::abi;
 use super::error::JitError;
 
 /// Compile a single FnExpr (route handler) to a native function pointer.
-pub fn compile_fn_expr(
-    module: &mut JITModule,
-    fn_expr: &FnExpr,
-    _funcs: &FunctionRegistry,
-) -> Result<JitFnPtr, JitError> {
+pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFnPtr, JitError> {
     let pointer_type = module.target_config().pointer_type();
     let sig = abi::jit_fn_signature(pointer_type);
 

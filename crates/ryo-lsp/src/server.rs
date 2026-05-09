@@ -1806,7 +1806,6 @@ fn type_ann_str(t: &ast::TypeAnnotation) -> String {
 fn on_completion(state: &LspState, params: CompletionParams) -> Option<CompletionResponse> {
     let uri = &params.text_document_position.text_document.uri;
     let pos = params.text_document_position.position;
-    let src = state.docs.get(uri)?;
     let analysis = state.analyses.get(uri)?;
 
     let prefix = analysis.line_index.line_prefix_at(pos)?;
@@ -1825,7 +1824,7 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
         }
         // Fall back to simple root-based resolution
         let root = extract_dot_root(prefix);
-        items.extend(dot_completions(&root, analysis, src, &pos));
+        items.extend(dot_completions(&root, analysis, &pos));
         // Always return here in dot context — never fall through to globals
         return Some(CompletionResponse::Array(items));
     }
@@ -2042,12 +2041,7 @@ fn extract_dot_root(prefix: &str) -> String {
     }
 }
 
-fn dot_completions(
-    root: &str,
-    analysis: &Analysis,
-    _src: &str,
-    pos: &Position,
-) -> Vec<CompletionItem> {
+fn dot_completions(root: &str, analysis: &Analysis, pos: &Position) -> Vec<CompletionItem> {
     let mut items = Vec::new();
     let prog = match &analysis.program {
         Some(p) => p,
@@ -3312,7 +3306,7 @@ fn on_goto_definition(
     if let Some(prog) = &analysis.program {
         // Try to determine the receiver type from the line context
         let prefix = analysis.line_index.line_prefix_at(pos).unwrap_or("");
-        let receiver_type = resolve_field_receiver_type(prefix, &word, analysis, prog, &pos);
+        let receiver_type = resolve_field_receiver_type(prefix, analysis, prog, &pos);
 
         if let Some(ref rtype) = receiver_type {
             // Look for field in the resolved receiver type only
@@ -3428,7 +3422,6 @@ fn on_goto_definition(
 /// by looking at the text before the cursor word.
 fn resolve_field_receiver_type(
     prefix: &str,
-    _field: &str,
     analysis: &Analysis,
     prog: &ast::Program,
     pos: &Position,
@@ -4269,7 +4262,7 @@ fn on_inlay_hint(state: &LspState, params: InlayHintParams) -> Option<Vec<InlayH
             continue;
         }
         // Find function calls and add parameter name hints
-        collect_call_param_hints(src, line, line_idx as u32, prog, &mut hints);
+        collect_call_param_hints(line, line_idx as u32, prog, &mut hints);
     }
 
     // 2. Variable type hints for `let` bindings at definition sites
@@ -4293,7 +4286,6 @@ fn on_inlay_hint(state: &LspState, params: InlayHintParams) -> Option<Vec<InlayH
 }
 
 fn collect_call_param_hints(
-    _src: &str,
     line: &str,
     line_num: u32,
     prog: &ast::Program,

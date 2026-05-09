@@ -4494,12 +4494,12 @@ impl Executor {
                 result
             }
 
-            ShCmd { parts, opts } => self.eval_sh_cmd(parts, opts).await,
+            ShCmd { parts, opts: _ } => self.eval_sh_cmd(parts).await,
 
-            ShBlock { lines, opts } => {
+            ShBlock { lines, opts: _ } => {
                 let mut last = Value::null();
                 for line_parts in lines {
-                    let result = self.eval_sh_cmd(line_parts, opts).await?;
+                    let result = self.eval_sh_cmd(line_parts).await?;
                     let ok = result.as_shell_result().map(|r| r.ok).unwrap_or(false);
                     last = result;
                     if !ok {
@@ -5875,8 +5875,7 @@ impl Executor {
                         "upload.save() requires a destination path argument".into(),
                     )
                 })?;
-                let final_path =
-                    resolve_upload_dest(&dest, &upload.filename, /*is_dir_hint=*/ false);
+                let final_path = resolve_upload_dest(&dest, &upload.filename);
 
                 stream_upload_to_path(upload, &final_path, "upload.save()")
                     .await
@@ -7277,7 +7276,6 @@ impl Executor {
     async fn eval_sh_cmd(
         &mut self,
         parts: &[ryo_compiler::ast::Expr],
-        _opts: &ryo_compiler::ast::ShCmdOpts,
     ) -> Result<Value, RuntimeControl> {
         use ryo_value::value::ShellResultData;
 
@@ -7917,7 +7915,7 @@ fn is_void_element(tag: &str) -> bool {
 /// Resolve a destination argument for `upload.save(path)`.  If the path is an
 /// existing directory, the sanitized filename is appended; otherwise the path
 /// is taken as-is.
-fn resolve_upload_dest(dest: &str, filename: &str, _is_dir_hint: bool) -> std::path::PathBuf {
+fn resolve_upload_dest(dest: &str, filename: &str) -> std::path::PathBuf {
     let dest_path = std::path::Path::new(dest);
     if dest_path.is_dir() {
         dest_path.join(filename)

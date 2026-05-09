@@ -121,11 +121,11 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         "__telemetry_console_print_log" => console_print_log(args),
 
         // ── Timing helpers ─────────────────────────────────────
-        "__telemetry_now_us" => now_us(args),
+        "__telemetry_now_us" => now_us(),
         "__telemetry_duration_us" => duration_us(args),
 
         // ── Metrics snapshot ───────────────────────────────────
-        "__telemetry_metrics_snapshot" => metrics_snapshot(args),
+        "__telemetry_metrics_snapshot" => metrics_snapshot(),
 
         _ => None,
     }
@@ -704,7 +704,7 @@ fn console_print_log(args: &[Value]) -> Option<Result<Value, String>> {
 
 use std::time::UNIX_EPOCH;
 
-fn now_us(_args: &[Value]) -> Option<Result<Value, String>> {
+fn now_us() -> Option<Result<Value, String>> {
     let us = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -1260,7 +1260,7 @@ pub fn get_current_trace_id() -> Option<String> {
 //  Metrics snapshot (intrinsic)
 // ═════════════════════════════════════════════════════════════════
 
-fn metrics_snapshot(_args: &[Value]) -> Option<Result<Value, String>> {
+fn metrics_snapshot() -> Option<Result<Value, String>> {
     let mut result: HashMap<Arc<str>, Value> = HashMap::new();
 
     // Counters

@@ -7,14 +7,14 @@ pub trait AstPass {
     fn on_program_start(&mut self, _p: &Program) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_program_end(&mut self, _p: &Program) -> Result<(), Self::Err> {
+    fn on_program_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
-    fn on_server_start(&mut self, _s: &ServerDecl) -> Result<(), Self::Err> {
+    fn on_server_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_server_end(&mut self, _s: &ServerDecl) -> Result<(), Self::Err> {
+    fn on_server_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_state_var(&mut self, _name: &str) -> Result<(), Self::Err> {
@@ -31,19 +31,19 @@ pub trait AstPass {
     fn on_ws_route_start(&mut self, _r: &WsRouteDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_ws_route_end(&mut self, _r: &WsRouteDecl) -> Result<(), Self::Err> {
+    fn on_ws_route_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_ws_handler_start(&mut self, _span: Span, _param: Option<&str>) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_ws_handler_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_ws_handler_end(&mut self, _local_count: &mut u16) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_ws_upgrade_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_ws_upgrade_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_ws_upgrade_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_ws_upgrade_end(&mut self, _local_count: &mut u16) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -63,11 +63,7 @@ pub trait AstPass {
     fn on_resource_start_end(&mut self, _res: &mut ResourceDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_resource_stop_start(
-        &mut self,
-        _res_name: &str,
-        _stop: &ResourceStopBlock,
-    ) -> Result<(), Self::Err> {
+    fn on_resource_stop_start(&mut self, _stop: &ResourceStopBlock) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_resource_stop_end(&mut self, _stop: &mut ResourceStopBlock) -> Result<(), Self::Err> {
@@ -81,15 +77,15 @@ pub trait AstPass {
         Ok(())
     }
 
-    fn on_struct_decl(&mut self, _s: &StructDecl) -> Result<(), Self::Err> {
+    fn on_struct_decl(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
-    fn on_type_decl(&mut self, _t: &TypeDecl) -> Result<(), Self::Err> {
+    fn on_type_decl(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
-    fn on_event_decl(&mut self, _e: &EventDecl) -> Result<(), Self::Err> {
+    fn on_event_decl(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -97,11 +93,7 @@ pub trait AstPass {
         Ok(())
     }
 
-    fn on_event_handler_end(
-        &mut self,
-        _span: Span,
-        _local_count: &mut u16,
-    ) -> Result<(), Self::Err> {
+    fn on_event_handler_end(&mut self, _local_count: &mut u16) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -126,14 +118,14 @@ pub trait AstPass {
         Ok(())
     }
 
-    fn on_middleware_decl_start(&mut self, _m: &mut MiddlewareDeclTop) -> Result<(), Self::Err> {
+    fn on_middleware_decl_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_middleware_decl_end(&mut self, _m: &mut MiddlewareDeclTop) -> Result<(), Self::Err> {
         Ok(())
     }
 
-    fn on_provider_decl_start(&mut self, _p: &mut ProviderDecl) -> Result<(), Self::Err> {
+    fn on_provider_decl_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_provider_decl_end(&mut self, _p: &mut ProviderDecl) -> Result<(), Self::Err> {
@@ -153,10 +145,10 @@ pub trait AstPass {
         Ok(())
     }
 
-    fn on_block_start(&mut self, _b: &Block) -> Result<(), Self::Err> {
+    fn on_block_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_block_end(&mut self, _b: &Block) -> Result<(), Self::Err> {
+    fn on_block_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -166,7 +158,6 @@ pub trait AstPass {
         _id: ExprId,
         _span: ryo_core::span::Span,
         _name: &str,
-        _mutable: bool,
     ) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -193,35 +184,30 @@ pub trait AstPass {
         Ok(())
     }
 
-    fn on_lambda_start(&mut self, _span: Span, _params: &[String]) -> Result<(), Self::Err> {
+    fn on_lambda_start(&mut self, _params: &[String]) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_lambda_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_lambda_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
     fn on_parallel_start(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_parallel_end(&mut self, _tasks: &[ParallelTask]) -> Result<(), Self::Err> {
+    fn on_parallel_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
     /// Fired when entering the body of a `parallel(source) { param => ... }` expression.
-    fn on_parallel_stream_start(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_parallel_stream_start(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     /// Fired when leaving the body of a `parallel(source) { param => ... }` expression.
-    fn on_parallel_stream_end(&mut self, _span: Span) -> Result<(), Self::Err> {
+    fn on_parallel_stream_end(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
 
-    fn on_map_entry(
-        &mut self,
-        _span: Span,
-        _key: &crate::ast::MapKey,
-        _value: &Expr,
-    ) -> Result<(), Self::Err> {
+    fn on_map_entry(&mut self, _span: Span, _value: &Expr) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_list_element(&mut self, _span: Span, _value: &Expr) -> Result<(), Self::Err> {
@@ -252,16 +238,10 @@ pub trait AstPass {
     fn on_store_decl(&mut self, _s: &StoreDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_store_fn_start(
-        &mut self,
-        _span: Span,
-        _name: &str,
-        _params: &[Param],
-        _is_action: bool,
-    ) -> Result<(), Self::Err> {
+    fn on_store_fn_start(&mut self, _span: Span, _params: &[Param]) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_store_fn_end(&mut self, _span: Span, _local_count: &mut u16) -> Result<(), Self::Err> {
+    fn on_store_fn_end(&mut self, _local_count: &mut u16) -> Result<(), Self::Err> {
         Ok(())
     }
 
@@ -283,11 +263,11 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
     pub fn walk_program(&mut self, p: &mut Program) -> Result<(), P::Err> {
         self.pass.on_program_start(p)?;
-        for t in &p.types {
-            self.pass.on_type_decl(t)?;
+        for _ in &p.types {
+            self.pass.on_type_decl()?;
         }
-        for s in &p.structs {
-            self.pass.on_struct_decl(s)?;
+        for _ in &p.structs {
+            self.pass.on_struct_decl()?;
         }
         for e in &mut p.events {
             self.walk_event_decl(e)?;
@@ -319,13 +299,13 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         }
         // Walk top-level middleware declaration bodies
         for mw in &mut p.middleware_decls {
-            self.pass.on_middleware_decl_start(mw)?;
+            self.pass.on_middleware_decl_start()?;
             self.walk_block(&mw.body)?;
             self.pass.on_middleware_decl_end(mw)?;
         }
         // Walk top-level provider declaration bodies
         for prov in &mut p.providers {
-            self.pass.on_provider_decl_start(prov)?;
+            self.pass.on_provider_decl_start()?;
             self.walk_block(&prov.body)?;
             self.pass.on_provider_decl_end(prov)?;
         }
@@ -339,18 +319,18 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.walk_block(&res.start_body)?;
             self.pass.on_resource_start_end(res)?;
             if let Some(ref mut stop) = res.stop {
-                self.pass.on_resource_stop_start(&res.name, stop)?;
+                self.pass.on_resource_stop_start(stop)?;
                 self.walk_block(&stop.body)?;
                 self.pass.on_resource_stop_end(stop)?;
             }
         }
         self.walk_server(&mut p.server)?;
-        self.pass.on_program_end(p)?;
+        self.pass.on_program_end()?;
         Ok(())
     }
 
     fn walk_server(&mut self, s: &mut ServerDecl) -> Result<(), P::Err> {
-        self.pass.on_server_start(s)?;
+        self.pass.on_server_start()?;
         // Walk state variable init expressions, then register each name
         for sv in &s.state {
             self.walk_expr(&sv.init)?;
@@ -374,7 +354,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.walk_block(&lh.body)?;
             self.pass.on_lifecycle_handler_end(lh)?;
         }
-        self.pass.on_server_end(s)?;
+        self.pass.on_server_end()?;
         Ok(())
     }
 
@@ -395,9 +375,9 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
 
         // Walk upgrade block
         if let Some(ref mut up) = ws.upgrade {
-            self.pass.on_ws_upgrade_start(up.span)?;
+            self.pass.on_ws_upgrade_start()?;
             self.walk_block(&up.body)?;
-            self.pass.on_ws_upgrade_end(up.span, &mut up.local_count)?;
+            self.pass.on_ws_upgrade_end(&mut up.local_count)?;
         }
 
         // Walk event handlers
@@ -405,8 +385,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.pass
                 .on_ws_handler_start(handler.span, handler.param.as_deref())?;
             self.walk_block(&handler.body)?;
-            self.pass
-                .on_ws_handler_end(handler.span, &mut handler.local_count)?;
+            self.pass.on_ws_handler_end(&mut handler.local_count)?;
         }
 
         // Walk cleanup block
@@ -414,7 +393,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.walk_block(cleanup)?;
         }
 
-        self.pass.on_ws_route_end(ws)?;
+        self.pass.on_ws_route_end()?;
         Ok(())
     }
 
@@ -451,7 +430,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
     }
 
     fn walk_event_decl(&mut self, e: &mut EventDecl) -> Result<(), P::Err> {
-        self.pass.on_event_decl(e)?;
+        self.pass.on_event_decl()?;
         for handler in &mut e.handlers {
             match handler {
                 EventHandler::Block {
@@ -466,7 +445,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                         self.walk_expr(g)?;
                     }
                     self.walk_block(body)?;
-                    self.pass.on_event_handler_end(*span, local_count)?;
+                    self.pass.on_event_handler_end(local_count)?;
                 }
                 EventHandler::Pipeline {
                     span,
@@ -476,7 +455,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 } => {
                     self.pass.on_event_handler_start(*span, param)?;
                     self.walk_expr(pipeline)?;
-                    self.pass.on_event_handler_end(*span, local_count)?;
+                    self.pass.on_event_handler_end(local_count)?;
                 }
             }
         }
@@ -491,17 +470,15 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
         }
         // Walk query bodies
         for q in &mut s.queries {
-            self.pass
-                .on_store_fn_start(q.span, &q.name, &q.params, false)?;
+            self.pass.on_store_fn_start(q.span, &q.params)?;
             self.walk_block(&q.body)?;
-            self.pass.on_store_fn_end(q.span, &mut q.local_count)?;
+            self.pass.on_store_fn_end(&mut q.local_count)?;
         }
         // Walk action bodies
         for a in &mut s.actions {
-            self.pass
-                .on_store_fn_start(a.span, &a.name, &a.params, true)?;
+            self.pass.on_store_fn_start(a.span, &a.params)?;
             self.walk_block(&a.body)?;
-            self.pass.on_store_fn_end(a.span, &mut a.local_count)?;
+            self.pass.on_store_fn_end(&mut a.local_count)?;
         }
         Ok(())
     }
@@ -514,11 +491,11 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
     }
 
     fn walk_block(&mut self, b: &Block) -> Result<(), P::Err> {
-        self.pass.on_block_start(b)?;
+        self.pass.on_block_start()?;
         for st in &b.stmts {
             self.walk_stmt(st)?;
         }
-        self.pass.on_block_end(b)?;
+        self.pass.on_block_end()?;
         Ok(())
     }
 
@@ -527,7 +504,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Stmt::Let {
                 id,
                 span,
-                mutable,
+                mutable: _,
                 name,
                 init,
             } => {
@@ -535,7 +512,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.pass.on_let_init(*span, name, init)?;
                 // initializer expression first (so `let x = x + 1` fails if you want)
                 self.walk_expr(init)?;
-                self.pass.on_let_decl(*id, *span, name, *mutable)?;
+                self.pass.on_let_decl(*id, *span, name)?;
                 Ok(())
             }
             Stmt::Return { span, value } => {
@@ -560,31 +537,19 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Stmt::Expr { expr, .. } => self.walk_expr(expr),
 
             Stmt::Block(b) => {
-                self.pass.on_block_start(b)?;
+                self.pass.on_block_start()?;
                 for s in &b.stmts {
                     self.walk_stmt(s)?;
                 }
-                self.pass.on_block_end(b)
+                self.pass.on_block_end()
             }
-            Stmt::Break { span } => {
-                self.pass.on_block_start(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })?;
-                self.pass.on_block_end(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })
+            Stmt::Break { .. } => {
+                self.pass.on_block_start()?;
+                self.pass.on_block_end()
             }
-            Stmt::Continue { span } => {
-                self.pass.on_block_start(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })?;
-                self.pass.on_block_end(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })
+            Stmt::Continue { .. } => {
+                self.pass.on_block_start()?;
+                self.pass.on_block_end()
             }
 
             Stmt::Is { cond, .. } => {
@@ -592,27 +557,20 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 Ok(())
             }
             Stmt::ForIn {
-                span,
+                span: _,
                 variable,
                 iterable,
                 body,
                 ..
             } => {
                 self.walk_expr(iterable)?;
-                self.pass.on_block_start(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })?;
+                self.pass.on_block_start()?;
                 // We can treat the loop variable as an implicit let decl in the block scope of the loop body.
                 if let ExprKind::Ident(name) = &variable.kind {
-                    self.pass
-                        .on_let_decl(variable.id, variable.span, name, false)?;
+                    self.pass.on_let_decl(variable.id, variable.span, name)?;
                 }
                 self.walk_block(body)?;
-                self.pass.on_block_end(&Block {
-                    span: *span,
-                    stmts: vec![],
-                })
+                self.pass.on_block_end()
             }
 
             Stmt::Emit { span, value } => {
@@ -640,7 +598,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 // First, declare all target variables (they're available after the block).
                 for task in tasks {
                     if let Some(name) = &task.target {
-                        self.pass.on_let_decl(task.id, task.span, name, false)?;
+                        self.pass.on_let_decl(task.id, task.span, name)?;
                     }
                 }
                 // Then validate sibling dependencies and walk expressions.
@@ -648,7 +606,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 for task in tasks {
                     self.walk_expr(&task.expr)?;
                 }
-                self.pass.on_parallel_end(tasks)?;
+                self.pass.on_parallel_end()?;
                 Ok(())
             }
 
@@ -735,8 +693,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             Map(entries) => {
-                for (k, v) in entries {
-                    self.pass.on_map_entry(v.span, k, v)?;
+                for (_k, v) in entries {
+                    self.pass.on_map_entry(v.span, v)?;
                     self.walk_expr(v)?;
                 }
                 Ok(())
@@ -780,20 +738,18 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 match handler {
                     CatchHandler::Block(param, b) => {
                         if let Some(name) = param {
-                            self.pass
-                                .on_lambda_start(e.span, std::slice::from_ref(name))?;
+                            self.pass.on_lambda_start(std::slice::from_ref(name))?;
                             self.walk_block(b)?;
-                            self.pass.on_lambda_end(e.span)
+                            self.pass.on_lambda_end()
                         } else {
                             self.walk_block(b)
                         }
                     }
                     CatchHandler::Arrow(param, ex) => {
                         if let Some(name) = param {
-                            self.pass
-                                .on_lambda_start(e.span, std::slice::from_ref(name))?;
+                            self.pass.on_lambda_start(std::slice::from_ref(name))?;
                             self.walk_expr(ex)?;
-                            self.pass.on_lambda_end(e.span)
+                            self.pass.on_lambda_end()
                         } else {
                             self.walk_expr(ex)
                         }
@@ -826,18 +782,17 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 if let Some(limit_expr) = limit {
                     self.walk_expr(limit_expr)?;
                 }
-                self.pass.on_parallel_stream_start(e.span)?;
-                self.pass
-                    .on_lambda_start(e.span, std::slice::from_ref(param))?;
+                self.pass.on_parallel_stream_start()?;
+                self.pass.on_lambda_start(std::slice::from_ref(param))?;
                 self.walk_block(body)?;
-                self.pass.on_lambda_end(e.span)?;
-                self.pass.on_parallel_stream_end(e.span)
+                self.pass.on_lambda_end()?;
+                self.pass.on_parallel_stream_end()
             }
 
             Lambda(params, body) => {
-                self.pass.on_lambda_start(e.span, params)?;
+                self.pass.on_lambda_start(params)?;
                 self.walk_expr(body)?;
-                self.pass.on_lambda_end(e.span)?;
+                self.pass.on_lambda_end()?;
                 Ok(())
             }
 
@@ -944,17 +899,11 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.walk_expr(iterable)?;
                 // The loop variable needs a scope — use a synthetic block
                 let span = iterable.span;
-                self.pass.on_block_start(&Block {
-                    span,
-                    stmts: vec![],
-                })?;
+                self.pass.on_block_start()?;
                 // Declare the loop variable with its unique ExprId
-                self.pass.on_let_decl(*var_id, span, variable, false)?;
+                self.pass.on_let_decl(*var_id, span, variable)?;
                 self.walk_html_nodes(body)?;
-                self.pass.on_block_end(&Block {
-                    span,
-                    stmts: vec![],
-                })
+                self.pass.on_block_end()
             }
         }
     }

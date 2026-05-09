@@ -210,7 +210,6 @@ fn accept_key(key: &str) -> String {
 pub async fn handle_graphql_ws_upgrade(
     req: hyper::Request<hyper::body::Incoming>,
     decl: ryo_compiler::ast::GraphqlDecl,
-    _bridge: Option<crate::graphql_exec::GraphqlExecBridge>,
 ) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
     use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, UPGRADE};
 

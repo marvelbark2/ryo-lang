@@ -4791,7 +4791,7 @@ impl Parser {
     }
 
     /// Build a duplicate-attribute error with both the previous and current spans cited.
-    fn dup_attribute_error(&self, current: Span, _previous: Span, attr: &str) -> ParseError {
+    fn dup_attribute_error(&self, current: Span, attr: &str) -> ParseError {
         ParseError {
             span: current,
             message: format!(
@@ -4934,29 +4934,29 @@ impl Parser {
                 }
                 match kw.as_str() {
                     "body" => {
-                        if let Some(prev) = body_inj_span {
-                            return Err(self.dup_attribute_error(kspan, prev, "body:"));
+                        if let Some(_prev) = body_inj_span {
+                            return Err(self.dup_attribute_error(kspan, "body:"));
                         }
                         body_type = Some(type_name);
                         body_inj_span = Some(kspan);
                     }
                     "headers" => {
-                        if let Some(prev) = headers_inj_span {
-                            return Err(self.dup_attribute_error(kspan, prev, "headers:"));
+                        if let Some(_prev) = headers_inj_span {
+                            return Err(self.dup_attribute_error(kspan, "headers:"));
                         }
                         headers_type = Some(type_name);
                         headers_inj_span = Some(kspan);
                     }
                     "cookies" => {
-                        if let Some(prev) = cookies_inj_span {
-                            return Err(self.dup_attribute_error(kspan, prev, "cookies:"));
+                        if let Some(_prev) = cookies_inj_span {
+                            return Err(self.dup_attribute_error(kspan, "cookies:"));
                         }
                         cookies_type = Some(type_name);
                         cookies_inj_span = Some(kspan);
                     }
                     "events" => {
-                        if let Some(prev) = events_inj_span {
-                            return Err(self.dup_attribute_error(kspan, prev, "events:"));
+                        if let Some(_prev) = events_inj_span {
+                            return Err(self.dup_attribute_error(kspan, "events:"));
                         }
                         events_type = Some(type_name);
                         events_inj_span = Some(kspan);
@@ -4968,32 +4968,32 @@ impl Parser {
 
             match &self.peek().kind {
                 TokenKind::Ident(name) if name == "heartbeat" => {
-                    if let Some(prev) = heartbeat_span {
-                        return Err(self.dup_attribute_error(attr_span, prev, "heartbeat"));
+                    if let Some(_prev) = heartbeat_span {
+                        return Err(self.dup_attribute_error(attr_span, "heartbeat"));
                     }
                     self.next();
                     heartbeat_ms = Some(self.parse_duration_value("heartbeat")?);
                     heartbeat_span = Some(attr_span);
                 }
                 TokenKind::Ident(name) if name == "timeout" => {
-                    if let Some(prev) = timeout_span {
-                        return Err(self.dup_attribute_error(attr_span, prev, "timeout"));
+                    if let Some(_prev) = timeout_span {
+                        return Err(self.dup_attribute_error(attr_span, "timeout"));
                     }
                     self.next();
                     timeout_ms = Some(self.parse_duration_value("timeout")?);
                     timeout_span = Some(attr_span);
                 }
                 TokenKind::Ident(name) if name == "max_body" => {
-                    if let Some(prev) = max_body_span {
-                        return Err(self.dup_attribute_error(attr_span, prev, "max_body"));
+                    if let Some(_prev) = max_body_span {
+                        return Err(self.dup_attribute_error(attr_span, "max_body"));
                     }
                     self.next();
                     max_body_size = Some(self.parse_size_value("max_body")?);
                     max_body_span = Some(attr_span);
                 }
                 TokenKind::KwWithout => {
-                    if let Some(prev) = without_span {
-                        return Err(self.dup_attribute_error(attr_span, prev, "without"));
+                    if let Some(_prev) = without_span {
+                        return Err(self.dup_attribute_error(attr_span, "without"));
                     }
                     without_span = Some(attr_span);
                     self.next();
@@ -5017,8 +5017,8 @@ impl Parser {
                     self.expect(&TokenKind::RBracket, "Expected ']' to close without list")?;
                 }
                 TokenKind::KwWith => {
-                    if let Some(prev) = with_span {
-                        return Err(self.dup_attribute_error(attr_span, prev, "with"));
+                    if let Some(_prev) = with_span {
+                        return Err(self.dup_attribute_error(attr_span, "with"));
                     }
                     with_span = Some(attr_span);
                     self.next(); // consume 'with'
@@ -5035,18 +5035,18 @@ impl Parser {
 
                             match key.as_str() {
                                 "timeout" => {
-                                    if let Some(prev) = timeout_span {
+                                    if let Some(_prev) = timeout_span {
                                         return Err(
-                                            self.dup_attribute_error(kspan, prev, "timeout")
+                                            self.dup_attribute_error(kspan, "timeout")
                                         );
                                     }
                                     timeout_ms = Some(self.parse_duration_value("timeout")?);
                                     timeout_span = Some(kspan);
                                 }
                                 "max_body" => {
-                                    if let Some(prev) = max_body_span {
+                                    if let Some(_prev) = max_body_span {
                                         return Err(
-                                            self.dup_attribute_error(kspan, prev, "max_body")
+                                            self.dup_attribute_error(kspan, "max_body")
                                         );
                                     }
                                     max_body_size = Some(self.parse_size_value("max_body")?);
@@ -5055,7 +5055,6 @@ impl Parser {
                                 "rate_limit" => {
                                     if rate_limit.is_some() {
                                         return Err(self.dup_attribute_error(
-                                            kspan,
                                             kspan,
                                             "rate_limit",
                                         ));
@@ -5082,14 +5081,14 @@ impl Parser {
                                 }
                                 "auth" => {
                                     if auth_mode.is_some() {
-                                        return Err(self.dup_attribute_error(kspan, kspan, "auth"));
+                                        return Err(self.dup_attribute_error(kspan, "auth"));
                                     }
                                     let (_, mode) = self.expect_ident()?;
                                     auth_mode = Some(mode);
                                 }
                                 "csrf" => {
                                     if csrf.is_some() {
-                                        return Err(self.dup_attribute_error(kspan, kspan, "csrf"));
+                                        return Err(self.dup_attribute_error(kspan, "csrf"));
                                     }
                                     let val_span = self.peek().span;
                                     let (_, val) = self.expect_ident()?;
@@ -5107,7 +5106,7 @@ impl Parser {
                                 }
                                 "cors" => {
                                     if cors_origins.is_some() {
-                                        return Err(self.dup_attribute_error(kspan, kspan, "cors"));
+                                        return Err(self.dup_attribute_error(kspan, "cors"));
                                     }
                                     self.expect(&TokenKind::LBrace, "Expected '{' after cors")?;
                                     while !self.check(&TokenKind::RBrace)
@@ -5197,7 +5196,7 @@ impl Parser {
                                 "upload" => {
                                     if upload_config.is_some() {
                                         return Err(
-                                            self.dup_attribute_error(kspan, kspan, "upload")
+                                            self.dup_attribute_error(kspan, "upload")
                                         );
                                     }
                                     self.expect(&TokenKind::LBrace, "Expected '{' after upload")?;
