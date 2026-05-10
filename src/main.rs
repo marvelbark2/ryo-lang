@@ -985,6 +985,7 @@ fn get_program_from_file(
     }
 
     let mut res = resolver::Resolver::new();
+    res.set_source(&src);
 
     if let Err(e) = res.resolve(&mut program) {
         diagnostic::print_semantic_error(path, &src, &e);
@@ -1031,6 +1032,7 @@ fn get_program_for_build(
     }
 
     let mut res = resolver::Resolver::new();
+    res.set_source(&src);
 
     if let Err(e) = res.resolve(&mut program) {
         diagnostic::print_semantic_error(path, &src, &e);
@@ -1056,6 +1058,10 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
     use ryo::compiler::stability::FeatureGate;
     use ryo::core::span::Span;
 
+    let total_warnings = res.warnings.len() + res.diagnostics.len();
+    if total_warnings > 0 {
+        eprintln!();
+    }
     for w in &res.warnings {
         eprintln!("{w}");
     }
@@ -1067,6 +1073,14 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
     let redundant = gate.redundant_gates(Span { start: 0, end: 0 });
     for d in &redundant {
         eprintln!("{}", d.format());
+    }
+
+    let total = total_warnings + redundant.len();
+    if total > 0 {
+        eprintln!(
+            "\x1b[1;33m{total} warning{}\x1b[0m generated",
+            if total == 1 { "" } else { "s" }
+        );
     }
 
     let deny = std::env::var("RYO_DENY_WARNINGS")

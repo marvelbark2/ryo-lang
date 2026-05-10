@@ -124,6 +124,11 @@ pub struct Resolver {
     /// Names of functions that may block the event loop (recursive, heavy loops, I/O).
     /// Populated by `analyze_blocking_functions()`, consumed by codegen / server startup.
     pub blocking_fn_names: HashSet<String>,
+
+    // ── Source text for diagnostic line numbers ──────────────────
+    /// Raw source text set before `resolve()`. Used to convert byte offsets
+    /// to line:col in warning messages. `None` when not available.
+    source: Option<String>,
 }
 
 impl Default for Resolver {
@@ -173,7 +178,17 @@ impl Resolver {
             in_parallel_stream: 0,
             route_has_explicit_params: false,
             blocking_fn_names: HashSet::new(),
+            source: None,
         }
+    }
+
+    pub fn set_source(&mut self, src: &str) {
+        self.source = Some(src.to_string());
+    }
+
+    fn offset_to_line(&self, offset: usize) -> Option<usize> {
+        let src = self.source.as_ref()?;
+        Some(src[..offset.min(src.len())].bytes().filter(|&b| b == b'\n').count() + 1)
     }
 
     /// Returns `true` if `block` (a route handler or function body) may block
@@ -218,6 +233,9 @@ impl Resolver {
     /// an enclosing `catch(...)` expression.
     fn check_uncaught_throwables(&mut self, program: &Program) -> Result<(), SemanticError> {
         // Fixed-point: mark functions that may throw uncaught.
+        // Warnings pushed during this loop may duplicate across iterations;
+        // discard them and re-scan once after convergence.
+        let warnings_before = self.warnings.len();
         let mut may_throw_fns: HashSet<String> = HashSet::new();
         loop {
             let mut changed = false;
@@ -233,6 +251,12 @@ impl Resolver {
             if !changed {
                 break;
             }
+        }
+        // Discard duplicates pushed during multi-pass convergence, then re-scan
+        // once with the final may_throw set so each ForceThrow site emits exactly one warning.
+        self.warnings.truncate(warnings_before);
+        for f in &program.functions {
+            self.find_uncaught_in_block(&f.body, &may_throw_fns, false);
         }
 
         if program.servers.is_empty() {
@@ -672,19 +696,17 @@ impl Resolver {
                     None
                 };
 
-                let call_desc = label.as_deref().unwrap_or("throwable expression");
                 let call_name = if let ExprKind::Call(callee, _) = &inner.kind {
-                    Self::call_name(callee).unwrap_or_else(|| call_desc.to_string())
+                    Self::call_name(callee).unwrap_or_else(|| "expression".to_string())
                 } else {
-                    call_desc.to_string()
+                    "expression".to_string()
                 };
-                let offset = inner.span.start;
+                let location = self.offset_to_line(inner.span.start)
+                    .map(|line| format!(" (line {line})"))
+                    .unwrap_or_default();
                 self.warnings.push(format!(
-                    "\x1b[1;33mwarning[W-THROW-001]\x1b[0m: uncaught throwable silenced by `!`\n  \
-                     \x1b[1;34m-->\x1b[0m {call_desc} at byte offset {offset}\n  \
-                     \x1b[1;34m=\x1b[0m \x1b[1mnote\x1b[0m: `!` suppresses the compile-time check but does NOT catch at runtime.\n         \
-                     If `{call_name}` throws, the error propagates to the caller.\n  \
-                     \x1b[1;34m=\x1b[0m \x1b[1mhint\x1b[0m: use `{call_name}(...) catch(err) => ...` to handle the error safely."
+                    "\x1b[1;33mwarning[W-THROW-001]\x1b[0m: `{call_name}()` may throw — silenced with `!`{location}\n  \
+                     \x1b[1;34m=\x1b[0m \x1b[1mhint\x1b[0m: use `{call_name}(...) catch(err) => ...` to handle the error safely"
                 ));
 
                 self.find_uncaught_in_expr(inner, may_throw_fns, true)
