@@ -33,8 +33,106 @@ thread_local! {
     /// Per-request unique identifier (injected as X-Request-Id).
     static REQUEST_ID: std::cell::RefCell<Option<String>> =
         std::cell::RefCell::new(None);
+    static CACHED_DATE: std::cell::RefCell<(std::time::Instant, hyper::header::HeaderValue)> =
+        std::cell::RefCell::new((
+            std::time::Instant::now(),
+            format_http_date(std::time::SystemTime::now()),
+        ));
 }
-pub type HttpBody = BoxBody<Bytes, Infallible>;
+
+pub enum HttpBody {
+    Full(Full<Bytes>),
+    Boxed(BoxBody<Bytes, Infallible>),
+}
+
+impl hyper::body::Body for HttpBody {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        match self.get_mut() {
+            HttpBody::Full(inner) => std::pin::Pin::new(inner).poll_frame(cx),
+            HttpBody::Boxed(inner) => std::pin::Pin::new(inner).poll_frame(cx),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        match self {
+            HttpBody::Full(inner) => inner.is_end_stream(),
+            HttpBody::Boxed(inner) => inner.is_end_stream(),
+        }
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        match self {
+            HttpBody::Full(inner) => inner.size_hint(),
+            HttpBody::Boxed(inner) => inner.size_hint(),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn format_http_date(time: std::time::SystemTime) -> hyper::header::HeaderValue {
+    let secs = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let time_t = secs as libc::time_t;
+    unsafe { libc::gmtime_r(&time_t, &mut tm) };
+
+    static DAY: [&[u8; 3]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
+    static MON: [&[u8; 3]; 12] = [
+        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun",
+        b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
+    ];
+
+    let mut buf = [0u8; 29];
+    buf[0..3].copy_from_slice(DAY[tm.tm_wday as usize]);
+    buf[3..5].copy_from_slice(b", ");
+    buf[5] = b'0' + (tm.tm_mday / 10) as u8;
+    buf[6] = b'0' + (tm.tm_mday % 10) as u8;
+    buf[7] = b' ';
+    buf[8..11].copy_from_slice(MON[tm.tm_mon as usize]);
+    buf[11] = b' ';
+    let year = (tm.tm_year + 1900) as u32;
+    buf[12] = b'0' + (year / 1000) as u8;
+    buf[13] = b'0' + ((year / 100) % 10) as u8;
+    buf[14] = b'0' + ((year / 10) % 10) as u8;
+    buf[15] = b'0' + (year % 10) as u8;
+    buf[16] = b' ';
+    buf[17] = b'0' + (tm.tm_hour / 10) as u8;
+    buf[18] = b'0' + (tm.tm_hour % 10) as u8;
+    buf[19] = b':';
+    buf[20] = b'0' + (tm.tm_min / 10) as u8;
+    buf[21] = b'0' + (tm.tm_min % 10) as u8;
+    buf[22] = b':';
+    buf[23] = b'0' + (tm.tm_sec / 10) as u8;
+    buf[24] = b'0' + (tm.tm_sec % 10) as u8;
+    buf[25..29].copy_from_slice(b" GMT");
+    hyper::header::HeaderValue::from_bytes(&buf).unwrap()
+}
+
+#[cfg(not(unix))]
+fn format_http_date(time: std::time::SystemTime) -> hyper::header::HeaderValue {
+    hyper::header::HeaderValue::from_str(&format!("{:?}", time)).unwrap_or_else(|_| {
+        hyper::header::HeaderValue::from_static("Thu, 01 Jan 1970 00:00:00 GMT")
+    })
+}
+
+pub fn get_date_header_value() -> hyper::header::HeaderValue {
+    CACHED_DATE.with(|cell| {
+        let mut cached = cell.borrow_mut();
+        if cached.0.elapsed() >= std::time::Duration::from_secs(1) {
+            cached.1 = format_http_date(std::time::SystemTime::now());
+            cached.0 = std::time::Instant::now();
+        }
+        cached.1.clone()
+    })
+}
 
 // ── Send-safe response for cross-thread transfer ──────────────
 
@@ -67,14 +165,14 @@ impl ImmediateResponse {
                 .status(status)
                 .header("content-type", ct)
                 .header("location", loc.as_str())
-                .body(Full::from(self.body).boxed())
-                .unwrap_or_else(|_| Response::new(Full::from("Internal Server Error").boxed()))
+                .body(full_body(Bytes::from(self.body)))
+                .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
         } else {
             Response::builder()
                 .status(status)
                 .header("content-type", self.content_type)
-                .body(Full::from(self.body).boxed())
-                .unwrap_or_else(|_| Response::new(Full::from("Internal Server Error").boxed()))
+                .body(full_body(Bytes::from(self.body)))
+                .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
         }
     }
 }
@@ -324,8 +422,8 @@ pub async fn handle_sse(
         .header("cache-control", "no-cache")
         .header("connection", "keep-alive")
         .header("x-accel-buffering", "no") // Disable Nginx buffering
-        .body(StreamBody::new(body_stream).boxed())
-        .unwrap_or_else(|_| Response::new(Full::from("SSE error").boxed()));
+        .body(HttpBody::Boxed(StreamBody::new(body_stream).boxed()))
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("SSE error"))));
 
     // Heartbeat self-terminates when the client disconnects (frame_rx dropped
     // → tx.send returns Err → loop breaks). No safety-net timer needed.
@@ -561,8 +659,8 @@ pub async fn handle_streaming(
             Response::builder()
                 .status(StatusCode::OK)
                 .header("content-type", "text/html; charset=utf-8")
-                .body(StreamBody::new(body_stream).boxed())
-                .unwrap_or_else(|_| Response::new(Full::from("Streaming error").boxed()))
+                .body(HttpBody::Boxed(StreamBody::new(body_stream).boxed()))
+                .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Streaming error"))))
         }
         None => {
             // Channel closed without data — route returned non-HTML or
@@ -754,7 +852,8 @@ pub async fn handle_fast(
                 ctx.jit_cache.clone(),
                 Some(event_bus.clone()),
             )
-            .await;
+            .await
+            .map(HttpBody::Boxed);
             return resp;
         }
         let mut resp = text_response(StatusCode::NOT_FOUND, "No WebSocket route for this path");
@@ -782,7 +881,8 @@ pub async fn handle_fast(
         );
         if let Ok(Some(decl)) = gql_match {
             let decl_clone = decl.clone();
-            let resp = crate::websocket::handle_graphql_ws_upgrade(req, decl_clone).await;
+            let resp = crate::websocket::handle_graphql_ws_upgrade(req, decl_clone).await
+                .map(HttpBody::Boxed);
             return resp;
         }
     }
@@ -807,10 +907,7 @@ pub async fn handle_fast(
     // Prebuilt routes are static content and rarely override CORS per-route;
     // the global fallback is correct for the common case.
     if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS) {
-        if let Some(cached) = ctx
-            .prebuilt_responses
-            .get(&(method_h.clone(), path.clone()))
-        {
+        if let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
             if json_trace_active {
                 trace_json_stage(
                     "handle_fast.prebuilt.early_hit",
@@ -835,14 +932,16 @@ pub async fn handle_fast(
                     })
             };
 
-            let mut response = Response::builder()
-                .status(cached.status)
-                .header("content-type", cached.content_type)
-                .body(full_body(cached.body.clone()))
-                .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
-
-            for (hn, hv) in &cached.extra_headers {
-                response.headers_mut().insert(hn.clone(), hv.clone());
+            let mut response = Response::new(full_body(cached.body.clone()));
+            *response.status_mut() = cached.status;
+            let h = response.headers_mut();
+            h.reserve(4 + cached.extra_headers.len());
+            h.insert(hyper::header::CONTENT_TYPE, cached.content_type.clone());
+            h.insert(hyper::header::CONTENT_LENGTH, cached.content_length.clone());
+            h.insert(hyper::header::SERVER, cached.server.clone());
+            h.insert(hyper::header::DATE, get_date_header_value());
+            for (name, value) in &cached.extra_headers {
+                h.insert(name.clone(), value.clone());
             }
 
             apply_request_id_header(
@@ -1396,10 +1495,7 @@ pub async fn handle_fast(
     // ── Pre-built response fast path ───────────────────────────────────
     // Pure static routes (no params, no state) were evaluated at startup.
     // Return the cached bytes directly — zero executor, zero allocation.
-    if let Some(cached) = ctx
-        .prebuilt_responses
-        .get(&(method_h.clone(), path.clone()))
-    {
+    if let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
         if json_trace_active {
             trace_json_stage(
                 "handle_fast.prebuilt.hit",
@@ -1409,13 +1505,16 @@ pub async fn handle_fast(
             );
         }
 
-        let mut response = Response::builder()
-            .status(cached.status)
-            .header("content-type", cached.content_type)
-            .body(full_body(cached.body.clone()))
-            .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))));
-        for (hn, hv) in &cached.extra_headers {
-            response.headers_mut().insert(hn.clone(), hv.clone());
+        let mut response = Response::new(full_body(cached.body.clone()));
+        *response.status_mut() = cached.status;
+        let h = response.headers_mut();
+        h.reserve(4 + cached.extra_headers.len());
+        h.insert(hyper::header::CONTENT_TYPE, cached.content_type.clone());
+        h.insert(hyper::header::CONTENT_LENGTH, cached.content_length.clone());
+        h.insert(hyper::header::SERVER, cached.server.clone());
+        h.insert(hyper::header::DATE, get_date_header_value());
+        for (name, value) in &cached.extra_headers {
+            h.insert(name.clone(), value.clone());
         }
         apply_request_id_header(
             &mut response,
@@ -3890,8 +3989,8 @@ pub async fn stream_json(ctx: &Arc<ServerContext>, v: Value) -> Response<HttpBod
         .status(StatusCode::OK)
         .header("content-type", "application/json; charset=utf-8")
         .header("transfer-encoding", "chunked")
-        .body(StreamBody::new(body_stream).boxed())
-        .unwrap_or_else(|_| Response::new(Full::from("Streaming error").boxed()))
+        .body(HttpBody::Boxed(StreamBody::new(body_stream).boxed()))
+        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Streaming error"))))
 }
 
 pub async fn serialize_json_response(v: Value) -> Response<HttpBody> {
@@ -4376,7 +4475,7 @@ pub fn html_response(
 }
 
 pub fn full_body(body: Bytes) -> HttpBody {
-    Full::new(body).boxed()
+    HttpBody::Full(Full::new(body))
 }
 
 pub fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
@@ -4388,7 +4487,7 @@ pub fn html_body(body: &str, html_chunks: Vec<String>) -> HttpBody {
         .into_iter()
         .filter(|chunk| !chunk.is_empty())
         .map(|chunk| Ok::<_, Infallible>(Frame::data(Bytes::from(chunk))));
-    StreamBody::new(stream::iter(frames)).boxed()
+    HttpBody::Boxed(StreamBody::new(stream::iter(frames)).boxed())
 }
 
 #[cfg(test)]

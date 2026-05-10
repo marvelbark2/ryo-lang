@@ -135,6 +135,8 @@ pub fn generate_request_id() -> String {
     format!("{:08x}{:08x}", (ts >> 16) as u32, seq as u32)
 }
 
+const LISTEN_BACKLOG: libc::c_int = 8192;
+
 /// Raise the process file-descriptor limit as high as the OS allows.
 /// Similar to what Bun / Node do at startup.
 pub fn raise_fd_limit(verbose: bool) {
@@ -199,8 +201,7 @@ pub fn bind_cloned_listeners(
     addr: SocketAddr,
     num_workers: usize,
 ) -> std::io::Result<Vec<std::net::TcpListener>> {
-    let base = std::net::TcpListener::bind(addr)?;
-    base.set_nonblocking(true)?;
+    let base = bind_listener(addr)?;
 
     let mut listeners = Vec::with_capacity(num_workers);
     for _ in 1..num_workers {
@@ -208,6 +209,108 @@ pub fn bind_cloned_listeners(
     }
     listeners.push(base);
     Ok(listeners)
+}
+
+#[cfg(unix)]
+fn bind_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    use std::os::fd::FromRawFd;
+
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            unsafe { libc::close(self.0); }
+        }
+    }
+
+    let domain = match addr {
+        SocketAddr::V4(_) => libc::AF_INET,
+        SocketAddr::V6(_) => libc::AF_INET6,
+    };
+    let fd = unsafe { libc::socket(domain, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let guard = FdGuard(fd);
+
+    let one: libc::c_int = 1;
+    let rc = unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&one as *const libc::c_int).cast::<libc::c_void>(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    bind_sockaddr(fd, addr)?;
+
+    let rc = unsafe { libc::listen(fd, LISTEN_BACKLOG) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
+    std::mem::forget(guard);
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+#[cfg(not(unix))]
+fn bind_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    let l = std::net::TcpListener::bind(addr)?;
+    l.set_nonblocking(true)?;
+    Ok(l)
+}
+
+#[cfg(unix)]
+fn bind_sockaddr(fd: libc::c_int, addr: SocketAddr) -> std::io::Result<()> {
+    match addr {
+        SocketAddr::V4(addr4) => {
+            let mut raw: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+            raw.sin_family = libc::AF_INET as libc::sa_family_t;
+            set_sockaddr_in_len(&mut raw);
+            raw.sin_port = addr4.port().to_be();
+            raw.sin_addr = libc::in_addr {
+                s_addr: u32::from_ne_bytes(addr4.ip().octets()),
+            };
+            let rc = unsafe {
+                libc::bind(
+                    fd,
+                    (&raw as *const libc::sockaddr_in).cast::<libc::sockaddr>(),
+                    std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+                )
+            };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        SocketAddr::V6(addr6) => {
+            let mut raw: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+            raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            set_sockaddr_in6_len(&mut raw);
+            raw.sin6_port = addr6.port().to_be();
+            raw.sin6_flowinfo = addr6.flowinfo();
+            raw.sin6_scope_id = addr6.scope_id();
+            raw.sin6_addr = libc::in6_addr {
+                s6_addr: addr6.ip().octets(),
+            };
+            let rc = unsafe {
+                libc::bind(
+                    fd,
+                    (&raw as *const libc::sockaddr_in6).cast::<libc::sockaddr>(),
+                    std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+                )
+            };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -266,50 +369,9 @@ pub fn bind_one_reuseport_listener(addr: SocketAddr) -> std::io::Result<std::net
     set_opt(libc::SOL_SOCKET, libc::SO_REUSEADDR)?;
     set_opt(libc::SOL_SOCKET, libc::SO_REUSEPORT)?;
 
-    match addr {
-        SocketAddr::V4(addr4) => {
-            let mut raw: libc::sockaddr_in = unsafe { std::mem::zeroed() };
-            raw.sin_family = libc::AF_INET as libc::sa_family_t;
-            set_sockaddr_in_len(&mut raw);
-            raw.sin_port = addr4.port().to_be();
-            raw.sin_addr = libc::in_addr {
-                s_addr: u32::from_ne_bytes(addr4.ip().octets()).to_be(),
-            };
-            let rc = unsafe {
-                libc::bind(
-                    fd,
-                    (&raw as *const libc::sockaddr_in).cast::<libc::sockaddr>(),
-                    std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
-                )
-            };
-            if rc != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        SocketAddr::V6(addr6) => {
-            let mut raw: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
-            raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-            set_sockaddr_in6_len(&mut raw);
-            raw.sin6_port = addr6.port().to_be();
-            raw.sin6_flowinfo = addr6.flowinfo();
-            raw.sin6_scope_id = addr6.scope_id();
-            raw.sin6_addr = libc::in6_addr {
-                s6_addr: addr6.ip().octets(),
-            };
-            let rc = unsafe {
-                libc::bind(
-                    fd,
-                    (&raw as *const libc::sockaddr_in6).cast::<libc::sockaddr>(),
-                    std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
-                )
-            };
-            if rc != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-    }
+    bind_sockaddr(fd, addr)?;
 
-    let rc = unsafe { libc::listen(fd, libc::SOMAXCONN) };
+    let rc = unsafe { libc::listen(fd, LISTEN_BACKLOG) };
     if rc != 0 {
         return Err(std::io::Error::last_os_error());
     }

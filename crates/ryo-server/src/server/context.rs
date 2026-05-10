@@ -40,8 +40,12 @@ pub struct ServerContext {
     pub ws_router: Option<crate::websocket::WsRouter>,
     pub ws_shared_state: Option<Arc<crate::websocket::WsSharedState>>,
     /// Pre-built HTTP responses for pure static routes (no params, no state, no DB).
-    /// Key: (Method, path). Value: (status, content_type, body_bytes).
-    pub prebuilt_responses: HashMap<(Method, String), PrebuiltResponse>,
+    /// Small Vec with linear scan — avoids HashMap key allocation per request.
+    pub prebuilt_responses: Vec<(Method, String, PrebuiltResponse)>,
+    /// When true, prebuilt responses bypass catch_unwind/timeout/handle_fast entirely.
+    /// Set at startup when no security features (CORS, CSRF, request ID, security
+    /// headers) are enabled and rate limiting is off.
+    pub prebuilt_bypass: bool,
     /// Telemetry auto-instrumentation config. When Some, every request is
     /// automatically traced with zero user code.
     pub telemetry_service_name: Option<Arc<str>>,
@@ -188,12 +192,25 @@ where
     }
 }
 
+impl ServerContext {
+    pub fn find_prebuilt(&self, method: &Method, path: &str) -> Option<&PrebuiltResponse> {
+        self.prebuilt_responses
+            .iter()
+            .find(|(m, p, _)| m == method && p == path)
+            .map(|(_, _, r)| r)
+    }
+}
+
 /// A fully-serialized HTTP response cached at startup for zero-compute serving.
+/// Individual HeaderValues instead of HeaderMap — avoids per-request HeaderMap
+/// heap allocation. HeaderValue::clone is just a Bytes refcount bump (zero alloc
+/// for `from_static` values).
 #[derive(Clone)]
 pub struct PrebuiltResponse {
     pub status: StatusCode,
-    pub content_type: &'static str,
     pub body: Bytes,
-    // Header names/values are parsed once at startup and cloned per request.
+    pub content_type: hyper::header::HeaderValue,
+    pub content_length: hyper::header::HeaderValue,
+    pub server: hyper::header::HeaderValue,
     pub extra_headers: Vec<(hyper::header::HeaderName, hyper::header::HeaderValue)>,
 }

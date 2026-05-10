@@ -113,3 +113,57 @@ pub fn emit_startup_log(info: &StartupInfo) {
     println!("  {}", "─".repeat(44).dimmed());
     println!();
 }
+
+pub struct BannerInfo {
+    pub addr: std::net::SocketAddr,
+    pub tls: bool,
+    pub jit: bool,
+}
+
+pub fn emit_startup_banner(info: &BannerInfo) {
+    use colored::Colorize;
+
+    let version = env!("CARGO_PKG_VERSION");
+    let scheme = if info.tls { "https" } else { "http" };
+    let mode = if info.jit { "serve" } else { "dev" };
+
+    println!();
+    println!(
+        "  {} {}  {}",
+        "RYO".bold().green(),
+        format!("v{version}").dimmed(),
+        mode.dimmed()
+    );
+    println!();
+    println!(
+        "  {}  {}  {}://{}",
+        "➜".green().bold(),
+        "Local:  ".bold(),
+        scheme,
+        format!("localhost:{}", info.addr.port()).green().bold()
+    );
+
+    if let Some(network_ip) = get_local_network_ip() {
+        println!(
+            "  {}  {}  {}://{}",
+            "➜".green().bold(),
+            "Network:".bold(),
+            scheme,
+            format!("{}:{}", network_ip, info.addr.port()).green().bold()
+        );
+    }
+
+    println!();
+}
+
+fn get_local_network_ip() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let addr = socket.local_addr().ok()?;
+    let ip = addr.ip();
+    if ip.is_loopback() || ip.is_unspecified() {
+        None
+    } else {
+        Some(ip)
+    }
+}

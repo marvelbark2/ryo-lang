@@ -4,6 +4,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::FutureExt;
+use http_body_util::Full;
 use hyper::{
     Request, Response,
     body::Incoming,
@@ -486,7 +487,7 @@ pub async fn serve(
     // are evaluated once at startup.  At request time we return the cached
     // bytes directly — zero executor, zero allocation.
     let prebuilt_responses = {
-        let mut cache: HashMap<(Method, String), PrebuiltResponse> = HashMap::new();
+        let mut cache: Vec<(Method, String, PrebuiltResponse)> = Vec::new();
         for route in &program.server.routes {
             // Only cache routes explicitly marked `prebuilt`.
             if !route.prebuilt {
@@ -522,25 +523,39 @@ pub async fn serve(
                             } else {
                                 "text/plain; charset=utf-8"
                             };
-                            let typed_headers = resp_headers
-                                .into_iter()
-                                .filter_map(|(name, value)| {
-                                    let hn = hyper::header::HeaderName::from_bytes(name.as_bytes())
-                                        .ok()?;
-                                    let hv = hyper::header::HeaderValue::from_str(&value).ok()?;
-                                    Some((hn, hv))
-                                })
-                                .collect();
-                            cache.insert(
-                                (method_h, route.path.clone()),
+                            let body = Bytes::from(r.body.to_string());
+                            let content_type =
+                                hyper::header::HeaderValue::from_static(ct);
+                            let content_length =
+                                hyper::header::HeaderValue::from(body.len());
+                            let mut server_hdr =
+                                hyper::header::HeaderValue::from_static("ryo");
+                            let mut extra = Vec::new();
+                            for (name, value) in resp_headers {
+                                if let (Ok(hn), Ok(hv)) = (
+                                    hyper::header::HeaderName::from_bytes(name.as_bytes()),
+                                    hyper::header::HeaderValue::from_str(&value),
+                                ) {
+                                    if hn == hyper::header::SERVER {
+                                        server_hdr = hv;
+                                    } else {
+                                        extra.push((hn, hv));
+                                    }
+                                }
+                            }
+                            cache.push((
+                                method_h,
+                                route.path.clone(),
                                 PrebuiltResponse {
                                     status: StatusCode::from_u16(r.status)
                                         .unwrap_or(StatusCode::OK),
-                                    content_type: ct,
-                                    body: Bytes::from(r.body.to_string()),
-                                    extra_headers: typed_headers,
+                                    body,
+                                    content_type,
+                                    content_length,
+                                    server: server_hdr,
+                                    extra_headers: extra,
                                 },
-                            );
+                            ));
                         }
                         _ => {} // Non-Response values can't be reliably cached
                     }
@@ -696,6 +711,13 @@ pub async fn serve(
         std::sync::Arc::new(spans)
     };
 
+    let prebuilt_bypass = !prebuilt_responses.is_empty()
+        && rate_limiter.is_none()
+        && !server_config.request_id.enabled
+        && !server_config.cors.enabled
+        && !server_config.csrf.enabled
+        && !server_config.security_headers.enabled;
+
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
         router: router.clone(),
@@ -712,6 +734,7 @@ pub async fn serve(
         ws_router,
         ws_shared_state,
         prebuilt_responses,
+        prebuilt_bypass,
         telemetry_service_name,
         server_config,
         verbose: options.verbose,
@@ -748,12 +771,11 @@ pub async fn serve(
     let num_workers = (num_cores * ctx.server_config.worker_multiplier).max(1);
     let worker_listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
 
-    let scheme = if tls_state.is_some() { "https" } else { "http" };
-    if use_jit {
-        println!("Listening on {scheme}://{} (JIT)", addr);
-    } else {
-        println!("Listening on {scheme}://{} (dev)", addr);
-    }
+    ryo_runtime::metrics::emit_startup_banner(&ryo_runtime::metrics::BannerInfo {
+        addr,
+        tls: tls_state.is_some(),
+        jit: use_jit,
+    });
 
     // ── Admin server (#37, #40, #41, #42) ──────────────────────────
     // Spawn a lightweight HTTP server on port 9090 for /healthz, /readyz,
@@ -984,15 +1006,47 @@ pub async fn serve(
                                 let conn_peer_ip = peer_ip;
                                 let tls_request_info_for_service = tls_request_info.clone();
 
-                                let svc = service_fn(move |mut req: Request<Incoming>| {
+                                let svc = service_fn(move |req: Request<Incoming>| {
                                     let ctx = ctx.clone();
                                     let event_bus = event_bus.clone();
-                                    // Inject peer IP into request extensions for rate limiting.
-                                    req.extensions_mut().insert(conn_peer_ip);
-                                    if let Some(tls_request_info) = tls_request_info_for_service.clone() {
-                                        req.extensions_mut().insert(tls_request_info);
-                                    }
+                                    let tls_info = tls_request_info_for_service.clone();
                                     async move {
+                                        // ── Ultra-fast prebuilt bypass ──
+                                        // Checked FIRST: skips extensions insert, rate-limiter,
+                                        // and full handler. Pre-built HeaderMap clone replaces
+                                        // per-header construction. No Box allocation.
+                                        if ctx.prebuilt_bypass {
+                                            if let Some(cached) = ctx.find_prebuilt(req.method(), req.uri().path()) {
+                                                let mut resp = Response::new(
+                                                    HttpBody::Full(Full::new(cached.body.clone())),
+                                                );
+                                                *resp.status_mut() = cached.status;
+                                                let h = resp.headers_mut();
+                                                h.reserve(4 + cached.extra_headers.len());
+                                                h.insert(hyper::header::CONTENT_TYPE, cached.content_type.clone());
+                                                h.insert(hyper::header::CONTENT_LENGTH, cached.content_length.clone());
+                                                h.insert(hyper::header::SERVER, cached.server.clone());
+                                                h.insert(hyper::header::DATE, get_date_header_value());
+                                                for (name, value) in &cached.extra_headers {
+                                                    h.insert(name.clone(), value.clone());
+                                                }
+                                                if ctx.metrics_enabled {
+                                                    ryo_runtime::metrics::record_request(
+                                                        std::time::Duration::ZERO,
+                                                        resp.status().as_u16(),
+                                                    );
+                                                }
+                                                return Ok::<_, Infallible>(resp);
+                                            }
+                                        }
+
+                                        // ── Slow path: full request processing ──
+                                        let mut req = req;
+                                        req.extensions_mut().insert(conn_peer_ip);
+                                        if let Some(tls_request_info) = tls_info {
+                                            req.extensions_mut().insert(tls_request_info);
+                                        }
+
                                         // ── Per-request rate limit check ──
                                         if let Some(ref limiter) = ctx.rate_limiter
                                             && !limiter.check(conn_peer_ip)
@@ -1058,6 +1112,17 @@ pub async fn serve(
                                                 )
                                             }
                                         };
+                                        let mut response = response;
+                                        response.headers_mut().insert(
+                                            hyper::header::DATE,
+                                            get_date_header_value(),
+                                        );
+                                        if !response.headers().contains_key(hyper::header::SERVER) {
+                                            response.headers_mut().insert(
+                                                hyper::header::SERVER,
+                                                hyper::header::HeaderValue::from_static("ryo"),
+                                            );
+                                        }
                                         // Record RED metrics only when admin/metrics is enabled.
                                         if let Some(start) = req_start {
                                             ryo_runtime::metrics::record_request(
