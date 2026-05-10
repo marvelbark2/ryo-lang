@@ -143,10 +143,20 @@ pub type RcStr = Arc<str>;
 // of being deallocated, so the next `Value::map()` can reuse the allocation.
 
 const MAX_MAP_POOL: usize = 64;
+const MAX_SMALL_VEC_POOL: usize = 128;
 
 thread_local! {
     static MAP_POOL: std::cell::RefCell<Vec<HashMap<RcStr, Value>>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    static SMALL_VEC_POOL: std::cell::RefCell<Vec<Vec<(RcStr, Value)>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn take_pooled_small_vec() -> Vec<(RcStr, Value)> {
+    SMALL_VEC_POOL
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default()
 }
 
 // ── Small-map optimisation: Vec for ≤8 entries, HashMap above ───────────────
@@ -171,7 +181,11 @@ impl RyoMap {
     #[inline]
     pub fn with_capacity(n: usize) -> Self {
         if n <= SMALL_MAP_MAX {
-            RyoMap::Small(Vec::with_capacity(n))
+            let mut v = take_pooled_small_vec();
+            if v.capacity() < n {
+                v.reserve(n - v.capacity());
+            }
+            RyoMap::Small(v)
         } else {
             RyoMap::Large(HashMap::with_capacity(n))
         }
@@ -312,7 +326,9 @@ impl Default for RyoMap {
 impl From<HashMap<RcStr, Value>> for RyoMap {
     fn from(m: HashMap<RcStr, Value>) -> Self {
         if m.len() <= SMALL_MAP_MAX {
-            RyoMap::Small(m.into_iter().collect())
+            let mut v = take_pooled_small_vec();
+            v.extend(m);
+            RyoMap::Small(v)
         } else {
             RyoMap::Large(m)
         }
@@ -651,17 +667,29 @@ impl Drop for Heap {
         if let Heap::Map(cell) = self {
             let ryo_map = cell.get_mut();
             ryo_map.clear();
-            // Only pool Large variant HashMaps for reuse
-            if matches!(ryo_map, RyoMap::Large(_)) {
-                MAP_POOL.with(|pool| {
-                    if let Ok(mut p) = pool.try_borrow_mut()
-                        && p.len() < MAX_MAP_POOL
-                    {
-                        if let RyoMap::Large(m) = std::mem::take(ryo_map) {
-                            p.push(m);
+            match ryo_map {
+                RyoMap::Large(_) => {
+                    MAP_POOL.with(|pool| {
+                        if let Ok(mut p) = pool.try_borrow_mut()
+                            && p.len() < MAX_MAP_POOL
+                        {
+                            if let RyoMap::Large(m) = std::mem::take(ryo_map) {
+                                p.push(m);
+                            }
                         }
-                    }
-                });
+                    });
+                }
+                RyoMap::Small(_) => {
+                    SMALL_VEC_POOL.with(|pool| {
+                        if let Ok(mut p) = pool.try_borrow_mut()
+                            && p.len() < MAX_SMALL_VEC_POOL
+                        {
+                            if let RyoMap::Small(v) = std::mem::take(ryo_map) {
+                                p.push(v);
+                            }
+                        }
+                    });
+                }
             }
         }
     }
@@ -1186,6 +1214,13 @@ impl Value {
         MAP_POOL
             .with(|pool| pool.borrow_mut().pop())
             .unwrap_or_default()
+    }
+
+    /// Take a recycled small-map `Vec` from the thread-local pool.
+    /// Falls back to a new empty Vec when the pool is empty.
+    #[inline]
+    pub fn take_pooled_small_vec() -> Vec<(RcStr, Value)> {
+        take_pooled_small_vec()
     }
 
     #[inline]

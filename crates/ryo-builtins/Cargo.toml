@@ -23,4 +23,5 @@ libc = { workspace = true }
 sqlite = { workspace = true }
 tokio-postgres = { workspace = true }
 reqwest = { workspace = true }
+ryu = { workspace = true }
 ryo-compiler = { path = "../ryo-compiler" }

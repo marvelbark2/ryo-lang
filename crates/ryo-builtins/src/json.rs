@@ -35,9 +35,31 @@ fn write_i64_fast(n: i64, buf: &mut String) {
     buf.push_str(unsafe { std::str::from_utf8_unchecked(&tmp[pos..]) });
 }
 
+fn estimate_json_size(v: &Value) -> usize {
+    match v.kind() {
+        ValueKind::Null => 4,
+        ValueKind::Bool(_) => 5,
+        ValueKind::Number(_) => 8,
+        ValueKind::Str(s) => s.len() + 2,
+        ValueKind::List(items) => {
+            if items.is_empty() {
+                return 2;
+            }
+            let per_item = estimate_json_size(&items[0]);
+            2 + items.len() * (per_item + 1)
+        }
+        ValueKind::Map(map) => 2 + map.len() * 24,
+        ValueKind::StructInstance(si) => {
+            let fields = si.fields.lock().unwrap();
+            2 + fields.len() * 24
+        }
+        _ => 64,
+    }
+}
+
 /// Serialize a Value to a JSON string.
 pub fn to_json(v: &Value) -> Result<String, String> {
-    let mut buf = String::with_capacity(128);
+    let mut buf = String::with_capacity(estimate_json_size(v));
     JSON_VISITED.with(|visited| {
         let result = write_json_inner(v, &mut buf, visited);
         visited.borrow_mut().clear();
@@ -72,8 +94,8 @@ fn write_json_inner(
                 if (i as f64) == n {
                     write_i64_fast(i, buf);
                 } else {
-                    use std::fmt::Write;
-                    let _ = write!(buf, "{}", n);
+                    let mut b = ryu::Buffer::new();
+                    buf.push_str(b.format(n));
                 }
             }
         }
@@ -180,8 +202,7 @@ fn write_json_inner(
             buf.push_str("{\"ok\":");
             buf.push_str(if r.ok { "true" } else { "false" });
             buf.push_str(",\"code\":");
-            use std::fmt::Write as FmtWrite;
-            let _ = write!(buf, "{}", r.code);
+            write_i64_fast(r.code as i64, buf);
             buf.push_str(",\"stdout\":\"");
             escape_json_to(&r.stdout, buf);
             buf.push_str("\",\"stderr\":\"");
@@ -215,8 +236,7 @@ fn write_json_inner(
             buf.push_str("\",\"content_type\":\"");
             escape_json_to(&u.content_type, buf);
             buf.push_str("\",\"size\":");
-            use std::fmt::Write as FmtWrite2;
-            let _ = write!(buf, "{}", u.size);
+            write_i64_fast(u.size as i64, buf);
             buf.push('}');
         }
         ValueKind::Duration(n) => {

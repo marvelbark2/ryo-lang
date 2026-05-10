@@ -3446,6 +3446,7 @@ dependencies = [
  "ryo-db",
  "ryo-mail",
  "ryo-value",
+ "ryu",
  "serde_json",
  "sha1 0.10.6",
  "sha2 0.10.9",
