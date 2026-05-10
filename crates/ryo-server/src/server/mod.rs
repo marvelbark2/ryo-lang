@@ -524,12 +524,9 @@ pub async fn serve(
                                 "text/plain; charset=utf-8"
                             };
                             let body = Bytes::from(r.body.to_string());
-                            let content_type =
-                                hyper::header::HeaderValue::from_static(ct);
-                            let content_length =
-                                hyper::header::HeaderValue::from(body.len());
-                            let mut server_hdr =
-                                hyper::header::HeaderValue::from_static("ryo");
+                            let content_type = hyper::header::HeaderValue::from_static(ct);
+                            let content_length = hyper::header::HeaderValue::from(body.len());
+                            let mut server_hdr = hyper::header::HeaderValue::from_static("ryo");
                             let mut extra = Vec::new();
                             for (name, value) in resp_headers {
                                 if let (Ok(hn), Ok(hv)) = (
@@ -603,6 +600,7 @@ pub async fn serve(
                 request_line_prefix: prefix.into_bytes().into_boxed_slice(),
                 response: buf.into_boxed_slice(),
                 date_value_start,
+                status_code: resp.status.as_u16(),
             }
         })
         .collect();
@@ -1183,20 +1181,20 @@ pub async fn serve(
                                             {
                                                 let mut peek_buf = [0u8; 64];
                                                 if let Ok(n) = stream.peek(&mut peek_buf).await {
-                                                    if n > 0 {
-                                                        if let Some(prebuilt) =
-                                                            ctx_raw.find_raw_prebuilt(&peek_buf[..n])
-                                                        {
-                                                            handle_raw_prebuilt_connection(
-                                                                &mut stream,
-                                                                prebuilt,
-                                                                ctx_raw.metrics_enabled,
-                                                            )
-                                                            .await;
-                                                            conn_tracker.release(conn_peer_ip);
-                                                            drop(permit);
-                                                            return;
-                                                        }
+                                                    if n > 0
+                                                        && ctx_raw
+                                                            .find_raw_prebuilt(&peek_buf[..n])
+                                                            .is_some()
+                                                    {
+                                                        handle_raw_prebuilt_connection(
+                                                            &mut stream,
+                                                            &ctx_raw.raw_prebuilt_responses,
+                                                            ctx_raw.metrics_enabled,
+                                                        )
+                                                        .await;
+                                                        conn_tracker.release(conn_peer_ip);
+                                                        drop(permit);
+                                                        return;
                                                     }
                                                 }
                                             }

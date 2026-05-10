@@ -87,6 +87,7 @@ server {
     headers {
       "Server": "Ryo"
     }
+
     return json({ message: "Hello, World!" })
   }
 

@@ -221,6 +221,8 @@ pub struct RawPrebuilt {
     pub response: Box<[u8]>,
     /// Byte offset of the 29-byte Date value within `response`.
     pub date_value_start: usize,
+    /// HTTP status code for metrics recording.
+    pub status_code: u16,
 }
 
 /// A fully-serialized HTTP response cached at startup for zero-compute serving.

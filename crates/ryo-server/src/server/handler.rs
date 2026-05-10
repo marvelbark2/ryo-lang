@@ -163,13 +163,12 @@ fn find_double_crlf(buf: &[u8]) -> Option<usize> {
 
 pub async fn handle_raw_prebuilt_connection(
     stream: &mut tokio::net::TcpStream,
-    prebuilt: &super::context::RawPrebuilt,
+    prebuilts: &[super::context::RawPrebuilt],
     metrics_enabled: bool,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let mut resp_buf = prebuilt.response.to_vec();
-    let date_start = prebuilt.date_value_start;
+    let mut resp_bufs: Vec<Vec<u8>> = prebuilts.iter().map(|p| p.response.to_vec()).collect();
 
     let mut read_buf = [0u8; 4096];
     let mut fill: usize = 0;
@@ -183,17 +182,35 @@ pub async fn handle_raw_prebuilt_connection(
         fill += n;
 
         while let Some(end) = find_double_crlf(&read_buf[..fill]) {
+            let first_line_end = read_buf[..end]
+                .iter()
+                .position(|&b| b == b'\r')
+                .unwrap_or(end);
+            let first_line = &read_buf[..first_line_end];
+
+            let matched = prebuilts
+                .iter()
+                .enumerate()
+                .find(|(_, p)| first_line.starts_with(&p.request_line_prefix));
+
+            let Some((idx, prebuilt)) = matched else {
+                return;
+            };
+
             let now_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
             if now_secs != last_date_secs {
                 let date = get_raw_date_bytes();
-                resp_buf[date_start..date_start + 29].copy_from_slice(&date);
+                for (i, p) in prebuilts.iter().enumerate() {
+                    resp_bufs[i][p.date_value_start..p.date_value_start + 29]
+                        .copy_from_slice(&date);
+                }
                 last_date_secs = now_secs;
             }
 
-            if stream.write_all(&resp_buf).await.is_err() {
+            if stream.write_all(&resp_bufs[idx]).await.is_err() {
                 return;
             }
 
@@ -203,7 +220,7 @@ pub async fn handle_raw_prebuilt_connection(
             fill -= end;
 
             if metrics_enabled {
-                ryo_runtime::metrics::record_request(std::time::Duration::ZERO, 200);
+                ryo_runtime::metrics::record_request(std::time::Duration::ZERO, prebuilt.status_code);
             }
         }
 
