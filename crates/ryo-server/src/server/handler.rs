@@ -134,6 +134,85 @@ pub fn get_date_header_value() -> hyper::header::HeaderValue {
     })
 }
 
+pub fn get_raw_date_bytes() -> [u8; 29] {
+    CACHED_DATE.with(|cell| {
+        let mut cached = cell.borrow_mut();
+        if cached.0.elapsed() >= std::time::Duration::from_secs(1) {
+            cached.1 = format_http_date(std::time::SystemTime::now());
+            cached.0 = std::time::Instant::now();
+        }
+        let src = cached.1.as_bytes();
+        let mut out = [b' '; 29];
+        let len = src.len().min(29);
+        out[..len].copy_from_slice(&src[..len]);
+        out
+    })
+}
+
+fn find_double_crlf(buf: &[u8]) -> Option<usize> {
+    if buf.len() < 4 {
+        return None;
+    }
+    for i in 0..buf.len() - 3 {
+        if buf[i] == b'\r' && buf[i + 1] == b'\n' && buf[i + 2] == b'\r' && buf[i + 3] == b'\n' {
+            return Some(i + 4);
+        }
+    }
+    None
+}
+
+pub async fn handle_raw_prebuilt_connection(
+    stream: &mut tokio::net::TcpStream,
+    prebuilt: &super::context::RawPrebuilt,
+    metrics_enabled: bool,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut resp_buf = prebuilt.response.to_vec();
+    let date_start = prebuilt.date_value_start;
+
+    let mut read_buf = [0u8; 4096];
+    let mut fill: usize = 0;
+    let mut last_date_secs: u64 = 0;
+
+    loop {
+        let n = match stream.read(&mut read_buf[fill..]).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        fill += n;
+
+        while let Some(end) = find_double_crlf(&read_buf[..fill]) {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            if now_secs != last_date_secs {
+                let date = get_raw_date_bytes();
+                resp_buf[date_start..date_start + 29].copy_from_slice(&date);
+                last_date_secs = now_secs;
+            }
+
+            if stream.write_all(&resp_buf).await.is_err() {
+                return;
+            }
+
+            if end < fill {
+                read_buf.copy_within(end..fill, 0);
+            }
+            fill -= end;
+
+            if metrics_enabled {
+                ryo_runtime::metrics::record_request(std::time::Duration::ZERO, 200);
+            }
+        }
+
+        if fill >= read_buf.len() {
+            return;
+        }
+    }
+}
+
 // ── Send-safe response for cross-thread transfer ──────────────
 
 /// A Send-safe HTTP response representation that can cross thread boundaries.

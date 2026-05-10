@@ -569,6 +569,44 @@ pub async fn serve(
         cache
     };
 
+    let raw_prebuilt_responses: Vec<RawPrebuilt> = prebuilt_responses
+        .iter()
+        .map(|(method, path, resp)| {
+            let status = resp.status;
+            let reason = status.canonical_reason().unwrap_or("OK");
+            let mut buf = Vec::with_capacity(256);
+            buf.extend_from_slice(b"HTTP/1.1 ");
+            buf.extend_from_slice(status.as_str().as_bytes());
+            buf.extend_from_slice(b" ");
+            buf.extend_from_slice(reason.as_bytes());
+            buf.extend_from_slice(b"\r\ncontent-type: ");
+            buf.extend_from_slice(resp.content_type.as_bytes());
+            buf.extend_from_slice(b"\r\ncontent-length: ");
+            buf.extend_from_slice(resp.content_length.as_bytes());
+            buf.extend_from_slice(b"\r\nserver: ");
+            buf.extend_from_slice(resp.server.as_bytes());
+            buf.extend_from_slice(b"\r\ndate: ");
+            let date_value_start = buf.len();
+            buf.extend_from_slice(&get_raw_date_bytes());
+            buf.extend_from_slice(b"\r\n");
+            for (name, value) in &resp.extra_headers {
+                buf.extend_from_slice(name.as_str().as_bytes());
+                buf.extend_from_slice(b": ");
+                buf.extend_from_slice(value.as_bytes());
+                buf.extend_from_slice(b"\r\n");
+            }
+            buf.extend_from_slice(b"\r\n");
+            buf.extend_from_slice(&resp.body);
+
+            let prefix = format!("{} {} ", method.as_str(), path);
+            RawPrebuilt {
+                request_line_prefix: prefix.into_bytes().into_boxed_slice(),
+                response: buf.into_boxed_slice(),
+                date_value_start,
+            }
+        })
+        .collect();
+
     // ── Telemetry auto-instrumentation init ─────────────────────────
     let telemetry_service_name: Option<Arc<str>> = if let Some(ref telem) = program.server.telemetry
     {
@@ -745,6 +783,7 @@ pub async fn serve(
         blocking_route_spans,
         has_tls: tls_state.is_some(),
         metrics_enabled: options.admin_port.is_some(),
+        raw_prebuilt_responses,
     });
 
     let shared = Arc::new(SharedExecutorState {
@@ -1005,6 +1044,7 @@ pub async fn serve(
                                 let conn_tracker = ctx.conn_tracker.clone();
                                 let conn_peer_ip = peer_ip;
                                 let tls_request_info_for_service = tls_request_info.clone();
+                                let ctx_raw = ctx.clone();
 
                                 let svc = service_fn(move |req: Request<Incoming>| {
                                     let ctx = ctx.clone();
@@ -1137,7 +1177,29 @@ pub async fn serve(
                                 let http_clone = http.clone();
                                 tokio::task::spawn_local(async move {
                                     match accepted_transport {
-                                        AcceptedTransport::Plain(stream) => {
+                                        AcceptedTransport::Plain(mut stream) => {
+                                            if ctx_raw.prebuilt_bypass
+                                                && !ctx_raw.raw_prebuilt_responses.is_empty()
+                                            {
+                                                let mut peek_buf = [0u8; 64];
+                                                if let Ok(n) = stream.peek(&mut peek_buf).await {
+                                                    if n > 0 {
+                                                        if let Some(prebuilt) =
+                                                            ctx_raw.find_raw_prebuilt(&peek_buf[..n])
+                                                        {
+                                                            handle_raw_prebuilt_connection(
+                                                                &mut stream,
+                                                                prebuilt,
+                                                                ctx_raw.metrics_enabled,
+                                                            )
+                                                            .await;
+                                                            conn_tracker.release(conn_peer_ip);
+                                                            drop(permit);
+                                                            return;
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             let io = TokioIo::new(stream);
                                             let conn = http_clone.serve_connection(io, svc).with_upgrades();
                                             if let Some(dur) = conn_lifetime_timeout {

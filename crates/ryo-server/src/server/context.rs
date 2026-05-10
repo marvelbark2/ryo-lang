@@ -74,6 +74,10 @@ pub struct ServerContext {
     /// or `admin_port` configured).  Off by default to eliminate Instant::now()
     /// and 3 atomic writes from the hot path.
     pub metrics_enabled: bool,
+    /// Pre-rendered raw HTTP response bytes for zero-overhead TCP serving.
+    /// When non-empty and `prebuilt_bypass` is true, connections whose first
+    /// request matches a raw prebuilt route bypass hyper entirely.
+    pub raw_prebuilt_responses: Vec<RawPrebuilt>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -199,6 +203,24 @@ impl ServerContext {
             .find(|(m, p, _)| m == method && p == path)
             .map(|(_, _, r)| r)
     }
+
+    pub fn find_raw_prebuilt(&self, request_line: &[u8]) -> Option<&RawPrebuilt> {
+        self.raw_prebuilt_responses
+            .iter()
+            .find(|p| request_line.starts_with(&p.request_line_prefix))
+    }
+}
+
+/// Complete pre-rendered HTTP response bytes for zero-overhead TCP serving.
+/// Bypasses hyper entirely — no HTTP parsing, no HeaderMap, no Response
+/// construction, no header encoding. Single `write_all` per response.
+pub struct RawPrebuilt {
+    /// Request line prefix to match, e.g. `b"GET /json "`.
+    pub request_line_prefix: Box<[u8]>,
+    /// Complete HTTP/1.1 response bytes (status line + headers + body).
+    pub response: Box<[u8]>,
+    /// Byte offset of the 29-byte Date value within `response`.
+    pub date_value_start: usize,
 }
 
 /// A fully-serialized HTTP response cached at startup for zero-compute serving.
