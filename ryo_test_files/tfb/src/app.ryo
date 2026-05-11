@@ -110,11 +110,12 @@ server {
       let row = get_random_world(database, state.MaxRows)
       return json([row])
     }
-    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
-    let results = numbers |> async(
-      num => get_world_by_id(database, num)!,
-      queries_num
-    )
+    let numbers = []
+    for i in range(0, queries_num) {
+      numbers.push(get_random_number(state.MaxRows))
+    }
+
+    let results = numbers |> async(num => get_world_by_id(database, num)!, queries_num)
 
     return json(results)
   }

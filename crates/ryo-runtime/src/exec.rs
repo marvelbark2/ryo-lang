@@ -17,9 +17,7 @@ use ryo_value::value::{
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
-
-static ASYNC_GLOBAL_SEMAPHORE: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+use std::sync::Arc;
 
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive
 // for their entire lifetime, avoiding ~30K runtime constructions/sec.
@@ -39,24 +37,6 @@ fn configured_usize_env(name: &str) -> Option<usize> {
         .ok()
         .and_then(|raw| raw.trim().parse::<usize>().ok())
         .filter(|value| *value > 0)
-}
-
-fn default_async_global_limit() -> usize {
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    (workers * 64).clamp(64, 2048)
-}
-
-fn async_global_semaphore() -> Arc<tokio::sync::Semaphore> {
-    ASYNC_GLOBAL_SEMAPHORE
-        .get_or_init(|| {
-            Arc::new(tokio::sync::Semaphore::new(
-                configured_usize_env("RYO_ASYNC_GLOBAL_LIMIT")
-                    .unwrap_or_else(default_async_global_limit),
-            ))
-        })
-        .clone()
 }
 
 /// A call frame: a window into `Executor::locals_slab`.
@@ -2634,15 +2614,14 @@ impl Executor {
         let funcs = self.funcs.clone();
         let resolutions = self.resolutions.clone();
         let call_resolutions = self.call_resolutions.clone();
-        let shared_env = Arc::new(self.env.clone());
-        let shared_locals = Arc::new(self.locals_slab.clone());
-        let shared_frames = Arc::new(self.frames.clone());
         let lambda = Arc::new(lambda.clone());
-        let global_sem = async_global_semaphore();
 
         // Green-thread style fan-out: keep all work cooperative within the
         // current async runtime task instead of spawning Send tasks that may
         // migrate across OS threads.
+        // Each child executor starts fresh — call_lambda immediately replaces
+        // env/locals/frames from lambda.env_snapshot/locals_snapshot, so no
+        // parent state needs to be copied into the child.
         let mut in_flight = FuturesUnordered::<
             std::pin::Pin<
                 Box<
@@ -2661,21 +2640,10 @@ impl Executor {
             let funcs = funcs.clone();
             let resolutions = resolutions.clone();
             let call_resolutions = call_resolutions.clone();
-            let shared_env = Arc::clone(&shared_env);
-            let shared_locals = Arc::clone(&shared_locals);
-            let shared_frames = Arc::clone(&shared_frames);
             let lambda = Arc::clone(&lambda);
-            let global_sem = Arc::clone(&global_sem);
 
             in_flight.push(Box::pin(async move {
-                let _permit = global_sem
-                    .acquire_owned()
-                    .await
-                    .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
                 let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
-                child.env = (*shared_env).clone();
-                child.locals_slab = (*shared_locals).clone();
-                child.frames = (*shared_frames).clone();
                 child
                     .call_lambda(lambda.as_ref(), &[item])
                     .await
@@ -2691,21 +2659,10 @@ impl Executor {
                 let funcs = funcs.clone();
                 let resolutions = resolutions.clone();
                 let call_resolutions = call_resolutions.clone();
-                let shared_env = Arc::clone(&shared_env);
-                let shared_locals = Arc::clone(&shared_locals);
-                let shared_frames = Arc::clone(&shared_frames);
                 let lambda = Arc::clone(&lambda);
-                let global_sem = Arc::clone(&global_sem);
 
                 in_flight.push(Box::pin(async move {
-                    let _permit = global_sem
-                        .acquire_owned()
-                        .await
-                        .map_err(|_| RuntimeControl::Error("async() scheduler is closed".into()))?;
                     let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
-                    child.env = (*shared_env).clone();
-                    child.locals_slab = (*shared_locals).clone();
-                    child.frames = (*shared_frames).clone();
                     child
                         .call_lambda(lambda.as_ref(), &[next_item])
                         .await
@@ -6133,20 +6090,17 @@ impl Executor {
         })?;
 
         // Helper: extract (sql, params) from args.
-        fn parse_sql_and_params(
-            args: &[Value],
+        // Returns borrows into `args` — zero heap allocation.
+        fn parse_sql_and_params<'a>(
+            args: &'a [Value],
             method: &str,
-        ) -> Result<(String, Vec<Value>), RuntimeControl> {
-            let sql = args
-                .first()
-                .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                .ok_or_else(|| {
-                    RuntimeControl::Error(format!(
-                        "database.{method}() requires a SQL string argument"
-                    ))
-                })?;
-            let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-            Ok((sql, params))
+        ) -> Result<(&'a str, &'a [Value]), RuntimeControl> {
+            let sql = args.first().and_then(|v| v.as_str_val()).ok_or_else(|| {
+                RuntimeControl::Error(format!(
+                    "database.{method}() requires a SQL string argument"
+                ))
+            })?;
+            Ok((sql, args.get(1..).unwrap_or(&[])))
         }
 
         // Audit: reject `pool { ... }` block on sqlite (no connection pool concept).
@@ -6172,8 +6126,8 @@ impl Executor {
                         ryo_db::sqlite::config_query(
                             config_name,
                             db_path,
-                            &sql,
-                            &params,
+                            sql,
+                            params,
                             query_timeout_ms,
                         )
                         .await
@@ -6184,8 +6138,8 @@ impl Executor {
                         let rows = ryo_db::sqlite::config_query(
                             config_name,
                             db_path,
-                            &sql,
-                            &params,
+                            sql,
+                            params,
                             query_timeout_ms,
                         )
                         .await
@@ -6197,8 +6151,8 @@ impl Executor {
                         ryo_db::sqlite::config_execute(
                             config_name,
                             db_path,
-                            &sql,
-                            &params,
+                            sql,
+                            params,
                             query_timeout_ms,
                         )
                         .await
@@ -6217,20 +6171,19 @@ impl Executor {
             DatabaseDriver::Postgres => match method_enum {
                 DatabaseMethod::Query => {
                     let (sql, params) = parse_sql_and_params(args, "query")?;
-                    ryo_db::postgres::config_query(svc, &sql, &params)
+                    ryo_db::postgres::config_query(svc, sql, params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
                 DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
-                    let rows = ryo_db::postgres::config_query(svc, &sql, &params)
+                    ryo_db::postgres::config_query_one(svc, sql, params)
                         .await
-                        .map_err(RuntimeControl::Error)?;
-                    Ok(first_row_or_null(rows))
+                        .map_err(RuntimeControl::Error)
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
-                    ryo_db::postgres::config_execute(svc, &sql, &params)
+                    ryo_db::postgres::config_execute(svc, sql, params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
@@ -6239,15 +6192,12 @@ impl Executor {
                     .map_err(RuntimeControl::Error),
 
                 DatabaseMethod::Prepare => {
-                    let sql = args
-                        .first()
-                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                        .ok_or_else(|| {
-                            RuntimeControl::Error(
-                                "database.prepare() requires a SQL string argument".into(),
-                            )
-                        })?;
-                    ryo_db::postgres::config_prepare(svc, &sql)
+                    let sql = args.first().and_then(|v| v.as_str_val()).ok_or_else(|| {
+                        RuntimeControl::Error(
+                            "database.prepare() requires a SQL string argument".into(),
+                        )
+                    })?;
+                    ryo_db::postgres::config_prepare(svc, sql)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
@@ -6255,20 +6205,20 @@ impl Executor {
             DatabaseDriver::Mysql => match method_enum {
                 DatabaseMethod::Query => {
                     let (sql, params) = parse_sql_and_params(args, "query")?;
-                    ryo_db::mysql::config_query(svc, &sql, &params)
+                    ryo_db::mysql::config_query(svc, sql, params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
                 DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
-                    let rows = ryo_db::mysql::config_query(svc, &sql, &params)
+                    let rows = ryo_db::mysql::config_query(svc, sql, params)
                         .await
                         .map_err(RuntimeControl::Error)?;
                     Ok(first_row_or_null(rows))
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
-                    ryo_db::mysql::config_execute(svc, &sql, &params)
+                    ryo_db::mysql::config_execute(svc, sql, params)
                         .await
                         .map_err(RuntimeControl::Error)
                 }
