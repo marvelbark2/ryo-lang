@@ -13,3 +13,4 @@ tokio-postgres = { workspace = true }
 postgres-types = { workspace = true }
 mysql_async = { workspace = true }
 bytes = { workspace = true }
+smallvec = { workspace = true }

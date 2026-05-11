@@ -3479,6 +3479,7 @@ dependencies = [
  "ryo-metrics",
  "ryo-value",
  "serde_json",
+ "smallvec",
  "sqlite",
  "tokio",
  "tokio-postgres",

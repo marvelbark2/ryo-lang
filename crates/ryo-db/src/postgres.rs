@@ -3,6 +3,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use smallvec::SmallVec;
+
+/// Inline capacity for query parameters. Covers the common case (TFB: 1–2,
+/// typical CRUD: ≤ 8) with zero heap allocation. Automatically falls back
+/// to heap for large IN-list queries (1000+ ids, etc.).
+const PARAMS_INLINE: usize = 8;
+
 use bytes::BytesMut;
 use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
@@ -490,7 +497,7 @@ pub async fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
 
 // ── Helpers ────────────────────────────────────────────────────
 
-fn extract_params(param_val: &Value) -> Result<Vec<PgParam>, String> {
+fn extract_params(param_val: &Value) -> Result<SmallVec<[PgParam; PARAMS_INLINE]>, String> {
     let list = param_val
         .as_list()
         .ok_or_else(|| "Expected a list of parameters".to_string())?;
@@ -541,7 +548,7 @@ fn extract_params(param_val: &Value) -> Result<Vec<PgParam>, String> {
         .collect())
 }
 
-fn params_as_refs(params: &[PgParam]) -> Vec<&(dyn ToSql + Sync)> {
+fn params_as_refs(params: &[PgParam]) -> SmallVec<[&(dyn ToSql + Sync); PARAMS_INLINE]> {
     params.iter().map(|p| p.as_sql()).collect()
 }
 
@@ -1433,9 +1440,9 @@ pub async fn config_transaction(svc: &ConfigService) -> Result<Value, String> {
 }
 
 /// Helper to take params from an `args[1..]` slice that may be a single list arg.
-fn extract_params_from_slice(args: &[Value]) -> Result<Vec<PgParam>, String> {
+fn extract_params_from_slice(args: &[Value]) -> Result<SmallVec<[PgParam; PARAMS_INLINE]>, String> {
     if args.is_empty() {
-        return Ok(Vec::new());
+        return Ok(SmallVec::new());
     }
     if args.len() == 1 && args[0].as_list().is_some() {
         return extract_params(&args[0]);
