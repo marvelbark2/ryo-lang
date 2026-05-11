@@ -209,3 +209,48 @@ async fn live_server_handles_parallel_request_burst() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_server_serializes_store_actions_under_parallel_requests() {
+    let src = r#"
+        store ClientCounter {
+            let remaining = 32
+
+            action connected() {
+                remaining = remaining - 1
+                return remaining
+            }
+        }
+
+        server {
+            state {
+                clients = ClientCounter()
+            }
+
+            get "/connect" {
+                return json({ remaining: state.clients.connected() })
+            }
+        }
+    "#;
+
+    with_server(src, false, |addr| async move {
+        let requests = (0..32)
+            .map(|_| async move { send_http_request(addr, "GET", "/connect", &[], None).await });
+
+        let responses = join_all(requests).await;
+        let mut remaining_values = Vec::with_capacity(responses.len());
+        for response in responses {
+            assert_eq!(response.status, 200);
+            let body = serde_json::from_str::<JsonValue>(&response.body).expect("counter json");
+            remaining_values.push(
+                body["remaining"]
+                    .as_i64()
+                    .expect("remaining should be numeric"),
+            );
+        }
+
+        remaining_values.sort_unstable();
+        assert_eq!(remaining_values, (0..32).collect::<Vec<_>>());
+    })
+    .await;
+}

@@ -64,16 +64,16 @@ impl TrieNode {
     }
 
     /// Walk the trie with the given path segments, collecting params along the way.
-    fn walk(
-        &self,
+    fn walk<'a>(
+        &'a self,
         segments: &[&str],
         params: &mut Vec<(String, String)>,
-    ) -> Option<Vec<Arc<RouteDecl>>> {
+    ) -> Option<&'a [Arc<RouteDecl>]> {
         if segments.is_empty() {
             return if self.routes.is_empty() {
                 None
             } else {
-                Some(self.routes.clone())
+                Some(self.routes.as_slice())
             };
         }
         let seg = segments[0];
@@ -99,7 +99,7 @@ impl TrieNode {
             if !wc.routes.is_empty() {
                 // Capture the matched portion as the "*" param.
                 params.push(("*".to_string(), segments.join("/")));
-                return Some(wc.routes.clone());
+                return Some(wc.routes.as_slice());
             }
         }
         None
@@ -219,12 +219,12 @@ impl Router {
         &self,
         method: HttpMethod,
         path: &str,
-    ) -> Option<(Vec<Arc<RouteDecl>>, Vec<(String, String)>)> {
+    ) -> Option<(&[Arc<RouteDecl>], Vec<(String, String)>)> {
         // 1. Exact match O(1).
         if let Some(by_path) = self.exact.get(&method)
             && let Some(routes) = by_path.get(path)
         {
-            return Some((routes.clone(), Vec::new()));
+            return Some((routes.as_slice(), Vec::new()));
         }
         // 2. Trie match O(path segments).
         if let Some(root) = self.trie.get(&method) {
@@ -236,16 +236,6 @@ impl Router {
             let mut params = Vec::new();
             if let Some(routes) = root.walk(&segments, &mut params) {
                 return Some((routes, params));
-            }
-            // 3. `/*` global catch-all: the trie walk above returns None when
-            //    `segments` is empty (e.g. path == "/") even though a `/*` route
-            //    exists at the root wildcard child.  Try it explicitly so that
-            //    `/*` matches every path, including `/` itself.
-            if let Some(wc) = &root.wildcard_child {
-                if !wc.routes.is_empty() {
-                    let captured = path.trim_start_matches('/').to_string();
-                    return Some((wc.routes.clone(), vec![("*".to_string(), captured)]));
-                }
             }
         }
         None
@@ -268,7 +258,7 @@ impl Router {
             HostScope::Fallback => candidates.iter().find(|r| r.fallback_host).cloned(),
             HostScope::Named(host) => {
                 let mut best: Option<(u8, usize, Arc<RouteDecl>)> = None;
-                for route in &candidates {
+                for route in candidates {
                     if route.fallback_host {
                         continue;
                     }
@@ -435,6 +425,11 @@ mod tests {
             path_params: vec![],
             query_params: vec![],
             uses_state: false,
+            uses_body: false,
+            uses_req: false,
+            uses_query: false,
+            uses_headers: false,
+            uses_cookies: false,
             prebuilt: false,
             sse: false,
             heartbeat_ms: None,

@@ -22,18 +22,42 @@ use ryo_runtime::{
 };
 use ryo_value::value::{Value, ValueKind};
 
+mod body;
 mod config;
 mod connection;
 mod context;
-mod handler;
+mod cors;
+mod dispatch;
+mod graphql_host;
+mod response;
+mod routing;
+mod security;
+mod sse;
+mod static_files;
+mod streaming;
+mod validation;
 
+pub use self::config::ServerWebSocketConfig;
+
+use self::body::*;
 use self::config::*;
 use self::connection::*;
 use self::context::*;
-use self::handler::*;
+use self::dispatch::*;
+use self::response::*;
+use self::routing::*;
+use self::security::*;
+use self::streaming::*;
+use self::validation::*;
 
 pub use self::config::resolve_listen_addr;
 pub use self::context::ServeOptions;
+
+
+enum AcceptedTransport {
+    Plain(TcpStream),
+    Tls(tokio_rustls::server::TlsStream<TcpStream>),
+}
 
 pub async fn serve(
     program: Arc<Program>,
@@ -747,12 +771,44 @@ pub async fn serve(
         std::sync::Arc::new(spans)
     };
 
+    let route_headers_by_span: std::collections::HashMap<
+        (usize, usize),
+        Arc<[(hyper::header::HeaderName, hyper::header::HeaderValue)]>,
+    > = program
+        .server
+        .routes
+        .iter()
+        .filter_map(|route| {
+            let typed: Vec<(hyper::header::HeaderName, hyper::header::HeaderValue)> = route
+                .route_headers
+                .iter()
+                .filter_map(|(name, value)| {
+                    let hn = hyper::header::HeaderName::from_bytes(name.as_bytes()).ok()?;
+                    let hv = hyper::header::HeaderValue::from_str(value).ok()?;
+                    Some((hn, hv))
+                })
+                .collect();
+            if typed.is_empty() {
+                None
+            } else {
+                Some((
+                    (route.handler.span.start, route.handler.span.end),
+                    typed.into(),
+                ))
+            }
+        })
+        .collect();
+
     let prebuilt_bypass = !prebuilt_responses.is_empty()
         && rate_limiter.is_none()
         && !server_config.request_id.enabled
         && !server_config.cors.enabled
         && !server_config.csrf.enabled
         && !server_config.security_headers.enabled;
+
+    let request_arena_enabled = std::env::var("RYO_ENABLE_REQUEST_ARENA")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
 
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
@@ -779,8 +835,10 @@ pub async fn serve(
         resource_values: Arc::new(resource_values),
         graphql_bridge,
         blocking_route_spans,
+        route_headers_by_span: Arc::new(route_headers_by_span),
         has_tls: tls_state.is_some(),
         metrics_enabled: options.admin_port.is_some(),
+        request_arena_enabled,
         raw_prebuilt_responses,
     });
 
@@ -954,21 +1012,16 @@ pub async fn serve(
 
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
-                    http.keep_alive(true)
-                        .max_buf_size(HTTP1_MAX_BUF_SIZE)
-                        .pipeline_flush(true);
+                    let request_timeout = ctx.server_config.request_timeout();
+                    let rate_limit_retry_after = hyper::header::HeaderValue::from_str(
+                        &((ctx.server_config.rate_limit.window_ms / 1000).max(1)).to_string(),
+                    )
+                    .ok();
+                    http.keep_alive(true).pipeline_flush(true);
 
-                    // Per-worker semaphore: enforces optional per-worker cap and
-                    // tracks in-flight connections for graceful drain on shutdown.
-                    // When max_conns_per_worker is None, size to the global total —
-                    // the global conn_tracker is the real gate, so try_acquire always
-                    // succeeds under normal operation.
-                    let max_conns_cap = ctx
-                        .server_config
-                        .max_conns_per_worker
-                        .unwrap_or(ctx.server_config.max_conns_total);
-                    let conn_sem =
-                        std::sync::Arc::new(tokio::sync::Semaphore::new(max_conns_cap));
+                    let conn_sem = ctx.server_config.max_conns_per_worker.map(|cap| {
+                        std::sync::Arc::new(tokio::sync::Semaphore::new(cap))
+                    });
 
                     loop {
                         tokio::select! {
@@ -993,33 +1046,33 @@ pub async fn serve(
                                     continue;
                                 }
 
-                                let permit = match conn_sem.clone().try_acquire_owned() {
-                                    Ok(p) => p,
-                                    Err(_) => {
-                                        // Per-worker cap hit (only when explicitly configured).
-                                        ctx.conn_tracker.release(peer_ip);
-                                        drop(stream);
-                                        continue;
+                                let permit = if let Some(conn_sem) = conn_sem.as_ref() {
+                                    match conn_sem.clone().try_acquire_owned() {
+                                        Ok(p) => Some(p),
+                                        Err(_) => {
+                                            ctx.conn_tracker.release(peer_ip);
+                                            drop(stream);
+                                            continue;
+                                        }
                                     }
+                                } else {
+                                    None
                                 };
 
                                 let _ = stream.set_nodelay(true);
 
-                                enum AcceptedTransport {
-                                    Plain(TcpStream),
-                                    Tls(tokio_rustls::server::TlsStream<TcpStream>),
-                                }
+                               
 
                                 let (accepted_transport, tls_request_info, negotiated_http2) =
                                     if let Some(tls_state) = tls_state.as_ref() {
                                         let acceptor = tls_state.acceptor();
                                         match crate::tls::accept_with_meta(&acceptor, stream).await {
                                             Ok((tls_stream, handshake_meta)) => {
-                                                let tls_request_info = TlsRequestInfo {
+                                                let tls_request_info = Arc::new(TlsRequestInfo {
                                                     sni: handshake_meta.sni,
                                                     reject_sni_host_mismatch: tls_state
                                                         .reject_sni_host_mismatch(),
-                                                };
+                                                });
                                                 (
                                                     AcceptedTransport::Tls(tls_stream),
                                                     Some(tls_request_info),
@@ -1037,17 +1090,19 @@ pub async fn serve(
                                         (AcceptedTransport::Plain(stream), None, false)
                                     };
 
-                                let ctx = ctx.clone();
+                                let ctx_svc = ctx.clone();
+                                let ctx_conn = ctx.clone();
                                 let event_bus = event_bus.clone();
-                                let conn_tracker = ctx.conn_tracker.clone();
                                 let conn_peer_ip = peer_ip;
                                 let tls_request_info_for_service = tls_request_info.clone();
-                                let ctx_raw = ctx.clone();
+                                let rate_limit_retry_after_for_service = rate_limit_retry_after.clone();
 
                                 let svc = service_fn(move |req: Request<Incoming>| {
-                                    let ctx = ctx.clone();
+                                    let ctx = ctx_svc.clone();
                                     let event_bus = event_bus.clone();
                                     let tls_info = tls_request_info_for_service.clone();
+                                    let timeout_opt = request_timeout;
+                                    let rate_limit_retry_after = rate_limit_retry_after_for_service.clone();
                                     async move {
                                         // ── Ultra-fast prebuilt bypass ──
                                         // Checked FIRST: skips extensions insert, rate-limiter,
@@ -1079,31 +1134,28 @@ pub async fn serve(
                                         }
 
                                         // ── Slow path: full request processing ──
-                                        let mut req = req;
-                                        req.extensions_mut().insert(conn_peer_ip);
-                                        if let Some(tls_request_info) = tls_info {
+                                        let req = if let Some(tls_request_info) = tls_info {
+                                            let mut req = req;
                                             req.extensions_mut().insert(tls_request_info);
-                                        }
+                                            req
+                                        } else {
+                                            req
+                                        };
 
                                         // ── Per-request rate limit check ──
                                         if let Some(ref limiter) = ctx.rate_limiter
                                             && !limiter.check(conn_peer_ip)
                                         {
-                                            let mut resp = Response::builder()
-                                                .status(StatusCode::TOO_MANY_REQUESTS)
-                                                .header(
-                                                    "retry-after",
-                                                    (ctx.server_config.rate_limit.window_ms / 1000)
-                                                        .max(1)
-                                                        .to_string(),
-                                                )
-                                                .header("content-type", "text/plain; charset=utf-8")
-                                                .body(full_body(Bytes::from("Rate limit exceeded")))
-                                                .unwrap_or_else(|_| {
-                                                    Response::new(full_body(Bytes::from(
-                                                        "Rate limit exceeded",
-                                                    )))
-                                                });
+                                            let mut resp = text_response(
+                                                StatusCode::TOO_MANY_REQUESTS,
+                                                "Rate limit exceeded",
+                                            );
+                                            if let Some(retry_after) = rate_limit_retry_after.as_ref() {
+                                                resp.headers_mut().insert(
+                                                    hyper::header::RETRY_AFTER,
+                                                    retry_after.clone(),
+                                                );
+                                            }
                                             apply_security_headers(
                                                 &mut resp,
                                                 &ctx.server_config.security_headers,
@@ -1117,7 +1169,7 @@ pub async fn serve(
                                             None
                                         };
                                         let result = AssertUnwindSafe(async {
-                                            if let Some(timeout) = ctx.server_config.request_timeout() {
+                                            if let Some(timeout) = timeout_opt {
                                                 match tokio::time::timeout(
                                                     timeout,
                                                     handle_fast(&ctx, event_bus, req),
@@ -1151,10 +1203,12 @@ pub async fn serve(
                                             }
                                         };
                                         let mut response = response;
-                                        response.headers_mut().insert(
-                                            hyper::header::DATE,
-                                            get_date_header_value(),
-                                        );
+                                        if !response.headers().contains_key(hyper::header::DATE) {
+                                            response.headers_mut().insert(
+                                                hyper::header::DATE,
+                                                get_date_header_value(),
+                                            );
+                                        }
                                         if !response.headers().contains_key(hyper::header::SERVER) {
                                             response.headers_mut().insert(
                                                 hyper::header::SERVER,
@@ -1176,23 +1230,23 @@ pub async fn serve(
                                 tokio::task::spawn_local(async move {
                                     match accepted_transport {
                                         AcceptedTransport::Plain(mut stream) => {
-                                            if ctx_raw.prebuilt_bypass
-                                                && !ctx_raw.raw_prebuilt_responses.is_empty()
+                                            if ctx_conn.prebuilt_bypass
+                                                && !ctx_conn.raw_prebuilt_responses.is_empty()
                                             {
                                                 let mut peek_buf = [0u8; 64];
                                                 if let Ok(n) = stream.peek(&mut peek_buf).await {
                                                     if n > 0
-                                                        && ctx_raw
+                                                        && ctx_conn
                                                             .find_raw_prebuilt(&peek_buf[..n])
                                                             .is_some()
                                                     {
                                                         handle_raw_prebuilt_connection(
                                                             &mut stream,
-                                                            &ctx_raw.raw_prebuilt_responses,
-                                                            ctx_raw.metrics_enabled,
+                                                            &ctx_conn.raw_prebuilt_responses,
+                                                            ctx_conn.metrics_enabled,
                                                         )
                                                         .await;
-                                                        conn_tracker.release(conn_peer_ip);
+                                                        ctx_conn.conn_tracker.release(conn_peer_ip);
                                                         drop(permit);
                                                         return;
                                                     }
@@ -1200,32 +1254,7 @@ pub async fn serve(
                                             }
                                             let io = TokioIo::new(stream);
                                             let conn = http_clone.serve_connection(io, svc).with_upgrades();
-                                            if let Some(dur) = conn_lifetime_timeout {
-                                                match tokio::time::timeout(dur, conn).await {
-                                                    Ok(Ok(())) => {}
-                                                    Ok(Err(e)) => {
-                                                        if should_log_connection_error(&e) {
-                                                            eprintln!(
-                                                                "http connection error from {}: {}",
-                                                                conn_peer_ip, e
-                                                            );
-                                                        }
-                                                    }
-                                                    Err(_) => {
-                                                        eprintln!(
-                                                            "http connection lifetime timeout from {} after {:?}",
-                                                            conn_peer_ip, dur
-                                                        );
-                                                    }
-                                                }
-                                            } else if let Err(e) = conn.await {
-                                                if should_log_connection_error(&e) {
-                                                    eprintln!(
-                                                        "http connection error from {}: {}",
-                                                        conn_peer_ip, e
-                                                    );
-                                                }
-                                            }
+                                            drive_connection(conn, conn_lifetime_timeout, conn_peer_ip, "http").await;
                                         }
                                         AcceptedTransport::Tls(stream) => {
                                             let io = TokioIo::new(stream);
@@ -1234,66 +1263,15 @@ pub async fn serve(
                                                     LocalTokioExecutor,
                                                 )
                                                 .serve_connection(io, svc);
-                                                if let Some(dur) = conn_lifetime_timeout {
-                                                    match tokio::time::timeout(dur, conn).await {
-                                                        Ok(Ok(())) => {}
-                                                        Ok(Err(e)) => {
-                                                            if should_log_connection_error(&e) {
-                                                                eprintln!(
-                                                                    "https(h2) connection error from {}: {}",
-                                                                    conn_peer_ip, e
-                                                                );
-                                                            }
-                                                        }
-                                                        Err(_) => {
-                                                            eprintln!(
-                                                                "https(h2) connection lifetime timeout from {} after {:?}",
-                                                                conn_peer_ip, dur
-                                                            );
-                                                        }
-                                                    }
-                                                } else if let Err(e) = conn.await {
-                                                    if should_log_connection_error(&e) {
-                                                        eprintln!(
-                                                            "https(h2) connection error from {}: {}",
-                                                            conn_peer_ip, e
-                                                        );
-                                                    }
-                                                }
+                                                drive_connection(conn, conn_lifetime_timeout, conn_peer_ip, "https(h2)").await;
                                             } else {
                                                 let conn =
                                                     http_clone.serve_connection(io, svc).with_upgrades();
-                                                if let Some(dur) = conn_lifetime_timeout {
-                                                    match tokio::time::timeout(dur, conn).await {
-                                                        Ok(Ok(())) => {}
-                                                        Ok(Err(e)) => {
-                                                            if should_log_connection_error(&e) {
-                                                                eprintln!(
-                                                                    "https(h1) connection error from {}: {}",
-                                                                    conn_peer_ip, e
-                                                                );
-                                                            }
-                                                        }
-                                                        Err(_) => {
-                                                            eprintln!(
-                                                                "https(h1) connection lifetime timeout from {} after {:?}",
-                                                                conn_peer_ip, dur
-                                                            );
-                                                        }
-                                                    }
-                                                } else if let Err(e) = conn.await {
-                                                    if should_log_connection_error(&e) {
-                                                        eprintln!(
-                                                            "https(h1) connection error from {}: {}",
-                                                            conn_peer_ip, e
-                                                        );
-                                                    }
-                                                }
+                                                drive_connection(conn, conn_lifetime_timeout, conn_peer_ip, "https(h1)").await;
                                             }
                                         }
                                     }
-                                    // Release connection tracking slot + semaphore permit.
-                                    conn_tracker.release(conn_peer_ip);
+                                    ctx_conn.conn_tracker.release(conn_peer_ip);
                                     drop(permit);
                                 });
                             }
@@ -1303,11 +1281,16 @@ pub async fn serve(
                     // Shutdown: wait for all in-flight connections to complete
                     // before returning from block_on (otherwise LocalSet drops
                     // and cancels remaining spawn_local tasks).
-                    let _ = tokio::time::timeout(
-                        DRAIN_TIMEOUT,
-                        conn_sem.acquire_many(max_conns_cap as u32),
-                    )
-                    .await;
+                    if let (Some(conn_sem), Some(max_conns_cap)) = (
+                        conn_sem.as_ref(),
+                        ctx.server_config.max_conns_per_worker,
+                    ) {
+                        let _ = tokio::time::timeout(
+                            DRAIN_TIMEOUT,
+                            conn_sem.acquire_many(max_conns_cap as u32),
+                        )
+                        .await;
+                    }
                 });
             })
             .expect("failed to spawn worker thread");
@@ -1474,6 +1457,7 @@ pub fn string_to_method(s: &str) -> Option<Method> {
         _ => None,
     }
 }
+
 pub fn execute_route(
     program: Arc<Program>,
     router: Arc<Router>,
@@ -1489,7 +1473,6 @@ pub fn execute_route(
 /// flat resolver arrays, async state init, middleware execution, HTML chunk
 /// recording, and header/cookie injection (with an empty header map).
 /// Intended for the `ryo test` CLI subcommand.
-#[allow(clippy::too_many_arguments)]
 pub async fn execute_route_for_test(
     program: Arc<Program>,
     router: Arc<Router>,

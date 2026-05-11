@@ -14,12 +14,90 @@ use ryo_runtime::exec::{Executor, WsAction, send_fields_to_value};
 use ryo_value::functions::FunctionRegistry;
 use ryo_value::value::Value;
 
-/// #34 — bounded channel size for per-connection WS message buffers.
-/// Slow consumers that fall behind this many messages will have messages dropped.
-const WS_CONN_CHANNEL_SIZE: usize = 256;
+#[derive(Clone)]
+pub enum WsOutboundTx {
+    Bounded(mpsc::Sender<String>),
+    Unbounded(mpsc::UnboundedSender<String>),
+}
 
-/// Bounded channel size for the event bus subscription forwarder.
-const WS_EVENT_CHANNEL_SIZE: usize = 512;
+enum WsOutboundRx {
+    Bounded(mpsc::Receiver<String>),
+    Unbounded(mpsc::UnboundedReceiver<String>),
+}
+
+impl WsOutboundTx {
+    async fn send(&self, text: String) -> bool {
+        match self {
+            Self::Bounded(tx) => tx.send(text).await.is_ok(),
+            Self::Unbounded(tx) => tx.send(text).is_ok(),
+        }
+    }
+}
+
+impl WsOutboundRx {
+    async fn recv(&mut self) -> Option<String> {
+        match self {
+            Self::Bounded(rx) => rx.recv().await,
+            Self::Unbounded(rx) => rx.recv().await,
+        }
+    }
+
+    fn try_recv(&mut self) -> Result<String, mpsc::error::TryRecvError> {
+        match self {
+            Self::Bounded(rx) => rx.try_recv(),
+            Self::Unbounded(rx) => rx.try_recv(),
+        }
+    }
+}
+
+fn ws_outbound_channel(size: Option<usize>) -> (WsOutboundTx, WsOutboundRx) {
+    if let Some(size) = size {
+        let (tx, rx) = mpsc::channel(size);
+        (WsOutboundTx::Bounded(tx), WsOutboundRx::Bounded(rx))
+    } else {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (WsOutboundTx::Unbounded(tx), WsOutboundRx::Unbounded(rx))
+    }
+}
+
+#[derive(Clone)]
+enum WsEventTx {
+    Bounded(mpsc::Sender<ryo_runtime::exec::PendingEvent>),
+    Unbounded(mpsc::UnboundedSender<ryo_runtime::exec::PendingEvent>),
+}
+
+enum WsEventRx {
+    Bounded(mpsc::Receiver<ryo_runtime::exec::PendingEvent>),
+    Unbounded(mpsc::UnboundedReceiver<ryo_runtime::exec::PendingEvent>),
+}
+
+impl WsEventTx {
+    async fn send(&self, event: ryo_runtime::exec::PendingEvent) -> bool {
+        match self {
+            Self::Bounded(tx) => tx.send(event).await.is_ok(),
+            Self::Unbounded(tx) => tx.send(event).is_ok(),
+        }
+    }
+}
+
+impl WsEventRx {
+    async fn recv(&mut self) -> Option<ryo_runtime::exec::PendingEvent> {
+        match self {
+            Self::Bounded(rx) => rx.recv().await,
+            Self::Unbounded(rx) => rx.recv().await,
+        }
+    }
+}
+
+fn ws_event_channel(size: Option<usize>) -> (WsEventTx, WsEventRx) {
+    if let Some(size) = size {
+        let (tx, rx) = mpsc::channel(size);
+        (WsEventTx::Bounded(tx), WsEventRx::Bounded(rx))
+    } else {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (WsEventTx::Unbounded(tx), WsEventRx::Unbounded(rx))
+    }
+}
 
 // ── WS Router ─────────────────────────────────────────────────
 
@@ -65,7 +143,7 @@ fn match_ws_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
 
 pub struct RoomMember {
     pub cid: u64,
-    pub tx: mpsc::Sender<String>,
+    pub tx: WsOutboundTx,
 }
 
 pub struct WsSharedState {
@@ -130,10 +208,12 @@ pub async fn handle_ws_upgrade(
     resolutions: Arc<[Option<ryo_runtime::exec::VarRef>]>,
     call_resolutions: Arc<[Option<usize>]>,
     shared: Arc<WsSharedState>,
-    server_state: Option<HashMap<String, Value>>,
+    server_state: Option<Arc<HashMap<String, Value>>>,
+    server_state_value: Option<Value>,
     module_bindings: Vec<(String, Vec<String>)>,
     jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
     event_bus: Option<ryo_runtime::event_bus::EventBus>,
+    ws_config: crate::http::ServerWebSocketConfig,
 ) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
     use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, UPGRADE};
 
@@ -167,9 +247,11 @@ pub async fn handle_ws_upgrade(
                     call_resolutions,
                     shared,
                     server_state,
+                    server_state_value,
                     module_bindings,
                     jit_cache,
                     event_bus,
+                    ws_config,
                 )
                 .await;
             }
@@ -210,6 +292,7 @@ fn accept_key(key: &str) -> String {
 pub async fn handle_graphql_ws_upgrade(
     req: hyper::Request<hyper::body::Incoming>,
     decl: ryo_compiler::ast::GraphqlDecl,
+    init_timeout_ms: Option<u64>,
 ) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
     use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, UPGRADE};
 
@@ -241,7 +324,7 @@ pub async fn handle_graphql_ws_upgrade(
                         None,
                     )
                     .await;
-                    drive_graphql_ws(ws, decl).await;
+                    drive_graphql_ws(ws, decl, init_timeout_ms).await;
                 }
                 Err(e) => eprintln!("[graphql-ws] upgrade error: {e}"),
             }
@@ -280,13 +363,11 @@ pub async fn handle_graphql_ws_upgrade(
 async fn drive_graphql_ws(
     ws: tokio_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>,
     decl: Arc<ryo_compiler::ast::GraphqlDecl>,
+    init_timeout_ms: Option<u64>,
 ) {
     use crate::graphql_exec;
     let (mut sink, mut stream) = ws.split();
-    let timeout = tokio::time::Duration::from_secs(10);
-
-    // Wait for connection_init with timeout.
-    let init_result = tokio::time::timeout(timeout, async {
+    let wait_for_init = async {
         while let Some(msg) = stream.next().await {
             match msg {
                 Ok(tungstenite::Message::Text(text)) => {
@@ -301,19 +382,26 @@ async fn drive_graphql_ws(
             }
         }
         false
-    })
-    .await;
+    };
 
-    match init_result {
-        Ok(true) => {
+    let init_ok = if let Some(ms) = init_timeout_ms {
+        tokio::time::timeout(tokio::time::Duration::from_millis(ms), wait_for_init)
+            .await
+            .unwrap_or(false)
+    } else {
+        wait_for_init.await
+    };
+
+    match init_ok {
+        true => {
             let ack = graphql_exec::graphql_ws_connection_ack();
             let _ = sink.send(tungstenite::Message::Text(ack.into())).await;
         }
-        _ => {
+        false => {
             let _ = sink
                 .send(tungstenite::Message::Close(Some(CloseFrame {
                     code: CloseCode::Protocol,
-                    reason: "Connection initialization timeout".into(),
+                    reason: "Connection initialization failed".into(),
                 })))
                 .await;
             return;
@@ -438,23 +526,25 @@ async fn drive(
     res: Arc<[Option<ryo_runtime::exec::VarRef>]>,
     call_res: Arc<[Option<usize>]>,
     shared: Arc<WsSharedState>,
-    srv_state: Option<HashMap<String, Value>>,
+    srv_state: Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: Option<Value>,
     mod_bind: Vec<(String, Vec<String>)>,
     jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
     event_bus: Option<ryo_runtime::event_bus::EventBus>,
+    ws_config: crate::http::ServerWebSocketConfig,
 ) {
     let (tx, mut rx) = ws.split();
     let tx = Arc::new(Mutex::new(tx));
     let qm = crate::query::parse_query(&query.unwrap_or_default());
     let rooms: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     // Per-connection channel: broadcast forwarder tasks write here; drive() reads and sends to WS.
-    let (conn_tx, mut conn_rx) = mpsc::channel::<String>(WS_CONN_CHANNEL_SIZE);
+    let (conn_tx, mut conn_rx) = ws_outbound_channel(ws_config.conn_channel_size);
     let mut shutdown_rx = shared.subscribe_shutdown();
 
     // ── Event bus subscriptions for `on EventName(e)` handlers ──
     // Collect all distinct event names from Subscribe handlers, subscribe to
     // the event bus, and merge into a single receiver for the select loop.
-    let mut event_rx: Option<mpsc::Receiver<ryo_runtime::exec::PendingEvent>> = None;
+    let mut event_rx: Option<WsEventRx> = None;
     if let Some(ref bus) = event_bus {
         let mut subscribed: std::collections::HashSet<String> = std::collections::HashSet::new();
         for h in &route.handlers {
@@ -463,14 +553,13 @@ async fn drive(
             }
         }
         if !subscribed.is_empty() {
-            let (merged_tx, merged_rx) =
-                mpsc::channel::<ryo_runtime::exec::PendingEvent>(WS_EVENT_CHANNEL_SIZE);
+            let (merged_tx, merged_rx) = ws_event_channel(ws_config.event_channel_size);
             for name in &subscribed {
                 let mut sub_rx = bus.subscribe(name.as_str());
                 let fwd_tx = merged_tx.clone();
                 tokio::spawn(async move {
                     while let Some(ev) = sub_rx.recv().await {
-                        if fwd_tx.send(ev).await.is_err() {
+                        if !fwd_tx.send(ev).await {
                             break;
                         }
                     }
@@ -485,7 +574,16 @@ async fn drive(
     // ── Upgrade block ──
     if route.upgrade.is_some()
         && let Some((_code, reason)) = run_block_upgrade(
-            &route, cid, &pp, &qm, &funcs, &res, &call_res, &srv_state, &mod_bind,
+            &route,
+            cid,
+            &pp,
+            &qm,
+            &funcs,
+            &res,
+            &call_res,
+            &srv_state,
+            &srv_state_value,
+            &mod_bind,
         )
         .await
     {
@@ -515,6 +613,7 @@ async fn drive(
         &shared,
         &rooms,
         &srv_state,
+        &srv_state_value,
         &mod_bind,
         &conn_tx,
         &jit_cache,
@@ -530,7 +629,7 @@ async fn drive(
                     Some(Ok(msg)) => {
                         if !on_msg(
                             msg, &route, cid, &pp, &qm, &funcs, &res, &call_res, &tx, &shared,
-                            &rooms, &srv_state, &mod_bind, &conn_tx, &jit_cache,
+                            &rooms, &srv_state, &srv_state_value, &mod_bind, &conn_tx, &jit_cache,
                         )
                         .await
                         {
@@ -552,6 +651,7 @@ async fn drive(
                             &shared,
                             &rooms,
                             &srv_state,
+                            &srv_state_value,
                             &mod_bind,
                             &conn_tx,
                             &jit_cache,
@@ -595,6 +695,7 @@ async fn drive(
                     &shared,
                     &rooms,
                     &srv_state,
+                    &srv_state_value,
                     &mod_bind,
                     &conn_tx,
                     &jit_cache,
@@ -616,7 +717,16 @@ async fn drive(
     // ── Cleanup block ──
     if route.cleanup.is_some() {
         run_block_cleanup(
-            &route, cid, &pp, &qm, &funcs, &res, &call_res, &srv_state, &mod_bind,
+            &route,
+            cid,
+            &pp,
+            &qm,
+            &funcs,
+            &res,
+            &call_res,
+            &srv_state,
+            &srv_state_value,
+            &mod_bind,
         )
         .await;
     }
@@ -649,9 +759,10 @@ async fn on_msg(
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
-    srv: &Option<HashMap<String, Value>>,
+    srv: &Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
-    conn_tx: &mpsc::Sender<String>,
+    conn_tx: &WsOutboundTx,
     jit_cache: &Option<Arc<ryo_runtime::jit::JitCache>>,
 ) -> bool {
     match msg {
@@ -674,6 +785,7 @@ async fn on_msg(
                     shared,
                     rooms,
                     srv,
+                    srv_state_value,
                     mb,
                     conn_tx,
                     jit_cache,
@@ -694,6 +806,7 @@ async fn on_msg(
                 shared,
                 rooms,
                 srv,
+                srv_state_value,
                 mb,
                 conn_tx,
                 jit_cache,
@@ -718,6 +831,7 @@ async fn on_msg(
                     shared,
                     rooms,
                     srv,
+                    srv_state_value,
                     mb,
                     conn_tx,
                     jit_cache,
@@ -742,6 +856,7 @@ async fn on_msg(
                 shared,
                 rooms,
                 srv,
+                srv_state_value,
                 mb,
                 conn_tx,
                 jit_cache,
@@ -766,6 +881,7 @@ async fn on_msg(
                     shared,
                     rooms,
                     srv,
+                    srv_state_value,
                     mb,
                     conn_tx,
                     jit_cache,
@@ -793,6 +909,7 @@ async fn on_msg(
                 shared,
                 rooms,
                 srv,
+                srv_state_value,
                 mb,
                 conn_tx,
                 jit_cache,
@@ -815,6 +932,7 @@ async fn on_msg(
                 shared,
                 rooms,
                 srv,
+                srv_state_value,
                 mb,
                 conn_tx,
                 jit_cache,
@@ -837,6 +955,7 @@ async fn on_msg(
                 shared,
                 rooms,
                 srv,
+                srv_state_value,
                 mb,
                 conn_tx,
                 jit_cache,
@@ -854,7 +973,8 @@ fn mk_exec(
     funcs: &Arc<FunctionRegistry>,
     res: &Arc<[Option<ryo_runtime::exec::VarRef>]>,
     call_res: &Arc<[Option<usize>]>,
-    srv: &Option<HashMap<String, Value>>,
+    srv: &Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
     pp: &HashMap<String, String>,
     qm: &HashMap<String, String>,
@@ -862,7 +982,11 @@ fn mk_exec(
     let mut e = Executor::new_fast(funcs.clone(), res.clone(), call_res.clone());
     e.define_module_bindings(mb);
     if let Some(st) = srv {
-        e.inject_state(st);
+        if let Some(state_val) = srv_state_value {
+            e.inject_state_fast(st.as_ref(), state_val);
+        } else {
+            e.inject_state(st.as_ref());
+        }
     }
     for (k, v) in pp {
         e.env_set(k, Value::str(v.as_str()));
@@ -882,10 +1006,11 @@ async fn run_block_upgrade(
     funcs: &Arc<FunctionRegistry>,
     res: &Arc<[Option<ryo_runtime::exec::VarRef>]>,
     call_res: &Arc<[Option<usize>]>,
-    srv: &Option<HashMap<String, Value>>,
+    srv: &Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
 ) -> Option<(u16, String)> {
-    let (route, pp, qm, funcs, res, call_res, srv, mb) = (
+    let (route, pp, qm, funcs, res, call_res, srv, srv_state_value, mb) = (
         route.clone(),
         pp.clone(),
         qm.clone(),
@@ -893,12 +1018,22 @@ async fn run_block_upgrade(
         res.clone(),
         call_res.clone(),
         srv.clone(),
+        srv_state_value.clone(),
         mb.to_vec(),
     );
 
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        let mut exec = mk_exec(&funcs, &res, &call_res, &srv, &mb, &pp, &qm);
+        let mut exec = mk_exec(
+            &funcs,
+            &res,
+            &call_res,
+            &srv,
+            &srv_state_value,
+            &mb,
+            &pp,
+            &qm,
+        );
         if let Some(ref name) = route.ctx_param {
             exec.env_set(name, ctx_val(cid, &pp, &qm));
         }
@@ -938,10 +1073,11 @@ async fn run_block_cleanup(
     funcs: &Arc<FunctionRegistry>,
     res: &Arc<[Option<ryo_runtime::exec::VarRef>]>,
     call_res: &Arc<[Option<usize>]>,
-    srv: &Option<HashMap<String, Value>>,
+    srv: &Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
 ) {
-    let (route, pp, qm, funcs, res, call_res, srv, mb) = (
+    let (route, pp, qm, funcs, res, call_res, srv, srv_state_value, mb) = (
         route.clone(),
         pp.clone(),
         qm.clone(),
@@ -949,12 +1085,22 @@ async fn run_block_cleanup(
         res.clone(),
         call_res.clone(),
         srv.clone(),
+        srv_state_value.clone(),
         mb.to_vec(),
     );
 
     let handle = tokio::runtime::Handle::current();
     let _ = tokio::task::spawn_blocking(move || {
-        let mut exec = mk_exec(&funcs, &res, &call_res, &srv, &mb, &pp, &qm);
+        let mut exec = mk_exec(
+            &funcs,
+            &res,
+            &call_res,
+            &srv,
+            &srv_state_value,
+            &mb,
+            &pp,
+            &qm,
+        );
         if let Some(ref name) = route.ctx_param {
             exec.env_set(name, ctx_val(cid, &pp, &qm));
         }
@@ -982,9 +1128,10 @@ async fn fire(
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
-    srv: &Option<HashMap<String, Value>>,
+    srv: &Option<Arc<HashMap<String, Value>>>,
+    srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
-    conn_tx: &mpsc::Sender<String>,
+    conn_tx: &WsOutboundTx,
     jit_cache: &Option<Arc<ryo_runtime::jit::JitCache>>,
 ) {
     let handlers: Vec<_> = route.handlers.iter().filter(|h| h.event == event).collect();
@@ -1039,14 +1186,15 @@ async fn fire(
                 blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
             };
 
-            let mut args: Vec<u64> = Vec::with_capacity(3);
-            args.push(socket_val(cid).to_bits());
+            let mut arg_values: Vec<Value> = Vec::with_capacity(3);
+            arg_values.push(socket_val(cid));
             if route.ctx_param.is_some() {
-                args.push(ctx_val(cid, pp, qm).to_bits());
+                arg_values.push(ctx_val(cid, pp, qm));
             }
             if !param.is_null() || h.param.is_some() {
-                args.push(param.clone().to_bits());
+                arg_values.push(param.clone());
             }
+            let args: Vec<u64> = arg_values.iter().map(Value::to_bits).collect();
 
             unsafe {
                 fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32);
@@ -1066,7 +1214,13 @@ async fn fire(
 
         // ── Executor fallback ──
         let (funcs, res, call_res) = (funcs.clone(), res.clone(), call_res.clone());
-        let (pp, qm, srv, mb) = (pp.clone(), qm.clone(), srv.clone(), mb.to_vec());
+        let (pp, qm, srv, srv_state_value, mb) = (
+            pp.clone(),
+            qm.clone(),
+            srv.clone(),
+            srv_state_value.clone(),
+            mb.to_vec(),
+        );
         let (ctx_name, h_param, h_body, h_guard) = (
             route.ctx_param.clone(),
             h.param.clone(),
@@ -1078,7 +1232,16 @@ async fn fire(
 
         let handle = tokio::runtime::Handle::current();
         let result = tokio::task::spawn_blocking(move || {
-            let mut exec = mk_exec(&funcs, &res, &call_res, &srv, &mb, &pp, &qm);
+            let mut exec = mk_exec(
+                &funcs,
+                &res,
+                &call_res,
+                &srv,
+                &srv_state_value,
+                &mb,
+                &pp,
+                &qm,
+            );
             exec.room_size_fn = Some(room_size_fn);
             exec.env_set("socket", socket_val(cid));
             if let Some(ref n) = ctx_name {
@@ -1125,7 +1288,7 @@ async fn apply_actions(
     tx: &Arc<Mutex<Sink>>,
     shared: &Arc<WsSharedState>,
     rooms: &Arc<std::sync::Mutex<Vec<String>>>,
-    conn_tx: &mpsc::Sender<String>,
+    conn_tx: &WsOutboundTx,
 ) {
     let mut needs_flush = false;
     let mut sink: Option<tokio::sync::MutexGuard<'_, Sink>> = None;
@@ -1191,14 +1354,20 @@ async fn apply_actions(
                 rooms.lock().unwrap().retain(|r| r != &room);
             }
             WsAction::Broadcast(room, msg, publish_self) => {
-                let rm = shared.rooms.lock().unwrap();
-                if let Some(members) = rm.get(&room) {
-                    for member in members {
-                        if publish_self || member.cid != cid {
-                            // #34: try_send — drop message for slow consumers instead of OOM
-                            let _ = member.tx.try_send(msg.clone());
-                        }
-                    }
+                let targets: Vec<WsOutboundTx> = {
+                    let rm = shared.rooms.lock().unwrap();
+                    rm.get(&room)
+                        .map(|members| {
+                            members
+                                .iter()
+                                .filter(|member| publish_self || member.cid != cid)
+                                .map(|member| member.tx.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                for target in targets {
+                    let _ = target.send(msg.clone()).await;
                 }
             }
             WsAction::Pong(d) => {

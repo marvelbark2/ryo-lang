@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use ryo_compiler::{lexer, loader, parser, resolver};
-use ryo_server::{routes, server as http_server};
+use ryo_server::{routes, http as http_server};
 
 use crate::jit::JitCache;
 

@@ -10,8 +10,8 @@ use ryo::compiler::resolver::Resolver;
 use ryo::runtime::exec::Executor;
 use ryo::runtime::functions::build_registry;
 use ryo::runtime::value::Value;
+use ryo::server::http::{execute_route_with_body, string_to_method};
 use ryo::server::routes::Router;
-use ryo::server::server::{execute_route_with_body, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // FULL PIPELINE HELPERS

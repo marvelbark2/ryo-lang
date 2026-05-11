@@ -53,12 +53,12 @@ impl RateLimiter {
 pub struct ConnectionTracker {
     pub total: std::sync::atomic::AtomicUsize,
     pub per_ip: Option<std::sync::Mutex<HashMap<std::net::IpAddr, usize>>>,
-    pub max_total: usize,
+    pub max_total: Option<usize>,
     pub max_per_ip: Option<usize>,
 }
 
 impl ConnectionTracker {
-    pub fn new(max_total: usize, max_per_ip: Option<usize>) -> Self {
+    pub fn new(max_total: Option<usize>, max_per_ip: Option<usize>) -> Self {
         Self {
             total: std::sync::atomic::AtomicUsize::new(0),
             per_ip: max_per_ip.map(|_| std::sync::Mutex::new(HashMap::new())),
@@ -70,14 +70,19 @@ impl ConnectionTracker {
     /// Try to admit a connection. Returns false if limits exceeded.
     pub fn try_admit(&self, ip: std::net::IpAddr) -> bool {
         // Fast path: when per-IP limiting is disabled, avoid the mutex and
-        // HashMap entirely and rely on a lock-free global connection cap.
+        // HashMap entirely. If no global cap is configured, just track count.
         if self.max_per_ip.is_none() {
+            let Some(max_total) = self.max_total else {
+                self.total
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return true;
+            };
             return self
                 .total
                 .fetch_update(
                     std::sync::atomic::Ordering::Relaxed,
                     std::sync::atomic::Ordering::Relaxed,
-                    |current| (current < self.max_total).then_some(current + 1),
+                    |current| (current < max_total).then_some(current + 1),
                 )
                 .is_ok();
         }
@@ -89,7 +94,9 @@ impl ConnectionTracker {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let current = self.total.load(std::sync::atomic::Ordering::Relaxed);
-        if current >= self.max_total {
+        if let Some(max_total) = self.max_total
+            && current >= max_total
+        {
             return false;
         }
         let count = per_ip.entry(ip).or_insert(0);
@@ -218,7 +225,9 @@ fn bind_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
     struct FdGuard(libc::c_int);
     impl Drop for FdGuard {
         fn drop(&mut self) {
-            unsafe { libc::close(self.0); }
+            unsafe {
+                libc::close(self.0);
+            }
         }
     }
 
@@ -425,3 +434,36 @@ pub fn set_sockaddr_in6_len(addr: &mut libc::sockaddr_in6) {
     target_os = "openbsd"
 )))]
 pub fn set_sockaddr_in6_len(_: &mut libc::sockaddr_in6) {}
+
+/// Drive a hyper connection (HTTP/1.1 or HTTP/2, plain or TLS) to completion.
+///
+/// When `lifetime_timeout` is `Some`, the connection is dropped after that
+/// duration regardless of in-flight requests.  This prevents long-lived
+/// keep-alive connections from holding worker slots indefinitely.
+///
+/// Connection errors are filtered through `should_log_connection_error` so
+/// benign peer disconnects (keep-alive socket closed mid-parse, incomplete
+/// message) are silently discarded while real transport errors are printed.
+pub async fn drive_connection<C>(
+    conn: C,
+    lifetime_timeout: Option<std::time::Duration>,
+    peer_ip: std::net::IpAddr,
+    proto: &str,
+) where
+    C: std::future::Future<Output = Result<(), hyper::Error>>,
+{
+    let result = if let Some(timeout) = lifetime_timeout {
+        match tokio::time::timeout(timeout, conn).await {
+            Ok(r) => r,
+            Err(_elapsed) => return, // lifetime cap fired — socket dropped
+        }
+    } else {
+        conn.await
+    };
+
+    if let Err(e) = result {
+        if super::context::should_log_connection_error(&e) {
+            eprintln!("[{proto}] connection error from {peer_ip}: {e}");
+        }
+    }
+}

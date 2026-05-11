@@ -149,7 +149,9 @@ pub fn emit_startup_banner(info: &BannerInfo) {
             "➜".green().bold(),
             "Network:".bold(),
             scheme,
-            format!("{}:{}", network_ip, info.addr.port()).green().bold()
+            format!("{}:{}", network_ip, info.addr.port())
+                .green()
+                .bold()
         );
     }
 

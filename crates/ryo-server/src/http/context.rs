@@ -1,3 +1,13 @@
+use super::config::ServerConfig;
+use super::connection::{ConnectionTracker, RateLimiter};
+use crate::routes::Router;
+use bytes::Bytes;
+use hyper::{
+    http::{Method, StatusCode},
+    rt::Executor as HyperExecutor,
+};
+use ryo_compiler::ast::Program;
+use ryo_value::value::Value;
 use std::{
     backtrace::Backtrace,
     collections::HashMap,
@@ -7,16 +17,6 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use bytes::Bytes;
-use hyper::{
-    http::{Method, StatusCode},
-    rt::Executor as HyperExecutor,
-};
-use ryo_compiler::ast::Program;
-use ryo_value::value::Value;
-use crate::routes::Router;
-use super::config::ServerConfig;
-use super::connection::{RateLimiter, ConnectionTracker};
 
 /// Pre-computed, immutable state shared across all requests (zero per-request alloc).
 pub struct ServerContext {
@@ -66,6 +66,14 @@ pub struct ServerContext {
     /// Route span keys (handler.span.start, handler.span.end) for routes whose
     /// handler body may block the event loop. Checked at the JIT call site.
     pub blocking_route_spans: std::sync::Arc<std::collections::HashSet<(usize, usize)>>,
+    /// Pre-parsed route headers keyed by handler span. This avoids
+    /// HeaderName/HeaderValue parsing on every response.
+    pub route_headers_by_span: std::sync::Arc<
+        std::collections::HashMap<
+            (usize, usize),
+            std::sync::Arc<[(hyper::header::HeaderName, hyper::header::HeaderValue)]>,
+        >,
+    >,
     /// True when the server was started with a TLS configuration — gates the
     /// per-request TLS host-mismatch extension lookup in handle_fast.
     pub has_tls: bool,
@@ -74,6 +82,8 @@ pub struct ServerContext {
     /// or `admin_port` configured).  Off by default to eliminate Instant::now()
     /// and 3 atomic writes from the hot path.
     pub metrics_enabled: bool,
+    /// Cached startup value for the experimental request arena toggle.
+    pub request_arena_enabled: bool,
     /// Pre-rendered raw HTTP response bytes for zero-overhead TCP serving.
     /// When non-empty and `prebuilt_bypass` is true, connections whose first
     /// request matches a raw prebuilt route bypass hyper entirely.

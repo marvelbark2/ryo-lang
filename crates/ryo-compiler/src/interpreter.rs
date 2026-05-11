@@ -31,7 +31,7 @@ pub trait AstPass {
     fn on_ws_route_start(&mut self, _r: &WsRouteDecl) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_ws_route_end(&mut self) -> Result<(), Self::Err> {
+    fn on_ws_route_end(&mut self, _r: &mut WsRouteDecl) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_ws_handler_start(&mut self, _span: Span, _param: Option<&str>) -> Result<(), Self::Err> {
@@ -393,7 +393,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             self.walk_block(cleanup)?;
         }
 
-        self.pass.on_ws_route_end()?;
+        self.pass.on_ws_route_end(ws)?;
         Ok(())
     }
 

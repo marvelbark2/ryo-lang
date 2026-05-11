@@ -1,7 +1,7 @@
-use serde::Serialize;
+use crate::graphql::GraphqlHttpLimits;
 use ryo_compiler::ast::Program;
+use serde::Serialize;
 use std::net::SocketAddr;
-
 
 /// Maximum time to wait for in-flight requests to complete during graceful
 /// shutdown.  After the accept loop stops and worker channels are dropped,
@@ -16,45 +16,18 @@ pub const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10
 /// handlers with deep connection queues).
 pub const WORKER_MULTIPLIER: usize = 1;
 
-/// Maximum request body size in bytes (1 MiB).  Requests exceeding this
-/// limit are rejected with 413 Payload Too Large.
-pub const MAX_REQUEST_BODY_SIZE: usize = 1_048_576;
-
-/// Maximum HTTP/1 read buffer size per connection.
-///
-/// Deep pipelining workloads (TechEmpower plaintext at 16384) can queue
-/// large request bursts on a single socket. A too-small cap causes read-side
-/// failures and throughput collapse under otherwise healthy load.
-pub const HTTP1_MAX_BUF_SIZE: usize = 2 * 1024 * 1024;
-
-/// Timeout for reading the full request body.
-/// Protects against slow-loris / trickle attacks.
-pub const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Maximum number of HTTP headers per request.
-pub const MAX_HEADER_COUNT: usize = 100;
-
-/// Maximum request body size accepted by the JSON parser path.
-/// This is a second gate after the 1 MiB body limit — it exists so that
-/// operators who raise the global body cap (multipart uploads, etc.) still
-/// keep JSON payloads bounded. Roadmap #63.
-pub const MAX_JSON_BODY_SIZE: usize = 512 * 1024;
-
-/// Maximum nesting depth for parsed JSON bodies. serde_json's built-in
-/// recursion limit (128) protects the parser itself from stack blow-ups, but
-/// a payload nested 100+ levels deep is hostile input for any handler that
-/// walks the structure — reject earlier. Roadmap #62.
-pub const MAX_JSON_DEPTH: usize = 32;
-
-/// Maximum total concurrent TCP connections server-wide.
-/// When exceeded, new connections are dropped at the accept loop.
-pub const MAX_TOTAL_CONNECTIONS: usize = 65_536;
-
 /// In-memory per-IP rate limiter: max requests per window.
 pub const RATE_LIMIT_MAX: u32 = 100_000;
 
 /// Rate-limit sliding window duration.
 pub const RATE_LIMIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ServerWebSocketConfig {
+    pub conn_channel_size: Option<usize>,
+    pub event_channel_size: Option<usize>,
+    pub graphql_init_timeout_ms: Option<u64>,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ServerRateLimitConfig {
@@ -115,16 +88,20 @@ pub struct ServerConfig {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub worker_multiplier: usize,
-    pub max_request_body_size: usize,
+    pub max_request_body_size: Option<usize>,
+    pub max_json_body_size: Option<usize>,
+    pub max_json_depth: Option<usize>,
     pub request_timeout_ms: Option<u64>,
-    pub body_read_timeout_ms: u64,
-    pub max_header_count: usize,
+    pub body_read_timeout_ms: Option<u64>,
+    pub max_header_count: Option<usize>,
     pub conn_lifetime_timeout_ms: Option<u64>,
-    pub max_conns_total: usize,
-    /// `None` = no per-worker cap; semaphore sized to `max_conns_total` for drain tracking only.
+    pub max_conns_total: Option<usize>,
+    /// `None` = no per-worker cap.
     pub max_conns_per_worker: Option<usize>,
     pub max_conns_per_ip: Option<usize>,
     pub rate_limit: ServerRateLimitConfig,
+    pub websocket: ServerWebSocketConfig,
+    pub graphql: GraphqlHttpLimits,
     pub cors: ServerCorsConfig,
     pub csrf: ServerCsrfConfig,
     pub security_headers: ServerSecurityHeadersConfig,
@@ -140,17 +117,16 @@ impl Default for ServerConfig {
             host: None,
             port: None,
             worker_multiplier: WORKER_MULTIPLIER,
-            max_request_body_size: MAX_REQUEST_BODY_SIZE,
-            // No request timeout by default — avoids tokio::time::timeout overhead on
-            // every request.  Set `request_timeout` in your server block to enable.
+            // No request/body/header/connection limits by default. Operators opt in
+            // via `server { config { ... } }` when they need hard caps.
+            max_request_body_size: None,
+            max_json_body_size: None,
+            max_json_depth: None,
             request_timeout_ms: None,
-            body_read_timeout_ms: BODY_READ_TIMEOUT.as_millis() as u64,
-            max_header_count: MAX_HEADER_COUNT,
-            // No connection lifetime timeout by default — behaves like bare hyper.
-            // Set `conn_lifetime_timeout` in your server block to enable it.
+            body_read_timeout_ms: None,
+            max_header_count: None,
             conn_lifetime_timeout_ms: None,
-            max_conns_total: MAX_TOTAL_CONNECTIONS,
-            // None = unlimited per-worker; semaphore is sized to max_conns_total for drain.
+            max_conns_total: None,
             max_conns_per_worker: None,
             // Disabled by default — enable via `max_conns_per_ip: 256` (or any non-zero value).
             max_conns_per_ip: None,
@@ -160,6 +136,12 @@ impl Default for ServerConfig {
                 max_requests: RATE_LIMIT_MAX,
                 window_ms: RATE_LIMIT_WINDOW.as_millis() as u64,
             },
+            websocket: ServerWebSocketConfig {
+                conn_channel_size: None,
+                event_channel_size: None,
+                graphql_init_timeout_ms: None,
+            },
+            graphql: GraphqlHttpLimits::default(),
             cors: ServerCorsConfig {
                 // V2 (spec/18-server-config-spec-v2.md): CORS is OFF by default.
                 enabled: false,
@@ -225,8 +207,9 @@ impl ServerConfig {
             .map(std::time::Duration::from_millis)
     }
 
-    pub fn body_read_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.body_read_timeout_ms)
+    pub fn body_read_timeout(&self) -> Option<std::time::Duration> {
+        self.body_read_timeout_ms
+            .map(std::time::Duration::from_millis)
     }
 
     pub fn conn_lifetime_timeout(&self) -> Option<std::time::Duration> {
@@ -465,17 +448,24 @@ pub fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> 
                     ensure_range(key, config.worker_multiplier, 1usize, 32usize)?;
                 }
                 "max_body_size" => {
-                    config.max_request_body_size = parse_byte_size_value(value, key)?;
-                    ensure_range(
-                        key,
-                        config.max_request_body_size,
-                        1024usize,
-                        1024usize * 1024usize * 1024usize,
-                    )?;
+                    let size = parse_byte_size_value(value, key)?;
+                    ensure_range(key, size, 1024usize, 1024usize * 1024usize * 1024usize)?;
+                    config.max_request_body_size = Some(size);
                 }
                 "max_header_count" => {
-                    config.max_header_count = parse_usize_value(value, key)?;
-                    ensure_range(key, config.max_header_count, 8usize, 1024usize)?;
+                    let count = parse_usize_value(value, key)?;
+                    ensure_range(key, count, 8usize, 1024usize)?;
+                    config.max_header_count = Some(count);
+                }
+                "max_json_body_size" => {
+                    let size = parse_byte_size_value(value, key)?;
+                    ensure_range(key, size, 1024usize, 1024usize * 1024usize * 1024usize)?;
+                    config.max_json_body_size = Some(size);
+                }
+                "max_json_depth" => {
+                    let depth = parse_usize_value(value, key)?;
+                    ensure_range(key, depth, 1usize, 10_000usize)?;
+                    config.max_json_depth = Some(depth);
                 }
                 "request_timeout" => {
                     let ms = parse_duration_value(value, key)?;
@@ -483,8 +473,9 @@ pub fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> 
                     config.request_timeout_ms = Some(ms);
                 }
                 "body_read_timeout" => {
-                    config.body_read_timeout_ms = parse_duration_value(value, key)?;
-                    ensure_range(key, config.body_read_timeout_ms, 100u64, 300_000u64)?;
+                    let ms = parse_duration_value(value, key)?;
+                    ensure_range(key, ms, 100u64, 300_000u64)?;
+                    config.body_read_timeout_ms = Some(ms);
                 }
                 "conn_lifetime_timeout" => {
                     let ms = parse_duration_value(value, key)?;
@@ -492,8 +483,9 @@ pub fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> 
                     config.conn_lifetime_timeout_ms = Some(ms);
                 }
                 "max_conns_total" => {
-                    config.max_conns_total = parse_usize_value(value, key)?;
-                    ensure_range(key, config.max_conns_total, 16usize, 1_000_000usize)?;
+                    let cap = parse_usize_value(value, key)?;
+                    ensure_range(key, cap, 16usize, 1_000_000usize)?;
+                    config.max_conns_total = Some(cap);
                 }
                 "max_conns_per_worker" => {
                     let cap = parse_usize_value(value, key)?;
@@ -567,6 +559,82 @@ pub fn resolve_server_config(program: &Program) -> Result<ServerConfig, String> 
                             _ => {
                                 return Err(format!(
                                     "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key 'rate_limit.{}'",
+                                    key
+                                ));
+                            }
+                        }
+                    }
+                }
+                "websocket" => {
+                    for (key, value) in &fields {
+                        match key.as_str() {
+                            "conn_channel_size" => {
+                                let size = parse_usize_value(value, key)?;
+                                config.websocket.conn_channel_size = if size == 0 {
+                                    None
+                                } else {
+                                    ensure_range(key, size, 1usize, 10_000_000usize)?;
+                                    Some(size)
+                                };
+                            }
+                            "event_channel_size" => {
+                                let size = parse_usize_value(value, key)?;
+                                config.websocket.event_channel_size = if size == 0 {
+                                    None
+                                } else {
+                                    ensure_range(key, size, 1usize, 10_000_000usize)?;
+                                    Some(size)
+                                };
+                            }
+                            "graphql_init_timeout" => {
+                                let ms = parse_duration_value(value, key)?;
+                                config.websocket.graphql_init_timeout_ms = if ms == 0 {
+                                    None
+                                } else {
+                                    ensure_range(key, ms, 100u64, 600_000u64)?;
+                                    Some(ms)
+                                };
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key 'websocket.{}'",
+                                    key
+                                ));
+                            }
+                        }
+                    }
+                }
+                "graphql" => {
+                    for (key, value) in &fields {
+                        match key.as_str() {
+                            "max_body_size" => {
+                                let size = parse_byte_size_value(value, key)?;
+                                ensure_range(key, size, 1usize, 1024usize * 1024usize * 1024usize)?;
+                                config.graphql.max_body_bytes = Some(size);
+                            }
+                            "max_get_query_size" => {
+                                let size = parse_byte_size_value(value, key)?;
+                                ensure_range(key, size, 1usize, 1024usize * 1024usize * 1024usize)?;
+                                config.graphql.max_get_query_bytes = Some(size);
+                            }
+                            "max_get_variables_size" => {
+                                let size = parse_byte_size_value(value, key)?;
+                                ensure_range(key, size, 1usize, 1024usize * 1024usize * 1024usize)?;
+                                config.graphql.max_get_variables_bytes = Some(size);
+                            }
+                            "max_batch_size" => {
+                                let size = parse_usize_value(value, key)?;
+                                ensure_range(key, size, 1usize, 1_000_000usize)?;
+                                config.graphql.max_batch_size = Some(size);
+                            }
+                            "max_json_depth" => {
+                                let depth = parse_usize_value(value, key)?;
+                                ensure_range(key, depth, 1usize, 10_000usize)?;
+                                config.graphql.max_json_depth = Some(depth);
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "E_SERVER_CONFIG_UNKNOWN_KEY: unknown server config key 'graphql.{}'",
                                     key
                                 ));
                             }

@@ -1102,6 +1102,7 @@ impl Executor {
         let handle = StoreHandle {
             inner: Arc::new(StoreInner {
                 name: decl.name.clone(),
+                op_lock: tokio::sync::Mutex::new(()),
                 state: std::sync::Mutex::new(state),
                 decl: Arc::clone(decl),
             }),
@@ -1134,6 +1135,8 @@ impl Executor {
                 )));
             }
         };
+
+        let _op_guard = store.inner.op_lock.lock().await;
 
         // Lock the store state, load state vars into env, then drop the guard
         // BEFORE any .await so the MutexGuard does not cross an await point

@@ -188,7 +188,13 @@ impl Resolver {
 
     fn offset_to_line(&self, offset: usize) -> Option<usize> {
         let src = self.source.as_ref()?;
-        Some(src[..offset.min(src.len())].bytes().filter(|&b| b == b'\n').count() + 1)
+        Some(
+            src[..offset.min(src.len())]
+                .bytes()
+                .filter(|&b| b == b'\n')
+                .count()
+                + 1,
+        )
     }
 
     /// Returns `true` if `block` (a route handler or function body) may block
@@ -690,18 +696,17 @@ impl Resolver {
             }
 
             ExprKind::ForceThrow(inner) => {
-                let label: Option<String> = if let ExprKind::Call(callee, _) = &inner.kind {
-                    Self::throwable_call_label(callee, may_throw_fns)
-                } else {
-                    None
-                };
+                if let ExprKind::Call(callee, _) = &inner.kind {
+                    Self::throwable_call_label(callee, may_throw_fns);
+                }
 
                 let call_name = if let ExprKind::Call(callee, _) = &inner.kind {
                     Self::call_name(callee).unwrap_or_else(|| "expression".to_string())
                 } else {
                     "expression".to_string()
                 };
-                let location = self.offset_to_line(inner.span.start)
+                let location = self
+                    .offset_to_line(inner.span.start)
                     .map(|line| format!(" (line {line})"))
                     .unwrap_or_default();
                 self.warnings.push(format!(
@@ -2028,9 +2033,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_middleware_decl_start(
-        &mut self,
-    ) -> Result<(), Self::Err> {
+    fn on_middleware_decl_start(&mut self) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
         self.begin_scope();
@@ -2054,9 +2057,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_provider_decl_start(
-        &mut self,
-    ) -> Result<(), Self::Err> {
+    fn on_provider_decl_start(&mut self) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
         self.begin_scope();
@@ -2153,10 +2154,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_event_handler_end(
-        &mut self,
-        local_count: &mut u16,
-    ) -> Result<(), Self::Err> {
+    fn on_event_handler_end(&mut self, local_count: &mut u16) -> Result<(), Self::Err> {
         *local_count = self.next_slot;
         self.end_scope();
         self.in_function = false;
@@ -2193,12 +2191,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_let_decl(
-        &mut self,
-        id: ExprId,
-        span: Span,
-        name: &str,
-    ) -> Result<(), Self::Err> {
+    fn on_let_decl(&mut self, id: ExprId, span: Span, name: &str) -> Result<(), Self::Err> {
         if self.in_function {
             let slot = self.alloc_local(span, name)?;
             self.resolutions.insert(id, VarRef::Local(slot));
@@ -2694,6 +2687,24 @@ impl AstPass for Resolver {
 
         r.middleware_chain = chain;
         r.uses_state = self.current_route_uses_state;
+        // Conservative static-metadata formula: if any of these are true, the
+        // route handler (or its middleware/providers) may read the request body.
+        // When false, handle_fast skips Limited::new(...).collect() entirely.
+        r.uses_body = r.body_type.is_some()
+            || !r.handler.params.is_empty()
+            || !r.middleware_chain.is_empty()
+            || r.upload_config.is_some()
+            || !r.providers.is_empty();
+        // `req` map is needed only when the handler accepts `(req)`, or
+        // middleware / providers are present (they always receive `req`).
+        r.uses_req = !r.handler.params.is_empty()
+            || !r.middleware_chain.is_empty()
+            || !r.providers.is_empty();
+        // Query string parsing is needed for named ?param bindings or req map.
+        r.uses_query = !r.query_params.is_empty() || r.uses_req;
+        // Header/cookie iteration is needed for typed injections or req map.
+        r.uses_headers = r.headers_type.is_some() || r.uses_req;
+        r.uses_cookies = r.cookies_type.is_some() || r.uses_req;
 
         self.in_route = false;
         self.in_sse_route = false;
@@ -2705,6 +2716,8 @@ impl AstPass for Resolver {
     }
 
     fn on_ws_route_start(&mut self, ws: &WsRouteDecl) -> Result<(), Self::Err> {
+        self.in_route = true;
+        self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         // Inject ctx param, socket, path params, query params as known names
         if let Some(ref ctx) = ws.ctx_param {
@@ -2721,7 +2734,10 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_ws_route_end(&mut self) -> Result<(), Self::Err> {
+    fn on_ws_route_end(&mut self, ws: &mut WsRouteDecl) -> Result<(), Self::Err> {
+        ws.uses_state = self.current_route_uses_state;
+        self.in_route = false;
+        self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         Ok(())
     }
@@ -2795,10 +2811,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_resource_stop_start(
-        &mut self,
-        stop: &ResourceStopBlock,
-    ) -> Result<(), Self::Err> {
+    fn on_resource_stop_start(&mut self, stop: &ResourceStopBlock) -> Result<(), Self::Err> {
         self.in_function = true;
         self.next_slot = 0;
         self.begin_scope();
@@ -2871,11 +2884,7 @@ impl AstPass for Resolver {
         Ok(())
     }
 
-    fn on_store_fn_start(
-        &mut self,
-        span: Span,
-        params: &[Param],
-    ) -> Result<(), Self::Err> {
+    fn on_store_fn_start(&mut self, span: Span, params: &[Param]) -> Result<(), Self::Err> {
         self.in_function = true;
         self.in_store = true;
         self.next_slot = 0;

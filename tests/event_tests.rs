@@ -7,8 +7,8 @@ use ryo::compiler::resolver::Resolver;
 use ryo::runtime::exec::Executor;
 use ryo::runtime::functions::build_registry;
 use ryo::runtime::value::{Value, ValueKind};
+use ryo::server::http::{execute_route, string_to_method};
 use ryo::server::routes::Router;
-use ryo::server::server::{execute_route, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS

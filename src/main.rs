@@ -13,7 +13,7 @@ use std::{
 use colored::*;
 use ryo::compiler::{ast, fmt, lexer, loader, optimize, parser, pretty, resolver};
 use ryo::core::{diagnostic, error};
-use ryo::server::{routes, server as http_server, tls as http_tls};
+use ryo::server::{http as http_server, routes, tls as http_tls};
 
 #[derive(Parser)]
 #[command(name = "ryo")]

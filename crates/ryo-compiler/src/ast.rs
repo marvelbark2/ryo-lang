@@ -1106,6 +1106,26 @@ pub struct RouteDecl {
     /// Set by the resolver: true if this route's handler (or any function it
     /// transitively calls) references a server `state { }` variable.
     pub uses_state: bool,
+    /// Set by the resolver: true if this route may read the request body
+    /// (typed `body: T` injection, bare `(req)` param, middleware, provider,
+    /// or upload config).  When false, `handle_fast` skips body collection.
+    pub uses_body: bool,
+    /// Set by the resolver: true if the handler, any middleware, or any provider
+    /// in this route's chain accepts a `req` parameter.  When false,
+    /// `execute_route_fast` skips the expensive `build_request_value()` map.
+    pub uses_req: bool,
+    /// Set by the resolver: true if the query string needs to be parsed for
+    /// this route (named `?param` bindings declared, or `uses_req` is set).
+    /// When false, `parse_query()` is skipped entirely.
+    pub uses_query: bool,
+    /// Set by the resolver: true if request headers need to be iterated for
+    /// this route (typed `headers: T` injection or `uses_req` is set).
+    /// When false, header iteration is skipped on both fast and SSE paths.
+    pub uses_headers: bool,
+    /// Set by the resolver: true if request cookies need to be parsed for
+    /// this route (typed `cookies: T` injection or `uses_req` is set).
+    /// When false, cookie header parsing is skipped entirely.
+    pub uses_cookies: bool,
     /// When true (`get prebuilt "/..." { ... }`), the route handler is
     /// evaluated once at startup and the response bytes are cached.
     pub prebuilt: bool,
@@ -1222,6 +1242,9 @@ pub struct WsRouteDecl {
     pub upgrade: Option<WsUpgradeBlock>,
     pub handlers: Vec<WsEventHandler>,
     pub cleanup: Option<Block>,
+    /// Set by the resolver: true if this route's upgrade/handler/cleanup
+    /// blocks or any transitively-called function reference server state.
+    pub uses_state: bool,
     /// Host targets inherited from the enclosing `server` declaration.
     /// Empty when this route belongs to the fallback server.
     pub host_targets: Vec<String>,

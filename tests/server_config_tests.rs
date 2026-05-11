@@ -3,7 +3,7 @@ use common::*;
 
 use ryo::compiler::lexer::lex_all;
 use ryo::compiler::parser::Parser;
-use ryo::server::server::resolve_listen_addr;
+use ryo::server::http::resolve_listen_addr;
 
 #[test]
 fn server_config_block_parses_into_server_decl() {

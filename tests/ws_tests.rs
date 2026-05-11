@@ -2,6 +2,7 @@ mod common;
 use common::*;
 
 use futures_util::SinkExt;
+use futures_util::future::join_all;
 use tokio_tungstenite::tungstenite::Message;
 
 // ── WebSocket tests ───────────────────────────────────────────────────────────
@@ -91,6 +92,57 @@ async fn live_server_websocket_room_broadcasts_to_all_members() {
 
         alice.close(None).await.expect("close alice websocket");
         bob.close(None).await.expect("close bob websocket");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_server_websocket_store_counter_barrier_serializes_open_actions() {
+    let src = r#"
+        store ClientCounter {
+            let remaining = 32
+
+            action connected() {
+                remaining = remaining - 1
+                return remaining
+            }
+        }
+
+        server {
+            state {
+                clients = ClientCounter()
+            }
+
+            ws "/?name" (ctx) {
+                on open {
+                    socket.join("room")
+                    let remaining = state.clients.connected()
+
+                    if remaining == 0 {
+                        socket.broadcast_all("room", "ready")
+                    }
+                }
+            }
+        }
+    "#;
+
+    with_server(src, true, |addr| async move {
+        let connects = (0..32).map(|i| async move {
+            let url = format!("ws://127.0.0.1:{}/?name={i}", addr.port());
+            tokio_tungstenite::connect_async(url)
+                .await
+                .expect("connect websocket")
+                .0
+        });
+
+        let mut sockets = join_all(connects).await;
+        for socket in &mut sockets {
+            assert_eq!(recv_ws_text(socket).await, "ready");
+        }
+
+        for socket in &mut sockets {
+            socket.close(None).await.expect("close websocket");
+        }
     })
     .await;
 }

@@ -927,8 +927,9 @@ impl Clone for ResourceDef {
 }
 
 /// A store instance: shared across worker threads via `Arc`.
-/// The inner state is protected by a real `std::sync::Mutex` (not GcCell)
-/// because stores are accessed from multiple OS threads concurrently.
+/// Store method dispatch is serialized by `op_lock`; the state map itself is
+/// protected by a real `std::sync::Mutex` because stores are accessed from
+/// multiple OS threads concurrently.
 #[derive(Debug, Clone)]
 pub struct StoreHandle {
     pub inner: Arc<StoreInner>,
@@ -937,6 +938,8 @@ pub struct StoreHandle {
 /// The shared interior of a store: private state + reference to the AST.
 pub struct StoreInner {
     pub name: String,
+    /// Serializes query/action execution so store state updates are linearizable.
+    pub op_lock: tokio::sync::Mutex<()>,
     /// The private state variables, protected by Mutex for cross-thread access.
     pub state: Mutex<HashMap<String, Value>>,
     /// The full store declaration (queries, actions, state_vars for name lookup).

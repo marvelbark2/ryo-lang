@@ -7,10 +7,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 
-use ryo_compiler::ast::{
-    UPLOAD_DEFAULT_MAX_FIELD_SIZE, UPLOAD_DEFAULT_MAX_FIELDS, UPLOAD_DEFAULT_MAX_FILE_SIZE,
-    UPLOAD_DEFAULT_MAX_FILES, UPLOAD_DEFAULT_MAX_TOTAL_SIZE, UPLOAD_SPILL_THRESHOLD, UploadConfig,
-};
+use ryo_compiler::ast::{UPLOAD_SPILL_THRESHOLD, UploadConfig};
 use ryo_value::value::{UploadData, UploadSource, Value};
 
 /// A parsed multipart part — either a file or a text field.
@@ -142,24 +139,13 @@ pub fn parse_multipart(
     let delimiter = format!("--{}", boundary);
     let end_delimiter = format!("--{}--", boundary);
 
-    // Defaults from spec §6 — also applied when the route omits `upload { ... }`
-    // entirely (roadmap #64). Every request has a file/field/size cap.
-    let max_files = config
-        .and_then(|c| c.max_files)
-        .unwrap_or(UPLOAD_DEFAULT_MAX_FILES);
-    let max_file_size = config
-        .and_then(|c| c.max_file_size)
-        .unwrap_or(UPLOAD_DEFAULT_MAX_FILE_SIZE);
-    let max_total_size = config
-        .and_then(|c| c.max_total_size)
-        .unwrap_or(UPLOAD_DEFAULT_MAX_TOTAL_SIZE);
-    let max_fields = UPLOAD_DEFAULT_MAX_FIELDS;
-    let max_field_size = UPLOAD_DEFAULT_MAX_FIELD_SIZE;
+    let max_files = config.and_then(|c| c.max_files);
+    let max_file_size = config.and_then(|c| c.max_file_size);
+    let max_total_size = config.and_then(|c| c.max_total_size);
 
     let parts = split_multipart_parts(body, &delimiter, &end_delimiter)?;
 
     let mut file_count = 0usize;
-    let mut field_count = 0usize;
     let mut total_file_size = 0usize;
     let mut files: HashMap<Arc<str>, Vec<Value>> = HashMap::new();
     let mut form: HashMap<Arc<str>, Value> = HashMap::new();
@@ -170,11 +156,15 @@ pub fn parse_multipart(
 
         if parsed.is_file {
             file_count += 1;
-            if file_count > max_files {
+            if let Some(max_files) = max_files
+                && file_count > max_files
+            {
                 return Err(MultipartError::bad_request("too_many_files"));
             }
 
-            if parsed.data.len() > max_file_size {
+            if let Some(max_file_size) = max_file_size
+                && parsed.data.len() > max_file_size
+            {
                 return Err(MultipartError::too_large_field(
                     "file_too_large",
                     &parsed.field_name,
@@ -182,7 +172,9 @@ pub fn parse_multipart(
             }
 
             total_file_size += parsed.data.len();
-            if total_file_size > max_total_size {
+            if let Some(max_total_size) = max_total_size
+                && total_file_size > max_total_size
+            {
                 return Err(MultipartError::too_large("body_too_large"));
             }
 
@@ -284,18 +276,6 @@ pub fn parse_multipart(
             let key = Arc::<str>::from(parsed.field_name.as_str());
             files.entry(key).or_default().push(Value::upload(upload));
         } else {
-            // Text field — also bounded, so a hostile client can't stream
-            // megabytes of `name="x"` text fields inside the body budget.
-            field_count += 1;
-            if field_count > max_fields {
-                return Err(MultipartError::bad_request("too_many_fields"));
-            }
-            if parsed.data.len() > max_field_size {
-                return Err(MultipartError::too_large_field(
-                    "field_too_large",
-                    &parsed.field_name,
-                ));
-            }
             let text = String::from_utf8_lossy(&parsed.data).to_string();
             let key = Arc::<str>::from(parsed.field_name.as_str());
             form.insert(key, Value::str(&text));

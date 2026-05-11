@@ -1,4 +1,5 @@
 use hyper::http::Method;
+use serde::Serialize;
 use serde_json::{Map, Value as JsonValue, json};
 
 use crate::query;
@@ -18,6 +19,27 @@ pub const MAX_GET_VARIABLES_BYTES: usize = 8 * 1024; // 8 KiB
 
 /// Maximum nesting depth allowed for a request JSON body.
 pub const MAX_JSON_DEPTH: usize = 32;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct GraphqlHttpLimits {
+    pub max_batch_size: Option<usize>,
+    pub max_body_bytes: Option<usize>,
+    pub max_get_query_bytes: Option<usize>,
+    pub max_get_variables_bytes: Option<usize>,
+    pub max_json_depth: Option<usize>,
+}
+
+impl GraphqlHttpLimits {
+    pub fn legacy_defaults() -> Self {
+        Self {
+            max_batch_size: Some(MAX_BATCH_SIZE),
+            max_body_bytes: Some(MAX_BODY_BYTES),
+            max_get_query_bytes: Some(MAX_GET_QUERY_BYTES),
+            max_get_variables_bytes: Some(MAX_GET_VARIABLES_BYTES),
+            max_json_depth: Some(MAX_JSON_DEPTH),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphqlHttpRequest {
@@ -128,8 +150,24 @@ pub fn parse_http_requests(
     content_type: Option<&str>,
     body_bytes: &[u8],
 ) -> Result<Vec<GraphqlHttpRequest>, GraphqlHttpError> {
+    parse_http_requests_with_limits(
+        method,
+        query_string,
+        content_type,
+        body_bytes,
+        &GraphqlHttpLimits::default(),
+    )
+}
+
+pub fn parse_http_requests_with_limits(
+    method: &Method,
+    query_string: Option<&str>,
+    content_type: Option<&str>,
+    body_bytes: &[u8],
+    limits: &GraphqlHttpLimits,
+) -> Result<Vec<GraphqlHttpRequest>, GraphqlHttpError> {
     if *method == Method::GET {
-        return parse_get_request(query_string);
+        return parse_get_request(query_string, limits);
     }
 
     if *method != Method::POST {
@@ -138,10 +176,12 @@ pub fn parse_http_requests(
         ));
     }
 
-    if body_bytes.len() > MAX_BODY_BYTES {
+    if let Some(max_body_bytes) = limits.max_body_bytes
+        && body_bytes.len() > max_body_bytes
+    {
         return Err(GraphqlHttpError::payload_too_large(format!(
             "GraphQL request body exceeds {} bytes",
-            MAX_BODY_BYTES
+            max_body_bytes
         )));
     }
 
@@ -166,10 +206,12 @@ pub fn parse_http_requests(
     let body: JsonValue = serde_json::from_slice(body_bytes)
         .map_err(|e| GraphqlHttpError::parse_failed(format!("Invalid JSON body: {e}")))?;
 
-    if json_depth(&body) > MAX_JSON_DEPTH {
+    if let Some(max_json_depth) = limits.max_json_depth
+        && json_depth(&body) > max_json_depth
+    {
         return Err(GraphqlHttpError::parse_failed(format!(
             "GraphQL JSON body exceeds maximum depth of {}",
-            MAX_JSON_DEPTH
+            max_json_depth
         )));
     }
 
@@ -181,10 +223,12 @@ pub fn parse_http_requests(
                     "GraphQL batch request cannot be empty",
                 ));
             }
-            if items.len() > MAX_BATCH_SIZE {
+            if let Some(max_batch_size) = limits.max_batch_size
+                && items.len() > max_batch_size
+            {
                 return Err(GraphqlHttpError::payload_too_large(format!(
                     "GraphQL batch request exceeds maximum size of {}",
-                    MAX_BATCH_SIZE
+                    max_batch_size
                 )));
             }
             let mut out = Vec::with_capacity(items.len());
@@ -310,9 +354,13 @@ fn build_not_implemented_extensions(request_id: Option<&str>, trace_id: Option<&
 
 fn parse_get_request(
     query_string: Option<&str>,
+    limits: &GraphqlHttpLimits,
 ) -> Result<Vec<GraphqlHttpRequest>, GraphqlHttpError> {
     let raw_qs = query_string.unwrap_or_default();
-    if raw_qs.len() > MAX_GET_QUERY_BYTES + MAX_GET_VARIABLES_BYTES + 256 {
+    if let (Some(max_query), Some(max_variables)) =
+        (limits.max_get_query_bytes, limits.max_get_variables_bytes)
+        && raw_qs.len() > max_query + max_variables + 256
+    {
         return Err(GraphqlHttpError::payload_too_large(
             "GraphQL GET query string is too large",
         ));
@@ -334,10 +382,12 @@ fn parse_get_request(
         ));
     }
 
-    if query.len() > MAX_GET_QUERY_BYTES {
+    if let Some(max_query) = limits.max_get_query_bytes
+        && query.len() > max_query
+    {
         return Err(GraphqlHttpError::payload_too_large(format!(
             "GraphQL GET 'query' exceeds {} bytes",
-            MAX_GET_QUERY_BYTES
+            max_query
         )));
     }
 
@@ -355,14 +405,16 @@ fn parse_get_request(
 
     let variables_raw = params.get("variables").map(String::as_str);
     if let Some(v) = variables_raw {
-        if v.len() > MAX_GET_VARIABLES_BYTES {
+        if let Some(max_variables) = limits.max_get_variables_bytes
+            && v.len() > max_variables
+        {
             return Err(GraphqlHttpError::payload_too_large(format!(
                 "GraphQL GET 'variables' exceeds {} bytes",
-                MAX_GET_VARIABLES_BYTES
+                max_variables
             )));
         }
     }
-    let variables = parse_variables_from_query_param(variables_raw)?;
+    let variables = parse_variables_from_query_param(variables_raw, limits)?;
 
     Ok(vec![GraphqlHttpRequest {
         query: query.to_string(),
@@ -416,6 +468,7 @@ fn parse_single_request_map(
 
 fn parse_variables_from_query_param(
     raw: Option<&str>,
+    limits: &GraphqlHttpLimits,
 ) -> Result<Option<Map<String, JsonValue>>, GraphqlHttpError> {
     let Some(raw) = raw else {
         return Ok(None);
@@ -429,10 +482,12 @@ fn parse_variables_from_query_param(
         GraphqlHttpError::parse_failed(format!("Invalid variables JSON in query string: {e}"))
     })?;
 
-    if json_depth(&parsed) > MAX_JSON_DEPTH {
+    if let Some(max_json_depth) = limits.max_json_depth
+        && json_depth(&parsed) > max_json_depth
+    {
         return Err(GraphqlHttpError::parse_failed(format!(
             "GraphQL GET 'variables' exceeds maximum JSON depth of {}",
-            MAX_JSON_DEPTH
+            max_json_depth
         )));
     }
 
@@ -562,6 +617,21 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn parse_with_legacy_limits(
+        method: &Method,
+        query_string: Option<&str>,
+        content_type: Option<&str>,
+        body_bytes: &[u8],
+    ) -> Result<Vec<GraphqlHttpRequest>, GraphqlHttpError> {
+        parse_http_requests_with_limits(
+            method,
+            query_string,
+            content_type,
+            body_bytes,
+            &GraphqlHttpLimits::legacy_defaults(),
+        )
+    }
+
     #[test]
     fn parse_post_single_request() {
         let body = json!({
@@ -667,7 +737,7 @@ mod tests {
             entries.push(json!({"query": "{a}"}));
         }
         let body = JsonValue::Array(entries).to_string();
-        let err = parse_http_requests(
+        let err = parse_with_legacy_limits(
             &Method::POST,
             None,
             Some("application/json"),
@@ -681,7 +751,7 @@ mod tests {
     fn parse_post_rejects_oversized_body() {
         let big_query = "query { x".repeat(200_000) + "}";
         let body = json!({ "query": big_query }).to_string();
-        let err = parse_http_requests(
+        let err = parse_with_legacy_limits(
             &Method::POST,
             None,
             Some("application/json"),
@@ -698,7 +768,7 @@ mod tests {
             deep = JsonValue::Array(vec![deep]);
         }
         let body = json!({ "query": "{a}", "variables": { "v": deep } }).to_string();
-        let err = parse_http_requests(
+        let err = parse_with_legacy_limits(
             &Method::POST,
             None,
             Some("application/json"),

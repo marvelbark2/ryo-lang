@@ -5036,28 +5036,21 @@ impl Parser {
                             match key.as_str() {
                                 "timeout" => {
                                     if let Some(_prev) = timeout_span {
-                                        return Err(
-                                            self.dup_attribute_error(kspan, "timeout")
-                                        );
+                                        return Err(self.dup_attribute_error(kspan, "timeout"));
                                     }
                                     timeout_ms = Some(self.parse_duration_value("timeout")?);
                                     timeout_span = Some(kspan);
                                 }
                                 "max_body" => {
                                     if let Some(_prev) = max_body_span {
-                                        return Err(
-                                            self.dup_attribute_error(kspan, "max_body")
-                                        );
+                                        return Err(self.dup_attribute_error(kspan, "max_body"));
                                     }
                                     max_body_size = Some(self.parse_size_value("max_body")?);
                                     max_body_span = Some(kspan);
                                 }
                                 "rate_limit" => {
                                     if rate_limit.is_some() {
-                                        return Err(self.dup_attribute_error(
-                                            kspan,
-                                            "rate_limit",
-                                        ));
+                                        return Err(self.dup_attribute_error(kspan, "rate_limit"));
                                     }
                                     match self.peek().kind.clone() {
                                         TokenKind::Number(v) => {
@@ -5195,9 +5188,7 @@ impl Parser {
                                 }
                                 "upload" => {
                                     if upload_config.is_some() {
-                                        return Err(
-                                            self.dup_attribute_error(kspan, "upload")
-                                        );
+                                        return Err(self.dup_attribute_error(kspan, "upload"));
                                     }
                                     self.expect(&TokenKind::LBrace, "Expected '{' after upload")?;
                                     let mut ucfg = crate::ast::UploadConfig::default();
@@ -5387,6 +5378,11 @@ impl Parser {
             path_params: params,
             query_params,
             uses_state: false,
+            uses_body: false,    // populated by resolver
+            uses_req: false,     // populated by resolver
+            uses_query: false,   // populated by resolver
+            uses_headers: false, // populated by resolver
+            uses_cookies: false, // populated by resolver
             prebuilt,
             sse,
             heartbeat_ms,
@@ -5883,6 +5879,7 @@ impl Parser {
             upgrade,
             handlers,
             cleanup,
+            uses_state: false,
             host_targets: Vec::new(),
             fallback_host: false,
         })
