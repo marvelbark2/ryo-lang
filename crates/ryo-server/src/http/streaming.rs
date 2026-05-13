@@ -1,4 +1,10 @@
-use std::{convert::Infallible, sync::Arc};
+use std::{
+    convert::Infallible,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, StreamBody};
@@ -12,12 +18,35 @@ use ryo_runtime::event_bus::EventBus;
 use ryo_value::value::Value;
 
 use super::body::*;
+use super::connection::DisconnectWatcher;
 use super::context::*;
 use super::response::*;
 use super::routing::*;
 use super::validation::*;
 
 use crate::routes::RouteMatch;
+
+struct CancelOnDrop {
+    flag: Option<Arc<AtomicBool>>,
+}
+
+impl CancelOnDrop {
+    fn new(flag: Option<Arc<AtomicBool>>) -> Self {
+        Self { flag }
+    }
+
+    fn disarm(&mut self) {
+        self.flag = None;
+    }
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(flag) = &self.flag {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
 
 pub async fn handle_raw_prebuilt_connection(
     stream: &mut tokio::net::TcpStream,
@@ -100,6 +129,8 @@ pub async fn handle_streaming(
     method_h: Method,
     query: Option<String>,
     body_value: Value,
+    client_disconnect: Option<ClientDisconnectFlag>,
+    disconnect_watcher: Option<DisconnectWatcher>,
 ) -> Response<HttpBody> {
     use ryo_runtime::exec::{send_to_value, value_to_send};
 
@@ -108,6 +139,8 @@ pub async fn handle_streaming(
 
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
     let (result_tx, result_rx) = tokio::sync::oneshot::channel::<ImmediateResponse>();
+    let mut cancel_on_drop =
+        CancelOnDrop::new(client_disconnect.as_ref().map(|flag| flag.0.clone()));
 
     let ctx = Arc::clone(ctx);
     let event_bus = event_bus.clone();
@@ -118,6 +151,10 @@ pub async fn handle_streaming(
             .build()
             .unwrap();
         rt.block_on(async move {
+            let _disconnect_watch = match (&client_disconnect, &disconnect_watcher) {
+                (Some(flag), Some(watcher)) => Some(watcher.watch_until_drop(flag.0.clone())),
+                _ => None,
+            };
             let body = send_to_value(&send_body);
 
             let method = to_http_method(&method_h);
@@ -164,6 +201,7 @@ pub async fn handle_streaming(
                 ctx.resolutions.clone(),
                 ctx.call_resolutions.clone(),
             );
+            exec.set_cancel_flag(client_disconnect.as_ref().map(|flag| flag.0.clone()));
 
             exec.define_module_bindings(&ctx.program.module_bindings);
 
@@ -278,7 +316,17 @@ pub async fn handle_streaming(
                     }
                 }
                 Err(e) => {
-                    let _ = result_tx.send(ImmediateResponse::error(e.to_string()));
+                    let response = if e == "__CLIENT_CLOSED__" {
+                        ImmediateResponse {
+                            status: 499,
+                            content_type: "text/plain; charset=utf-8",
+                            body: "Client Closed Request".into(),
+                            location: None,
+                        }
+                    } else {
+                        ImmediateResponse::error(e.to_string())
+                    };
+                    let _ = result_tx.send(response);
                 }
             }
         });
@@ -289,14 +337,20 @@ pub async fn handle_streaming(
     match first_chunk {
         Some(chunk) => {
             let body_stream = futures_util::stream::unfold(
-                (Some(chunk), chunk_rx),
-                |(buffered, mut rx)| async move {
+                (Some(chunk), chunk_rx, cancel_on_drop),
+                |(buffered, mut rx, guard)| async move {
                     if let Some(c) = buffered {
-                        Some((Ok::<_, Infallible>(Frame::data(Bytes::from(c))), (None, rx)))
+                        Some((
+                            Ok::<_, Infallible>(Frame::data(Bytes::from(c))),
+                            (None, rx, guard),
+                        ))
                     } else {
-                        rx.recv()
-                            .await
-                            .map(|c| (Ok::<_, Infallible>(Frame::data(Bytes::from(c))), (None, rx)))
+                        rx.recv().await.map(|c| {
+                            (
+                                Ok::<_, Infallible>(Frame::data(Bytes::from(c))),
+                                (None, rx, guard),
+                            )
+                        })
                     }
                 },
             );
@@ -307,7 +361,10 @@ pub async fn handle_streaming(
                 .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Streaming error"))))
         }
         None => match result_rx.await {
-            Ok(imm) => imm.into_response(),
+            Ok(imm) => {
+                cancel_on_drop.disarm();
+                imm.into_response()
+            }
             Err(_) => {
                 eprintln!("[ryo] 500 — route execution channel dropped unexpectedly");
                 text_response(StatusCode::INTERNAL_SERVER_ERROR, "Route execution failed")

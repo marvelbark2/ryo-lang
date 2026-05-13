@@ -710,6 +710,7 @@ impl<'a> Formatter<'a> {
             }
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -718,6 +719,10 @@ impl<'a> Formatter<'a> {
                 self.with_indent(|this| {
                     this.line("Variable")?;
                     this.with_indent(|this| this.expr(variable))?;
+                    if let Some(index_variable) = index_variable {
+                        this.line("IndexVariable")?;
+                        this.with_indent(|this| this.expr(index_variable))?;
+                    }
                     this.line("Iterable")?;
                     this.with_indent(|this| this.expr(iterable))?;
                     this.line("Body")?;

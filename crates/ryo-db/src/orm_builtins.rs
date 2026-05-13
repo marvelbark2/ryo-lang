@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use crate::orm::sql;
 use crate::orm::{self, Condition, QueryBuilderState};
 use crate::sqlite as sqlite_builtins;
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, StructInstance, Value};
+use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, StructInstance, Value};
 
 // ── Thread-local ORM statement cache ──────────────────────────
 //
@@ -85,9 +85,13 @@ fn make_param_list(params: &[Value]) -> Value {
 /// Convert a row map into a StructInstance with the given type name.
 fn row_to_struct(type_name: &str, row: &Value) -> Value {
     if let Some(guard) = row.as_map() {
+        let mut fields = RyoMap::with_capacity(guard.len());
+        for (k, v) in guard.iter() {
+            fields.insert_new(k.clone(), v.clone());
+        }
         let inst = StructInstance {
             type_name: type_name.to_string(),
-            fields: GcCell::new(guard.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+            fields: GcCell::new(fields),
         };
         Value::struct_instance(inst)
     } else {

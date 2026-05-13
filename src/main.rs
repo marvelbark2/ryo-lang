@@ -1144,6 +1144,24 @@ fn build_binary(
         aot_output.total_routes
     );
 
+    let (flat_res, flat_call) = resolver.build_flat_arrays();
+    let prebuilt_responses = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(
+            ryo::server::http::build_prebuilt_response_specs(
+                &program,
+                funcs.clone(),
+                flat_res,
+                flat_call,
+            ),
+        )
+    });
+    if !prebuilt_responses.is_empty() {
+        println!(
+            "   Prebuilt   {} response(s) embedded",
+            prebuilt_responses.len()
+        );
+    }
+
     // Create a temp directory for intermediate files.
     let tmpdir = std::env::temp_dir().join(format!("ryo_build_{}", std::process::id()));
     std::fs::create_dir_all(&tmpdir).unwrap_or_else(|e| {
@@ -1170,9 +1188,16 @@ fn build_binary(
         }
     }
     let imports_json = serde_json::to_string(&imports_map).unwrap_or_else(|_| "{}".to_string());
+    let prebuilt_json =
+        serde_json::to_string(&prebuilt_responses).unwrap_or_else(|_| "[]".to_string());
 
     // Generate entry.c
-    let entry_source = generate_entry_c(&main_source, &imports_json, &aot_output.compiled);
+    let entry_source = generate_entry_c(
+        &main_source,
+        &imports_json,
+        &prebuilt_json,
+        &aot_output.compiled,
+    );
     if let Err(e) = std::fs::write(&entry_c, &entry_source) {
         eprintln!("error: cannot write entry.c: {e}");
         std::process::exit(1);
@@ -1205,7 +1230,7 @@ fn build_binary(
     let lib_path = find_libryo().unwrap_or_else(|| {
         eprintln!("error: cannot find libryo.a");
         eprintln!("  Build it first with: cargo build --release");
-        eprintln!("  Or set RYOLIB=/path/to/dir/containing/libryo.a");
+        eprintln!("  Or set RYOLIB=/path/to/libryo.a or /path/to/dir");
         let _ = std::fs::remove_dir_all(&tmpdir);
         std::process::exit(1);
     });
@@ -1231,13 +1256,14 @@ fn build_binary(
             "-framework",
             "SystemConfiguration",
             "-liconv",
+            "-lz",
             "-lm",
             "-lresolv",
         ]);
     }
     #[cfg(target_os = "linux")]
     {
-        link_cmd.args(["-lpthread", "-ldl", "-lm", "-lgcc_s"]);
+        link_cmd.args(["-lz", "-lpthread", "-ldl", "-lm", "-lgcc_s"]);
     }
 
     let link_status = link_cmd.status();
@@ -1266,6 +1292,7 @@ fn build_binary(
 fn generate_entry_c(
     source: &str,
     imports_json: &str,
+    prebuilt_json: &str,
     compiled_routes: &[ryo::runtime::jit::aot::CompiledRoute],
 ) -> String {
     let mut c = String::new();
@@ -1298,6 +1325,20 @@ fn generate_entry_c(
     c.push_str(&format!(
         "static const unsigned long _imports_len = {};\n\n",
         imports_json.len()
+    ));
+
+    // Embed build-time prebuilt response specs as JSON.
+    c.push_str("static const unsigned char _prebuilt[] = {");
+    for (i, b) in prebuilt_json.as_bytes().iter().enumerate() {
+        if i % 16 == 0 {
+            c.push_str("\n  ");
+        }
+        c.push_str(&format!("0x{b:02x},"));
+    }
+    c.push_str("\n};\n");
+    c.push_str(&format!(
+        "static const unsigned long _prebuilt_len = {};\n\n",
+        prebuilt_json.len()
     ));
 
     // Declare AOT route symbols.
@@ -1334,22 +1375,26 @@ fn generate_entry_c(
     c.push_str("extern int ryo_boot(\n");
     c.push_str("    const unsigned char* src, unsigned long src_len,\n");
     c.push_str("    const unsigned char* imports, unsigned long imports_len,\n");
+    c.push_str("    const unsigned char* prebuilt, unsigned long prebuilt_len,\n");
     c.push_str("    unsigned short port,\n");
+    c.push_str("    int verbose,\n");
     c.push_str("    const struct ryo_aot_entry* routes, unsigned long route_count\n");
     c.push_str(");\n\n");
 
     // main()
     c.push_str("int main(int argc, char** argv) {\n");
     c.push_str("    unsigned short port = 8080;\n");
+    c.push_str("    int verbose = 0;\n");
     c.push_str("    const char* pe = getenv(\"PORT\");\n");
     c.push_str("    if (pe) port = (unsigned short)atoi(pe);\n");
     c.push_str("    for (int i = 1; i < argc; i++) {\n");
     c.push_str("        if (strcmp(argv[i], \"--port\") == 0 && i+1 < argc) {\n");
     c.push_str("            port = (unsigned short)atoi(argv[++i]);\n");
-    c.push_str("            break;\n");
+    c.push_str("        } else if (strcmp(argv[i], \"--verbose\") == 0 || strcmp(argv[i], \"--debug\") == 0) {\n");
+    c.push_str("            verbose = 1;\n");
     c.push_str("        }\n");
     c.push_str("    }\n");
-    c.push_str("    return ryo_boot(_source, _source_len, _imports, _imports_len, port, _routes, _routes_count);\n");
+    c.push_str("    return ryo_boot(_source, _source_len, _imports, _imports_len, _prebuilt, _prebuilt_len, port, verbose, _routes, _routes_count);\n");
     c.push_str("}\n");
 
     c
@@ -1386,10 +1431,14 @@ fn platform_cc_flags() -> Vec<String> {
 /// Search for libryo.a in standard locations.
 fn find_libryo() -> Option<std::path::PathBuf> {
     // 1. RYOLIB env var
-    if let Ok(dir) = std::env::var("RYOLIB") {
-        let p = std::path::PathBuf::from(&dir).join("libryo.a");
-        if p.exists() {
-            return Some(p);
+    if let Ok(value) = std::env::var("RYOLIB") {
+        let path = std::path::PathBuf::from(&value);
+        if path.is_file() {
+            return Some(path);
+        }
+        let lib = path.join("libryo.a");
+        if lib.exists() {
+            return Some(lib);
         }
     }
 

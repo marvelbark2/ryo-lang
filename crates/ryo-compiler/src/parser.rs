@@ -1779,7 +1779,7 @@ impl Parser {
     }
 
     /// Parse a type annotation keyword: str | string | int | float | num | number |
-    /// bool | boolean | [type] | list | map | any | TypeName | StructName
+    /// bool | boolean | bytes | [type] | list | map | any | upload | TypeName | StructName
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, ParseError> {
         if self.match_kind(&TokenKind::LBracket) {
             let inner = self.parse_type_annotation()?;
@@ -1794,6 +1794,7 @@ impl Parser {
             "float" => Ok(TypeAnnotation::Float),
             "num" | "number" => Ok(TypeAnnotation::Num),
             "bool" | "boolean" => Ok(TypeAnnotation::Bool),
+            "bytes" => Ok(TypeAnnotation::Bytes),
             "list" => Ok(TypeAnnotation::List),
             "map" | "object" => Ok(TypeAnnotation::Map),
             "any" => Ok(TypeAnnotation::Any),
@@ -1811,7 +1812,7 @@ impl Parser {
                     Ok(TypeAnnotation::Struct(other.to_string()))
                 } else {
                     Err(self.error(&format!(
-                        "Unknown type '{}'. Expected: str, string, int, float, num, number, bool, boolean, list, map, any, [type], or a declared type",
+                        "Unknown type '{}'. Expected: str, string, int, float, num, number, bool, boolean, bytes, list, map, any, upload, [type], or a declared type",
                         other
                     )))
                 }
@@ -6449,15 +6450,21 @@ impl Parser {
         let start = self.expect(&TokenKind::KwFor, "Expected 'for'")?.span;
 
         let (span, variable) = self.expect_ident()?;
+        let ident_expr = self.mk_expr(span, ExprKind::Ident(variable.clone()));
+        let index_variable = if self.match_kind(&TokenKind::Comma) {
+            let (index_span, index_name) = self.expect_ident()?;
+            Some(self.mk_expr(index_span, ExprKind::Ident(index_name)))
+        } else {
+            None
+        };
         self.expect(&TokenKind::KwIn, "Expected 'in' in for loop")?;
         let iterable = self.parse_expr(0)?;
         let body = self.parse_block()?;
 
-        let ident_expr = self.mk_expr(span, ExprKind::Ident(variable.clone()));
-
         Ok(Stmt::ForIn {
             span: Span::join(start, body.span),
             variable: ident_expr,
+            index_variable,
             iterable: Box::new(iterable),
             body,
         })

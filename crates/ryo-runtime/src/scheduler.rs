@@ -11,7 +11,7 @@ use chrono::{Datelike, Timelike, Utc};
 use tokio::time::{Duration as TokioDuration, sleep};
 
 use crate::event_bus::{EventBus, SharedExecutorState};
-use crate::exec::{Executor, PendingEvent, value_to_send};
+use crate::exec::{Executor, PendingEvent, value_to_send, with_worker_runtime};
 use ryo_compiler::ast::{Expr, ScheduleBlock, ScheduleTrigger};
 
 // ── Duration helpers ──────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ fn cron_field_matches(pattern: &str, value: u32) -> bool {
 
 // ── Emit helper ──────────────────────────────────────────────────────────────
 
-/// Evaluate `fields` lazily in a fresh blocking Executor and dispatch the
+/// Evaluate `fields` lazily in a pooled blocking Executor and dispatch the
 /// resulting event to `bus`.  No-op (with logged error) on evaluation failure.
 async fn fire_emit(
     shared: Arc<SharedExecutorState>,
@@ -100,18 +100,13 @@ async fn fire_emit(
 ) {
     let name_for_error = event_name.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("scheduler: failed to build tokio runtime");
-
-        let mut exec = Executor::new_fast(
+        let mut exec = Executor::acquire_fast(
             shared.funcs.clone(),
             shared.resolutions.clone(),
             shared.call_resolutions.clone(),
         );
 
-        rt.block_on(async {
+        let send_fields = with_worker_runtime(|rt| rt.block_on(async {
             let mut send_fields = Vec::with_capacity(fields.len());
             for (name, expr) in &fields {
                 match exec.eval_one_expr(expr).await {
@@ -125,7 +120,10 @@ async fn fire_emit(
                 }
             }
             Some(send_fields)
-        })
+        }));
+
+        exec.release();
+        send_fields
     })
     .await;
 

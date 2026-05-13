@@ -1,7 +1,7 @@
 mod common;
 use common::*;
 
-use std::fs;
+use std::{fs, time::Instant};
 
 use futures_util::future::join_all;
 use serde_json::Value as JsonValue;
@@ -251,6 +251,61 @@ async fn live_server_serializes_store_actions_under_parallel_requests() {
 
         remaining_values.sort_unstable();
         assert_eq!(remaining_values, (0..32).collect::<Vec<_>>());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_server_runs_store_queries_concurrently() {
+    let src = r#"
+        store ReadModel {
+            let count = 7
+
+            query slow_count() {
+                let i = 0
+                let total = 0
+                while i < 300_000 {
+                    total = total + i
+                    i = i + 1
+                }
+                return count
+            }
+        }
+
+        server {
+            state {
+                model = ReadModel()
+            }
+
+            get "/count" {
+                return json({ count: state.model.slow_count() })
+            }
+        }
+    "#;
+
+    with_server(src, false, |addr| async move {
+        let baseline_started = Instant::now();
+        let baseline = send_http_request(addr, "GET", "/count", &[], None).await;
+        let baseline_elapsed = baseline_started.elapsed();
+        assert_eq!(baseline.status, 200);
+
+        let started = Instant::now();
+        let requests = (0..4)
+            .map(|_| async move { send_http_request(addr, "GET", "/count", &[], None).await });
+
+        let responses = join_all(requests).await;
+        let elapsed = started.elapsed();
+
+        for response in responses {
+            assert_eq!(response.status, 200);
+            let body = serde_json::from_str::<JsonValue>(&response.body).expect("count json");
+            assert_eq!(body["count"], 7);
+        }
+
+        assert!(
+            elapsed.as_nanos() < baseline_elapsed.as_nanos() * 3,
+            "store queries should overlap; baseline={baseline_elapsed:?} concurrent={elapsed:?}"
+        );
     })
     .await;
 }

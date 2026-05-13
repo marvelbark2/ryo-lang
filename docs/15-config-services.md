@@ -88,8 +88,10 @@ cache.set(key, value, ttl_ms)         // optional TTL in milliseconds
 cache.get(key)                        // value | null
 cache.has(key)                        // bool
 cache.del(key)
-cache.keys()                          // [str]
+cache.keys()                          // [value]
 ```
+
+Cache keys accept any Ryo value. Primitive keys (`null`, `bool`, `number`, `string`, `bytes`, `duration`) compare by value. Heap/object-like keys compare by identity, so they behave more like a weak-map style key than a serialized string key.
 
 Only the `memory` driver is shipped today. Redis/Memcached drivers are planned.
 

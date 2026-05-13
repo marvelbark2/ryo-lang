@@ -2164,11 +2164,13 @@ fn can_jit_stmt(stmt: &Stmt) -> bool {
         Stmt::Break { .. } | Stmt::Continue { .. } => true,
         Stmt::ForIn {
             variable,
+            index_variable,
             iterable,
             body,
             ..
         } => {
-            matches!(variable.kind, ExprKind::Ident(_))
+            index_variable.is_none()
+                && matches!(variable.kind, ExprKind::Ident(_))
                 && can_jit_expr(&iterable.kind)
                 && can_jit_block(body)
         }

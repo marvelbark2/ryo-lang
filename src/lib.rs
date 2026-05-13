@@ -1,6 +1,9 @@
 // ── Core utilities ─────────────────────────────────────────────────────────
 pub mod core;
 
+// ── C ABI boot entry for standalone build output ──────────────────────────
+pub mod boot;
+
 // ── Compiler frontend ──────────────────────────────────────────────────────
 pub mod compiler;
 

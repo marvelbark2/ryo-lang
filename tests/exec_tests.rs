@@ -4,7 +4,12 @@ use ryo::compiler::parser::Parser;
 use ryo::compiler::resolver::Resolver;
 use ryo::runtime::exec::Executor;
 use ryo::runtime::functions::build_registry;
-use ryo::runtime::value::{Value, ValueKind};
+use ryo::runtime::value::{GcCell, ResourceDef, ResourceKind, Value, ValueKind};
+use std::collections::HashMap;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -68,6 +73,107 @@ fn eval_json(src: &str) -> String {
 /// Execute a route and expect an error
 fn run_route_err(src: &str) -> String {
     run_route(src).unwrap_err()
+}
+
+fn test_executor(src: &str) -> (Executor, ryo::compiler::ast::FnExpr) {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
+    let route = program
+        .server
+        .routes
+        .first()
+        .expect("No routes")
+        .handler
+        .clone();
+    (
+        Executor::new(
+            funcs,
+            resolver.resolutions.clone(),
+            resolver.call_resolutions.clone(),
+        ),
+        route,
+    )
+}
+
+struct DropProbe(Arc<AtomicUsize>);
+
+impl Drop for DropProbe {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn temp_test_path(name: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir()
+        .join(format!("ryo_{name}_{}_{}", std::process::id(), nanos))
+        .display()
+        .to_string()
+}
+
+#[test]
+fn executor_release_drops_request_resources() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let resource = Value::resource(ResourceDef {
+        kind: ResourceKind::File,
+        fields: GcCell::new(HashMap::new()),
+        handle: Arc::new(Mutex::new(Some(
+            Box::new(DropProbe(dropped.clone())) as Box<dyn std::any::Any + Send>
+        ))),
+    });
+
+    let (mut exec, _) = test_executor(r#"server { get "/" { return null } }"#);
+    exec.env_set("file", resource);
+    exec.release();
+
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn exec_defer_runs_after_cancelled_handler() {
+    let path = temp_test_path("defer_cancel");
+    let escaped_path = path.replace('\\', "\\\\").replace('"', "\\\"");
+    let src = format!(
+        r#"
+        server {{
+          get "/" {{
+            defer {{ __file_append_all("{escaped_path}", "deferred") }}
+            sleep(200)
+            return text("done")
+          }}
+        }}
+        "#
+    );
+
+    let (mut exec, route) = test_executor(&src);
+    let cancel = Arc::new(AtomicBool::new(false));
+    exec.set_cancel_flag(Some(cancel.clone()));
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let (result, _) = rt.block_on(async {
+        let handler = exec.execute_fn(&route);
+        let canceller = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            cancel.store(true, Ordering::SeqCst);
+        };
+        futures::join!(handler, canceller)
+    });
+
+    assert_eq!(result.unwrap_err(), "__CLIENT_CLOSED__");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "deferred");
+    let _ = std::fs::remove_file(path);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -876,6 +982,24 @@ fn exec_for_in_list() {
     )
     .unwrap();
     assert_eq!(val.as_number(), Some(15.0));
+}
+
+#[test]
+fn exec_indexed_for_in_list() {
+    let val = run_route(
+        r#"
+        fn weighted_sum(items) {
+            let total = 0
+            for item, i in items {
+                total = total + (item * i)
+            }
+            return total
+        }
+        server { get "/" { return weighted_sum([10, 20, 30]) } }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(80.0));
 }
 
 #[test]

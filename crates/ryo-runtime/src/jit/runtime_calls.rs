@@ -680,12 +680,12 @@ pub unsafe extern "C" fn rt_struct_init(
         return Value::null().to_bits();
     }
 
-    let mut fields = std::collections::HashMap::new();
+    let mut fields = ryo_value::value::RyoMap::with_capacity(count as usize);
     for i in 0..count as usize {
         let key_val = ManuallyDrop::new(Value::from_bits(unsafe { *keys_ptr.add(i) }));
         let val_val = ManuallyDrop::new(Value::from_bits(unsafe { *vals_ptr.add(i) }));
         let key_str: std::sync::Arc<str> = std::sync::Arc::from(key_val.stringify().as_str());
-        fields.insert(key_str, (*val_val).clone());
+        fields.insert_new(key_str, (*val_val).clone());
     }
 
     let val = Value::struct_instance(ryo_value::value::StructInstance {

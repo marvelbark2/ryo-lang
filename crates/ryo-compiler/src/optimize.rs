@@ -235,12 +235,18 @@ fn optimize_stmt(stmt: &mut Stmt, ctx: &mut OptCtx) {
         }
         Stmt::ForIn {
             variable,
+            index_variable,
             iterable,
             body,
             ..
         } => {
             // The iteration variable is reassigned each iteration.
             if let ExprKind::Ident(name) = &variable.kind {
+                ctx.consts.remove(name);
+            }
+            if let Some(index_variable) = index_variable
+                && let ExprKind::Ident(name) = &index_variable.kind
+            {
                 ctx.consts.remove(name);
             }
             // Also invalidate any variables assigned inside the loop body.

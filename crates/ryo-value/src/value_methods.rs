@@ -14,7 +14,60 @@
 use crate::method::{self, BytesMethod, ListMethod, MapMethod, NumberMethod, StrMethod};
 use crate::value::{RyoMap, Value};
 use base64::{Engine as _, engine::general_purpose};
+use memchr::{memchr, memchr_iter, memmem};
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+struct NumericAgg {
+    min: f64,
+    max: f64,
+    sum: f64,
+    count: u64,
+}
+
+impl NumericAgg {
+    #[inline]
+    fn new(value: f64) -> Self {
+        Self {
+            min: value,
+            max: value,
+            sum: value,
+            count: 1,
+        }
+    }
+
+    #[inline]
+    fn add(&mut self, value: f64) {
+        if value < self.min {
+            self.min = value;
+        }
+        if value > self.max {
+            self.max = value;
+        }
+        self.sum += value;
+        self.count += 1;
+    }
+}
+
+#[derive(Clone, Copy)]
+enum NumericParseMode {
+    Int,
+    Float,
+    FixedDecimal { scale: i64, output_scaled: bool },
+}
+
+struct DelimitedStatsOptions {
+    field_sep: u8,
+    record_sep: u8,
+    group_by: usize,
+    value_col: usize,
+    parse_mode: NumericParseMode,
+    strict: bool,
+    trim_cr: bool,
+    skip_header: bool,
+    groups_hint: usize,
+}
 
 /// Call `method` on `receiver` with the given `args`.
 ///
@@ -149,6 +202,12 @@ fn exec_str(s: &str, m: StrMethod, args: &[Value]) -> Result<Value, String> {
         StrMethod::Split => {
             let delim = require_str(m.name(), &args[0])?;
             Ok(Value::list(s.split(delim).map(Value::str).collect()))
+        }
+        StrMethod::SplitOnce => {
+            let delim = require_str(m.name(), &args[0])?;
+            Ok(s.split_once(delim)
+                .map(|(left, right)| Value::list(vec![Value::str(left), Value::str(right)]))
+                .unwrap_or_else(Value::null))
         }
         StrMethod::Replace => {
             let from = require_str(m.name(), &args[0])?;
@@ -387,6 +446,50 @@ fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String>
             })
         }
 
+        BytesMethod::IndexOf => {
+            let start = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(b.len())
+            } else {
+                0
+            };
+            let haystack = &b[start..];
+
+            if let Some(byte) = args[0].as_number() {
+                if !byte.is_finite() || byte.fract() != 0.0 || !(0.0..=255.0).contains(&byte) {
+                    return Err(
+                        "index_of() expects a byte number in the range 0..255 or a bytes needle"
+                            .into(),
+                    );
+                }
+
+                return Ok(match memchr(byte as u8, haystack) {
+                    Some(pos) => Value::number((start + pos) as f64),
+                    None => Value::null(),
+                });
+            }
+
+            let needle = args[0].as_bytes_val().ok_or_else(|| {
+                "index_of() expects a byte number in the range 0..255 or a bytes needle".to_string()
+            })?;
+
+            if needle.is_empty() {
+                return Ok(Value::number(start as f64));
+            }
+
+            Ok(match memmem::find(haystack, needle) {
+                Some(pos) => Value::number((start + pos) as f64),
+                None => Value::null(),
+            })
+        }
+
+        BytesMethod::DelimitedStats => {
+            let options = args[0]
+                .as_map()
+                .ok_or_else(|| "delimited_stats() expects an options map".to_string())?;
+            let options = parse_delimited_stats_options(m.name(), &options)?;
+            delimited_stats(b, &options)
+        }
+
         BytesMethod::Slice => {
             let len = b.len() as isize;
             let start = args[0].as_number().map(|n| n as isize).unwrap_or(0);
@@ -474,6 +577,347 @@ fn require_usize(method: &str, val: &Value) -> Result<usize, String> {
     val.as_number()
         .map(|n| n as usize)
         .ok_or_else(|| format!("{method}() expects a number argument"))
+}
+
+fn require_byte(method: &str, val: &Value) -> Result<u8, String> {
+    match val.as_number() {
+        Some(n) if n.is_finite() && n.fract() == 0.0 && (0.0..=255.0).contains(&n) => Ok(n as u8),
+        _ => Err(format!(
+            "{method}() expects a byte number in the range 0..255"
+        )),
+    }
+}
+
+fn parse_delimited_stats_options(
+    method: &str,
+    options: &RyoMap,
+) -> Result<DelimitedStatsOptions, String> {
+    let field_sep = option_byte(method, options, "field_sep")?
+        .or(option_byte(method, options, "separator")?)
+        .ok_or_else(|| format!("{method}() requires field_sep"))?;
+    let record_sep = option_byte(method, options, "record_sep")?
+        .or(option_byte(method, options, "line_end")?)
+        .unwrap_or(b'\n');
+    let group_by = option_usize(method, options, "group_by")?
+        .or(option_usize(method, options, "key")?)
+        .unwrap_or(0);
+    let value_col = option_usize(method, options, "value")?
+        .or(option_usize(method, options, "value_col")?)
+        .unwrap_or(1);
+    let value_type = option_str(options, "value_type").unwrap_or("float");
+    let output_scaled = option_str(options, "output") == Some("scaled");
+    let parse_mode = match value_type {
+        "int" | "integer" => NumericParseMode::Int,
+        "float" | "number" => NumericParseMode::Float,
+        "fixed" | "fixed_decimal" | "decimal" => {
+            let scale = option_i64(method, options, "scale")?
+                .ok_or_else(|| format!("{method}(): fixed_decimal requires scale"))?;
+            if scale <= 0 {
+                return Err(format!("{method}(): scale must be greater than zero"));
+            }
+            NumericParseMode::FixedDecimal {
+                scale,
+                output_scaled,
+            }
+        }
+        other => {
+            return Err(format!(
+                "{method}(): value_type must be int, float, or fixed_decimal, got {other:?}"
+            ));
+        }
+    };
+
+    Ok(DelimitedStatsOptions {
+        field_sep,
+        record_sep,
+        group_by,
+        value_col,
+        parse_mode,
+        strict: option_bool(options, "strict").unwrap_or(false),
+        trim_cr: option_bool(options, "trim_cr").unwrap_or(record_sep == b'\n'),
+        skip_header: option_bool(options, "skip_header").unwrap_or(false),
+        groups_hint: option_usize(method, options, "groups_hint")?.unwrap_or(1024),
+    })
+}
+
+fn delimited_stats(bytes: &[u8], options: &DelimitedStatsOptions) -> Result<Value, String> {
+    let mut stats: FxHashMap<Vec<u8>, NumericAgg> =
+        FxHashMap::with_capacity_and_hasher(options.groups_hint, Default::default());
+    let mut record_start = 0usize;
+    let mut record_index = 0usize;
+
+    for record_end in memchr_iter(options.record_sep, bytes).chain(std::iter::once(bytes.len())) {
+        if record_end > record_start {
+            let mut end = record_end;
+            if options.trim_cr && end > record_start && bytes[end - 1] == b'\r' {
+                end -= 1;
+            }
+            if !options.skip_header || record_index > 0 {
+                scan_delimited_record(&bytes[record_start..end], options, &mut stats)?;
+            }
+        }
+
+        record_index += 1;
+        record_start = record_end.saturating_add(1);
+    }
+
+    let mut out = RyoMap::with_capacity(stats.len());
+    for (key, agg) in stats {
+        let key = String::from_utf8(key)
+            .map_err(|e| format!("delimited_stats(): group key is not valid UTF-8: {e}"))?;
+
+        let mut entry = RyoMap::with_capacity(4);
+        entry.insert_new(Arc::<str>::from("min"), Value::number(agg.min));
+        entry.insert_new(Arc::<str>::from("max"), Value::number(agg.max));
+        entry.insert_new(Arc::<str>::from("sum"), Value::number(agg.sum));
+        entry.insert_new(Arc::<str>::from("count"), Value::number(agg.count as f64));
+
+        out.insert(Arc::<str>::from(key), Value::map(entry));
+    }
+
+    Ok(Value::map(out))
+}
+
+fn scan_delimited_record(
+    record: &[u8],
+    options: &DelimitedStatsOptions,
+    stats: &mut FxHashMap<Vec<u8>, NumericAgg>,
+) -> Result<(), String> {
+    let Some((key, value_bytes)) = select_delimited_fields(
+        record,
+        options.field_sep,
+        options.group_by,
+        options.value_col,
+    ) else {
+        return if options.strict {
+            Err("delimited_stats(): record is missing required fields".into())
+        } else {
+            Ok(())
+        };
+    };
+
+    let Some(value) = parse_numeric_field(value_bytes, options.parse_mode) else {
+        return if options.strict {
+            Err("delimited_stats(): numeric field is invalid".into())
+        } else {
+            Ok(())
+        };
+    };
+
+    match stats.get_mut(key) {
+        Some(agg) => agg.add(value),
+        None => {
+            stats.insert(key.to_vec(), NumericAgg::new(value));
+        }
+    }
+
+    Ok(())
+}
+
+fn select_delimited_fields<'a>(
+    record: &'a [u8],
+    field_sep: u8,
+    group_by: usize,
+    value_col: usize,
+) -> Option<(&'a [u8], &'a [u8])> {
+    let mut group = None;
+    let mut value = None;
+    let mut field_index = 0usize;
+    let mut field_start = 0usize;
+
+    loop {
+        let field_end = memchr(field_sep, &record[field_start..])
+            .map(|pos| field_start + pos)
+            .unwrap_or(record.len());
+        let field = &record[field_start..field_end];
+
+        if field_index == group_by {
+            group = Some(field);
+        }
+        if field_index == value_col {
+            value = Some(field);
+        }
+        if group.is_some() && value.is_some() {
+            return Some((group?, value?));
+        }
+        if field_end == record.len() {
+            return None;
+        }
+
+        field_index += 1;
+        field_start = field_end + 1;
+    }
+}
+
+fn parse_numeric_field(bytes: &[u8], mode: NumericParseMode) -> Option<f64> {
+    let bytes = trim_ascii(bytes);
+    match mode {
+        NumericParseMode::Int => parse_ascii_i64(bytes).map(|n| n as f64),
+        NumericParseMode::Float => std::str::from_utf8(bytes).ok()?.parse::<f64>().ok(),
+        NumericParseMode::FixedDecimal {
+            scale,
+            output_scaled,
+        } => {
+            let scaled = parse_fixed_decimal_scaled(bytes, scale)?;
+            if output_scaled {
+                Some(scaled as f64)
+            } else {
+                Some(scaled as f64 / scale as f64)
+            }
+        }
+    }
+}
+
+fn parse_ascii_i64(bytes: &[u8]) -> Option<i64> {
+    if bytes.is_empty() {
+        return None;
+    }
+
+    let mut index = 0usize;
+    let mut negative = false;
+    if bytes[index] == b'-' {
+        negative = true;
+        index += 1;
+    } else if bytes[index] == b'+' {
+        index += 1;
+    }
+
+    let mut value = 0i64;
+    let mut saw_digit = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
+        saw_digit = true;
+        index += 1;
+    }
+
+    if !saw_digit {
+        return None;
+    }
+    Some(if negative { -value } else { value })
+}
+
+fn parse_fixed_decimal_scaled(bytes: &[u8], scale: i64) -> Option<i64> {
+    if bytes.is_empty() {
+        return None;
+    }
+
+    let mut index = 0usize;
+    let mut negative = false;
+    if bytes[index] == b'-' {
+        negative = true;
+        index += 1;
+    } else if bytes[index] == b'+' {
+        index += 1;
+    }
+
+    let mut value = 0i64;
+    let mut frac_scale = 1i64;
+    let mut after_dot = false;
+    let mut saw_digit = false;
+
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'.' {
+            if after_dot {
+                return None;
+            }
+            after_dot = true;
+            index += 1;
+            continue;
+        }
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
+        if after_dot {
+            frac_scale = frac_scale.checked_mul(10)?;
+        }
+        saw_digit = true;
+        index += 1;
+    }
+
+    if !saw_digit {
+        return None;
+    }
+
+    let scaled = if frac_scale == scale {
+        value
+    } else if frac_scale < scale && scale % frac_scale == 0 {
+        value.checked_mul(scale / frac_scale)?
+    } else if frac_scale > scale && frac_scale % scale == 0 {
+        value / (frac_scale / scale)
+    } else {
+        return None;
+    };
+
+    Some(if negative { -scaled } else { scaled })
+}
+
+fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
+    while matches!(bytes.first(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+        bytes = &bytes[1..];
+    }
+    while matches!(bytes.last(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+        bytes = &bytes[..bytes.len() - 1];
+    }
+    bytes
+}
+
+fn option_value<'a>(options: &'a RyoMap, key: &str) -> Option<&'a Value> {
+    options.get(key)
+}
+
+fn option_str<'a>(options: &'a RyoMap, key: &str) -> Option<&'a str> {
+    option_value(options, key).and_then(Value::as_str_val)
+}
+
+fn option_bool(options: &RyoMap, key: &str) -> Option<bool> {
+    option_value(options, key).and_then(Value::as_bool)
+}
+
+fn option_byte(method: &str, options: &RyoMap, key: &str) -> Result<Option<u8>, String> {
+    option_value(options, key)
+        .map(|value| require_byte(method, value))
+        .transpose()
+}
+
+fn option_usize(method: &str, options: &RyoMap, key: &str) -> Result<Option<usize>, String> {
+    option_value(options, key)
+        .map(|value| require_non_negative_usize(method, key, value))
+        .transpose()
+}
+
+fn option_i64(method: &str, options: &RyoMap, key: &str) -> Result<Option<i64>, String> {
+    option_value(options, key)
+        .map(|value| require_i64(method, key, value))
+        .transpose()
+}
+
+fn require_non_negative_usize(method: &str, key: &str, val: &Value) -> Result<usize, String> {
+    match val.as_number() {
+        Some(n) if n.is_finite() && n.fract() == 0.0 && n >= 0.0 => Ok(n as usize),
+        _ => Err(format!(
+            "{method}(): option {key} must be a non-negative integer"
+        )),
+    }
+}
+
+fn require_i64(method: &str, key: &str, val: &Value) -> Result<i64, String> {
+    match val.as_number() {
+        Some(n)
+            if n.is_finite()
+                && n.fract() == 0.0
+                && n >= i64::MIN as f64
+                && n <= i64::MAX as f64 =>
+        {
+            Ok(n as i64)
+        }
+        _ => Err(format!("{method}(): option {key} must be an integer")),
+    }
 }
 
 /// Clamp a possibly-negative slice index into `[0, len]`.

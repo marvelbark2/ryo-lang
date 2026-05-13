@@ -245,6 +245,12 @@ pub async fn handle_fast(
     }
 
     let (parts, body) = req.into_parts();
+    let client_disconnect = parts.extensions.get::<ClientDisconnectFlag>().cloned();
+    let disconnect_watcher = parts.extensions.get::<DisconnectWatcher>().cloned();
+    let _disconnect_watch = match (&client_disconnect, &disconnect_watcher) {
+        (Some(flag), Some(watcher)) => Some(watcher.watch_until_drop(flag.0.clone())),
+        _ => None,
+    };
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().map(|q| q.to_string());
@@ -467,6 +473,51 @@ pub async fn handle_fast(
             }
         }
     }
+
+    if method_h == Method::GET
+        && !csrf_needs_body_check
+        && ctx.telemetry_service_name.is_none()
+        && let Some(ref rm) = matched_route
+        && let Some(plan) = ctx
+            .route_plans
+            .get(&(rm.route.handler.span.start, rm.route.handler.span.end))
+    {
+        drop(body);
+        let mut response = match plan.execute(query.as_deref()).await {
+            Ok(response) => response,
+            Err(e) => {
+                eprintln!("[ryo] 500 {} {} — {}", method_h.as_str(), path, e);
+                text_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("Runtime error: {e}"),
+                )
+            }
+        };
+        apply_request_id_header(
+            &mut response,
+            &ctx.server_config.request_id,
+            req_id.as_deref(),
+        );
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            Some(rm),
+            request_origin.as_deref(),
+        );
+        if let Some(headers) = ctx
+            .route_headers_by_span
+            .get(&(rm.route.handler.span.start, rm.route.handler.span.end))
+        {
+            for (hn, hv) in headers.iter() {
+                response.headers_mut().insert(hn.clone(), hv.clone());
+            }
+        }
+        apply_security_headers(&mut response, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+        return response;
+    }
+
     let content_type = parts
         .headers
         .get(CONTENT_TYPE)
@@ -1175,7 +1226,17 @@ pub async fn handle_fast(
     }
 
     if ctx.has_deferred_html {
-        let mut resp = handle_streaming(ctx, event_bus, path, method_h, query, body_value).await;
+        let mut resp = handle_streaming(
+            ctx,
+            event_bus,
+            path,
+            method_h,
+            query,
+            body_value,
+            client_disconnect.clone(),
+            disconnect_watcher.clone(),
+        )
+        .await;
         apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
         apply_cors_headers(
             &mut resp,
@@ -1232,6 +1293,7 @@ pub async fn handle_fast(
                 body_len,
                 matched_route.as_ref(),
                 multipart_result,
+                client_disconnect.clone(),
             ),
         )
         .await
@@ -1250,6 +1312,7 @@ pub async fn handle_fast(
             body_len,
             matched_route.as_ref(),
             multipart_result,
+            client_disconnect.clone(),
         )
         .await
     };
@@ -1352,6 +1415,10 @@ pub async fn handle_fast(
         Err(e) if e == "__408__" => {
             text_response(StatusCode::REQUEST_TIMEOUT, "Route handler timed out")
         }
+        Err(e) if e == "__CLIENT_CLOSED__" => text_response(
+            StatusCode::from_u16(499).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            "Client Closed Request",
+        ),
         Err(e) => {
             eprintln!("[ryo] 500 {} {} — {}", method_h.as_str(), path, e);
             if let (Some(start), Some(svc)) = (telem_start, &telem_service) {

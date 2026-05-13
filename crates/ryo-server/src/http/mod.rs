@@ -1,5 +1,12 @@
 use std::{
-    collections::HashMap, convert::Infallible, net::SocketAddr, panic::AssertUnwindSafe, sync::Arc,
+    collections::HashMap,
+    convert::Infallible,
+    net::SocketAddr,
+    panic::AssertUnwindSafe,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use bytes::Bytes;
@@ -30,6 +37,7 @@ mod cors;
 mod dispatch;
 mod graphql_host;
 mod response;
+mod route_plan;
 mod routing;
 mod security;
 mod sse;
@@ -45,14 +53,182 @@ use self::connection::*;
 use self::context::*;
 use self::dispatch::*;
 use self::response::*;
+use self::route_plan::*;
 use self::routing::*;
 use self::security::*;
 use self::streaming::*;
 use self::validation::*;
 
 pub use self::config::resolve_listen_addr;
-pub use self::context::ServeOptions;
+pub use self::context::{PrebuiltHeaderSpec, PrebuiltResponseSpec, ServeOptions};
 
+fn route_method_to_hyper(method: ryo_compiler::ast::HttpMethod) -> Method {
+    match method {
+        ryo_compiler::ast::HttpMethod::Get => Method::GET,
+        ryo_compiler::ast::HttpMethod::Post => Method::POST,
+        ryo_compiler::ast::HttpMethod::Put => Method::PUT,
+        ryo_compiler::ast::HttpMethod::Patch => Method::PATCH,
+        ryo_compiler::ast::HttpMethod::Delete => Method::DELETE,
+        ryo_compiler::ast::HttpMethod::Head => Method::HEAD,
+        ryo_compiler::ast::HttpMethod::Options => Method::OPTIONS,
+    }
+}
+
+fn prebuilt_response_to_spec(
+    method: &Method,
+    path: &str,
+    response: &PrebuiltResponse,
+) -> PrebuiltResponseSpec {
+    PrebuiltResponseSpec {
+        method: method.as_str().to_string(),
+        path: path.to_string(),
+        status: response.status.as_u16(),
+        body: String::from_utf8_lossy(&response.body).into_owned(),
+        content_type: response
+            .content_type
+            .to_str()
+            .unwrap_or_default()
+            .to_string(),
+        server: response.server.to_str().unwrap_or("ryo").to_string(),
+        extra_headers: response
+            .extra_headers
+            .iter()
+            .filter_map(|(name, value)| {
+                Some(PrebuiltHeaderSpec {
+                    name: name.as_str().to_string(),
+                    value: value.to_str().ok()?.to_string(),
+                })
+            })
+            .collect(),
+    }
+}
+
+fn prebuilt_response_from_spec(
+    spec: &PrebuiltResponseSpec,
+) -> Option<(Method, String, PrebuiltResponse)> {
+    let method = Method::from_bytes(spec.method.as_bytes()).ok()?;
+    let status = StatusCode::from_u16(spec.status).ok()?;
+    let body = Bytes::from(spec.body.clone());
+    let content_type = hyper::header::HeaderValue::from_str(&spec.content_type).ok()?;
+    let content_length = hyper::header::HeaderValue::from(body.len());
+    let server = hyper::header::HeaderValue::from_str(&spec.server).ok()?;
+    let extra_headers = spec
+        .extra_headers
+        .iter()
+        .filter_map(|header| {
+            let name = hyper::header::HeaderName::from_bytes(header.name.as_bytes()).ok()?;
+            let value = hyper::header::HeaderValue::from_str(&header.value).ok()?;
+            Some((name, value))
+        })
+        .collect();
+
+    Some((
+        method,
+        spec.path.clone(),
+        PrebuiltResponse {
+            status,
+            body,
+            content_type,
+            content_length,
+            server,
+            extra_headers,
+        },
+    ))
+}
+
+async fn build_prebuilt_responses(
+    program: &Program,
+    funcs: Arc<ryo_value::functions::FunctionRegistry>,
+    flat_res: Arc<[Option<ryo_core::varref::VarRef>]>,
+    flat_call: Arc<[Option<usize>]>,
+    resource_values: &[(String, Value)],
+    static_only: bool,
+) -> Vec<(Method, String, PrebuiltResponse)> {
+    let mut cache = Vec::new();
+    for route in &program.server.routes {
+        if !route.prebuilt {
+            continue;
+        }
+        if static_only
+            && (!route.path_params.is_empty()
+                || !route.query_params.is_empty()
+                || route.uses_state
+                || route.uses_body
+                || route.uses_req
+                || route.uses_query
+                || route.uses_headers
+                || route.uses_cookies)
+        {
+            continue;
+        }
+
+        let method = route_method_to_hyper(route.method);
+        let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+        exec.define_module_bindings(&program.module_bindings);
+        for (rname, rval) in resource_values {
+            exec.env_set(rname, rval.clone());
+        }
+        exec.set_async_events(true);
+        exec.enable_html_chunk_recording();
+
+        let Ok(value) = exec.execute_fn(&route.handler).await else {
+            continue;
+        };
+        let response_headers = exec.take_response_headers();
+        let ValueKind::Response(response) = value.kind() else {
+            continue;
+        };
+
+        let content_type = if response.content_type.as_str() == "application/json" {
+            "application/json; charset=utf-8"
+        } else {
+            "text/plain; charset=utf-8"
+        };
+        let body = Bytes::from(response.body.to_string());
+        let content_type = hyper::header::HeaderValue::from_static(content_type);
+        let content_length = hyper::header::HeaderValue::from(body.len());
+        let mut server = hyper::header::HeaderValue::from_static("ryo");
+        let mut extra_headers = Vec::new();
+        for (name, value) in response_headers {
+            if let (Ok(header_name), Ok(header_value)) = (
+                hyper::header::HeaderName::from_bytes(name.as_bytes()),
+                hyper::header::HeaderValue::from_str(&value),
+            ) {
+                if header_name == hyper::header::SERVER {
+                    server = header_value;
+                } else {
+                    extra_headers.push((header_name, header_value));
+                }
+            }
+        }
+        cache.push((
+            method,
+            route.path.clone(),
+            PrebuiltResponse {
+                status: StatusCode::from_u16(response.status).unwrap_or(StatusCode::OK),
+                body,
+                content_type,
+                content_length,
+                server,
+                extra_headers,
+            },
+        ));
+    }
+    cache
+}
+
+pub async fn build_prebuilt_response_specs(
+    program: &Program,
+    funcs: Arc<ryo_value::functions::FunctionRegistry>,
+    flat_res: Arc<[Option<ryo_core::varref::VarRef>]>,
+    flat_call: Arc<[Option<usize>]>,
+) -> Vec<PrebuiltResponseSpec> {
+    build_prebuilt_responses(program, funcs, flat_res, flat_call, &[], true)
+        .await
+        .into_iter()
+        .map(|(method, path, response)| prebuilt_response_to_spec(&method, &path, &response))
+        .collect()
+}
 
 enum AcceptedTransport {
     Plain(TcpStream),
@@ -507,88 +683,45 @@ pub async fn serve(
     };
 
     // ── Pre-build responses for pure static routes ──────────────────────
-    // Routes with no path params, no query params, and no state dependencies
-    // are evaluated once at startup.  At request time we return the cached
-    // bytes directly — zero executor, zero allocation.
-    let prebuilt_responses = {
-        let mut cache: Vec<(Method, String, PrebuiltResponse)> = Vec::new();
-        for route in &program.server.routes {
-            // Only cache routes explicitly marked `prebuilt`.
-            if !route.prebuilt {
-                continue;
-            }
-            let method_h = match route.method {
-                ryo_compiler::ast::HttpMethod::Get => Method::GET,
-                ryo_compiler::ast::HttpMethod::Post => Method::POST,
-                ryo_compiler::ast::HttpMethod::Put => Method::PUT,
-                ryo_compiler::ast::HttpMethod::Patch => Method::PATCH,
-                ryo_compiler::ast::HttpMethod::Delete => Method::DELETE,
-                ryo_compiler::ast::HttpMethod::Head => Method::HEAD,
-                ryo_compiler::ast::HttpMethod::Options => Method::OPTIONS,
-            };
-            // Try evaluating the route handler at startup.
-            let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-            exec.define_module_bindings(&program.module_bindings);
-            for (rname, rval) in &resource_values {
-                exec.env_set(rname, rval.clone());
-            }
-            exec.set_async_events(true);
-            exec.enable_html_chunk_recording();
+    // `ryo build` can embed these response specs directly in the binary.
+    // For `ryo run`, or for routes that could not be evaluated at build time,
+    // we still evaluate explicit `prebuilt` routes once at startup.
+    let mut prebuilt_responses: Vec<(Method, String, PrebuiltResponse)> = options
+        .prebuilt_responses
+        .iter()
+        .filter_map(prebuilt_response_from_spec)
+        .collect();
+    let build_time_prebuilt_count = prebuilt_responses.len();
 
-            match tokio::task::block_in_place(|| {
-                tokio::runtime::Handle::current().block_on(exec.execute_fn(&route.handler))
-            }) {
-                Ok(v) => {
-                    let resp_headers = exec.take_response_headers();
-                    match v.kind() {
-                        ValueKind::Response(r) => {
-                            let ct = if r.content_type.as_str() == "application/json" {
-                                "application/json; charset=utf-8"
-                            } else {
-                                "text/plain; charset=utf-8"
-                            };
-                            let body = Bytes::from(r.body.to_string());
-                            let content_type = hyper::header::HeaderValue::from_static(ct);
-                            let content_length = hyper::header::HeaderValue::from(body.len());
-                            let mut server_hdr = hyper::header::HeaderValue::from_static("ryo");
-                            let mut extra = Vec::new();
-                            for (name, value) in resp_headers {
-                                if let (Ok(hn), Ok(hv)) = (
-                                    hyper::header::HeaderName::from_bytes(name.as_bytes()),
-                                    hyper::header::HeaderValue::from_str(&value),
-                                ) {
-                                    if hn == hyper::header::SERVER {
-                                        server_hdr = hv;
-                                    } else {
-                                        extra.push((hn, hv));
-                                    }
-                                }
-                            }
-                            cache.push((
-                                method_h,
-                                route.path.clone(),
-                                PrebuiltResponse {
-                                    status: StatusCode::from_u16(r.status)
-                                        .unwrap_or(StatusCode::OK),
-                                    body,
-                                    content_type,
-                                    content_length,
-                                    server: server_hdr,
-                                    extra_headers: extra,
-                                },
-                            ));
-                        }
-                        _ => {} // Non-Response values can't be reliably cached
-                    }
-                }
-                Err(_) => {} // Route has side effects or errors — skip caching
-            }
+    let startup_prebuilt = build_prebuilt_responses(
+        &program,
+        funcs.clone(),
+        flat_res.clone(),
+        flat_call.clone(),
+        &resource_values,
+        false,
+    )
+    .await;
+    for (method, path, response) in startup_prebuilt {
+        if !prebuilt_responses
+            .iter()
+            .any(|(cached_method, cached_path, _)| cached_method == &method && cached_path == &path)
+        {
+            prebuilt_responses.push((method, path, response));
         }
-        if options.verbose && !cache.is_empty() {
-            println!("Pre-built {} static route response(s)", cache.len());
+    }
+
+    if options.verbose {
+        if build_time_prebuilt_count > 0 {
+            println!("Loaded {build_time_prebuilt_count} build-time prebuilt response(s)");
         }
-        cache
-    };
+        if !prebuilt_responses.is_empty() {
+            println!(
+                "Pre-built {} static route response(s)",
+                prebuilt_responses.len()
+            );
+        }
+    }
 
     let raw_prebuilt_responses: Vec<RawPrebuilt> = prebuilt_responses
         .iter()
@@ -799,6 +932,12 @@ pub async fn serve(
         })
         .collect();
 
+    let route_plans =
+        build_route_execution_plans(&program.server.routes, &funcs, server_state.as_ref());
+    if options.verbose && !route_plans.is_empty() {
+        println!("Planned {} hot route execution path(s)", route_plans.len());
+    }
+
     let prebuilt_bypass = !prebuilt_responses.is_empty()
         && rate_limiter.is_none()
         && !server_config.request_id.enabled
@@ -836,6 +975,7 @@ pub async fn serve(
         graphql_bridge,
         blocking_route_spans,
         route_headers_by_span: Arc::new(route_headers_by_span),
+        route_plans: Arc::new(route_plans),
         has_tls: tls_state.is_some(),
         metrics_enabled: options.admin_port.is_some(),
         request_arena_enabled,
@@ -1060,8 +1200,8 @@ pub async fn serve(
                                 };
 
                                 let _ = stream.set_nodelay(true);
-
-                               
+                                let client_closed = Arc::new(AtomicBool::new(false));
+                                let disconnect_watcher = DisconnectWatcher::from_stream(&stream);
 
                                 let (accepted_transport, tls_request_info, negotiated_http2) =
                                     if let Some(tls_state) = tls_state.as_ref() {
@@ -1096,6 +1236,8 @@ pub async fn serve(
                                 let conn_peer_ip = peer_ip;
                                 let tls_request_info_for_service = tls_request_info.clone();
                                 let rate_limit_retry_after_for_service = rate_limit_retry_after.clone();
+                                let client_closed_for_service = client_closed.clone();
+                                let disconnect_watcher_for_service = disconnect_watcher.clone();
 
                                 let svc = service_fn(move |req: Request<Incoming>| {
                                     let ctx = ctx_svc.clone();
@@ -1103,6 +1245,8 @@ pub async fn serve(
                                     let tls_info = tls_request_info_for_service.clone();
                                     let timeout_opt = request_timeout;
                                     let rate_limit_retry_after = rate_limit_retry_after_for_service.clone();
+                                    let client_closed = client_closed_for_service.clone();
+                                    let disconnect_watcher = disconnect_watcher_for_service.clone();
                                     async move {
                                         // ── Ultra-fast prebuilt bypass ──
                                         // Checked FIRST: skips extensions insert, rate-limiter,
@@ -1134,13 +1278,14 @@ pub async fn serve(
                                         }
 
                                         // ── Slow path: full request processing ──
-                                        let req = if let Some(tls_request_info) = tls_info {
-                                            let mut req = req;
+                                        let mut req = req;
+                                        if let Some(tls_request_info) = tls_info {
                                             req.extensions_mut().insert(tls_request_info);
-                                            req
-                                        } else {
-                                            req
-                                        };
+                                        }
+                                        req.extensions_mut().insert(ClientDisconnectFlag(client_closed.clone()));
+                                        if let Some(disconnect_watcher) = disconnect_watcher {
+                                            req.extensions_mut().insert(disconnect_watcher);
+                                        }
 
                                         // ── Per-request rate limit check ──
                                         if let Some(ref limiter) = ctx.rate_limiter
@@ -1252,12 +1397,18 @@ pub async fn serve(
                                                     }
                                                 }
                                             }
-                                            let io = TokioIo::new(stream);
+                                            let io = TokioIo::new(CancelOnDisconnectIo::new(
+                                                stream,
+                                                client_closed.clone(),
+                                            ));
                                             let conn = http_clone.serve_connection(io, svc).with_upgrades();
                                             drive_connection(conn, conn_lifetime_timeout, conn_peer_ip, "http").await;
                                         }
                                         AcceptedTransport::Tls(stream) => {
-                                            let io = TokioIo::new(stream);
+                                            let io = TokioIo::new(CancelOnDisconnectIo::new(
+                                                stream,
+                                                client_closed.clone(),
+                                            ));
                                             if negotiated_http2 {
                                                 let conn = hyper::server::conn::http2::Builder::new(
                                                     LocalTokioExecutor,
@@ -1271,6 +1422,7 @@ pub async fn serve(
                                             }
                                         }
                                     }
+                                    client_closed.store(true, Ordering::Relaxed);
                                     ctx_conn.conn_tracker.release(conn_peer_ip);
                                     drop(permit);
                                 });

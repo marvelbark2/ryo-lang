@@ -123,6 +123,14 @@ pub fn coerce_value_against_type_annotation(
                 None
             }
         }
+        TypeAnnotation::Bytes => {
+            if let Some(bytes) = value.as_bytes_val() {
+                Some(Value::bytes(bytes.to_vec()))
+            } else {
+                push_type_mismatch(details, path, type_ann, value);
+                None
+            }
+        }
         TypeAnnotation::Int => coerce_numeric_value(value, path, details, type_ann, true),
         TypeAnnotation::Float | TypeAnnotation::Num => {
             coerce_numeric_value(value, path, details, type_ann, false)

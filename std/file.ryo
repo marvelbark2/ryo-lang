@@ -78,6 +78,76 @@ fn (self: File) lines() {
   }
 }
 
+// ── chunks(size, stop_byte?) ── lazy bytes stream ────────────
+//
+// Returns a stream that yields `bytes` chunks from the current file cursor.
+// This is faster for large files than line-by-line reads because each native
+// call moves many bytes through the runtime at once.
+//
+// If `stop_byte` is provided, each chunk will grow past the nominal `size`
+// until that byte is included. This keeps chunk boundaries self-contained for
+// delimiter-driven formats such as newline-separated records.
+fn (self: File) chunks(size, stop_byte) {
+  if !self.open { return null }
+  if size == null { size = 65536 }
+  let handle = self.handle
+  return stream {
+    loop {
+      let chunk = __file_read_chunk(handle, size, stop_byte)
+      if chunk == null { break }
+      emit chunk
+    }
+  }
+}
+
+// ── chunk_at(offset, size, stop_byte?) ── random-access bytes read ─────────
+//
+// Reads one self-contained chunk using a byte offset instead of the shared file
+// cursor. For non-zero offsets and delimiter-driven formats, `stop_byte`
+// discards the partial prefix row and extends the end to include the next
+// delimiter, making the returned chunk safe to parse independently.
+fn (self: File) chunk_at(offset, size, stop_byte) {
+  if !self.open { return null }
+  if size == null { size = 65536 }
+  return __file_read_chunk_at(self.handle, offset, size, stop_byte)
+}
+
+// ── partitions(size) ── nominal byte regions for parallel reads ────────────
+//
+// Returns a small list of offset descriptors that can be fed into `parallel`
+// together with `chunk_at(...)` for offset-based multi-core parsing.
+fn (self: File) partitions(size) {
+  if !self.open { return [] }
+  if size == null { size = 65536 }
+  if size <= 0 { return [] }
+
+  let info = __file_stat(self.path)
+  if info == null { return [] }
+
+  let out = []
+  let offset = 0
+  let index = 0
+
+  while offset < info.size {
+    let end = offset + size
+    if end > info.size {
+      end = info.size
+    }
+
+    out.push( {
+        offset: offset,
+        end: end,
+        size: end - offset,
+        index: index
+    })
+
+    offset = end
+    index += 1
+  }
+
+  return out
+}
+
 // ── Constructor ───────────────────────────────────────────────
 // mode: "r" = read (default), "w" = write/truncate, "a" = append
 

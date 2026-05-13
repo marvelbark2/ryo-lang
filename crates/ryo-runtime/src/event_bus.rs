@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use crate::exec::{Executor, PendingEvent, VarRef};
+use crate::exec::{Executor, PendingEvent, VarRef, with_worker_runtime};
 use ryo_value::functions::FunctionRegistry;
 
 // ── Shared state (Send + Sync) ───────────────────────────────────
@@ -29,9 +29,9 @@ pub const EVENT_BUS_SUBSCRIBER_CAPACITY: usize = 256;
 // ── Subscription registry ────────────────────────────────────
 
 /// Thread-safe registry of SSE subscribers keyed by event name.
-/// Each subscriber gets its own bounded channel sender; when an event fires,
-/// every active subscriber for that event name receives a clone via `try_send`
-/// (slow consumers drop messages instead of growing memory unboundedly).
+/// Each subscriber gets its own bounded channel sender. Closed senders are
+/// pruned opportunistically during subscription and broadcast, while slow
+/// consumers drop messages instead of growing memory unboundedly.
 type Subscribers =
     Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<mpsc::Sender<PendingEvent>>>>>;
 
@@ -41,13 +41,14 @@ type Subscribers =
 ///
 /// Each incoming `PendingEvent` is dispatched on its own blocking thread
 /// so every handler runs concurrently. Under the hood this uses
-/// `tokio::task::spawn_blocking` because `Executor` is `!Send` (Rc/RefCell).
+/// `tokio::task::spawn_blocking` and a thread-local Tokio runtime so blocking
+/// pool threads can reuse runtime state across many events.
 ///
 /// SSE routes subscribe via `subscribe()` and receive events through a
-/// bounded `mpsc::Receiver`. Subscriptions are automatically cleaned up
-/// when the receiver is dropped (client disconnects). When a subscriber
-/// is too slow and its channel is full, the broadcast `try_send` drops
-/// the event for that subscriber rather than blocking the dispatcher.
+/// bounded `mpsc::Receiver`. Dropped receivers are pruned on the next
+/// subscription or broadcast for that event. When a subscriber is too slow and
+/// its channel is full, the broadcast `try_send` drops the event for that
+/// subscriber rather than blocking the dispatcher.
 #[derive(Clone)]
 pub struct EventBus {
     tx: mpsc::Sender<PendingEvent>,
@@ -94,16 +95,15 @@ impl EventBus {
                 // ── Fire-and-forget handler dispatch ──
                 let shared = shared.clone();
                 tokio::task::spawn_blocking(move || {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .unwrap();
-                    let mut exec = Executor::new_fast(
+                    let mut exec = Executor::acquire_fast(
                         shared.funcs.clone(),
                         shared.resolutions.clone(),
                         shared.call_resolutions.clone(),
                     );
-                    rt.block_on(exec.dispatch_event_from_send(&ev.event_name, &ev.fields));
+                    with_worker_runtime(|rt| {
+                        rt.block_on(exec.dispatch_event_from_send(&ev.event_name, &ev.fields));
+                    });
+                    exec.release();
                 });
             }
         });
@@ -137,15 +137,40 @@ impl EventBus {
     }
 
     /// Subscribe to events of the given name. Returns a bounded receiver that
-    /// yields `PendingEvent`s as they are published. The subscription
-    /// is automatically removed when the receiver is dropped. Slow consumers
+    /// yields `PendingEvent`s as they are published. Closed subscribers for
+    /// this event are pruned before adding the new receiver. Slow consumers
     /// will lose messages once their per-subscriber channel fills up.
     pub fn subscribe(&self, event_name: &str) -> mpsc::Receiver<PendingEvent> {
         let (tx, rx) = mpsc::channel(EVENT_BUS_SUBSCRIBER_CAPACITY);
         let mut subs = self.subscribers.lock().unwrap();
-        subs.entry(event_name.to_string())
-            .or_insert_with(Vec::new)
-            .push(tx);
+        let senders = subs.entry(event_name.to_string()).or_insert_with(Vec::new);
+        senders.retain(|sender| !sender.is_closed());
+        senders.push(tx);
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subscribe_prunes_dropped_receivers() {
+        let (tx, _rx) = mpsc::channel(EVENT_BUS_QUEUE_CAPACITY);
+        let bus = EventBus {
+            tx,
+            subscribers: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+
+        for _ in 0..10_000 {
+            drop(bus.subscribe("BenchEvent"));
+        }
+
+        let subscribers = bus.subscribers.lock().unwrap();
+        let retained = subscribers.get("BenchEvent").map_or(0, Vec::len);
+        assert!(
+            retained <= 1,
+            "subscribe/drop churn retained {retained} closed senders"
+        );
     }
 }

@@ -16,6 +16,39 @@ pub mod time;
 pub use ryo_mail as mail;
 
 use ryo_value::value::Value;
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+thread_local! {
+    static CANCEL_FLAG: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+pub struct CancelScope {
+    previous: Option<Arc<AtomicBool>>,
+}
+
+pub fn enter_cancel_scope(flag: Option<Arc<AtomicBool>>) -> CancelScope {
+    let previous = CANCEL_FLAG.with(|cell| cell.replace(flag));
+    CancelScope { previous }
+}
+
+impl Drop for CancelScope {
+    fn drop(&mut self) {
+        CANCEL_FLAG.with(|cell| {
+            cell.replace(self.previous.take());
+        });
+    }
+}
+
+#[inline]
+pub fn is_cancelled() -> bool {
+    CANCEL_FLAG.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    })
+}
 
 // ─── Builtin Registry ───────────────────────────────────────────────────────
 //

@@ -26,6 +26,10 @@ pub fn parse_query(q: &str) -> HashMap<String, String> {
 }
 
 fn decode(s: &str) -> String {
+    if !s.as_bytes().iter().any(|&b| b == b'+' || b == b'%') {
+        return s.to_string();
+    }
+
     // - '+' => space
     // - '%xx' hex decoding
     let mut bytes = Vec::with_capacity(s.len());

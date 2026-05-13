@@ -157,100 +157,145 @@ fn collect_major() -> usize {
     collected
 }
 
+// ── GC scratch buffers (thread-local, amortises per-collection allocs) ──────
+
+/// Reusable scratch buffers for `do_collect`.  Cleared at the start of each
+/// collection; allocations are retained across calls.
+struct GcScratch {
+    live: Vec<Arc<Heap>>,
+    ptr_idx: Vec<(usize, usize)>,
+    unique_indices: Vec<usize>,
+    gc_refs: Vec<usize>,
+    reachable: Vec<bool>,
+    stack: Vec<usize>,
+    survivors: Vec<Weak<Heap>>,
+}
+
+thread_local! {
+    static GC_SCRATCH: RefCell<GcScratch> = RefCell::new(GcScratch {
+        live: Vec::new(),
+        ptr_idx: Vec::new(),
+        unique_indices: Vec::new(),
+        gc_refs: Vec::new(),
+        reachable: Vec::new(),
+        stack: Vec::new(),
+        survivors: Vec::new(),
+    });
+}
+
 // ── shared collection core ──────────────────────────────────────────
 
 /// Run the trial-deletion algorithm on `entries`.
 /// Returns `(collected, survivors)` where survivors are Weak refs to
 /// containers that are still reachable.
 fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
-    // Upgrade live Weaks, discard dead ones (no lock held).
-    let live: Vec<Arc<Heap>> = entries.into_iter().filter_map(|w| w.upgrade()).collect();
-    let n = live.len();
-    if n == 0 {
-        return (0, Vec::new());
-    }
+    GC_SCRATCH.with(|scratch| {
+        let mut s = scratch.borrow_mut();
+        let GcScratch {
+            live,
+            ptr_idx,
+            unique_indices,
+            gc_refs,
+            reachable,
+            stack,
+            survivors,
+        } = &mut *s;
 
-    // Build a sorted pointer list for binary-search (cache-friendly, no HashMap).
-    let mut ptr_idx: Vec<(usize, usize)> = live
-        .iter()
-        .enumerate()
-        .map(|(i, arc)| (Arc::as_ptr(arc) as usize, i))
-        .collect();
-    ptr_idx.sort_unstable_by_key(|&(ptr, _)| ptr);
-    ptr_idx.dedup_by_key(|entry| entry.0); // remove duplicates from double-promotion
+        // Clear scratch buffers, retaining allocated capacity.
+        live.clear();
+        ptr_idx.clear();
+        unique_indices.clear();
+        gc_refs.clear();
+        reachable.clear();
+        stack.clear();
+        survivors.clear();
 
-    // Rebuild index after dedup — only keep unique entries.
-    // (Multiple Weak refs may point to the same Arc after gc_promote.)
-    let unique_indices: Vec<usize> = ptr_idx.iter().map(|&(_, i)| i).collect();
-
-    let find_idx = |ptr: usize| -> Option<usize> {
-        ptr_idx
-            .binary_search_by_key(&ptr, |&(p, _)| p)
-            .ok()
-            .map(|pos| ptr_idx[pos].1)
-    };
-
-    // Phase 1: gc_refs = strong_count − 1  (subtract our temporary upgrade ref).
-    let mut gc_refs: Vec<usize> = live
-        .iter()
-        .map(|arc| Arc::strong_count(arc).saturating_sub(1))
-        .collect();
-
-    // Phase 2: Subtract references *between* tracked containers.
-    for &idx in &unique_indices {
-        live[idx].trace_gc_refs(&mut |val| {
-            if val.is_heap()
-                && let Some(child_idx) = find_idx(val.raw_heap_ptr())
-            {
-                gc_refs[child_idx] = gc_refs[child_idx].saturating_sub(1);
-            }
-        });
-    }
-
-    // Phase 3 + 4: Mark everything reachable from roots (gc_refs > 0).
-    let mut reachable = vec![false; n];
-    let mut stack: Vec<usize> = unique_indices
-        .iter()
-        .copied()
-        .filter(|&i| gc_refs[i] > 0)
-        .collect();
-
-    while let Some(idx) = stack.pop() {
-        if reachable[idx] {
-            continue;
+        // Upgrade live Weaks, discard dead ones (no lock held).
+        live.extend(entries.into_iter().filter_map(|w| w.upgrade()));
+        let n = live.len();
+        if n == 0 {
+            return (0, Vec::new());
         }
-        reachable[idx] = true;
-        live[idx].trace_gc_refs(&mut |val| {
-            if val.is_heap()
-                && let Some(child_idx) = find_idx(val.raw_heap_ptr())
-                && !reachable[child_idx]
-            {
-                stack.push(child_idx);
-            }
-        });
-    }
 
-    // Phase 5: Break cycles in unreachable containers.
-    let mut collected = 0;
-    for &idx in &unique_indices {
-        if !reachable[idx] {
-            live[idx].clear_gc_refs();
-            collected += 1;
+        // Build a sorted pointer list for binary-search (cache-friendly, no HashMap).
+        ptr_idx.extend(
+            live.iter()
+                .enumerate()
+                .map(|(i, arc)| (Arc::as_ptr(arc) as usize, i)),
+        );
+        ptr_idx.sort_unstable_by_key(|&(ptr, _)| ptr);
+        ptr_idx.dedup_by_key(|entry| entry.0); // remove duplicates from double-promotion
+
+        // Rebuild index after dedup — only keep unique entries.
+        unique_indices.extend(ptr_idx.iter().map(|&(_, i)| i));
+
+        let find_idx = |ptr: usize| -> Option<usize> {
+            ptr_idx
+                .binary_search_by_key(&ptr, |&(p, _)| p)
+                .ok()
+                .map(|pos| ptr_idx[pos].1)
+        };
+
+        // Phase 1: gc_refs = strong_count − 1  (subtract our temporary upgrade ref).
+        gc_refs.extend(
+            live.iter()
+                .map(|arc| Arc::strong_count(arc).saturating_sub(1)),
+        );
+
+        // Phase 2: Subtract references *between* tracked containers.
+        for &idx in unique_indices.iter() {
+            live[idx].trace_gc_refs(&mut |val| {
+                if val.is_heap()
+                    && let Some(child_idx) = find_idx(val.raw_heap_ptr())
+                {
+                    gc_refs[child_idx] = gc_refs[child_idx].saturating_sub(1);
+                }
+            });
         }
-    }
 
-    // Collect Weak refs for surviving (reachable) containers.
-    let survivors: Vec<Weak<Heap>> = unique_indices
-        .iter()
-        .copied()
-        .filter(|&i| reachable[i])
-        .map(|i| Arc::downgrade(&live[i]))
-        .collect();
+        // Phase 3 + 4: Mark everything reachable from roots (gc_refs > 0).
+        reachable.resize(n, false);
+        stack.extend(unique_indices.iter().copied().filter(|&i| gc_refs[i] > 0));
 
-    // Drop temporary strong refs — cascading frees for broken cycles.
-    drop(live);
+        while let Some(idx) = stack.pop() {
+            if reachable[idx] {
+                continue;
+            }
+            reachable[idx] = true;
+            live[idx].trace_gc_refs(&mut |val| {
+                if val.is_heap()
+                    && let Some(child_idx) = find_idx(val.raw_heap_ptr())
+                    && !reachable[child_idx]
+                {
+                    stack.push(child_idx);
+                }
+            });
+        }
 
-    (collected, survivors)
+        // Phase 5: Break cycles in unreachable containers.
+        let mut collected = 0;
+        for &idx in unique_indices.iter() {
+            if !reachable[idx] {
+                live[idx].clear_gc_refs();
+                collected += 1;
+            }
+        }
+
+        // Collect Weak refs for surviving (reachable) containers.
+        survivors.extend(
+            unique_indices
+                .iter()
+                .copied()
+                .filter(|&i| reachable[i])
+                .map(|i| Arc::downgrade(&live[i])),
+        );
+        let out_survivors = std::mem::take(survivors);
+
+        // Drop temporary strong refs — cascading frees for broken cycles.
+        live.clear();
+
+        (collected, out_survivors)
+    })
 }
 
 /// Number of live tracked containers (for debugging / `gc_count()` builtin).

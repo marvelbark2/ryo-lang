@@ -231,7 +231,8 @@ async fn pre_resolve_loaders(
                 for key in &all_keys {
                     if let Some(cache_key) = json_to_loader_key(key) {
                         let full_key = format!("gql:loader:{}:{}", loader.name, cache_key);
-                        let cached = ryo_storage::memory_cache::get(cname, &full_key);
+                        let full_key_value = ryo_value::value::Value::str(full_key);
+                        let cached = ryo_storage::memory_cache::get(cname, &full_key_value);
                         if !cached.is_null() {
                             if let Ok(jv) = ryo_builtins::json::value_to_json_value(&cached) {
                                 cached_entries.insert(cache_key, jv);
@@ -306,9 +307,10 @@ async fn pre_resolve_loaders(
                     .and_then(|svc| svc.get_num("ttl").map(|n| n as u64));
                 for (k, v) in &resolved_map {
                     let full_key = format!("gql:loader:{}:{}", loader.name, k);
+                    let full_key_value = ryo_value::value::Value::str(full_key);
                     ryo_storage::memory_cache::set(
                         cname,
-                        &full_key,
+                        &full_key_value,
                         json_to_runtime_value(v),
                         ttl_ms,
                     );

@@ -280,6 +280,7 @@ pub enum TypeAnnotation {
     Float,
     Num,
     Bool,
+    Bytes,
     Array(Box<TypeAnnotation>),
     List,
     Map,
@@ -297,6 +298,7 @@ impl std::fmt::Display for TypeAnnotation {
             TypeAnnotation::Float => write!(f, "float"),
             TypeAnnotation::Num => write!(f, "num"),
             TypeAnnotation::Bool => write!(f, "bool"),
+            TypeAnnotation::Bytes => write!(f, "bytes"),
             TypeAnnotation::Array(inner) => write!(f, "[{}]", inner),
             TypeAnnotation::List => write!(f, "list"),
             TypeAnnotation::Map => write!(f, "map"),
@@ -1127,7 +1129,9 @@ pub struct RouteDecl {
     /// When false, cookie header parsing is skipped entirely.
     pub uses_cookies: bool,
     /// When true (`get prebuilt "/..." { ... }`), the route handler is
-    /// evaluated once at startup and the response bytes are cached.
+    /// evaluated once and the response bytes are cached. Native `ryo build`
+    /// output embeds static prebuilt routes; other prebuilt routes fall back
+    /// to startup caching.
     pub prebuilt: bool,
     /// When true (`get sse "/..." { ... }`), the route is an SSE endpoint
     /// that streams events to the client over a persistent connection.
@@ -1355,7 +1359,8 @@ pub enum Stmt {
     },
     ForIn {
         span: Span,
-        variable: Expr,      // loop variable name
+        variable: Expr, // loop variable name
+        index_variable: Option<Expr>,
         iterable: Box<Expr>, // expression that produces an array
         body: Block,
     },

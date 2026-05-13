@@ -1,3 +1,4 @@
+use rustc_hash::FxHashMap;
 use std::any::Any;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
@@ -146,7 +147,7 @@ const MAX_MAP_POOL: usize = 64;
 const MAX_SMALL_VEC_POOL: usize = 128;
 
 thread_local! {
-    static MAP_POOL: std::cell::RefCell<Vec<HashMap<RcStr, Value>>> =
+    static MAP_POOL: std::cell::RefCell<Vec<FxHashMap<RcStr, Value>>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static SMALL_VEC_POOL: std::cell::RefCell<Vec<Vec<(RcStr, Value)>>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -169,7 +170,7 @@ const SMALL_MAP_MAX: usize = 8;
 #[derive(Debug)]
 pub enum RyoMap {
     Small(Vec<(RcStr, Value)>),
-    Large(HashMap<RcStr, Value>),
+    Large(FxHashMap<RcStr, Value>),
 }
 
 impl RyoMap {
@@ -187,7 +188,7 @@ impl RyoMap {
             }
             RyoMap::Small(v)
         } else {
-            RyoMap::Large(HashMap::with_capacity(n))
+            RyoMap::Large(FxHashMap::with_capacity_and_hasher(n, Default::default()))
         }
     }
 
@@ -238,7 +239,38 @@ impl RyoMap {
                     }
                 }
                 if v.len() >= SMALL_MAP_MAX {
-                    let mut map: HashMap<RcStr, Value> = v.drain(..).collect();
+                    let mut map =
+                        FxHashMap::with_capacity_and_hasher(v.len() + 1, Default::default());
+                    for (k, val) in v.drain(..) {
+                        map.insert(k, val);
+                    }
+                    map.insert(key, value);
+                    *self = RyoMap::Large(map);
+                } else {
+                    v.push((key, value));
+                }
+            }
+            RyoMap::Large(m) => {
+                m.insert(key, value);
+            }
+        }
+    }
+
+    /// Insert a key that is guaranteed to be absent (skips the duplicate scan).
+    /// Calling this with a key that already exists is safe but may produce a map
+    /// with duplicate entries in the Small variant — only call when the key is
+    /// provably new (e.g. struct field initialisation where each field name is
+    /// unique by construction).
+    #[inline]
+    pub fn insert_new(&mut self, key: RcStr, value: Value) {
+        match self {
+            RyoMap::Small(v) => {
+                if v.len() >= SMALL_MAP_MAX {
+                    let mut map =
+                        FxHashMap::with_capacity_and_hasher(v.len() + 1, Default::default());
+                    for (k, val) in v.drain(..) {
+                        map.insert(k, val);
+                    }
                     map.insert(key, value);
                     *self = RyoMap::Large(map);
                 } else {
@@ -256,7 +288,10 @@ impl RyoMap {
         match self {
             RyoMap::Small(v) => {
                 if v.len() + additional > SMALL_MAP_MAX {
-                    let mut map = HashMap::with_capacity(v.len() + additional);
+                    let mut map = FxHashMap::with_capacity_and_hasher(
+                        v.len() + additional,
+                        Default::default(),
+                    );
                     for (k, val) in v.drain(..) {
                         map.insert(k, val);
                     }
@@ -317,6 +352,17 @@ impl Clone for RyoMap {
     }
 }
 
+impl PartialEq for RyoMap {
+    fn eq(&self, other: &Self) -> bool {
+        if self.len() != other.len() {
+            return false;
+        }
+        self.iter().all(|(k, v)| other.get(k.as_ref()) == Some(v))
+    }
+}
+
+impl Eq for RyoMap {}
+
 impl Default for RyoMap {
     fn default() -> Self {
         RyoMap::new()
@@ -325,6 +371,23 @@ impl Default for RyoMap {
 
 impl From<HashMap<RcStr, Value>> for RyoMap {
     fn from(m: HashMap<RcStr, Value>) -> Self {
+        if m.len() <= SMALL_MAP_MAX {
+            let mut v = take_pooled_small_vec();
+            v.extend(m);
+            RyoMap::Small(v)
+        } else {
+            let mut fx = FxHashMap::with_capacity_and_hasher(m.len(), Default::default());
+            for (k, v) in m {
+                fx.insert(k, v);
+            }
+            RyoMap::Large(fx)
+        }
+    }
+}
+
+impl From<FxHashMap<RcStr, Value>> for RyoMap {
+    #[inline]
+    fn from(m: FxHashMap<RcStr, Value>) -> Self {
         if m.len() <= SMALL_MAP_MAX {
             let mut v = take_pooled_small_vec();
             v.extend(m);
@@ -787,7 +850,7 @@ impl Heap {
 #[derive(Debug)]
 pub struct StructInstance {
     pub type_name: String,
-    pub fields: GcCell<HashMap<RcStr, Value>>,
+    pub fields: GcCell<RyoMap>,
 }
 
 impl Clone for StructInstance {
@@ -927,9 +990,9 @@ impl Clone for ResourceDef {
 }
 
 /// A store instance: shared across worker threads via `Arc`.
-/// Store method dispatch is serialized by `op_lock`; the state map itself is
-/// protected by a real `std::sync::Mutex` because stores are accessed from
-/// multiple OS threads concurrently.
+/// Store action dispatch is serialized by `op_lock`; read-only queries can run
+/// concurrently. The state map itself is protected by a real `std::sync::Mutex`
+/// because stores are accessed from multiple OS threads concurrently.
 #[derive(Debug, Clone)]
 pub struct StoreHandle {
     pub inner: Arc<StoreInner>,
@@ -938,8 +1001,8 @@ pub struct StoreHandle {
 /// The shared interior of a store: private state + reference to the AST.
 pub struct StoreInner {
     pub name: String,
-    /// Serializes query/action execution so store state updates are linearizable.
-    pub op_lock: tokio::sync::Mutex<()>,
+    /// Allows concurrent queries while actions remain linearizable.
+    pub op_lock: tokio::sync::RwLock<()>,
     /// The private state variables, protected by Mutex for cross-thread access.
     pub state: Mutex<HashMap<String, Value>>,
     /// The full store declaration (queries, actions, state_vars for name lookup).
@@ -967,7 +1030,8 @@ pub struct StreamDef {
     pub env_snapshot: Env,
     /// Snapshot of the enclosing function's local slots (params + lets).
     /// Needed so the stream body can reference outer locals when executed later.
-    pub locals_snapshot: Vec<Value>,
+    /// Arc-shared so cloning the StreamDef pays only one atomic bump, not N Value clones.
+    pub locals_snapshot: Arc<[Value]>,
 }
 
 impl fmt::Debug for StreamDef {
@@ -983,7 +1047,9 @@ pub struct LambdaDef {
     pub params: Vec<String>,
     pub body: Arc<ryo_compiler::ast::Expr>,
     pub env_snapshot: Env,
-    pub locals_snapshot: Vec<Value>,
+    /// Arc-shared snapshot of enclosing locals so LambdaDef::clone() costs
+    /// only one atomic bump rather than N per-Value Arc increments.
+    pub locals_snapshot: Arc<[Value]>,
 }
 
 impl fmt::Debug for LambdaDef {
@@ -1210,10 +1276,10 @@ impl Value {
         }
     }
 
-    /// Take a recycled `HashMap` from the thread-local pool (Tier 3).
+    /// Take a recycled `FxHashMap` from the thread-local pool (Tier 3).
     /// Falls back to a new empty map when the pool is empty.
     #[inline]
-    pub fn take_pooled_map() -> HashMap<RcStr, Value> {
+    pub fn take_pooled_map() -> FxHashMap<RcStr, Value> {
         MAP_POOL
             .with(|pool| pool.borrow_mut().pop())
             .unwrap_or_default()
@@ -1496,7 +1562,7 @@ impl Value {
     #[inline]
     pub fn struct_fields_mut_checked(
         inst: &StructInstance,
-    ) -> Result<GcCellGuard<'_, HashMap<RcStr, Value>>, GcFrozenError> {
+    ) -> Result<GcCellGuard<'_, RyoMap>, GcFrozenError> {
         inst.fields.lock_mut()
     }
 
@@ -2038,6 +2104,7 @@ pub fn check_type(
             }
         }
         TypeAnnotation::Num => val.as_number().is_some(),
+        TypeAnnotation::Bytes => val.as_bytes_val().is_some(),
         TypeAnnotation::Array(inner) => {
             if let Some(list) = val.as_list() {
                 list.iter()

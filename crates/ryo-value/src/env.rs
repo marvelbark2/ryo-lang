@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::value::Value;
 
 #[derive(Debug, Clone)]
 pub struct Env {
-    scopes: Vec<HashMap<String, Value>>,
+    scopes: Vec<FxHashMap<String, Value>>,
 }
 
 impl Default for Env {
@@ -16,12 +16,12 @@ impl Default for Env {
 impl Env {
     pub fn new() -> Self {
         Self {
-            scopes: vec![HashMap::new()],
+            scopes: vec![FxHashMap::default()],
         }
     }
 
     pub fn begin_scope(&mut self) {
-        self.scopes.push(HashMap::new());
+        self.scopes.push(FxHashMap::default());
     }
 
     pub fn end_scope(&mut self) {
@@ -61,7 +61,7 @@ impl Env {
         if let Some(root) = self.scopes.first_mut() {
             root.clear();
         } else {
-            self.scopes.push(HashMap::new());
+            self.scopes.push(FxHashMap::default());
         }
     }
 }

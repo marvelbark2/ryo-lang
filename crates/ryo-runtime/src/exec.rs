@@ -1,4 +1,5 @@
 use crate::jit::{JitContext, JitFnPtr};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use ryo_builtins::call_builtin;
 use ryo_compiler::ast::*;
 use ryo_value::control::RuntimeControl;
@@ -10,14 +11,13 @@ use ryo_value::protocol::{
     UploadHashAlgorithm, WsSocketMethod,
 };
 use ryo_value::value::{
-    GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, ResourceKind, StreamDef, StructInstance,
-    Value,
+    GcCell, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, ResourceKind, RyoMap, StreamDef,
+    StructInstance, Value,
 };
-
-use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive
 // for their entire lifetime, avoiding ~30K runtime constructions/sec.
@@ -32,6 +32,10 @@ thread_local! {
     static EXEC_POOL: RefCell<Vec<Executor>> = const { RefCell::new(Vec::new()) };
 }
 
+pub(crate) fn with_worker_runtime<R>(f: impl FnOnce(&tokio::runtime::Runtime) -> R) -> R {
+    WORKER_RT.with(f)
+}
+
 fn configured_usize_env(name: &str) -> Option<usize> {
     std::env::var(name)
         .ok()
@@ -39,11 +43,43 @@ fn configured_usize_env(name: &str) -> Option<usize> {
         .filter(|value| *value > 0)
 }
 
+#[inline]
+fn static_sql_arg(args: &[Arg]) -> Option<&str> {
+    match &args.first()?.expr().kind {
+        ExprKind::Str(sql) => Some(sql.as_str()),
+        _ => None,
+    }
+}
+
 /// A call frame: a window into `Executor::locals_slab`.
 #[derive(Debug, Clone)]
 struct CallFrame {
     /// Index of the first slot in the slab.
     base: usize,
+}
+
+struct AsyncDiscardScheduler {
+    concurrency: usize,
+    lambda: Arc<LambdaDef>,
+    in_flight_bytes: usize,
+    max_in_flight_bytes: usize,
+    in_flight: FuturesUnordered<
+        std::pin::Pin<
+            Box<dyn std::future::Future<Output = (usize, Result<(), RuntimeControl>)> + Send>,
+        >,
+    >,
+}
+
+impl AsyncDiscardScheduler {
+    fn new(concurrency: usize, max_in_flight_bytes: usize, lambda: &LambdaDef) -> Self {
+        Self {
+            concurrency: concurrency.max(1),
+            lambda: Arc::new(lambda.clone()),
+            in_flight_bytes: 0,
+            max_in_flight_bytes: max_in_flight_bytes.max(1),
+            in_flight: FuturesUnordered::new(),
+        }
+    }
 }
 
 /// Selects behaviour for `execute_stream_stmt_unified`.
@@ -65,6 +101,18 @@ enum StreamMode {
 }
 
 pub use ryo_core::varref::VarRef;
+
+#[derive(Clone)]
+struct CachedDbPlan {
+    driver: DatabaseDriver,
+    method: DatabaseMethod,
+    config_name: String,
+    sql: Arc<str>,
+    mysql_sql: Option<Arc<str>>,
+    sqlite_path: Option<Arc<str>>,
+    sqlite_query_timeout_ms: Option<f64>,
+    svc: ryo_value::config_registry::ConfigService,
+}
 
 /// Serializable event data for async dispatch (Send-safe).
 #[derive(Clone, Debug)]
@@ -161,6 +209,11 @@ pub struct Executor {
     resolutions: Arc<[Option<VarRef>]>,
     call_resolutions: Arc<[Option<usize>]>,
 
+    /// Static database call plans keyed by call ExprId. These survive request
+    /// resets in pooled executors and avoid repeated config/method/SQL planning
+    /// for hot routes.
+    db_plan_cache: HashMap<u32, CachedDbPlan>,
+
     /// Per-function memoization cache: fn_index → (args → result).
     memo_cache: Vec<HashMap<Vec<Value>, Value>>,
 
@@ -236,6 +289,9 @@ pub struct Executor {
     /// Owned JitContext for calling JIT-compiled user functions from the executor.
     jit_ctx: Option<Box<JitContext>>,
 
+    /// Shared request/connection cancellation flag set when the client disconnects.
+    cancel_flag: Option<Arc<AtomicBool>>,
+
     /// Tree-walk call depth for tracing (zero-cost when trace feature is off).
     #[cfg(feature = "trace")]
     exec_trace_depth: usize,
@@ -293,6 +349,7 @@ impl Executor {
             frames: Vec::new(),
             resolutions,
             call_resolutions,
+            db_plan_cache: HashMap::new(),
             memo_cache,
             injected_bindings: HashMap::new(),
             pipeline_ops: Vec::new(),
@@ -314,6 +371,51 @@ impl Executor {
             sse_event_rx: None,
             jit_fn_ptrs: Vec::new(),
             jit_ctx: None,
+            cancel_flag: None,
+            #[cfg(feature = "trace")]
+            exec_trace_depth: 0,
+        }
+    }
+
+    /// Lightweight constructor for short-lived lambda-child executors.
+    /// Skips allocating the memo-cache (N empty HashMaps) because these
+    /// executors run exactly one lambda and are immediately discarded.
+    #[inline]
+    fn new_lambda_child(
+        funcs: Arc<FunctionRegistry>,
+        resolutions: Arc<[Option<VarRef>]>,
+        call_resolutions: Arc<[Option<usize>]>,
+    ) -> Self {
+        Self {
+            env: Env::new(),
+            funcs,
+            locals_slab: Vec::new(),
+            frames: Vec::new(),
+            resolutions,
+            call_resolutions,
+            db_plan_cache: HashMap::new(),
+            memo_cache: Vec::new(),
+            injected_bindings: HashMap::new(),
+            pipeline_ops: Vec::new(),
+            async_events: false,
+            pending_events: Vec::new(),
+            record_html_chunks: false,
+            html_render_depth: 0,
+            html_chunks: Vec::new(),
+            html_chunk_sender: None,
+            html_has_chunks: false,
+            defer_stack: Vec::new(),
+            deferred_queue: Vec::new(),
+            deferred_id_counter: 0,
+            ws_actions: Vec::new(),
+            room_size_fn: None,
+            pending_response_headers: Vec::new(),
+            pending_response_cookies: Vec::new(),
+            sse_frame_sender: None,
+            sse_event_rx: None,
+            jit_fn_ptrs: Vec::new(),
+            jit_ctx: None,
+            cancel_flag: None,
             #[cfg(feature = "trace")]
             exec_trace_depth: 0,
         }
@@ -331,31 +433,13 @@ impl Executor {
 
     /// Reset all per-request state while keeping allocated buffers.
     /// Used by the executor pool to recycle instances between requests.
-    fn reset(
-        &mut self,
-        funcs: &Arc<FunctionRegistry>,
-        resolutions: &Arc<[Option<VarRef>]>,
-        call_resolutions: &Arc<[Option<usize>]>,
-    ) {
+    fn clear_request_state(&mut self) {
         self.env.reset();
-        // Only clone Arcs if the program changed (hot-reload); typically same ptrs.
-        if !Arc::ptr_eq(&self.funcs, funcs) {
-            self.funcs = funcs.clone();
-        }
-        if !Arc::ptr_eq(&self.resolutions, resolutions) {
-            self.resolutions = resolutions.clone();
-        }
-        if !Arc::ptr_eq(&self.call_resolutions, call_resolutions) {
-            self.call_resolutions = call_resolutions.clone();
-        }
         self.locals_slab.clear();
         self.frames.clear();
-        // Clear memo caches — keep allocated HashMaps
-        let n_funcs = self.funcs.funcs.len();
-        for m in self.memo_cache.iter_mut() {
-            m.clear();
+        for memo in self.memo_cache.iter_mut() {
+            memo.clear();
         }
-        self.memo_cache.resize_with(n_funcs, HashMap::new);
         self.injected_bindings.clear();
         self.pipeline_ops.clear();
         self.async_events = false;
@@ -374,11 +458,37 @@ impl Executor {
         self.pending_response_cookies.clear();
         self.sse_frame_sender = None;
         self.sse_event_rx = None;
-        // JIT pointers preserved — they depend on the compiled program, not the request.
+        self.cancel_flag = None;
         #[cfg(feature = "trace")]
         {
             self.exec_trace_depth = 0;
         }
+    }
+
+    fn reset(
+        &mut self,
+        funcs: &Arc<FunctionRegistry>,
+        resolutions: &Arc<[Option<VarRef>]>,
+        call_resolutions: &Arc<[Option<usize>]>,
+    ) {
+        self.clear_request_state();
+        // Only clone Arcs if the program changed (hot-reload); typically same ptrs.
+        let program_changed = !Arc::ptr_eq(&self.funcs, funcs);
+        if program_changed {
+            self.funcs = funcs.clone();
+        }
+        if !Arc::ptr_eq(&self.resolutions, resolutions) {
+            self.resolutions = resolutions.clone();
+        }
+        if !Arc::ptr_eq(&self.call_resolutions, call_resolutions) {
+            self.call_resolutions = call_resolutions.clone();
+        }
+        if program_changed {
+            self.db_plan_cache.clear();
+        }
+        let n_funcs = self.funcs.funcs.len();
+        self.memo_cache.resize_with(n_funcs, HashMap::new);
+        // JIT pointers preserved — they depend on the compiled program, not the request.
     }
 
     /// Acquire an Executor from the thread-local pool, or create a new one.
@@ -400,8 +510,9 @@ impl Executor {
 
     /// Return an Executor to the thread-local pool for reuse.
     /// Cap at 8 pooled executors per thread to bound memory.
-    pub fn release(self) {
+    pub fn release(mut self) {
         const MAX_POOLED: usize = 8;
+        self.clear_request_state();
         EXEC_POOL.with(|pool| {
             let mut p = pool.borrow_mut();
             if p.len() < MAX_POOLED {
@@ -409,6 +520,23 @@ impl Executor {
             }
             // else: drop — pool is full
         });
+    }
+
+    pub fn set_cancel_flag(&mut self, cancel_flag: Option<Arc<AtomicBool>>) {
+        self.cancel_flag = cancel_flag;
+    }
+
+    #[inline]
+    fn check_cancelled(&self) -> Result<(), RuntimeControl> {
+        if self
+            .cancel_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            Err(RuntimeControl::Error("__CLIENT_CLOSED__".into()))
+        } else {
+            Ok(())
+        }
     }
 
     pub fn enable_html_chunk_recording(&mut self) {
@@ -606,6 +734,18 @@ impl Executor {
         Ok(())
     }
 
+    async fn run_deferred_blocks(&mut self, defer_addrs: Vec<usize>) {
+        let saved_cancel_flag = self.cancel_flag.take();
+        {
+            let _cancel_scope = ryo_builtins::enter_cancel_scope(None);
+            for addr in defer_addrs.into_iter().rev() {
+                let blk_ptr = addr as *const ryo_compiler::ast::Block;
+                let _ = unsafe { self.execute_block(&*blk_ptr).await };
+            }
+        }
+        self.cancel_flag = saved_cancel_flag;
+    }
+
     /// Process a single deferred `@for`: lazily iterate the source and stream
     /// each rendered row directly as an HTTP chunk using `<template>` + `<script>`
     /// DOM injection so rows appear immediately as each value is emitted.
@@ -662,7 +802,7 @@ impl Executor {
             let prev_env = std::mem::replace(&mut self.env, saved_env);
             let base = self.locals_slab.len();
             let prev_frames = self.frames.clone();
-            self.locals_slab.extend(captured_locals);
+            self.locals_slab.extend_from_slice(&captured_locals);
             self.frames.push(CallFrame { base });
             self.env.begin_scope();
 
@@ -867,6 +1007,10 @@ impl Executor {
         f: &FnExpr,
         args: &[Value],
     ) -> Result<Value, String> {
+        let _cancel_scope = ryo_builtins::enter_cancel_scope(self.cancel_flag.clone());
+        if let Err(RuntimeControl::Error(e)) = self.check_cancelled() {
+            return Err(e);
+        }
         self.env.begin_scope();
         // Bind params to args
         for (i, param) in f.params.iter().enumerate() {
@@ -884,10 +1028,7 @@ impl Executor {
             .into_iter()
             .map(|p| p as usize)
             .collect();
-        for addr in defer_addrs.into_iter().rev() {
-            let blk_ptr = addr as *const ryo_compiler::ast::Block;
-            let _ = unsafe { self.execute_block(&*blk_ptr).await };
-        }
+        self.run_deferred_blocks(defer_addrs).await;
 
         self.env.end_scope();
 
@@ -908,6 +1049,8 @@ impl Executor {
         fn_idx: usize,
         args: &[Value],
     ) -> Result<Value, RuntimeControl> {
+        let _cancel_scope = ryo_builtins::enter_cancel_scope(self.cancel_flag.clone());
+        self.check_cancelled()?;
         // ---- Trace: CALL ----
         #[cfg(feature = "trace")]
         {
@@ -1036,11 +1179,7 @@ impl Executor {
             .into_iter()
             .map(|p| p as usize)
             .collect();
-        for addr in defer_addrs.into_iter().rev() {
-            // SAFETY: block pointers come from Arc<FunctionRegistry>, still alive.
-            let blk_ptr = addr as *const ryo_compiler::ast::Block;
-            let _ = unsafe { self.execute_block(&*blk_ptr).await };
-        }
+        self.run_deferred_blocks(defer_addrs).await;
 
         self.frames.pop();
         self.locals_slab.truncate(base);
@@ -1082,7 +1221,7 @@ impl Executor {
         let handle = StoreHandle {
             inner: Arc::new(StoreInner {
                 name: decl.name.clone(),
-                op_lock: tokio::sync::Mutex::new(()),
+                op_lock: tokio::sync::RwLock::new(()),
                 state: std::sync::Mutex::new(state),
                 decl: Arc::clone(decl),
             }),
@@ -1116,7 +1255,15 @@ impl Executor {
             }
         };
 
-        let _op_guard = store.inner.op_lock.lock().await;
+        let _read_guard;
+        let _write_guard;
+        if is_action {
+            _write_guard = Some(store.inner.op_lock.write().await);
+            _read_guard = None;
+        } else {
+            _read_guard = Some(store.inner.op_lock.read().await);
+            _write_guard = None;
+        }
 
         // Lock the store state, load state vars into env, then drop the guard
         // BEFORE any .await so the MutexGuard does not cross an await point
@@ -1201,6 +1348,7 @@ impl Executor {
     #[async_recursion::async_recursion]
     async fn execute_block(&mut self, block: &Block) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
+            self.check_cancelled()?;
             self.execute_stmt(stmt).await?;
         }
         Ok(())
@@ -1217,9 +1365,11 @@ impl Executor {
         let (init, last) = (&stmts[..stmts.len() - 1], &stmts[stmts.len() - 1]);
 
         for s in init {
+            self.check_cancelled()?;
             self.execute_stmt(s).await?;
         }
 
+        self.check_cancelled()?;
         match last {
             Stmt::Expr { expr, .. } => self.eval_expr(expr).await,
             other => {
@@ -1231,6 +1381,7 @@ impl Executor {
 
     #[async_recursion::async_recursion]
     async fn execute_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeControl> {
+        self.check_cancelled()?;
         match stmt {
             Stmt::Let { id, name, init, .. } => {
                 // If this is a parser-injected path-param placeholder (`let id = null`),
@@ -1310,7 +1461,9 @@ impl Executor {
             }
 
             Stmt::Expr { expr, .. } => {
-                self.eval_expr(expr).await?;
+                if !self.try_execute_discard_async_expr(expr).await? {
+                    self.eval_expr(expr).await?;
+                }
                 Ok(())
             }
 
@@ -1375,10 +1528,14 @@ impl Executor {
 
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
-            } => self.execute_for_in(variable, iterable, body).await,
+            } => {
+                self.execute_for_in(variable, index_variable.as_ref(), iterable, body)
+                    .await
+            }
 
             Stmt::EmitEvent {
                 event_name, fields, ..
@@ -1758,15 +1915,36 @@ impl Executor {
         var_slot: Option<u16>,
         var_name: &str,
         item: Value,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        index: usize,
         body: &Block,
     ) -> Result<(), RuntimeControl> {
-        if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
-            self.locals_slab[frame.base + slot as usize] = item;
+        let base = self.frames.last().map(|frame| frame.base);
+        if let (Some(base), Some(slot)) = (base, var_slot)
+            && (index_name.is_none() || index_slot.is_some())
+        {
+            let item_idx = base + slot as usize;
+            if item_idx >= self.locals_slab.len() {
+                self.locals_slab.resize(item_idx + 1, Value::null());
+            }
+            self.locals_slab[item_idx] = item;
+            if let Some(index_slot) = index_slot {
+                let index_idx = base + index_slot as usize;
+                if index_idx >= self.locals_slab.len() {
+                    self.locals_slab.resize(index_idx + 1, Value::null());
+                }
+                self.locals_slab[index_idx] = Value::number(index as f64);
+            }
             return self.execute_block(body).await;
         }
 
         self.env.begin_scope();
         self.env.define(var_name.to_string(), item);
+        if let Some(index_name) = index_name {
+            self.env
+                .define(index_name.to_string(), Value::number(index as f64));
+        }
         let body_res = self.execute_block(body).await;
         self.env.end_scope();
         body_res
@@ -2050,6 +2228,7 @@ impl Executor {
 
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -2060,9 +2239,17 @@ impl Executor {
                     ExprKind::Ident(n) => n.clone(),
                     _ => "_".to_string(),
                 };
-                for item in items {
+                let index_name = index_variable.as_ref().and_then(|expr| match &expr.kind {
+                    ExprKind::Ident(n) => Some(n.clone()),
+                    _ => None,
+                });
+                for (index, item) in items.into_iter().enumerate() {
                     self.env.begin_scope();
                     self.env.define(var_name.clone(), item);
+                    if let Some(index_name) = &index_name {
+                        self.env
+                            .define(index_name.clone(), Value::number(index as f64));
+                    }
                     let res = self.execute_block_collecting_emits(body, emitted).await;
                     self.env.end_scope();
                     match res {
@@ -2092,29 +2279,10 @@ impl Executor {
     }
 
     #[async_recursion::async_recursion]
-    async fn materialize_for_in_items(
-        &mut self,
-        iter_val: Value,
-    ) -> Result<Vec<Value>, RuntimeControl> {
-        if iter_val.as_stream().is_some() {
-            return self.collect_stream_items(&iter_val, None).await;
-        }
-        if iter_val.as_lazy_stream().is_some() {
-            return self.materialize_pipeline(&iter_val, &[], None).await;
-        }
-        if let Some(items) = iter_val.as_list() {
-            return Ok(items.clone());
-        }
-
-        Err(RuntimeControl::Error(
-            "For-in loop expects a list or stream to iterate over".into(),
-        ))
-    }
-
-    #[async_recursion::async_recursion]
     async fn execute_for_in(
         &mut self,
         variable: &Expr,
+        index_variable: Option<&Expr>,
         iterable: &Expr,
         body: &Block,
     ) -> Result<(), RuntimeControl> {
@@ -2126,9 +2294,14 @@ impl Executor {
                 ));
             }
         };
+        let index_name = match index_variable {
+            Some(index_variable) => match &index_variable.kind {
+                ExprKind::Ident(name) => Some(name.clone()),
+                _ => None,
+            },
+            None => None,
+        };
 
-        // Check if the resolver assigned this loop variable to a local slot.
-        // The variable Expr carries the declaration's ExprId, same pattern as Stmt::Let.
         let var_slot: Option<u16> = {
             let vid = variable.id.0 as usize;
             if vid < self.resolutions.len() {
@@ -2141,6 +2314,16 @@ impl Executor {
                 None
             }
         };
+        let index_slot: Option<u16> = index_variable.and_then(|index_variable| {
+            let vid = index_variable.id.0 as usize;
+            if vid < self.resolutions.len()
+                && let Some(VarRef::Local(slot)) = self.resolutions[vid]
+            {
+                Some(slot)
+            } else {
+                None
+            }
+        });
 
         // ── SSE event-bus streaming: `for event in events { ... }` ──
         // When in SSE mode and iterating over the `events` variable,
@@ -2158,6 +2341,7 @@ impl Executor {
                     RuntimeControl::Error("SSE events receiver already consumed".into())
                 })?;
 
+            let mut event_index = 0usize;
             loop {
                 // Await the next event from the bus subscription.
                 let ev = rx.recv().await;
@@ -2168,9 +2352,19 @@ impl Executor {
 
                 // Convert PendingEvent fields to a Value map.
                 let event_val = send_fields_to_value(&pending.fields);
+                let item_index = event_index;
+                event_index += 1;
 
                 match self
-                    .execute_for_in_item(var_slot, &name, event_val, body)
+                    .execute_for_in_item(
+                        var_slot,
+                        &name,
+                        event_val,
+                        index_slot,
+                        index_name.as_deref(),
+                        item_index,
+                        body,
+                    )
                     .await
                 {
                     Ok(()) => {}
@@ -2195,18 +2389,549 @@ impl Executor {
         }
 
         let iter_val = self.eval_expr(iterable).await?;
-        let items = self.materialize_for_in_items(iter_val).await?;
-
-        for item in items {
-            match self.execute_for_in_item(var_slot, &name, item, body).await {
-                Ok(()) => {}
-                Err(RuntimeControl::Continue) => continue,
-                Err(RuntimeControl::Break) => break,
-                Err(other) => return Err(other),
-            }
-        }
+        self.execute_for_in_value(
+            iter_val,
+            var_slot,
+            &name,
+            index_slot,
+            index_name.as_deref(),
+            body,
+        )
+        .await?;
 
         Ok(())
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_for_in_value(
+        &mut self,
+        iter_val: Value,
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        body: &Block,
+    ) -> Result<(), RuntimeControl> {
+        let mut index = 0usize;
+        self.execute_for_in_value_with_ops(
+            iter_val,
+            &[],
+            var_slot,
+            var_name,
+            index_slot,
+            index_name,
+            body,
+            &mut index,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_for_in_value_with_ops(
+        &mut self,
+        iter_val: Value,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        body: &Block,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        if let Some(lazy) = iter_val.as_lazy_stream() {
+            let source = lazy.source.clone();
+            let mut all_ops = lazy.ops.clone();
+            all_ops.extend_from_slice(ops);
+            return self
+                .execute_for_in_value_with_ops(
+                    source, &all_ops, var_slot, var_name, index_slot, index_name, body, index,
+                )
+                .await;
+        }
+
+        if iter_val.as_list().is_some() {
+            let mut idx = 0usize;
+            loop {
+                let next = match iter_val.as_list() {
+                    Some(items) => items.get(idx).cloned(),
+                    None => None,
+                };
+                let Some(item) = next else {
+                    break;
+                };
+                idx += 1;
+                if self
+                    .execute_for_in_item_with_ops(
+                        item, ops, var_slot, var_name, index_slot, index_name, body, index,
+                    )
+                    .await?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+
+        let stream_def = match iter_val.as_stream() {
+            Some(stream_def) => stream_def,
+            None => {
+                return Err(RuntimeControl::Error(
+                    "For-in loop expects a list or stream to iterate over".into(),
+                ));
+            }
+        };
+
+        let source_body = stream_def.body.clone();
+        let saved_env = stream_def.env_snapshot.clone();
+        let captured_locals = stream_def.locals_snapshot.clone();
+
+        let prev_env = std::mem::replace(&mut self.env, saved_env);
+        let base = self.locals_slab.len();
+        let prev_frames = self.frames.clone();
+        self.locals_slab.extend_from_slice(&captured_locals);
+        self.frames.push(CallFrame { base });
+
+        let mut body_env = prev_env;
+        let mut body_frames = prev_frames;
+
+        self.env.begin_scope();
+        let exec_result = self
+            .execute_stream_block_for_in(
+                &source_body,
+                ops,
+                var_slot,
+                var_name,
+                index_slot,
+                index_name,
+                body,
+                &mut body_env,
+                &mut body_frames,
+                index,
+            )
+            .await;
+        self.env.end_scope();
+
+        self.frames = body_frames;
+        self.locals_slab.truncate(base);
+        self.env = body_env;
+
+        match exec_result {
+            Ok(stopped) => Ok(stopped),
+            Err(RuntimeControl::Break) | Err(RuntimeControl::Continue) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_for_in_item_with_ops(
+        &mut self,
+        item: Value,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        body: &Block,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        let Some(item) = self.apply_lazy_ops_to_iter_item(item, ops).await? else {
+            return Ok(false);
+        };
+
+        let item_index = *index;
+        *index += 1;
+
+        match self
+            .execute_for_in_item(
+                var_slot, var_name, item, index_slot, index_name, item_index, body,
+            )
+            .await
+        {
+            Ok(()) | Err(RuntimeControl::Continue) => Ok(false),
+            Err(RuntimeControl::Break) => Ok(true),
+            Err(other) => Err(other),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_for_in_value_with_ops_in_context(
+        &mut self,
+        iter_val: Value,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        body: &Block,
+        body_env: &mut Env,
+        body_frames: &mut Vec<CallFrame>,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        if let Some(lazy) = iter_val.as_lazy_stream() {
+            let source = lazy.source.clone();
+            let mut all_ops = lazy.ops.clone();
+            all_ops.extend_from_slice(ops);
+            return self
+                .execute_for_in_value_with_ops_in_context(
+                    source,
+                    &all_ops,
+                    var_slot,
+                    var_name,
+                    index_slot,
+                    index_name,
+                    body,
+                    body_env,
+                    body_frames,
+                    index,
+                )
+                .await;
+        }
+
+        if iter_val.as_list().is_some() {
+            let mut idx = 0usize;
+            loop {
+                let next = match iter_val.as_list() {
+                    Some(items) => items.get(idx).cloned(),
+                    None => None,
+                };
+                let Some(item) = next else {
+                    break;
+                };
+                idx += 1;
+                if self
+                    .execute_for_in_item_with_ops_in_context(
+                        item,
+                        ops,
+                        var_slot,
+                        var_name,
+                        index_slot,
+                        index_name,
+                        body,
+                        body_env,
+                        body_frames,
+                        index,
+                    )
+                    .await?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+
+        let stream_def = match iter_val.as_stream() {
+            Some(stream_def) => stream_def,
+            None => {
+                return Err(RuntimeControl::Error(
+                    "For-in loop expects a list or stream to iterate over".into(),
+                ));
+            }
+        };
+
+        let source_body = stream_def.body.clone();
+        let saved_env = stream_def.env_snapshot.clone();
+        let captured_locals = stream_def.locals_snapshot.clone();
+
+        let prev_env = std::mem::replace(&mut self.env, saved_env);
+        let base = self.locals_slab.len();
+        let prev_frames = self.frames.clone();
+        self.locals_slab.extend_from_slice(&captured_locals);
+        self.frames.push(CallFrame { base });
+
+        self.env.begin_scope();
+        let exec_result = self
+            .execute_stream_block_for_in(
+                &source_body,
+                ops,
+                var_slot,
+                var_name,
+                index_slot,
+                index_name,
+                body,
+                body_env,
+                body_frames,
+                index,
+            )
+            .await;
+        self.env.end_scope();
+
+        self.frames = prev_frames;
+        self.locals_slab.truncate(base);
+        self.env = prev_env;
+
+        match exec_result {
+            Ok(stopped) => Ok(stopped),
+            Err(RuntimeControl::Break) | Err(RuntimeControl::Continue) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_for_in_item_with_ops_in_context(
+        &mut self,
+        item: Value,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        body: &Block,
+        body_env: &mut Env,
+        body_frames: &mut Vec<CallFrame>,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        let Some(item) = self.apply_lazy_ops_to_iter_item(item, ops).await? else {
+            return Ok(false);
+        };
+
+        let item_index = *index;
+        *index += 1;
+
+        let producer_env = std::mem::replace(&mut self.env, std::mem::take(body_env));
+        let producer_frames = std::mem::replace(&mut self.frames, std::mem::take(body_frames));
+
+        let result = self
+            .execute_for_in_item(
+                var_slot, var_name, item, index_slot, index_name, item_index, body,
+            )
+            .await;
+
+        *body_env = std::mem::replace(&mut self.env, producer_env);
+        *body_frames = std::mem::replace(&mut self.frames, producer_frames);
+
+        match result {
+            Ok(()) | Err(RuntimeControl::Continue) => Ok(false),
+            Err(RuntimeControl::Break) => Ok(true),
+            Err(other) => Err(other),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn apply_lazy_ops_to_iter_item(
+        &mut self,
+        mut current: Value,
+        ops: &[LazyOp],
+    ) -> Result<Option<Value>, RuntimeControl> {
+        for op in ops {
+            match op {
+                LazyOp::Map(lambda) => {
+                    current = self.call_lambda(lambda, &[current]).await?;
+                }
+                LazyOp::Filter(lambda) => {
+                    let test = self.call_lambda(lambda, &[current.clone()]).await?;
+                    if !truthy(&test) {
+                        return Ok(None);
+                    }
+                }
+                LazyOp::Each(lambda) => {
+                    self.call_lambda(lambda, &[current.clone()]).await?;
+                }
+            }
+        }
+        Ok(Some(current))
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_stream_block_for_in(
+        &mut self,
+        block: &Block,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        loop_body: &Block,
+        body_env: &mut Env,
+        body_frames: &mut Vec<CallFrame>,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        for stmt in &block.stmts {
+            if self
+                .execute_stream_stmt_for_in(
+                    stmt,
+                    ops,
+                    var_slot,
+                    var_name,
+                    index_slot,
+                    index_name,
+                    loop_body,
+                    body_env,
+                    body_frames,
+                    index,
+                )
+                .await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_stream_stmt_for_in(
+        &mut self,
+        stmt: &Stmt,
+        ops: &[LazyOp],
+        var_slot: Option<u16>,
+        var_name: &str,
+        index_slot: Option<u16>,
+        index_name: Option<&str>,
+        loop_body: &Block,
+        body_env: &mut Env,
+        body_frames: &mut Vec<CallFrame>,
+        index: &mut usize,
+    ) -> Result<bool, RuntimeControl> {
+        match stmt {
+            Stmt::Emit { value, .. } => {
+                let value = self.eval_expr(value).await?;
+                self.execute_for_in_item_with_ops_in_context(
+                    value,
+                    ops,
+                    var_slot,
+                    var_name,
+                    index_slot,
+                    index_name,
+                    loop_body,
+                    body_env,
+                    body_frames,
+                    index,
+                )
+                .await
+            }
+            Stmt::EmitFrom { value, .. } => {
+                let source = self.eval_expr(value).await?;
+                self.execute_for_in_value_with_ops_in_context(
+                    source,
+                    ops,
+                    var_slot,
+                    var_name,
+                    index_slot,
+                    index_name,
+                    loop_body,
+                    body_env,
+                    body_frames,
+                    index,
+                )
+                .await
+            }
+            Stmt::While { cond, body, .. } => {
+                loop {
+                    let c = self.eval_expr(cond).await?;
+                    if !truthy(&c) {
+                        break;
+                    }
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_for_in(
+                            body,
+                            ops,
+                            var_slot,
+                            var_name,
+                            index_slot,
+                            index_name,
+                            loop_body,
+                            body_env,
+                            body_frames,
+                            index,
+                        )
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(true) => return Ok(true),
+                        Ok(false) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(false)
+            }
+            Stmt::Loop { body, .. } => {
+                loop {
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_for_in(
+                            body,
+                            ops,
+                            var_slot,
+                            var_name,
+                            index_slot,
+                            index_name,
+                            loop_body,
+                            body_env,
+                            body_frames,
+                            index,
+                        )
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(true) => return Ok(true),
+                        Ok(false) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(false)
+            }
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                let c = self.eval_expr(cond).await?;
+                if truthy(&c) {
+                    self.execute_stream_block_for_in(
+                        then_,
+                        ops,
+                        var_slot,
+                        var_name,
+                        index_slot,
+                        index_name,
+                        loop_body,
+                        body_env,
+                        body_frames,
+                        index,
+                    )
+                    .await
+                } else if let Some(e) = else_ {
+                    self.execute_stream_block_for_in(
+                        e,
+                        ops,
+                        var_slot,
+                        var_name,
+                        index_slot,
+                        index_name,
+                        loop_body,
+                        body_env,
+                        body_frames,
+                        index,
+                    )
+                    .await
+                } else {
+                    Ok(false)
+                }
+            }
+            Stmt::Block(inner) => {
+                self.execute_stream_block_for_in(
+                    inner,
+                    ops,
+                    var_slot,
+                    var_name,
+                    index_slot,
+                    index_name,
+                    loop_body,
+                    body_env,
+                    body_frames,
+                    index,
+                )
+                .await
+            }
+            other => match self.execute_stmt(other).await {
+                Ok(()) => Ok(false),
+                Err(RuntimeControl::Return(_)) => Ok(true),
+                Err(other) => Err(other),
+            },
+        }
     }
 
     // ── Event dispatch ────────────────────────────────────────
@@ -2373,7 +3098,7 @@ impl Executor {
         // can access outer function params/lets via their resolved slots.
         let base = self.locals_slab.len();
         let prev_frames = self.frames.clone();
-        self.locals_slab.extend(captured_locals);
+        self.locals_slab.extend_from_slice(&captured_locals);
         self.frames.push(CallFrame { base });
 
         let mut items = Vec::new();
@@ -2419,7 +3144,7 @@ impl Executor {
         // Only push a call frame if there are captured locals.
         // Route handlers (FnExpr) don't use frames — their vars live in env.
         if !lambda.locals_snapshot.is_empty() {
-            self.locals_slab.extend(lambda.locals_snapshot.clone());
+            self.locals_slab.extend_from_slice(&lambda.locals_snapshot);
             self.frames.push(CallFrame { base });
         }
 
@@ -2440,6 +3165,24 @@ impl Executor {
         self.env = prev_env;
 
         result
+    }
+
+    #[async_recursion::async_recursion]
+    async fn materialize_for_in_items(
+        &mut self,
+        iter_val: Value,
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        if let Some(list) = iter_val.as_list() {
+            return Ok(list.clone());
+        }
+
+        if iter_val.as_stream().is_some() || iter_val.as_lazy_stream().is_some() {
+            return self.materialize_pipeline(&iter_val, &[], None).await;
+        }
+
+        Err(RuntimeControl::Error(
+            "For-in loop expects a list or stream to iterate over".into(),
+        ))
     }
 
     /// Materialize a lazy stream pipeline (with optional limit for early termination).
@@ -2486,6 +3229,7 @@ impl Executor {
         let mut result = Vec::new();
         let mut idx = 0usize;
         'outer: loop {
+            self.check_cancelled()?;
             let next = match source.as_list() {
                 Some(items) => items.get(idx).cloned(),
                 None => None,
@@ -2531,8 +3275,18 @@ impl Executor {
         configured_usize_env("RYO_ASYNC_CALL_LIMIT").unwrap_or(256)
     }
 
-    fn async_stream_item_cap() -> usize {
-        configured_usize_env("RYO_ASYNC_STREAM_ITEM_CAP").unwrap_or(50_000)
+    fn async_discard_stream_byte_budget() -> usize {
+        configured_usize_env("RYO_ASYNC_STREAM_IN_FLIGHT_BYTES").unwrap_or(64 * 1024 * 1024)
+    }
+
+    /// Returns `(cap, explicit)` where `explicit` is true when the caller has
+    /// set `RYO_ASYNC_STREAM_ITEM_CAP` themselves.  When explicit, the cap is
+    /// used as a hard collection limit and the overflow guard is suppressed.
+    fn async_stream_item_cap() -> (usize, bool) {
+        match configured_usize_env("RYO_ASYNC_STREAM_ITEM_CAP") {
+            Some(cap) => (cap, true),
+            None => (50_000, false),
+        }
     }
 
     fn async_concurrency(
@@ -2575,20 +3329,88 @@ impl Executor {
         let items = if source.as_list().is_some() {
             self.materialize_pipeline(source, &[], None).await?
         } else {
-            let cap = Self::async_stream_item_cap();
-            let probe_limit = cap.saturating_add(1);
-            let items = self
-                .materialize_pipeline(source, &[], Some(probe_limit))
-                .await?;
-            if items.len() > cap {
-                return Err(RuntimeControl::Error(format!(
-                    "async() over streams must be bounded before async(); collected more than {cap} items. Use take(n) before async() or raise RYO_ASYNC_STREAM_ITEM_CAP."
-                )));
+            let (cap, explicit) = Self::async_stream_item_cap();
+            if explicit {
+                // Caller opted in: collect at most `cap` items, no overflow guard.
+                self.materialize_pipeline(source, &[], Some(cap)).await?
+            } else {
+                // Default safety net: probe one beyond cap to detect unbounded streams.
+                let probe_limit = cap.saturating_add(1);
+                let items = self
+                    .materialize_pipeline(source, &[], Some(probe_limit))
+                    .await?;
+                if items.len() > cap {
+                    return Err(RuntimeControl::Error(format!(
+                        "async() over streams must be bounded before async(); collected more than {cap} items. Use take(n) before async() or raise RYO_ASYNC_STREAM_ITEM_CAP."
+                    )));
+                }
+                items
             }
-            items
         };
         let results = self.apply_lambda_concurrently(items, lambda, limit).await?;
         Ok(Value::list(results))
+    }
+
+    async fn async_each_iterable(
+        &mut self,
+        source: &Value,
+        lambda: &LambdaDef,
+        limit: Option<&Value>,
+    ) -> Result<(), RuntimeControl> {
+        if source.as_lazy_stream().is_none()
+            && source.as_stream().is_none()
+            && source.as_list().is_none()
+        {
+            return Err(RuntimeControl::Error(
+                "async() first argument must be a list, stream, or lazy stream".into(),
+            ));
+        }
+
+        let list_len = source.as_list().map(|items| items.len());
+        let concurrency = Self::async_concurrency(limit, list_len.unwrap_or(usize::MAX))?;
+        let mut scheduler = AsyncDiscardScheduler::new(
+            concurrency,
+            Self::async_discard_stream_byte_budget(),
+            lambda,
+        );
+        let mut produced = 0usize;
+
+        if source.as_list().is_some() {
+            self.for_each_iterable_item_with_async_discard(
+                source,
+                &[],
+                None,
+                &mut produced,
+                &mut scheduler,
+            )
+            .await?;
+            return self.finish_async_discard_scheduler(&mut scheduler).await;
+        }
+
+        let (cap, explicit) = Self::async_stream_item_cap();
+        let source_limit = if explicit {
+            Some(cap)
+        } else {
+            Some(cap.saturating_add(1))
+        };
+
+        self.for_each_iterable_item_with_async_discard(
+            source,
+            &[],
+            source_limit,
+            &mut produced,
+            &mut scheduler,
+        )
+        .await?;
+        self.finish_async_discard_scheduler(&mut scheduler).await?;
+
+        if !explicit && produced > cap {
+            return Err(RuntimeControl::Error(format!(
+                "async() over streams must be bounded before async(); collected more than {cap} items. Use take(n) before async() or raise RYO_ASYNC_STREAM_ITEM_CAP."
+            )));
+        }
+
+        Ok(())
     }
 
     async fn apply_lambda_concurrently(
@@ -2603,6 +3425,10 @@ impl Executor {
         }
 
         let concurrency = Self::async_concurrency(limit, item_count)?;
+        if let Some(plan) = self.try_build_async_db_map_plan(lambda)? {
+            return Self::apply_db_map_plan_concurrently(items, plan, concurrency).await;
+        }
+
         if concurrency == 1 || tokio::runtime::Handle::try_current().is_err() {
             let mut results = Vec::with_capacity(item_count);
             for item in items {
@@ -2614,6 +3440,7 @@ impl Executor {
         let funcs = self.funcs.clone();
         let resolutions = self.resolutions.clone();
         let call_resolutions = self.call_resolutions.clone();
+        let cancel_flag = self.cancel_flag.clone();
         let lambda = Arc::new(lambda.clone());
 
         // Green-thread style fan-out: keep all work cooperative within the
@@ -2640,10 +3467,12 @@ impl Executor {
             let funcs = funcs.clone();
             let resolutions = resolutions.clone();
             let call_resolutions = call_resolutions.clone();
+            let cancel_flag = cancel_flag.clone();
             let lambda = Arc::clone(&lambda);
 
             in_flight.push(Box::pin(async move {
-                let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
+                let mut child = Executor::new_lambda_child(funcs, resolutions, call_resolutions);
+                child.set_cancel_flag(cancel_flag);
                 child
                     .call_lambda(lambda.as_ref(), &[item])
                     .await
@@ -2659,10 +3488,13 @@ impl Executor {
                 let funcs = funcs.clone();
                 let resolutions = resolutions.clone();
                 let call_resolutions = call_resolutions.clone();
+                let cancel_flag = cancel_flag.clone();
                 let lambda = Arc::clone(&lambda);
 
                 in_flight.push(Box::pin(async move {
-                    let mut child = Executor::new_fast(funcs, resolutions, call_resolutions);
+                    let mut child =
+                        Executor::new_lambda_child(funcs, resolutions, call_resolutions);
+                    child.set_cancel_flag(cancel_flag);
                     child
                         .call_lambda(lambda.as_ref(), &[next_item])
                         .await
@@ -2674,6 +3506,366 @@ impl Executor {
         Ok(results
             .into_iter()
             .map(|v| v.unwrap_or_else(Value::null))
+            .collect())
+    }
+
+    fn enqueue_async_discard_item(&self, scheduler: &mut AsyncDiscardScheduler, item: Value) {
+        let funcs = self.funcs.clone();
+        let resolutions = self.resolutions.clone();
+        let call_resolutions = self.call_resolutions.clone();
+        let cancel_flag = self.cancel_flag.clone();
+        let lambda = Arc::clone(&scheduler.lambda);
+        let item_bytes = item.as_bytes_val().map(|bytes| bytes.len()).unwrap_or(0);
+
+        scheduler.in_flight_bytes = scheduler.in_flight_bytes.saturating_add(item_bytes);
+
+        scheduler.in_flight.push(Box::pin(async move {
+            let mut child = Executor::new_lambda_child(funcs, resolutions, call_resolutions);
+            child.set_cancel_flag(cancel_flag);
+            let result = child
+                .call_lambda(lambda.as_ref(), &[item])
+                .await
+                .map(|_| ());
+            (item_bytes, result)
+        }));
+    }
+
+    async fn push_async_discard_item(
+        &mut self,
+        scheduler: &mut AsyncDiscardScheduler,
+        item: Value,
+    ) -> Result<(), RuntimeControl> {
+        let item_bytes = item.as_bytes_val().map(|bytes| bytes.len()).unwrap_or(0);
+
+        while scheduler.in_flight.len() >= scheduler.concurrency
+            || (item_bytes > 0
+                && scheduler.in_flight_bytes > 0
+                && scheduler.in_flight_bytes.saturating_add(item_bytes)
+                    > scheduler.max_in_flight_bytes)
+        {
+            let Some((completed_bytes, next_result)) = scheduler.in_flight.next().await else {
+                break;
+            };
+            scheduler.in_flight_bytes = scheduler.in_flight_bytes.saturating_sub(completed_bytes);
+            next_result?;
+        }
+
+        self.enqueue_async_discard_item(scheduler, item);
+        Ok(())
+    }
+
+    async fn finish_async_discard_scheduler(
+        &mut self,
+        scheduler: &mut AsyncDiscardScheduler,
+    ) -> Result<(), RuntimeControl> {
+        while let Some((completed_bytes, next_result)) = scheduler.in_flight.next().await {
+            scheduler.in_flight_bytes = scheduler.in_flight_bytes.saturating_sub(completed_bytes);
+            next_result?;
+        }
+        Ok(())
+    }
+
+    async fn try_execute_discard_async_expr(
+        &mut self,
+        expr: &Expr,
+    ) -> Result<bool, RuntimeControl> {
+        match &expr.kind {
+            ExprKind::Call(callee, args) => {
+                if let ExprKind::Ident(name) = &callee.kind {
+                    if name == "async" && (args.len() == 2 || args.len() == 3) {
+                        let source = self.eval_expr(args[0].expr()).await?;
+                        let lambda_val = self.eval_expr(args[1].expr()).await?;
+                        let lambda = lambda_val
+                            .as_lambda()
+                            .ok_or_else(|| {
+                                RuntimeControl::Error(
+                                    "async() second argument must be a lambda".into(),
+                                )
+                            })?
+                            .clone();
+                        let limit_val = if args.len() == 3 {
+                            Some(self.eval_expr(args[2].expr()).await?)
+                        } else {
+                            None
+                        };
+                        self.async_each_iterable(&source, &lambda, limit_val.as_ref())
+                            .await?;
+                        return Ok(true);
+                    }
+                }
+
+                if let ExprKind::Member(obj, method_name) = &callee.kind {
+                    if method_name == "async" && (args.len() == 1 || args.len() == 2) {
+                        let source = self.eval_expr(obj).await?;
+                        if source.as_list().is_some()
+                            || source.as_stream().is_some()
+                            || source.as_lazy_stream().is_some()
+                        {
+                            let lambda_val = self.eval_expr(args[0].expr()).await?;
+                            let lambda = lambda_val
+                                .as_lambda()
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "async() second argument must be a lambda".into(),
+                                    )
+                                })?
+                                .clone();
+                            let limit_val = if args.len() == 2 {
+                                Some(self.eval_expr(args[1].expr()).await?)
+                            } else {
+                                None
+                            };
+                            self.async_each_iterable(&source, &lambda, limit_val.as_ref())
+                                .await?;
+                            return Ok(true);
+                        }
+                    }
+                }
+
+                if let ExprKind::OptMember(obj, method_name) = &callee.kind {
+                    if method_name == "async" && (args.len() == 1 || args.len() == 2) {
+                        let source = self.eval_expr(obj).await?;
+                        if source.is_null() {
+                            return Ok(true);
+                        }
+                        if source.as_list().is_some()
+                            || source.as_stream().is_some()
+                            || source.as_lazy_stream().is_some()
+                        {
+                            let lambda_val = self.eval_expr(args[0].expr()).await?;
+                            let lambda = lambda_val
+                                .as_lambda()
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "async() second argument must be a lambda".into(),
+                                    )
+                                })?
+                                .clone();
+                            let limit_val = if args.len() == 2 {
+                                Some(self.eval_expr(args[1].expr()).await?)
+                            } else {
+                                None
+                            };
+                            self.async_each_iterable(&source, &lambda, limit_val.as_ref())
+                                .await?;
+                            return Ok(true);
+                        }
+                    }
+                }
+
+                Ok(false)
+            }
+
+            ExprKind::Pipe(left, right) => {
+                if let ExprKind::Call(callee, args) = &right.kind {
+                    if let ExprKind::Ident(name) = &callee.kind {
+                        if name == "async" && (args.len() == 1 || args.len() == 2) {
+                            let source = self.eval_expr(left).await?;
+                            let lambda_val = self.eval_expr(args[0].expr()).await?;
+                            let lambda = lambda_val
+                                .as_lambda()
+                                .ok_or_else(|| {
+                                    RuntimeControl::Error(
+                                        "async() second argument must be a lambda".into(),
+                                    )
+                                })?
+                                .clone();
+                            let limit_val = if args.len() == 2 {
+                                Some(self.eval_expr(args[1].expr()).await?)
+                            } else {
+                                None
+                            };
+                            self.async_each_iterable(&source, &lambda, limit_val.as_ref())
+                                .await?;
+                            return Ok(true);
+                        }
+                    }
+                }
+
+                Ok(false)
+            }
+
+            _ => Ok(false),
+        }
+    }
+
+    fn strip_force_throw_expr(expr: &Expr) -> &Expr {
+        match &expr.kind {
+            ExprKind::ForceThrow(inner) => Self::strip_force_throw_expr(inner),
+            _ => expr,
+        }
+    }
+
+    fn block_return_expr(block: &Block) -> Option<&Expr> {
+        let [stmt] = block.stmts.as_slice() else {
+            return None;
+        };
+        match stmt {
+            Stmt::Return { value, .. } | Stmt::Expr { expr: value, .. } => Some(value),
+            _ => None,
+        }
+    }
+
+    fn arg_is_ident(arg: &Arg, name: &str) -> bool {
+        matches!(&arg.expr().kind, ExprKind::Ident(ident) if ident == name)
+    }
+
+    fn arg_is_single_ident_list(arg: &Arg, name: &str) -> bool {
+        match &arg.expr().kind {
+            ExprKind::List(items) if items.len() == 1 => {
+                matches!(&items[0].kind, ExprKind::Ident(ident) if ident == name)
+            }
+            _ => false,
+        }
+    }
+
+    fn try_build_async_db_map_plan(
+        &mut self,
+        lambda: &LambdaDef,
+    ) -> Result<Option<CachedDbPlan>, RuntimeControl> {
+        let [lambda_param] = lambda.params.as_slice() else {
+            return Ok(None);
+        };
+
+        let body = Self::strip_force_throw_expr(&lambda.body);
+        let ExprKind::Call(callee, lambda_args) = &body.kind else {
+            return Ok(None);
+        };
+        let ExprKind::Ident(fn_name) = &callee.kind else {
+            return Ok(None);
+        };
+        let [db_arg, item_arg] = lambda_args.as_slice() else {
+            return Ok(None);
+        };
+        if !Self::arg_is_ident(item_arg, lambda_param) {
+            return Ok(None);
+        }
+
+        let receiver = match &db_arg.expr().kind {
+            ExprKind::Ident(name) => lambda
+                .env_snapshot
+                .get(name)
+                .or_else(|| self.env.get(name))
+                .unwrap_or_else(Value::null),
+            _ => return Ok(None),
+        };
+        let Some(config_name) = Self::database_config_name_from_receiver(&receiver) else {
+            return Ok(None);
+        };
+
+        let Some(fn_idx) = self.funcs.get_index(fn_name) else {
+            return Ok(None);
+        };
+        let Some((call_id, method, sql)) = ({
+            let fn_decl = self.funcs.get(fn_idx);
+            let [db_param, item_param] = fn_decl.params.as_slice() else {
+                return Ok(None);
+            };
+            let Some(return_expr) = Self::block_return_expr(&fn_decl.body) else {
+                return Ok(None);
+            };
+            let return_expr = Self::strip_force_throw_expr(return_expr);
+            let ExprKind::Call(db_callee, db_args) = &return_expr.kind else {
+                return Ok(None);
+            };
+            let ExprKind::Member(db_receiver, method_name) = &db_callee.kind else {
+                return Ok(None);
+            };
+            let ExprKind::Ident(receiver_name) = &db_receiver.kind else {
+                return Ok(None);
+            };
+            if receiver_name != &db_param.name {
+                return Ok(None);
+            }
+
+            let Some(method) = DatabaseMethod::parse(method_name) else {
+                return Ok(None);
+            };
+            if !matches!(
+                method,
+                DatabaseMethod::Query | DatabaseMethod::QueryOne | DatabaseMethod::Execute
+            ) {
+                return Ok(None);
+            }
+            let Some(sql) = static_sql_arg(db_args) else {
+                return Ok(None);
+            };
+            let Some(params_arg) = db_args.get(1) else {
+                return Ok(None);
+            };
+            if !Self::arg_is_ident(params_arg, &item_param.name)
+                && !Self::arg_is_single_ident_list(params_arg, &item_param.name)
+            {
+                return Ok(None);
+            }
+
+            Some((return_expr.id.0, method, sql.to_string()))
+        }) else {
+            return Ok(None);
+        };
+
+        self.get_database_plan(call_id, &config_name, method, &sql)
+            .map(Some)
+    }
+
+    async fn apply_db_map_plan_concurrently(
+        items: Vec<Value>,
+        plan: CachedDbPlan,
+        concurrency: usize,
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        let item_count = items.len();
+        if concurrency == 1 || tokio::runtime::Handle::try_current().is_err() {
+            let mut results = Vec::with_capacity(item_count);
+            for item in items {
+                results.push(
+                    Self::execute_database_plan_params(&plan, std::slice::from_ref(&item)).await?,
+                );
+            }
+            return Ok(results);
+        }
+
+        let plan = Arc::new(plan);
+        let mut in_flight = FuturesUnordered::<
+            std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<(usize, Value), RuntimeControl>> + Send,
+                >,
+            >,
+        >::new();
+        let mut iter = items.into_iter().enumerate();
+        let mut results = vec![None; item_count];
+
+        while in_flight.len() < concurrency {
+            let Some((idx, item)) = iter.next() else {
+                break;
+            };
+            let plan = Arc::clone(&plan);
+            in_flight.push(Box::pin(async move {
+                let params = [item];
+                Self::execute_database_plan_params(&plan, &params)
+                    .await
+                    .map(|value| (idx, value))
+            }));
+        }
+
+        while let Some(next_result) = in_flight.next().await {
+            let (idx, value) = next_result?;
+            results[idx] = Some(value);
+
+            if let Some((next_idx, next_item)) = iter.next() {
+                let plan = Arc::clone(&plan);
+                in_flight.push(Box::pin(async move {
+                    let params = [next_item];
+                    Self::execute_database_plan_params(&plan, &params)
+                        .await
+                        .map(|value| (next_idx, value))
+                }));
+            }
+        }
+
+        Ok(results
+            .into_iter()
+            .map(|value| value.unwrap_or_else(Value::null))
             .collect())
     }
 
@@ -2698,7 +3890,7 @@ impl Executor {
         let prev_env = std::mem::replace(&mut self.env, saved_env);
         let base = self.locals_slab.len();
         let prev_frames = self.frames.clone();
-        self.locals_slab.extend(captured_locals);
+        self.locals_slab.extend_from_slice(&captured_locals);
         self.frames.push(CallFrame { base });
 
         // Store ops on self so execute_stream_stmt_piped can access them
@@ -2740,8 +3932,10 @@ impl Executor {
     where
         F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl> + Send,
     {
+        self.check_cancelled()?;
         let mut current = value;
         for op in ops {
+            self.check_cancelled()?;
             match op {
                 LazyOp::Map(lambda) => {
                     current = self.call_lambda(lambda, &[current]).await?;
@@ -2777,7 +3971,9 @@ impl Executor {
         reducer: &LambdaDef,
         acc: &mut Value,
     ) -> Result<(), RuntimeControl> {
+        self.check_cancelled()?;
         for op in ops {
+            self.check_cancelled()?;
             match op {
                 LazyOp::Map(lambda) => {
                     current = self.call_lambda(lambda, &[current]).await?;
@@ -2809,6 +4005,7 @@ impl Executor {
         acc: &mut Value,
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
+            self.check_cancelled()?;
             self.execute_stream_stmt_reduce(stmt, ops, reducer, acc)
                 .await?;
         }
@@ -2826,6 +4023,7 @@ impl Executor {
     ) -> Result<(), RuntimeControl> {
         match stmt {
             Stmt::Emit { value, .. } => {
+                self.check_cancelled()?;
                 let value = self.eval_expr(value).await?;
                 self.reduce_item_with_ops(value, ops, reducer, acc).await
             }
@@ -2836,6 +4034,7 @@ impl Executor {
             }
             Stmt::While { cond, body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     let c = self.eval_expr(cond).await?;
                     if !truthy(&c) {
                         break;
@@ -2856,6 +4055,7 @@ impl Executor {
             }
             Stmt::Loop { body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     self.env.begin_scope();
                     let res = self
                         .execute_stream_block_reduce(body, ops, reducer, acc)
@@ -2885,6 +4085,7 @@ impl Executor {
             }
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -2900,10 +4101,19 @@ impl Executor {
 
                 let iter_val = self.eval_expr(iterable).await?;
                 let loop_items = self.materialize_for_in_items(iter_val).await?;
+                let index_name = index_variable.as_ref().and_then(|expr| match &expr.kind {
+                    ExprKind::Ident(name) => Some(name.clone()),
+                    _ => None,
+                });
 
-                for item in loop_items {
+                for (index, item) in loop_items.into_iter().enumerate() {
+                    self.check_cancelled()?;
                     self.env.begin_scope();
                     self.env.define(name.clone(), item);
+                    if let Some(index_name) = &index_name {
+                        self.env
+                            .define(index_name.clone(), Value::number(index as f64));
+                    }
                     let body_res = self
                         .execute_stream_block_reduce(body, ops, reducer, acc)
                         .await;
@@ -2941,6 +4151,7 @@ impl Executor {
         if source.as_list().is_some() {
             let mut idx = 0usize;
             loop {
+                self.check_cancelled()?;
                 let next = match source.as_list() {
                     Some(items) => items.get(idx).cloned(),
                     None => None,
@@ -2965,7 +4176,7 @@ impl Executor {
         let prev_env = std::mem::replace(&mut self.env, saved_env);
         let base = self.locals_slab.len();
         let prev_frames = self.frames.clone();
-        self.locals_slab.extend(captured_locals);
+        self.locals_slab.extend_from_slice(&captured_locals);
         self.frames.push(CallFrame { base });
 
         self.env.begin_scope();
@@ -2986,6 +4197,292 @@ impl Executor {
             | Err(RuntimeControl::Continue) => Ok(()),
             Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
             Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn process_stream_item_with_async_discard(
+        &mut self,
+        value: Value,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        scheduler: &mut AsyncDiscardScheduler,
+    ) -> Result<(), RuntimeControl> {
+        self.check_cancelled()?;
+        let mut current = value;
+        for op in ops {
+            self.check_cancelled()?;
+            match op {
+                LazyOp::Map(lambda) => {
+                    current = self.call_lambda(lambda, &[current]).await?;
+                }
+                LazyOp::Filter(lambda) => {
+                    let test = self.call_lambda(lambda, &[current.clone()]).await?;
+                    if !truthy(&test) {
+                        return Ok(());
+                    }
+                }
+                LazyOp::Each(lambda) => {
+                    self.call_lambda(lambda, &[current.clone()]).await?;
+                }
+            }
+        }
+
+        self.push_async_discard_item(scheduler, current).await?;
+        *produced += 1;
+        if let Some(max) = limit
+            && *produced >= max
+        {
+            return Err(RuntimeControl::Break);
+        }
+        Ok(())
+    }
+
+    #[async_recursion::async_recursion]
+    async fn for_each_iterable_item_with_async_discard(
+        &mut self,
+        source: &Value,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        scheduler: &mut AsyncDiscardScheduler,
+    ) -> Result<(), RuntimeControl> {
+        if let Some(lazy) = source.as_lazy_stream() {
+            let mut all_ops = lazy.ops.clone();
+            all_ops.extend_from_slice(ops);
+            return self
+                .for_each_iterable_item_with_async_discard(
+                    &lazy.source,
+                    &all_ops,
+                    limit,
+                    produced,
+                    scheduler,
+                )
+                .await;
+        }
+
+        if source.as_list().is_some() {
+            let mut idx = 0usize;
+            loop {
+                let next = match source.as_list() {
+                    Some(items) => items.get(idx).cloned(),
+                    None => None,
+                };
+                let Some(item) = next else {
+                    break;
+                };
+                idx += 1;
+                self.process_stream_item_with_async_discard(item, ops, limit, produced, scheduler)
+                    .await?;
+            }
+            return Ok(());
+        }
+
+        let stream_def = source
+            .as_stream()
+            .ok_or_else(|| RuntimeControl::Error("Expected stream value".into()))?;
+
+        let body = stream_def.body.clone();
+        let saved_env = stream_def.env_snapshot.clone();
+        let captured_locals = stream_def.locals_snapshot.clone();
+
+        let prev_env = std::mem::replace(&mut self.env, saved_env);
+        let base = self.locals_slab.len();
+        let prev_frames = self.frames.clone();
+        self.locals_slab.extend_from_slice(&captured_locals);
+        self.frames.push(CallFrame { base });
+
+        self.env.begin_scope();
+        let exec_result = self
+            .execute_stream_block_with_async_discard(&body, ops, limit, produced, scheduler)
+            .await;
+        self.env.end_scope();
+
+        self.frames = prev_frames;
+        self.locals_slab.truncate(base);
+        self.env = prev_env;
+
+        match exec_result {
+            Ok(())
+            | Err(RuntimeControl::Break)
+            | Err(RuntimeControl::Return(_))
+            | Err(RuntimeControl::Emit(_))
+            | Err(RuntimeControl::Continue) => Ok(()),
+            Err(RuntimeControl::Error(e)) => Err(RuntimeControl::Error(e)),
+            Err(RuntimeControl::Throw(v)) => Err(RuntimeControl::Throw(v)),
+        }
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_stream_block_with_async_discard(
+        &mut self,
+        block: &Block,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        scheduler: &mut AsyncDiscardScheduler,
+    ) -> Result<(), RuntimeControl> {
+        for stmt in &block.stmts {
+            self.check_cancelled()?;
+            self.execute_stream_stmt_with_async_discard(stmt, ops, limit, produced, scheduler)
+                .await?;
+            if let Some(max) = limit
+                && *produced >= max
+            {
+                return Err(RuntimeControl::Break);
+            }
+        }
+        Ok(())
+    }
+
+    #[async_recursion::async_recursion]
+    async fn execute_stream_stmt_with_async_discard(
+        &mut self,
+        stmt: &Stmt,
+        ops: &[LazyOp],
+        limit: Option<usize>,
+        produced: &mut usize,
+        scheduler: &mut AsyncDiscardScheduler,
+    ) -> Result<(), RuntimeControl> {
+        match stmt {
+            Stmt::Emit { value, .. } => {
+                self.check_cancelled()?;
+                let value = self.eval_expr(value).await?;
+                self.process_stream_item_with_async_discard(value, ops, limit, produced, scheduler)
+                    .await
+            }
+            Stmt::EmitFrom { value, .. } => {
+                let source = self.eval_expr(value).await?;
+                self.for_each_iterable_item_with_async_discard(
+                    &source, ops, limit, produced, scheduler,
+                )
+                .await
+            }
+            Stmt::While { cond, body, .. } => {
+                loop {
+                    self.check_cancelled()?;
+                    let c = self.eval_expr(cond).await?;
+                    if !truthy(&c) {
+                        break;
+                    }
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_with_async_discard(
+                            body, ops, limit, produced, scheduler,
+                        )
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                    if let Some(max) = limit
+                        && *produced >= max
+                    {
+                        return Err(RuntimeControl::Break);
+                    }
+                }
+                Ok(())
+            }
+            Stmt::Loop { body, .. } => {
+                loop {
+                    self.check_cancelled()?;
+                    self.env.begin_scope();
+                    let res = self
+                        .execute_stream_block_with_async_discard(
+                            body, ops, limit, produced, scheduler,
+                        )
+                        .await;
+                    self.env.end_scope();
+                    match res {
+                        Ok(()) => {}
+                        Err(RuntimeControl::Continue) => continue,
+                        Err(RuntimeControl::Break) => break,
+                        Err(other) => return Err(other),
+                    }
+                    if let Some(max) = limit
+                        && *produced >= max
+                    {
+                        return Err(RuntimeControl::Break);
+                    }
+                }
+                Ok(())
+            }
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                let c = self.eval_expr(cond).await?;
+                if truthy(&c) {
+                    self.execute_stream_block_with_async_discard(
+                        then_, ops, limit, produced, scheduler,
+                    )
+                    .await
+                } else if let Some(e) = else_ {
+                    self.execute_stream_block_with_async_discard(e, ops, limit, produced, scheduler)
+                        .await
+                } else {
+                    Ok(())
+                }
+            }
+            Stmt::ForIn {
+                variable,
+                index_variable,
+                iterable,
+                body,
+                ..
+            } => {
+                let name = match &variable.kind {
+                    ExprKind::Ident(name) => name.clone(),
+                    _ => {
+                        return Err(RuntimeControl::Error(
+                            "For-in loop variable must be an identifier".into(),
+                        ));
+                    }
+                };
+                let index_name = index_variable.as_ref().and_then(|expr| match &expr.kind {
+                    ExprKind::Ident(name) => Some(name.clone()),
+                    _ => None,
+                });
+                let iter_val = self.eval_expr(iterable).await?;
+                if let Some(list_items) = iter_val.as_list() {
+                    let mut idx = 0usize;
+                    loop {
+                        self.check_cancelled()?;
+                        let Some(item) = list_items.get(idx).cloned() else {
+                            break;
+                        };
+                        idx += 1;
+                        self.env.begin_scope();
+                        self.env.define(name.clone(), item);
+                        if let Some(index_name) = &index_name {
+                            self.env
+                                .define(index_name.clone(), Value::number((idx - 1) as f64));
+                        }
+                        let body_res = self
+                            .execute_stream_block_with_async_discard(
+                                body, ops, limit, produced, scheduler,
+                            )
+                            .await;
+                        self.env.end_scope();
+                        match body_res {
+                            Ok(()) => {}
+                            Err(RuntimeControl::Continue) => continue,
+                            Err(RuntimeControl::Break) => break,
+                            Err(other) => return Err(other),
+                        }
+                        if let Some(max) = limit
+                            && *produced >= max
+                        {
+                            return Err(RuntimeControl::Break);
+                        }
+                    }
+                }
+                Ok(())
+            }
+            other => self.execute_stmt(other).await,
         }
     }
 
@@ -3038,7 +4535,7 @@ impl Executor {
         let prev_env = std::mem::replace(&mut self.env, saved_env);
         let base = self.locals_slab.len();
         let prev_frames = self.frames.clone();
-        self.locals_slab.extend(captured_locals);
+        self.locals_slab.extend_from_slice(&captured_locals);
         self.frames.push(CallFrame { base });
 
         self.env.begin_scope();
@@ -3076,6 +4573,7 @@ impl Executor {
         F: FnMut(&mut Self, Value) -> Result<(), RuntimeControl> + Send,
     {
         for stmt in &block.stmts {
+            self.check_cancelled()?;
             self.execute_stream_stmt_with_consumer(stmt, ops, limit, produced, on_item)
                 .await?;
             if let Some(max) = limit
@@ -3102,6 +4600,7 @@ impl Executor {
     {
         match stmt {
             Stmt::Emit { value, .. } => {
+                self.check_cancelled()?;
                 let value = self.eval_expr(value).await?;
                 self.process_stream_item_with_ops(value, ops, limit, produced, on_item)
                     .await
@@ -3113,6 +4612,7 @@ impl Executor {
             }
             Stmt::While { cond, body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     let c = self.eval_expr(cond).await?;
                     if !truthy(&c) {
                         break;
@@ -3138,6 +4638,7 @@ impl Executor {
             }
             Stmt::Loop { body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     self.env.begin_scope();
                     let res = self
                         .execute_stream_block_with_consumer(body, ops, limit, produced, on_item)
@@ -3173,6 +4674,7 @@ impl Executor {
             }
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -3185,16 +4687,25 @@ impl Executor {
                         ));
                     }
                 };
+                let index_name = index_variable.as_ref().and_then(|expr| match &expr.kind {
+                    ExprKind::Ident(name) => Some(name.clone()),
+                    _ => None,
+                });
                 let iter_val = self.eval_expr(iterable).await?;
                 if let Some(list_items) = iter_val.as_list() {
                     let mut idx = 0usize;
                     loop {
+                        self.check_cancelled()?;
                         let Some(item) = list_items.get(idx).cloned() else {
                             break;
                         };
                         idx += 1;
                         self.env.begin_scope();
                         self.env.define(name.clone(), item);
+                        if let Some(index_name) = &index_name {
+                            self.env
+                                .define(index_name.clone(), Value::number((idx - 1) as f64));
+                        }
                         let body_res = self
                             .execute_stream_block_with_consumer(body, ops, limit, produced, on_item)
                             .await;
@@ -3230,6 +4741,7 @@ impl Executor {
         mode: StreamMode,
     ) -> Result<(), RuntimeControl> {
         for stmt in &block.stmts {
+            self.check_cancelled()?;
             self.execute_stream_stmt_unified(stmt, items, limit, mode.clone())
                 .await?;
             if let Some(max) = limit
@@ -3251,6 +4763,7 @@ impl Executor {
         limit: Option<usize>,
         mode: StreamMode,
     ) -> Result<(), RuntimeControl> {
+        self.check_cancelled()?;
         match stmt {
             Stmt::Emit { value, .. } => {
                 let val = self.eval_expr(value).await?;
@@ -3323,6 +4836,7 @@ impl Executor {
                         let mut pass = true;
                         let ops = std::mem::take(&mut self.pipeline_ops);
                         for op in &ops {
+                            self.check_cancelled()?;
                             match op {
                                 LazyOp::Map(lambda) => {
                                     current = self.call_lambda(lambda, &[current]).await?;
@@ -3358,6 +4872,7 @@ impl Executor {
                 if let Some(list) = val.as_list() {
                     let list = list.clone();
                     for item in list {
+                        self.check_cancelled()?;
                         items.push(item);
                         if let Some(max) = limit
                             && items.len() >= max
@@ -3370,6 +4885,7 @@ impl Executor {
                         .collect_stream_items(&val, limit.map(|l| l - items.len()))
                         .await?;
                     for item in sub_items {
+                        self.check_cancelled()?;
                         items.push(item);
                         if let Some(max) = limit
                             && items.len() >= max
@@ -3387,6 +4903,7 @@ impl Executor {
 
             Stmt::While { cond, body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     let c = self.eval_expr(cond).await?;
                     if !truthy(&c) {
                         break;
@@ -3413,6 +4930,7 @@ impl Executor {
 
             Stmt::Loop { body, .. } => {
                 loop {
+                    self.check_cancelled()?;
                     self.env.begin_scope();
                     let res = self
                         .execute_stream_block_unified(body, items, limit, mode.clone())
@@ -3450,6 +4968,7 @@ impl Executor {
 
             Stmt::ForIn {
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -3461,6 +4980,13 @@ impl Executor {
                             "For-in loop variable must be an identifier".into(),
                         ));
                     }
+                };
+                let index_name = match index_variable {
+                    Some(index_variable) => match &index_variable.kind {
+                        ExprKind::Ident(name) => Some(name.clone()),
+                        _ => None,
+                    },
+                    None => None,
                 };
 
                 let var_slot: Option<u16> = {
@@ -3475,13 +5001,30 @@ impl Executor {
                         None
                     }
                 };
+                let index_slot: Option<u16> = index_variable.as_ref().and_then(|index_variable| {
+                    let vid = index_variable.id.0 as usize;
+                    if vid < self.resolutions.len()
+                        && let Some(VarRef::Local(slot)) = self.resolutions[vid]
+                    {
+                        Some(slot)
+                    } else {
+                        None
+                    }
+                });
 
                 let iter_val = self.eval_expr(iterable).await?;
                 let loop_items = self.materialize_for_in_items(iter_val).await?;
 
-                for item in loop_items {
-                    if let (Some(slot), Some(frame)) = (var_slot, self.frames.last()) {
+                for (index, item) in loop_items.into_iter().enumerate() {
+                    self.check_cancelled()?;
+                    if let (Some(slot), Some(frame)) = (var_slot, self.frames.last())
+                        && (index_name.is_none() || index_slot.is_some())
+                    {
                         self.locals_slab[frame.base + slot as usize] = item;
+                        if let Some(index_slot) = index_slot {
+                            self.locals_slab[frame.base + index_slot as usize] =
+                                Value::number(index as f64);
+                        }
                         let res = self
                             .execute_stream_block_unified(body, items, limit, mode.clone())
                             .await;
@@ -3494,6 +5037,10 @@ impl Executor {
                     } else {
                         self.env.begin_scope();
                         self.env.define(name.clone(), item);
+                        if let Some(index_name) = &index_name {
+                            self.env
+                                .define(index_name.clone(), Value::number(index as f64));
+                        }
                         let res = self
                             .execute_stream_block_unified(body, items, limit, mode.clone())
                             .await;
@@ -3523,6 +5070,7 @@ impl Executor {
     pub async fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeControl> {
         use ExprKind::*;
 
+        self.check_cancelled()?;
         match &expr.kind {
             Null => Ok(Value::null()),
             Bool(b) => Ok(Value::bool_(*b)),
@@ -3825,6 +5373,15 @@ impl Executor {
 
                 if let ExprKind::Member(obj, func_name) = &callee.kind {
                     let receiver = self.eval_expr(obj).await?;
+                    if let Some(sql) = static_sql_arg(args)
+                        && let Some(value) = self
+                            .try_dispatch_database_plan(
+                                expr.id.0, &receiver, func_name, &arg_vals, sql,
+                            )
+                            .await?
+                    {
+                        return Ok(value);
+                    }
                     return self
                         .dispatch_method_call(&receiver, func_name, &arg_vals)
                         .await;
@@ -3832,6 +5389,15 @@ impl Executor {
                     let receiver = self.eval_expr(obj).await?;
                     if receiver.is_null() {
                         return Ok(Value::null());
+                    }
+                    if let Some(sql) = static_sql_arg(args)
+                        && let Some(value) = self
+                            .try_dispatch_database_plan(
+                                expr.id.0, &receiver, func_name, &arg_vals, sql,
+                            )
+                            .await?
+                    {
+                        return Ok(value);
                     }
                     return self
                         .dispatch_method_call(&receiver, func_name, &arg_vals)
@@ -4175,10 +5741,10 @@ impl Executor {
 
             Stream(body) => {
                 // Create a stream value capturing the block, current env, and locals
-                let locals_snap = if let Some(frame) = self.frames.last() {
-                    self.locals_slab[frame.base..].to_vec()
+                let locals_snap: Arc<[Value]> = if let Some(frame) = self.frames.last() {
+                    self.locals_slab[frame.base..].iter().cloned().collect()
                 } else {
-                    vec![]
+                    Arc::from([])
                 };
                 let def = StreamDef {
                     body: Arc::new(body.clone()),
@@ -4201,10 +5767,10 @@ impl Executor {
 
             Lambda(params, body) => {
                 // Capture current env and locals into a LambdaDef
-                let locals_snap = if let Some(frame) = self.frames.last() {
-                    self.locals_slab[frame.base..].to_vec()
+                let locals_snap: Arc<[Value]> = if let Some(frame) = self.frames.last() {
+                    self.locals_slab[frame.base..].iter().cloned().collect()
                 } else {
-                    vec![]
+                    Arc::from([])
                 };
                 let def = LambdaDef {
                     params: params.clone(),
@@ -4222,15 +5788,15 @@ impl Executor {
                     .ok_or_else(|| RuntimeControl::Error(format!("Unknown struct '{}'", name)))?
                     .clone();
 
-                let mut fields = HashMap::new();
+                let mut fields = RyoMap::with_capacity(field_exprs.len());
                 for (field_name, fexpr) in field_exprs {
                     let val = self.eval_expr(fexpr).await?;
-                    fields.insert(Arc::<str>::from(field_name.as_str()), val);
+                    fields.insert_new(Arc::<str>::from(field_name.as_str()), val);
                 }
 
                 // Validate all required fields are present
                 for sf in &struct_fields {
-                    if !fields.contains_key(sf.as_str()) {
+                    if fields.get(sf.as_str()).is_none() {
                         return Err(RuntimeControl::Error(format!(
                             "Missing field '{}' in struct '{}' initialization",
                             sf, name
@@ -5051,10 +6617,7 @@ impl Executor {
         {
             let model_name = {
                 let fields = res.fields.lock().unwrap();
-                fields
-                    .get(&(Arc::from("name") as ryo_value::value::RcStr))
-                    .cloned()
-                    .unwrap_or_else(Value::null)
+                fields.get("name").cloned().unwrap_or_else(Value::null)
             };
             let builtin_name = match method_name {
                 "find" => "__orm_find",
@@ -5084,7 +6647,7 @@ impl Executor {
             let client_name = {
                 let fields = res.fields.lock().unwrap();
                 fields
-                    .get(&(Arc::from("name") as ryo_value::value::RcStr))
+                    .get("name")
                     .and_then(|v| v.as_str_val().map(|s| s.to_string()))
                     .unwrap_or_default()
             };
@@ -5947,11 +7510,11 @@ impl Executor {
                 let (kind, config_name) = {
                     let fields = res.fields.lock().unwrap();
                     let kind = fields
-                        .get(&(std::sync::Arc::from("kind") as ryo_value::value::RcStr))
+                        .get("kind")
                         .and_then(|v| v.as_str_val().map(|s| s.to_string()))
                         .unwrap_or_default();
                     let name = fields
-                        .get(&(std::sync::Arc::from("config_name") as ryo_value::value::RcStr))
+                        .get("config_name")
                         .and_then(|v| v.as_str_val().map(|s| s.to_string()))
                         .unwrap_or_else(|| "default".to_string());
                     (kind, name)
@@ -6012,6 +7575,234 @@ impl Executor {
                  save, save_to, save_storage, hash, stream, open"
             ))),
         }
+    }
+
+    fn database_config_name_from_receiver(receiver: &Value) -> Option<String> {
+        let res = receiver.as_resource()?;
+        match res.kind {
+            ResourceKind::ConfigServiceNs => {
+                let fields = res.fields.lock().ok()?;
+                let kind = fields.get("kind")?.as_str_val()?;
+                (kind == "database").then(|| "default".to_string())
+            }
+            ResourceKind::ConfigServiceClient => {
+                let fields = res.fields.lock().ok()?;
+                let kind = fields.get("kind")?.as_str_val()?;
+                if kind != "database" {
+                    return None;
+                }
+                Some(
+                    fields
+                        .get("config_name")
+                        .and_then(|v| v.as_str_val().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "default".to_string()),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    fn build_database_plan(
+        config_name: &str,
+        method: DatabaseMethod,
+        sql: &str,
+    ) -> Result<CachedDbPlan, RuntimeControl> {
+        let svc = ryo_value::config_registry::get("database", config_name).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "No config 'database' with name '{config_name}' registered. \
+                 Did you forget to declare `config database {} {{ ... }}`?",
+                if config_name == "default" {
+                    "".to_string()
+                } else {
+                    config_name.to_string()
+                }
+            ))
+        })?;
+
+        let driver_str = svc.driver().unwrap_or("sqlite");
+        let driver = DatabaseDriver::parse(driver_str).ok_or_else(|| {
+            RuntimeControl::Error(format!(
+                "Unknown database driver '{}'. Supported: {}",
+                driver_str,
+                DatabaseDriver::supported_list()
+            ))
+        })?;
+
+        if driver == DatabaseDriver::Sqlite && svc.blocks.iter().any(|(n, _, _)| n == "pool") {
+            return Err(RuntimeControl::Error(format!(
+                "E-DB-005: config database '{config_name}' uses driver='sqlite' but \
+                 declares a `pool {{ ... }}` block. SQLite uses a single connection — \
+                 remove the pool block or switch to driver='postgres' / 'mysql'."
+            )));
+        }
+
+        let sqlite_path = if driver == DatabaseDriver::Sqlite {
+            Some(Arc::<str>::from(
+                svc.get_str("path")
+                    .or_else(|| svc.get_str("url"))
+                    .unwrap_or(":memory:"),
+            ))
+        } else {
+            None
+        };
+        let sqlite_query_timeout_ms = if driver == DatabaseDriver::Sqlite {
+            svc.get_num("query_timeout_ms")
+        } else {
+            None
+        };
+        let mysql_sql = if driver == DatabaseDriver::Mysql {
+            Some(Arc::<str>::from(ryo_db::mysql::normalize_placeholders(sql)))
+        } else {
+            None
+        };
+
+        Ok(CachedDbPlan {
+            driver,
+            method,
+            config_name: config_name.to_string(),
+            sql: Arc::<str>::from(sql),
+            mysql_sql,
+            sqlite_path,
+            sqlite_query_timeout_ms,
+            svc,
+        })
+    }
+
+    fn get_database_plan(
+        &mut self,
+        call_id: u32,
+        config_name: &str,
+        method: DatabaseMethod,
+        sql: &str,
+    ) -> Result<CachedDbPlan, RuntimeControl> {
+        let rebuild = self
+            .db_plan_cache
+            .get(&call_id)
+            .map(|plan| {
+                plan.config_name != config_name || plan.method != method || plan.sql.as_ref() != sql
+            })
+            .unwrap_or(true);
+
+        if rebuild {
+            let plan = Self::build_database_plan(config_name, method, sql)?;
+            self.db_plan_cache.insert(call_id, plan);
+        }
+
+        Ok(self.db_plan_cache.get(&call_id).unwrap().clone())
+    }
+
+    async fn execute_database_plan(
+        plan: &CachedDbPlan,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        let params = args.get(1..).unwrap_or(&[]);
+        Self::execute_database_plan_params(plan, params).await
+    }
+
+    async fn execute_database_plan_params(
+        plan: &CachedDbPlan,
+        params: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        match plan.driver {
+            DatabaseDriver::Sqlite => {
+                let db_path = plan.sqlite_path.as_deref().unwrap_or(":memory:");
+                match plan.method {
+                    DatabaseMethod::Query => ryo_db::sqlite::config_query_plan(
+                        &plan.config_name,
+                        db_path,
+                        &plan.sql,
+                        params,
+                        plan.sqlite_query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
+                    DatabaseMethod::QueryOne => ryo_db::sqlite::config_query_one_plan(
+                        &plan.config_name,
+                        db_path,
+                        &plan.sql,
+                        params,
+                        plan.sqlite_query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
+                    DatabaseMethod::Execute => ryo_db::sqlite::config_execute_plan(
+                        &plan.config_name,
+                        db_path,
+                        &plan.sql,
+                        params,
+                        plan.sqlite_query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
+                    DatabaseMethod::Transaction | DatabaseMethod::Prepare => Ok(Value::null()),
+                }
+            }
+            DatabaseDriver::Postgres => match plan.method {
+                DatabaseMethod::Query => {
+                    ryo_db::postgres::config_query_plan(&plan.svc, &plan.sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                DatabaseMethod::QueryOne => {
+                    ryo_db::postgres::config_query_one_plan(&plan.svc, &plan.sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                DatabaseMethod::Execute => {
+                    ryo_db::postgres::config_execute_plan(&plan.svc, &plan.sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                DatabaseMethod::Transaction | DatabaseMethod::Prepare => Ok(Value::null()),
+            },
+            DatabaseDriver::Mysql => {
+                let sql = plan.mysql_sql.as_deref().unwrap_or(&plan.sql);
+                match plan.method {
+                    DatabaseMethod::Query => {
+                        ryo_db::mysql::config_query_plan(&plan.svc, sql, params)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    DatabaseMethod::QueryOne => {
+                        ryo_db::mysql::config_query_one_plan(&plan.svc, sql, params)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    DatabaseMethod::Execute => {
+                        ryo_db::mysql::config_execute_plan(&plan.svc, sql, params)
+                            .await
+                            .map_err(RuntimeControl::Error)
+                    }
+                    DatabaseMethod::Transaction | DatabaseMethod::Prepare => Ok(Value::null()),
+                }
+            }
+        }
+    }
+
+    async fn try_dispatch_database_plan(
+        &mut self,
+        call_id: u32,
+        receiver: &Value,
+        method: &str,
+        args: &[Value],
+        sql: &str,
+    ) -> Result<Option<Value>, RuntimeControl> {
+        let Some(config_name) = Self::database_config_name_from_receiver(receiver) else {
+            return Ok(None);
+        };
+
+        let Some(method_enum) = DatabaseMethod::parse(method) else {
+            return Ok(None);
+        };
+        if !matches!(
+            method_enum,
+            DatabaseMethod::Query | DatabaseMethod::QueryOne | DatabaseMethod::Execute
+        ) {
+            return Ok(None);
+        }
+
+        let plan = self.get_database_plan(call_id, &config_name, method_enum, sql)?;
+        Self::execute_database_plan(&plan, args).await.map(Some)
     }
 
     /// Dispatch a method call on a config service (database.query, cache.get, etc.).
@@ -6211,10 +8002,9 @@ impl Executor {
                 }
                 DatabaseMethod::QueryOne => {
                     let (sql, params) = parse_sql_and_params(args, "query_one")?;
-                    let rows = ryo_db::mysql::config_query(svc, sql, params)
+                    ryo_db::mysql::config_query_one(svc, sql, params)
                         .await
-                        .map_err(RuntimeControl::Error)?;
-                    Ok(first_row_or_null(rows))
+                        .map_err(RuntimeControl::Error)
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
@@ -6255,42 +8045,30 @@ impl Executor {
                 match method {
                     // ── Core CRUD ──
                     "get" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.get() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.get() requires a key".into())
+                        })?;
                         Ok(memory_cache::get(config_name, &key))
                     }
                     "set" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.set() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.set() requires a key".into())
+                        })?;
                         let value = args.get(1).cloned().unwrap_or(Value::null());
                         let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
                         memory_cache::set(config_name, &key, value, ttl_ms);
                         Ok(Value::null())
                     }
                     "del" | "delete" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.del() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.del() requires a key".into())
+                        })?;
                         Ok(Value::bool_(memory_cache::del(config_name, &key)))
                     }
                     "has" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.has() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.has() requires a key".into())
+                        })?;
                         Ok(Value::bool_(memory_cache::has(config_name, &key)))
                     }
                     "clear" => {
@@ -6302,6 +8080,12 @@ impl Executor {
                     // ── Extended reads ──
                     "values" => Ok(memory_cache::values(config_name)),
                     "entries" => Ok(memory_cache::entries(config_name)),
+                    "entry" => {
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.entry() requires a key".into())
+                        })?;
+                        Ok(memory_cache::entry(config_name, &key))
+                    }
                     "size" | "len" => Ok(Value::number(memory_cache::size(config_name) as f64)),
 
                     // ── Batch operations ──
@@ -6361,44 +8145,26 @@ impl Executor {
 
                     // ── Atomic operations ──
                     "take" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.take() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.take() requires a key".into())
+                        })?;
                         Ok(memory_cache::take(config_name, &key))
                     }
                     "get_or_set" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.get_or_set() requires a string key".into(),
-                                )
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.get_or_set() requires a key".into())
+                        })?;
                         let default = args.get(1).cloned().unwrap_or(Value::null());
                         let ttl_ms = args.get(2).and_then(|v| v.as_number()).map(|n| n as u64);
                         Ok(memory_cache::get_or_set(config_name, &key, default, ttl_ms))
                     }
                     "rename" => {
-                        let old_key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.rename() requires old key string".into(),
-                                )
-                            })?;
-                        let new_key = args
-                            .get(1)
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.rename() requires new key string".into(),
-                                )
-                            })?;
+                        let old_key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.rename() requires an old key".into())
+                        })?;
+                        let new_key = args.get(1).cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.rename() requires a new key".into())
+                        })?;
                         Ok(Value::bool_(memory_cache::rename(
                             config_name,
                             &old_key,
@@ -6406,47 +8172,31 @@ impl Executor {
                         )))
                     }
                     "increment" | "incr" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.increment() requires a string key".into(),
-                                )
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.increment() requires a key".into())
+                        })?;
                         let amount = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0);
                         Ok(memory_cache::increment(config_name, &key, amount))
                     }
                     "decrement" | "decr" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.decrement() requires a string key".into(),
-                                )
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.decrement() requires a key".into())
+                        })?;
                         let amount = args.get(1).and_then(|v| v.as_number()).unwrap_or(1.0);
                         Ok(memory_cache::decrement(config_name, &key, amount))
                     }
 
                     // ── TTL management ──
                     "ttl" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.ttl() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.ttl() requires a key".into())
+                        })?;
                         Ok(memory_cache::ttl(config_name, &key))
                     }
                     "expire" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error("cache.expire() requires a string key".into())
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.expire() requires a key".into())
+                        })?;
                         let ttl_ms = args.get(1).and_then(|v| v.as_number()).ok_or_else(|| {
                             RuntimeControl::Error(
                                 "cache.expire() requires ttl_ms as second argument".into(),
@@ -6459,14 +8209,9 @@ impl Executor {
                         )))
                     }
                     "persist" => {
-                        let key = args
-                            .first()
-                            .and_then(|v| v.as_str_val().map(|s| s.to_string()))
-                            .ok_or_else(|| {
-                                RuntimeControl::Error(
-                                    "cache.persist() requires a string key".into(),
-                                )
-                            })?;
+                        let key = args.first().cloned().ok_or_else(|| {
+                            RuntimeControl::Error("cache.persist() requires a key".into())
+                        })?;
                         Ok(Value::bool_(memory_cache::persist(config_name, &key)))
                     }
 
@@ -7726,9 +9471,9 @@ fn send_to_value_with_depth(sv: &SendValue, depth: usize) -> Value {
             Value::list(list)
         }
         SendValue::Struct { type_name, fields } => {
-            let mut map = HashMap::new();
+            let mut map = RyoMap::with_capacity(fields.len());
             for (k, v) in fields {
-                map.insert(
+                map.insert_new(
                     Arc::<str>::from(k.as_str()),
                     send_to_value_with_depth(v, depth + 1),
                 );

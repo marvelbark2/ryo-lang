@@ -5,9 +5,10 @@
 //!   set(key, value, ttl?)   → null
 //!   del/delete(key)         → bool  (true if existed)
 //!   has(key)                → bool
-//!   keys()                  → [string]
+//!   keys()                  → [value]
 //!   values()                → [value]
 //!   entries()               → [{key, value}]
+//!   entry(key)                → {key, value} | null
 //!   size/len()              → number
 //!   clear()                 → null
 //!   get_or_set(key, default, ttl?)  → value
@@ -24,6 +25,7 @@
 //!   stats()                 → {size, hits, misses, hit_rate, evictions}
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -42,6 +44,93 @@ struct CacheStats {
     evictions: AtomicU64,
 }
 
+/// Primitive keys use by-value semantics; heap/object-like keys use identity
+/// semantics via their tagged raw bits so mutable containers remain stable as
+/// keys after insertion.
+#[derive(Clone)]
+struct CacheKey(Value);
+
+impl CacheKey {
+    #[inline]
+    fn new(key: &Value) -> Self {
+        Self(key.clone())
+    }
+
+    #[inline]
+    fn to_value(&self) -> Value {
+        self.0.clone()
+    }
+}
+
+impl PartialEq for CacheKey {
+    fn eq(&self, other: &Self) -> bool {
+        let left = &self.0;
+        let right = &other.0;
+
+        if left.is_null() || right.is_null() {
+            return left.is_null() && right.is_null();
+        }
+        if let (Some(a), Some(b)) = (left.as_bool(), right.as_bool()) {
+            return a == b;
+        }
+        if let (Some(a), Some(b)) = (left.as_number(), right.as_number()) {
+            return a.to_bits() == b.to_bits();
+        }
+        if let (Some(a), Some(b)) = (left.as_duration_nanos(), right.as_duration_nanos()) {
+            return a == b;
+        }
+        if let (Some(a), Some(b)) = (left.as_str_val(), right.as_str_val()) {
+            return a == b;
+        }
+        if let (Some(a), Some(b)) = (left.as_bytes_val(), right.as_bytes_val()) {
+            return a == b;
+        }
+
+        left.to_bits() == right.to_bits()
+    }
+}
+
+impl Eq for CacheKey {}
+
+impl Hash for CacheKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let key = &self.0;
+
+        if key.is_null() {
+            0u8.hash(state);
+            return;
+        }
+        if let Some(boolean) = key.as_bool() {
+            1u8.hash(state);
+            boolean.hash(state);
+            return;
+        }
+        if let Some(number) = key.as_number() {
+            2u8.hash(state);
+            number.to_bits().hash(state);
+            return;
+        }
+        if let Some(duration) = key.as_duration_nanos() {
+            17u8.hash(state);
+            duration.hash(state);
+            return;
+        }
+        if let Some(text) = key.as_str_val() {
+            3u8.hash(state);
+            text.hash(state);
+            return;
+        }
+        if let Some(bytes) = key.as_bytes_val() {
+            16u8.hash(state);
+            bytes.hash(state);
+            return;
+        }
+
+        255u8.hash(state);
+        key.to_bits().hash(state);
+    }
+}
+
 impl CacheStats {
     fn new() -> Self {
         Self {
@@ -52,7 +141,7 @@ impl CacheStats {
     }
 }
 
-type CacheMap = HashMap<String, HashMap<String, CacheEntry>>;
+type CacheMap = HashMap<String, HashMap<CacheKey, CacheEntry>>;
 type StatsMap = HashMap<String, CacheStats>;
 
 static STORE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
@@ -91,11 +180,12 @@ fn record_eviction(config_name: &str) {
 }
 
 /// Check if an entry is expired and remove it if so. Returns true if alive.
-fn is_alive(cache: &mut HashMap<String, CacheEntry>, key: &str, config_name: &str) -> bool {
-    if let Some(entry) = cache.get(key) {
+fn is_alive(cache: &mut HashMap<CacheKey, CacheEntry>, key: &Value, config_name: &str) -> bool {
+    let cache_key = CacheKey::new(key);
+    if let Some(entry) = cache.get(&cache_key) {
         if let Some(expires) = entry.expires_at {
             if Instant::now() >= expires {
-                cache.remove(key);
+                cache.remove(&cache_key);
                 record_eviction(config_name);
                 return false;
             }
@@ -108,32 +198,33 @@ fn is_alive(cache: &mut HashMap<String, CacheEntry>, key: &str, config_name: &st
 
 // ── Core CRUD ────────────────────────────────────────────────────────────
 
-pub fn get(config_name: &str, key: &str) -> Value {
+pub fn get(config_name: &str, key: &Value) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
+    let cache_key = CacheKey::new(key);
     if is_alive(cache, key, config_name) {
-        record_hit(config_name);
-        cache.get(key).unwrap().value.clone()
+        // record_hit(config_name);
+        cache.get(&cache_key).unwrap().value.clone()
     } else {
-        record_miss(config_name);
+        // record_miss(config_name);
         Value::null()
     }
 }
 
-pub fn set(config_name: &str, key: &str, value: Value, ttl_ms: Option<u64>) {
+pub fn set(config_name: &str, key: &Value, value: Value, ttl_ms: Option<u64>) {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     let expires_at = ttl_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
-    cache.insert(key.to_string(), CacheEntry { value, expires_at });
+    cache.insert(CacheKey::new(key), CacheEntry { value, expires_at });
 }
 
-pub fn del(config_name: &str, key: &str) -> bool {
+pub fn del(config_name: &str, key: &Value) -> bool {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
-    cache.remove(key).is_some()
+    cache.remove(&CacheKey::new(key)).is_some()
 }
 
-pub fn has(config_name: &str, key: &str) -> bool {
+pub fn has(config_name: &str, key: &Value) -> bool {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     is_alive(cache, key, config_name)
@@ -152,7 +243,7 @@ pub fn keys(config_name: &str) -> Value {
     let cache = s.entry(config_name.to_string()).or_default();
     // Evict expired entries first
     evict_expired(cache, config_name);
-    let keys: Vec<Value> = cache.keys().map(|k| Value::str(k)).collect();
+    let keys: Vec<Value> = cache.keys().map(CacheKey::to_value).collect();
     Value::list(keys)
 }
 
@@ -174,12 +265,27 @@ pub fn entries(config_name: &str) -> Value {
         .iter()
         .map(|(k, e)| {
             let mut m = HashMap::new();
-            m.insert(Arc::<str>::from("key"), Value::str(k));
+            m.insert(Arc::<str>::from("key"), k.to_value());
             m.insert(Arc::<str>::from("value"), e.value.clone());
             Value::map(m)
         })
         .collect();
     Value::list(pairs)
+}
+
+pub fn entry(config_name: &str, key: &Value) -> Value {
+    let mut s = store().lock().unwrap();
+    let cache = s.entry(config_name.to_string()).or_default();
+    evict_expired(cache, config_name);
+    let cache_key = CacheKey::new(key);
+    if let Some(e) = cache.get(&cache_key) {
+        let mut m = HashMap::new();
+        m.insert(Arc::<str>::from("key"), cache_key.to_value());
+        m.insert(Arc::<str>::from("value"), e.value.clone());
+        Value::map(m)
+    } else {
+        Value::null()
+    }
 }
 
 pub fn size(config_name: &str) -> usize {
@@ -196,11 +302,13 @@ pub fn get_many(config_name: &str, keys_list: &[String]) -> Value {
     let cache = s.entry(config_name.to_string()).or_default();
     let mut result = HashMap::new();
     for key in keys_list {
-        if is_alive(cache, key, config_name) {
+        let key_value = Value::str(key);
+        let cache_key = CacheKey::new(&key_value);
+        if is_alive(cache, &key_value, config_name) {
             record_hit(config_name);
             result.insert(
                 Arc::<str>::from(key.as_str()),
-                cache.get(key.as_str()).unwrap().value.clone(),
+                cache.get(&cache_key).unwrap().value.clone(),
             );
         } else {
             record_miss(config_name);
@@ -216,7 +324,7 @@ pub fn set_many(config_name: &str, pairs: &[(String, Value)], ttl_ms: Option<u64
     let expires_at = ttl_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
     for (key, value) in pairs {
         cache.insert(
-            key.clone(),
+            CacheKey::new(&Value::str(key)),
             CacheEntry {
                 value: value.clone(),
                 expires_at,
@@ -230,7 +338,7 @@ pub fn del_many(config_name: &str, keys_list: &[String]) -> usize {
     let cache = s.entry(config_name.to_string()).or_default();
     let mut count = 0;
     for key in keys_list {
-        if cache.remove(key.as_str()).is_some() {
+        if cache.remove(&CacheKey::new(&Value::str(key))).is_some() {
             count += 1;
         }
     }
@@ -239,10 +347,10 @@ pub fn del_many(config_name: &str, keys_list: &[String]) -> usize {
 
 // ── Atomic operations ────────────────────────────────────────────────────
 
-pub fn take(config_name: &str, key: &str) -> Value {
+pub fn take(config_name: &str, key: &Value) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
-    if let Some(entry) = cache.remove(key) {
+    if let Some(entry) = cache.remove(&CacheKey::new(key)) {
         if let Some(expires) = entry.expires_at {
             if Instant::now() >= expires {
                 record_eviction(config_name);
@@ -258,19 +366,20 @@ pub fn take(config_name: &str, key: &str) -> Value {
     }
 }
 
-pub fn get_or_set(config_name: &str, key: &str, default: Value, ttl_ms: Option<u64>) -> Value {
+pub fn get_or_set(config_name: &str, key: &Value, default: Value, ttl_ms: Option<u64>) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
+    let cache_key = CacheKey::new(key);
     // Check if existing and alive
     if is_alive(cache, key, config_name) {
         record_hit(config_name);
-        return cache.get(key).unwrap().value.clone();
+        return cache.get(&cache_key).unwrap().value.clone();
     }
     // Not found or expired — set the default
     record_miss(config_name);
     let expires_at = ttl_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
     cache.insert(
-        key.to_string(),
+        cache_key,
         CacheEntry {
             value: default.clone(),
             expires_at,
@@ -279,10 +388,10 @@ pub fn get_or_set(config_name: &str, key: &str, default: Value, ttl_ms: Option<u
     default
 }
 
-pub fn rename(config_name: &str, old_key: &str, new_key: &str) -> bool {
+pub fn rename(config_name: &str, old_key: &Value, new_key: &Value) -> bool {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
-    if let Some(entry) = cache.remove(old_key) {
+    if let Some(entry) = cache.remove(&CacheKey::new(old_key)) {
         // Check not expired
         if let Some(expires) = entry.expires_at {
             if Instant::now() >= expires {
@@ -290,19 +399,20 @@ pub fn rename(config_name: &str, old_key: &str, new_key: &str) -> bool {
                 return false;
             }
         }
-        cache.insert(new_key.to_string(), entry);
+        cache.insert(CacheKey::new(new_key), entry);
         true
     } else {
         false
     }
 }
 
-pub fn increment(config_name: &str, key: &str, amount: f64) -> Value {
+pub fn increment(config_name: &str, key: &Value, amount: f64) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
+    let cache_key = CacheKey::new(key);
     let current = if is_alive(cache, key, config_name) {
         cache
-            .get(key)
+            .get(&cache_key)
             .and_then(|e| e.value.as_number())
             .unwrap_or(0.0)
     } else {
@@ -310,9 +420,9 @@ pub fn increment(config_name: &str, key: &str, amount: f64) -> Value {
     };
     let new_val = current + amount;
     // Preserve existing TTL if the entry exists
-    let expires_at = cache.get(key).and_then(|e| e.expires_at);
+    let expires_at = cache.get(&cache_key).and_then(|e| e.expires_at);
     cache.insert(
-        key.to_string(),
+        cache_key,
         CacheEntry {
             value: Value::number(new_val),
             expires_at,
@@ -321,20 +431,20 @@ pub fn increment(config_name: &str, key: &str, amount: f64) -> Value {
     Value::number(new_val)
 }
 
-pub fn decrement(config_name: &str, key: &str, amount: f64) -> Value {
+pub fn decrement(config_name: &str, key: &Value, amount: f64) -> Value {
     increment(config_name, key, -amount)
 }
 
 // ── TTL management ───────────────────────────────────────────────────────
 
 /// Returns remaining TTL in milliseconds, or null if no TTL or key doesn't exist.
-pub fn ttl(config_name: &str, key: &str) -> Value {
+pub fn ttl(config_name: &str, key: &Value) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     if !is_alive(cache, key, config_name) {
         return Value::null();
     }
-    match cache.get(key).and_then(|e| e.expires_at) {
+    match cache.get(&CacheKey::new(key)).and_then(|e| e.expires_at) {
         Some(expires) => {
             let now = Instant::now();
             if expires > now {
@@ -348,13 +458,13 @@ pub fn ttl(config_name: &str, key: &str) -> Value {
 }
 
 /// Set or update TTL on an existing key. Returns false if key doesn't exist.
-pub fn expire(config_name: &str, key: &str, ttl_ms: u64) -> bool {
+pub fn expire(config_name: &str, key: &Value, ttl_ms: u64) -> bool {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     if !is_alive(cache, key, config_name) {
         return false;
     }
-    if let Some(entry) = cache.get_mut(key) {
+    if let Some(entry) = cache.get_mut(&CacheKey::new(key)) {
         entry.expires_at = Some(Instant::now() + Duration::from_millis(ttl_ms));
         true
     } else {
@@ -363,13 +473,13 @@ pub fn expire(config_name: &str, key: &str, ttl_ms: u64) -> bool {
 }
 
 /// Remove TTL from a key (make persistent). Returns false if key doesn't exist.
-pub fn persist(config_name: &str, key: &str) -> bool {
+pub fn persist(config_name: &str, key: &Value) -> bool {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     if !is_alive(cache, key, config_name) {
         return false;
     }
-    if let Some(entry) = cache.get_mut(key) {
+    if let Some(entry) = cache.get_mut(&CacheKey::new(key)) {
         entry.expires_at = None;
         true
     } else {
@@ -415,9 +525,9 @@ pub fn stats(config_name: &str) -> Value {
 
 // ── Internal helpers ─────────────────────────────────────────────────────
 
-fn evict_expired(cache: &mut HashMap<String, CacheEntry>, config_name: &str) {
+fn evict_expired(cache: &mut HashMap<CacheKey, CacheEntry>, config_name: &str) {
     let now = Instant::now();
-    let expired: Vec<String> = cache
+    let expired: Vec<CacheKey> = cache
         .iter()
         .filter(|(_, e)| e.expires_at.map_or(false, |exp| now >= exp))
         .map(|(k, _)| k.clone())
@@ -425,5 +535,41 @@ fn evict_expired(cache: &mut HashMap<String, CacheEntry>, config_name: &str) {
     for key in &expired {
         cache.remove(key);
         record_eviction(config_name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_supports_scalar_and_identity_value_keys() {
+        let config_name = "value_keys";
+        clear(config_name);
+
+        let number_key = Value::number(42.0);
+        set(config_name, &number_key, Value::str("answer"), None);
+        assert_eq!(
+            get(config_name, &Value::number(42.0)).as_str_val(),
+            Some("answer")
+        );
+
+        let object_key = Value::list(vec![Value::number(1.0)]);
+        set(config_name, &object_key, Value::str("object"), None);
+        assert_eq!(get(config_name, &object_key).as_str_val(), Some("object"));
+        assert!(get(config_name, &Value::list(vec![Value::number(1.0)])).is_null());
+
+        let key_values = keys(config_name);
+        let key_list = key_values.as_list().unwrap();
+        assert_eq!(key_list.len(), 2);
+        assert!(key_list.iter().any(|key| key.as_number() == Some(42.0)));
+        assert!(
+            key_list
+                .iter()
+                .any(|key| key.to_bits() == object_key.to_bits())
+        );
+        drop(key_list);
+
+        clear(config_name);
     }
 }

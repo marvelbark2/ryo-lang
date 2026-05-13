@@ -1,0 +1,108 @@
+import { open } from "std/file"
+
+fn process_chunk(buf) {
+  return buf.delimited_stats( {
+      field_sep: 59,
+      record_sep: 10,
+      group_by: 0,
+      value: 1,
+      value_type: "fixed_decimal",
+      scale: 10,
+      output: "scaled"
+  })
+}
+
+fn handle_chunk_part(file, part) {
+  let chunk = file.chunk_at(part.offset, part.size, 10)
+
+  if chunk == null {
+    return null
+  }
+
+  return process_chunk(chunk)
+}
+
+fn merge_stats(total, stats) {
+  for id in stats.keys() {
+    let s = stats.get_key(id)
+    let e = total.get_key(id)
+
+    if e == null {
+      total.insert(id, s)
+    } else {
+      if s.min < e.min {
+        e.min = s.min
+      }
+
+      if s.max > e.max {
+        e.max = s.max
+      }
+
+      e.sum = e.sum + s.sum
+      e.count = e.count + s.count
+      total.insert(id, e)
+    }
+  }
+}
+// --------------------------------------------------
+// SERVER
+// --------------------------------------------------
+server {
+
+  get "/t" {
+
+    let filePath = env("TRC_PATH")
+
+    let file = open(filePath, "r") catch (err) {
+      return text($"open failed: {err}")
+    }
+
+    defer {
+      file.close()
+    }
+
+    let started = clock()
+
+    let chunkSize = 1024 * 1024 * 64
+    let parts = file.partitions(chunkSize)
+
+    let partials = parallel(parts, limit: 4, keep_order: false) { part =>
+      emit handle_chunk_part(file, part)
+    }
+
+    let totals = {}
+    for stats in partials {
+      merge_stats(totals, stats)
+    }
+
+
+    let done = clock()
+
+    print($"Parsing finished in {done - started}s")
+    print($"Unique stations: {totals.len()}")
+
+    // --------------------------------------------------
+    // BUILD RESULT
+    // --------------------------------------------------
+    let lines = []
+
+    for id in totals.keys() {
+
+      let s = totals.get_key(id)
+
+      let min = s.min / 10.0
+      let max = s.max / 10.0
+      let avg = (s.sum / s.count) / 10.0
+
+      lines.push(
+        $"{id}: min={min}, avg={avg}, max={max}, count={s.count}"
+      )
+    }
+
+    let end = clock()
+
+    print($"Total time: {end - started}s")
+
+    return json(lines)
+  }
+}

@@ -1316,6 +1316,7 @@ fn collect_vars_stmt(idx: &LineIndex, stmt: &ast::Stmt, scope: Range, out: &mut 
         ast::Stmt::ForIn {
             span,
             variable,
+            index_variable,
             iterable,
             body,
             ..
@@ -1332,6 +1333,20 @@ fn collect_vars_stmt(idx: &LineIndex, stmt: &ast::Stmt, scope: Range, out: &mut 
                     known_fields: vec![],
                     type_hint: elem_type,
                     def_range: idx.span_to_range(variable.span),
+                    scope_range: for_scope,
+                });
+            }
+            if let Some(index_variable) = index_variable
+                && let ast::ExprKind::Ident(name) = &index_variable.kind
+            {
+                out.push(VarDef {
+                    name: name.clone(),
+                    kind: VarKind::ForVar,
+                    map_keys: vec![],
+                    elem_map_keys: vec![],
+                    known_fields: vec![],
+                    type_hint: "number".into(),
+                    def_range: idx.span_to_range(index_variable.span),
                     scope_range: for_scope,
                 });
             }
@@ -1792,6 +1807,7 @@ fn type_ann_str(t: &ast::TypeAnnotation) -> String {
         ast::TypeAnnotation::Float => "float".into(),
         ast::TypeAnnotation::Num => "number".into(),
         ast::TypeAnnotation::Bool => "bool".into(),
+        ast::TypeAnnotation::Bytes => "bytes".into(),
         ast::TypeAnnotation::Array(inner) => format!("{}[]", type_ann_str(inner)),
         ast::TypeAnnotation::List => "list".into(),
         ast::TypeAnnotation::Map => "map".into(),

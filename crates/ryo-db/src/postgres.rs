@@ -14,7 +14,7 @@ use bytes::BytesMut;
 use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
 
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
+use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
@@ -33,7 +33,7 @@ struct PgStmtHandle {
 
 /// Cursor: rows pre-fetched in one batch for streaming.
 struct PgCursorHandle {
-    rows: std::collections::VecDeque<HashMap<RcStr, Value>>,
+    rows: std::collections::VecDeque<RyoMap>,
 }
 
 // ── Send-safe parameter bridge ─────────────────────────────────
@@ -582,11 +582,11 @@ fn get_stmt_prepared(
 
 /// Convert a postgres Row into a Ryo Value::map using pre-cached column names.
 #[inline]
-fn row_to_map(row: &Row, col_names: &[RcStr]) -> HashMap<RcStr, Value> {
-    let mut map = Value::take_pooled_map();
+fn row_to_map(row: &Row, col_names: &[RcStr]) -> RyoMap {
+    let mut map = RyoMap::with_capacity(col_names.len());
     for (i, name) in col_names.iter().enumerate() {
         let val = read_column(row, i);
-        map.insert(name.clone(), val);
+        map.insert_new(name.clone(), val);
     }
     map
 }
@@ -810,8 +810,8 @@ async fn pg_run(args: &[Value]) -> Result<Value, String> {
         .await
         .map_err(|e| format!("PostgreSQL execute error: {}", e))?;
 
-    let mut result: HashMap<RcStr, Value> = HashMap::new();
-    result.insert(Arc::from("changes"), Value::number(rows_affected as f64));
+    let mut result = RyoMap::with_capacity(1);
+    result.insert_new(Arc::from("changes"), Value::number(rows_affected as f64));
     Ok(Value::map(result))
 }
 
@@ -884,7 +884,7 @@ async fn pg_open_cursor(args: &[Value]) -> Result<Value, String> {
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
-    let value_rows: std::collections::VecDeque<HashMap<RcStr, Value>> = rows
+    let value_rows: std::collections::VecDeque<RyoMap> = rows
         .iter()
         .map(|r| row_to_map(r, col_names.as_ref()))
         .collect();
@@ -956,7 +956,7 @@ async fn warm_worker_connection(svc: &ConfigService) -> Result<(), String> {
             && guard
                 .1
                 .get(&svc.name)
-                .is_some_and(|e| !e.client.is_closed())
+                .is_some_and(|entry| !entry.client.is_closed())
     });
     if already_warm {
         return Ok(());
@@ -965,13 +965,15 @@ async fn warm_worker_connection(svc: &ConfigService) -> Result<(), String> {
     TL_PG_CLIENTS.with(|cell| {
         let mut guard = cell.borrow_mut();
         guard.0 = generation;
-        guard
+        let entry = guard
             .1
             .entry(svc.name.clone())
             .or_insert_with(|| WorkerEntry {
-                client,
+                client: Arc::clone(&client),
                 stmts: HashMap::new(),
             });
+        entry.client = client;
+        entry.stmts.clear();
     });
     Ok(())
 }
@@ -1154,10 +1156,9 @@ async fn build_connection(svc: &ConfigService) -> Result<tokio_postgres::Client,
 
 // ── Per-worker connection registry (1 Client per Tokio worker thread per svc) ──
 //
-// Tokio's work-stealing scheduler assigns each task to a worker OS thread.
-// Storing one `Arc<Client>` per thread per service name eliminates all lock
-// contention on the hot path — reads and writes to the thread-local are
-// purely synchronous and never held across `.await`.
+// Tokio's current-thread workers keep one `Arc<Client>` per service name. The
+// thread-local map avoids a global pool mutex on the hot path, and the client
+// keeps prepared statements warm for repeated route calls.
 //
 // Connection invalidation (e.g. graceful shutdown) is handled via a global
 // generation counter: bumping `PG_GENERATION` causes each thread to silently
@@ -1366,6 +1367,56 @@ pub async fn config_execute(
         )
     })?;
     Ok(Value::number(n as f64))
+}
+
+/// Planned `database.query` for postgres config services.
+/// Uses the same per-worker prepared statement cache as the generic path, but
+/// is called from executor DB plans after config/method/SQL planning is cached.
+pub async fn config_query_plan(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_query(svc, sql, params).await
+}
+
+/// Planned `database.query_one` for postgres config services.
+pub async fn config_query_one_plan(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_query_one(svc, sql, params).await
+}
+
+/// Planned single-i64 `database.query_one` for route execution plans.
+/// Avoids constructing a temporary Ryo list/value just to bind `$1`.
+pub async fn config_query_one_i64_plan(
+    svc: &ConfigService,
+    sql: &str,
+    param: i64,
+) -> Result<Value, String> {
+    let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
+    let pg_param = PgParam::Int(param);
+    let param_ref: &(dyn ToSql + Sync) = &pg_param;
+    let row = client
+        .query_opt(&stmt, &[param_ref])
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    match row {
+        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
+        None => Ok(Value::null()),
+    }
+}
+
+/// Planned `database.execute` for postgres config services.
+pub async fn config_execute_plan(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_execute(svc, sql, params).await
 }
 
 pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, String> {

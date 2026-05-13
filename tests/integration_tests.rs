@@ -1031,6 +1031,37 @@ fn typed_param_map_check() {
 }
 
 #[test]
+fn typed_param_bytes_accepts_bytes() {
+    let val = exec_route(
+        r#"
+        fn accept(data: bytes) { return json({ ok: true }) }
+        server { get "/" { return accept(bytes([1, 2, 3])) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"ok\":true"));
+}
+
+#[test]
+fn typed_param_bytes_rejects_string() {
+    let result = exec_route(
+        r#"
+        fn accept(data: bytes) { return json({ ok: true }) }
+        server { get "/" { return accept("abc") } }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
 fn execute_route_typed_body_coerces_scalar_fields() {
     let mut payload = std::collections::HashMap::new();
     payload.insert(std::sync::Arc::<str>::from("name"), Value::str("Ada"));

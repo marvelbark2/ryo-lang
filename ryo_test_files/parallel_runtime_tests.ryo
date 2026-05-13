@@ -11,561 +11,561 @@
 //   elapsed = clock() - start
 
 fn heavy_a() {
-    print("heavy_a starting")
-    let sum = 0
-    for i in range(0, 5) {
-        sleep(100)
-        sum = sum + i
-    }
-    print("heavy_a done")
-    return sum
+  print("heavy_a starting")
+  let sum = 0
+  for i in range(0, 5) {
+    sleep(100)
+    sum = sum + i
+  }
+  print("heavy_a done")
+  return sum
 }
 
 fn heavy_b() {
-    print("heavy_b starting")
-    let sum = 0
-    for i in range(0, 5) {
-        sleep(150)
-        sum = sum + i
-    }
-    print("heavy_b done")
-    return sum
+  print("heavy_b starting")
+  let sum = 0
+  for i in range(0, 5) {
+    sleep(150)
+    sum = sum + i
+  }
+  print("heavy_b done")
+  return sum
 }
 
 fn heavy_c() {
-    for i in range(0, 5) {
-        sleep(120)
-    }
-    return true
+  for i in range(0, 5) {
+    sleep(120)
+  }
+  return true
 }
 
 fn heavy_log() {
-    for i in range(0, 5) {
-        sleep(80)
-    }
+  for i in range(0, 5) {
+    sleep(80)
+  }
 }
 
 fn slow_log() {
-    for i in range(0, 5) {
-        sleep(1800)
-    }
+  for i in range(0, 5) {
+    sleep(1800)
+  }
 }
 
 fn const_a() {
-    sleep(100)
-    return 111
+  sleep(100)
+  return 111
 }
 
 fn const_b() {
-    sleep(150)
-    return 222
+  sleep(150)
+  return 222
 }
 
 fn fast_a() {
-    sleep(50)
-    return "A"
+  sleep(50)
+  return "A"
 }
 
 fn slow_b() {
-    sleep(300)
-    return "B"
+  sleep(300)
+  return "B"
 }
 
 fn fetch_a(id) {
-    sleep(100)
-    return { id: id, source: "a" }
+  sleep(100)
+  return { id: id, source: "a" }
 }
 
 fn fetch_b(id) {
-    sleep(150)
-    return { id: id, source: "b" }
+  sleep(150)
+  return { id: id, source: "b" }
 }
 
 fn check_id(id) {
-    sleep(120)
-    return true
+  sleep(120)
+  return true
 }
 
 fn heavy_log_id(id) {
-    sleep(80)
-    return null
+  sleep(80)
+  return null
 }
 
 fn risky_a() {
-    sleep(200)
-    throw { code: "A_FAILED", message: "A failed" }
+  sleep(200)
+  throw { code: "A_FAILED", message: "A failed" }
 }
 
 fn risky_b() {
-    sleep(300)
-    throw { code: "B_FAILED", message: "B failed" }
+  sleep(300)
+  throw { code: "B_FAILED", message: "B failed" }
 }
 
 fn risky_c() {
-    sleep(100)
-    throw { code: "C_FAILED", message: "C failed" }
+  sleep(100)
+  throw { code: "C_FAILED", message: "C failed" }
 }
 
 fn risky_log() {
-    sleep(100)
-    throw { code: "LOG_FAILED", message: "background log failed" }
+  sleep(100)
+  throw { code: "LOG_FAILED", message: "background log failed" }
 }
 
 fn risky_now() {
-    throw { code: "NOW_FAILED", message: "failed immediately" }
+  throw { code: "NOW_FAILED", message: "failed immediately" }
 }
 
 fn risky_not_found() {
-    throw { code: "NOT_FOUND", message: "item not found" }
+  throw { code: "NOT_FOUND", message: "item not found" }
 }
 
 fn inner_parallel_ok() {
-    parallel {
-        _ = heavy_b()
-        heavy_log()
-    }
-    return true
+  parallel {
+    _ = heavy_b()
+    heavy_log()
+  }
+  return true
 }
 
 server {
-    // t1: join + join
-    get "/t1" {
-        let start = clock()
+  // t1: join + join
+  get "/t1" {
+    let start = clock()
 
-        parallel {
-            a = heavy_a()
-            b = heavy_b()
-        }
-
-        let elapsed = clock() - start
-
-        return json({
-            test: "t1",
-            a: a,
-            b: b,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      b = heavy_b()
     }
 
-    // t2: join + join void
-    get "/t2" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            a = heavy_a()
-            _ = heavy_c()
-        }
+    return json( {
+        test: "t1",
+        a: a,
+        b: b,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t2: join + join void
+  get "/t2" {
+    let start = clock()
 
-        return json({
-            test: "t2",
-            a: a,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      _ = heavy_c()
     }
 
-    // t3: join + join + detach
-    get "/t3" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            a = heavy_a()
-            b = heavy_b()
-            heavy_log()
-        }
+    return json( {
+        test: "t2",
+        a: a,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t3: join + join + detach
+  get "/t3" {
+    let start = clock()
 
-        return json({
-            test: "t3",
-            a: a,
-            b: b,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      b = heavy_b()
+      heavy_log()
     }
 
-    // t4: join + join void + detach
-    get "/t4" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            a = heavy_a()
-            _ = heavy_c()
-            heavy_log()
-        }
+    return json( {
+        test: "t3",
+        a: a,
+        b: b,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t4: join + join void + detach
+  get "/t4" {
+    let start = clock()
 
-        return json({
-            test: "t4",
-            a: a,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      _ = heavy_c()
+      heavy_log()
     }
 
-    // t5: only join void
-    get "/t5" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            _ = heavy_c()
-        }
+    return json( {
+        test: "t4",
+        a: a,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t5: only join void
+  get "/t5" {
+    let start = clock()
 
-        return json({
-            test: "t5",
-            ok: true,
-            elapsed: elapsed
-        })
+    parallel {
+      _ = heavy_c()
     }
 
-    // t6: only detach
-    get "/t6" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            heavy_log()
-        }
+    return json( {
+        test: "t5",
+        ok: true,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t6: only detach
+  get "/t6" {
+    let start = clock()
 
-        return json({
-            test: "t6",
-            ok: true,
-            elapsed: elapsed
-        })
+    parallel {
+      heavy_log()
     }
 
-    // t7: multiple detach
-    get "/t7" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            heavy_log()
-            heavy_log()
-            heavy_log()
-        }
+    return json( {
+        test: "t6",
+        ok: true,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // t7: multiple detach
+  get "/t7" {
+    let start = clock()
 
-        return json({
-            test: "t7",
-            ok: true,
-            elapsed: elapsed
-        })
+    parallel {
+      heavy_log()
+      heavy_log()
+      heavy_log()
     }
 
-    // t8: assigned join throws
-    get "/t8" {
-        parallel {
-            a = risky_a()
-            b = heavy_b()
-        }
+    let elapsed = clock() - start
 
-        return json({
-            test: "t8",
-            a: a,
-            b: b
-        })
+    return json( {
+        test: "t7",
+        ok: true,
+        elapsed: elapsed
+    })
+  }
+
+  // t8: assigned join throws
+  get "/t8" {
+    parallel {
+      a = risky_a() catch => "a failed"
+      b = heavy_b()
     }
 
-    // t9: _ = throws
-    get "/t9" {
-        parallel {
-            a = heavy_a()
-            _ = risky_c()
-        }
+    return json( {
+        test: "t8",
+        a: a,
+        b: b
+    })
+  }
 
-        return json({
-            test: "t9",
-            a: a
-        })
+  // t9: _ = throws
+  get "/t9" {
+    parallel {
+      a = heavy_a()
+      _ = risky_c() catch => print("Caught error in t9")
     }
 
-    // t10: detach throws, route succeeds
-    get "/t10" {
-        let start = clock()
+    return json( {
+        test: "t9",
+        a: a
+    })
+  }
 
-        parallel {
-            a = heavy_a()
-            b = heavy_b()
-            risky_log()
-        }
+  // t10: detach throws, route succeeds
+  get "/t10" {
+    let start = clock()
 
-        let elapsed = clock() - start
-
-        return json({
-            test: "t10",
-            a: a,
-            b: b,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      b = heavy_b()
+      risky_log() catch => print("Caught error in t10")
     }
 
-    // t11: multiple joined failures
-    get "/t11" {
-        parallel {
-            a = heavy_a()
-            b = risky_b()
-            _ = risky_c()
-        }
+    let elapsed = clock() - start
 
-        return json({
-            test: "t11",
-            a: a,
-            b: b
-        })
+    return json( {
+        test: "t10",
+        a: a,
+        b: b,
+        elapsed: elapsed
+    })
+  }
+
+  // t11: multiple joined failures
+  get "/t11" {
+    parallel {
+      a = heavy_a()
+      b = risky_b() catch => print("Caught error in t11")
+      _ = risky_c() catch => print("Caught error in t11")
     }
 
-    // t12: multiple detach failures
-    get "/t12" {
-        parallel {
-            a = heavy_a()
-            risky_log()
-            risky_log()
-        }
+    return json( {
+        test: "t11",
+        a: a,
+        b: b
+    })
+  }
 
-        return json({
-            test: "t12",
-            a: a
-        })
+  // t12: multiple detach failures
+  get "/t12" {
+    parallel {
+      a = heavy_a()
+      risky_log() catch => print("Caught error in t12")
+      risky_log() catch => print("Caught error in t12")
     }
 
-    // t13: long detach regression
-    get "/t13" {
-        let start = clock()
+    return json( {
+        test: "t12",
+        a: a
+    })
+  }
 
-        parallel {
-            a = heavy_a()
-            b = heavy_b()
-            _ = heavy_c()
-            slow_log()
-        }
+  // t13: long detach regression
+  get "/t13" {
+    let start = clock()
 
-        let elapsed = clock() - start
-
-        return json({
-            test: "t13",
-            a: a,
-            b: b,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      b = heavy_b()
+      _ = heavy_c()
+      slow_log()
     }
 
-    // t18: parent-scope reads are allowed
-    get "/t18/{id}" {
+    let elapsed = clock() - start
 
-        parallel {
-            a = fetch_a(id)
-            b = fetch_b(id)
-            _ = check_id(id)
-            heavy_log_id(id)
-        }
+    return json( {
+        test: "t13",
+        a: a,
+        b: b,
+        elapsed: elapsed
+    })
+  }
 
-        return json({
-            test: "t18",
-            a: a,
-            b: b
-        })
+  // t18: parent-scope reads are allowed
+  get "/t18/{id}" {
+
+    parallel {
+      a = fetch_a(id)
+      b = fetch_b(id)
+      _ = check_id(id)
+      heavy_log_id(id)
     }
 
-    // t19: empty parallel
-    get "/t19" {
-        let start = clock()
+    return json( {
+        test: "t18",
+        a: a,
+        b: b
+    })
+  }
 
-        parallel {
-        }
+  // t19: empty parallel
+  get "/t19" {
+    let start = clock()
 
-        let elapsed = clock() - start
-
-        return json({
-            test: "t19",
-            ok: true,
-            elapsed: elapsed
-        })
+    parallel {
     }
 
-    // t20: values available after parallel
-    get "/t20" {
-        parallel {
-            a = heavy_a()
-            b = heavy_b()
-        }
+    let elapsed = clock() - start
 
-        let total = a + b
+    return json( {
+        test: "t19",
+        ok: true,
+        elapsed: elapsed
+    })
+  }
 
-        return json({
-            test: "t20",
-            a: a,
-            b: b,
-            total: total
-        })
+  // t20: values available after parallel
+  get "/t20" {
+    parallel {
+      a = heavy_a()
+      b = heavy_b()
     }
 
-    // t21: _ creates no visible binding
-    get "/t21" {
-        parallel {
-            _ = heavy_c()
-        }
+    let total = a + b
 
-        return json({
-            test: "t21",
-            ok: true
-        })
+    return json( {
+        test: "t20",
+        a: a,
+        b: b,
+        total: total
+    })
+  }
+
+  // t21: _ creates no visible binding
+  get "/t21" {
+    parallel {
+      _ = heavy_c()
     }
 
-    // t22: immediate joined throw
-    get "/t22" {
-        parallel {
-            a = heavy_a()
-            _ = risky_now()
-        }
+    return json( {
+        test: "t21",
+        ok: true
+    })
+  }
 
-        return json({
-            test: "t22",
-            a: a
-        })
+  // t22: immediate joined throw
+  get "/t22" {
+    parallel {
+      a = heavy_a()
+      _ = risky_now() catch => print("Caught error in t22")
     }
 
-    // t23: all joined throw
-    get "/t23" {
-        parallel {
-            a = risky_a()
-            _ = risky_b()
-            c = risky_c()
-        }
+    return json( {
+        test: "t22",
+        a: a
+    })
+  }
 
-        return json({
-            test: "t23",
-            a: a,
-            c: c
-        })
+  // t23: all joined throw
+  get "/t23" {
+    parallel {
+      a = risky_a()
+      _ = risky_b()
+      c = risky_c()
     }
 
-    // t24: detached immediate throw
-    get "/t24" {
-        parallel {
-            a = heavy_a()
-            risky_now()
-        }
+    return json( {
+        test: "t23",
+        a: a,
+        c: c
+    })
+  }
 
-        return json({
-            test: "t24",
-            a: a
-        })
+  // t24: detached immediate throw
+  get "/t24" {
+    parallel {
+      a = heavy_a()
+      risky_now()
     }
 
-    // t25: join + detach same function
-    get "/t25" {
-        let start = clock()
+    return json( {
+        test: "t24",
+        a: a
+    })
+  }
 
-        parallel {
-            a = heavy_a()
-            _ = heavy_b()
-            heavy_b()
-        }
+  // t25: join + detach same function
+  get "/t25" {
+    let start = clock()
 
-        let elapsed = clock() - start
-
-        return json({
-            test: "t25",
-            a: a,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      _ = heavy_b()
+      heavy_b()
     }
 
-    // t26: nested parallel
-    get "/t26" {
-        parallel {
-            a = heavy_a()
-            _ = inner_parallel_ok()
-        }
+    let elapsed = clock() - start
 
-        return json({
-            test: "t26",
-            a: a
-        })
+    return json( {
+        test: "t25",
+        a: a,
+        elapsed: elapsed
+    })
+  }
+
+  // t26: nested parallel
+  get "/t26" {
+    parallel {
+      a = heavy_a()
+      _ = inner_parallel_ok()
     }
 
-    // t27: structured throw example
-    get "/t27" {
-        parallel {
-            a = heavy_a()
-            _ = risky_not_found()
-        }
+    return json( {
+        test: "t26",
+        a: a
+    })
+  }
 
-        return json({
-            test: "t27",
-            a: a
-        })
+  // t27: structured throw example
+  get "/t27" {
+    parallel {
+      a = heavy_a()
+      _ = risky_not_found()
     }
 
-    // t28: return values preserved
-    get "/t28" {
-        parallel {
-            a = const_a()
-            b = const_b()
-        }
+    return json( {
+        test: "t27",
+        a: a
+    })
+  }
 
-        return json({
-            test: "t28",
-            a: a,
-            b: b
-        })
+  // t28: return values preserved
+  get "/t28" {
+    parallel {
+      a = const_a()
+      b = const_b()
     }
 
-    // t29: binding by variable name, not finish order
-    get "/t29" {
-        parallel {
-            a = slow_b()
-            b = fast_a()
-        }
+    return json( {
+        test: "t28",
+        a: a,
+        b: b
+    })
+  }
 
-        return json({
-            test: "t29",
-            a: a,
-            b: b
-        })
+  // t29: binding by variable name, not finish order
+  get "/t29" {
+    parallel {
+      a = slow_b()
+      b = fast_a()
     }
 
-    // t30: barrier regression
-    get "/t30" {
-        let start = clock()
+    return json( {
+        test: "t29",
+        a: a,
+        b: b
+    })
+  }
 
-        parallel {
-            a = heavy_a()
-            _ = heavy_c()
-            heavy_log()
-            heavy_log()
-        }
+  // t30: barrier regression
+  get "/t30" {
+    let start = clock()
 
-        let elapsed = clock() - start
-
-        return json({
-            test: "t30",
-            a: a,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      _ = heavy_c()
+      heavy_log()
+      heavy_log()
     }
 
-    // smoke: all 3 forms together
-    get "/smoke" {
-        let start = clock()
+    let elapsed = clock() - start
 
-        parallel {
-            a = heavy_a()
-            _ = heavy_c()
-            heavy_log()
-        }
+    return json( {
+        test: "t30",
+        a: a,
+        elapsed: elapsed
+    })
+  }
 
-        let elapsed = clock() - start
+  // smoke: all 3 forms together
+  get "/smoke" {
+    let start = clock()
 
-        return json({
-            test: "smoke",
-            a: a,
-            elapsed: elapsed
-        })
+    parallel {
+      a = heavy_a()
+      _ = heavy_c()
+      heavy_log()
     }
+
+    let elapsed = clock() - start
+
+    return json( {
+        test: "smoke",
+        a: a,
+        elapsed: elapsed
+    })
+  }
 }

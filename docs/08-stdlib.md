@@ -152,6 +152,8 @@ Work on **lists**, **streams**, and **lazy streams**. Chain with `|>`.
 | Method        | Signature                        | Description                 |
 | ------------- | -------------------------------- | --------------------------- |
 | `len`         | `b.len()` → `num`                |                             |
+| `index_of`    | `b.index_of(needle, start?)` → `num \| null` | Finds a byte (`0..255`) or bytes subsequence. |
+| `delimited_stats` | `b.delimited_stats(options)` → `map` | Groups delimited byte records and aggregates a numeric column. |
 | `to_hex`      | `b.to_hex()` → `str`             | Hex-encodes the buffer.     |
 | `to_str`      | `b.to_str()` → `str`             | Interprets as UTF-8 string. |
 | `slice`       | `b.slice(start, end?)` → `bytes` | Byte indices.               |
@@ -206,12 +208,16 @@ import bytes from "std/bytes"
 let buf = bytes([0x48, 0x69]) // "Hi"
 ```
 
+`bytes.delimited_stats(options)` scans delimited text bytes without materializing rows. Options include `field_sep`, `record_sep`, `group_by`, `value`, `value_type` (`"int"`, `"float"`, or `"fixed_decimal"`), `scale` for fixed decimals, optional `output: "scaled"`, `skip_header`, `strict`, and `groups_hint`. It returns `{ group_key: { min, max, sum, count } }`.
+
 ### `std/file`
 
 ```ryo
 import { read, write, read_bytes, write_bytes,
          remove, exists, mkdir, rmdir, ls, stat } from "std/file"
 ```
+
+Opened files also expose `lines()`, `chunks(size, stop_byte?)`, `chunk_at(offset, size, stop_byte?)`, and `partitions(size)`. When `stop_byte` is provided, both chunk readers extend until that byte is included; `chunk_at(...)` also skips the partial prefix row for non-zero offsets so partitions can be parsed independently.
 
 ### `std/net/tcp`
 
@@ -273,8 +279,10 @@ cache.set(key, value, ttl_ms?)
 cache.get(key)                // value | null
 cache.has(key)                // bool
 cache.delete(key)
-cache.keys()
+cache.keys()                  // [value]
 ```
+
+Cache keys accept any Ryo value. Primitive keys compare by value; heap/object-like keys compare by identity.
 
 ### queue
 

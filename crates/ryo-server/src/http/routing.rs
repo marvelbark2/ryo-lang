@@ -23,6 +23,7 @@ pub async fn execute_route_fast(
     body_len: usize,
     route_match: Option<&RouteMatch>,
     multipart: Option<crate::multipart::MultipartResult>,
+    client_disconnect: Option<ClientDisconnectFlag>,
 ) -> Result<
     (
         Value,
@@ -33,6 +34,13 @@ pub async fn execute_route_fast(
     ),
     String,
 > {
+    if client_disconnect
+        .as_ref()
+        .is_some_and(ClientDisconnectFlag::is_closed)
+    {
+        return Err("__CLIENT_CLOSED__".into());
+    }
+    let cancel_flag = client_disconnect.as_ref().map(|flag| flag.0.clone());
     let json_trace_active = should_trace_json_path(&path);
     if json_trace_active {
         trace_json_stage("execute_route_fast.enter", method_h.as_str(), &path, "");
@@ -143,6 +151,7 @@ pub async fn execute_route_fast(
             ctx.resolutions.clone(),
             ctx.call_resolutions.clone(),
         );
+        exec.set_cancel_flag(cancel_flag.clone());
         if let Some(ref cache) = ctx.jit_cache {
             exec.install_jit(cache);
         }
@@ -536,6 +545,7 @@ pub async fn execute_route_fast(
         ctx.resolutions.clone(),
         ctx.call_resolutions.clone(),
     );
+    exec.set_cancel_flag(cancel_flag.clone());
     if let Some(ref cache) = ctx.jit_cache {
         exec.install_jit(cache);
     }

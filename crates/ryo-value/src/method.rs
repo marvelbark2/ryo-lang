@@ -179,6 +179,14 @@ define_methods! {
             sig: "split(delim)",
             ret: "array",
         },
+        SplitOnce => {
+            name: "split_once",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Split once by separator → [left, right] | null",
+            sig: "split_once(delim)",
+            ret: "array | null",
+        },
         Replace => {
             name: "replace",
             arity: (2, 2),
@@ -568,6 +576,22 @@ define_methods! {
             doc: "Byte at index (0–255) or null → number | null",
             sig: "at(index)",
             ret: "number",
+        },
+        IndexOf => {
+            name: "index_of",
+            arity: (1, 2),
+            mutating: false,
+            doc: "Index of a byte or byte sequence → number | null",
+            sig: "index_of(needle, start?)",
+            ret: "number",
+        },
+        DelimitedStats => {
+            name: "delimited_stats",
+            arity: (1, 1),
+            mutating: false,
+            doc: "Aggregate numeric columns from delimited byte records → map",
+            sig: "delimited_stats(options)",
+            ret: "map",
         },
         Slice => {
             name: "slice",

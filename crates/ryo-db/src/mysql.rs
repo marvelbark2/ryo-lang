@@ -3,6 +3,7 @@
 //!
 //! Backed by `mysql_async` (pure-rust async driver, tokio-native).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -10,7 +11,7 @@ use mysql_async::prelude::*;
 use mysql_async::{Conn, Pool, Row, Value as MyValue};
 
 use ryo_value::config_registry::ConfigService;
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
+use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
 
 const DEFAULT_MYSQL_POOL_SIZE: usize = 10;
 
@@ -204,7 +205,7 @@ fn extract_params_from_slice(args: &[Value]) -> Vec<MyValue> {
     args.iter().map(ryo_to_my).collect()
 }
 
-fn row_to_map(row: Row) -> HashMap<RcStr, Value> {
+fn row_to_map(row: Row) -> RyoMap {
     let cols = row.columns();
     let names: Vec<RcStr> = cols
         .iter()
@@ -212,10 +213,10 @@ fn row_to_map(row: Row) -> HashMap<RcStr, Value> {
         .collect();
     drop(cols);
 
-    let mut out: HashMap<RcStr, Value> = HashMap::with_capacity(names.len());
+    let mut out = RyoMap::with_capacity(names.len());
     let unwrapped = row.unwrap();
     for (name, val) in names.into_iter().zip(unwrapped) {
-        out.insert(name, my_to_ryo(val));
+        out.insert_new(name, my_to_ryo(val));
     }
     out
 }
@@ -271,21 +272,28 @@ pub async fn config_query(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
+    config_query_inner(svc, Cow::Owned(normalize_placeholders(sql)), params).await
+}
+
+async fn config_query_inner(
+    svc: &ConfigService,
+    sql: Cow<'_, str>,
+    params: &[Value],
+) -> Result<Value, String> {
     let pool = get_or_build_pool(svc).await?;
     let mut conn = pool
         .get_conn()
         .await
         .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
 
-    let normalized = normalize_placeholders(sql);
     let my_params = extract_params_from_slice(params);
 
     let rows: Vec<Row> = if my_params.is_empty() {
-        conn.query(normalized.as_str())
+        conn.query(sql.as_ref())
             .await
             .map_err(|e| format!("E-DB-003: mysql query error: {}", e))?
     } else {
-        conn.exec(normalized.as_str(), my_params)
+        conn.exec(sql.as_ref(), my_params)
             .await
             .map_err(|e| format!("E-DB-003: mysql query error: {}", e))?
     };
@@ -297,9 +305,17 @@ pub async fn config_query(
     Ok(Value::list(values))
 }
 
-pub async fn config_execute(
+pub async fn config_query_one(
     svc: &ConfigService,
     sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_query_one_inner(svc, Cow::Owned(normalize_placeholders(sql)), params).await
+}
+
+async fn config_query_one_inner(
+    svc: &ConfigService,
+    sql: Cow<'_, str>,
     params: &[Value],
 ) -> Result<Value, String> {
     let pool = get_or_build_pool(svc).await?;
@@ -308,20 +324,78 @@ pub async fn config_execute(
         .await
         .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
 
-    let normalized = normalize_placeholders(sql);
+    let my_params = extract_params_from_slice(params);
+    let row: Option<Row> = if my_params.is_empty() {
+        conn.query_first(sql.as_ref())
+            .await
+            .map_err(|e| format!("E-DB-003: mysql query error: {}", e))?
+    } else {
+        conn.exec_first(sql.as_ref(), my_params)
+            .await
+            .map_err(|e| format!("E-DB-003: mysql query error: {}", e))?
+    };
+
+    Ok(row
+        .map(|r| Value::map(row_to_map(r)))
+        .unwrap_or_else(Value::null))
+}
+
+pub async fn config_execute(
+    svc: &ConfigService,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_execute_inner(svc, Cow::Owned(normalize_placeholders(sql)), params).await
+}
+
+async fn config_execute_inner(
+    svc: &ConfigService,
+    sql: Cow<'_, str>,
+    params: &[Value],
+) -> Result<Value, String> {
+    let pool = get_or_build_pool(svc).await?;
+    let mut conn = pool
+        .get_conn()
+        .await
+        .map_err(|e| format!("E-DB-031: pool exhausted for '{}': {}", svc.name, e))?;
+
     let my_params = extract_params_from_slice(params);
 
     if my_params.is_empty() {
-        conn.query_drop(normalized.as_str())
+        conn.query_drop(sql.as_ref())
             .await
             .map_err(|e| format!("E-DB-003: mysql execute error: {}", e))?;
     } else {
-        conn.exec_drop(normalized.as_str(), my_params)
+        conn.exec_drop(sql.as_ref(), my_params)
             .await
             .map_err(|e| format!("E-DB-003: mysql execute error: {}", e))?;
     }
 
     Ok(Value::number(conn.affected_rows() as f64))
+}
+
+pub async fn config_query_plan(
+    svc: &ConfigService,
+    normalized_sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_query_inner(svc, Cow::Borrowed(normalized_sql), params).await
+}
+
+pub async fn config_query_one_plan(
+    svc: &ConfigService,
+    normalized_sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_query_one_inner(svc, Cow::Borrowed(normalized_sql), params).await
+}
+
+pub async fn config_execute_plan(
+    svc: &ConfigService,
+    normalized_sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    config_execute_inner(svc, Cow::Borrowed(normalized_sql), params).await
 }
 
 // ── Transaction handle ─────────────────────────────────────────

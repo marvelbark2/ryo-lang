@@ -559,6 +559,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             Stmt::ForIn {
                 span: _,
                 variable,
+                index_variable,
                 iterable,
                 body,
                 ..
@@ -568,6 +569,12 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 // We can treat the loop variable as an implicit let decl in the block scope of the loop body.
                 if let ExprKind::Ident(name) = &variable.kind {
                     self.pass.on_let_decl(variable.id, variable.span, name)?;
+                }
+                if let Some(index_variable) = index_variable
+                    && let ExprKind::Ident(name) = &index_variable.kind
+                {
+                    self.pass
+                        .on_let_decl(index_variable.id, index_variable.span, name)?;
                 }
                 self.walk_block(body)?;
                 self.pass.on_block_end()

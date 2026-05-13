@@ -1,5 +1,6 @@
 use super::config::ServerConfig;
 use super::connection::{ConnectionTracker, RateLimiter};
+use super::route_plan::RouteExecutionPlan;
 use crate::routes::Router;
 use bytes::Bytes;
 use hyper::{
@@ -14,7 +15,7 @@ use std::{
     future::Future,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -74,6 +75,8 @@ pub struct ServerContext {
             std::sync::Arc<[(hyper::header::HeaderName, hyper::header::HeaderValue)]>,
         >,
     >,
+    /// Startup-proven route execution plans for hot DB/JSON patterns.
+    pub route_plans: std::sync::Arc<std::collections::HashMap<(usize, usize), RouteExecutionPlan>>,
     /// True when the server was started with a TLS configuration — gates the
     /// per-request TLS host-mismatch extension lookup in handle_fast.
     pub has_tls: bool,
@@ -166,6 +169,7 @@ pub struct ServeOptions {
     pub verbose: bool,
     pub admin_port: Option<u16>,
     pub tls: Option<crate::tls::TlsOptions>,
+    pub prebuilt_responses: Vec<PrebuiltResponseSpec>,
 }
 
 impl ServeOptions {
@@ -174,6 +178,7 @@ impl ServeOptions {
             verbose,
             admin_port: admin_enabled.then_some(ryo_runtime::metrics::DEFAULT_ADMIN_PORT),
             tls: None,
+            prebuilt_responses: Vec::new(),
         }
     }
 }
@@ -184,14 +189,42 @@ impl Default for ServeOptions {
             verbose: true,
             admin_port: Some(ryo_runtime::metrics::DEFAULT_ADMIN_PORT),
             tls: None,
+            prebuilt_responses: Vec::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct PrebuiltHeaderSpec {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct PrebuiltResponseSpec {
+    pub method: String,
+    pub path: String,
+    pub status: u16,
+    pub body: String,
+    pub content_type: String,
+    pub server: String,
+    pub extra_headers: Vec<PrebuiltHeaderSpec>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TlsRequestInfo {
     pub sni: Option<String>,
     pub reject_sni_host_mismatch: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ClientDisconnectFlag(pub Arc<AtomicBool>);
+
+impl ClientDisconnectFlag {
+    #[inline]
+    pub fn is_closed(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

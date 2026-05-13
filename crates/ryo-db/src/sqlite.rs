@@ -1,9 +1,10 @@
 use sqlite::{Connection, State, Type, Value as SqliteValue};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, Value};
+use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
 
 // ── Pool / query configuration defaults ───────────────────────
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS: u64 = 5_000; // 5 seconds before 503
@@ -119,6 +120,19 @@ struct FastStmtHandle {
     sql: String,
 }
 
+struct ConfigFastStmt {
+    raw_stmt: *mut sqlite::ffi::sqlite3_stmt,
+    raw_conn: *mut sqlite::ffi::sqlite3,
+    _conn: Connection,
+    col_names: Vec<RcStr>,
+    col_count: i32,
+    sql: String,
+}
+
+thread_local! {
+    static CONFIG_FAST_STMTS: RefCell<HashMap<String, ConfigFastStmt>> = RefCell::new(HashMap::new());
+}
+
 // SAFETY: FastStmtHandle is only used from a single-threaded tokio LocalSet.
 // The raw pointers are never shared across threads.
 unsafe impl Send for FastStmtHandle {}
@@ -130,6 +144,14 @@ impl Drop for FastStmtHandle {
             sqlite::ffi::sqlite3_finalize(self.raw_stmt);
         }
         // `_conn` drops here naturally, closing the database handle.
+    }
+}
+
+impl Drop for ConfigFastStmt {
+    fn drop(&mut self) {
+        unsafe {
+            sqlite::ffi::sqlite3_finalize(self.raw_stmt);
+        }
     }
 }
 
@@ -145,7 +167,7 @@ fn apply_perf_pragmas(conn: &Connection) {
 
 /// Cursor: rows pre-fetched asynchronously in one batch.
 struct CursorHandle {
-    rows: VecDeque<HashMap<RcStr, Value>>,
+    rows: VecDeque<RyoMap>,
 }
 
 // ── Send-safe Bridge Types ─────────────────────────────────────
@@ -270,10 +292,12 @@ fn read_row_send(stmt: &sqlite::Statement, col_names: &[String]) -> SendRow {
         .collect()
 }
 
-fn send_row_to_map(row: SendRow) -> HashMap<RcStr, Value> {
-    row.into_iter()
-        .map(|(name, val)| (Arc::from(name.as_str()), val.into_value()))
-        .collect()
+fn send_row_to_map(row: SendRow) -> RyoMap {
+    let mut map = RyoMap::with_capacity(row.len());
+    for (name, val) in row {
+        map.insert_new(Arc::from(name.as_str()), val.into_value());
+    }
+    map
 }
 
 fn get_pool(res: &ResourceDef) -> Result<DbPool, String> {
@@ -546,10 +570,10 @@ fn get_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
     let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
     let result = match rc {
         sqlite::ffi::SQLITE_ROW => {
-            let mut map = Value::take_pooled_map();
+            let mut map = RyoMap::with_capacity(h.col_count as usize);
             for i in 0..h.col_count {
                 let val = unsafe { read_column_fast(h.raw_stmt, i) };
-                map.insert(h.col_names[i as usize].clone(), val);
+                map.insert_new(h.col_names[i as usize].clone(), val);
             }
             Ok(Value::map(map))
         }
@@ -586,10 +610,10 @@ fn all_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
         let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
         match rc {
             sqlite::ffi::SQLITE_ROW => {
-                let mut map = Value::take_pooled_map();
+                let mut map = RyoMap::with_capacity(h.col_count as usize);
                 for i in 0..h.col_count {
                     let val = unsafe { read_column_fast(h.raw_stmt, i) };
-                    map.insert(h.col_names[i as usize].clone(), val);
+                    map.insert_new(h.col_names[i as usize].clone(), val);
                 }
                 rows.push(Value::map(map));
             }
@@ -647,11 +671,165 @@ fn run_fast(h: &FastStmtHandle, params: &[SqlParam]) -> Result<Value, String> {
     Ok(run_result_to_value(changes, last_id))
 }
 
-/// Fast-path: get all rows as raw HashMaps for cursor construction.
-fn all_fast_cursor(
-    h: &FastStmtHandle,
-    params: &[SqlParam],
-) -> Result<VecDeque<HashMap<RcStr, Value>>, String> {
+fn prepare_config_fast_stmt(db_path: &str, sql: &str) -> Result<ConfigFastStmt, String> {
+    let conn =
+        sqlite::open(db_path).map_err(|e| format!("Failed to open config stmt connection: {e}"))?;
+    apply_perf_pragmas(&conn);
+
+    let stmt = conn
+        .prepare(sql)
+        .map_err(|e| format!("Prepare error: {e}"))?;
+    let raw_stmt = stmt.as_raw();
+    let raw_conn = conn.as_raw();
+    let col_names: Vec<RcStr> = stmt
+        .column_names()
+        .iter()
+        .map(|s| Arc::from(s.as_str()))
+        .collect();
+    let col_count = col_names.len() as i32;
+    std::mem::forget(stmt);
+
+    Ok(ConfigFastStmt {
+        raw_stmt,
+        raw_conn,
+        _conn: conn,
+        col_names,
+        col_count,
+        sql: sql.to_string(),
+    })
+}
+
+fn with_config_fast_stmt<R>(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    f: impl FnOnce(&mut ConfigFastStmt) -> Result<R, String>,
+) -> Result<R, String> {
+    let mut key = String::with_capacity(config_name.len() + db_path.len() + sql.len() + 2);
+    key.push_str(config_name);
+    key.push('\u{1f}');
+    key.push_str(db_path);
+    key.push('\u{1f}');
+    key.push_str(sql);
+
+    CONFIG_FAST_STMTS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if !cache.contains_key(&key) {
+            let stmt = prepare_config_fast_stmt(db_path, sql)?;
+            cache.insert(key.clone(), stmt);
+        }
+        let stmt = cache
+            .get_mut(&key)
+            .ok_or_else(|| "config statement cache miss after insert".to_string())?;
+        f(stmt)
+    })
+}
+
+fn config_get_fast(h: &mut ConfigFastStmt, params: &[SqlParam]) -> Result<Value, String> {
+    let start = std::time::Instant::now();
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+    let result = match rc {
+        sqlite::ffi::SQLITE_ROW => {
+            let mut map = RyoMap::with_capacity(h.col_count as usize);
+            for i in 0..h.col_count {
+                let val = unsafe { read_column_fast(h.raw_stmt, i) };
+                map.insert_new(h.col_names[i as usize].clone(), val);
+            }
+            Ok(Value::map(map))
+        }
+        sqlite::ffi::SQLITE_DONE => Ok(Value::null()),
+        code => Err(format!(
+            "SQLite query error: {}",
+            sqlite_error(h.raw_conn, code)
+        )),
+    };
+    ryo_metrics::check_slow_query(start.elapsed(), &h.sql);
+    result
+}
+
+fn config_all_fast(h: &mut ConfigFastStmt, params: &[SqlParam]) -> Result<Value, String> {
+    let start = std::time::Instant::now();
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+
+    let mut rows = Vec::new();
+    loop {
+        let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+        match rc {
+            sqlite::ffi::SQLITE_ROW => {
+                let mut map = RyoMap::with_capacity(h.col_count as usize);
+                for i in 0..h.col_count {
+                    let val = unsafe { read_column_fast(h.raw_stmt, i) };
+                    map.insert_new(h.col_names[i as usize].clone(), val);
+                }
+                rows.push(Value::map(map));
+            }
+            sqlite::ffi::SQLITE_DONE => break,
+            code => {
+                return Err(format!(
+                    "SQLite query error: {}",
+                    sqlite_error(h.raw_conn, code)
+                ));
+            }
+        }
+    }
+    ryo_metrics::check_slow_query(start.elapsed(), &h.sql);
+    Ok(Value::list(rows))
+}
+
+fn config_run_fast(h: &mut ConfigFastStmt, params: &[SqlParam]) -> Result<Value, String> {
+    let start = std::time::Instant::now();
+    unsafe {
+        sqlite::ffi::sqlite3_reset(h.raw_stmt);
+        sqlite::ffi::sqlite3_clear_bindings(h.raw_stmt);
+    }
+    if !params.is_empty() {
+        bind_params_raw(h.raw_stmt, params)?;
+    }
+    loop {
+        let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
+        match rc {
+            sqlite::ffi::SQLITE_DONE => break,
+            sqlite::ffi::SQLITE_ROW => continue,
+            code => {
+                return Err(format!(
+                    "SQLite execute error: {}",
+                    sqlite_error(h.raw_conn, code)
+                ));
+            }
+        }
+    }
+    let changes = unsafe { sqlite::ffi::sqlite3_changes(h.raw_conn) } as usize;
+    let last_id = unsafe { sqlite::ffi::sqlite3_last_insert_rowid(h.raw_conn) };
+    ryo_metrics::check_slow_query(start.elapsed(), &h.sql);
+    Ok(run_result_to_value(changes, last_id))
+}
+
+fn sqlite_error(raw_conn: *mut sqlite::ffi::sqlite3, code: i32) -> String {
+    unsafe {
+        let p = sqlite::ffi::sqlite3_errmsg(raw_conn);
+        if p.is_null() {
+            format!("SQLite error code {code}")
+        } else {
+            std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
+    }
+}
+
+/// Fast-path: get all rows as raw RyoMaps for cursor construction.
+fn all_fast_cursor(h: &FastStmtHandle, params: &[SqlParam]) -> Result<VecDeque<RyoMap>, String> {
     let start = std::time::Instant::now();
     unsafe {
         sqlite::ffi::sqlite3_reset(h.raw_stmt);
@@ -665,10 +843,10 @@ fn all_fast_cursor(
         let rc = unsafe { sqlite::ffi::sqlite3_step(h.raw_stmt) };
         match rc {
             sqlite::ffi::SQLITE_ROW => {
-                let mut map = Value::take_pooled_map();
+                let mut map = RyoMap::with_capacity(h.col_count as usize);
                 for i in 0..h.col_count {
                     let val = unsafe { read_column_fast(h.raw_stmt, i) };
-                    map.insert(h.col_names[i as usize].clone(), val);
+                    map.insert_new(h.col_names[i as usize].clone(), val);
                 }
                 rows.push_back(map);
             }
@@ -926,9 +1104,9 @@ fn run_query_core(
 }
 
 fn run_result_to_value(changes: usize, last_id: i64) -> Value {
-    let mut result: HashMap<RcStr, Value> = HashMap::new();
-    result.insert(Arc::from("changes"), Value::number(changes as f64));
-    result.insert(Arc::from("last_id"), Value::number(last_id as f64));
+    let mut result = RyoMap::with_capacity(2);
+    result.insert_new(Arc::from("changes"), Value::number(changes as f64));
+    result.insert_new(Arc::from("last_id"), Value::number(last_id as f64));
     Value::map(result)
 }
 
@@ -1179,8 +1357,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
         let rows = all_query_core(&conn, &sql, &params);
         return_conn(&pool, conn, permit);
         ryo_metrics::check_slow_query(start.elapsed(), &sql);
-        let value_rows: VecDeque<HashMap<RcStr, Value>> =
-            rows?.into_iter().map(send_row_to_map).collect();
+        let value_rows: VecDeque<RyoMap> = rows?.into_iter().map(send_row_to_map).collect();
         return Ok(Value::resource(ResourceDef {
             kind: ResourceKind::SqliteCursor,
             fields: GcCell::new(HashMap::new()),
@@ -1202,8 +1379,7 @@ async fn sqlite_open_cursor(args: &[Value]) -> Result<Value, String> {
     })
     .await?;
 
-    let value_rows: VecDeque<HashMap<RcStr, Value>> =
-        inner_res.into_iter().map(send_row_to_map).collect();
+    let value_rows: VecDeque<RyoMap> = inner_res.into_iter().map(send_row_to_map).collect();
 
     Ok(Value::resource(ResourceDef {
         kind: ResourceKind::SqliteCursor,
@@ -1301,6 +1477,68 @@ fn extract_config_params(args: &[Value]) -> Vec<SqlParam> {
             }
         })
         .collect()
+}
+
+/// Planned `database.query` for SQLite config services.
+/// File-backed DBs use a per-worker compiled statement; `:memory:` and explicit
+/// query timeouts keep the generic path to preserve existing semantics.
+pub async fn config_query_plan(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    params: &[Value],
+    query_timeout_ms: Option<f64>,
+) -> Result<Value, String> {
+    if db_path == ":memory:" || query_timeout_ms.is_some() {
+        return config_query(config_name, db_path, sql, params, query_timeout_ms).await;
+    }
+
+    let params = extract_config_params(params);
+    with_config_fast_stmt(config_name, db_path, sql, |stmt| {
+        config_all_fast(stmt, &params)
+    })
+}
+
+/// Planned `database.query_one` for SQLite config services.
+pub async fn config_query_one_plan(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    params: &[Value],
+    query_timeout_ms: Option<f64>,
+) -> Result<Value, String> {
+    if db_path == ":memory:" || query_timeout_ms.is_some() {
+        let rows = config_query(config_name, db_path, sql, params, query_timeout_ms).await?;
+        if let Some(list) = rows.as_list()
+            && let Some(first) = list.first()
+        {
+            return Ok(first.clone());
+        }
+        return Ok(Value::null());
+    }
+
+    let params = extract_config_params(params);
+    with_config_fast_stmt(config_name, db_path, sql, |stmt| {
+        config_get_fast(stmt, &params)
+    })
+}
+
+/// Planned `database.execute` for SQLite config services.
+pub async fn config_execute_plan(
+    config_name: &str,
+    db_path: &str,
+    sql: &str,
+    params: &[Value],
+    query_timeout_ms: Option<f64>,
+) -> Result<Value, String> {
+    if db_path == ":memory:" || query_timeout_ms.is_some() {
+        return config_execute(config_name, db_path, sql, params, query_timeout_ms).await;
+    }
+
+    let params = extract_config_params(params);
+    with_config_fast_stmt(config_name, db_path, sql, |stmt| {
+        config_run_fast(stmt, &params)
+    })
 }
 
 /// `database.query(sql [, params])` → list of maps

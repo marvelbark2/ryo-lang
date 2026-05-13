@@ -1,5 +1,198 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
+
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
+
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd};
+
+#[cfg(unix)]
+fn duplicate_tcp_stream(stream: &TcpStream) -> std::io::Result<std::net::TcpStream> {
+    let fd = unsafe { libc::dup(stream.as_raw_fd()) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let std_stream = unsafe { std::net::TcpStream::from_raw_fd(fd) };
+    std_stream.set_nonblocking(true)?;
+    Ok(std_stream)
+}
+
+#[cfg(unix)]
+#[derive(Clone, Debug)]
+pub struct DisconnectWatcher {
+    stream: Arc<std::net::TcpStream>,
+}
+
+#[cfg(not(unix))]
+#[derive(Clone, Debug)]
+pub struct DisconnectWatcher;
+
+pub struct ActiveDisconnectWatch {
+    done: Arc<AtomicBool>,
+}
+
+impl Drop for ActiveDisconnectWatch {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
+    }
+}
+
+impl DisconnectWatcher {
+    #[cfg(unix)]
+    pub fn from_stream(stream: &TcpStream) -> Option<Self> {
+        duplicate_tcp_stream(stream).ok().map(|stream| Self {
+            stream: Arc::new(stream),
+        })
+    }
+
+    #[cfg(not(unix))]
+    pub fn from_stream(_stream: &TcpStream) -> Option<Self> {
+        None
+    }
+
+    #[cfg(unix)]
+    pub fn watch_until_drop(&self, closed: Arc<AtomicBool>) -> ActiveDisconnectWatch {
+        let done = Arc::new(AtomicBool::new(false));
+        let done_for_thread = done.clone();
+        let stream = self.stream.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let fd = stream.as_raw_fd();
+            let mut buf = [0u8; 1];
+            loop {
+                if done_for_thread.load(Ordering::Relaxed) || closed.load(Ordering::Relaxed) {
+                    break;
+                }
+
+                let n = unsafe {
+                    libc::recv(
+                        fd,
+                        buf.as_mut_ptr().cast(),
+                        buf.len(),
+                        libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                    )
+                };
+
+                if n == 0 {
+                    closed.store(true, Ordering::Relaxed);
+                    break;
+                }
+                if n > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    continue;
+                }
+
+                let err = std::io::Error::last_os_error();
+                match err.kind() {
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    _ => {
+                        closed.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
+        });
+
+        ActiveDisconnectWatch { done }
+    }
+
+    #[cfg(not(unix))]
+    pub fn watch_until_drop(&self, _closed: Arc<AtomicBool>) -> ActiveDisconnectWatch {
+        ActiveDisconnectWatch {
+            done: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
+
+/// IO wrapper that flips a shared flag when the peer closes or the socket errors.
+/// Route execution can poll the same flag and stop CPU/file work early.
+pub struct CancelOnDisconnectIo<S> {
+    inner: S,
+    closed: Arc<AtomicBool>,
+}
+
+impl<S> CancelOnDisconnectIo<S> {
+    pub fn new(inner: S, closed: Arc<AtomicBool>) -> Self {
+        Self { inner, closed }
+    }
+
+    #[inline]
+    fn mark_closed(&self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for CancelOnDisconnectIo<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        match Pin::new(&mut self.inner).poll_read(cx, buf) {
+            Poll::Ready(Ok(())) => {
+                if buf.filled().len() == before && buf.remaining() > 0 {
+                    self.mark_closed();
+                }
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Err(err)) => {
+                self.mark_closed();
+                Poll::Ready(Err(err))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for CancelOnDisconnectIo<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match Pin::new(&mut self.inner).poll_write(cx, buf) {
+            Poll::Ready(Ok(0)) => {
+                self.mark_closed();
+                Poll::Ready(Ok(0))
+            }
+            Poll::Ready(Ok(n)) => Poll::Ready(Ok(n)),
+            Poll::Ready(Err(err)) => {
+                self.mark_closed();
+                Poll::Ready(Err(err))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match Pin::new(&mut self.inner).poll_flush(cx) {
+            Poll::Ready(Err(err)) => {
+                self.mark_closed();
+                Poll::Ready(Err(err))
+            }
+            other => other,
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match Pin::new(&mut self.inner).poll_shutdown(cx) {
+            Poll::Ready(Err(err)) => {
+                self.mark_closed();
+                Poll::Ready(Err(err))
+            }
+            other => other,
+        }
+    }
+}
 
 // ── Rate limiter ──────────────────────────────────────────────
 

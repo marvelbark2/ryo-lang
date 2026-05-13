@@ -78,6 +78,20 @@ server {
     return json(slow_numbers())
   }
 
+  get "/large-stream" {
+    let i = 0
+
+    let processingStart = clock()
+
+    for num in naturals() {
+      if i >= 1000000 { break }
+      i = i + 1
+    }
+    let end = clock()
+    print($"Processed 1 million items in {end - processingStart} seconds")
+    return json({ message: "Stream processed 1 million items" })
+  }
+
   get "/t" {
     // ─── map + take ───
     let squares = naturals() |> map(x => x * x) |> take(6)

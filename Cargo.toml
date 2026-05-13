@@ -62,6 +62,14 @@ lto = "thin"
 codegen-units = 1
 panic = "unwind"
 
+[[bench]]
+name = "regression"
+harness = false
+
+[[bench]]
+name = "runtime"
+harness = false
+
 [workspace]
 resolver = "2"
 members = [
@@ -114,6 +122,7 @@ jsonwebtoken = "9"
 bcrypt = "0.15"
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
+memchr = "2"
 # JIT
 cranelift-codegen = "0.130"
 cranelift-frontend = "0.130"
@@ -123,6 +132,7 @@ cranelift-native = "0.130"
 cranelift-object = "0.130"
 object = { version = "0.38", features = ["write", "macho"] }
 bumpalo = "3"
+rustc-hash = "2"
 # Databases
 sqlite = { version = "0.37", features = ["bundled"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }

@@ -162,6 +162,24 @@ fn ext_str_split_second_element() {
 }
 
 #[test]
+fn ext_str_split_once_pair() {
+    let val = run_route(
+        r#"server { get "/" {
+            let parts = "station;12.5;ignored".split_once(";")
+            return parts[1]
+        } }"#,
+    )
+    .unwrap();
+    assert_eq!(val.as_str_val(), Some("12.5;ignored"));
+}
+
+#[test]
+fn ext_str_split_once_missing_delimiter() {
+    let val = run_route(r#"server { get "/" { return "station".split_once(";") } }"#).unwrap();
+    assert!(val.is_null());
+}
+
+#[test]
 fn ext_str_replace_single() {
     let val = run_route(r#"server { get "/" { return "hello world".replace("world", "ryo") } }"#)
         .unwrap();
@@ -235,6 +253,59 @@ fn ext_str_index_of_not_found() {
 fn ext_str_index_of_first_char() {
     let val = run_route(r#"server { get "/" { return "hello".index_of("h") } }"#).unwrap();
     assert_eq!(val.as_number(), Some(0.0));
+}
+
+#[test]
+fn ext_bytes_index_of_byte_found() {
+    let val =
+        run_route(r#"server { get "/" { return bytes([10, 20, 30, 20]).index_of(20) } }"#).unwrap();
+    assert_eq!(val.as_number(), Some(1.0));
+}
+
+#[test]
+fn ext_bytes_index_of_sequence_with_start() {
+    let val = run_route(
+        r#"server { get "/" { return bytes([1, 2, 3, 2, 3, 4]).index_of(bytes([2, 3]), 2) } }"#,
+    )
+    .unwrap();
+    assert_eq!(val.as_number(), Some(3.0));
+}
+
+#[test]
+fn ext_bytes_index_of_not_found() {
+    let val = run_route(r#"server { get "/" { return bytes([1, 2, 3]).index_of(9) } }"#).unwrap();
+    assert!(val.is_null());
+}
+
+#[test]
+fn ext_bytes_delimited_stats_aggregates_numeric_column() {
+    let val = run_route(
+                r#"
+                server {
+                    get "/" {
+                        let stats = bytes([
+                            97,108,112,104,97,59,49,46,50,10,
+                            98,101,116,97,59,45,51,46,52,10,
+                            97,108,112,104,97,59,50,46,51,10
+                        ]).delimited_stats({
+                            field_sep: 59,
+                            record_sep: 10,
+                            group_by: 0,
+                            value: 1,
+                            value_type: "fixed_decimal",
+                            scale: 10,
+                            output: "scaled"
+                        })
+                        let alpha = stats.get_key("alpha")
+                        let beta = stats.get_key("beta")
+                        return alpha.min + alpha.max + alpha.sum + alpha.count + beta.min + beta.max + beta.sum + beta.count
+                    }
+                }
+                "#,
+        )
+        .unwrap();
+
+    assert_eq!(val.as_number(), Some(-29.0));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

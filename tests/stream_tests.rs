@@ -258,6 +258,64 @@ server {
     assert_eq!(eval_list(src), vec![0.0, 1.0, 2.0]);
 }
 
+#[test]
+fn for_in_stream_breaks_without_materializing() {
+    let src = r#"
+fn infinite() {
+  return stream {
+    let i = 0
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+server {
+  get "/test" {
+    let result = []
+    for n in infinite() {
+      if n >= 5 {
+        break
+      }
+      result.push(n)
+    }
+    return result
+  }
+}
+"#;
+    assert_eq!(eval_list(src), vec![0.0, 1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn for_in_lazy_pipeline_breaks_without_materializing() {
+    let src = r#"
+fn infinite() {
+  return stream {
+    let i = 0
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+server {
+  get "/test" {
+    let result = []
+    let seen = 0
+    for n in infinite() |> filter(x => x % 2 == 0) {
+      result.push(n)
+      seen = seen + 1
+      if seen >= 4 {
+        break
+      }
+    }
+    return result
+  }
+}
+"#;
+    assert_eq!(eval_list(src), vec![0.0, 2.0, 4.0, 6.0]);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // FIBONACCI WITH PIPE + TAKE
 // ═══════════════════════════════════════════════════════════════════════════
@@ -566,6 +624,48 @@ server { get "/test" {
 "#,
     );
     assert_eq!(nums, vec![11.0, 12.0, 13.0, 14.0]);
+}
+
+#[test]
+fn discarded_pipe_async_still_executes_and_propagates_errors() {
+    let err = run_route(
+        r#"
+  server { get "/test" {
+    [1, 2, 3] |> async(x => 10 / (x - x), 2)
+    return "ok"
+  } }
+  "#,
+    )
+    .expect_err("discarded async should still execute its lambda");
+
+    assert!(err.contains("Division by zero"), "unexpected error: {err}");
+}
+
+#[test]
+fn discarded_pipe_async_stream_source_still_executes_and_propagates_errors() {
+    let err = run_route(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  nums()
+    |> take(4)
+    |> async(x => 10 / (x - x), 2)
+  return "ok"
+} }
+"#,
+    )
+    .expect_err("discarded async over streams should still execute its lambda");
+
+    assert!(err.contains("Division by zero"), "unexpected error: {err}");
 }
 
 #[test]
