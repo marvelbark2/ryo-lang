@@ -16,7 +16,7 @@ use ryo::{
     compiler::{ast::HttpMethod, lexer::lex_all, optimize, parser::Parser, resolver::Resolver},
     runtime::{
         builtins::{Builtin, bytes, core, encoding, json, math},
-        exec::Executor,
+        exec::{Executor, PendingEvent, SendValue},
         functions::{FunctionRegistry, build_registry},
         gc,
         jit::runtime_calls,
@@ -318,6 +318,21 @@ fn bench_executor(c: &mut Criterion) {
         b.iter(|| black_box(executor(black_box(&prepared))));
     });
 
+    // Warm pool-cycle: acquire an Executor from the thread-local pool then
+    // release it back. This exercises the acquire_fast → release hot path
+    // that event_bus.rs and scheduler.rs both use after the runtime-reuse patch.
+    group.bench_function("acquire_fast_release_cycle", |b| {
+        b.iter(|| {
+            let exec = Executor::acquire_fast(
+                Arc::clone(&prepared.funcs),
+                Arc::clone(&prepared.resolutions),
+                Arc::clone(&prepared.call_resolutions),
+            );
+            black_box(&exec);
+            exec.release();
+        });
+    });
+
     group.bench_function("execute_user_fn_add", |b| {
         b.iter(|| {
             let mut exec = executor(&prepared);
@@ -500,6 +515,32 @@ fn bench_event_bus(c: &mut Criterion) {
     group.bench_function("subscribe", |b| {
         b.iter(|| black_box(bus.subscribe(black_box("BenchEvent"))));
     });
+
+    // Emit into a bus with no subscribers — pure channel enqueue cost.
+    group.bench_function("emit_no_subscriber", |b| {
+        b.iter(|| {
+            bus.emit(PendingEvent {
+                event_name: black_box("BenchNoSub").to_string(),
+                fields: vec![],
+            });
+        });
+    });
+
+    // Emit into a bus with one active SSE subscriber — exercises the
+    // broadcast + try_send path added alongside the runtime-reuse patch.
+    group.bench_function("emit_with_subscriber", |b| {
+        let _rx = bus.subscribe("BenchWithSub");
+        b.iter(|| {
+            bus.emit(PendingEvent {
+                event_name: black_box("BenchWithSub").to_string(),
+                fields: vec![
+                    ("id".to_string(), SendValue::Number(black_box(1.0))),
+                    ("tag".to_string(), SendValue::Str("bench".to_string())),
+                ],
+            });
+        });
+    });
+
     group.finish();
 }
 
