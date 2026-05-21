@@ -23,6 +23,7 @@ const BUILTIN_NAMES: &[&str] = &[
     "reduce",
     "exists",
     "last",
+    "group_by",
     "sum",
     "count",
     "each",
@@ -32,6 +33,7 @@ const BUILTIN_NAMES: &[&str] = &[
     "env",
     "secret",
     "migrate",
+    "drop",
 ];
 
 const RESERVED_BUILTIN_NAMES: &[&str] = &[
@@ -48,6 +50,7 @@ const RESERVED_BUILTIN_NAMES: &[&str] = &[
     "memory_usage",
     "bytes",
     "migrate",
+    "drop",
 ];
 
 const PREFIXED_BUILTINS: &[&str] = &[

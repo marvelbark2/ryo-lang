@@ -124,6 +124,10 @@ pub struct Resolver {
     /// Names of functions that may block the event loop (recursive, heavy loops, I/O).
     /// Populated by `analyze_blocking_functions()`, consumed by codegen / server startup.
     pub blocking_fn_names: HashSet<String>,
+    /// Names of functions that must not be entered through the JIT fast path.
+    /// This is narrower than `blocking_fn_names`: CPU-only loops still block
+    /// route scheduling, but are safe to execute as native code.
+    pub jit_blocked_fn_names: HashSet<String>,
 
     // ── Source text for diagnostic line numbers ──────────────────
     /// Raw source text set before `resolve()`. Used to convert byte offsets
@@ -178,6 +182,7 @@ impl Resolver {
             in_parallel_stream: 0,
             route_has_explicit_params: false,
             blocking_fn_names: HashSet::new(),
+            jit_blocked_fn_names: HashSet::new(),
             source: None,
         }
     }
@@ -880,23 +885,31 @@ impl Resolver {
     /// Fixed-point propagation: mark all functions that may block the event loop.
     /// Seeds: While, Loop, Parallel, ShCmd/ShBlock, I/O builtins/methods, recursion.
     fn analyze_blocking_functions(&mut self, program: &Program) {
-        // Step 1: Build a call graph (fn_name → set of directly-called fn names).
-        let call_graph: HashMap<String, HashSet<String>> = program
+        let entries: Vec<(String, &Block)> = program
             .functions
             .iter()
-            .map(|f| {
-                let callees = Self::collect_fn_calls_in_block(&f.body);
-                (f.name.clone(), callees)
-            })
+            .map(|f| (f.name.clone(), &f.body))
+            .chain(
+                program
+                    .methods
+                    .iter()
+                    .map(|m| (format!("{}::{}", m.receiver_type, m.name), &m.body)),
+            )
+            .collect();
+
+        // Step 1: Build a call graph (fn_name → set of directly-called fn names).
+        let call_graph: HashMap<String, HashSet<String>> = entries
+            .iter()
+            .map(|(name, body)| (name.clone(), Self::collect_fn_calls_in_block(body)))
             .collect();
 
         let mut may_block: HashSet<String> = HashSet::new();
 
         // Step 2: Seed with all recursive functions (direct OR mutual).
         // A function is recursive if it can reach itself in the call graph.
-        for f in &program.functions {
-            if Self::can_reach_self(&f.name, &call_graph) {
-                may_block.insert(f.name.clone());
+        for (name, _) in &entries {
+            if Self::can_reach_self(name, &call_graph) {
+                may_block.insert(name.clone());
             }
         }
 
@@ -904,10 +917,10 @@ impl Resolver {
         // any function that calls an already-blocking function.
         loop {
             let mut changed = false;
-            for f in &program.functions {
-                if !may_block.contains(&f.name)
-                    && Self::is_blocking_in_block(&f.body, &may_block)
-                    && may_block.insert(f.name.clone())
+            for (name, body) in &entries {
+                if !may_block.contains(name)
+                    && Self::is_blocking_in_block(body, &may_block)
+                    && may_block.insert(name.clone())
                 {
                     changed = true;
                 }
@@ -916,7 +929,37 @@ impl Resolver {
                 break;
             }
         }
+
+        // Seed jit_blocked with functions that directly call builtins requiring
+        // block_on inside the JIT trampoline.  __file_* is intentionally excluded
+        // because rt_call_builtin handles it on a synchronous fast-path.
+        let mut jit_blocked: HashSet<String> = entries
+            .iter()
+            .filter_map(|(name, body)| {
+                if Self::is_jit_blocked_in_block(body, &HashSet::new()) {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for (name, body) in &entries {
+                if !jit_blocked.contains(name)
+                    && Self::is_jit_blocked_in_block(body, &jit_blocked)
+                    && jit_blocked.insert(name.clone())
+                {
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
         self.blocking_fn_names = may_block;
+        self.jit_blocked_fn_names = jit_blocked;
     }
 
     /// Collect the names of all user-defined functions directly called in a block.
@@ -1196,17 +1239,119 @@ impl Resolver {
             .any(|s| Self::is_blocking_in_stmt(s, may_block))
     }
 
+    fn is_jit_blocked_in_block(block: &Block, jit_blocked: &HashSet<String>) -> bool {
+        block
+            .stmts
+            .iter()
+            .any(|s| Self::is_jit_blocked_in_stmt(s, jit_blocked))
+    }
+
+    fn is_jit_blocked_in_stmt(stmt: &Stmt, jit_blocked: &HashSet<String>) -> bool {
+        match stmt {
+            Stmt::Let { init, .. }
+            | Stmt::Return { value: init, .. }
+            | Stmt::Is { cond: init, .. }
+            | Stmt::Emit { value: init, .. }
+            | Stmt::EmitFrom { value: init, .. }
+            | Stmt::Expr { expr: init, .. }
+            | Stmt::Throw { value: init, .. } => Self::is_jit_blocked_in_expr(init, jit_blocked),
+
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                Self::is_jit_blocked_in_expr(cond, jit_blocked)
+                    || Self::is_jit_blocked_in_block(then_, jit_blocked)
+                    || else_
+                        .as_ref()
+                        .map(|b| Self::is_jit_blocked_in_block(b, jit_blocked))
+                        .unwrap_or(false)
+            }
+
+            Stmt::While { cond, body, .. } => {
+                Self::is_jit_blocked_in_expr(cond, jit_blocked)
+                    || Self::is_jit_blocked_in_block(body, jit_blocked)
+            }
+
+            Stmt::ForIn { iterable, body, .. } => {
+                Self::is_jit_blocked_in_expr(iterable, jit_blocked)
+                    || Self::is_jit_blocked_in_block(body, jit_blocked)
+            }
+
+            Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::Block(body) => {
+                Self::is_jit_blocked_in_block(body, jit_blocked)
+            }
+
+            Stmt::Parallel { tasks, .. } => tasks
+                .iter()
+                .any(|t| Self::is_jit_blocked_in_expr(&t.expr, jit_blocked)),
+
+            Stmt::SetHeaders { fields, .. } => fields
+                .iter()
+                .any(|(_, v)| Self::is_jit_blocked_in_expr(v, jit_blocked)),
+
+            Stmt::SetCookies { entries, .. } => entries.iter().any(|e| {
+                Self::is_jit_blocked_in_expr(&e.value, jit_blocked)
+                    || e.options.iter().any(|opt| {
+                        if let CookieOption::MaxAge(expr) = opt {
+                            Self::is_jit_blocked_in_expr(expr, jit_blocked)
+                        } else {
+                            false
+                        }
+                    })
+            }),
+
+            Stmt::EmitEvent { fields, .. } => fields
+                .iter()
+                .any(|(_, v)| Self::is_jit_blocked_in_expr(v, jit_blocked)),
+
+            Stmt::Assert { expr, message, .. } => {
+                Self::is_jit_blocked_in_expr(expr, jit_blocked)
+                    || message
+                        .as_ref()
+                        .map(|m| Self::is_jit_blocked_in_expr(m, jit_blocked))
+                        .unwrap_or(false)
+            }
+
+            Stmt::AssertThrows {
+                expr, expected_msg, ..
+            } => {
+                Self::is_jit_blocked_in_expr(expr, jit_blocked)
+                    || expected_msg
+                        .as_ref()
+                        .map(|m| Self::is_jit_blocked_in_expr(m, jit_blocked))
+                        .unwrap_or(false)
+            }
+
+            Stmt::AssertApprox {
+                left,
+                right,
+                tolerance,
+                ..
+            } => {
+                Self::is_jit_blocked_in_expr(left, jit_blocked)
+                    || Self::is_jit_blocked_in_expr(right, jit_blocked)
+                    || tolerance
+                        .as_ref()
+                        .map(|t| Self::is_jit_blocked_in_expr(t, jit_blocked))
+                        .unwrap_or(false)
+            }
+
+            Stmt::Break { .. } | Stmt::Continue { .. } => false,
+        }
+    }
+
     fn is_blocking_in_stmt(stmt: &Stmt, may_block: &HashSet<String>) -> bool {
         match stmt {
-            // Unbounded iteration — always a blocking seed.
+            // Conservative: any `while` is treated as potentially blocking for
+            // event-loop scheduling. JIT eligibility is tracked separately by
+            // `jit_blocked_fn_names` and by the runtime lowerer's support check.
             Stmt::While { cond, body, .. } => {
                 Self::is_blocking_in_expr(cond, may_block)
                     || Self::is_blocking_in_block(body, may_block)
-                    // While itself is a blocking seed (iteration count unknown at compile time).
                     || true
             }
             Stmt::Loop { body, .. } => {
-                // Infinite loop — always blocking.
+                // Infinite loop — always blocking (event-loop starvation risk).
                 let _ = Self::is_blocking_in_block(body, may_block);
                 true
             }
@@ -1339,9 +1484,7 @@ impl Resolver {
                 let callee_blocks = match &callee.kind {
                     ExprKind::Ident(name) => {
                         // User-defined function in may_block, or I/O builtin.
-                        may_block.contains(name)
-                            || Self::is_throwable_builtin_ident(name)
-                            || name == "sleep"
+                        may_block.contains(name) || Self::is_blocking_builtin_ident(name)
                     }
                     ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => Self::member_path(callee)
                         .map(|p| Self::is_throwable_io_method_call(&p))
@@ -1425,6 +1568,124 @@ impl Resolver {
         }
     }
 
+    fn is_jit_blocked_in_expr(expr: &Expr, jit_blocked: &HashSet<String>) -> bool {
+        match &expr.kind {
+            ExprKind::Null
+            | ExprKind::Bool(_)
+            | ExprKind::Number(_)
+            | ExprKind::Duration(_)
+            | ExprKind::Str(_)
+            | ExprKind::Ident(_)
+            | ExprKind::Lambda(_, _) => false,
+
+            ExprKind::InterpolatedStr(parts) | ExprKind::List(parts) => parts
+                .iter()
+                .any(|p| Self::is_jit_blocked_in_expr(p, jit_blocked)),
+
+            ExprKind::Map(entries) => entries
+                .iter()
+                .any(|(_, v)| Self::is_jit_blocked_in_expr(v, jit_blocked)),
+
+            ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => {
+                Self::is_jit_blocked_in_expr(obj, jit_blocked)
+            }
+
+            ExprKind::Unary(_, rhs) => Self::is_jit_blocked_in_expr(rhs, jit_blocked),
+
+            ExprKind::Index(l, r)
+            | ExprKind::Binary(l, _, r)
+            | ExprKind::Coalesce(l, r)
+            | ExprKind::Pipe(l, r) => {
+                Self::is_jit_blocked_in_expr(l, jit_blocked)
+                    || Self::is_jit_blocked_in_expr(r, jit_blocked)
+            }
+
+            ExprKind::Call(callee, args) => {
+                let callee_blocks_jit = match &callee.kind {
+                    ExprKind::Ident(name) => {
+                        jit_blocked.contains(name) || Self::is_jit_blocked_builtin_ident(name)
+                    }
+                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => Self::member_path(callee)
+                        .map(|p| Self::is_throwable_io_method_call(&p))
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                callee_blocks_jit
+                    || Self::is_jit_blocked_in_expr(callee, jit_blocked)
+                    || args
+                        .iter()
+                        .any(|a| Self::is_jit_blocked_in_expr(a.expr(), jit_blocked))
+            }
+
+            ExprKind::Assign(_, value) => Self::is_jit_blocked_in_expr(value, jit_blocked),
+
+            ExprKind::Catch(inner, handler) => {
+                Self::is_jit_blocked_in_expr(inner, jit_blocked)
+                    || match handler {
+                        CatchHandler::Block(_, block) => {
+                            Self::is_jit_blocked_in_block(block, jit_blocked)
+                        }
+                        CatchHandler::Arrow(_, fallback) => {
+                            Self::is_jit_blocked_in_expr(fallback, jit_blocked)
+                        }
+                    }
+            }
+
+            ExprKind::ForceThrow(inner) => Self::is_jit_blocked_in_expr(inner, jit_blocked),
+
+            ExprKind::Stream(block) => Self::is_jit_blocked_in_block(block, jit_blocked),
+
+            ExprKind::ParallelStream {
+                source,
+                limit,
+                body,
+                ..
+            } => {
+                Self::is_jit_blocked_in_expr(source, jit_blocked)
+                    || limit
+                        .as_ref()
+                        .map(|l| Self::is_jit_blocked_in_expr(l, jit_blocked))
+                        .unwrap_or(false)
+                    || Self::is_jit_blocked_in_block(body, jit_blocked)
+            }
+
+            ExprKind::ShCmd { .. } | ExprKind::ShBlock { .. } => true,
+
+            ExprKind::Match { value, arms } => {
+                Self::is_jit_blocked_in_expr(value, jit_blocked)
+                    || arms
+                        .iter()
+                        .any(|(_, b)| Self::is_jit_blocked_in_expr(b, jit_blocked))
+            }
+
+            ExprKind::StructInit(_, fields) => fields
+                .iter()
+                .any(|(_, v)| Self::is_jit_blocked_in_expr(v, jit_blocked)),
+
+            ExprKind::FieldAssign(obj, _, value) => {
+                Self::is_jit_blocked_in_expr(obj, jit_blocked)
+                    || Self::is_jit_blocked_in_expr(value, jit_blocked)
+            }
+
+            ExprKind::IndexAssign(obj, index, value) => {
+                Self::is_jit_blocked_in_expr(obj, jit_blocked)
+                    || Self::is_jit_blocked_in_expr(index, jit_blocked)
+                    || Self::is_jit_blocked_in_expr(value, jit_blocked)
+            }
+
+            ExprKind::IsType(inner, _) => Self::is_jit_blocked_in_expr(inner, jit_blocked),
+
+            ExprKind::Html(nodes) => nodes
+                .iter()
+                .any(|n| Self::is_jit_blocked_in_html_node(n, jit_blocked)),
+
+            ExprKind::TraceBlock { name, body } => {
+                Self::is_jit_blocked_in_expr(name, jit_blocked)
+                    || Self::is_jit_blocked_in_block(body, jit_blocked)
+            }
+        }
+    }
+
     fn is_blocking_in_html_node(node: &HtmlNode, may_block: &HashSet<String>) -> bool {
         match node {
             HtmlNode::Text(_) => false,
@@ -1468,6 +1729,50 @@ impl Resolver {
         }
     }
 
+    fn is_jit_blocked_in_html_node(node: &HtmlNode, jit_blocked: &HashSet<String>) -> bool {
+        match node {
+            HtmlNode::Text(_) => false,
+            HtmlNode::Interpolation(expr) => Self::is_jit_blocked_in_expr(expr, jit_blocked),
+            HtmlNode::Element {
+                attrs, children, ..
+            }
+            | HtmlNode::Component {
+                attrs, children, ..
+            } => {
+                attrs.iter().any(|a| match a {
+                    HtmlAttr::Dynamic { value, .. } => {
+                        Self::is_jit_blocked_in_expr(value, jit_blocked)
+                    }
+                    HtmlAttr::Static { .. } => false,
+                }) || children
+                    .iter()
+                    .any(|c| Self::is_jit_blocked_in_html_node(c, jit_blocked))
+            }
+            HtmlNode::If { cond, then_, else_ } => {
+                Self::is_jit_blocked_in_expr(cond, jit_blocked)
+                    || then_
+                        .iter()
+                        .any(|n| Self::is_jit_blocked_in_html_node(n, jit_blocked))
+                    || else_
+                        .iter()
+                        .any(|n| Self::is_jit_blocked_in_html_node(n, jit_blocked))
+            }
+            HtmlNode::ForIn {
+                iterable,
+                body,
+                fallback,
+                ..
+            } => {
+                Self::is_jit_blocked_in_expr(iterable, jit_blocked)
+                    || body
+                        .iter()
+                        .any(|n| Self::is_jit_blocked_in_html_node(n, jit_blocked))
+                    || fallback
+                        .iter()
+                        .any(|n| Self::is_jit_blocked_in_html_node(n, jit_blocked))
+            }
+        }
+    }
     fn throwable_call_label(callee: &Expr, may_throw_fns: &HashSet<String>) -> Option<String> {
         match &callee.kind {
             ExprKind::Ident(name) => {
@@ -1506,6 +1811,18 @@ impl Resolver {
             name,
             "fetch" | "read_file" | "write_file" | "append_file" | "delete_file" | "migrate"
         )
+    }
+
+    fn is_blocking_builtin_ident(name: &str) -> bool {
+        Self::is_throwable_builtin_ident(name) || name == "sleep" || name.starts_with("__file_")
+    }
+
+    /// Returns true for builtins that require `block_on` inside the JIT trampoline
+    /// and therefore make a function unsafe to run as JIT-compiled code.
+    /// `__file_*` and `__telemetry_*` are handled on the *sync* fast-path inside
+    /// `rt_call_builtin` (no `block_on` needed), so they are deliberately excluded.
+    fn is_jit_blocked_builtin_ident(name: &str) -> bool {
+        Self::is_throwable_builtin_ident(name) || name == "sleep"
     }
 
     fn member_path(expr: &Expr) -> Option<Vec<String>> {
@@ -1632,6 +1949,8 @@ impl Resolver {
                     | "push"
                     | "publish_many"
                     | "pop"
+                    | "wait"
+                    | "pop_wait"
                     | "pop_many"
                     | "peek"
                     | "peek_many"
@@ -2249,12 +2568,8 @@ impl AstPass for Resolver {
         Err(sem_err(
             sp,
             SemanticErrorCode::UndefinedVariable,
-            format!("Assignment to undefined variable '{name}'"),
+            format!("Assignment to undefined variable '{name}'! No Global vars"),
         ))
-
-        // If you DO want implicit globals, replace the Err(...) with:
-        // self.resolutions.insert(id, VarRef::Global);
-        // Ok(())
     }
 
     // (I’ll include on_ident next, because reads must match writes)

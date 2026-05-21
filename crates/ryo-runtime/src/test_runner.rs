@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use crate::exec::{Executor, VarRef};
 use ryo_compiler::ast::{Block, FixtureDecl, Param, Program, TestDecl};
 use ryo_compiler::resolver::Resolver;
-use ryo_value::functions::{FunctionRegistry, build_registry};
+use ryo_value::functions::{FunctionRegistry, build_registry_with_jit_blocked};
 use ryo_value::value::Value;
 
 // ── Configuration ──────────────────────────────────────────────────────────
@@ -69,7 +69,11 @@ pub async fn run_tests(
 ) -> TestRunSummary {
     let start = Instant::now();
 
-    let funcs = build_registry(program, &resolver.blocking_fn_names);
+    let funcs = build_registry_with_jit_blocked(
+        program,
+        &resolver.blocking_fn_names,
+        &resolver.jit_blocked_fn_names,
+    );
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     // Build fixture registry: name -> &FixtureDecl

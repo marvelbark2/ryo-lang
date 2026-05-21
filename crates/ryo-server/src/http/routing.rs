@@ -4,12 +4,13 @@ use hyper::http::Method;
 
 use ryo_builtins::telemetry::AutoSpanEntry;
 use ryo_runtime::exec::{Executor, PendingCookie, PendingEvent};
-use ryo_value::value::Value;
+use ryo_value::value::{RyoMap, Value};
 
 use super::body::*;
 use super::config::*;
 use super::context::*;
 use super::validation::*;
+use crate::jit_support::build_jit_context;
 
 use crate::routes::RouteMatch;
 
@@ -34,40 +35,41 @@ pub async fn execute_route_fast(
     ),
     String,
 > {
+    #[cfg(feature = "trace")]
+    eprintln!(
+        "[TRACE][EXEC  ] execute_route_fast: {} {}",
+        method_h.as_str(),
+        path
+    );
     if client_disconnect
         .as_ref()
         .is_some_and(ClientDisconnectFlag::is_closed)
     {
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][CLOSED] {} {} → client disconnected early",
+            method_h.as_str(),
+            path
+        );
         return Err("__CLIENT_CLOSED__".into());
     }
     let cancel_flag = client_disconnect.as_ref().map(|flag| flag.0.clone());
-    let json_trace_active = should_trace_json_path(&path);
-    if json_trace_active {
-        trace_json_stage("execute_route_fast.enter", method_h.as_str(), &path, "");
-    }
 
     if super::response::to_http_method(&method_h).is_none() {
         return Err("Method not supported".into());
     }
 
     let Some(route_match) = route_match else {
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][404   ] {} {} → no route match",
+            method_h.as_str(),
+            path
+        );
         return Err("Not Found".into());
     };
     let route = &route_match.route;
     let path_params = &route_match.params;
-
-    if json_trace_active {
-        let detail = format!(
-            "matched_route={} uses_state={} prebuilt={} sse={}",
-            route.path, route.uses_state, route.prebuilt, route.sse
-        );
-        trace_json_stage(
-            "execute_route_fast.route.matched",
-            method_h.as_str(),
-            &path,
-            &detail,
-        );
-    }
 
     if let Some(max) = route.max_body_size {
         if body_len > max {
@@ -83,19 +85,41 @@ pub async fn execute_route_fast(
             "bearer" => {
                 match auth_header {
                     Some(h) if h.starts_with("Bearer ") && h.len() > 7 => { /* OK */ }
-                    _ => return Err("__401__".into()),
+                    _ => {
+                        #[cfg(feature = "trace")]
+                        eprintln!(
+                            "[TRACE][401   ] {} {} → bearer auth failed",
+                            method_h.as_str(),
+                            path
+                        );
+                        return Err("__401__".into());
+                    }
                 }
             }
             "basic" => {
                 match auth_header {
                     Some(h) if h.starts_with("Basic ") && h.len() > 6 => { /* OK */ }
-                    _ => return Err("__401__".into()),
+                    _ => {
+                        #[cfg(feature = "trace")]
+                        eprintln!(
+                            "[TRACE][401   ] {} {} → basic auth failed",
+                            method_h.as_str(),
+                            path
+                        );
+                        return Err("__401__".into());
+                    }
                 }
             }
             "api_key" => {
                 let has_key = req_headers.get("x-api-key").is_some()
                     || req_headers.get(hyper::header::AUTHORIZATION).is_some();
                 if !has_key {
+                    #[cfg(feature = "trace")]
+                    eprintln!(
+                        "[TRACE][401   ] {} {} → api_key auth failed",
+                        method_h.as_str(),
+                        path
+                    );
                     return Err("__401__".into());
                 }
             }
@@ -108,28 +132,15 @@ pub async fn execute_route_fast(
     } else {
         std::collections::HashMap::new()
     };
-    if json_trace_active {
-        let detail = format!(
-            "query_params={} path_params={}",
-            query_map.len(),
-            path_params.len()
-        );
-        trace_json_stage(
-            "execute_route_fast.query.parsed",
-            method_h.as_str(),
-            &path,
-            &detail,
-        );
-    }
 
     let (body, mp_files, mp_form) = if let Some(mp) = multipart {
-        let mut body_map = std::collections::HashMap::new();
+        let mut body_map = RyoMap::with_capacity(mp.form.len() + mp.files.len());
 
         for (key, val) in &mp.form {
-            body_map.insert(key.clone(), val.clone());
+            body_map.insert(Arc::clone(key), val.clone());
         }
         for (key, uploads) in &mp.files {
-            body_map.insert(key.clone(), Value::list(uploads.clone()));
+            body_map.insert(Arc::clone(key), Value::list(uploads.clone()));
         }
 
         let files_val = crate::multipart::files_to_value(&mp.files);
@@ -153,7 +164,7 @@ pub async fn execute_route_fast(
         );
         exec.set_cancel_flag(cancel_flag.clone());
         if let Some(ref cache) = ctx.jit_cache {
-            exec.install_jit(cache);
+            exec.install_jit_arc(cache.clone());
         }
         exec.define_module_bindings(&ctx.program.module_bindings);
         if ctx.has_state && route.uses_state {
@@ -230,6 +241,13 @@ pub async fn execute_route_fast(
                 }
 
                 if !mw_result.is_null() {
+                    #[cfg(feature = "trace")]
+                    eprintln!(
+                        "[TRACE][MW-SC ] {} {} → middleware '{}' short-circuited",
+                        method_h.as_str(),
+                        path,
+                        mw_ref.name
+                    );
                     let pending = exec.take_pending_events();
                     let chunks = exec.take_html_chunks();
                     exec.release();
@@ -274,6 +292,13 @@ pub async fn execute_route_fast(
                 }
 
                 if rejected {
+                    #[cfg(feature = "trace")]
+                    eprintln!(
+                        "[TRACE][PROV-X] {} {} → provider '{}' rejected",
+                        method_h.as_str(),
+                        path,
+                        pref.provider
+                    );
                     let pending = exec.take_pending_events();
                     let chunks = exec.take_html_chunks();
                     exec.release();
@@ -316,37 +341,27 @@ pub async fn execute_route_fast(
         let jit_key = (route.handler.span.start, route.handler.span.end);
         let result = if let Some(ref cache) = ctx.jit_cache {
             if let Some(&fn_ptr) = cache.route_fns.get(&jit_key) {
-                if json_trace_active {
-                    trace_json_stage(
-                        "execute_route_fast.route.jit.hit",
-                        method_h.as_str(),
-                        &path,
-                        "dispatching native route fn",
-                    );
-                }
+                #[cfg(feature = "trace")]
+                eprintln!(
+                    "[TRACE][JIT-RT ] {} {} (span={:?})",
+                    method_h.as_str(),
+                    path,
+                    jit_key
+                );
 
-                let jit_ctx = ryo_runtime::jit::JitContext {
-                    funcs: ctx.funcs.clone(),
-                    resolutions: ctx.resolutions.clone(),
-                    call_resolutions: ctx.call_resolutions.clone(),
-                    globals: std::collections::HashMap::new(),
-                    path_params: path_params.iter().cloned().collect(),
-                    query_params: query_map.clone(),
-                    body: body.clone(),
-                    state: ctx.state.clone(),
-                    pending_headers: Vec::new(),
-                    pending_cookies: Vec::new(),
-                    thrown: 0,
-                    memo_cache: if cache.has_memo_fns {
-                        vec![std::collections::HashMap::new(); ctx.funcs.funcs.len()]
-                    } else {
-                        Vec::new()
-                    },
-                    memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
-                    ws_actions: Vec::new(),
-                    room_size_fn: None,
-                    blocking_fns: std::sync::Arc::new(ctx.funcs.blocking.clone()),
-                };
+                let jit_ctx = build_jit_context(
+                    ctx.funcs.clone(),
+                    ctx.resolutions.clone(),
+                    ctx.call_resolutions.clone(),
+                    path_params.iter().cloned(),
+                    query_map.iter().map(|(k, v)| (k.clone(), v.clone())),
+                    body.clone(),
+                    ctx.state.clone(),
+                    cache.has_memo_fns,
+                    cache.memo_fn_ptrs.clone(),
+                    None,
+                    ctx.jit_cache.clone(),
+                );
 
                 let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                     let req_val = req_arg.unwrap_or_else(|| {
@@ -393,14 +408,9 @@ pub async fn execute_route_fast(
                 let pending = exec.take_pending_events();
                 let chunks = exec.take_html_chunks();
                 exec.release();
-                if json_trace_active {
-                    trace_json_stage(
-                        "execute_route_fast.route.jit.return",
-                        method_h.as_str(),
-                        &path,
-                        "route value returned from JIT",
-                    );
-                }
+
+                #[cfg(feature = "trace")]
+                eprintln!("[TRACE][JIT-RT ] {} {} → done", method_h.as_str(), path);
                 return Ok((
                     Value::from_bits(raw),
                     pending,
@@ -410,12 +420,14 @@ pub async fn execute_route_fast(
                 ));
             }
             if let Some(req_arg) = req_arg {
-                exec.execute_fn_with_args(&route.handler, &[req_arg]).await
+                exec.execute_fn_with_owned_args(&route.handler, vec![req_arg])
+                    .await
             } else {
                 exec.execute_fn(&route.handler).await
             }
         } else if let Some(req_arg) = req_arg {
-            exec.execute_fn_with_args(&route.handler, &[req_arg]).await
+            exec.execute_fn_with_owned_args(&route.handler, vec![req_arg])
+                .await
         } else {
             exec.execute_fn(&route.handler).await
         }
@@ -444,37 +456,27 @@ pub async fn execute_route_fast(
     if let Some(ref cache) = ctx.jit_cache {
         let key = (route.handler.span.start, route.handler.span.end);
         if let Some(&fn_ptr) = cache.route_fns.get(&key) {
-            if json_trace_active {
-                trace_json_stage(
-                    "execute_route_fast.jit.fastpath.hit",
-                    method_h.as_str(),
-                    &path,
-                    "dispatching JIT fast path",
-                );
-            }
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][JIT-RT ] {} {} (fast-path, span={:?})",
+                method_h.as_str(),
+                path,
+                key
+            );
 
-            let jit_ctx = ryo_runtime::jit::JitContext {
-                funcs: ctx.funcs.clone(),
-                resolutions: ctx.resolutions.clone(),
-                call_resolutions: ctx.call_resolutions.clone(),
-                globals: std::collections::HashMap::new(),
-                path_params: path_params.iter().cloned().collect(),
-                query_params: query_map.clone(),
-                body: body.clone(),
-                state: ctx.state.clone(),
-                pending_headers: Vec::new(),
-                pending_cookies: Vec::new(),
-                thrown: 0,
-                memo_cache: if cache.has_memo_fns {
-                    vec![std::collections::HashMap::new(); ctx.funcs.funcs.len()]
-                } else {
-                    Vec::new()
-                },
-                memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
-                ws_actions: Vec::new(),
-                room_size_fn: None,
-                blocking_fns: std::sync::Arc::new(ctx.funcs.blocking.clone()),
-            };
+            let jit_ctx = build_jit_context(
+                ctx.funcs.clone(),
+                ctx.resolutions.clone(),
+                ctx.call_resolutions.clone(),
+                path_params.iter().cloned(),
+                query_map.iter().map(|(k, v)| (k.clone(), v.clone())),
+                body.clone(),
+                ctx.state.clone(),
+                cache.has_memo_fns,
+                cache.memo_fn_ptrs.clone(),
+                None,
+                ctx.jit_cache.clone(),
+            );
 
             let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                 let req_val = build_request_value(
@@ -519,27 +521,16 @@ pub async fn execute_route_fast(
                 )
             };
 
-            if json_trace_active {
-                trace_json_stage(
-                    "execute_route_fast.jit.fastpath.return",
-                    method_h.as_str(),
-                    &path,
-                    "route value returned from JIT fast path",
-                );
-            }
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][JIT-RT ] {} {} → done (fast-path)",
+                method_h.as_str(),
+                path
+            );
             return Ok((result, Vec::new(), Vec::new(), pending_headers, Vec::new()));
         }
     }
 
-    // Executor fallback
-    if json_trace_active {
-        trace_json_stage(
-            "execute_route_fast.executor.fallback",
-            method_h.as_str(),
-            &path,
-            "running executor path",
-        );
-    }
     let mut exec = Executor::acquire_fast(
         ctx.funcs.clone(),
         ctx.resolutions.clone(),
@@ -547,7 +538,7 @@ pub async fn execute_route_fast(
     );
     exec.set_cancel_flag(cancel_flag.clone());
     if let Some(ref cache) = ctx.jit_cache {
-        exec.install_jit(cache);
+        exec.install_jit_arc(cache.clone());
     }
 
     exec.define_module_bindings(&ctx.program.module_bindings);
@@ -590,6 +581,13 @@ pub async fn execute_route_fast(
         None
     };
 
+    #[cfg(feature = "trace")]
+    eprintln!(
+        "[TRACE][INTERP ] {} {} → interpreter fast-path",
+        method_h.as_str(),
+        path
+    );
+
     let result = if route.handler.params.len() == 1 {
         let req_val = build_request_value(
             &method_h,
@@ -600,7 +598,8 @@ pub async fn execute_route_fast(
             mp_files.as_ref(),
             mp_form.as_ref(),
         );
-        exec.execute_fn_with_args(&route.handler, &[req_val]).await
+        exec.execute_fn_with_owned_args(&route.handler, vec![req_val])
+            .await
     } else {
         exec.execute_fn(&route.handler).await
     }
@@ -622,14 +621,7 @@ pub async fn execute_route_fast(
     let resp_cookies = exec.take_response_cookies();
     let chunks = exec.take_html_chunks();
     exec.release();
-    if json_trace_active {
-        trace_json_stage(
-            "execute_route_fast.executor.return",
-            method_h.as_str(),
-            &path,
-            "route value returned from executor",
-        );
-    }
+
     Ok((result, pending, chunks, resp_headers, resp_cookies))
 }
 
@@ -641,11 +633,22 @@ pub fn inject_request_headers_into_exec(
     if route.headers_type.is_none() {
         return;
     }
-    let mut map = std::collections::HashMap::new();
+    let mut map = RyoMap::with_capacity(req_headers.len());
     for (name, value) in req_headers.iter() {
         if let Ok(s) = value.to_str() {
-            let key = name.as_str().replace('-', "_");
-            map.insert(std::sync::Arc::<str>::from(key.as_str()), Value::str(s));
+            let name_str = name.as_str();
+            let name_bytes = name_str.as_bytes();
+            let key: Arc<str> = if name_bytes.len() <= 64 {
+                let mut key_buf = [0u8; 64];
+                for (i, &b) in name_bytes.iter().enumerate() {
+                    key_buf[i] = if b == b'-' { b'_' } else { b };
+                }
+                // SAFETY: replacing '-' with '_' preserves ASCII/UTF-8 (both 1-byte)
+                Arc::from(unsafe { std::str::from_utf8_unchecked(&key_buf[..name_bytes.len()]) })
+            } else {
+                Arc::from(name_str.replace('-', "_").as_str())
+            };
+            map.insert(key, Value::str(s));
         }
     }
     exec.define_headers(Value::map(map));
@@ -659,7 +662,7 @@ pub fn inject_request_cookies_into_exec(
     if route.cookies_type.is_none() {
         return;
     }
-    let mut map = std::collections::HashMap::new();
+    let mut map = RyoMap::with_capacity(8);
     for cookie_header in req_headers.get_all(hyper::header::COOKIE) {
         if let Ok(s) = cookie_header.to_str() {
             for pair in s.split(';') {
@@ -709,31 +712,43 @@ pub fn build_request_value(
     mp_files: Option<&Value>,
     mp_form: Option<&Value>,
 ) -> Value {
-    let mut req = std::collections::HashMap::new();
-    req.insert(Arc::<str>::from("method"), Value::str(method_h.as_str()));
-    req.insert(Arc::<str>::from("path"), Value::str(path));
+    let extra = mp_files.is_some() as usize + mp_form.is_some() as usize;
+    let mut req = RyoMap::with_capacity(5 + extra);
+    req.insert_new(Arc::<str>::from("method"), Value::str(method_h.as_str()));
+    req.insert_new(Arc::<str>::from("path"), Value::str(path));
 
-    let mut qmap = std::collections::HashMap::new();
+    let mut qmap = RyoMap::with_capacity(query_map.len());
     for (k, v) in query_map {
-        qmap.insert(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
+        qmap.insert_new(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
     }
-    req.insert(Arc::<str>::from("query"), Value::map(qmap));
-    req.insert(Arc::<str>::from("body"), body.clone());
+    req.insert_new(Arc::<str>::from("query"), Value::map(qmap));
+    req.insert_new(Arc::<str>::from("body"), body.clone());
 
-    let mut hmap = std::collections::HashMap::new();
+    let mut hmap = RyoMap::with_capacity(req_headers.len());
     for (name, value) in req_headers.iter() {
         if let Ok(s) = value.to_str() {
-            let key = name.as_str().replace('-', "_");
-            hmap.insert(Arc::<str>::from(key.as_str()), Value::str(s));
+            let name_str = name.as_str();
+            let name_bytes = name_str.as_bytes();
+            let key: Arc<str> = if name_bytes.len() <= 64 {
+                let mut key_buf = [0u8; 64];
+                for (i, &b) in name_bytes.iter().enumerate() {
+                    key_buf[i] = if b == b'-' { b'_' } else { b };
+                }
+                // SAFETY: replacing '-' with '_' preserves ASCII/UTF-8 (both 1-byte)
+                Arc::from(unsafe { std::str::from_utf8_unchecked(&key_buf[..name_bytes.len()]) })
+            } else {
+                Arc::from(name_str.replace('-', "_").as_str())
+            };
+            hmap.insert(key, Value::str(s));
         }
     }
-    req.insert(Arc::<str>::from("headers"), Value::map(hmap));
+    req.insert_new(Arc::<str>::from("headers"), Value::map(hmap));
 
     if let Some(files) = mp_files {
-        req.insert(Arc::<str>::from("files"), files.clone());
+        req.insert_new(Arc::<str>::from("files"), files.clone());
     }
     if let Some(form) = mp_form {
-        req.insert(Arc::<str>::from("form"), form.clone());
+        req.insert_new(Arc::<str>::from("form"), form.clone());
     }
 
     Value::map(req)

@@ -14,3 +14,6 @@ postgres-types = { workspace = true }
 mysql_async = { workspace = true }
 bytes = { workspace = true }
 smallvec = { workspace = true }
+
+[features]
+profiling = []

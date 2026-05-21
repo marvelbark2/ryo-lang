@@ -3,6 +3,7 @@ use crate::token::{Token, TokenKind};
 use ryo_core::error::ParseError;
 use ryo_core::span::Span;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// Convert a duration value + unit to nanoseconds (i64).
 fn duration_to_ns(value: f64, unit: &str) -> i64 {
@@ -1867,6 +1868,7 @@ impl Parser {
             span,
             name,
             params,
+            has_defer: crate::ast::block_has_defer(&body),
             body,
             local_count: 0,
             memo,
@@ -4627,7 +4629,7 @@ impl Parser {
                 let mut map = serde_json::Map::with_capacity(pairs.len());
                 for (k, v) in pairs {
                     let key = match k {
-                        crate::ast::MapKey::Ident(s) | crate::ast::MapKey::Str(s) => s.clone(),
+                        crate::ast::MapKey::Ident(s) | crate::ast::MapKey::Str(s) => s.to_string(),
                     };
                     map.insert(key, Self::expr_to_json_literal(v)?);
                 }
@@ -5801,6 +5803,7 @@ impl Parser {
         Ok(FnExpr {
             span,
             params,
+            has_defer: crate::ast::block_has_defer(&body),
             body,
             local_count: 0,
         })
@@ -7180,10 +7183,10 @@ impl Parser {
                     loop {
                         let key_tok = self.next();
                         let key = match &key_tok.kind {
-                            TokenKind::Ident(s) => MapKey::Ident(s.clone()),
-                            TokenKind::Str(s) => MapKey::Str(s.clone()),
+                            TokenKind::Ident(s) => MapKey::Ident(Arc::from(s.as_str())),
+                            TokenKind::Str(s) => MapKey::Str(Arc::from(s.as_str())),
                             other if other.as_contextual_ident().is_some() => {
-                                MapKey::Ident(other.as_contextual_ident().unwrap().into())
+                                MapKey::Ident(Arc::from(other.as_contextual_ident().unwrap()))
                             }
                             _ => {
                                 return Err(ParseError {

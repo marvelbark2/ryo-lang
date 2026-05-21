@@ -21,6 +21,9 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
 
+use ryo_jit::JitCache;
+
+use crate::jit_support::build_jit_context;
 use crate::routes::{RouteMatch, Router};
 use ryo_compiler::ast::Program;
 use ryo_runtime::{
@@ -36,6 +39,8 @@ mod context;
 mod cors;
 mod dispatch;
 mod graphql_host;
+#[cfg(feature = "profiling")]
+mod profiling;
 mod response;
 mod route_plan;
 mod routing;
@@ -179,7 +184,7 @@ async fn build_prebuilt_responses(
             continue;
         };
 
-        let content_type = if response.content_type.as_str() == "application/json" {
+        let content_type = if response.content_type == "application/json" {
             "application/json; charset=utf-8"
         } else {
             "text/plain; charset=utf-8"
@@ -241,7 +246,7 @@ pub async fn serve(
     resolver: Arc<ryo_compiler::resolver::Resolver>,
     addr: SocketAddr,
     use_jit: bool,
-    prebuilt_cache: Option<ryo_runtime::jit::JitCache>,
+    prebuilt_cache: Option<JitCache>,
     options: ServeOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
     raise_fd_limit(options.verbose);
@@ -258,7 +263,11 @@ pub async fn serve(
     // Record server start time for uptime tracking (#36, #40).
     ryo_runtime::metrics::record_server_start();
 
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
+    let funcs = ryo_value::functions::build_registry_with_jit_blocked(
+        &program,
+        &resolver.blocking_fn_names,
+        &resolver.jit_blocked_fn_names,
+    );
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
     let has_state = !program.server.state.is_empty();
@@ -650,11 +659,7 @@ pub async fn serve(
             None
         }
     } else if use_jit {
-        match ryo_runtime::jit::JitCache::compile_routes(
-            &program.server.routes,
-            &program.server.ws_routes,
-            &funcs,
-        ) {
+        match JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs) {
             Ok(cache) => {
                 let nr = cache.route_fns.len();
                 let nf = cache.fn_ptrs.len();
@@ -1005,12 +1010,41 @@ pub async fn serve(
         .unwrap_or(4);
     let num_workers = (num_cores * ctx.server_config.worker_multiplier).max(1);
     let worker_listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
+    let route_statuses: Vec<ryo_runtime::metrics::RouteStartupStatus> = program
+        .server
+        .routes
+        .iter()
+        .map(|route| {
+            let method = match route.method {
+                ryo_compiler::ast::HttpMethod::Get => "GET",
+                ryo_compiler::ast::HttpMethod::Post => "POST",
+                ryo_compiler::ast::HttpMethod::Put => "PUT",
+                ryo_compiler::ast::HttpMethod::Patch => "PATCH",
+                ryo_compiler::ast::HttpMethod::Delete => "DELETE",
+                ryo_compiler::ast::HttpMethod::Head => "HEAD",
+                ryo_compiler::ast::HttpMethod::Options => "OPTIONS",
+            };
+            let key = (route.handler.span.start, route.handler.span.end);
+            let jit = ctx
+                .jit_cache
+                .as_ref()
+                .is_some_and(|cache| cache.route_fns.contains_key(&key));
+
+            ryo_runtime::metrics::RouteStartupStatus {
+                label: format!("{} {}", method, route.path),
+                jit,
+            }
+        })
+        .collect();
 
     ryo_runtime::metrics::emit_startup_banner(&ryo_runtime::metrics::BannerInfo {
         addr,
         tls: tls_state.is_some(),
         jit: use_jit,
     });
+    if !options.verbose {
+        ryo_runtime::metrics::emit_route_startup_modes(&route_statuses);
+    }
 
     // ── Admin server (#37, #40, #41, #42) ──────────────────────────
     // Spawn a lightweight HTTP server on port 9090 for /healthz, /readyz,
@@ -1081,6 +1115,7 @@ pub async fn serve(
             db_services,
             ws_routes,
             prebuilt_routes,
+            route_statuses,
         });
     }
 
@@ -1254,6 +1289,8 @@ pub async fn serve(
                                         // per-header construction. No Box allocation.
                                         if ctx.prebuilt_bypass {
                                             if let Some(cached) = ctx.find_prebuilt(req.method(), req.uri().path()) {
+                                                #[cfg(feature = "trace")]
+                                                eprintln!("[TRACE][BUILT ] service_fn prebuilt hit: {} {}", req.method().as_str(), req.uri().path());
                                                 let mut resp = Response::new(
                                                     HttpBody::Full(Full::new(cached.body.clone())),
                                                 );
@@ -1291,6 +1328,8 @@ pub async fn serve(
                                         if let Some(ref limiter) = ctx.rate_limiter
                                             && !limiter.check(conn_peer_ip)
                                         {
+                                            #[cfg(feature = "trace")]
+                                            eprintln!("[TRACE][429   ] rate limit hit for {:?}", conn_peer_ip);
                                             let mut resp = text_response(
                                                 StatusCode::TOO_MANY_REQUESTS,
                                                 "Rate limit exceeded",
@@ -1322,10 +1361,14 @@ pub async fn serve(
                                                 .await
                                                 {
                                                     Ok(resp) => resp,
-                                                    Err(_) => text_response(
-                                                        StatusCode::GATEWAY_TIMEOUT,
-                                                        "Request timed out",
-                                                    ),
+                                                    Err(_) => {
+                                                        #[cfg(feature = "trace")]
+                                                        eprintln!("[TRACE][504   ] global request timeout");
+                                                        text_response(
+                                                            StatusCode::GATEWAY_TIMEOUT,
+                                                            "Request timed out",
+                                                        )
+                                                    }
                                                 }
                                             } else {
                                                 handle_fast(&ctx, event_bus, req).await
@@ -1336,6 +1379,8 @@ pub async fn serve(
                                         let response = match result {
                                             Ok(resp) => resp,
                                             Err(_) => {
+                                                #[cfg(feature = "trace")]
+                                                eprintln!("[TRACE][PANIC ] handler panicked → 500");
                                                 eprintln!(
                                                     "Panic caught in request handler — returning 500"
                                                 );
@@ -1635,7 +1680,11 @@ pub async fn execute_route_for_test(
     body: Option<Value>,
     use_jit: bool,
 ) -> Result<(Value, Vec<String>, Vec<PendingEvent>), String> {
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
+    let funcs = ryo_value::functions::build_registry_with_jit_blocked(
+        &program,
+        &resolver.blocking_fn_names,
+        &resolver.jit_blocked_fn_names,
+    );
     let (flat_res, flat_call) = resolver.build_flat_arrays();
     let has_state = !program.server.state.is_empty();
 
@@ -1714,12 +1763,8 @@ pub async fn execute_route_for_test(
         None
     };
 
-    let jit_cache: Option<ryo_runtime::jit::JitCache> = if use_jit {
-        match ryo_runtime::jit::JitCache::compile_routes(
-            &program.server.routes,
-            &program.server.ws_routes,
-            &funcs,
-        ) {
+    let jit_cache: Option<JitCache> = if use_jit {
+        match JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs) {
             Ok(cache)
                 if !cache.route_fns.is_empty()
                     || !cache.fn_ptrs.is_empty()
@@ -1822,28 +1867,19 @@ pub async fn execute_route_for_test(
     if let Some(ref cache) = jit_cache {
         let key = (route.handler.span.start, route.handler.span.end);
         if let Some(&fn_ptr) = cache.route_fns.get(&key) {
-            let mut jit_ctx = ryo_runtime::jit::JitContext {
-                funcs: funcs.clone(),
-                resolutions: flat_res.clone(),
-                call_resolutions: flat_call.clone(),
-                globals: std::collections::HashMap::new(),
-                path_params: path_params.iter().cloned().collect(),
-                query_params: query_map.clone(),
-                body: body_val.clone(),
-                state: server_state.clone(),
-                pending_headers: Vec::new(),
-                pending_cookies: Vec::new(),
-                thrown: 0,
-                memo_cache: if cache.has_memo_fns {
-                    vec![std::collections::HashMap::new(); funcs.funcs.len()]
-                } else {
-                    Vec::new()
-                },
-                memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
-                ws_actions: Vec::new(),
-                room_size_fn: None,
-                blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
-            };
+            let mut jit_ctx = build_jit_context(
+                funcs.clone(),
+                flat_res.clone(),
+                flat_call.clone(),
+                path_params.iter().cloned(),
+                query_map.iter().map(|(k, v)| (k.clone(), v.clone())),
+                body_val.clone(),
+                server_state.clone(),
+                cache.has_memo_fns,
+                cache.memo_fn_ptrs.clone(),
+                None,
+                None,
+            );
             let raw = if route.handler.params.is_empty() {
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
             } else {
@@ -1880,7 +1916,8 @@ pub async fn execute_route_for_test(
     }
 
     let result = if route.handler.params.len() == 1 {
-        exec.execute_fn_with_args(&route.handler, &[req_val]).await
+        exec.execute_fn_with_owned_args(&route.handler, vec![req_val])
+            .await
     } else {
         exec.execute_fn(&route.handler).await
     }
@@ -1921,7 +1958,11 @@ pub fn execute_route_with_body(
             Err(response) => return Ok((response, Vec::new())),
         };
 
-    let funcs = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
+    let funcs = ryo_value::functions::build_registry_with_jit_blocked(
+        &program,
+        &resolver.blocking_fn_names,
+        &resolver.jit_blocked_fn_names,
+    );
     let has_state = !program.server.state.is_empty();
 
     let mut exec = Executor::new(
@@ -1935,7 +1976,11 @@ pub fn execute_route_with_body(
 
     // Inject server state (lazily initialized per-thread)
     if has_state {
-        let funcs2 = ryo_value::functions::build_registry(&program, &resolver.blocking_fn_names);
+        let funcs2 = ryo_value::functions::build_registry_with_jit_blocked(
+            &program,
+            &resolver.blocking_fn_names,
+            &resolver.jit_blocked_fn_names,
+        );
         let mut init_exec = Executor::new(
             funcs2,
             resolver.resolutions.clone(),
@@ -1976,7 +2021,7 @@ pub fn execute_route_with_body(
             None,
             None,
         );
-        futures::executor::block_on(exec.execute_fn_with_args(&route.handler, &[req_val]))
+        futures::executor::block_on(exec.execute_fn_with_owned_args(&route.handler, vec![req_val]))
     } else {
         futures::executor::block_on(exec.execute_fn(&route.handler))
     }

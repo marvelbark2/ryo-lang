@@ -117,14 +117,13 @@ impl EventBus {
     pub fn emit(&self, ev: PendingEvent) {
         match self.tx.try_send(ev) {
             Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(dropped)) => {
-                eprintln!(
-                    "[event-bus] dispatcher queue full, dropping event '{}'",
-                    dropped.event_name
-                );
+            Err(mpsc::error::TrySendError::Full(_dropped)) => {
+                // Throw error not eprint: eprintln!(
+                // "[event-bus] dispatcher queue full, dropping event '{}'",
+                // dropped.event_name
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
-                eprintln!("[event-bus] dispatcher closed, event dropped");
+                //eprintln!("[event-bus] dispatcher closed, event dropped");
             }
         }
     }

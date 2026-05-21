@@ -66,7 +66,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     let mut user_fn_ids: HashMap<String, cranelift_module::FuncId> = HashMap::new();
     let mut memo_fn_indices: HashMap<String, usize> = HashMap::new();
     for (i, fn_decl) in funcs.funcs.iter().enumerate() {
-        if lowering::can_jit_block(&fn_decl.body) {
+        if !funcs.jit_blocked.contains(&i) && lowering::can_jit_block(&fn_decl.body) {
             let func_name = format!("ryo_fn_{}", fn_decl.name);
             let func_id = module.declare_function(&func_name, Linkage::Export, &sig)?;
             user_fn_ids.insert(fn_decl.name.clone(), func_id);

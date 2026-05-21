@@ -302,7 +302,7 @@ pub fn eval_config_value(expr: &ryo_compiler::ast::Expr) -> Result<ConfigValue, 
             for (k, v) in pairs {
                 let key = match k {
                     ryo_compiler::ast::MapKey::Ident(s) | ryo_compiler::ast::MapKey::Str(s) => {
-                        s.clone()
+                        s.to_string()
                     }
                 };
                 map.insert(key, eval_config_value(v)?);

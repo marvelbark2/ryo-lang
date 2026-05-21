@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 ryo-core = { path = "../ryo-core" }
+ryo-jit = { path = "../ryo-jit" }
 ryo-metrics = { path = "../ryo-metrics" }
 ryo-compiler = { path = "../ryo-compiler" }
 ryo-value = { path = "../ryo-value" }
@@ -21,19 +22,15 @@ colored = { workspace = true }
 futures = { workspace = true }
 futures-util = { workspace = true }
 async-recursion = { workspace = true }
-cranelift-codegen = { workspace = true }
-cranelift-frontend = { workspace = true }
-cranelift-module = { workspace = true }
-cranelift-jit = { workspace = true }
-cranelift-native = { workspace = true }
-cranelift-object = { workspace = true }
-object = { workspace = true }
 bumpalo = { workspace = true }
 url = { workspace = true }
 bytes = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
+rustc-hash = { workspace = true }
+memchr = { workspace = true }
 
 [features]
 trace = []
+no-gc = ["ryo-value/no-gc", "ryo-builtins/no-gc"]

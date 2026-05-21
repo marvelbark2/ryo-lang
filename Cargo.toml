@@ -26,9 +26,12 @@ ryo-http-client = { path = "crates/ryo-http-client" }
 ryo-mail = { path = "crates/ryo-mail" }
 ryo-runtime = { path = "crates/ryo-runtime" }
 ryo-server = { path = "crates/ryo-server" }
+ryo-jit = { path = "crates/ryo-jit" }
 ryo-lsp = { path = "crates/ryo-lsp" }
 ryo-supervisor = { path = "crates/ryo-supervisor" }
 mimalloc = { version = "0.1", default-features = false }
+pprof = { version = "0.13", features = ["flamegraph"], optional = true }
+dhat  = { version = "0.3", optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
@@ -38,20 +41,25 @@ futures-util = { workspace = true }
 tokio-tungstenite = { workspace = true }
 hyper = { workspace = true }
 tempfile = { workspace = true }
+rustc-hash = { workspace = true }
+
 
 [features]
-trace = []
+trace = ["ryo-runtime/trace", "ryo-server/trace"]
+profiling = ["ryo-server/profiling"]
+no-gc = ["ryo-value/no-gc", "ryo-builtins/no-gc", "ryo-runtime/no-gc", "ryo-server/no-gc"]
+cpu-profiling    = ["dep:pprof"]
+memory-profiling = ["dep:dhat"]
 
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 strip = true
 
-[profile.dev.package."*"]
-opt-level = 1
-
+[profile.dev]
+split-debuginfo = "packed"
 
 
 [profile.profiling]
@@ -83,6 +91,7 @@ members = [
   "crates/ryo-storage",
   "crates/ryo-http-client",
   "crates/ryo-mail",
+  "crates/ryo-jit",
   "crates/ryo-runtime",
   "crates/ryo-server",
   "crates/ryo-lsp",
@@ -167,3 +176,7 @@ clap = { version = "4", features = ["derive"] }
 # Dev
 proptest = "1"
 criterion = { version = "0.5", features = ["html_reports"] }
+memmap2 = "0.9.10"
+crossbeam = "0.8.4"
+once_cell = "1"
+

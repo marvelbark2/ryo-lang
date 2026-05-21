@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use ryo_core::span::Span;
 
 /// Import style:
@@ -340,6 +341,8 @@ pub struct FnDecl {
     pub body: Block,
     pub local_count: u16,
     pub memo: bool,
+    /// Cached result of scanning the body for `defer` statements.
+    pub has_defer: bool,
 }
 
 // ── Telemetry ─────────────────────────────────────────────────
@@ -1320,6 +1323,28 @@ pub struct FnExpr {
     pub params: Vec<Param>,
     pub body: Block,
     pub local_count: u16,
+    /// True if the body (transitively) contains a `defer` statement.
+    /// Computed once at parse/construction time to avoid rescanning on every call.
+    pub has_defer: bool,
+}
+
+/// Returns true if `block` (or any nested control-flow block inside it) contains a `defer` statement.
+pub fn block_has_defer(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_has_defer)
+}
+
+fn stmt_has_defer(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Defer { .. } => true,
+        Stmt::If { then_, else_, .. } => {
+            block_has_defer(then_) || else_.as_ref().map_or(false, block_has_defer)
+        }
+        Stmt::While { body, .. } => block_has_defer(body),
+        Stmt::ForIn { body, .. } => block_has_defer(body),
+        Stmt::Loop { body, .. } => block_has_defer(body),
+        Stmt::Block(b) => block_has_defer(b),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1661,8 +1686,8 @@ pub enum CatchHandler {
 
 #[derive(Debug, Clone)]
 pub enum MapKey {
-    Ident(String),
-    Str(String),
+    Ident(Arc<str>),
+    Str(Arc<str>),
 }
 
 // ── HTML AST ──────────────────────────────────────────────────

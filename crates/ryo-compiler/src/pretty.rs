@@ -1316,8 +1316,8 @@ fn fmt_method(m: HttpMethod) -> &'static str {
 
 fn fmt_key(k: &MapKey) -> String {
     match k {
-        MapKey::Ident(s) => s.clone(),
-        MapKey::Str(s) => format!("{:?}", s),
+        MapKey::Ident(s) => s.to_string(),
+        MapKey::Str(s) => format!("{:?}", s.as_ref()),
     }
 }
 

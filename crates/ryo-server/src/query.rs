@@ -7,9 +7,8 @@ pub fn parse_query(q: &str) -> HashMap<String, String> {
         return HashMap::new();
     }
 
-    // Pre-allocate: typical queries have 1-4 params.
-    let estimated = q.as_bytes().iter().filter(|&&b| b == b'&').count() + 1;
-    let mut out = HashMap::with_capacity(estimated.min(8));
+    // Pre-allocate for typical 1-4 param queries; grow as needed.
+    let mut out = HashMap::with_capacity(4);
 
     for part in q.split('&') {
         if part.is_empty() {

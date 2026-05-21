@@ -14,13 +14,19 @@
 //! **Tier 1 – Leaf skip**: containers holding only primitives are never
 //! registered.  Promotion occurs lazily when a GC-container value is inserted.
 //!
-//! **Tier 4 – Generational**: two generations (young / old).  Minor collections
-//! process only young entries; a major collection (every `MAJOR_FREQ` minors)
-//! processes both generations and catches cross-generation cycles.
+//! **Tier 4 – Generational**: two thread-local generations (young / old).
+//! Minor collections process only young entries; a major collection (every
+//! `MAJOR_FREQ` minors) processes both generations and catches
+//! cross-generation cycles on the current thread.
 
+use std::sync::Weak;
+
+#[cfg(not(feature = "no-gc"))]
 use std::cell::RefCell;
+#[cfg(not(feature = "no-gc"))]
+use std::sync::Arc;
+#[cfg(not(feature = "no-gc"))]
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, Weak};
 
 use super::value::Heap;
 
@@ -28,28 +34,29 @@ use super::value::Heap;
 
 // Young generation: **thread-local** — each worker thread tracks its own
 // recently allocated containers.  No cross-thread mutex contention.
+#[cfg(not(feature = "no-gc"))]
 thread_local! {
     static GEN0: RefCell<Vec<Weak<Heap>>> = RefCell::new(Vec::new());
+    static GEN1: RefCell<Vec<Weak<Heap>>> = RefCell::new(Vec::new());
     static LOCAL_ALLOCS: RefCell<usize> = const { RefCell::new(0) };
     static LOCAL_MINOR_COUNT: RefCell<usize> = const { RefCell::new(0) };
 }
 
-/// Old generation: containers that survived at least one minor collection.
-/// Stays global since major collections are rare (every 8 minors) and
-/// cross-thread cycles can only be caught globally.
-static GEN1: Mutex<Vec<Weak<Heap>>> = Mutex::new(Vec::new());
-
 /// Number of containers registered since the last collection (global, for
 /// the `gc_collect()` builtin and tests that inspect the counter).
+#[cfg(not(feature = "no-gc"))]
 static ALLOCS_SINCE_GC: AtomicUsize = AtomicUsize::new(0);
 
 /// Generation counter — incremented each collection.
+#[cfg(not(feature = "no-gc"))]
 static GC_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 /// Default allocation threshold before a collection is triggered.
+#[cfg(not(feature = "no-gc"))]
 const GC_THRESHOLD: usize = 4096;
 
 /// Run a major (full) collection every N minor collections.
+#[cfg(not(feature = "no-gc"))]
 const MAJOR_FREQ: usize = 8;
 
 // ── registry helpers ────────────────────────────────────────────────
@@ -57,11 +64,17 @@ const MAJOR_FREQ: usize = 8;
 /// Register a container for cycle tracking.  Called from `Value::from_heap`
 /// (only for non-leaf containers) and from `Value::gc_promote`.
 /// Now pushes into a **thread-local** GEN0 — zero locking on the hot path.
+#[cfg(not(feature = "no-gc"))]
 pub(crate) fn register(weak: Weak<Heap>) {
     ALLOCS_SINCE_GC.fetch_add(1, Relaxed);
     GEN0.with(|g| g.borrow_mut().push(weak));
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() += 1);
 }
+
+/// Epsilon mode: GC registration is disabled.
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub(crate) fn register(_weak: Weak<Heap>) {}
 
 // ── public API ──────────────────────────────────────────────────────
 
@@ -69,6 +82,7 @@ pub(crate) fn register(weak: Weak<Heap>) {
 /// on this thread since the last run.  Costs ~2ns (thread-local load) under
 /// threshold — no atomic/mutex contention.
 #[inline(always)]
+#[cfg(not(feature = "no-gc"))]
 pub fn collect_if_needed() -> usize {
     let allocs = LOCAL_ALLOCS.with(|c| *c.borrow());
     if allocs < GC_THRESHOLD {
@@ -87,14 +101,30 @@ pub fn collect_if_needed() -> usize {
     }
 }
 
+/// Epsilon mode: GC never collects.
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub fn collect_if_needed() -> usize {
+    0
+}
+
 /// Run a full (major) collection unconditionally.
 /// Public alias used by tests and the `gc_collect()` builtin.
+#[cfg(not(feature = "no-gc"))]
 pub fn collect_cycles() -> usize {
     collect_major()
 }
 
+/// Epsilon mode: explicit GC requests are no-ops.
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub fn collect_cycles() -> usize {
+    0
+}
+
 // ── minor collection (GEN0 only — thread-local) ────────────────────
 
+#[cfg(not(feature = "no-gc"))]
 fn collect_minor() -> usize {
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() = 0);
     ALLOCS_SINCE_GC.store(0, Relaxed);
@@ -108,28 +138,24 @@ fn collect_minor() -> usize {
 
     let (collected, survivors) = do_collect(entries);
 
-    // Promote survivors to old generation (global, infrequent).
-    if !survivors.is_empty()
-        && let Ok(mut old) = GEN1.lock()
-    {
-        old.extend(survivors);
+    // Promote survivors to the current thread's old generation.
+    if !survivors.is_empty() {
+        GEN1.with(|old| old.borrow_mut().extend(survivors));
     }
 
     collected
 }
 
-// ── major collection (thread-local GEN0 + global GEN1) ──────────────
+// ── major collection (current-thread GEN0 + GEN1) ───────────────────
 
+#[cfg(not(feature = "no-gc"))]
 fn collect_major() -> usize {
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() = 0);
     ALLOCS_SINCE_GC.store(0, Relaxed);
     GC_GENERATION.fetch_add(1, Relaxed);
 
     let gen0 = GEN0.with(|g| std::mem::take(&mut *g.borrow_mut()));
-    let gen1 = match GEN1.lock() {
-        Ok(mut g) => std::mem::take(&mut *g),
-        Err(_) => Vec::new(),
-    };
+    let gen1 = GEN1.with(|g| std::mem::take(&mut *g.borrow_mut()));
 
     let mut all = gen0;
     all.extend(gen1);
@@ -140,14 +166,15 @@ fn collect_major() -> usize {
 
     let (collected, survivors) = do_collect(all);
 
-    // All survivors go back to GEN1 (they've survived a full collection).
-    if !survivors.is_empty()
-        && let Ok(mut old) = GEN1.lock()
-    {
-        // Also merge any entries registered during collection.
-        let mut merged = survivors;
-        merged.append(&mut *old);
-        *old = merged;
+    // All survivors go back to the current thread's GEN1.
+    if !survivors.is_empty() {
+        GEN1.with(|old| {
+            let mut old = old.borrow_mut();
+            // Also merge any entries registered during collection.
+            let mut merged = survivors;
+            merged.append(&mut *old);
+            *old = merged;
+        });
     }
 
     // Merge any entries registered in GEN0 during collection.
@@ -161,6 +188,7 @@ fn collect_major() -> usize {
 
 /// Reusable scratch buffers for `do_collect`.  Cleared at the start of each
 /// collection; allocations are retained across calls.
+#[cfg(not(feature = "no-gc"))]
 struct GcScratch {
     live: Vec<Arc<Heap>>,
     ptr_idx: Vec<(usize, usize)>,
@@ -171,6 +199,7 @@ struct GcScratch {
     survivors: Vec<Weak<Heap>>,
 }
 
+#[cfg(not(feature = "no-gc"))]
 thread_local! {
     static GC_SCRATCH: RefCell<GcScratch> = RefCell::new(GcScratch {
         live: Vec::new(),
@@ -188,6 +217,7 @@ thread_local! {
 /// Run the trial-deletion algorithm on `entries`.
 /// Returns `(collected, survivors)` where survivors are Weak refs to
 /// containers that are still reachable.
+#[cfg(not(feature = "no-gc"))]
 fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
     GC_SCRATCH.with(|scratch| {
         let mut s = scratch.borrow_mut();
@@ -299,22 +329,26 @@ fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
 }
 
 /// Number of live tracked containers (for debugging / `gc_count()` builtin).
+#[cfg(not(feature = "no-gc"))]
 pub fn container_count() -> usize {
     let g0 = GEN0.with(|g| g.borrow().iter().filter(|w| w.strong_count() > 0).count());
-    let g1 = match GEN1.lock() {
-        Ok(vec) => vec.iter().filter(|w| w.strong_count() > 0).count(),
-        Err(_) => 0,
-    };
+    let g1 = GEN1.with(|g| g.borrow().iter().filter(|w| w.strong_count() > 0).count());
     g0 + g1
 }
 
-#[cfg(test)]
+/// Epsilon mode: no tracked containers.
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub fn container_count() -> usize {
+    0
+}
+
+#[cfg(all(test, not(feature = "no-gc")))]
 mod tests {
     use super::*;
-    use crate::value::Value;
-    use std::collections::HashMap;
+    use crate::value::{RyoMap, Value};
     use std::sync::Arc;
-
+    use std::sync::Mutex;
     /// Serialize GC tests so they don't interfere with each other.
     static GC_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -324,8 +358,8 @@ mod tests {
         collect_cycles(); // purge stale entries
 
         // Create two maps that reference each other (cycle).
-        let a = Value::map(HashMap::new());
-        let b = Value::map(HashMap::new());
+        let a = Value::map(RyoMap::new());
+        let b = Value::map(RyoMap::new());
         a.as_map_mut().unwrap().insert(Arc::from("ref"), b.clone());
         b.as_map_mut().unwrap().insert(Arc::from("ref"), a.clone());
 
@@ -358,8 +392,8 @@ mod tests {
         let _guard = GC_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         collect_cycles(); // purge stale entries
 
-        let a = Value::map(HashMap::new());
-        let b = Value::map(HashMap::new());
+        let a = Value::map(RyoMap::new());
+        let b = Value::map(RyoMap::new());
         a.as_map_mut().unwrap().insert(Arc::from("ref"), b.clone());
         // a → b, but b does NOT reference a (no cycle).
 

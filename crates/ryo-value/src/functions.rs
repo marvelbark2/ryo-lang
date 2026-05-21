@@ -3,7 +3,9 @@ use std::{
     sync::Arc,
 };
 
-use ryo_compiler::ast::{EventHandler, FnDecl, Param, Program, StoreDecl, TypeAnnotation};
+use ryo_compiler::ast::{
+    Block, EventHandler, FnDecl, Param, Program, Stmt, StoreDecl, TypeAnnotation,
+};
 
 /// Indexed function registry: O(1) lookup by either name (→ index) or index (→ FnDecl).
 #[derive(Debug, Clone)]
@@ -26,6 +28,26 @@ pub struct FunctionRegistry {
     pub store_defs: HashMap<String, Arc<StoreDecl>>,
     /// fn indices that may block the event loop (recursive / I/O / heavy loops).
     pub blocking: HashSet<usize>,
+    /// fn indices that must not be entered through the JIT fast path.
+    pub jit_blocked: HashSet<usize>,
+    /// `true` if any function in the registry is memoized — gates memo_cache alloc.
+    pub has_memo_fns: bool,
+    /// Per-function: `true` if the function has any typed parameter annotations.
+    /// Used to skip the type-check loop for common untyped functions.
+    typed_params: Vec<bool>,
+    /// Per-function: `true` if the function body contains any `defer` statement.
+    /// When false, the executor skips defer_stack push/pop entirely.
+    has_defer: Vec<bool>,
+    /// Pre-computed: `true` if the function can be called via try_execute_user_fn_sync
+    /// (i.e., !is_memo && !has_defer && !has_typed_params). Checked as a single lookup.
+    sync_eligible: Vec<bool>,
+    /// Pre-computed slot counts: `(local_count as usize).max(params.len())` per function.
+    pub fn_slot_counts: Vec<u16>,
+    /// Pre-computed param counts: `params.len()` per function.
+    pub fn_param_counts: Vec<u16>,
+    /// Pre-computed body pointers: `*const Block` stored as `usize` per function.
+    /// SAFETY: Valid as long as `FunctionRegistry` (and thus `Arc<FnDecl>`) is live.
+    pub fn_body_ptrs: Vec<usize>,
 }
 
 impl FunctionRegistry {
@@ -45,6 +67,11 @@ impl FunctionRegistry {
     /// Returns `true` if the function at `idx` may block the event loop.
     pub fn is_blocking(&self, idx: usize) -> bool {
         self.blocking.contains(&idx)
+    }
+
+    /// Returns `true` if the function at `idx` must skip the JIT fast path.
+    pub fn is_jit_blocked(&self, idx: usize) -> bool {
+        self.jit_blocked.contains(&idx)
     }
 
     /// Look up struct field names by struct name.
@@ -75,6 +102,24 @@ impl FunctionRegistry {
         self.interface_methods.contains_key(name)
     }
 
+    /// Returns `true` if the function at `idx` has any typed parameter annotations.
+    pub fn has_typed_params(&self, idx: usize) -> bool {
+        self.typed_params.get(idx).copied().unwrap_or(false)
+    }
+
+    /// Returns `true` if the function at `idx` contains any `defer` statement.
+    #[inline(always)]
+    pub fn has_defer(&self, idx: usize) -> bool {
+        self.has_defer.get(idx).copied().unwrap_or(true)
+    }
+
+    /// Returns `true` if the function can be called via `try_execute_user_fn_sync`:
+    /// not memoized, no defer, no typed params. Replaces three separate checks.
+    #[inline(always)]
+    pub fn is_sync_eligible(&self, idx: usize) -> bool {
+        self.sync_eligible.get(idx).copied().unwrap_or(false)
+    }
+
     /// Return `true` if `struct_type` implements the given interface.
     pub fn struct_implements(&self, struct_type: &str, iface_name: &str) -> bool {
         self.struct_interfaces
@@ -87,6 +132,14 @@ impl FunctionRegistry {
 pub fn build_registry(
     program: &Program,
     blocking_fn_names: &HashSet<String>,
+) -> Arc<FunctionRegistry> {
+    build_registry_with_jit_blocked(program, blocking_fn_names, blocking_fn_names)
+}
+
+pub fn build_registry_with_jit_blocked(
+    program: &Program,
+    blocking_fn_names: &HashSet<String>,
+    jit_blocked_fn_names: &HashSet<String>,
 ) -> Arc<FunctionRegistry> {
     let mut funcs = Vec::with_capacity(program.functions.len() + program.methods.len());
     let mut by_name = HashMap::with_capacity(program.functions.len());
@@ -122,6 +175,7 @@ pub fn build_registry(
             span: m.span,
             name: mangled.clone(),
             params,
+            has_defer: ryo_compiler::ast::block_has_defer(&m.body),
             body: m.body.clone(),
             local_count: m.local_count,
             memo: false,
@@ -178,6 +232,40 @@ pub fn build_registry(
         .filter_map(|name| by_name.get(name).copied())
         .collect();
 
+    let jit_blocked: HashSet<usize> = jit_blocked_fn_names
+        .iter()
+        .filter_map(|name| by_name.get(name).copied())
+        .collect();
+
+    let has_memo_fns = funcs.iter().any(|f| f.memo);
+
+    let typed_params: Vec<bool> = funcs
+        .iter()
+        .map(|f| f.params.iter().any(|p| p.type_ann.is_some()))
+        .collect();
+
+    let has_defer: Vec<bool> = funcs.iter().map(|f| f.has_defer).collect();
+
+    let sync_eligible: Vec<bool> = funcs
+        .iter()
+        .zip(typed_params.iter())
+        .zip(has_defer.iter())
+        .map(|((f, &tp), &hd)| !f.memo && !hd && !tp)
+        .collect();
+
+    let fn_slot_counts: Vec<u16> = funcs
+        .iter()
+        .map(|f| (f.local_count as usize).max(f.params.len()) as u16)
+        .collect();
+
+    let fn_param_counts: Vec<u16> = funcs.iter().map(|f| f.params.len() as u16).collect();
+
+    // SAFETY: funcs are Arc-pinned; Block data lives as long as the Arc does.
+    let fn_body_ptrs: Vec<usize> = funcs
+        .iter()
+        .map(|f| &f.body as *const Block as usize)
+        .collect();
+
     Arc::new(FunctionRegistry {
         funcs,
         by_name,
@@ -189,5 +277,32 @@ pub fn build_registry(
         struct_interfaces,
         store_defs,
         blocking,
+        jit_blocked,
+        has_memo_fns,
+        typed_params,
+        has_defer,
+        sync_eligible,
+        fn_slot_counts,
+        fn_param_counts,
+        fn_body_ptrs,
     })
+}
+
+/// Recursively checks if a block contains any `defer` statement.
+pub fn block_has_defer(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_has_defer)
+}
+
+fn stmt_has_defer(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Defer { .. } => true,
+        Stmt::If { then_, else_, .. } => {
+            block_has_defer(then_) || else_.as_ref().map_or(false, block_has_defer)
+        }
+        Stmt::While { body, .. } => block_has_defer(body),
+        Stmt::ForIn { body, .. } => block_has_defer(body),
+        Stmt::Loop { body, .. } => block_has_defer(body),
+        Stmt::Block(b) => block_has_defer(b),
+        _ => false,
+    }
 }

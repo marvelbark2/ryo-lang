@@ -94,7 +94,7 @@ server {
   // ── 3. Upload methods: read_text, hash, bytes ─────────────────────
   post "/text-upload" body: DocumentUpload {
     let file = body.attachment
-    let text = file.read_text()
+    let text = file.read_text()!
     let sha = file.hash("sha256")
     return json( {
         ok: true,
@@ -104,6 +104,18 @@ server {
         size: file.size,
         text_content: text,
         sha256: sha,
+        field_name: file.field_name
+    })
+  }
+
+  post "/big-upload" body: DocumentUpload {
+    let file = body.attachment
+    return json( {
+        ok: true,
+        description: body.description,
+        filename: file.filename,
+        content_type: file.content_type,
+        size: file.size,
         field_name: file.field_name
     })
   }

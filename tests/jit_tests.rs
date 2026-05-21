@@ -5,16 +5,16 @@
 //! the expected value. Where relevant, the executor result is compared
 //! against the JIT result for consistency.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use ryo::compiler::lexer::lex_all;
 use ryo::compiler::optimize;
 use ryo::compiler::parser::Parser;
 use ryo::compiler::resolver::Resolver;
-use ryo::runtime::exec::Executor;
-use ryo::runtime::functions::build_registry;
-use ryo::runtime::jit::{JitCache, JitContext};
+use ryo::runtime::exec::{jit_method_fallback, jit_user_fn_fallback, Executor};
+use ryo::runtime::functions::{build_registry, build_registry_with_jit_blocked};
 use ryo::runtime::value::Value;
+use ryo_jit::{JitCache, JitContext};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -48,19 +48,22 @@ fn jit_route(src: &str) -> Option<Value> {
         funcs: funcs.clone(),
         resolutions: flat_res,
         call_resolutions: flat_call,
-        globals: HashMap::new(),
-        path_params: HashMap::new(),
-        query_params: HashMap::new(),
+        globals: FxHashMap::default(),
+        path_params: FxHashMap::default(),
+        query_params: FxHashMap::default(),
         body: Value::null(),
         state: None,
         pending_headers: Vec::new(),
         pending_cookies: Vec::new(),
         thrown: 0,
-        memo_cache: vec![HashMap::new(); n],
+        memo_cache: vec![FxHashMap::default(); n],
         memo_fn_ptrs: cache.memo_fn_ptrs.clone(),
         ws_actions: Vec::new(),
         room_size_fn: None,
+        user_fn_fallback: jit_user_fn_fallback,
+        method_fallback: jit_method_fallback,
         blocking_fns: std::sync::Arc::new(std::collections::HashSet::new()),
+        jit_cache: None,
     };
 
     let raw = if route.handler.params.is_empty() {
@@ -109,12 +112,12 @@ fn assert_jit_matches_executor(src: &str) -> Value {
         assert_eq!(jm.len(), em.len(), "Map sizes differ");
         for (k, jv) in jm.iter() {
             let ev = em
-                .get(k)
-                .unwrap_or_else(|| panic!("Key '{k}' missing in executor map"));
+                .get_value(k)
+                .unwrap_or_else(|| panic!("Key '{k:?}' missing in executor map"));
             assert_eq!(
                 jv.stringify(),
                 ev.stringify(),
-                "Map value mismatch for key '{k}'"
+                "Map value mismatch for key '{k:?}'"
             );
         }
     } else {
@@ -732,6 +735,65 @@ fn jit_for_in_sum() {
     assert_eq!(result.unwrap(), Value::number(6.0));
 }
 
+#[test]
+fn jit_blocked_is_narrower_than_event_loop_blocking() {
+    let src = r#"
+        struct File { open: bool }
+
+        fn parse_chunks2(chunks) {
+            let i = 0
+            while i < chunks.len() { i += 1 }
+            return i
+        }
+
+        fn open_file(path) {
+            return __file_open(path, "r")
+        }
+
+        fn (self: File) chunk_at(offset, size, stop_byte) {
+            return __file_read_chunk_at(self.handle, offset, size, stop_byte)
+        }
+
+        fn (self: File) partitions(size) {
+            return __file_partitions(self.handle, size)
+        }
+
+        server { get "/" { return parse_chunks2([1, 2, 3]) } }
+    "#;
+
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+
+    let funcs = build_registry_with_jit_blocked(
+        &program,
+        &resolver.blocking_fn_names,
+        &resolver.jit_blocked_fn_names,
+    );
+
+    let parse_idx = funcs.get_index("parse_chunks2").expect("parse_chunks2");
+    assert!(funcs.is_blocking(parse_idx));
+    assert!(!funcs.is_jit_blocked(parse_idx));
+
+    let open_idx = funcs.get_index("open_file").expect("open_file");
+    assert!(funcs.is_blocking(open_idx));
+    // __file_open is handled on the sync fast-path in rt_call_builtin → JIT-safe
+    assert!(!funcs.is_jit_blocked(open_idx));
+
+    let chunk_at_idx = funcs.get_index("File::chunk_at").expect("File::chunk_at");
+    assert!(funcs.is_blocking(chunk_at_idx));
+    assert!(!funcs.is_jit_blocked(chunk_at_idx));
+
+    let partitions_idx = funcs
+        .get_index("File::partitions")
+        .expect("File::partitions");
+    assert!(funcs.is_blocking(partitions_idx));
+    // File partitioning is a sync __file_* intrinsic, so the wrapper is JIT-safe.
+    assert!(!funcs.is_jit_blocked(partitions_idx));
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // JIT CACHE COMPILATION
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1121,4 +1183,21 @@ fn parity_executor_fn_callable_from_jit_via_trampoline() {
         "Recursive trampoline parity for fib(10)"
     );
     assert_eq!(jit_fib.as_number(), Some(55.0), "fib(10) = 55");
+}
+
+#[test]
+fn jit_map_keys_preserve_bytes_keys() {
+    let val = assert_jit_matches_executor(
+        r#"
+        server { get "/" {
+            let key = bytes([97, 98, 99]).slice(0, 2)
+            let m = {}
+            m.insert(key, "ok")
+            let keys = m.keys()
+            return m.get_key(keys[0])
+        } }
+    "#,
+    );
+
+    assert_eq!(val.as_str_val(), Some("ok"));
 }

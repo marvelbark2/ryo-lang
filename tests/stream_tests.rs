@@ -891,6 +891,35 @@ server { get "/test" {
 }
 
 #[test]
+fn pipeline_group_by_list() {
+    let src = r#"
+server { get "/test" {
+  let grouped = [1, 2, 3, 4, 5]
+    |> group_by(x => x % 2)
+  return grouped.get_key("0").len() * 10 + grouped.get_key("1").len()
+} }
+"#;
+    let val = run_route(src).unwrap();
+    assert_eq!(val.as_number(), Some(23.0));
+}
+
+#[test]
+fn list_stream_pipe_filter_map_group_by() {
+    let src = r#"
+server { get "/test" {
+  let rows = [["alpha", 1], ["beta", 2], ["alpha", 3]]
+  let grouped = rows.stream()
+    |> filter(row => row[1] != 2)
+    |> group_by(row => row[0])
+
+  return grouped.get_key("alpha").len()
+} }
+"#;
+    let val = run_route(src).unwrap();
+    assert_eq!(val.as_number(), Some(2.0));
+}
+
+#[test]
 fn lambda_captures_closure() {
     // Lambda should capture variables from enclosing scope
     let nums = eval_list(

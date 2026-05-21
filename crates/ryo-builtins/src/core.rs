@@ -122,6 +122,16 @@ pub fn call(b: Builtin, args: &[Value]) -> Option<Result<Value, String>> {
                 Err(e) => Some(Err(e)),
             }
         }
+
+        Builtin::Drop => {
+            if let Some(b) = args.first().and_then(|v| v.as_bytes_buf()) {
+                std::mem::drop(b.to_owned());
+            } else {
+                return Some(Err("drop() expects a bytes buffer".into()));
+            }
+
+            Some(Ok(Value::null()))
+        }
         _ => None,
     }
 }
@@ -186,7 +196,19 @@ fn call_range(args: &[Value]) -> Option<Result<Value, String>> {
         _ => unreachable!(),
     };
 
-    let mut out = Vec::new();
+    // Pre-calculate exact capacity to avoid Vec reallocations.
+    let capacity = if step > 0 && end > start {
+        let delta = (end - start) as u64;
+        let s = step as u64;
+        ((delta + s - 1) / s) as usize
+    } else if step < 0 && start > end {
+        let delta = (start - end) as u64;
+        let s = (-step) as u64;
+        ((delta + s - 1) / s) as usize
+    } else {
+        0
+    };
+    let mut out = Vec::with_capacity(capacity);
     if step > 0 {
         let mut i = start;
         while i < end {
@@ -201,5 +223,7 @@ fn call_range(args: &[Value]) -> Option<Result<Value, String>> {
         }
     }
 
-    Some(Ok(Value::list(out)))
+    // list_no_gc is safe here: range() only produces Value::number items,
+    // which are never heap values — no gc_children scan needed.
+    Some(Ok(Value::list_no_gc(out)))
 }

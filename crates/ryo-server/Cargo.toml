@@ -7,6 +7,7 @@ edition.workspace = true
 ryo-core = { path = "../ryo-core" }
 ryo-compiler = { path = "../ryo-compiler" }
 ryo-value = { path = "../ryo-value" }
+ryo-jit = { path = "../ryo-jit" }
 ryo-runtime = { path = "../ryo-runtime" }
 ryo-builtins = { path = "../ryo-builtins" }
 ryo-db = { path = "../ryo-db" }
@@ -33,3 +34,9 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 url = { workspace = true }
 tempfile = { workspace = true }
+rustc-hash = { workspace = true }
+
+[features]
+trace = ["ryo-runtime/trace"]
+profiling = ["ryo-db/profiling"]
+no-gc = ["ryo-value/no-gc", "ryo-runtime/no-gc", "ryo-builtins/no-gc"]

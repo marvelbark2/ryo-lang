@@ -84,6 +84,9 @@ pub async fn handle_raw_prebuilt_connection(
                 return;
             };
 
+            #[cfg(feature = "profiling")]
+            let _pt_write = std::time::Instant::now();
+
             let now_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
@@ -101,6 +104,21 @@ pub async fn handle_raw_prebuilt_connection(
 
             if stream.write_all(&response_buf).await.is_err() {
                 return;
+            }
+
+            #[cfg(feature = "profiling")]
+            {
+                let write_ns = _pt_write.elapsed().as_nanos() as u64;
+                let req_str = std::str::from_utf8(first_line).unwrap_or("?");
+                let mut req_parts = req_str.splitn(3, ' ');
+                let method = req_parts.next().unwrap_or("?");
+                let path = req_parts.next().unwrap_or("?");
+                eprintln!(
+                    "[PROF] {method} {path} {} | total={:>5}  prebuilt_write={:>5}",
+                    prebuilt.status_code,
+                    crate::http::profiling::format_duration_ns(write_ns),
+                    crate::http::profiling::format_duration_ns(write_ns),
+                );
             }
 
             if end < fill {
@@ -295,7 +313,8 @@ pub async fn handle_streaming(
                     None,
                     None,
                 );
-                exec.execute_fn_with_args(&route.handler, &[req_val]).await
+                exec.execute_fn_with_owned_args(&route.handler, vec![req_val])
+                    .await
             } else {
                 exec.execute_fn(&route.handler).await
             };

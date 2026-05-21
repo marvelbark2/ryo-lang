@@ -1,6 +1,11 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+// Heap-profiling allocator — only active when compiled with --features memory-profiling
+#[cfg(feature = "memory-profiling")]
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -48,6 +53,12 @@ enum Commands {
         /// Start the admin server on the default admin port
         #[arg(long)]
         admin: bool,
+        /// Write a CPU flamegraph (.svg) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        cpu_profile: Option<PathBuf>,
+        /// Write a heap profile (.json) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        memory_profile: Option<PathBuf>,
     },
     /// Start in development mode (interpreter only, no JIT)
     Dev {
@@ -71,6 +82,12 @@ enum Commands {
         /// Start the admin server on the default admin port
         #[arg(long)]
         admin: bool,
+        /// Write a CPU flamegraph (.svg) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        cpu_profile: Option<PathBuf>,
+        /// Write a heap profile (.json) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        memory_profile: Option<PathBuf>,
     },
     /// Start app in background under the Ryo supervisor
     Up {
@@ -1109,7 +1126,7 @@ fn build_binary(
     output: Option<&str>,
 ) {
     use ryo::runtime::functions::build_registry;
-    use ryo::runtime::jit::aot;
+    use ryo_jit::aot;
 
     // Determine output path: -o flag, or stem of source file.
     let out_path = match output {
@@ -1293,7 +1310,7 @@ fn generate_entry_c(
     source: &str,
     imports_json: &str,
     prebuilt_json: &str,
-    compiled_routes: &[ryo::runtime::jit::aot::CompiledRoute],
+    compiled_routes: &[ryo_jit::aot::CompiledRoute],
 ) -> String {
     let mut c = String::new();
 
@@ -1485,6 +1502,8 @@ async fn main() {
             print_config,
             verbose,
             admin,
+            cpu_profile,
+            memory_profile,
         } => {
             let runtime_yaml = load_runtime_yaml(config.as_deref()).unwrap_or_else(|e| {
                 eprintln!("Runtime config error: {e}");
@@ -1532,7 +1551,87 @@ async fn main() {
                 });
             let mut serve_options = http_server::ServeOptions::for_cli(verbose, admin);
             serve_options.tls = tls_options;
+
+            // -- Start profilers before serving ------------------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            let _cpu_guard: Option<pprof::ProfilerGuard<'static>> = if cpu_profile.is_some() {
+                match pprof::ProfilerGuardBuilder::default()
+                    .frequency(1000)
+                    .blocklist(&["libc", "libgcc", "pthread", "vdso"])
+                    .build()
+                {
+                    Ok(g) => {
+                        eprintln!("[profiler] CPU sampling started at 1 kHz");
+                        Some(g)
+                    }
+                    Err(e) => {
+                        eprintln!("warning: failed to start CPU profiler: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(not(feature = "cpu-profiling"))]
+            if cpu_profile.is_some() {
+                eprintln!("error: --cpu-profile requires `cargo build --features cpu-profiling`");
+                std::process::exit(1);
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            let _dhat_profiler: Option<dhat::Profiler> = if memory_profile.is_some() {
+                eprintln!("[profiler] Heap profiling started");
+                Some(dhat::Profiler::new_heap())
+            } else {
+                None
+            };
+            #[cfg(not(feature = "memory-profiling"))]
+            if memory_profile.is_some() {
+                eprintln!(
+                    "error: --memory-profile requires `cargo build --features memory-profiling`"
+                );
+                std::process::exit(1);
+            }
+
             run_server(program, resolver, addr, true, serve_options).await;
+
+            // -- Write profiles after server shuts down ----------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            if let (Some(path), Some(guard)) = (cpu_profile.as_ref(), _cpu_guard) {
+                match guard.report().build() {
+                    Ok(report) => match std::fs::File::create(path) {
+                        Ok(file) => {
+                            if let Err(e) = report.flamegraph(file) {
+                                eprintln!("warning: failed to write CPU flamegraph: {e}");
+                            } else {
+                                eprintln!(
+                                    "[profiler] CPU flamegraph written to {}",
+                                    path.display()
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("warning: failed to create {}: {e}", path.display());
+                        }
+                    },
+                    Err(e) => eprintln!("warning: failed to build CPU profile report: {e}"),
+                }
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            if let (Some(path), Some(profiler)) = (memory_profile.as_ref(), _dhat_profiler) {
+                drop(profiler); // flushes dhat-heap.json
+                if path.as_os_str() != "dhat-heap.json" {
+                    if let Err(e) = std::fs::rename("dhat-heap.json", path) {
+                        eprintln!(
+                            "warning: failed to move heap profile to {}: {e}",
+                            path.display()
+                        );
+                    } else {
+                        eprintln!("[profiler] Heap profile written to {}", path.display());
+                    }
+                }
+            }
         }
         Commands::Dev {
             file,
@@ -1542,6 +1641,8 @@ async fn main() {
             print_config,
             verbose,
             admin,
+            cpu_profile,
+            memory_profile,
         } => {
             let runtime_yaml = load_runtime_yaml(config.as_deref()).unwrap_or_else(|e| {
                 eprintln!("Runtime config error: {e}");
@@ -1589,7 +1690,87 @@ async fn main() {
                 });
             let mut serve_options = http_server::ServeOptions::for_cli(verbose, admin);
             serve_options.tls = tls_options;
+
+            // -- Start profilers before serving ------------------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            let _cpu_guard: Option<pprof::ProfilerGuard<'static>> = if cpu_profile.is_some() {
+                match pprof::ProfilerGuardBuilder::default()
+                    .frequency(1000)
+                    .blocklist(&["libc", "libgcc", "pthread", "vdso"])
+                    .build()
+                {
+                    Ok(g) => {
+                        eprintln!("[profiler] CPU sampling started at 1 kHz");
+                        Some(g)
+                    }
+                    Err(e) => {
+                        eprintln!("warning: failed to start CPU profiler: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(not(feature = "cpu-profiling"))]
+            if cpu_profile.is_some() {
+                eprintln!("error: --cpu-profile requires `cargo build --features cpu-profiling`");
+                std::process::exit(1);
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            let _dhat_profiler: Option<dhat::Profiler> = if memory_profile.is_some() {
+                eprintln!("[profiler] Heap profiling started");
+                Some(dhat::Profiler::new_heap())
+            } else {
+                None
+            };
+            #[cfg(not(feature = "memory-profiling"))]
+            if memory_profile.is_some() {
+                eprintln!(
+                    "error: --memory-profile requires `cargo build --features memory-profiling`"
+                );
+                std::process::exit(1);
+            }
+
             run_server(program, resolver, addr, false, serve_options).await;
+
+            // -- Write profiles after server shuts down ----------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            if let (Some(path), Some(guard)) = (cpu_profile.as_ref(), _cpu_guard) {
+                match guard.report().build() {
+                    Ok(report) => match std::fs::File::create(path) {
+                        Ok(file) => {
+                            if let Err(e) = report.flamegraph(file) {
+                                eprintln!("warning: failed to write CPU flamegraph: {e}");
+                            } else {
+                                eprintln!(
+                                    "[profiler] CPU flamegraph written to {}",
+                                    path.display()
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("warning: failed to create {}: {e}", path.display());
+                        }
+                    },
+                    Err(e) => eprintln!("warning: failed to build CPU profile report: {e}"),
+                }
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            if let (Some(path), Some(profiler)) = (memory_profile.as_ref(), _dhat_profiler) {
+                drop(profiler); // flushes dhat-heap.json
+                if path.as_os_str() != "dhat-heap.json" {
+                    if let Err(e) = std::fs::rename("dhat-heap.json", path) {
+                        eprintln!(
+                            "warning: failed to move heap profile to {}: {e}",
+                            path.display()
+                        );
+                    } else {
+                        eprintln!("[profiler] Heap profile written to {}", path.display());
+                    }
+                }
+            }
         }
         Commands::Up {
             app,

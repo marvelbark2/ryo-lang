@@ -9,7 +9,9 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
+use criterion::{
+    BatchSize, BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main,
+};
 use hyper::HeaderMap;
 
 use ryo::{
@@ -19,11 +21,12 @@ use ryo::{
         exec::{Executor, PendingEvent, SendValue},
         functions::{FunctionRegistry, build_registry},
         gc,
-        jit::runtime_calls,
         value::{RcStr, RyoMap, Value},
     },
     server::{query::parse_query, routes::Router},
 };
+
+use ryo_jit::runtime_calls;
 
 const RUNTIME_SOURCE: &str = r#"
 fn add(a, b) {
@@ -217,6 +220,81 @@ fn bench_gc_values(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_gc_pauses(c: &mut Criterion) {
+    let mut group = c.benchmark_group("runtime/gc_pauses");
+
+    // Hot path: LOCAL_ALLOCS < GC_THRESHOLD → pure thread-local load, ~2 ns.
+    // This check runs after every request; keeping it noise-free is critical.
+    group.bench_function("collect_if_needed_noop", |b| {
+        b.iter(|| black_box(gc::collect_if_needed()));
+    });
+
+    // Pause scanning N already-dead weak entries (Arc freed before collection).
+    // Represents the common fast path: short-lived containers freed before GC fires.
+    for &n in &[64usize, 256, 1024] {
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(BenchmarkId::new("pause_dead_entries", n), &n, |b, &n| {
+            b.iter_batched(
+                || {
+                    let items: Vec<Value> = (0..n)
+                        .map(|_| Value::list(vec![Value::number(1.0)]))
+                        .collect();
+                    for v in &items {
+                        v.gc_promote();
+                    }
+                    drop(items); // Weaks in GEN0 are now dead
+                },
+                |_| black_box(gc::collect_cycles()),
+                BatchSize::SmallInput,
+            );
+        });
+    }
+
+    // Pause scanning N live non-cyclic survivors (all promoted to GEN1).
+    // Represents long-lived containers that survive every collection round.
+    for &n in &[64usize, 256, 1024] {
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(BenchmarkId::new("pause_live_survivors", n), &n, |b, &n| {
+            b.iter_batched(
+                || {
+                    let items: Vec<Value> = (0..n)
+                        .map(|_| Value::list(vec![Value::number(1.0)]))
+                        .collect();
+                    for v in &items {
+                        v.gc_promote();
+                    }
+                    items
+                },
+                |items| {
+                    let freed = black_box(gc::collect_cycles());
+                    drop(items);
+                    freed
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+
+    // Pause breaking N reference cycles (worst case: O(N) pointer-graph walk).
+    // Each cycle is a self-referential list — the minimal possible cycle.
+    for &n in &[16usize, 64, 256] {
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(BenchmarkId::new("pause_break_cycles", n), &n, |b, &n| {
+            b.iter_batched(
+                || {
+                    for _ in 0..n {
+                        make_list_cycle();
+                    }
+                },
+                |_| black_box(gc::collect_cycles()),
+                BatchSize::SmallInput,
+            );
+        });
+    }
+
+    group.finish();
+}
+
 fn bench_builtin_values(c: &mut Criterion) {
     let mut group = c.benchmark_group("runtime/builtins_values");
 
@@ -403,13 +481,28 @@ fn bench_requests(c: &mut Criterion) {
     headers.insert("content-type", "application/json".parse().unwrap());
     group.bench_function("headers_iterate_normalize", |b| {
         b.iter(|| {
-            let mut normalized = Vec::with_capacity(headers.len());
+            // Mirrors the production path in routing.rs: RyoMap + stack-buffer
+            // normalization (no per-header String alloc for names ≤ 64 bytes).
+            let mut map = RyoMap::with_capacity(headers.len());
             for (name, value) in headers.iter() {
-                if let Ok(value) = value.to_str() {
-                    normalized.push((name.as_str().replace('-', "_"), value.to_string()));
+                if let Ok(s) = value.to_str() {
+                    let name_bytes = name.as_str().as_bytes();
+                    let key: Arc<str> = if name_bytes.len() <= 64 {
+                        let mut key_buf = [0u8; 64];
+                        for (i, &b) in name_bytes.iter().enumerate() {
+                            key_buf[i] = if b == b'-' { b'_' } else { b };
+                        }
+                        // SAFETY: '-'→'_' preserves ASCII/UTF-8
+                        Arc::from(unsafe {
+                            std::str::from_utf8_unchecked(&key_buf[..name_bytes.len()])
+                        })
+                    } else {
+                        Arc::from(name.as_str().replace('-', "_").as_str())
+                    };
+                    map.insert(key, Value::str(s));
                 }
             }
-            black_box(normalized)
+            black_box(map)
         });
     });
 
@@ -605,10 +698,100 @@ fn bench_registry_and_resolver(c: &mut Criterion) {
     group.finish();
 }
 
+/// Ryo source that exercises the hot path seen in the profiler:
+///
+///   execute_block_collecting_emits          (parallel worker, iter.rs)
+///     → execute_user_fn / execute_user_fn_inner  (call.rs)
+///       → eval_expr pipeline expression          (eval.rs)
+///         → handle_pipeline_builtin / reduce     (eval.rs)
+///           → reduce_iterable_with_ops           (stream.rs)
+///             → call_lambda_inner / eval_expr    (stream.rs / eval.rs)
+///               → Env::get → Value::clone        (env.rs / value/mod.rs)
+///
+/// Two flavours:
+///  • pure_reduce — `execute_user_fn` calling `reduce_sum` directly.
+///    Isolates the `handle_pipeline_builtin → Value::clone` hot path.
+///  • parallel_reduce — route handler with `parallel { i => emit reduce_sum(...) }`.
+///    Exercises the full stack-trace path including `execute_block_collecting_emits`.
+const REDUCE_PIPELINE_SOURCE: &str = r#"
+fn reduce_sum(arr) {
+  return arr |> reduce((acc, x) => acc + x, 0)
+}
+
+server {
+  get "/par_reduce" {
+    let result = parallel(range(0, 4), limit: 4, keep_order: false) { i =>
+      emit reduce_sum(range(0, 64))
+    }
+    return json({ total: result })
+  }
+}
+"#;
+
+fn bench_reduce_pipeline(c: &mut Criterion) {
+    let prepared = prepare_runtime(REDUCE_PIPELINE_SOURCE);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("reduce pipeline benchmark runtime should build");
+
+    let reduce_sum_idx = prepared
+        .funcs
+        .get_index("reduce_sum")
+        .expect("reduce_sum function should exist in REDUCE_PIPELINE_SOURCE");
+
+    let par_reduce_route = prepared
+        .program
+        .server
+        .routes
+        .iter()
+        .find(|r| r.path == "/par_reduce")
+        .expect("/par_reduce route should exist in REDUCE_PIPELINE_SOURCE")
+        .handler
+        .clone();
+
+    let mut group = c.benchmark_group("runtime/reduce_pipeline");
+
+    // ── Pure reduce: execute_user_fn → handle_pipeline_builtin → Value::clone ──
+    for &n in &[16usize, 64, 256] {
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(BenchmarkId::new("pure_reduce", n), &n, |b, &n| {
+            b.iter(|| {
+                let mut exec = executor(&prepared);
+                runtime
+                    .block_on(exec.execute_user_fn(
+                        reduce_sum_idx,
+                        black_box(&[Value::list(
+                            (0..n).map(|i| Value::number(i as f64)).collect(),
+                        )]),
+                    ))
+                    .unwrap()
+            });
+        });
+    }
+
+    // ── Parallel reduce: full stack-trace path ────────────────────────────────
+    // parallel(range(0,4), limit:4) { i => emit reduce_sum(range(0,64)) }
+    // Each call spawns 4 blocking workers; each worker runs
+    // execute_block_collecting_emits → execute_user_fn → reduce → Value::clone.
+    group.throughput(Throughput::Elements(4 * 64));
+    group.bench_function("parallel_reduce_4x64", |b| {
+        b.iter(|| {
+            let mut exec = executor(&prepared);
+            runtime
+                .block_on(exec.execute_fn(black_box(&par_reduce_route)))
+                .unwrap()
+        });
+    });
+
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_values,
     bench_gc_values,
+    bench_gc_pauses,
     bench_builtin_values,
     bench_json_runtime,
     bench_executor,
@@ -617,5 +800,6 @@ criterion_group!(
     bench_event_bus,
     bench_jit_runtime_calls,
     bench_registry_and_resolver,
+    bench_reduce_pipeline,
 );
 criterion_main!(benches);

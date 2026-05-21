@@ -26,18 +26,32 @@ thread_local! {
 
 pub struct CancelScope {
     previous: Option<Arc<AtomicBool>>,
+    noop: bool,
 }
 
 pub fn enter_cancel_scope(flag: Option<Arc<AtomicBool>>) -> CancelScope {
+    // Fast path: if the incoming flag is None and TLS is already None, no state
+    // change is needed — skip all TLS operations entirely (saves ~4 TLS ops per call).
+    if flag.is_none() && CANCEL_FLAG.with(|cell| cell.borrow().is_none()) {
+        return CancelScope {
+            previous: None,
+            noop: true,
+        };
+    }
     let previous = CANCEL_FLAG.with(|cell| cell.replace(flag));
-    CancelScope { previous }
+    CancelScope {
+        previous,
+        noop: false,
+    }
 }
 
 impl Drop for CancelScope {
     fn drop(&mut self) {
-        CANCEL_FLAG.with(|cell| {
-            cell.replace(self.previous.take());
-        });
+        if !self.noop {
+            CANCEL_FLAG.with(|cell| {
+                cell.replace(self.previous.take());
+            });
+        }
     }
 }
 
@@ -331,8 +345,8 @@ define_builtins! {
             name: "reduce",
             arity: (2, 2),
             reserved: false,
-            doc: "**reduce**(fn, init) — Fold into single value.",
-            sig: "reduce(fn, init)",
+            doc: "**reduce**(init, fn) — Fold into single value.",
+            sig: "reduce(init, fn)",
             ret: "any",
         },
         Exists => {
@@ -425,6 +439,15 @@ define_builtins! {
             sig: "migrate(database, dir?)",
             ret: "null",
         },
+
+        Drop => {
+            name: "drop",
+            arity: (1, 1),
+            reserved: true,
+            doc: "**drop**(resource) — Drop a resource, e.g. database connection or WebSocket room.",
+            sig: "drop(resource)",
+            ret: "null",
+        },
     }
 }
 
@@ -455,6 +478,19 @@ fn is_prefixed_builtin(name: &str) -> bool {
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
+/// Dispatch a **synchronous** builtin call by name.
+///
+/// Only covers the pure/sync subset of builtins (Range, Json, Math, etc.).
+/// Returns `None` if the name is not a known sync builtin.
+///
+/// This is a plain (non-async) function, so calling it from an async context
+/// does NOT embed a large async state machine in the caller's future.
+#[inline]
+pub fn call_builtin_sync(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
+    let b = Builtin::from_name(name)?;
+    core::call(b, args)
+}
+
 /// Dispatch a builtin call by name. Returns `None` if the name is not a builtin.
 pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     // Try named builtins first.
@@ -475,7 +511,7 @@ pub async fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, St
                 let resp = ryo_value::value::Response {
                     status,
                     body: body_str,
-                    content_type: "application/json".to_owned(),
+                    content_type: std::borrow::Cow::Borrowed("application/json"),
                     redirect_location: None,
                 };
                 Some(Ok(Value::response(resp)))

@@ -63,7 +63,7 @@ pub async fn value_to_immediate(v: Value) -> ImmediateResponse {
     let kind = v.kind();
     match kind {
         ValueKind::Response(r) => {
-            let ct = if r.content_type.as_str() == "application/json" {
+            let ct = if r.content_type == "application/json" {
                 "application/json; charset=utf-8"
             } else {
                 "text/plain; charset=utf-8"
@@ -152,12 +152,41 @@ pub async fn normalize_value_to_http(
 ) -> Response<HttpBody> {
     // Inspect kind first, then drop the borrow before arms that need ownership.
     let kind = v.kind();
+    #[cfg(feature = "trace")]
+    {
+        let kind_label = match &kind {
+            ValueKind::Response(r) => {
+                if r.redirect_location.is_some() { "Response(redirect)" }
+                else if r.content_type == "application/json" { "Response(json)" }
+                else { "Response(text)" }
+            }
+            ValueKind::Null => "Null",
+            ValueKind::Str(_) => "Str",
+            ValueKind::Bool(_) => "Bool",
+            ValueKind::Number(_) => "Number",
+            ValueKind::Html(_) => "Html",
+            ValueKind::Map(_) => "Map",
+            ValueKind::List(_) => "List",
+            ValueKind::StructInstance(_) => "Struct",
+            ValueKind::Stream(_) => "Stream",
+            ValueKind::LazyStream(_) => "LazyStream",
+            ValueKind::Lambda(_) => "Lambda",
+            ValueKind::Module(_) => "Module",
+            ValueKind::Resource(_) => "Resource",
+            ValueKind::Store(_) => "Store",
+            ValueKind::ShellResult(_) => "ShellResult",
+            ValueKind::Bytes(_) => "Bytes",
+            ValueKind::Upload(_) => "Upload",
+            ValueKind::Duration(_) => "Duration",
+        };
+        eprintln!("[TRACE][NORM  ] normalize_value_to_http: kind={}", kind_label);
+    }
     match kind {
         ValueKind::Response(r) => {
             let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::OK);
             if let Some(location) = r.redirect_location.as_ref() {
                 redirect_response(location)
-            } else if r.content_type.as_str() == "application/json" {
+            } else if r.content_type == "application/json" {
                 json_body(status, &r.body)
             } else {
                 text_response(status, &r.body)

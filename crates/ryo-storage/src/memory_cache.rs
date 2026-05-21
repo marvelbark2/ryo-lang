@@ -82,8 +82,8 @@ impl PartialEq for CacheKey {
         if let (Some(a), Some(b)) = (left.as_str_val(), right.as_str_val()) {
             return a == b;
         }
-        if let (Some(a), Some(b)) = (left.as_bytes_val(), right.as_bytes_val()) {
-            return a == b;
+        if let (Some(a), Some(b)) = (left.as_bytes_buf(), right.as_bytes_buf()) {
+            return *a == *b;
         }
 
         left.to_bits() == right.to_bits()
@@ -120,7 +120,7 @@ impl Hash for CacheKey {
             text.hash(state);
             return;
         }
-        if let Some(bytes) = key.as_bytes_val() {
+        if let Some(bytes) = key.as_bytes_buf() {
             16u8.hash(state);
             bytes.hash(state);
             return;

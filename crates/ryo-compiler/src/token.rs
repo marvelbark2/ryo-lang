@@ -213,6 +213,7 @@ impl TokenKind {
             TokenKind::KwShell => Some("shell"),
             TokenKind::KwSh => Some("sh"),
             TokenKind::KwResource => Some("resource"),
+            TokenKind::KwStream => Some("stream"),
             TokenKind::KwEmit => Some("emit"),
             _ => None,
         }

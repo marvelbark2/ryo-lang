@@ -7,6 +7,7 @@ edition.workspace = true
 ryo-value = { path = "../ryo-value" }
 ryo-db = { path = "../ryo-db" }
 ryo-mail = { path = "../ryo-mail" }
+bytes = { workspace = true }
 tokio = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
@@ -26,3 +27,8 @@ reqwest = { workspace = true }
 ryu = { workspace = true }
 memchr = { workspace = true }
 ryo-compiler = { path = "../ryo-compiler" }
+
+memmap2 = { workspace = true }
+
+[features]
+no-gc = ["ryo-value/no-gc"]

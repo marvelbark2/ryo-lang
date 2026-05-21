@@ -1,5 +1,5 @@
 use base64::{Engine as _, engine::general_purpose};
-use ryo_value::value::Value;
+use ryo_value::value::{RyoBytes, Value};
 
 pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
@@ -84,7 +84,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::str(hex::encode(b))))
+            Some(Ok(Value::str(hex::encode(b.as_ref()))))
         }
 
         // __bytes_to_b64(b) → str  (standard Base64)
@@ -93,7 +93,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::str(general_purpose::STANDARD.encode(b))))
+            Some(Ok(Value::str(general_purpose::STANDARD.encode(b.as_ref()))))
         }
 
         // __bytes_to_b64url(b) → str  (URL-safe, no padding)
@@ -102,7 +102,9 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::str(general_purpose::URL_SAFE_NO_PAD.encode(b))))
+            Some(Ok(Value::str(
+                general_purpose::URL_SAFE_NO_PAD.encode(b.as_ref()),
+            )))
         }
 
         // __bytes_to_str(b) → str  (UTF-8 checked — errors if not valid UTF-8)
@@ -112,7 +114,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Err(e) => return Some(Err(e)),
             };
             Some(
-                std::str::from_utf8(b)
+                std::str::from_utf8(b.as_ref())
                     .map(|s| Value::str(s))
                     .map_err(|e| format!("bytes.to_str: not valid UTF-8: {e}")),
             )
@@ -163,7 +165,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         // __bytes_slice(b, start, end?) → bytes
         // Negative indices count from the end. end defaults to len.
         "__bytes_slice" => {
-            let b = match get_bytes(args, 0, "__bytes_slice") {
+            let b = match get_bytes_buf(args, 0, "__bytes_slice") {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
@@ -183,7 +185,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             let end = clamp_index(end, len);
             let end = end.max(start);
 
-            Some(Ok(Value::bytes(b[start..end].to_vec())))
+            Some(Ok(Value::bytes(b.slice(start..end))))
         }
 
         // __bytes_concat(a, b) → bytes
@@ -197,7 +199,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Err(e) => return Some(Err(e)),
             };
             let mut out = a;
-            out.extend_from_slice(b);
+            out.extend_from_slice(b.as_ref());
             Some(Ok(Value::bytes(out)))
         }
 
@@ -240,7 +242,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::bool_(b.starts_with(prefix))))
+            Some(Ok(Value::bool_(b.starts_with(prefix.as_ref()))))
         }
 
         // __bytes_ends_with(b, suffix) → bool
@@ -253,7 +255,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::bool_(b.ends_with(suffix))))
+            Some(Ok(Value::bool_(b.ends_with(suffix.as_ref()))))
         }
 
         // __bytes_copy_of(b) → bytes  (explicit copy — useful when you want a fresh allocation)
@@ -262,7 +264,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(Value::bytes(b.to_vec())))
+            Some(Ok(Value::bytes_copy(b.as_ref())))
         }
 
         _ => None,
@@ -281,8 +283,12 @@ fn get_str(args: &[Value], idx: usize, fn_name: &str) -> Result<String, String> 
     }
 }
 
-fn get_bytes<'a>(args: &'a [Value], idx: usize, fn_name: &str) -> Result<&'a [u8], String> {
-    match args.get(idx).and_then(|v| v.as_bytes_val()) {
+fn get_bytes<'a>(args: &'a [Value], idx: usize, fn_name: &str) -> Result<&'a RyoBytes, String> {
+    get_bytes_buf(args, idx, fn_name)
+}
+
+fn get_bytes_buf<'a>(args: &'a [Value], idx: usize, fn_name: &str) -> Result<&'a RyoBytes, String> {
+    match args.get(idx).and_then(|v| v.as_bytes_buf()) {
         Some(b) => Ok(b),
         None => Err(format!("{fn_name}: argument {idx} must be a bytes value")),
     }
@@ -315,13 +321,13 @@ pub fn cast(args: &[Value]) -> Option<Result<Value, String>> {
     };
 
     // bytes → identity copy
-    if let Some(b) = v.as_bytes_val() {
-        return Some(Ok(Value::bytes(b.to_vec())));
+    if v.as_bytes_buf().is_some() {
+        return Some(Ok(v.clone()));
     }
 
     // str → UTF-8 bytes
     if let Some(s) = v.as_str_val() {
-        return Some(Ok(Value::bytes(s.as_bytes().to_vec())));
+        return Some(Ok(Value::bytes_copy(s.as_bytes())));
     }
 
     // number → zero-filled buffer of that length

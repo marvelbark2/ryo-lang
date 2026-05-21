@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ryo_compiler::ast::Program;
-use ryo_value::value::Value;
+use ryo_value::value::{RyoMap, Value};
 
 pub const MAX_INPUT_STR_LEN: usize = 64 * 1024;
 pub const MAX_INPUT_ARRAY_LEN: usize = 10_000;
@@ -30,9 +30,9 @@ pub fn coerce_value_against_type_decl(
         return None;
     };
 
-    let mut sanitized = std::collections::HashMap::new();
+    let mut sanitized = RyoMap::with_capacity(map.len());
     for (key, value) in map.iter() {
-        sanitized.insert(key.clone(), value.clone());
+        sanitized.insert_new_value(key.clone(), value.clone());
     }
 
     for field in &type_decl.fields {
@@ -124,8 +124,8 @@ pub fn coerce_value_against_type_annotation(
             }
         }
         TypeAnnotation::Bytes => {
-            if let Some(bytes) = value.as_bytes_val() {
-                Some(Value::bytes(bytes.to_vec()))
+            if value.as_bytes_buf().is_some() {
+                Some(value.clone())
             } else {
                 push_type_mismatch(details, path, type_ann, value);
                 None
@@ -188,9 +188,9 @@ pub fn coerce_value_against_type_annotation(
                     );
                     return None;
                 }
-                let mut cloned = std::collections::HashMap::new();
+                let mut cloned = RyoMap::with_capacity(map.len());
                 for (key, value) in map.iter() {
-                    cloned.insert(key.clone(), value.clone());
+                    cloned.insert_new_value(key.clone(), value.clone());
                 }
                 Some(Value::map(cloned))
             } else {
@@ -307,7 +307,7 @@ pub fn validation_error_response(details: Vec<serde_json::Value>) -> Value {
     Value::response(ryo_value::value::Response {
         status: 400,
         body,
-        content_type: "application/json".into(),
+        content_type: std::borrow::Cow::Borrowed("application/json"),
         redirect_location: None,
     })
 }
@@ -322,7 +322,7 @@ pub fn internal_validation_error_response(type_name: &str) -> Value {
     Value::response(ryo_value::value::Response {
         status: 500,
         body,
-        content_type: "application/json".into(),
+        content_type: std::borrow::Cow::Borrowed("application/json"),
         redirect_location: None,
     })
 }
@@ -421,6 +421,7 @@ pub fn mw_decl_to_fn_expr(mw: &ryo_compiler::ast::MiddlewareDeclTop) -> ryo_comp
     ryo_compiler::ast::FnExpr {
         span: mw.span,
         params: vec![],
+        has_defer: ryo_compiler::ast::block_has_defer(&mw.body),
         body: mw.body.clone(),
         local_count: mw.local_count,
     }
@@ -430,6 +431,7 @@ pub fn provider_decl_to_fn_expr(p: &ryo_compiler::ast::ProviderDecl) -> ryo_comp
     ryo_compiler::ast::FnExpr {
         span: p.span,
         params: vec![],
+        has_defer: ryo_compiler::ast::block_has_defer(&p.body),
         body: p.body.clone(),
         local_count: p.local_count,
     }

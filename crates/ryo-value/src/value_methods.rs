@@ -12,159 +12,105 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 use crate::method::{self, BytesMethod, ListMethod, MapMethod, NumberMethod, StrMethod};
-use crate::value::{RyoMap, Value};
+use crate::value::{LazyOp, LazyStreamDef, RyoBytes, RyoMap, Value, ValueKind};
 use base64::{Engine as _, engine::general_purpose};
+use bytes::BytesMut;
 use memchr::{memchr, memchr_iter, memmem};
-use rustc_hash::FxHashMap;
-use std::sync::Arc;
-
-#[derive(Clone, Copy)]
-struct NumericAgg {
-    min: f64,
-    max: f64,
-    sum: f64,
-    count: u64,
-}
-
-impl NumericAgg {
-    #[inline]
-    fn new(value: f64) -> Self {
-        Self {
-            min: value,
-            max: value,
-            sum: value,
-            count: 1,
-        }
-    }
-
-    #[inline]
-    fn add(&mut self, value: f64) {
-        if value < self.min {
-            self.min = value;
-        }
-        if value > self.max {
-            self.max = value;
-        }
-        self.sum += value;
-        self.count += 1;
-    }
-}
-
-#[derive(Clone, Copy)]
-enum NumericParseMode {
-    Int,
-    Float,
-    FixedDecimal { scale: i64, output_scaled: bool },
-}
-
-struct DelimitedStatsOptions {
-    field_sep: u8,
-    record_sep: u8,
-    group_by: usize,
-    value_col: usize,
-    parse_mode: NumericParseMode,
-    strict: bool,
-    trim_cr: bool,
-    skip_header: bool,
-    groups_hint: usize,
-}
 
 /// Call `method` on `receiver` with the given `args`.
 ///
 /// Returns `Ok(value)` on success, `Err(message)` on failure.
 /// Mutating methods modify the receiver in place and return Null.
 pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Result<Value, String> {
-    // ── Mutating list methods (in-place) ────────────────────────────────
-    if let Some(m) = ListMethod::from_name(method_name) {
-        if m.is_mutating() {
-            // Use checked accessor: fails on frozen (server state) values
-            if let Some(check) = receiver.as_list_mut_checked() {
-                match check {
-                    Ok(mut list) => {
-                        let result = exec_list_mut(&mut list, m, args);
-                        if needs_gc_promotion_list(m, args) {
-                            drop(list);
-                            receiver.gc_promote();
-                        }
-                        return result;
-                    }
-                    Err(_frozen) => {
-                        return Err(format!(
-                            "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
-                        ));
-                    }
-                }
-            }
-        }
-    }
+    match receiver.kind() {
+        ValueKind::Bytes(b) => match BytesMethod::from_name(method_name) {
+            Some(m) => exec_bytes(receiver, &b, m, args),
+            None => Err(format!("No method '{method_name}' on Bytes")),
+        },
 
-    // ── Mutating map methods (in-place) ─────────────────────────────────
-    if let Some(m) = MapMethod::from_name(method_name) {
-        if m.is_mutating() {
-            // Use checked accessor: fails on frozen (server state) values
-            if let Some(check) = receiver.as_map_mut_checked() {
-                match check {
-                    Ok(mut map) => {
-                        let result = exec_map_mut(&mut map, m, args);
-                        if needs_gc_promotion_map(m, args) {
-                            drop(map);
-                            receiver.gc_promote();
-                        }
-                        return result;
-                    }
-                    Err(_frozen) => {
-                        return Err(format!(
-                            "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
-                        ));
-                    }
-                }
-            }
-        }
-    }
-
-    // ── String methods ──────────────────────────────────────────────────
-    if let Some(s) = receiver.as_str_val() {
-        return match StrMethod::from_name(method_name) {
+        ValueKind::Str(s) => match StrMethod::from_name(method_name) {
             Some(m) => exec_str(s, m, args),
             None => Err(format!("No method '{method_name}' on String")),
-        };
-    }
+        },
 
-    // ── List methods (read-only) ────────────────────────────────────────
-    if let Some(list) = receiver.as_list() {
-        return match ListMethod::from_name(method_name) {
-            Some(m) => exec_list(&list, m, args),
-            None => Err(format!("No method '{method_name}' on List")),
-        };
-    }
-
-    // ── Map methods (read-only) ─────────────────────────────────────────
-    if let Some(map) = receiver.as_map() {
-        return match MapMethod::from_name(method_name) {
-            Some(m) => exec_map(&map, m, args),
-            None => Err(format!("No method '{method_name}' on Map")),
-        };
-    }
-
-    // ── Number methods ──────────────────────────────────────────────────
-    if let Some(n) = receiver.as_number() {
-        return match NumberMethod::from_name(method_name) {
+        ValueKind::Number(n) => match NumberMethod::from_name(method_name) {
             Some(m) => exec_number(n, m, args),
             None => Err(format!("No method '{method_name}' on Number")),
-        };
-    }
+        },
 
-    // ── Bytes methods ────────────────────────────────────────────────────
-    if let Some(b) = receiver.as_bytes_val() {
-        return match BytesMethod::from_name(method_name) {
-            Some(m) => exec_bytes(b, m, args),
-            None => Err(format!("No method '{method_name}' on Bytes")),
-        };
-    }
+        ValueKind::Html(s) => match StrMethod::from_name(method_name) {
+            Some(m) => exec_str(s, m, args),
+            None => Err(format!("No method '{method_name}' on Html")),
+        },
 
-    Err(format!("No method '{method_name}' on value {:?}", receiver))
+        ValueKind::List(_) => {
+            // mutating path first
+            if let Some(m) = ListMethod::from_name(method_name) {
+                if m.is_mutating() {
+                    if let Some(check) = receiver.as_list_mut_checked() {
+                        return match check {
+                            Ok(mut list) => {
+                                let result = exec_list_mut(&mut list, m, args);
+                                if needs_gc_promotion_list(m, args) {
+                                    drop(list);
+                                    receiver.gc_promote();
+                                }
+                                result
+                            }
+                            Err(_frozen) => Err(format!(
+                                "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
+                            )),
+                        };
+                    }
+                }
+                // read-only path
+                let list = receiver.as_list().unwrap();
+                return exec_list(&list, m, args);
+            }
+            Err(format!("No method '{method_name}' on List"))
+        }
+
+        ValueKind::Map(_) => {
+            // mutating path first
+            if let Some(m) = MapMethod::from_name(method_name) {
+                if m.is_mutating() {
+                    if let Some(check) = receiver.as_map_mut_checked() {
+                        return match check {
+                            Ok(mut map) => {
+                                let result = exec_map_mut(&mut map, m, args);
+                                if needs_gc_promotion_map(m, args) {
+                                    drop(map);
+                                    receiver.gc_promote();
+                                }
+                                result
+                            }
+                            Err(_frozen) => Err(format!(
+                                "Cannot call '.{method_name}()': value belongs to immutable server state. Use a Store for mutable shared data"
+                            )),
+                        };
+                    }
+                }
+                // read-only path
+                let map = receiver.as_map().unwrap();
+                return exec_map(&map, m, args);
+            }
+            Err(format!("No method '{method_name}' on Map"))
+        }
+
+        ValueKind::StructInstance(inst) => {
+            // struct field access via map methods
+            match MapMethod::from_name(method_name) {
+                Some(m) => {
+                    let map = receiver.as_map().unwrap();
+                    exec_map(&map, m, args)
+                }
+                None => Err(format!("No method '{method_name}' on {}", inst.type_name)),
+            }
+        }
+
+        kind => Err(format!("No method '{method_name}' on {:?}", kind)),
+    }
 }
-
 // ─── GC promotion checks ───────────────────────────────────────────────────
 
 fn needs_gc_promotion_list(m: ListMethod, args: &[Value]) -> bool {
@@ -302,6 +248,10 @@ fn exec_list(list: &[Value], m: ListMethod, args: &[Value]) -> Result<Value, Str
             }
             Ok(Value::list(out))
         }
+        ListMethod::Stream => Ok(Value::lazy_stream(LazyStreamDef {
+            source: Value::list(list.to_vec()),
+            ops: Vec::new(),
+        })),
         ListMethod::Remove => {
             let out: Vec<Value> = list.iter().filter(|v| *v != &args[0]).cloned().collect();
             Ok(Value::list(out))
@@ -356,26 +306,16 @@ fn exec_map(map: &RyoMap, m: MapMethod, args: &[Value]) -> Result<Value, String>
     match m {
         MapMethod::Len => Ok(Value::number(map.len() as f64)),
         MapMethod::IsEmpty => Ok(Value::bool_(map.is_empty())),
-        MapMethod::Keys => Ok(Value::list(
-            map.keys()
-                .map(|k: &Arc<str>| Value::str(k.as_ref()))
-                .collect(),
-        )),
+        MapMethod::Keys => Ok(Value::list(map.keys().cloned().collect())),
         MapMethod::Values => Ok(Value::list(map.values().cloned().collect())),
-        MapMethod::Has => {
-            let key = require_str(m.name(), &args[0])?;
-            Ok(Value::bool_(map.contains_key(key)))
-        }
+        MapMethod::Has => Ok(Value::bool_(map.contains_value_key(&args[0]))),
         MapMethod::GetKey => {
-            let key = require_str(m.name(), &args[0])?;
             let default = args.get(1).cloned().unwrap_or(Value::null());
-            Ok(map.get(key).cloned().unwrap_or(default))
+            Ok(map.get_value(&args[0]).cloned().unwrap_or(default))
         }
         MapMethod::Entries => Ok(Value::list(
             map.iter()
-                .map(|(k, v): (&Arc<str>, &Value)| {
-                    Value::list(vec![Value::str(k.as_ref()), v.clone()])
-                })
+                .map(|(k, v)| Value::list(vec![k.clone(), v.clone()]))
                 .collect(),
         )),
         // Mutating variants handled by exec_map_mut; unreachable here.
@@ -393,13 +333,11 @@ fn exec_map_mut(map: &mut RyoMap, m: MapMethod, args: &[Value]) -> Result<Value,
     ck(m.name(), m.arity(), args)?;
     match m {
         MapMethod::Insert => {
-            let key = require_str(m.name(), &args[0])?;
-            map.insert(Arc::from(key), args[1].clone());
+            map.insert_value(args[0].clone(), args[1].clone());
             Ok(Value::null())
         }
         MapMethod::Remove => {
-            let key = require_str(m.name(), &args[0])?;
-            map.remove(key);
+            map.remove_value(&args[0]);
             Ok(Value::null())
         }
         _ => Err(format!("No mutating method '{}' on Map", m.name())),
@@ -425,7 +363,12 @@ fn exec_number(n: f64, m: NumberMethod, args: &[Value]) -> Result<Value, String>
 // Bytes method execution
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String> {
+fn exec_bytes(
+    receiver: &Value,
+    b: &RyoBytes,
+    m: BytesMethod,
+    args: &[Value],
+) -> Result<Value, String> {
     ck(m.name(), m.arity(), args)?;
     match m {
         BytesMethod::Len => Ok(Value::number(b.len() as f64)),
@@ -440,35 +383,38 @@ fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String>
             } else {
                 i as usize
             };
-            Ok(match b.get(idx) {
-                Some(&byte) => Value::number(byte as f64),
+            Ok(match b.byte_at(idx)? {
+                Some(byte) => Value::number(byte as f64),
                 None => Value::null(),
             })
         }
 
         BytesMethod::IndexOf => {
-            let start = if let Some(arg) = args.get(1) {
-                require_usize(m.name(), arg)?.min(b.len())
-            } else {
-                0
-            };
-            let haystack = &b[start..];
+            let start = args
+                .get(1)
+                .map(|arg| require_usize(m.name(), arg))
+                .transpose()?
+                .unwrap_or(0)
+                .min(b.len());
 
-            if let Some(byte) = args[0].as_number() {
-                if !byte.is_finite() || byte.fract() != 0.0 || !(0.0..=255.0).contains(&byte) {
-                    return Err(
-                        "index_of() expects a byte number in the range 0..255 or a bytes needle"
-                            .into(),
-                    );
+            let arg0 = &args[0];
+
+            // Fast byte path
+            if let Some(byte) = arg0.as_number() {
+                if byte.is_finite() && byte.fract() == 0.0 && (0.0..=255.0).contains(&byte) {
+                    return Ok(match b.index_of_byte(byte as u8, start)? {
+                        Some(pos) => Value::number(pos as f64),
+                        None => Value::null(),
+                    });
                 }
 
-                return Ok(match memchr(byte as u8, haystack) {
-                    Some(pos) => Value::number((start + pos) as f64),
-                    None => Value::null(),
-                });
+                return Err(
+                    "index_of() expects a byte number in the range 0..255 or a bytes needle".into(),
+                );
             }
 
-            let needle = args[0].as_bytes_val().ok_or_else(|| {
+            // Bytes needle path
+            let needle = arg0.as_bytes_buf().ok_or_else(|| {
                 "index_of() expects a byte number in the range 0..255 or a bytes needle".to_string()
             })?;
 
@@ -476,18 +422,10 @@ fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String>
                 return Ok(Value::number(start as f64));
             }
 
-            Ok(match memmem::find(haystack, needle) {
-                Some(pos) => Value::number((start + pos) as f64),
+            Ok(match b.index_of_bytes(needle.as_ref(), start)? {
+                Some(pos) => Value::number(pos as f64),
                 None => Value::null(),
             })
-        }
-
-        BytesMethod::DelimitedStats => {
-            let options = args[0]
-                .as_map()
-                .ok_or_else(|| "delimited_stats() expects an options map".to_string())?;
-            let options = parse_delimited_stats_options(m.name(), &options)?;
-            delimited_stats(b, &options)
         }
 
         BytesMethod::Slice => {
@@ -498,37 +436,48 @@ fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String>
                 .and_then(|v| v.as_number())
                 .map(|n| n as isize)
                 .unwrap_or(len);
+
             let start = clamp_idx(start, len);
             let end = clamp_idx(end, len).max(start);
-            Ok(Value::bytes(b[start..end].to_vec()))
+
+            let sliced = b.slice(start..end);
+
+            let val = Value::bytes(sliced);
+
+            Ok(val)
         }
 
         BytesMethod::Concat => {
             let other = args[0]
-                .as_bytes_val()
+                .as_bytes_buf()
                 .ok_or_else(|| "concat() expects a bytes argument".to_string())?;
-            let mut out = b.to_vec();
-            out.extend_from_slice(other);
+
+            let mut buf = BytesMut::with_capacity(b.len() + 1);
+
+            buf.extend_from_slice(b.as_ref());
+            buf.extend_from_slice(other.as_ref());
+
+            let out = buf.freeze();
             Ok(Value::bytes(out))
         }
 
         BytesMethod::StartsWith => {
             let prefix = args[0]
-                .as_bytes_val()
+                .as_bytes_buf()
                 .ok_or_else(|| "starts_with() expects a bytes argument".to_string())?;
-            Ok(Value::bool_(b.starts_with(prefix)))
+            Ok(Value::bool_(b.starts_with(prefix.as_ref())))
         }
 
         BytesMethod::EndsWith => {
             let suffix = args[0]
-                .as_bytes_val()
+                .as_bytes_buf()
                 .ok_or_else(|| "ends_with() expects a bytes argument".to_string())?;
-            Ok(Value::bool_(b.ends_with(suffix)))
+            Ok(Value::bool_(b.ends_with(suffix.as_ref())))
         }
 
         BytesMethod::Eq => {
             let other = args[0]
-                .as_bytes_val()
+                .as_bytes_buf()
                 .ok_or_else(|| "eq() expects a bytes argument".to_string())?;
             if b.len() != other.len() {
                 return Ok(Value::bool_(false));
@@ -547,13 +496,445 @@ fn exec_bytes(b: &[u8], m: BytesMethod, args: &[Value]) -> Result<Value, String>
 
         BytesMethod::ToB64Url => Ok(Value::str(general_purpose::URL_SAFE_NO_PAD.encode(b))),
 
-        BytesMethod::ToStr => std::str::from_utf8(b)
-            .map(|s| Value::str(s))
-            .map_err(|e| format!("to_str(): not valid UTF-8: {e}")),
+        BytesMethod::ToStr => {
+            let start = if let Some(arg) = args.get(0) {
+                require_usize(m.name(), arg)?.min(b.len())
+            } else {
+                0
+            };
+
+            let end = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(b.len())
+            } else {
+                b.len()
+            };
+
+            if start > end {
+                return Ok(Value::str(""));
+            }
+
+            let decoded = b.with_window(start..end, |window| {
+                std::str::from_utf8(window).map(str::to_owned)
+            })?;
+            match decoded {
+                Ok(s) => Ok(Value::str(s)),
+                Err(_) => Err("Invalid UTF-8 sequence in bytes".into()),
+            }
+        }
 
         BytesMethod::ToList => Ok(Value::list(
             b.iter().map(|&byte| Value::number(byte as f64)).collect(),
         )),
+
+        BytesMethod::ToFixedDecimal => {
+            let (start, end, scale_arg) = match args.len() {
+                1 => (0, b.len(), &args[0]),
+                3 => {
+                    let start = require_usize(m.name(), &args[0])?.min(b.len());
+                    let end = require_usize(m.name(), &args[1])?.min(b.len());
+                    (start, end, &args[2])
+                }
+                _ => {
+                    return Err("to_fixed_decimal() expects scale or start, end, scale".into());
+                }
+            };
+
+            if start > end {
+                return Ok(Value::null());
+            }
+
+            let scale = require_i64(m.name(), "scale", scale_arg)?;
+            if scale <= 0 {
+                return Err("to_fixed_decimal(): scale must be greater than zero".into());
+            }
+
+            Ok(
+                match b.with_window(start..end, |window| {
+                    to_fixed_decimal(window, 0, window.len(), scale as u32)
+                })? {
+                    Some(value) => Value::number(value as f64 / POW10[scale as usize] as f64),
+                    None => Value::null(),
+                },
+            )
+        }
+
+        BytesMethod::Split => {
+            let delim = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "split() expects a bytes argument".to_string())?;
+            if delim.is_empty() {
+                return Err("split() delimiter cannot be empty".into());
+            }
+            let mut out = Vec::new();
+            let mut start = 0usize;
+            for pos in memmem::find_iter(b, delim.as_ref()) {
+                out.push(Value::bytes(b.slice(start..pos)));
+                start = pos + delim.len();
+            }
+            out.push(Value::bytes(b.slice(start..b.len())));
+            Ok(Value::list(out))
+        }
+
+        BytesMethod::IndexOfAny => {
+            let needles = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "index_of_any() expects a bytes argument".to_string())?;
+            if needles.is_empty() {
+                return Err("index_of_any() needles cannot be empty".into());
+            }
+
+            let start = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(b.len())
+            } else {
+                0
+            };
+
+            let hay = &b[start..];
+
+            let found = match needles.len() {
+                1 => memchr::memchr(needles[0], hay),
+                2 => memchr::memchr2(needles[0], needles[1], hay),
+                3 => memchr::memchr3(needles[0], needles[1], needles[2], hay),
+                _ => {
+                    let mut table = [false; 256];
+                    for &n in needles.iter() {
+                        table[n as usize] = true;
+                    }
+                    hay.iter().position(|&x| table[x as usize])
+                }
+            };
+
+            Ok(match found {
+                Some(pos) => Value::number((start + pos) as f64),
+                None => Value::null(),
+            })
+        }
+
+        BytesMethod::FindByte => {
+            // returns all indexes of the given byte in the bytes value
+            let byte = require_byte(m.name(), &args[0])?;
+            let start = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(b.len())
+            } else {
+                0
+            };
+            let haystack = &b[start..];
+            let out = memchr_iter(byte, haystack)
+                .map(|pos| Value::number((start + pos) as f64))
+                .collect();
+            Ok(Value::list(out))
+        }
+        BytesMethod::ToInt => {
+            let len = b.len();
+            let start = if let Some(arg) = args.get(0) {
+                require_usize(m.name(), arg)?.min(len)
+            } else {
+                0
+            };
+            let end = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(len)
+            } else {
+                len
+            };
+            if start >= end {
+                return Ok(Value::null());
+            }
+            let parsed = b.with_window(start..end, |slice| {
+                let (neg, digits) = match slice.first() {
+                    Some(b'-') => (true, &slice[1..]),
+                    Some(b'+') => (false, &slice[1..]),
+                    _ => (false, slice),
+                };
+                if digits.is_empty() {
+                    return None;
+                }
+                let mut val: i64 = 0;
+                for &c in digits {
+                    let d = (c.wrapping_sub(b'0')) as i64;
+                    if d > 9 {
+                        return None;
+                    }
+                    val = val.checked_mul(10).and_then(|v| v.checked_add(d))?;
+                }
+                Some(if neg { val.wrapping_neg() } else { val })
+            })?;
+            Ok(match parsed {
+                Some(value) => Value::number(value as f64),
+                None => Value::null(),
+            })
+        }
+
+        BytesMethod::ToFloat => {
+            let len = b.len();
+            let start = if let Some(arg) = args.get(0) {
+                require_usize(m.name(), arg)?.min(len)
+            } else {
+                0
+            };
+            let end = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(len)
+            } else {
+                len
+            };
+            if start >= end {
+                return Ok(Value::null());
+            }
+            let parsed = b.with_window(start..end, |slice| {
+                std::str::from_utf8(slice)
+                    .ok()
+                    .and_then(|s| s.parse::<f64>().ok())
+            })?;
+            match parsed {
+                Some(f) if f.is_finite() => Ok(Value::number(f)),
+                _ => Ok(Value::null()),
+            }
+        }
+
+        BytesMethod::CopyTo => {
+            // copy_to(dest, dest_offset?, src_start?, src_end?)
+            // Copies self[src_start..src_end] into a mutable clone of dest at dest_offset.
+            // Returns the number of bytes written.
+            // NOTE: dest is an Arc<Bytes> in the value layer; the write goes into a local
+            // BytesMut copy. Full in-place mutation requires a dedicated mutable-bytes type.
+            let dest = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "copy_to() expects a bytes argument for dest".to_string())?;
+            let dest_len = dest.len();
+            let dest_offset = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(dest_len)
+            } else {
+                0
+            };
+            let src_len = b.len();
+            let src_start = if let Some(arg) = args.get(2) {
+                require_usize(m.name(), arg)?.min(src_len)
+            } else {
+                0
+            };
+            let src_end = if let Some(arg) = args.get(3) {
+                require_usize(m.name(), arg)?.min(src_len)
+            } else {
+                src_len
+            };
+            let src_end = src_end.max(src_start);
+            let src_slice = &b[src_start..src_end];
+            let write_len = src_slice.len().min(dest_len.saturating_sub(dest_offset));
+            let mut buf = BytesMut::from(dest.as_ref());
+            buf[dest_offset..dest_offset + write_len].copy_from_slice(&src_slice[..write_len]);
+            Ok(Value::number(write_len as f64))
+        }
+
+        BytesMethod::EqWindow => {
+            // eq_window(other, start, end) — compare b[start..end] against other bytes
+            let other = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "eq_window() expects a bytes argument for other".to_string())?;
+            let len = b.len();
+            let start = require_usize(m.name(), &args[1])?.min(len);
+            let end = require_usize(m.name(), &args[2])?.min(len).max(start);
+            Ok(Value::bool_(&b[start..end] == other.as_ref()))
+        }
+
+        BytesMethod::NextLine => {
+            // next_line(start) → [line_start, line_end, next_start] | null
+            // line_end excludes the \n (and the \r of CRLF). next_start points past the \n.
+            // Returns null when start >= buffer length (EOF).
+            let len = b.len();
+            let start = require_usize(m.name(), &args[0])?;
+            if start >= len {
+                return Ok(Value::null());
+            }
+            match b.index_of_byte(b'\n', start)? {
+                Some(nl_pos) => {
+                    let line_end = if nl_pos > start && b.byte_at(nl_pos - 1)? == Some(b'\r') {
+                        nl_pos - 1
+                    } else {
+                        nl_pos
+                    };
+                    Ok(Value::list(vec![
+                        Value::number(start as f64),
+                        Value::number(line_end as f64),
+                        Value::number((nl_pos + 1) as f64),
+                    ]))
+                }
+                None => {
+                    // Last line with no trailing newline
+                    Ok(Value::list(vec![
+                        Value::number(start as f64),
+                        Value::number(len as f64),
+                        Value::number(len as f64),
+                    ]))
+                }
+            }
+        }
+
+        BytesMethod::NextField => {
+            // next_field(delim, start) → [field_start, field_end, next_start] | null
+            // Returns null when start >= buffer length.
+            // When no delimiter is found the last field runs to end of buffer;
+            // next_start == len signals the caller to stop iterating.
+            let delim = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "next_field() expects a bytes argument for delim".to_string())?;
+            if delim.is_empty() {
+                return Err("next_field() delimiter cannot be empty".into());
+            }
+            let len = b.len();
+            let start = require_usize(m.name(), &args[1])?;
+            if start >= len {
+                return Ok(Value::null());
+            }
+            match memmem::find(&b[start..], delim.as_ref()) {
+                Some(rel) => {
+                    let field_end = start + rel;
+                    let next_start = field_end + delim.len();
+                    Ok(Value::list(vec![
+                        Value::number(start as f64),
+                        Value::number(field_end as f64),
+                        Value::number(next_start as f64),
+                    ]))
+                }
+                None => {
+                    // Last field — no delimiter found; runs to end of buffer
+                    Ok(Value::list(vec![
+                        Value::number(start as f64),
+                        Value::number(len as f64),
+                        Value::number(len as f64),
+                    ]))
+                }
+            }
+        }
+
+        BytesMethod::SplitOffsets => {
+            // split_offsets(delim, start?) → flat [s0,e0, s1,e1, ...] numbers
+            // Zero-allocation split: emits start/end offset pairs for every field.
+            let delim = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "split_offsets() expects a bytes argument for delim".to_string())?;
+            if delim.is_empty() {
+                return Err("split_offsets() delimiter cannot be empty".into());
+            }
+            let len = b.len();
+            let base = if let Some(arg) = args.get(1) {
+                require_usize(m.name(), arg)?.min(len)
+            } else {
+                0
+            };
+            let mut out = Vec::new();
+            let mut field_start = base;
+            for rel in memmem::find_iter(&b[base..], delim.as_ref()) {
+                let field_end = base + rel;
+                out.push(Value::number(field_start as f64));
+                out.push(Value::number(field_end as f64));
+                field_start = field_end + delim.len();
+            }
+            // Final field (may be empty if buffer ends with delimiter)
+            out.push(Value::number(field_start as f64));
+            out.push(Value::number(len as f64));
+            Ok(Value::list(out))
+        }
+
+        BytesMethod::NextDelim => {
+            // next_delim(needles, start) -> [idx, matched_byte] | null
+            // - needles: bytes of delimiter bytes to match (must be non-empty)
+            // - start: search start offset
+            //
+            // Example:
+            //   next_delim(bytes(";\n"), 100) -> [137, 59] or [144, 10] or null
+
+            let needles = args[0]
+                .as_bytes_buf()
+                .ok_or_else(|| "next_delim() expects a bytes argument for needles".to_string())?;
+            if needles.is_empty() {
+                return Err("next_delim() needles cannot be empty".into());
+            }
+
+            let len = b.len();
+            let start = require_usize(m.name(), &args[1])?;
+            if start >= len {
+                return Ok(Value::null());
+            }
+
+            let hay = &b[start..];
+
+            // Find relative position of first matching delimiter byte
+            let rel = match needles.len() {
+                1 => memchr::memchr(needles[0], hay),
+                2 => memchr::memchr2(needles[0], needles[1], hay),
+                3 => memchr::memchr3(needles[0], needles[1], needles[2], hay),
+                _ => {
+                    let mut table = [false; 256];
+                    for &n in needles.iter() {
+                        table[n as usize] = true;
+                    }
+                    hay.iter().position(|&x| table[x as usize])
+                }
+            };
+
+            match rel {
+                Some(r) => {
+                    let idx = start + r;
+                    let matched = b[idx];
+                    Ok(Value::list(vec![
+                        Value::number(idx as f64),
+                        Value::number(matched as f64),
+                    ]))
+                }
+                None => Ok(Value::null()),
+            }
+        }
+
+        BytesMethod::NextByte => {
+            // next_byte(byte, start) -> next_idx | null
+            let byte = require_byte(m.name(), &args[0])?;
+            let len = b.len();
+            let start = require_usize(m.name(), &args[1])?;
+            if start >= len {
+                return Ok(Value::null());
+            }
+
+            let vals = match b.index_of_byte(byte, start)? {
+                Some(line_end) => {
+                    let line_start = start;
+                    let next_start = line_end + 1;
+                    Value::list(vec![
+                        Value::number(line_start as f64),
+                        Value::number(line_end as f64),
+                        Value::number(next_start as f64),
+                    ])
+                }
+                None => {
+                    // Reached end of file without newline
+                    Value::null()
+                }
+            };
+
+            Ok(vals)
+        }
+
+        BytesMethod::Iter => {
+            // iter(byte?) → lazy_stream
+            //
+            // Without argument: yields every byte as a number, O(1) space.
+            // With argument:   encodes a FilterByte(needle) op so the for-in
+            //                  driver can use SIMD memchr to skip directly to
+            //                  each matching byte — O(n/W) per match, O(1) space.
+            let ops = if let Some(byte_arg) = args.first() {
+                let n = byte_arg
+                    .as_number()
+                    .ok_or_else(|| "iter() byte argument must be a number".to_string())?;
+                if n.fract() != 0.0 || !(0.0..=255.0).contains(&n) {
+                    return Err("iter() byte argument must be an integer in 0–255".into());
+                }
+                vec![LazyOp::SplitByte(n as u8)]
+            } else {
+                vec![]
+            };
+            Ok(Value::lazy_stream(LazyStreamDef {
+                source: receiver.clone(),
+                ops,
+            }))
+        }
     }
 }
 
@@ -588,322 +969,97 @@ fn require_byte(method: &str, val: &Value) -> Result<u8, String> {
     }
 }
 
-fn parse_delimited_stats_options(
-    method: &str,
-    options: &RyoMap,
-) -> Result<DelimitedStatsOptions, String> {
-    let field_sep = option_byte(method, options, "field_sep")?
-        .or(option_byte(method, options, "separator")?)
-        .ok_or_else(|| format!("{method}() requires field_sep"))?;
-    let record_sep = option_byte(method, options, "record_sep")?
-        .or(option_byte(method, options, "line_end")?)
-        .unwrap_or(b'\n');
-    let group_by = option_usize(method, options, "group_by")?
-        .or(option_usize(method, options, "key")?)
-        .unwrap_or(0);
-    let value_col = option_usize(method, options, "value")?
-        .or(option_usize(method, options, "value_col")?)
-        .unwrap_or(1);
-    let value_type = option_str(options, "value_type").unwrap_or("float");
-    let output_scaled = option_str(options, "output") == Some("scaled");
-    let parse_mode = match value_type {
-        "int" | "integer" => NumericParseMode::Int,
-        "float" | "number" => NumericParseMode::Float,
-        "fixed" | "fixed_decimal" | "decimal" => {
-            let scale = option_i64(method, options, "scale")?
-                .ok_or_else(|| format!("{method}(): fixed_decimal requires scale"))?;
-            if scale <= 0 {
-                return Err(format!("{method}(): scale must be greater than zero"));
-            }
-            NumericParseMode::FixedDecimal {
-                scale,
-                output_scaled,
-            }
-        }
-        other => {
-            return Err(format!(
-                "{method}(): value_type must be int, float, or fixed_decimal, got {other:?}"
-            ));
-        }
-    };
+const POW10: [i64; 19] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+];
 
-    Ok(DelimitedStatsOptions {
-        field_sep,
-        record_sep,
-        group_by,
-        value_col,
-        parse_mode,
-        strict: option_bool(options, "strict").unwrap_or(false),
-        trim_cr: option_bool(options, "trim_cr").unwrap_or(record_sep == b'\n'),
-        skip_header: option_bool(options, "skip_header").unwrap_or(false),
-        groups_hint: option_usize(method, options, "groups_hint")?.unwrap_or(1024),
-    })
-}
-
-fn delimited_stats(bytes: &[u8], options: &DelimitedStatsOptions) -> Result<Value, String> {
-    let mut stats: FxHashMap<Vec<u8>, NumericAgg> =
-        FxHashMap::with_capacity_and_hasher(options.groups_hint, Default::default());
-    let mut record_start = 0usize;
-    let mut record_index = 0usize;
-
-    for record_end in memchr_iter(options.record_sep, bytes).chain(std::iter::once(bytes.len())) {
-        if record_end > record_start {
-            let mut end = record_end;
-            if options.trim_cr && end > record_start && bytes[end - 1] == b'\r' {
-                end -= 1;
-            }
-            if !options.skip_header || record_index > 0 {
-                scan_delimited_record(&bytes[record_start..end], options, &mut stats)?;
-            }
-        }
-
-        record_index += 1;
-        record_start = record_end.saturating_add(1);
+#[inline]
+pub fn to_fixed_decimal(bytes: &[u8], start: usize, end: usize, scale: u32) -> Option<i64> {
+    // cheap sanity
+    if start >= end || (scale as usize) >= POW10.len() {
+        return None;
     }
 
-    let mut out = RyoMap::with_capacity(stats.len());
-    for (key, agg) in stats {
-        let key = String::from_utf8(key)
-            .map_err(|e| format!("delimited_stats(): group key is not valid UTF-8: {e}"))?;
+    let buf = &bytes[start..end]; // single bounds check
+    let mut i = 0;
+    let mut neg = false;
 
-        let mut entry = RyoMap::with_capacity(4);
-        entry.insert_new(Arc::<str>::from("min"), Value::number(agg.min));
-        entry.insert_new(Arc::<str>::from("max"), Value::number(agg.max));
-        entry.insert_new(Arc::<str>::from("sum"), Value::number(agg.sum));
-        entry.insert_new(Arc::<str>::from("count"), Value::number(agg.count as f64));
-
-        out.insert(Arc::<str>::from(key), Value::map(entry));
+    // sign
+    match buf.get(0)? {
+        b'-' => {
+            neg = true;
+            i = 1;
+        }
+        b'+' => {
+            i = 1;
+        }
+        _ => {}
+    }
+    if i == buf.len() {
+        return None;
     }
 
-    Ok(Value::map(out))
-}
-
-fn scan_delimited_record(
-    record: &[u8],
-    options: &DelimitedStatsOptions,
-    stats: &mut FxHashMap<Vec<u8>, NumericAgg>,
-) -> Result<(), String> {
-    let Some((key, value_bytes)) = select_delimited_fields(
-        record,
-        options.field_sep,
-        options.group_by,
-        options.value_col,
-    ) else {
-        return if options.strict {
-            Err("delimited_stats(): record is missing required fields".into())
-        } else {
-            Ok(())
-        };
+    // locate '.' only once
+    let dot_rel = memchr(b'.', &buf[i..]);
+    let (int_slice, frac_slice) = match dot_rel {
+        Some(pos) => (&buf[i..i + pos], &buf[i + pos + 1..]), // skip '.'
+        None => (&buf[i..], &buf[i..i]),                      // empty frac
     };
 
-    let Some(value) = parse_numeric_field(value_bytes, options.parse_mode) else {
-        return if options.strict {
-            Err("delimited_stats(): numeric field is invalid".into())
-        } else {
-            Ok(())
-        };
-    };
-
-    match stats.get_mut(key) {
-        Some(agg) => agg.add(value),
-        None => {
-            stats.insert(key.to_vec(), NumericAgg::new(value));
-        }
+    // ---------- parse integral part ----------
+    let mut int_val: i64 = 0;
+    for &c in int_slice {
+        let d = (c.wrapping_sub(b'0')) as i64;
+        if d > 9 {
+            return None;
+        } // non-digit
+        // checked_mul / add
+        int_val = int_val.checked_mul(10)?.checked_add(d)?;
     }
 
-    Ok(())
-}
-
-fn select_delimited_fields<'a>(
-    record: &'a [u8],
-    field_sep: u8,
-    group_by: usize,
-    value_col: usize,
-) -> Option<(&'a [u8], &'a [u8])> {
-    let mut group = None;
-    let mut value = None;
-    let mut field_index = 0usize;
-    let mut field_start = 0usize;
-
-    loop {
-        let field_end = memchr(field_sep, &record[field_start..])
-            .map(|pos| field_start + pos)
-            .unwrap_or(record.len());
-        let field = &record[field_start..field_end];
-
-        if field_index == group_by {
-            group = Some(field);
-        }
-        if field_index == value_col {
-            value = Some(field);
-        }
-        if group.is_some() && value.is_some() {
-            return Some((group?, value?));
-        }
-        if field_end == record.len() {
+    // ---------- parse fractional part ----------
+    let mut frac_val: i64 = 0;
+    let mut frac_len = 0u32;
+    for &c in frac_slice {
+        let d = (c.wrapping_sub(b'0')) as i64;
+        if d > 9 {
             return None;
         }
-
-        field_index += 1;
-        field_start = field_end + 1;
-    }
-}
-
-fn parse_numeric_field(bytes: &[u8], mode: NumericParseMode) -> Option<f64> {
-    let bytes = trim_ascii(bytes);
-    match mode {
-        NumericParseMode::Int => parse_ascii_i64(bytes).map(|n| n as f64),
-        NumericParseMode::Float => std::str::from_utf8(bytes).ok()?.parse::<f64>().ok(),
-        NumericParseMode::FixedDecimal {
-            scale,
-            output_scaled,
-        } => {
-            let scaled = parse_fixed_decimal_scaled(bytes, scale)?;
-            if output_scaled {
-                Some(scaled as f64)
-            } else {
-                Some(scaled as f64 / scale as f64)
-            }
-        }
-    }
-}
-
-fn parse_ascii_i64(bytes: &[u8]) -> Option<i64> {
-    if bytes.is_empty() {
-        return None;
-    }
-
-    let mut index = 0usize;
-    let mut negative = false;
-    if bytes[index] == b'-' {
-        negative = true;
-        index += 1;
-    } else if bytes[index] == b'+' {
-        index += 1;
-    }
-
-    let mut value = 0i64;
-    let mut saw_digit = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if !byte.is_ascii_digit() {
+        if frac_len == scale {
+            // too many digits → invalid
             return None;
         }
-        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
-        saw_digit = true;
-        index += 1;
+        frac_val = frac_val * 10 + d; // cannot overflow (≤1e18)
+        frac_len += 1;
     }
 
-    if !saw_digit {
-        return None;
+    // ---------- scale adjustment ----------
+    let scaled_int = int_val.checked_mul(POW10[scale as usize])?;
+    let frac_adjust = POW10[(scale - frac_len) as usize] * frac_val;
+    let mut total = scaled_int.checked_add(frac_adjust)?;
+
+    if neg {
+        total = -total;
     }
-    Some(if negative { -value } else { value })
-}
-
-fn parse_fixed_decimal_scaled(bytes: &[u8], scale: i64) -> Option<i64> {
-    if bytes.is_empty() {
-        return None;
-    }
-
-    let mut index = 0usize;
-    let mut negative = false;
-    if bytes[index] == b'-' {
-        negative = true;
-        index += 1;
-    } else if bytes[index] == b'+' {
-        index += 1;
-    }
-
-    let mut value = 0i64;
-    let mut frac_scale = 1i64;
-    let mut after_dot = false;
-    let mut saw_digit = false;
-
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'.' {
-            if after_dot {
-                return None;
-            }
-            after_dot = true;
-            index += 1;
-            continue;
-        }
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
-        if after_dot {
-            frac_scale = frac_scale.checked_mul(10)?;
-        }
-        saw_digit = true;
-        index += 1;
-    }
-
-    if !saw_digit {
-        return None;
-    }
-
-    let scaled = if frac_scale == scale {
-        value
-    } else if frac_scale < scale && scale % frac_scale == 0 {
-        value.checked_mul(scale / frac_scale)?
-    } else if frac_scale > scale && frac_scale % scale == 0 {
-        value / (frac_scale / scale)
-    } else {
-        return None;
-    };
-
-    Some(if negative { -scaled } else { scaled })
-}
-
-fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
-    while matches!(bytes.first(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
-        bytes = &bytes[1..];
-    }
-    while matches!(bytes.last(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
-        bytes = &bytes[..bytes.len() - 1];
-    }
-    bytes
-}
-
-fn option_value<'a>(options: &'a RyoMap, key: &str) -> Option<&'a Value> {
-    options.get(key)
-}
-
-fn option_str<'a>(options: &'a RyoMap, key: &str) -> Option<&'a str> {
-    option_value(options, key).and_then(Value::as_str_val)
-}
-
-fn option_bool(options: &RyoMap, key: &str) -> Option<bool> {
-    option_value(options, key).and_then(Value::as_bool)
-}
-
-fn option_byte(method: &str, options: &RyoMap, key: &str) -> Result<Option<u8>, String> {
-    option_value(options, key)
-        .map(|value| require_byte(method, value))
-        .transpose()
-}
-
-fn option_usize(method: &str, options: &RyoMap, key: &str) -> Result<Option<usize>, String> {
-    option_value(options, key)
-        .map(|value| require_non_negative_usize(method, key, value))
-        .transpose()
-}
-
-fn option_i64(method: &str, options: &RyoMap, key: &str) -> Result<Option<i64>, String> {
-    option_value(options, key)
-        .map(|value| require_i64(method, key, value))
-        .transpose()
-}
-
-fn require_non_negative_usize(method: &str, key: &str, val: &Value) -> Result<usize, String> {
-    match val.as_number() {
-        Some(n) if n.is_finite() && n.fract() == 0.0 && n >= 0.0 => Ok(n as usize),
-        _ => Err(format!(
-            "{method}(): option {key} must be a non-negative integer"
-        )),
-    }
+    Some(total)
 }
 
 fn require_i64(method: &str, key: &str, val: &Value) -> Result<i64, String> {

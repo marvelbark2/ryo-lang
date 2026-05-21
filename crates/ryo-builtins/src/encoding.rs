@@ -4,6 +4,12 @@ use ryo_value::value::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+fn map_key_to_string(key: &Value) -> String {
+    key.as_str_val()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.stringify())
+}
+
 pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match name {
         // ── Base64 standard ─────────────────────────────────────────────
@@ -368,7 +374,7 @@ fn ryo_to_json(v: &Value) -> serde_json::Value {
         ValueKind::Map(m) => {
             let obj: serde_json::Map<String, serde_json::Value> = m
                 .iter()
-                .map(|(k, v): (&Arc<str>, &Value)| (k.to_string(), ryo_to_json(v)))
+                .map(|(k, v)| (map_key_to_string(k), ryo_to_json(v)))
                 .collect();
             serde_json::Value::Object(obj)
         }

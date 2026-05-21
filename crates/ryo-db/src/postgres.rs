@@ -23,12 +23,23 @@ struct PgHandle {
     url: String,
 }
 
-/// Prepared statement handle: caches the SQL + column metadata.
-struct PgStmtHandle {
-    /// Keep the client alive for the lifetime of this prepared statement.
-    client: Arc<tokio_postgres::Client>,
-    stmt: Statement,
-    col_names: Arc<[RcStr]>,
+/// Prepared statement handle.
+///
+/// Direct `__pg_prepare()` statements keep their bound client alive inside the
+/// handle. Config-backed `database.prepare()` statements only memoize the
+/// target service + SQL so each worker resolves its own cached prepared
+/// statement instead of funneling all traffic through one shared connection.
+#[derive(Clone)]
+enum PgStmtHandle {
+    Direct {
+        client: Arc<tokio_postgres::Client>,
+        stmt: Statement,
+        col_names: Arc<[RcStr]>,
+    },
+    Config {
+        svc: Arc<ryo_value::config_registry::ConfigService>,
+        sql: Arc<str>,
+    },
 }
 
 /// Cursor: rows pre-fetched in one batch for streaming.
@@ -563,21 +574,32 @@ fn get_url(res: &ResourceDef) -> Result<String, String> {
     Ok(db.url.clone())
 }
 
-fn get_stmt_prepared(
+async fn get_stmt_prepared(
     res: &ResourceDef,
 ) -> Result<(Arc<tokio_postgres::Client>, Statement, Arc<[RcStr]>), String> {
-    let borrow = res.handle.lock().unwrap();
-    let any = borrow
-        .as_ref()
-        .ok_or_else(|| "Statement has been finalized".to_string())?;
-    let h = any
-        .downcast_ref::<PgStmtHandle>()
-        .ok_or_else(|| "Resource is not a PostgreSQL Statement".to_string())?;
-    Ok((
-        Arc::clone(&h.client),
-        h.stmt.clone(),
-        Arc::clone(&h.col_names),
-    ))
+    // The MutexGuard and any borrows derived from it are confined inside this
+    // block, so they are provably dropped before any `.await` point.  If they
+    // spanned the match below the async state machine would store the guard,
+    // making the future !Send and breaking `#[async_recursion]` callers.
+    let handle: PgStmtHandle = {
+        let borrow = res.handle.lock().unwrap();
+        let any = borrow
+            .as_ref()
+            .ok_or_else(|| "Statement has been finalized".to_string())?;
+        let h = any
+            .downcast_ref::<PgStmtHandle>()
+            .ok_or_else(|| "Resource is not a PostgreSQL Statement".to_string())?;
+        h.clone()
+    }; // MutexGuard dropped here — nothing !Send crosses an await point
+
+    match handle {
+        PgStmtHandle::Direct {
+            client,
+            stmt,
+            col_names,
+        } => Ok((client, stmt, col_names)),
+        PgStmtHandle::Config { svc, sql } => get_worker_prepared(svc.as_ref(), &sql).await,
+    }
 }
 
 /// Convert a postgres Row into a Ryo Value::map using pre-cached column names.
@@ -772,7 +794,7 @@ async fn pg_prepare(args: &[Value]) -> Result<Value, String> {
     Ok(Value::resource(ResourceDef {
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
-        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
+        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle::Direct {
             client,
             stmt,
             col_names,
@@ -800,15 +822,31 @@ async fn pg_run(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__pg_run() first arg must be a PgStatement resource")?;
+
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_run");
+
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (client, stmt, _col_names) = get_stmt_prepared(res)?;
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let (client, stmt, _col_names) = get_stmt_prepared(res).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
 
     let rows_affected = client
         .execute(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL execute error: {}", e))?;
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_pg();
+        _pt.emit();
+    }
 
     let mut result = RyoMap::with_capacity(1);
     result.insert_new(Arc::from("changes"), Value::number(rows_affected as f64));
@@ -823,19 +861,44 @@ async fn pg_get(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__pg_get() first arg must be a PgStatement resource")?;
+
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_get");
+
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (client, stmt, col_names) = get_stmt_prepared(res)?;
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let (client, stmt, col_names) = get_stmt_prepared(res).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
 
     let row = client
         .query_opt(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
     match row {
-        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
-        None => Ok(Value::null()),
+        Some(r) => {
+            let val = row_to_map(&r, col_names.as_ref());
+            #[cfg(feature = "profiling")]
+            {
+                _pt.mark_decode();
+                _pt.emit();
+            }
+            Ok(Value::map(val))
+        }
+        None => {
+            #[cfg(feature = "profiling")]
+            _pt.emit();
+            Ok(Value::null())
+        }
     }
 }
 
@@ -847,20 +910,39 @@ async fn pg_all(args: &[Value]) -> Result<Value, String> {
     let res = args[0]
         .as_resource()
         .ok_or("__pg_all() first arg must be a PgStatement resource")?;
+
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_all");
+
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (client, stmt, col_names) = get_stmt_prepared(res)?;
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let (client, stmt, col_names) = get_stmt_prepared(res).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
 
     let rows = client
         .query(&stmt, &param_refs)
         .await
         .map_err(|e| format!("PostgreSQL query error: {}", e))?;
 
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
     let values: Vec<Value> = rows
         .iter()
         .map(|r| Value::map(row_to_map(r, col_names.as_ref())))
         .collect();
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_decode();
+        _pt.emit();
+    }
 
     Ok(Value::list(values))
 }
@@ -877,7 +959,7 @@ async fn pg_open_cursor(args: &[Value]) -> Result<Value, String> {
     let params = extract_params(&args[1])?;
     let param_refs = params_as_refs(&params);
 
-    let (client, stmt, col_names) = get_stmt_prepared(res)?;
+    let (client, stmt, col_names) = get_stmt_prepared(res).await?;
 
     let rows = client
         .query(&stmt, &param_refs)
@@ -1313,19 +1395,39 @@ pub async fn config_query(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_query");
+
     let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
 
     let rows = client
         .query(&stmt, &param_refs)
         .await
         .map_err(|e| format_query_error(&e, sql))?;
 
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
     let values: Vec<Value> = rows
         .iter()
         .map(|r| Value::map(row_to_map(r, col_names.as_ref())))
         .collect();
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_decode();
+        _pt.emit();
+    }
+
     Ok(Value::list(values))
 }
 
@@ -1335,18 +1437,43 @@ pub async fn config_query_one(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_one");
+
     let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
 
     let row = client
         .query_opt(&stmt, &param_refs)
         .await
         .map_err(|e| format_query_error(&e, sql))?;
 
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
     match row {
-        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
-        None => Ok(Value::null()),
+        Some(r) => {
+            let val = row_to_map(&r, col_names.as_ref());
+            #[cfg(feature = "profiling")]
+            {
+                _pt.mark_decode();
+                _pt.emit();
+            }
+            Ok(Value::map(val))
+        }
+        None => {
+            #[cfg(feature = "profiling")]
+            _pt.emit();
+            Ok(Value::null())
+        }
     }
 }
 
@@ -1356,9 +1483,19 @@ pub async fn config_execute(
     sql: &str,
     params: &[Value],
 ) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_exec");
+
     let (client, stmt, _col_names) = get_worker_prepared(svc, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
     let pg_params = extract_params_from_slice(params)?;
     let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
 
     let n = client.execute(&stmt, &param_refs).await.map_err(|e| {
         format!(
@@ -1366,6 +1503,13 @@ pub async fn config_execute(
             e, sql, param_refs
         )
     })?;
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_pg();
+        _pt.emit();
+    }
+
     Ok(Value::number(n as f64))
 }
 
@@ -1396,17 +1540,43 @@ pub async fn config_query_one_i64_plan(
     sql: &str,
     param: i64,
 ) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_one_i");
+
     let (client, stmt, col_names) = get_worker_prepared(svc, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
     let pg_param = PgParam::Int(param);
     let param_ref: &(dyn ToSql + Sync) = &pg_param;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
     let row = client
         .query_opt(&stmt, &[param_ref])
         .await
         .map_err(|e| format_query_error(&e, sql))?;
 
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
     match row {
-        Some(r) => Ok(Value::map(row_to_map(&r, col_names.as_ref()))),
-        None => Ok(Value::null()),
+        Some(r) => {
+            let val = row_to_map(&r, col_names.as_ref());
+            #[cfg(feature = "profiling")]
+            {
+                _pt.mark_decode();
+                _pt.emit();
+            }
+            Ok(Value::map(val))
+        }
+        None => {
+            #[cfg(feature = "profiling")]
+            _pt.emit();
+            Ok(Value::null())
+        }
     }
 }
 
@@ -1420,15 +1590,10 @@ pub async fn config_execute_plan(
 }
 
 pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, String> {
-    let url = build_pg_url(svc)?;
-    let client = Arc::new(connect(&url).await?);
-
-    let stmt = client
-        .prepare(sql)
-        .await
-        .map_err(|e| format!("E-DB-003: postgres prepare error: {}", e))?;
-
-    let col_names: Arc<[RcStr]> = Arc::from(stmt_col_names(&stmt));
+    // Validate once up front and warm the current thread's cache. Actual use
+    // resolves through `get_worker_prepared`, so each worker keeps its own
+    // prepared statement bound to its own client.
+    let _ = get_worker_prepared(svc, sql).await?;
 
     let mut fields = HashMap::new();
     fields.insert(Arc::from("sql"), Value::str(sql));
@@ -1436,10 +1601,9 @@ pub async fn config_prepare(svc: &ConfigService, sql: &str) -> Result<Value, Str
     Ok(Value::resource(ResourceDef {
         kind: ResourceKind::PgStatement,
         fields: GcCell::new(fields),
-        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle {
-            client,
-            stmt,
-            col_names,
+        handle: Arc::new(std::sync::Mutex::new(Some(Box::new(PgStmtHandle::Config {
+            svc: Arc::new(svc.clone()),
+            sql: Arc::from(sql),
         })
             as Box<dyn std::any::Any + Send>))),
     }))

@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use ryo_compiler::{lexer, loader, optimize, parser, resolver};
-use ryo_runtime::jit::{JitCache, JitContext};
+use ryo_jit::{JitCache, JitContext};
 use ryo_server::{http as http_server, routes};
 
 /// C-compatible route entry passed from the generated entry stub.

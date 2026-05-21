@@ -27,6 +27,29 @@ fn run_route(src: &str) -> Result<Value, String> {
     futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
+fn run_route_tokio(src: &str) -> Result<Value, String> {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
+    let route = program.server.routes.first().expect("No routes");
+
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    rt.block_on(exec.execute_fn(&route.handler))
+}
+
 fn eval_text(src: &str) -> String {
     let val = run_route(src).expect("Route execution failed");
     match val.kind() {
@@ -181,4 +204,29 @@ fn exec_parallel_parent_scope_access() {
     )
     .unwrap();
     assert_eq!(val.as_number(), Some(25.0));
+}
+
+#[test]
+fn exec_parallel_stream_while_break_exits_loop() {
+    let val = run_route_tokio(
+        r#"
+        server {
+            get "/" {
+                let out = parallel([1, 2, 3], limit: 2, keep_order: true) { item =>
+                    let count = 0
+                    while count < 3 {
+                        count = count + 1
+                        break
+                    }
+                    emit count
+                }
+                return out
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    let values = val.as_list().expect("parallel result list");
+    let numbers: Vec<f64> = values.iter().map(|v| v.as_number().unwrap()).collect();
+    assert_eq!(numbers, vec![1.0, 1.0, 1.0]);
 }

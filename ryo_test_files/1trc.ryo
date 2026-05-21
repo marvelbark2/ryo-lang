@@ -1,29 +1,25 @@
-import { open } from "std/file"
+import { open, read_bytes } from "std/file"
+import math from "std/math"
+import csv from "std/csv"
 
-fn process_chunk(buf) {
-  return buf.delimited_stats( {
-      field_sep: 59,
-      record_sep: 10,
-      group_by: 0,
-      value: 1,
-      value_type: "fixed_decimal",
-      scale: 10,
-      output: "scaled"
-  })
+
+config queue brc_pipeline {
+  driver: "memory"
+
 }
 
+
+
+
 fn handle_chunk_part(file, part) {
-  let chunk = file.chunk_at(part.offset, part.size, 10)
-
-  if chunk == null {
-    return null
-  }
-
-  return process_chunk(chunk)
+  //let chunk = file.chunk_at(part.offset, part.size, 10)
+  let chunk = file.read_partition(part)
+  return test_5(chunk)
 }
 
 fn merge_stats(total, stats) {
-  for id in stats.keys() {
+  let keys = stats.keys()
+  for id in keys {
     let s = stats.get_key(id)
     let e = total.get_key(id)
 
@@ -44,65 +40,665 @@ fn merge_stats(total, stats) {
     }
   }
 }
+
+fn stats_to_lines(totals) {
+  let lines = []
+
+  for id in totals.keys() {
+    let s = totals.get_key(id)
+
+    let min = s.min / 10.0
+    let max = s.max / 10.0
+    let avg = (s.sum / s.count) / 10.0
+
+    lines.push(
+      $"{id}: min={min}, avg={avg}, max={max}, count={s.count}"
+    )
+  }
+
+  return lines
+}
+
+fn merge_csv_row(total, row) {
+  let id = row.str(0)
+  let val = row.fixed_decimal(1, scale: 10)
+  let state = total.get_key(id)
+
+  if state == null {
+    total.insert(id, {
+        min: val,
+        max: val,
+        sum: val,
+        count: 1
+    })
+  } else {
+    if val < state.min {
+      state.min = val
+    }
+
+    if val > state.max {
+      state.max = val
+    }
+
+    state.sum = state.sum + val
+    state.count = state.count + 1
+    total.insert(id, state)
+  }
+
+  return total
+}
+
+// Single-pass merge directly from a Row struct — no intermediate {station,temp} map.
+fn merge_raw_row(acc, row) {
+  let id = row.str(0)
+  let temp = row.fixed_decimal(1, scale: 10)
+  let state = acc.get_key(id)
+
+  if state == null {
+    acc.insert(id, {
+        min: temp,
+        max: temp,
+        sum: temp,
+        count: 1
+    })
+  } else {
+    if temp < state.min {
+      state.min = temp
+    }
+
+    if temp > state.max {
+      state.max = temp
+    }
+
+    state.sum = state.sum + temp
+    state.count = state.count + 1
+    acc.insert(id, state)
+  }
+
+  return acc
+}
+
+fn build_lines(totals) {
+  let lines = []
+
+  for id in totals.keys() {
+
+    let s = totals.get_key(id)
+
+    let min = s.min / 10.0
+    let max = s.max / 10.0
+    let avg = (s.sum / s.count) / 10.0
+
+    let name = id.to_str()
+
+    lines.push(
+      $"{name}: min={min}, avg={avg}, max={max}, count={s.count}"
+    )
+  }
+
+  return lines
+}
+
+fn brc(filePath) {
+
+  let file = open(filePath, "r") catch (err) {
+    return text($"open failed: {err}")
+  }
+
+  let lines = brc_process(file) catch (err) {
+    file.close()
+    return text($"brc failed: {err}")
+  }
+
+  file.close()
+
+  return lines
+}
+
+fn brc_process(file) {
+  let chunkSize = 1024 * 1024 * 64
+  let parts = file.partitions_by_byte(chunkSize, 10)
+
+  let started = clock()
+  let partials = parallel(parts, keep_order: false) { part =>
+    let buf = file.read_partition(part)
+    let before = clock()
+    let stats = parse_bytes_for(buf, part.size)
+    let after = clock()
+    print($"part {part.index} done in {after - before} s (size: {buf.len()} bytes)")
+    emit stats
+  }
+
+  let after = clock()
+
+  print($"all parts done in {after - started} s")
+
+  let totals = {}
+  for stats in partials {
+    merge_stats(totals, stats)
+  }
+
+
+  // --------------------------------------------------
+  // BUILD RESULT
+  // --------------------------------------------------
+  let lines = build_lines(totals)
+
+  return lines
+}
+
+
+
+fn parse_chunks(chunks) {
+  let stats = {}
+  let intern_table = {}
+  let chunk_len = chunks.len()
+  let cursor = 0
+  let line_start = 0
+  let sep_pos = -1
+
+  while cursor < chunk_len {
+    let byte = chunks.at(cursor)
+
+    if byte == 59 {
+      if sep_pos < line_start {
+        sep_pos = cursor
+      }
+    } else if byte == 10 {
+      if sep_pos > line_start {
+        let raw_id = chunks.slice(line_start, sep_pos).to_str()
+        let cached_id = intern_table.get_key(raw_id)
+        let id = raw_id
+
+        if cached_id == null {
+          intern_table.insert(raw_id, raw_id)
+        } else {
+          id = cached_id
+        }
+
+        let value_start = sep_pos + 1
+        let value_index = value_start
+        let sign_factor = 1
+        let val = 0
+        let ok = false
+
+        if value_index < cursor {
+          ok = true
+          if chunks.at(value_index) == 45 {
+            sign_factor = -1
+            value_index = value_index + 1
+
+            if value_index >= cursor {
+              ok = false
+            }
+          }
+        }
+
+        while ok {
+          if value_index >= cursor {
+            break
+          }
+
+          let digit = chunks.at(value_index) - 48
+          if digit < 0 {
+            ok = false
+            break
+          }
+          if digit > 9 {
+            ok = false
+            break
+          }
+
+          val = (val * 10) + digit
+          value_index = value_index + 1
+        }
+
+        if ok {
+          val = val * sign_factor
+
+          let state = stats.get_key(id)
+
+          if state == null {
+            stats.insert(id, {
+                min: val,
+                max: val,
+                sum: val,
+                count: 1
+            })
+          } else {
+            if val < state.min {
+              state.min = val
+            }
+
+            if val > state.max {
+              state.max = val
+            }
+
+            state.sum = state.sum + val
+            state.count = state.count + 1
+            stats.insert(id, state)
+          }
+        }
+      }
+
+      line_start = cursor + 1
+      sep_pos = -1
+    }
+
+    cursor = cursor + 1
+  }
+
+  if line_start < chunk_len {
+    if sep_pos > line_start {
+      let raw_id = chunks.slice(line_start, sep_pos).to_str()
+      let cached_id = intern_table.get_key(raw_id)
+      let id = raw_id
+
+      if cached_id == null {
+        intern_table.insert(raw_id, raw_id)
+      } else {
+        id = cached_id
+      }
+
+      let value_start = sep_pos + 1
+      let value_index = value_start
+      let sign_factor = 1
+      let val = 0
+      let ok = false
+
+      if value_index < chunk_len {
+        ok = true
+        if chunks.at(value_index) == 45 {
+          sign_factor = -1
+          value_index = value_index + 1
+
+          if value_index >= chunk_len {
+            ok = false
+          }
+        }
+      }
+
+      while ok {
+        if value_index >= chunk_len {
+          break
+        }
+
+        let digit = chunks.at(value_index) - 48
+        if digit < 0 {
+          ok = false
+          break
+        }
+        if digit > 9 {
+          ok = false
+          break
+        }
+
+        val = (val * 10) + digit
+        value_index = value_index + 1
+      }
+
+      if ok {
+        val = val * sign_factor
+
+        let state = stats.get_key(id)
+
+        if state == null {
+          stats.insert(id, {
+              min: val,
+              max: val,
+              sum: val,
+              count: 1
+          })
+        } else {
+          if val < state.min {
+            state.min = val
+          }
+
+          if val > state.max {
+            state.max = val
+          }
+
+          state.sum = state.sum + val
+          state.count = state.count + 1
+          stats.insert(id, state)
+        }
+      }
+    }
+  }
+
+  return stats
+}
+
+
+fn parse_float_fast(bytes) {
+  let value_index = 0
+  let sign_factor = 1
+  let val = 0
+  let frac_divisor = 1
+  let is_fractional = false
+
+  if value_index < bytes.len() {
+    if bytes.at(value_index) == 45 {
+      sign_factor = -1
+      value_index = value_index + 1
+    }
+  }
+
+  while value_index < bytes.len() {
+    let byte = bytes.at(value_index)
+
+    if byte == 46 {
+      is_fractional = true
+    } else {
+      let digit = byte - 48
+      if digit >= 0 && digit <= 9 {
+        val = (val * 10) + digit
+
+        if is_fractional {
+          frac_divisor = frac_divisor * 10
+        }
+      } else {
+        break
+      }
+    }
+
+    value_index = value_index + 1
+  }
+
+  return (val / frac_divisor) * sign_factor
+}
+
+fn parse_chunks_2(chunks, size) {
+  let stats = {}
+
+  let line_start = 0
+  let pos = 0
+  let len = chunks.len()
+
+  while pos < len {
+    // find ';'
+    let sep = chunks.index_of(59, pos)
+    if sep == null {
+      break
+    }
+
+    // find '\n'
+    let end = chunks.index_of(10, sep + 1)
+    if end == null {
+      break
+    }
+
+    // slices only (zero-copy views)
+    let name = chunks.slice(line_start, sep)
+    let temp = chunks.to_fixed_decimal(sep + 1, end, 10)
+
+    //let temp = parse_float_fast(temp_bytes)
+
+
+
+    // single hashmap lookup
+    let s = stats.get_key(name)
+
+    if s == null {
+      stats.insert(name, {
+          min: temp,
+          max: temp,
+          sum: temp,
+          count: 1
+      })
+    } else {
+      if temp < s.min { s.min = temp }
+      if temp > s.max { s.max = temp }
+
+      s.sum = s.sum + temp
+      s.count = s.count + 1
+    }
+
+    pos = end + 1
+    line_start = pos
+  }
+
+  return stats
+}
+
+
+fn process_line(line) {
+  if(line.len() == 0) {
+    return null
+  }
+  let sep_pos = line.index_of(59) // ';'
+  if sep_pos == null {
+    return null
+  }
+
+  let name_buf = line.slice(0, sep_pos)
+  let end = name_buf.len() + sep_pos + 1
+  let temp_buf =  line.to_fixed_decimal(sep_pos + 1, end, 10)
+
+
+  return {
+    name: name_buf,
+    temp: temp_buf
+  }
+}
+
+fn merge_rows(stats, row) {
+  if(row != null) {
+    let name = row.name
+    let temp = row.temp
+    let s = stats.get_key(name)
+    if s == null {
+      stats.insert(name, {
+          min: temp,
+          max: temp,
+          sum: temp,
+          count: 1
+      })
+    } else {
+      if temp < s.min { s.min = temp }
+      if temp > s.max { s.max = temp }
+      s.sum = s.sum + temp
+      s.count = s.count + 1
+    }
+  }
+
+
+  return stats
+}
+
+fn test_5(bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let stats = {}
+
+  let first = bytes.index_of(10, 0)
+  if first != null {
+    pos = first + 1
+  }
+
+  while pos < len {
+    let line_start = pos
+    let line_end = bytes.index_of(10, pos)
+    if line_end == null {
+      break
+    }
+
+    pos = line_end + 1
+
+    let sep = bytes.index_of(59, line_start)
+    if sep == null || sep >= line_end {
+      continue
+    }
+
+    // parse/aggregate here
+  }
+
+  return stats
+}
+fn parse_bytes_while(bytes) {
+  let stats = {}
+
+  let pos = 0
+  let len = bytes.len()
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+
+    let line_start = line[0]
+    let line_end = line[1]
+    pos = line[2]
+
+    // Find ';' inside the current line
+    let sep = bytes.index_of(59, line_start)
+    if sep == null || sep >= line_end {
+      continue
+    }
+
+    // Station name (zero-copy)
+    let name = bytes.slice(line_start, sep)
+
+    // Parse temperature directly with fixed-point (scale = 1)
+    let temp = bytes.to_fixed_decimal(sep + 1, line_end, 10)
+    if temp == null {
+      continue
+    }
+
+    // Update stats
+    let s = stats.get_key(name)
+
+    if s == null {
+      stats.insert(name, {
+          min: temp,
+          max: temp,
+          sum: temp,
+          count: 1
+      })
+    } else {
+      if temp < s.min { s.min = temp }
+      if temp > s.max { s.max = temp }
+      s.sum = s.sum + temp
+      s.count = s.count + 1
+    }
+  }
+
+  return stats
+}
+
+fn parse_bytes_for(chunk, size) {
+  let nameStart = 0
+  let nameEnd = 0
+  let valStart = 0
+
+  let stats = {}
+
+  for i in range(0, size) {
+    let b = chunk.at(i)
+
+    if b == 59 {  // ';'
+      nameEnd = i
+      valStart = i + 1
+    } else if b == 10 { // '\n'
+      if nameEnd > nameStart && valStart > nameEnd {
+
+        let name = chunk.slice(nameStart, nameEnd)
+        let temp = chunk.to_fixed_decimal(valStart, i, 10)
+
+        // // single lookup (important optimization)
+        let s = stats.get_key(name)
+
+        if s == null {
+          stats.insert(name, {
+              min: temp,
+              max: temp,
+              sum: temp,
+              count: 1
+          })
+        } else {
+          if temp < s.min {
+            s.min = temp
+          }
+
+          if temp > s.max {
+            s.max = temp
+          }
+
+          s.sum = s.sum + temp
+          s.count = s.count + 1
+          //stats.insert(name, s)
+        }
+      }
+
+      // reset for next line
+      nameStart = i + 1
+      nameEnd = 0
+      valStart = 0
+    }
+  }
+
+  return stats
+}
+
 // --------------------------------------------------
 // SERVER
 // --------------------------------------------------
+
 server {
-
   get "/t" {
-
     let filePath = env("TRC_PATH")
 
+    let lines = brc(filePath)
+
+    return lines
+  }
+
+  get "/debug" {
+    let filePath = env("TRC_PATH")
     let file = open(filePath, "r") catch (err) {
       return text($"open failed: {err}")
     }
 
-    defer {
-      file.close()
-    }
-
-    let started = clock()
-
     let chunkSize = 1024 * 1024 * 64
-    let parts = file.partitions(chunkSize)
+    let wall_start = clock()
 
-    let partials = parallel(parts, limit: 4, keep_order: false) { part =>
-      emit handle_chunk_part(file, part)
+    let chunks = file.partitions_by_byte(chunkSize, 10)
+
+    let partials = parallel(chunks, limit: 4, keep_order: false) { part =>
+      let buf = file.read_partition(part)
+      let start = clock()
+      let stats = parse_bytes_for(buf, part.size)
+      let end = clock()
+      emit {
+          index: part.index,
+          size: buf.len(),
+          elapsed: end - start,
+          stats: stats
+      }
     }
 
     let totals = {}
-    for stats in partials {
-      merge_stats(totals, stats)
+    for partial in partials {
+      print($"part {partial.index} done in {partial.elapsed} s (size: {partial.size} bytes)")
+      merge_stats(totals, partial.stats)
     }
 
+    let wall_end = clock()
 
-    let done = clock()
+    print($"all parts done in {wall_end - wall_start} s")
 
-    print($"Parsing finished in {done - started}s")
-    print($"Unique stations: {totals.len()}")
 
-    // --------------------------------------------------
-    // BUILD RESULT
-    // --------------------------------------------------
-    let lines = []
 
-    for id in totals.keys() {
+    let lines = build_lines(totals)
 
-      let s = totals.get_key(id)
-
-      let min = s.min / 10.0
-      let max = s.max / 10.0
-      let avg = (s.sum / s.count) / 10.0
-
-      lines.push(
-        $"{id}: min={min}, avg={avg}, max={max}, count={s.count}"
-      )
-    }
-
-    let end = clock()
-
-    print($"Total time: {end - started}s")
+    file.close()
 
     return json(lines)
+
+  }
+
+  get "/ping" {
+    return text("pong")
   }
 }

@@ -34,6 +34,9 @@ use super::static_files::*;
 use super::streaming::*;
 use super::validation::*;
 
+#[cfg(feature = "profiling")]
+use super::profiling;
+
 pub async fn handle_fast(
     ctx: &Arc<ServerContext>,
     event_bus: EventBus,
@@ -55,6 +58,13 @@ pub async fn handle_fast(
     } else {
         None
     };
+
+    #[cfg(feature = "trace")]
+    eprintln!(
+        "[TRACE][REQ   ] {} {}",
+        req.method().as_str(),
+        req.uri().path()
+    );
 
     if ctx.has_tls {
         match is_tls_host_mismatch(
@@ -111,6 +121,8 @@ pub async fn handle_fast(
     };
 
     if req.method() == Method::OPTIONS && ctx.server_config.cors.enabled {
+        #[cfg(feature = "trace")]
+        eprintln!("[TRACE][CORS  ] OPTIONS preflight: {}", req.uri().path());
         let preflight_path = req.uri().path();
         let requested_method = req
             .headers()
@@ -157,6 +169,8 @@ pub async fn handle_fast(
     {
         let path = req.uri().path().to_string();
         let query = req.uri().query().map(|q| q.to_string());
+        #[cfg(feature = "trace")]
+        eprintln!("[TRACE][WS    ] WebSocket upgrade: {}", path);
         if let Some((route, path_params)) = ws_router.find(&path) {
             let Some(ws_state) = ctx.ws_shared_state.clone() else {
                 let mut resp = text_response(
@@ -244,31 +258,30 @@ pub async fn handle_fast(
         }
     }
 
+    #[cfg(feature = "profiling")]
+    profiling::reset();
+
     let (parts, body) = req.into_parts();
     let client_disconnect = parts.extensions.get::<ClientDisconnectFlag>().cloned();
     let disconnect_watcher = parts.extensions.get::<DisconnectWatcher>().cloned();
-    let _disconnect_watch = match (&client_disconnect, &disconnect_watcher) {
+    match (&client_disconnect, &disconnect_watcher) {
         (Some(flag), Some(watcher)) => Some(watcher.watch_until_drop(flag.0.clone())),
         _ => None,
     };
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
-    let query = parts.uri.query().map(|q| q.to_string());
-    let json_trace_active = should_trace_json_path(&path);
-    if json_trace_active {
-        trace_json_stage("handle_fast.request.start", method_h.as_str(), &path, "");
-    }
+
+    #[cfg(feature = "profiling")]
+    let _pt_route_lookup = std::time::Instant::now();
 
     if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS) {
         if let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
-            if json_trace_active {
-                trace_json_stage(
-                    "handle_fast.prebuilt.early_hit",
-                    method_h.as_str(),
-                    &path,
-                    "serving startup-cached response before router lookup and cookie scan",
-                );
-            }
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][BUILT ] prebuilt cache hit: {} {}",
+                method_h.as_str(),
+                path
+            );
             let has_csrf_cookie = ctx.server_config.csrf.enabled && {
                 parts
                     .headers
@@ -295,6 +308,11 @@ pub async fn handle_fast(
                 h.insert(name.clone(), value.clone());
             }
 
+            #[cfg(feature = "profiling")]
+            profiling::record_route_lookup(_pt_route_lookup.elapsed().as_nanos() as u64);
+            #[cfg(feature = "profiling")]
+            let _pt_finalize = std::time::Instant::now();
+
             apply_request_id_header(
                 &mut response,
                 &ctx.server_config.request_id,
@@ -309,19 +327,11 @@ pub async fn handle_fast(
             );
             apply_security_headers(&mut response, &ctx.server_config.security_headers);
             maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+            #[cfg(feature = "profiling")]
+            profiling::record_finalize(_pt_finalize.elapsed().as_nanos() as u64);
+            #[cfg(feature = "profiling")]
+            profiling::print_and_reset(method_h.as_str(), &path, response.status().as_u16());
 
-            if json_trace_active {
-                let detail = format!(
-                    "status={} source=prebuilt-early",
-                    response.status().as_u16()
-                );
-                trace_json_stage(
-                    "handle_fast.response.ready",
-                    method_h.as_str(),
-                    &path,
-                    &detail,
-                );
-            }
             return response;
         }
     }
@@ -375,6 +385,31 @@ pub async fn handle_fast(
         None => None,
     };
 
+    #[cfg(feature = "trace")]
+    eprintln!(
+        "[TRACE][ROUTE ] {} {} → {}",
+        method_h.as_str(),
+        path,
+        if matched_route.is_some() {
+            "matched"
+        } else {
+            "no route"
+        }
+    );
+
+    #[cfg(feature = "profiling")]
+    profiling::record_route_lookup(_pt_route_lookup.elapsed().as_nanos() as u64);
+
+    let route_uses_queries: bool = matched_route
+        .as_ref()
+        .map(|rm| rm.route.uses_query)
+        .unwrap_or(false);
+
+    let query = if route_uses_queries {
+        parts.uri.query().map(|q| q.to_string())
+    } else {
+        None
+    };
     if let Some(max_header_count) = ctx.server_config.max_header_count
         && parts.headers.len() > max_header_count
     {
@@ -455,6 +490,12 @@ pub async fn handle_fast(
                 csrf_needs_body_check = true;
             }
             _ => {
+                #[cfg(feature = "trace")]
+                eprintln!(
+                    "[TRACE][403   ] {} {} → CSRF header mismatch",
+                    method_h.as_str(),
+                    path
+                );
                 let mut resp = text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
                 apply_request_id_header(
                     &mut resp,
@@ -483,6 +524,14 @@ pub async fn handle_fast(
             .get(&(rm.route.handler.span.start, rm.route.handler.span.end))
     {
         drop(body);
+
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][PLAN  ] {} {} → RoutePlan fast-path",
+            method_h.as_str(),
+            path
+        );
+
         let mut response = match plan.execute(query.as_deref()).await {
             Ok(response) => response,
             Err(e) => {
@@ -526,6 +575,9 @@ pub async fn handle_fast(
         .as_ref()
         .and_then(|rm| rm.route.max_body_size)
         .or(ctx.server_config.max_request_body_size);
+    #[cfg(feature = "profiling")]
+    let _pt_body_collect = std::time::Instant::now();
+
     let route_uses_body = matched_route.as_ref().map_or(true, |rm| rm.route.uses_body);
     let body_bytes = if !route_uses_body && !csrf_needs_body_check {
         drop(body);
@@ -689,6 +741,11 @@ pub async fn handle_fast(
         collected.to_bytes()
     };
 
+    #[cfg(feature = "profiling")]
+    profiling::record_body_collect(_pt_body_collect.elapsed().as_nanos() as u64);
+    #[cfg(feature = "profiling")]
+    let _pt_body_parse = std::time::Instant::now();
+
     let is_multipart = crate::multipart::is_multipart(content_type);
     let multipart_result = if is_multipart {
         let boundary = match content_type.and_then(crate::multipart::extract_boundary) {
@@ -778,6 +835,11 @@ pub async fn handle_fast(
         }
     };
 
+    #[cfg(feature = "profiling")]
+    profiling::record_body_parse(_pt_body_parse.elapsed().as_nanos() as u64);
+    #[cfg(feature = "profiling")]
+    let _pt_dispatch_branch = std::time::Instant::now();
+
     let graphql_endpoint =
         match find_graphql_endpoint_for_request(&ctx.graphql_endpoints, &path, request_host) {
             Ok(found) => found,
@@ -821,6 +883,12 @@ pub async fn handle_fast(
         };
 
     if graphql_endpoint.is_some() {
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][GQL   ] {} {} → GraphQL endpoint",
+            method_h.as_str(),
+            path
+        );
         if csrf_needs_body_check && method_h == Method::POST {
             let err = crate::graphql::GraphqlHttpError {
                 status: 403,
@@ -866,10 +934,10 @@ pub async fn handle_fast(
             && accept_header
                 .map(|a| a.contains("text/html"))
                 .unwrap_or(false)
-            && query
-                .as_deref()
-                .map(|qs| !qs.contains("query="))
-                .unwrap_or(true)
+        // && query
+        //     .as_deref()
+        //     .map(|qs| !qs.contains("query="))
+        //     .unwrap_or(true)
         {
             let introspection_enabled = graphql_endpoint
                 .map(|d| d.schema.introspection.unwrap_or(true))
@@ -970,6 +1038,12 @@ pub async fn handle_fast(
         };
 
         if !csrf_body_valid {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][403   ] {} {} → CSRF body token mismatch",
+                method_h.as_str(),
+                path
+            );
             let mut resp = text_response(StatusCode::FORBIDDEN, "CSRF token mismatch");
             apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
             apply_cors_headers(
@@ -1001,15 +1075,12 @@ pub async fn handle_fast(
     }
 
     if let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
-        if json_trace_active {
-            trace_json_stage(
-                "handle_fast.prebuilt.hit",
-                method_h.as_str(),
-                &path,
-                "serving startup-cached response bytes",
-            );
-        }
-
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][BUILT ] prebuilt cache hit (late): {} {}",
+            method_h.as_str(),
+            path
+        );
         let mut response = Response::new(full_body(cached.body.clone()));
         *response.status_mut() = cached.status;
         let h = response.headers_mut();
@@ -1036,15 +1107,6 @@ pub async fn handle_fast(
         apply_security_headers(&mut response, &ctx.server_config.security_headers);
         maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
 
-        if json_trace_active {
-            let detail = format!("status={} source=prebuilt", response.status().as_u16());
-            trace_json_stage(
-                "handle_fast.response.ready",
-                method_h.as_str(),
-                &path,
-                &detail,
-            );
-        }
         return response;
     }
 
@@ -1194,6 +1256,8 @@ pub async fn handle_fast(
     {
         if let Some(rm) = matched_route.as_ref() {
             if rm.route.sse {
+                #[cfg(feature = "trace")]
+                eprintln!("[TRACE][SSE   ] {} {} → SSE route", method_h.as_str(), path);
                 let mut resp = handle_sse(
                     ctx,
                     event_bus,
@@ -1226,6 +1290,12 @@ pub async fn handle_fast(
     }
 
     if ctx.has_deferred_html {
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][HTML  ] {} {} → deferred-HTML streaming",
+            method_h.as_str(),
+            path
+        );
         let mut resp = handle_streaming(
             ctx,
             event_bus,
@@ -1250,6 +1320,9 @@ pub async fn handle_fast(
         return resp;
     }
 
+    #[cfg(feature = "profiling")]
+    profiling::record_dispatch_branch(_pt_dispatch_branch.elapsed().as_nanos() as u64);
+
     let request_arena_enabled = ctx.request_arena_enabled;
     ryo_value::value::ARENA_ACTIVE.with(|a| a.set(request_arena_enabled));
 
@@ -1266,19 +1339,10 @@ pub async fn handle_fast(
 
     let body_len = body_bytes.len();
 
-    let route_timeout = matched_route.as_ref().and_then(|rm| rm.route.timeout_ms);
+    #[cfg(feature = "profiling")]
+    let _pt_execute = std::time::Instant::now();
 
-    if json_trace_active {
-        let detail = route_timeout
-            .map(|ms| format!("route_timeout_ms={ms}"))
-            .unwrap_or_else(|| "route_timeout_ms=none".to_string());
-        trace_json_stage(
-            "handle_fast.execute_route_fast.call",
-            method_h.as_str(),
-            &path,
-            &detail,
-        );
-    }
+    let route_timeout = matched_route.as_ref().and_then(|rm| rm.route.timeout_ms);
 
     let route_result = if let Some(ms) = route_timeout {
         match tokio::time::timeout(
@@ -1299,7 +1363,15 @@ pub async fn handle_fast(
         .await
         {
             Ok(r) => r,
-            Err(_) => Err("__408__".into()),
+            Err(_) => {
+                #[cfg(feature = "trace")]
+                eprintln!(
+                    "[TRACE][408   ] {} {} → route handler timeout",
+                    method_h.as_str(),
+                    path
+                );
+                Err("__408__".into())
+            }
         }
     } else {
         execute_route_fast(
@@ -1317,10 +1389,20 @@ pub async fn handle_fast(
         .await
     };
 
+    #[cfg(feature = "profiling")]
+    profiling::record_execute(_pt_execute.elapsed().as_nanos() as u64);
+
     ryo_value::gc::collect_if_needed();
 
     let mut response = match route_result {
         Ok((v, pending_events, html_chunks, resp_headers, resp_cookies)) => {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][OK    ] {} {} → {} pending event(s)",
+                method_h.as_str(),
+                path,
+                pending_events.len()
+            );
             if !pending_events.is_empty() {
                 event_bus.emit_all(pending_events);
             }
@@ -1335,7 +1417,11 @@ pub async fn handle_fast(
                 0
             };
 
+            #[cfg(feature = "profiling")]
+            let _pt_normalize = std::time::Instant::now();
             let mut response = normalize_value_to_http(ctx, v, html_chunks).await;
+            #[cfg(feature = "profiling")]
+            profiling::record_normalize(_pt_normalize.elapsed().as_nanos() as u64);
             for (name, value) in resp_headers {
                 if let (Ok(hn), Ok(hv)) = (
                     hyper::header::HeaderName::from_bytes(name.as_bytes()),
@@ -1390,6 +1476,8 @@ pub async fn handle_fast(
             response
         }
         Err(e) if e == "Not Found" => {
+            #[cfg(feature = "trace")]
+            eprintln!("[TRACE][404   ] {} {} → Not Found", method_h.as_str(), path);
             if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
                 let total_dur = start.elapsed().as_micros();
                 let trace_id = TELEMETRY_TRACE_ID.with(|t| t.borrow().clone());
@@ -1407,19 +1495,51 @@ pub async fn handle_fast(
         }
         Err(e) if e == ERR_UNKNOWN_HOST => text_response(StatusCode::NOT_FOUND, "unknown host"),
         Err(e) if e == ERR_INVALID_HOST => text_response(StatusCode::BAD_REQUEST, "invalid host"),
-        Err(e) if e == "__413__" => text_response(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "Request body exceeds route limit",
-        ),
-        Err(e) if e == "__401__" => text_response(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Err(e) if e == "__413__" => {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][413   ] {} {} → payload too large",
+                method_h.as_str(),
+                path
+            );
+            text_response(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Request body exceeds route limit",
+            )
+        }
+        Err(e) if e == "__401__" => {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][401   ] {} {} → Unauthorized",
+                method_h.as_str(),
+                path
+            );
+            text_response(StatusCode::UNAUTHORIZED, "Unauthorized")
+        }
         Err(e) if e == "__408__" => {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][408   ] {} {} → route timeout",
+                method_h.as_str(),
+                path
+            );
             text_response(StatusCode::REQUEST_TIMEOUT, "Route handler timed out")
         }
-        Err(e) if e == "__CLIENT_CLOSED__" => text_response(
-            StatusCode::from_u16(499).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            "Client Closed Request",
-        ),
+        Err(e) if e == "__CLIENT_CLOSED__" => {
+            #[cfg(feature = "trace")]
+            eprintln!(
+                "[TRACE][499   ] {} {} → client closed",
+                method_h.as_str(),
+                path
+            );
+            text_response(
+                StatusCode::from_u16(499).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                "Client Closed Request",
+            )
+        }
         Err(e) => {
+            #[cfg(feature = "trace")]
+            eprintln!("[TRACE][500   ] {} {} → {}", method_h.as_str(), path, e);
             eprintln!("[ryo] 500 {} {} — {}", method_h.as_str(), path, e);
             if let (Some(start), Some(svc)) = (telem_start, &telem_service) {
                 let total_dur = start.elapsed().as_micros();
@@ -1440,6 +1560,17 @@ pub async fn handle_fast(
             )
         }
     };
+
+    #[cfg(feature = "trace")]
+    eprintln!(
+        "[TRACE][DONE  ] {} {} → {}",
+        method_h.as_str(),
+        path,
+        response.status().as_u16()
+    );
+
+    #[cfg(feature = "profiling")]
+    let _pt_finalize = std::time::Instant::now();
 
     apply_request_id_header(
         &mut response,
@@ -1476,6 +1607,11 @@ pub async fn handle_fast(
     apply_security_headers(&mut response, &ctx.server_config.security_headers);
 
     maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+
+    #[cfg(feature = "profiling")]
+    profiling::record_finalize(_pt_finalize.elapsed().as_nanos() as u64);
+    #[cfg(feature = "profiling")]
+    profiling::print_and_reset(method_h.as_str(), &path, response.status().as_u16());
 
     if let Some(request_start) = request_start {
         let elapsed = request_start.elapsed();

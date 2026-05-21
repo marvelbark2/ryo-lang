@@ -228,13 +228,19 @@ impl Router {
         }
         // 2. Trie match O(path segments).
         if let Some(root) = self.trie.get(&method) {
-            let segments: Vec<&str> = path
-                .trim_matches('/')
-                .split('/')
-                .filter(|s| !s.is_empty())
-                .collect();
-            let mut params = Vec::new();
-            if let Some(routes) = root.walk(&segments, &mut params) {
+            // Use a stack array for segments to avoid a heap alloc on every param route lookup.
+            let mut seg_buf = [""; 16];
+            let mut seg_len = 0;
+            for s in path.trim_matches('/').split('/').filter(|s| !s.is_empty()) {
+                if seg_len < 16 {
+                    seg_buf[seg_len] = s;
+                    seg_len += 1;
+                }
+            }
+            let segments = &seg_buf[..seg_len];
+            // Pre-allocate for typical 1-2 path params.
+            let mut params = Vec::with_capacity(2);
+            if let Some(routes) = root.walk(segments, &mut params) {
                 return Some((routes, params));
             }
         }
@@ -405,6 +411,7 @@ mod tests {
         FnExpr {
             span: S,
             params: vec![],
+            has_defer: false,
             body: Block {
                 span: S,
                 stmts: vec![],

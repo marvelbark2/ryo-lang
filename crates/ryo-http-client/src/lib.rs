@@ -180,7 +180,7 @@ fn substitute_path_params(template: &str, opts_val: &Value) -> Result<String, St
         if let Some(params_val) = map.get("params") {
             if let Some(params_map) = params_val.as_map() {
                 for (key, val) in params_map.iter() {
-                    let placeholder = format!("{{{}}}", key);
+                    let placeholder = format!("{{{}}}", map_key_to_string(key));
                     path = path.replace(&placeholder, &val.stringify());
                 }
             }
@@ -202,7 +202,7 @@ fn extract_section_pairs(opts_val: &Value, key: &str) -> Vec<(String, String)> {
             if let Some(section_map) = section_val.as_map() {
                 return section_map
                     .iter()
-                    .map(|(k, v)| (k.to_string(), v.stringify()))
+                    .map(|(k, v)| (map_key_to_string(k), v.stringify()))
                     .collect();
             }
         }
@@ -234,12 +234,18 @@ fn value_to_json(val: &Value) -> serde_json::Value {
     } else if let Some(map) = val.as_map() {
         let obj: serde_json::Map<String, serde_json::Value> = map
             .iter()
-            .map(|(k, v)| (k.to_string(), value_to_json(v)))
+            .map(|(k, v)| (map_key_to_string(k), value_to_json(v)))
             .collect();
         serde_json::Value::Object(obj)
     } else {
         serde_json::Value::String(val.stringify())
     }
+}
+
+fn map_key_to_string(key: &Value) -> String {
+    key.as_str_val()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.stringify())
 }
 
 fn json_to_value(json: serde_json::Value) -> Value {

@@ -14,6 +14,8 @@ use ryo_runtime::exec::{Executor, WsAction, send_fields_to_value};
 use ryo_value::functions::FunctionRegistry;
 use ryo_value::value::Value;
 
+use crate::jit_support::build_jit_context;
+
 #[derive(Clone)]
 pub enum WsOutboundTx {
     Bounded(mpsc::Sender<String>),
@@ -211,7 +213,7 @@ pub async fn handle_ws_upgrade(
     server_state: Option<Arc<HashMap<String, Value>>>,
     server_state_value: Option<Value>,
     module_bindings: Vec<(String, Vec<String>)>,
-    jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
+    jit_cache: Option<Arc<ryo_jit::JitCache>>,
     event_bus: Option<ryo_runtime::event_bus::EventBus>,
     ws_config: crate::http::ServerWebSocketConfig,
 ) -> hyper::Response<http_body_util::combinators::BoxBody<bytes::Bytes, std::convert::Infallible>> {
@@ -529,7 +531,7 @@ async fn drive(
     srv_state: Option<Arc<HashMap<String, Value>>>,
     srv_state_value: Option<Value>,
     mod_bind: Vec<(String, Vec<String>)>,
-    jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
+    jit_cache: Option<Arc<ryo_jit::JitCache>>,
     event_bus: Option<ryo_runtime::event_bus::EventBus>,
     ws_config: crate::http::ServerWebSocketConfig,
 ) {
@@ -763,7 +765,7 @@ async fn on_msg(
     srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
     conn_tx: &WsOutboundTx,
-    jit_cache: &Option<Arc<ryo_runtime::jit::JitCache>>,
+    jit_cache: &Option<Arc<ryo_jit::JitCache>>,
 ) -> bool {
     match msg {
         tungstenite::Message::Text(t) => {
@@ -1132,7 +1134,7 @@ async fn fire(
     srv_state_value: &Option<Value>,
     mb: &[(String, Vec<String>)],
     conn_tx: &WsOutboundTx,
-    jit_cache: &Option<Arc<ryo_runtime::jit::JitCache>>,
+    jit_cache: &Option<Arc<ryo_jit::JitCache>>,
 ) {
     let handlers: Vec<_> = route.handlers.iter().filter(|h| h.event == event).collect();
     if handlers.is_empty() {
@@ -1162,29 +1164,23 @@ async fn fire(
         });
 
         if let Some(fn_ptr) = jit_fn {
-            let n = funcs.funcs.len();
-            let memo_fn_ptrs = jit_cache
+            let (has_memo_fns, memo_fn_ptrs) = jit_cache
                 .as_ref()
-                .map(|c| c.memo_fn_ptrs.clone())
-                .unwrap_or_default();
-            let mut jit_ctx = ryo_runtime::jit::JitContext {
-                funcs: funcs.clone(),
-                resolutions: res.clone(),
-                call_resolutions: call_res.clone(),
-                globals: std::collections::HashMap::new(),
-                path_params: pp.clone(),
-                query_params: qm.clone(),
-                body: Value::null(),
-                state: None,
-                pending_headers: Vec::new(),
-                pending_cookies: Vec::new(),
-                thrown: 0,
-                memo_cache: vec![std::collections::HashMap::new(); n],
+                .map(|cache| (cache.has_memo_fns, cache.memo_fn_ptrs.clone()))
+                .unwrap_or((false, Vec::new()));
+            let mut jit_ctx = build_jit_context(
+                funcs.clone(),
+                res.clone(),
+                call_res.clone(),
+                pp.iter().map(|(k, v)| (k.clone(), v.clone())),
+                qm.iter().map(|(k, v)| (k.clone(), v.clone())),
+                Value::null(),
+                None,
+                has_memo_fns,
                 memo_fn_ptrs,
-                ws_actions: Vec::new(),
-                room_size_fn: Some(room_size_fn.clone()),
-                blocking_fns: std::sync::Arc::new(funcs.blocking.clone()),
-            };
+                Some(room_size_fn.clone()),
+                jit_cache.clone(),
+            );
 
             let mut arg_values: Vec<Value> = Vec::with_capacity(3);
             arg_values.push(socket_val(cid));
@@ -1403,7 +1399,10 @@ fn ctx_val(cid: u64, pp: &HashMap<String, String>, qm: &HashMap<String, String>)
     }
     req.insert(Arc::<str>::from("query"), Value::map(q));
     m.insert(Arc::<str>::from("req"), Value::map(req));
-    m.insert(Arc::<str>::from("state"), Value::map(HashMap::new()));
+    m.insert(
+        Arc::<str>::from("state"),
+        Value::map(ryo_value::value::RyoMap::new()),
+    );
     for (k, v) in pp {
         m.insert(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
     }

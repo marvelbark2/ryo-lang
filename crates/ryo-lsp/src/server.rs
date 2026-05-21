@@ -676,6 +676,7 @@ fn analyze(src: &str) -> Analysis {
                             span: imp.span,
                             name: name.clone(),
                             params: vec![],
+                            has_defer: false,
                             body: ast::Block {
                                 span: imp.span,
                                 stmts: vec![],
@@ -1576,7 +1577,7 @@ fn extract_map_keys(expr: &ast::Expr) -> Vec<String> {
         entries
             .iter()
             .map(|(k, _)| match k {
-                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.to_string(),
             })
             .collect()
     } else {
@@ -1590,7 +1591,7 @@ fn extract_map_keys_from_expr(expr: &ast::Expr) -> Vec<String> {
         ast::ExprKind::Map(entries) => entries
             .iter()
             .map(|(k, _)| match k {
-                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+                ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.to_string(),
             })
             .collect(),
         _ => vec![],
@@ -1605,7 +1606,7 @@ fn extract_known_fields(expr: &ast::Expr) -> Vec<FieldInfo> {
             .iter()
             .map(|(key, val)| {
                 let name = match key {
-                    ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.clone(),
+                    ast::MapKey::Ident(s) | ast::MapKey::Str(s) => s.to_string(),
                 };
                 let type_hint = infer_expr_type(val);
                 let (elem_type, elem_map_keys) = if let ast::ExprKind::List(items) = &val.kind {
@@ -1854,7 +1855,7 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
             ("async", "async(fn, limit?)", "Concurrent transform → [T]"),
             ("collect", "collect()", "Materialize stream → [T]"),
             ("each", "each(fn)", "Side-effect per element → null"),
-            ("reduce", "reduce(fn, init)", "Fold into value → T"),
+            ("reduce", "reduce(init, fn)", "Fold into value → T"),
             ("sum", "sum()", "Sum all numbers → number"),
             ("count", "count()", "Count elements → number"),
             ("sort", "sort()", "Sort elements → [T]"),
@@ -3132,6 +3133,7 @@ fn stdlib_modules_fallback() -> Vec<String> {
         "std/math",
         "std/time",
         "std/file",
+        "std/csv",
         "std/net/tcp",
         "std/orm",
     ]
@@ -3209,6 +3211,36 @@ fn stdlib_exports_fallback(path: &str) -> Vec<String> {
             "rmdir",
             "list",
             "stat",
+        ],
+        "std/csv" => vec![
+            "options",
+            "dialect",
+            "comma",
+            "semicolon",
+            "tsv",
+            "with_headers",
+            "without_headers",
+            "schema",
+            "column",
+            "str_col",
+            "bytes_col",
+            "int_col",
+            "float_col",
+            "bool_col",
+            "parser",
+            "file",
+            "parse",
+            "parse_text",
+            "rows",
+            "row_objects",
+            "rows_stream",
+            "stream_text",
+            "record_ranges",
+            "split_record",
+            "split_fields",
+            "split_quoted_fields",
+            "cast_field",
+            "parse_error",
         ],
         "std/orm" => vec![],
         _ => vec![],

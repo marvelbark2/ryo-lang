@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 ryo-core = { path = "../ryo-core" }
 ryo-compiler = { path = "../ryo-compiler" }
+bytes = { workspace = true }
 base64 = { workspace = true }
 memchr = { workspace = true }
 bumpalo = { workspace = true }
@@ -15,3 +16,9 @@ tempfile = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
+memmap2 = { workspace = true }
+crossbeam = { workspace = true }
+once_cell = { workspace = true }
+
+[features]
+no-gc = []

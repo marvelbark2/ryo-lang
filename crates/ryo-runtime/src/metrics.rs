@@ -6,6 +6,11 @@
 
 pub use ryo_metrics::*;
 
+pub struct RouteStartupStatus {
+    pub label: String,
+    pub jit: bool,
+}
+
 // ── Structured JSON startup log (item #36) ────────────────────
 
 pub struct StartupInfo {
@@ -21,6 +26,31 @@ pub struct StartupInfo {
     pub db_services: Vec<(String, String)>,
     pub ws_routes: usize,
     pub prebuilt_routes: usize,
+    pub route_statuses: Vec<RouteStartupStatus>,
+}
+
+pub fn emit_route_startup_modes(route_statuses: &[RouteStartupStatus]) {
+    use colored::Colorize;
+
+    if route_statuses.is_empty() {
+        return;
+    }
+
+    println!();
+    println!("  {}", "▸ route modes".dimmed());
+    for route in route_statuses {
+        let mode = if route.jit {
+            "jit".green()
+        } else {
+            "interpreted".yellow()
+        };
+        println!(
+            "  {}  {} ({})",
+            "         ".dimmed(),
+            route.label.white(),
+            mode
+        );
+    }
 }
 
 pub fn emit_startup_log(info: &StartupInfo) {
@@ -95,6 +125,8 @@ pub fn emit_startup_log(info: &StartupInfo) {
             info.jit_fns.to_string().green()
         );
     }
+
+    emit_route_startup_modes(&info.route_statuses);
 
     // Database
     if !info.db_services.is_empty() {

@@ -10,22 +10,41 @@ pub mod error;
 pub mod lowering;
 pub mod runtime_calls;
 
+use rustc_hash::FxHashMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
 
-use crate::exec::WsAction;
 use ryo_compiler::ast::{Block, Param, RouteDecl, WsRouteDecl};
-use ryo_core::varref::VarRef;
-use ryo_value::functions::FunctionRegistry;
-use ryo_value::value::Value;
+use ryo_core::{
+    runtime::{RoomSizeFn, WsAction},
+    varref::VarRef,
+};
+use ryo_value::{control::RuntimeControl, functions::FunctionRegistry, value::Value};
 
 use self::error::JitError;
 
 /// Compiled native function pointer: `fn(*mut JitContext, *const u64, u32) -> u64`
 pub type JitFnPtr = unsafe extern "C" fn(*mut JitContext, *const u64, u32) -> u64;
+
+pub type UserFnFallback = fn(
+    Arc<FunctionRegistry>,
+    Arc<[Option<VarRef>]>,
+    Arc<[Option<usize>]>,
+    usize,
+    Vec<Value>,
+) -> Result<Value, RuntimeControl>;
+
+pub type MethodFallback = fn(
+    Arc<FunctionRegistry>,
+    Arc<[Option<VarRef>]>,
+    Arc<[Option<usize>]>,
+    Value,
+    String,
+    Vec<Value>,
+) -> Result<Value, RuntimeControl>;
 
 /// Per-request mutable context passed into JIT-compiled functions via pointer.
 /// Contains everything the runtime trampolines need to service JIT calls.
@@ -33,9 +52,9 @@ pub struct JitContext {
     pub funcs: Arc<FunctionRegistry>,
     pub resolutions: Arc<[Option<VarRef>]>,
     pub call_resolutions: Arc<[Option<usize>]>,
-    pub globals: HashMap<String, Value>,
-    pub path_params: HashMap<String, String>,
-    pub query_params: HashMap<String, String>,
+    pub globals: FxHashMap<String, Value>,
+    pub path_params: FxHashMap<String, String>,
+    pub query_params: FxHashMap<String, String>,
     pub body: Value,
     pub state: Option<Arc<HashMap<String, Value>>>,
     /// Pending response headers set by SetHeaders stmts in JIT code.
@@ -45,15 +64,23 @@ pub struct JitContext {
     /// NaN-boxed bits of a thrown value (0 = no throw).
     pub thrown: u64,
     /// Per-function memo cache: fn_idx → (args_bits → result_bits).
-    pub memo_cache: Vec<HashMap<Vec<u64>, u64>>,
+    pub memo_cache: Vec<FxHashMap<Vec<u64>, u64>>,
     /// JIT fn pointers for memo functions, indexed by fn_idx.
     pub memo_fn_ptrs: Vec<Option<JitFnPtr>>,
     /// Queued WebSocket actions produced by JIT-compiled WS handler code.
     pub ws_actions: Vec<WsAction>,
     /// Optional callback to query room size from the WS shared state.
-    pub room_size_fn: Option<crate::exec::RoomSizeFn>,
+    pub room_size_fn: Option<RoomSizeFn>,
+    /// Tree-walk fallback for user-function calls that must escape JIT.
+    pub user_fn_fallback: UserFnFallback,
+    /// Tree-walk fallback for dynamic method dispatch that must escape JIT.
+    pub method_fallback: MethodFallback,
     /// Set of fn indices that may block the event loop; used for spawn_blocking routing.
     pub blocking_fns: Arc<HashSet<usize>>,
+    /// Optional handle to the JIT cache so runtime trampolines can re-install
+    /// JIT pointers on throwaway executors created during fallback paths
+    /// (e.g. `rt_call_builtin` → user fn). Keeps nested user calls fast.
+    pub jit_cache: Option<Arc<JitCache>>,
 }
 
 // SAFETY: JitContext is per-request and never aliased across threads.
@@ -138,7 +165,8 @@ impl JitCache {
         let mut user_fn_arities: HashMap<String, usize> = HashMap::new();
         let mut memo_fn_indices: HashMap<String, usize> = HashMap::new();
         for (i, fn_decl) in funcs.funcs.iter().enumerate() {
-            if lowering::can_jit_block(&fn_decl.body)
+            if !funcs.jit_blocked.contains(&i)
+                && lowering::can_jit_block(&fn_decl.body)
                 && !lowering::body_calls_any_param(&fn_decl.body, &fn_decl.params)
             {
                 if fn_decl.memo {

@@ -181,12 +181,22 @@ fn value_to_json(val: &Value) -> serde_json::Value {
     } else if let Some(map) = val.as_map() {
         let obj: serde_json::Map<String, serde_json::Value> = map
             .iter()
-            .map(|(k, v)| (k.to_string(), value_to_json(v)))
+            .map(|(k, v)| (map_key_to_string(k), value_to_json(v)))
             .collect();
         serde_json::Value::Object(obj)
     } else {
         serde_json::Value::String(val.stringify())
     }
+}
+
+fn map_key_to_string(key: &Value) -> String {
+    key.as_str_val()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.stringify())
+}
+
+fn map_key_to_arc(key: &Value) -> Arc<str> {
+    Arc::from(map_key_to_string(key))
 }
 
 /// Serialize a ryo Value to a JSON string for cross-request storage.
@@ -353,7 +363,7 @@ async fn do_send(args: &[Value]) -> Result<Value, String> {
         record.insert(Arc::from("from"), Value::str(&config.from_addr));
         // Copy all message fields into the record
         for (k, v) in msg_map.iter() {
-            record.insert(k.clone(), v.clone());
+            record.insert(map_key_to_arc(k), v.clone());
         }
         let json = value_to_json_string(&Value::map(record));
         sent_log().lock().unwrap().push(json);

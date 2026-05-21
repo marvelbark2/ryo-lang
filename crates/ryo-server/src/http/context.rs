@@ -10,12 +10,11 @@ use hyper::{
 use ryo_compiler::ast::Program;
 use ryo_value::value::Value;
 use std::{
-    backtrace::Backtrace,
     collections::HashMap,
     future::Future,
     sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -35,7 +34,7 @@ pub struct ServerContext {
     /// JIT-compiled route cache. `Some` when `ryo serve` and at least one
     /// route was successfully compiled. `None` when `ryo dev` or no routes
     /// could be JIT compiled.
-    pub jit_cache: Option<Arc<ryo_runtime::jit::JitCache>>,
+    pub jit_cache: Option<Arc<ryo_jit::JitCache>>,
     pub static_dirs: Vec<String>,
     pub graphql_endpoints: Vec<ryo_compiler::ast::GraphqlDecl>,
     pub ws_router: Option<crate::websocket::WsRouter>,
@@ -93,75 +92,11 @@ pub struct ServerContext {
     pub raw_prebuilt_responses: Vec<RawPrebuilt>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum JsonTraceMode {
-    /// Print stage transitions only.
-    Stages,
-    /// Print stage transitions and a backtrace at each stage.
-    Stack,
-    /// Alias for the most verbose mode (same behavior as Stack for now).
-    Full,
-}
-
-pub static JSON_TRACE_MODE: OnceLock<Option<JsonTraceMode>> = OnceLock::new();
-pub static JSON_TRACE_SEQ: AtomicU64 = AtomicU64::new(1);
-
-pub fn json_trace_mode() -> Option<JsonTraceMode> {
-    *JSON_TRACE_MODE.get_or_init(|| {
-        let raw = std::env::var("RYO_TRACE_JSON_STACK")
-            .or_else(|_| std::env::var("RYO_TRACE_JSON"))
-            .ok()?;
-        let normalized = raw.trim().to_ascii_lowercase();
-
-        match normalized.as_str() {
-            "0" | "false" | "no" | "off" => None,
-            "stages" | "trace" => Some(JsonTraceMode::Stages),
-            "stack" => Some(JsonTraceMode::Stack),
-            "1" | "true" | "yes" | "on" | "full" => Some(JsonTraceMode::Full),
-            // Unknown non-empty value: default to full trace because this
-            // feature is only enabled explicitly via env var.
-            _ => Some(JsonTraceMode::Full),
-        }
-    })
-}
-
-pub fn should_trace_json_path(path: &str) -> bool {
-    path == "/json" && json_trace_mode().is_some()
-}
-
 pub fn should_log_connection_error(e: &hyper::Error) -> bool {
     // Bench clients can close keep-alive sockets while a new request is being
     // parsed; this surfaces as "connection closed before message completed".
     // Treat it as benign disconnect noise and keep logging real transport issues.
     !(e.is_closed() || e.is_incomplete_message())
-}
-
-pub fn trace_json_stage(stage: &str, method: &str, path: &str, detail: &str) {
-    let Some(mode) = json_trace_mode() else {
-        return;
-    };
-    if path != "/json" {
-        return;
-    }
-
-    let seq = JSON_TRACE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let thread = std::thread::current();
-    let tid = thread.id();
-    let tname = thread.name().unwrap_or("unnamed");
-    if detail.is_empty() {
-        eprintln!(
-            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname}"
-        );
-    } else {
-        eprintln!(
-            "[json-trace#{seq}] stage={stage} method={method} path={path} thread={tid:?} thread_name={tname} detail={detail}"
-        );
-    }
-
-    if matches!(mode, JsonTraceMode::Stack | JsonTraceMode::Full) {
-        let bt = Backtrace::force_capture();
-        eprintln!("[json-trace#{seq}] backtrace(stage={stage})\n{bt}");
-    }
 }
 
 #[derive(Clone, Debug)]

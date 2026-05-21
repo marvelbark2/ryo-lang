@@ -5,6 +5,12 @@ use std::sync::{Arc, Mutex};
 
 use std::time::Instant;
 
+fn map_key_to_string(key: &Value) -> String {
+    key.as_str_val()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.stringify())
+}
+
 // ─── Thread-local trace context for trace-correlated logging ──
 
 thread_local! {
@@ -239,7 +245,9 @@ fn span_add_event(args: &[Value]) -> Option<Result<Value, String>> {
 
     let attrs = if let Some(map_val) = args.get(2) {
         if let Some(m) = map_val.as_map() {
-            m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+            m.iter()
+                .map(|(k, v)| (map_key_to_string(k), v.clone()))
+                .collect()
         } else {
             HashMap::new()
         }
@@ -366,7 +374,9 @@ fn active_add_event(args: &[Value]) -> Option<Result<Value, String>> {
     let event_name = args.first()?.as_str_val()?.to_string();
     let attrs = if let Some(map_val) = args.get(1) {
         if let Some(m) = map_val.as_map() {
-            m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+            m.iter()
+                .map(|(k, v)| (map_key_to_string(k), v.clone()))
+                .collect()
         } else {
             HashMap::new()
         }
@@ -449,7 +459,7 @@ fn counter_inc(args: &[Value]) -> Option<Result<Value, String>> {
     let key = if let Some(labels) = args.get(2).and_then(|v| v.as_map()) {
         let mut parts: Vec<String> = labels
             .iter()
-            .map(|(k, v)| format!("{}={}", k, v.stringify()))
+            .map(|(k, v)| format!("{}={}", map_key_to_string(k), v.stringify()))
             .collect();
         parts.sort();
         format!("{}{{{}}}", name, parts.join(","))
@@ -477,7 +487,7 @@ fn histogram_record(args: &[Value]) -> Option<Result<Value, String>> {
     let key = if let Some(labels) = args.get(2).and_then(|v| v.as_map()) {
         let mut parts: Vec<String> = labels
             .iter()
-            .map(|(k, v)| format!("{}={}", k, v.stringify()))
+            .map(|(k, v)| format!("{}={}", map_key_to_string(k), v.stringify()))
             .collect();
         parts.sort();
         format!("{}{{{}}}", name, parts.join(","))
@@ -498,7 +508,7 @@ fn gauge_set(args: &[Value]) -> Option<Result<Value, String>> {
     let key = if let Some(labels) = args.get(2).and_then(|v| v.as_map()) {
         let mut parts: Vec<String> = labels
             .iter()
-            .map(|(k, v)| format!("{}={}", k, v.stringify()))
+            .map(|(k, v)| format!("{}={}", map_key_to_string(k), v.stringify()))
             .collect();
         parts.sort();
         format!("{}{{{}}}", name, parts.join(","))
@@ -546,7 +556,8 @@ fn telemetry_log(args: &[Value]) -> Option<Result<Value, String>> {
                 Some(s) => format!("\"{}\"", escape_json(&s)),
                 None => v.stringify(),
             };
-            json_parts.push(format!("\"{}\":{}", escape_json(&k), val_str));
+            let key = map_key_to_string(k);
+            json_parts.push(format!("\"{}\":{}", escape_json(&key), val_str));
         }
     }
 
@@ -566,7 +577,7 @@ fn telemetry_log(args: &[Value]) -> Option<Result<Value, String>> {
     if let Some(m) = &ctx {
         let ctx_parts: Vec<String> = m
             .iter()
-            .map(|(k, v)| format!("{}={}", k, v.stringify()))
+            .map(|(k, v)| format!("{}={}", map_key_to_string(k), v.stringify()))
             .collect();
         if !ctx_parts.is_empty() {
             pretty.push_str(&format!(" \x1b[2m{{{}}}\x1b[0m", ctx_parts.join(", ")));

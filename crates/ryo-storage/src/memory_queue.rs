@@ -4,6 +4,7 @@
 //!   publish/push(topic, payload)       → {id, topic, timestamp}
 //!   publish_many(topic, [payloads])    → number (count enqueued)
 //!   pop(topic)                         → message | null
+//!   wait/pop_wait(topic, timeout_ms?)  → message | null
 //!   pop_many(topic, n)                 → [message]
 //!   peek(topic)                        → message | null (no remove)
 //!   peek_many(topic, n)               → [message]
@@ -27,6 +28,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
+
+use tokio::sync::Notify;
+use tokio::time::{Duration, Instant, timeout_at};
 
 use ryo_value::value::Value;
 
@@ -106,6 +110,8 @@ impl TopicStats {
 struct TopicState {
     /// Ready messages waiting to be consumed (FIFO).
     queue: VecDeque<Message>,
+    /// Wakes workers blocked in wait/pop_wait when a ready message is enqueued.
+    notify: Arc<Notify>,
     /// In-flight messages: popped but not yet acked.
     in_flight: HashMap<u64, Message>,
     /// Dead letter queue for failed messages.
@@ -118,6 +124,7 @@ impl TopicState {
     fn new() -> Self {
         Self {
             queue: VecDeque::new(),
+            notify: Arc::new(Notify::new()),
             in_flight: HashMap::new(),
             dead_letters: VecDeque::new(),
             stats: TopicStats::new(),
@@ -145,20 +152,31 @@ where
     f(state)
 }
 
+fn pop_ready(state: &mut TopicState) -> Option<Value> {
+    state.queue.pop_front().map(|msg| {
+        state.stats.delivered.fetch_add(1, Ordering::Relaxed);
+        let val = msg.to_value();
+        state.in_flight.insert(msg.id, msg);
+        val
+    })
+}
+
 // ── Core operations ──────────────────────────────────────────────────────
 
 pub fn publish(config_name: &str, topic: &str, value: Value) -> Value {
-    with_topic(config_name, topic, |state| {
+    let (result, notify) = with_topic(config_name, topic, |state| {
         let msg = Message::new(topic, value);
         let result = msg.to_value();
         state.stats.enqueued.fetch_add(1, Ordering::Relaxed);
         state.queue.push_back(msg);
-        result
-    })
+        (result, Arc::clone(&state.notify))
+    });
+    notify.notify_one();
+    result
 }
 
 pub fn publish_many(config_name: &str, topic: &str, values: &[Value]) -> usize {
-    with_topic(config_name, topic, |state| {
+    let (count, notify) = with_topic(config_name, topic, |state| {
         let count = values.len();
         for v in values {
             let msg = Message::new(topic, v.clone());
@@ -168,22 +186,47 @@ pub fn publish_many(config_name: &str, topic: &str, values: &[Value]) -> usize {
             .stats
             .enqueued
             .fetch_add(count as u64, Ordering::Relaxed);
-        count
-    })
+        (count, Arc::clone(&state.notify))
+    });
+    if count > 0 {
+        notify.notify_waiters();
+    }
+    count
 }
 
 pub fn pop(config_name: &str, topic: &str) -> Value {
     with_topic(config_name, topic, |state| {
-        if let Some(msg) = state.queue.pop_front() {
-            state.stats.delivered.fetch_add(1, Ordering::Relaxed);
-            let val = msg.to_value();
-            // Track in-flight for ack/nack
-            state.in_flight.insert(msg.id, msg);
-            val
-        } else {
-            Value::null()
-        }
+        pop_ready(state).unwrap_or(Value::null())
     })
+}
+
+pub async fn wait(config_name: &str, topic: &str, timeout_ms: Option<u64>) -> Value {
+    let deadline = timeout_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+
+    loop {
+        let notify = {
+            let mut s = store().lock().unwrap();
+            let queues = s.entry(config_name.to_string()).or_default();
+            let state = queues
+                .entry(topic.to_string())
+                .or_insert_with(TopicState::new);
+            if let Some(msg) = pop_ready(state) {
+                return msg;
+            }
+            Arc::clone(&state.notify)
+        };
+
+        if let Some(deadline) = deadline {
+            if Instant::now() >= deadline {
+                return Value::null();
+            }
+            if timeout_at(deadline, notify.notified()).await.is_err() {
+                return Value::null();
+            }
+        } else {
+            notify.notified().await;
+        }
+    }
 }
 
 pub fn pop_many(config_name: &str, topic: &str, n: usize) -> Value {
@@ -238,30 +281,38 @@ pub fn ack(config_name: &str, topic: &str, msg_id: u64) -> bool {
 }
 
 pub fn nack(config_name: &str, topic: &str, msg_id: u64) -> bool {
-    with_topic(config_name, topic, |state| {
+    let (ok, notify) = with_topic(config_name, topic, |state| {
         if let Some(msg) = state.in_flight.remove(&msg_id) {
             state.stats.nacked.fetch_add(1, Ordering::Relaxed);
             // Re-queue at front for immediate retry
             state.queue.push_front(msg);
-            true
+            (true, Some(Arc::clone(&state.notify)))
         } else {
-            false
+            (false, None)
         }
-    })
+    });
+    if let Some(notify) = notify {
+        notify.notify_one();
+    }
+    ok
 }
 
 pub fn retry(config_name: &str, topic: &str, msg_id: u64) -> bool {
-    with_topic(config_name, topic, |state| {
+    let (ok, notify) = with_topic(config_name, topic, |state| {
         if let Some(mut msg) = state.in_flight.remove(&msg_id) {
             msg.retries += 1;
             state.stats.nacked.fetch_add(1, Ordering::Relaxed);
             // Re-queue at back
             state.queue.push_back(msg);
-            true
+            (true, Some(Arc::clone(&state.notify)))
         } else {
-            false
+            (false, None)
         }
-    })
+    });
+    if let Some(notify) = notify {
+        notify.notify_one();
+    }
+    ok
 }
 
 pub fn dead_letter(config_name: &str, topic: &str, msg_id: u64, reason: &str) -> bool {

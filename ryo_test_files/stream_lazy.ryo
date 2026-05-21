@@ -45,6 +45,31 @@ stream fn slow_numbers() {
   emit 3
 }
 
+fn _fib_recursive(a: int, b: int) {
+  return stream {
+    emit a
+    // Recursive step: call self with new state (b, a+b)
+    // 'emit from' flattens the result into the current stream
+    emit from _fib_recursive(b, a + b)
+  }
+}
+
+// Same thing using `stream fn` sugar
+stream fn _fib_recursive_v2(a: int, b: int) {
+  emit a
+  emit from _fib_recursive_v2(b, a + b)
+}
+
+fn fib_stream_v2() {
+  return _fib_recursive_v2(1, 1)
+}
+
+// Public API
+fn fib_stream() {
+  // Start the recursion with 0, 1
+  return _fib_recursive(1, 1)
+}
+
 
 
 server {
@@ -65,6 +90,20 @@ server {
   get "/fibs_map" {
     let now = clock()
     let result = fibs() |> map(x => x * 2) |> take(40) |> last()
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream" {
+    let now = clock()
+    let result = fib_stream() |> take(40) |> last()
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream_v2" {
+    let now = clock()
+    let result = fib_stream_v2() |> take(40) |> last()
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }

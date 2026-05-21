@@ -1689,6 +1689,39 @@ fn exec_map_insert_overwrite() {
     assert_eq!(val.as_number(), Some(99.0));
 }
 
+#[test]
+fn exec_map_insert_and_get_key_accept_number_keys() {
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let m = {}
+            m.insert(1, "one")
+            return m.get_key(1)
+        } }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_str_val(), Some("one"));
+}
+
+#[test]
+fn exec_map_index_assign_and_has_accept_number_keys() {
+    let val = run_route(
+        r#"
+        server { get "/" {
+            let m = {}
+            m[1] = "one"
+            if m.has(1) {
+                return m[1]
+            }
+            return "missing"
+        } }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(val.as_str_val(), Some("one"));
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // DEFER TESTS
 // ═══════════════════════════════════════════════════════════════════════════

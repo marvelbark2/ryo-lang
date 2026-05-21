@@ -21,6 +21,7 @@ struct FileStat {
 struct File {
   path:   str,
   mode:   str,
+  size:   num,
   handle: any,
   open:   bool
 }
@@ -120,32 +121,65 @@ fn (self: File) partitions(size) {
   if !self.open { return [] }
   if size == null { size = 65536 }
   if size <= 0 { return [] }
+  return __file_partitions(self.handle, size)
+}
 
-  let info = __file_stat(self.path)
-  if info == null { return [] }
+// ── partitionsByByte(size, delimiter) ── delimiter-aligned regions ──────────
+//
+// Like partitions(size) but extends each boundary forward until `delimiter`
+// byte is found, so partition descriptors are accurate — the `size` field
+// reflects the actual bytes including the extended boundary.
+// Partitions tile the file exactly with no overlap or gap.
+//
+// Use this instead of partitions(size) + chunk_at(offset, size, stop_byte)
+// when you need accurate sizes up-front (static work distribution, etc.).
+//
+// Example — 8-way parallel parse with local accumulators:
+//   let groups = file.partitionsByByte(64 * 1024 * 1024, 10).chunk_by(8)
+//   let partials = parallel(groups, limit: 8) { group =>
+//     let local = {}
+//     for part in group {
+//       let stats = process_chunk(file.chunk_at(part.offset, part.size, null))
+//       if stats != null { merge_stats(local, stats) }
+//     }
+//     emit local
+//   }
+fn (self: File) partitions_by_byte(size, delimiter) {
+  if !self.open { return [] }
+  if size == null { size = 65536 }
+  if size <= 0 { return [] }
+  if delimiter == null { return self.partitions(size) }
+  return __file_partitions_delimited(self.handle, size, delimiter)
+}
 
-  let out = []
-  let offset = 0
-  let index = 0
+// ── read_partition(part) ── bounded partition read ────────────────────────
+//
+// Returns a virtual bytes view for a pre-computed partition descriptor from
+// `part.offset` (inclusive) to `part.end` (exclusive). Hot byte methods read
+// from the file on demand instead of allocating the whole partition.
+//
+// Unlike chunk_at there is no delimiter scanning, no cursor advancement, and
+// no size re-calculation. The file handle mutex is held only during the fd
+// clone so parallel workers never contend on reads.
+//
+// Use with partitions_by_byte for the static-partition parallel pipeline:
+//   let groups = file.partitions_by_byte(64 * 1024 * 1024, 10).chunk_by(8)
+//   let results = parallel(groups, limit: 8, keep_order: false) { group =>
+//     let local = {}
+//     for part in group {
+//       let buf = file.read_partition(part)
+//       merge_stats(local, buf.delimited_stats({ ... }))
+//     }
+//     emit local
+//   }
+fn (self: File) read_partition(part) {
+  if !self.open { return null }
+  return __file_read_partition(self.handle, part.offset, part.end)
+}
 
-  while offset < info.size {
-    let end = offset + size
-    if end > info.size {
-      end = info.size
-    }
-
-    out.push( {
-        offset: offset,
-        end: end,
-        size: end - offset,
-        index: index
-    })
-
-    offset = end
-    index += 1
-  }
-
-  return out
+fn (self: File) drop_partition(part) {
+  if !self.open { return null }
+  __file_drop_partition(self.handle, part.offset, part.end)
 }
 
 // ── Constructor ───────────────────────────────────────────────
@@ -158,6 +192,7 @@ fn open(path, mode) {
   return File {
     path:   path,
     mode:   mode,
+    size:   handle.size,
     handle: handle,
     open:   true
   }

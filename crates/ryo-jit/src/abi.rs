@@ -46,7 +46,7 @@ pub fn call_fn_signature(pointer_type: ir::Type) -> ir::Signature {
     sig
 }
 
-/// Signature for method calls:
+/// Signature for method calls (string-based dispatch):
 ///   `fn(ctx: *mut JitContext, receiver: u64, method_name: *const u8, name_len: u32,
 ///       args: *const u64, nargs: u32) -> u64`
 pub fn call_method_signature(pointer_type: ir::Type) -> ir::Signature {
@@ -55,6 +55,20 @@ pub fn call_method_signature(pointer_type: ir::Type) -> ir::Signature {
     sig.params.push(AbiParam::new(types::I64)); // receiver
     sig.params.push(AbiParam::new(pointer_type)); // method_name: *const u8
     sig.params.push(AbiParam::new(types::I32)); // name_len
+    sig.params.push(AbiParam::new(pointer_type)); // args: *const u64
+    sig.params.push(AbiParam::new(types::I32)); // nargs
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for method calls (numeric MethodId dispatch):
+///   `fn(ctx: *mut JitContext, receiver: u64, method_id: u32,
+///       args: *const u64, nargs: u32) -> u64`
+pub fn call_method_id_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.params.push(AbiParam::new(types::I32)); // method_id
     sig.params.push(AbiParam::new(pointer_type)); // args: *const u64
     sig.params.push(AbiParam::new(types::I32)); // nargs
     sig.returns.push(AbiParam::new(types::I64)); // result
@@ -103,6 +117,17 @@ pub fn get_member_signature(pointer_type: ir::Type) -> ir::Signature {
     sig.params.push(AbiParam::new(types::I64)); // obj
     sig.params.push(AbiParam::new(pointer_type)); // name_ptr
     sig.params.push(AbiParam::new(types::I32)); // name_len
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Signature for rt_get_member_idx (positional field access on small maps):
+///   `fn(ctx, obj: u64, field_idx: u32) -> u64`
+pub fn get_member_idx_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // obj
+    sig.params.push(AbiParam::new(types::I32)); // field_idx
     sig.returns.push(AbiParam::new(types::I64)); // result
     sig
 }
@@ -271,5 +296,93 @@ pub fn direct_fn_signature(pointer_type: ir::Type, arity: usize) -> ir::Signatur
         sig.params.push(AbiParam::new(types::I64)); // direct arg
     }
     sig.returns.push(AbiParam::new(types::I64)); // return: u64 (NaN-boxed Value)
+    sig
+}
+
+// ── Specialized bytes method trampolines ────────────────────────────
+// These bypass the generic rt_call_method_id dispatch entirely,
+// eliminating the MethodId→ValueKind match overhead for hot bytes ops.
+
+/// `fn(ctx, receiver: u64, start: u64, end: u64, scale: u64) -> u64`
+/// start/end/scale = NaN-boxed numbers (start/end null = default).
+pub fn bytes_to_fixed_decimal_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.params.push(AbiParam::new(types::I64)); // start
+    sig.params.push(AbiParam::new(types::I64)); // end
+    sig.params.push(AbiParam::new(types::I64)); // scale
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+// ── Raw bytes extraction / construction trampolines ────────────────
+
+/// `fn(ctx, receiver: u64) -> *const u8`
+/// Extracts raw pointer from any RyoBytes variant.
+pub fn bytes_ptr_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.returns.push(AbiParam::new(pointer_type)); // ptr: *const u8
+    sig
+}
+
+/// `fn(ctx, receiver: u64) -> u64`
+/// Extracts byte length from any RyoBytes variant.
+pub fn bytes_len_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.returns.push(AbiParam::new(types::I64)); // len as u64
+    sig
+}
+
+/// `fn(ctx, ptr: *const u8, len: u64) -> u64`
+/// Copies bytes from (ptr, len) into a new Value::bytes.
+pub fn make_bytes_copy_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(pointer_type)); // ptr
+    sig.params.push(AbiParam::new(types::I64)); // len
+    sig.returns.push(AbiParam::new(types::I64)); // result bits
+    sig
+}
+
+// ── Typed method trampoline signatures ─────────────────────────────
+
+/// Unary typed method: `fn(ctx, receiver: u64) -> u64`
+/// Used by: str.len, str.trim, str.to_upper, str.to_lower,
+///          list.len, list.is_empty, list.first, list.last, list.reverse,
+///          map.len, map.is_empty, map.keys, map.values
+pub fn typed_method_unary_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Binary typed method: `fn(ctx, receiver: u64, arg: u64) -> u64`
+/// Used by: str.contains, str.starts_with, str.ends_with, str.split,
+///          list.contains, list.join, map.has
+pub fn typed_method_binary_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.params.push(AbiParam::new(types::I64)); // arg
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// Ternary typed method: `fn(ctx, receiver: u64, arg1: u64, arg2: u64) -> u64`
+/// Used by: str.replace
+pub fn typed_method_ternary_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // receiver
+    sig.params.push(AbiParam::new(types::I64)); // arg1
+    sig.params.push(AbiParam::new(types::I64)); // arg2
+    sig.returns.push(AbiParam::new(types::I64)); // result
     sig
 }

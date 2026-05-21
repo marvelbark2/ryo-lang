@@ -47,6 +47,10 @@ server {
   get "/change_y" {
     let y = { x: 10 }
     change_y(y)
+
+    for i in y {
+      print(i)
+    }
     return json({ y: y })
   }
 

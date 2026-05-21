@@ -82,12 +82,18 @@ fn make_param_list(params: &[Value]) -> Value {
     Value::list(params.to_vec())
 }
 
+fn map_key_to_string(key: &Value) -> String {
+    key.as_str_val()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.stringify())
+}
+
 /// Convert a row map into a StructInstance with the given type name.
 fn row_to_struct(type_name: &str, row: &Value) -> Value {
     if let Some(guard) = row.as_map() {
         let mut fields = RyoMap::with_capacity(guard.len());
         for (k, v) in guard.iter() {
-            fields.insert_new(k.clone(), v.clone());
+            fields.insert_new_value(k.clone(), v.clone());
         }
         let inst = StructInstance {
             type_name: type_name.to_string(),
@@ -264,7 +270,7 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
         let pk_val = guard.get(&pk_key).cloned();
         let pairs: Vec<(String, Value)> = guard
             .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
+            .map(|(k, v)| (map_key_to_string(k), v.clone()))
             .collect();
         (pk_val, pairs)
     }; // guard dropped here
@@ -285,7 +291,7 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
 
         if meta.auto_increment_pk
             && let Some(map) = result.as_map()
-            && let Some(last_id) = map.get(&Arc::from("last_id") as &RcStr).cloned()
+            && let Some(last_id) = map.get("last_id").cloned()
         {
             drop(map);
             inst.fields.lock().unwrap().insert(pk_key, last_id);
@@ -345,7 +351,7 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
             let guard = inst.fields.lock().unwrap();
             guard
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
+                .map(|(k, v)| (map_key_to_string(k), v.clone()))
                 .collect()
         };
         all_pairs.push(pairs);
@@ -368,7 +374,7 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
             for col in &columns {
                 let val = pairs
                     .iter()
-                    .find(|(k, _)| k == col)
+                    .find(|(k, _)| k == *col)
                     .map(|(_, v)| v.clone())
                     .unwrap_or_else(Value::null);
                 record.push(val);
@@ -380,9 +386,7 @@ async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
         let result = orm_run(&sql_str, &params).await?;
 
         if let Some(map) = result.as_map()
-            && let Some(changes) = map
-                .get(&Arc::from("changes") as &RcStr)
-                .and_then(|v| v.as_number())
+            && let Some(changes) = map.get("changes").and_then(|v| v.as_number())
         {
             total_changes += changes;
         }
@@ -460,7 +464,7 @@ async fn orm_reload(args: &[Value]) -> Result<Value, String> {
         drop(fresh_guard);
         let mut guard = inst.fields.lock().unwrap();
         for (k, v) in fresh {
-            guard.insert(k, v);
+            guard.insert_value(k, v);
         }
     }
 
@@ -831,7 +835,7 @@ async fn orm_qb_count(args: &[Value]) -> Result<Value, String> {
     let row = orm_get(&sql_str, &params).await?;
     let count = row
         .as_map()
-        .and_then(|m| m.get(&Arc::from("count") as &RcStr).cloned())
+        .and_then(|m| m.get("count").cloned())
         .and_then(|v| v.as_number())
         .unwrap_or(0.0);
     Ok(Value::number(count))
@@ -861,7 +865,7 @@ async fn orm_qb_update(args: &[Value]) -> Result<Value, String> {
             .as_map()
             .ok_or("__orm_qb_update: second arg must be a map")?;
         map.iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
+            .map(|(k, v)| (map_key_to_string(k), v.clone()))
             .collect()
     };
 
