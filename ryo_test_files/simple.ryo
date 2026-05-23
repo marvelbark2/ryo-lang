@@ -54,6 +54,18 @@ server {
     return json({ y: y })
   }
 
+  get "/while-closure" {
+    let i = 0
+
+    while i < 5 {
+      defer { print($"Deferred in iteration {i}") }
+      print($"In iteration {i}")
+      i = i + 1
+    }
+
+    return text($"Check the console for deferred prints with {i} ends")
+  }
+
   get "/defer-res" {
     let x = "hello"
 

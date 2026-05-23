@@ -1235,6 +1235,46 @@ pub async fn serve(
                                 };
 
                                 let _ = stream.set_nodelay(true);
+
+                                // Fast path: try raw prebuilt BEFORE allocating
+                                // DisconnectWatcher (saves a dup() syscall) and
+                                // before entering hyper.  Uses peek() for the first
+                                // read so if the request doesn't match a prebuilt
+                                // route, the socket buffer is untouched and we fall
+                                // through to the full Hyper path.
+                                if ctx.prebuilt_bypass
+                                    && !ctx.raw_prebuilt_responses.is_empty()
+                                    && tls_state.is_none()
+                                {
+                                    let mut peek_buf = [0u8; 512];
+                                    let is_prebuilt = match stream.peek(&mut peek_buf).await {
+                                        Ok(n) if n > 0 => {
+                                            let first_line_end = peek_buf[..n].iter().position(|&b| b == b'\r').unwrap_or(n);
+                                            ctx.raw_prebuilt_responses
+                                                .iter()
+                                                .any(|p| peek_buf[..first_line_end].starts_with(&p.request_line_prefix))
+                                        }
+                                        _ => false,
+                                    };
+                                    if is_prebuilt {
+                                        let ctx_pb = ctx.clone();
+                                        let metrics = ctx.metrics_enabled;
+                                        let pb_peer_ip = peer_ip;
+                                        tokio::task::spawn_local(async move {
+                                            let mut stream = stream;
+                                            try_raw_prebuilt_connection(
+                                                &mut stream,
+                                                &ctx_pb.raw_prebuilt_responses,
+                                                metrics,
+                                            )
+                                            .await;
+                                            ctx_pb.conn_tracker.release(pb_peer_ip);
+                                            drop(permit);
+                                        });
+                                        continue;
+                                    }
+                                }
+
                                 let client_closed = Arc::new(AtomicBool::new(false));
                                 let disconnect_watcher = DisconnectWatcher::from_stream(&stream);
 
@@ -1419,29 +1459,7 @@ pub async fn serve(
                                 let http_clone = http.clone();
                                 tokio::task::spawn_local(async move {
                                     match accepted_transport {
-                                        AcceptedTransport::Plain(mut stream) => {
-                                            if ctx_conn.prebuilt_bypass
-                                                && !ctx_conn.raw_prebuilt_responses.is_empty()
-                                            {
-                                                let mut peek_buf = [0u8; 64];
-                                                if let Ok(n) = stream.peek(&mut peek_buf).await {
-                                                    if n > 0
-                                                        && ctx_conn
-                                                            .find_raw_prebuilt(&peek_buf[..n])
-                                                            .is_some()
-                                                    {
-                                                        handle_raw_prebuilt_connection(
-                                                            &mut stream,
-                                                            &ctx_conn.raw_prebuilt_responses,
-                                                            ctx_conn.metrics_enabled,
-                                                        )
-                                                        .await;
-                                                        ctx_conn.conn_tracker.release(conn_peer_ip);
-                                                        drop(permit);
-                                                        return;
-                                                    }
-                                                }
-                                            }
+                                        AcceptedTransport::Plain(stream) => {
                                             let io = TokioIo::new(CancelOnDisconnectIo::new(
                                                 stream,
                                                 client_closed.clone(),
@@ -1878,6 +1896,7 @@ pub async fn execute_route_for_test(
                 cache.has_memo_fns,
                 cache.memo_fn_ptrs.clone(),
                 None,
+                cache.parallel_task_groups.clone(),
                 None,
             );
             let raw = if route.handler.params.is_empty() {

@@ -1168,6 +1168,9 @@ async fn fire(
                 .as_ref()
                 .map(|cache| (cache.has_memo_fns, cache.memo_fn_ptrs.clone()))
                 .unwrap_or((false, Vec::new()));
+            let ptg = jit_cache.as_ref()
+                .map(|c| c.parallel_task_groups.clone())
+                .unwrap_or_default();
             let mut jit_ctx = build_jit_context(
                 funcs.clone(),
                 res.clone(),
@@ -1179,6 +1182,7 @@ async fn fire(
                 has_memo_fns,
                 memo_fn_ptrs,
                 Some(room_size_fn.clone()),
+                ptg,
                 jit_cache.clone(),
             );
 

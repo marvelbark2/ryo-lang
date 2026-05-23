@@ -17,7 +17,7 @@ use std::sync::Arc;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
 
-use ryo_compiler::ast::{Block, Param, RouteDecl, WsRouteDecl};
+use ryo_compiler::ast::{Block, Expr, Param, ParallelMode, RouteDecl, WsRouteDecl};
 use ryo_core::{
     runtime::{RoomSizeFn, WsAction},
     varref::VarRef,
@@ -35,6 +35,7 @@ pub type UserFnFallback = fn(
     Arc<[Option<usize>]>,
     usize,
     Vec<Value>,
+    Option<Arc<JitCache>>,
 ) -> Result<Value, RuntimeControl>;
 
 pub type MethodFallback = fn(
@@ -45,6 +46,32 @@ pub type MethodFallback = fn(
     String,
     Vec<Value>,
 ) -> Result<Value, RuntimeControl>;
+
+pub type ConfigDispatchFn = fn(&str, &str, &str, &[Value]) -> Result<Value, RuntimeControl>;
+
+pub type ParallelExecFn = fn(
+    Arc<FunctionRegistry>,
+    Arc<[Option<VarRef>]>,
+    Arc<[Option<usize>]>,
+    &[ParallelTaskDescriptor],
+    &[String],
+    &[Value],
+    Option<Arc<JitCache>>,
+) -> Result<Vec<Option<Value>>, RuntimeControl>;
+
+/// A single task inside a `parallel { }` block, stored at compile time.
+pub struct ParallelTaskDescriptor {
+    pub mode: ParallelMode,
+    pub target: Option<String>,
+    pub expr: Expr,
+}
+
+/// A group of parallel tasks from one `parallel { }` block, plus
+/// the names of locals captured from the enclosing JIT scope.
+pub struct ParallelTaskGroup {
+    pub tasks: Vec<ParallelTaskDescriptor>,
+    pub captured_names: Vec<String>,
+}
 
 /// Per-request mutable context passed into JIT-compiled functions via pointer.
 /// Contains everything the runtime trampolines need to service JIT calls.
@@ -77,6 +104,12 @@ pub struct JitContext {
     pub method_fallback: MethodFallback,
     /// Set of fn indices that may block the event loop; used for spawn_blocking routing.
     pub blocking_fns: Arc<HashSet<usize>>,
+    /// Config service dispatch callback (database.query, cache.get, etc.).
+    pub config_dispatch: ConfigDispatchFn,
+    /// Parallel execution callback for `parallel { }` blocks.
+    pub parallel_exec: ParallelExecFn,
+    /// Parallel task groups (AST expressions), shared from JitCache.
+    pub parallel_task_groups: Arc<Vec<ParallelTaskGroup>>,
     /// Optional handle to the JIT cache so runtime trampolines can re-install
     /// JIT pointers on throwaway executors created during fallback paths
     /// (e.g. `rt_call_builtin` → user fn). Keeps nested user calls fast.
@@ -108,6 +141,8 @@ pub struct JitCache {
     pub has_memo_fns: bool,
     /// Map from WS handler key (span start, span end) → native fn pointer.
     pub ws_handler_fns: HashMap<(usize, usize), JitFnPtr>,
+    /// Parallel task groups stored at compile time, indexed by group_idx.
+    pub parallel_task_groups: Arc<Vec<ParallelTaskGroup>>,
 }
 
 // SAFETY: After `compile_routes` returns, `_module` is never mutated again.
@@ -211,6 +246,8 @@ impl JitCache {
         // Compute which user functions provably return only numeric values.
         let numeric_fns = lowering::compute_numeric_fns(funcs, &user_fn_ids);
 
+        let mut parallel_groups: Vec<ParallelTaskGroup> = Vec::new();
+
         // ── Phase 2: Define user function bodies ────────────────────────
         for fn_decl in &funcs.funcs {
             if let Some(&func_id) = user_fn_ids.get(&fn_decl.name) {
@@ -228,6 +265,7 @@ impl JitCache {
                     is_direct,
                     &numeric_fns,
                     is_numeric,
+                    &mut parallel_groups,
                 )?;
             }
         }
@@ -268,6 +306,7 @@ impl JitCache {
                 false, // route handlers keep generic signature
                 &numeric_fns,
                 false, // route handlers don't get numeric param seeding
+                &mut parallel_groups,
             ) {
                 Ok(()) => {
                     route_fn_ids.insert(key, func_id);
@@ -314,6 +353,7 @@ impl JitCache {
                     false, // WS handlers keep generic signature
                     &numeric_fns,
                     false, // WS handlers don't get numeric param seeding
+                    &mut parallel_groups,
                 ) {
                     Ok(()) => {
                         ws_handler_fn_ids.insert(key, func_id);
@@ -383,6 +423,7 @@ impl JitCache {
             memo_fn_ptrs,
             has_memo_fns,
             ws_handler_fns,
+            parallel_task_groups: Arc::new(parallel_groups),
         })
     }
 
@@ -397,6 +438,25 @@ impl JitCache {
             memo_fn_ptrs: Vec::new(),
             has_memo_fns: false,
             ws_handler_fns: HashMap::new(),
+            parallel_task_groups: Arc::new(Vec::new()),
         }
     }
+}
+
+/// Stub config dispatch that always errors (used when no runtime callback is available).
+pub fn stub_config_dispatch(_kind: &str, _config_name: &str, _method: &str, _args: &[Value]) -> Result<Value, RuntimeControl> {
+    Err(RuntimeControl::Error("config dispatch not available in this context".into()))
+}
+
+/// Stub parallel exec that always errors (used when no runtime callback is available).
+pub fn stub_parallel_exec(
+    _funcs: Arc<FunctionRegistry>,
+    _resolutions: Arc<[Option<VarRef>]>,
+    _call_resolutions: Arc<[Option<usize>]>,
+    _tasks: &[ParallelTaskDescriptor],
+    _names: &[String],
+    _values: &[Value],
+    _jit_cache: Option<Arc<JitCache>>,
+) -> Result<Vec<Option<Value>>, RuntimeControl> {
+    Err(RuntimeControl::Error("parallel exec not available in this context".into()))
 }

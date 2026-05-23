@@ -110,6 +110,17 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
     builder.symbol("rt_map_get_key", rt_map_get_key as *const u8);
     builder.symbol("rt_map_insert", rt_map_insert as *const u8);
     builder.symbol("rt_get_member_idx", rt_get_member_idx as *const u8);
+    // Config service + parallel dispatch
+    builder.symbol("rt_config_dispatch", rt_config_dispatch as *const u8);
+    builder.symbol("rt_parallel_exec", rt_parallel_exec as *const u8);
+    builder.symbol("rt_drop_value", rt_drop_value as *const u8);
+}
+
+// ── Value lifecycle ─────────────────────────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_drop_value(bits: u64) {
+    let _ = Value::from_bits(bits);
 }
 
 // ── Raw bytes extraction / construction trampolines ────────────────
@@ -585,7 +596,8 @@ pub unsafe extern "C" fn rt_call_builtin(
         let funcs = ctx_ref.funcs.clone();
         let resolutions = ctx_ref.resolutions.clone();
         let call_resolutions = ctx_ref.call_resolutions.clone();
-        let result = (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, args);
+        let jit_cache = ctx_ref.jit_cache.clone();
+        let result = (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, args, jit_cache);
         match result {
             Ok(v) => {
                 let bits = v.to_bits();
@@ -1113,8 +1125,9 @@ pub unsafe extern "C" fn rt_call_memo(
             let funcs = ctx_ref.funcs.clone();
             let resolutions = ctx_ref.resolutions.clone();
             let call_resolutions = ctx_ref.call_resolutions.clone();
+            let jit_cache = ctx_ref.jit_cache.clone();
             let res =
-                (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, arg_vals);
+                (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, arg_vals, jit_cache);
             match res {
                 Ok(v) => {
                     let bits = v.to_bits();
@@ -2091,4 +2104,106 @@ pub unsafe extern "C" fn rt_map_insert(_ctx: *mut JitContext, receiver: u64, key
         }
     }
     Value::null().to_bits()
+}
+
+// ── Config service dispatch trampoline ────────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_config_dispatch(
+    ctx: *mut JitContext,
+    kind_ptr: *const u8,
+    kind_len: u32,
+    config_name_ptr: *const u8,
+    config_name_len: u32,
+    method_ptr: *const u8,
+    method_len: u32,
+    args_ptr: *const u64,
+    nargs: u32,
+) -> u64 {
+    let kind = unsafe {
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(kind_ptr, kind_len as usize))
+    };
+    let config_name = unsafe {
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+            config_name_ptr,
+            config_name_len as usize,
+        ))
+    };
+    let method = unsafe {
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+            method_ptr,
+            method_len as usize,
+        ))
+    };
+    let args: Vec<Value> = (0..nargs as usize)
+        .map(|i| {
+            let v = ManuallyDrop::new(Value::from_bits(unsafe { *args_ptr.add(i) }));
+            (*v).clone()
+        })
+        .collect();
+
+    let ctx_ref = unsafe { &*ctx };
+    let result = (ctx_ref.config_dispatch)(kind, config_name, method, &args);
+
+    match result {
+        Ok(v) => {
+            let bits = v.to_bits();
+            std::mem::forget(v);
+            bits
+        }
+        Err(ctrl) => {
+            signal_control(ctx, ctrl);
+            Value::null().to_bits()
+        }
+    }
+}
+
+// ── Parallel execution trampoline ─────────────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_parallel_exec(
+    ctx: *mut JitContext,
+    group_idx: u32,
+    spill_ptr: *const u64,
+    spill_count: u32,
+    results_ptr: *mut u64,
+) -> u64 {
+    let ctx_ref = unsafe { &*ctx };
+    let group = &ctx_ref.parallel_task_groups[group_idx as usize];
+
+    let local_values: Vec<Value> = (0..spill_count as usize)
+        .map(|i| {
+            let v = ManuallyDrop::new(Value::from_bits(unsafe { *spill_ptr.add(i) }));
+            (*v).clone()
+        })
+        .collect();
+
+    let result = (ctx_ref.parallel_exec)(
+        ctx_ref.funcs.clone(),
+        ctx_ref.resolutions.clone(),
+        ctx_ref.call_resolutions.clone(),
+        &group.tasks,
+        &group.captured_names,
+        &local_values,
+        ctx_ref.jit_cache.clone(),
+    );
+
+    match result {
+        Ok(join_results) => {
+            let mut idx = 0;
+            for val_opt in &join_results {
+                if let Some(val) = val_opt {
+                    let bits = val.to_bits();
+                    std::mem::forget(val.clone());
+                    unsafe { *results_ptr.add(idx) = bits };
+                    idx += 1;
+                }
+            }
+            0
+        }
+        Err(ctrl) => {
+            signal_control(ctx, ctrl);
+            1
+        }
+    }
 }

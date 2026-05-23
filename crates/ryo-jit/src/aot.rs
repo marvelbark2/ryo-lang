@@ -91,6 +91,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     // ── Phase 2: Define user function bodies ────────────────────────
     let empty_arities: HashMap<String, usize> = HashMap::new();
     let empty_numeric: HashSet<String> = HashSet::new();
+    let mut parallel_groups = Vec::new();
     let mut failed_fns = Vec::new();
     for fn_decl in &funcs.funcs {
         if let Some(&func_id) = user_fn_ids.get(&fn_decl.name) {
@@ -106,6 +107,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
                 false, // AOT: generic signature for exported symbols
                 &empty_numeric,
                 false,
+                &mut parallel_groups,
             ) {
                 Ok(()) => {}
                 Err(JitError::Unsupported(_)) => {
@@ -143,6 +145,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             false, // AOT: generic signature for exported symbols
             &empty_numeric,
             false,
+            &mut parallel_groups,
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {

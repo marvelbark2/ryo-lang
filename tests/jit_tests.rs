@@ -63,6 +63,9 @@ fn jit_route(src: &str) -> Option<Value> {
         user_fn_fallback: jit_user_fn_fallback,
         method_fallback: jit_method_fallback,
         blocking_fns: std::sync::Arc::new(std::collections::HashSet::new()),
+        config_dispatch: ryo_jit::stub_config_dispatch,
+        parallel_exec: ryo_jit::stub_parallel_exec,
+        parallel_task_groups: std::sync::Arc::new(Vec::new()),
         jit_cache: None,
     };
 

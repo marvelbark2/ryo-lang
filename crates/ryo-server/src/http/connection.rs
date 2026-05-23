@@ -367,7 +367,6 @@ pub fn raise_fd_limit(verbose: bool) {
     }
 }
 
-#[allow(unused_variables)] // `verbose` is only consumed in the Linux SO_REUSEPORT block
 pub fn bind_worker_listeners(
     addr: SocketAddr,
     num_workers: usize,
@@ -380,10 +379,15 @@ pub fn bind_worker_listeners(
         ));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         match bind_reuseport_listeners(addr, num_workers) {
-            Ok(listeners) => return Ok(listeners),
+            Ok(listeners) => {
+                if verbose {
+                    eprintln!("[server] SO_REUSEPORT enabled ({num_workers} listeners)");
+                }
+                return Ok(listeners);
+            }
             Err(e) => {
                 if verbose {
                     eprintln!(
@@ -515,7 +519,7 @@ fn bind_sockaddr(fd: libc::c_int, addr: SocketAddr) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn bind_reuseport_listeners(
     addr: SocketAddr,
     num_workers: usize,
@@ -527,7 +531,7 @@ pub fn bind_reuseport_listeners(
     Ok(listeners)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn bind_one_reuseport_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
     use std::os::fd::FromRawFd;
 

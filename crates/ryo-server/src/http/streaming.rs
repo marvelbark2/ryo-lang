@@ -48,25 +48,45 @@ impl Drop for CancelOnDrop {
     }
 }
 
-pub async fn handle_raw_prebuilt_connection(
+/// Returns `true` if the connection was handled (prebuilt matched on first
+/// request).  Returns `false` if the first request did NOT match any prebuilt
+/// route — caller should fall back to Hyper.
+///
+/// The caller must peek the socket first and only enter this function when the
+/// first request line matches a prebuilt route prefix.
+pub async fn try_raw_prebuilt_connection(
     stream: &mut tokio::net::TcpStream,
     prebuilts: &[super::context::RawPrebuilt],
     metrics_enabled: bool,
-) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+) -> bool {
+    use tokio::io::AsyncReadExt;
+
+    const KEEPALIVE_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 
     let mut read_buf = [0u8; 4096];
     let mut fill: usize = 0;
-    let mut response_buf = Vec::new();
+    let mut response_buf: Vec<u8> = Vec::with_capacity(256);
     let mut response_buf_idx: Option<usize> = None;
     let mut response_buf_secs: u64 = 0;
+    let mut first_request = true;
+    let mut batch_buf: Vec<u8> = Vec::new();
 
     loop {
-        let n = match stream.read(&mut read_buf[fill..]).await {
-            Ok(0) | Err(_) => return,
-            Ok(n) => n,
+        let read_fut = stream.read(&mut read_buf[fill..]);
+        let n = if first_request {
+            match read_fut.await {
+                Ok(0) | Err(_) => return false,
+                Ok(n) => n,
+            }
+        } else {
+            match tokio::time::timeout(KEEPALIVE_IDLE, read_fut).await {
+                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return true,
+                Ok(Ok(n)) => n,
+            }
         };
         fill += n;
+
+        let mut request_count = 0u32;
 
         while let Some(end) = find_double_crlf(&read_buf[..fill]) {
             let first_line_end = read_buf[..end]
@@ -81,11 +101,12 @@ pub async fn handle_raw_prebuilt_connection(
                 .find(|(_, p)| first_line.starts_with(&p.request_line_prefix));
 
             let Some((idx, prebuilt)) = matched else {
-                return;
+                if first_request {
+                    return false;
+                }
+                return true;
             };
-
-            #[cfg(feature = "profiling")]
-            let _pt_write = std::time::Instant::now();
+            first_request = false;
 
             let now_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -94,7 +115,6 @@ pub async fn handle_raw_prebuilt_connection(
             if response_buf_idx != Some(idx) || response_buf_secs != now_secs {
                 response_buf.clear();
                 response_buf.extend_from_slice(&prebuilt.response);
-
                 let date = get_raw_date_bytes();
                 response_buf[prebuilt.date_value_start..prebuilt.date_value_start + 29]
                     .copy_from_slice(&date);
@@ -102,24 +122,7 @@ pub async fn handle_raw_prebuilt_connection(
                 response_buf_secs = now_secs;
             }
 
-            if stream.write_all(&response_buf).await.is_err() {
-                return;
-            }
-
-            #[cfg(feature = "profiling")]
-            {
-                let write_ns = _pt_write.elapsed().as_nanos() as u64;
-                let req_str = std::str::from_utf8(first_line).unwrap_or("?");
-                let mut req_parts = req_str.splitn(3, ' ');
-                let method = req_parts.next().unwrap_or("?");
-                let path = req_parts.next().unwrap_or("?");
-                eprintln!(
-                    "[PROF] {method} {path} {} | total={:>5}  prebuilt_write={:>5}",
-                    prebuilt.status_code,
-                    crate::http::profiling::format_duration_ns(write_ns),
-                    crate::http::profiling::format_duration_ns(write_ns),
-                );
-            }
+            request_count += 1;
 
             if end < fill {
                 read_buf.copy_within(end..fill, 0);
@@ -132,10 +135,43 @@ pub async fn handle_raw_prebuilt_connection(
                     prebuilt.status_code,
                 );
             }
+
+            // Check if more requests are buffered before writing
+            if find_double_crlf(&read_buf[..fill]).is_some() {
+                batch_buf.extend_from_slice(&response_buf);
+                continue;
+            }
+            break;
         }
 
+        if request_count == 0 {
+            if fill >= read_buf.len() {
+                return true;
+            }
+            continue;
+        }
+
+        let out = if batch_buf.is_empty() {
+            &response_buf
+        } else {
+            batch_buf.extend_from_slice(&response_buf);
+            &batch_buf
+        };
+
+        let mut written = 0;
+        while written < out.len() {
+            match stream.try_write(&out[written..]) {
+                Ok(n) => written += n,
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    stream.writable().await.ok();
+                }
+                Err(_) => return true,
+            }
+        }
+        batch_buf.clear();
+
         if fill >= read_buf.len() {
-            return;
+            return true;
         }
     }
 }

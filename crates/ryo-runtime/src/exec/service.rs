@@ -1022,6 +1022,15 @@ impl Executor {
     }
 
     /// Dispatch a method call on a config service (database.query, cache.get, etc.).
+    pub async fn dispatch_config_method_standalone(
+        kind: &str,
+        config_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeControl> {
+        Self::dispatch_config_method(kind, config_name, method, args).await
+    }
+
     async fn dispatch_config_method(
         kind: &str,
         config_name: &str,

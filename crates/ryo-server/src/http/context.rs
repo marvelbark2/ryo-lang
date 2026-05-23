@@ -182,6 +182,7 @@ impl ServerContext {
             .map(|(_, _, r)| r)
     }
 
+    #[allow(dead_code)]
     pub fn find_raw_prebuilt(&self, request_line: &[u8]) -> Option<&RawPrebuilt> {
         self.raw_prebuilt_responses
             .iter()

@@ -360,6 +360,7 @@ pub async fn execute_route_fast(
                     cache.has_memo_fns,
                     cache.memo_fn_ptrs.clone(),
                     None,
+                    cache.parallel_task_groups.clone(),
                     ctx.jit_cache.clone(),
                 );
 
@@ -475,6 +476,7 @@ pub async fn execute_route_fast(
                 cache.has_memo_fns,
                 cache.memo_fn_ptrs.clone(),
                 None,
+                cache.parallel_task_groups.clone(),
                 ctx.jit_cache.clone(),
             );
 

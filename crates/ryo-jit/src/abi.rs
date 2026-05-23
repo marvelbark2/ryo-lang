@@ -386,3 +386,43 @@ pub fn typed_method_ternary_signature(pointer_type: ir::Type) -> ir::Signature {
     sig.returns.push(AbiParam::new(types::I64)); // result
     sig
 }
+
+// ── Config service dispatch trampoline ────────────────────────────────
+
+/// `fn(ctx, kind_ptr, kind_len, config_name_ptr, config_name_len,
+///     method_ptr, method_len, args_ptr, nargs) -> u64`
+pub fn config_dispatch_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(pointer_type)); // kind_ptr
+    sig.params.push(AbiParam::new(types::I32)); // kind_len
+    sig.params.push(AbiParam::new(pointer_type)); // config_name_ptr
+    sig.params.push(AbiParam::new(types::I32)); // config_name_len
+    sig.params.push(AbiParam::new(pointer_type)); // method_ptr
+    sig.params.push(AbiParam::new(types::I32)); // method_len
+    sig.params.push(AbiParam::new(pointer_type)); // args_ptr: *const u64
+    sig.params.push(AbiParam::new(types::I32)); // nargs
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+// ── Parallel execution trampoline ─────────────────────────────────────
+
+/// `fn(bits: u64)` — drop a NaN-boxed Value (decrement refcount if heap).
+pub fn drop_value_signature() -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(types::I64)); // bits
+    sig
+}
+
+/// `fn(ctx, group_idx, spill_ptr, spill_count, results_ptr) -> u64`
+pub fn parallel_exec_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // group_idx
+    sig.params.push(AbiParam::new(pointer_type)); // spill_ptr: *const u64
+    sig.params.push(AbiParam::new(types::I32)); // spill_count
+    sig.params.push(AbiParam::new(pointer_type)); // results_ptr: *mut u64
+    sig.returns.push(AbiParam::new(types::I64)); // 0 = ok, nonzero = thrown
+    sig
+}

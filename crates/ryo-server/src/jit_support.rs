@@ -2,8 +2,8 @@ use rustc_hash::FxHashMap;
 use std::{collections::HashMap, sync::Arc};
 
 use ryo_core::{runtime::RoomSizeFn, varref::VarRef};
-use ryo_jit::{JitCache, JitContext, JitFnPtr};
-use ryo_runtime::exec::{jit_method_fallback, jit_user_fn_fallback};
+use ryo_jit::{JitCache, JitContext, JitFnPtr, ParallelTaskGroup};
+use ryo_runtime::exec::{jit_config_dispatch, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback};
 use ryo_value::{functions::FunctionRegistry, value::Value};
 
 pub(crate) fn build_jit_context<P, Q>(
@@ -17,6 +17,7 @@ pub(crate) fn build_jit_context<P, Q>(
     has_memo_fns: bool,
     memo_fn_ptrs: Vec<Option<JitFnPtr>>,
     room_size_fn: Option<RoomSizeFn>,
+    parallel_task_groups: Arc<Vec<ParallelTaskGroup>>,
     jit_cache: Option<Arc<JitCache>>,
 ) -> JitContext
 where
@@ -46,6 +47,9 @@ where
         user_fn_fallback: jit_user_fn_fallback,
         method_fallback: jit_method_fallback,
         blocking_fns: Arc::new(funcs.blocking.clone()),
+        config_dispatch: jit_config_dispatch,
+        parallel_exec: jit_parallel_exec,
+        parallel_task_groups,
         jit_cache,
     }
 }

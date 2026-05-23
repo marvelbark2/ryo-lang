@@ -72,12 +72,6 @@ fn update_world_worker(database, num, max_rows) {
   return world
 }
 
-resource randomWorldStmt {
-  start {
-    let stmt = database.prepare("SELECT id, randomnumber FROM world WHERE id = $1")
-    return stmt
-  }
-}
 server {
   state {
     MaxRows = 10000

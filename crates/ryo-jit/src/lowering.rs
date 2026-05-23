@@ -211,6 +211,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
     let empty_memo_fns: HashMap<String, usize> = HashMap::new();
     let empty_inlinable: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
     let empty_numeric_fns: HashSet<String> = HashSet::new();
+    let mut parallel_groups_scratch = Vec::new();
     let mut compiler = FnCompiler {
         builder: &mut builder,
         locals: &mut locals,
@@ -232,6 +233,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
         scalar_fields: HashMap::new(),
         sroa_return_fields: None,
         last_sroa_fields: None,
+        parallel_groups: &mut parallel_groups_scratch,
     };
 
     let result = compiler.compile_block(&fn_expr.body)?;
@@ -284,6 +286,9 @@ struct RuntimeIds {
     bytes_slice: FuncId,
     bytes_ptr: FuncId,
     bytes_len: FuncId,
+    config_dispatch: FuncId,
+    parallel_exec: FuncId,
+    drop_value: FuncId,
     typed_methods: TypedMethodIds,
 }
 
@@ -322,6 +327,9 @@ fn declare_runtime_ids(
         bytes_slice: module.declare_function("rt_bytes_slice", Linkage::Import, &abi::typed_method_ternary_signature(pointer_type))?,
         bytes_ptr: module.declare_function("rt_bytes_ptr", Linkage::Import, &abi::bytes_ptr_signature(pointer_type))?,
         bytes_len: module.declare_function("rt_bytes_len", Linkage::Import, &abi::bytes_len_signature(pointer_type))?,
+        config_dispatch: module.declare_function("rt_config_dispatch", Linkage::Import, &abi::config_dispatch_signature(pointer_type))?,
+        parallel_exec: module.declare_function("rt_parallel_exec", Linkage::Import, &abi::parallel_exec_signature(pointer_type))?,
+        drop_value: module.declare_function("rt_drop_value", Linkage::Import, &abi::drop_value_signature())?,
         typed_methods: declare_typed_method_trampolines(module, pointer_type)?,
     })
 }
@@ -363,6 +371,9 @@ fn resolve_runtime_refs(
         bytes_slice: module.declare_func_in_func(ids.bytes_slice, func),
         bytes_ptr: module.declare_func_in_func(ids.bytes_ptr, func),
         bytes_len: module.declare_func_in_func(ids.bytes_len, func),
+        config_dispatch: module.declare_func_in_func(ids.config_dispatch, func),
+        parallel_exec: module.declare_func_in_func(ids.parallel_exec, func),
+        drop_value: module.declare_func_in_func(ids.drop_value, func),
         str_len: typed.str_len,
         str_contains: typed.str_contains,
         str_starts_with: typed.str_starts_with,
@@ -420,6 +431,9 @@ struct RuntimeRefs {
     bytes_slice: ir::FuncRef,
     bytes_ptr: ir::FuncRef,
     bytes_len: ir::FuncRef,
+    config_dispatch: ir::FuncRef,
+    parallel_exec: ir::FuncRef,
+    drop_value: ir::FuncRef,
     // Typed method trampolines — bypass generic rt_call_method_id dispatch
     str_len: ir::FuncRef,
     str_contains: ir::FuncRef,
@@ -494,6 +508,8 @@ struct FnCompiler<'a, 'b> {
     /// Populated after an SROA-enabled inline completes. `Stmt::Let` picks this up
     /// and stores it in `scalar_fields` under the let-binding's name.
     last_sroa_fields: Option<HashMap<String, Variable>>,
+    /// Accumulates parallel task groups during compilation for storage in JitCache.
+    parallel_groups: &'a mut Vec<super::ParallelTaskGroup>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -692,11 +708,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .icmp_imm(ir::condcodes::IntCC::NotEqual, cond_val, 0);
                 Ok(self.builder.ins().select(cmp, tag_true, tag_false))
             }
+            Stmt::Parallel { tasks, .. } => self.compile_parallel(tasks),
             // Features that always fall back to executor
             Stmt::Emit { .. }
             | Stmt::EmitFrom { .. }
             | Stmt::EmitEvent { .. }
-            | Stmt::Parallel { .. }
             | Stmt::Defer { .. }
             | Stmt::Assert { .. }
             | Stmt::AssertThrows { .. }
@@ -1240,7 +1256,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // Body
         self.builder.switch_to_block(body_block);
         self.builder.seal_block(body_block);
+        let locals_before = self.locals.clone();
         let _ = self.compile_block(body)?;
+        self.emit_loop_drops(&locals_before);
         self.builder.ins().jump(header_block, &[]);
 
         // Seal header after both predecessors (entry jump + back-edge) are known
@@ -1625,6 +1643,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut arg_vals = Vec::with_capacity(positional_exprs.len());
         for expr in positional_exprs {
             arg_vals.push(self.compile_expr(&expr.kind)?);
+        }
+
+        // Config service call patterns: database.method(...), database.name.method(...)
+        if let ExprKind::Member(obj, method) = &callee.kind {
+            match &obj.kind {
+                ExprKind::Ident(ns) if is_runtime_global_namespace(ns) => {
+                    return self.compile_config_call(ns, "default", method, &arg_vals);
+                }
+                ExprKind::Member(inner, config_name) => {
+                    if let ExprKind::Ident(ns) = &inner.kind {
+                        if is_runtime_global_namespace(ns) {
+                            return self.compile_config_call(ns, config_name, method, &arg_vals);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
 
         match &callee.kind {
@@ -2288,7 +2323,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .call(self.rt.iter_get, &[self.ctx_ptr, iterable_val, i_body]);
         let elem = self.builder.inst_results(elem_call)[0];
         self.builder.def_var(loop_var, elem);
+        let locals_before = self.locals.clone();
         let _ = self.compile_block(body)?;
+        self.emit_loop_drops(&locals_before);
+        let loop_val = self.builder.use_var(loop_var);
+        self.builder.ins().call(self.rt.drop_value, &[loop_val]);
         let i_after = self.builder.use_var(counter_var);
         let one = self.builder.ins().iconst(types::I32, 1);
         let next_i = self.builder.ins().iadd(i_after, one);
@@ -2497,7 +2536,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.builder.ins().jump(header_block, &[]);
 
         self.builder.switch_to_block(header_block);
+        let locals_before = self.locals.clone();
         let _ = self.compile_block(body)?;
+        self.emit_loop_drops(&locals_before);
         self.builder.ins().jump(header_block, &[]);
 
         self.builder.seal_block(header_block);
@@ -2742,6 +2783,189 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
     }
 
+    // ── Config service dispatch ─────────────────────────────────────
+
+    fn compile_config_call(
+        &mut self,
+        kind: &str,
+        config_name: &str,
+        method: &str,
+        arg_vals: &[ir::Value],
+    ) -> Result<ir::Value, JitError> {
+        let kind_ptr = self.emit_static_bytes(kind.as_bytes());
+        let kind_len = self.builder.ins().iconst(types::I32, kind.len() as i64);
+        let cfg_ptr = self.emit_static_bytes(config_name.as_bytes());
+        let cfg_len = self
+            .builder
+            .ins()
+            .iconst(types::I32, config_name.len() as i64);
+        let method_ptr = self.emit_static_bytes(method.as_bytes());
+        let method_len = self.builder.ins().iconst(types::I32, method.len() as i64);
+        let args_ptr = self.emit_stack_array(arg_vals);
+        let nargs = self.builder.ins().iconst(types::I32, arg_vals.len() as i64);
+
+        let call = self.builder.ins().call(
+            self.rt.config_dispatch,
+            &[
+                self.ctx_ptr,
+                kind_ptr,
+                kind_len,
+                cfg_ptr,
+                cfg_len,
+                method_ptr,
+                method_len,
+                args_ptr,
+                nargs,
+            ],
+        );
+        let result = self.builder.inst_results(call)[0];
+        Ok(self.emit_throw_check(result))
+    }
+
+    // ── Parallel block execution ──────────────────────────────────────
+
+    fn compile_parallel(
+        &mut self,
+        tasks: &[ParallelTask],
+    ) -> Result<ir::Value, JitError> {
+        let group_idx = self.parallel_groups.len();
+
+        let task_descs: Vec<super::ParallelTaskDescriptor> = tasks
+            .iter()
+            .map(|t| super::ParallelTaskDescriptor {
+                mode: t.mode.clone(),
+                target: t.target.clone(),
+                expr: t.expr.clone(),
+            })
+            .collect();
+
+        let captured: Vec<(String, Variable)> = self
+            .locals
+            .iter()
+            .map(|(name, &var)| (name.clone(), var))
+            .collect();
+        let captured_names: Vec<String> = captured.iter().map(|(n, _)| n.clone()).collect();
+
+        self.parallel_groups.push(super::ParallelTaskGroup {
+            tasks: task_descs,
+            captured_names,
+        });
+
+        // Spill all current locals to a stack array.
+        let spill_vals: Vec<ir::Value> = captured
+            .iter()
+            .map(|(_, var)| self.builder.use_var(*var))
+            .collect();
+        let spill_ptr = self.emit_stack_array(&spill_vals);
+        let spill_count = self
+            .builder
+            .ins()
+            .iconst(types::I32, spill_vals.len() as i64);
+
+        // Count JoinValue tasks for results buffer.
+        let join_value_count = tasks
+            .iter()
+            .filter(|t| t.mode == ParallelMode::JoinValue)
+            .count();
+
+        let results_buf = if join_value_count > 0 {
+            let size = (join_value_count * 8) as u32;
+            let slot = self
+                .builder
+                .create_sized_stack_slot(ir::StackSlotData::new(
+                    ir::StackSlotKind::ExplicitSlot,
+                    size,
+                    3,
+                ));
+            self.builder
+                .ins()
+                .stack_addr(self.pointer_type, slot, 0)
+        } else {
+            self.builder.ins().iconst(self.pointer_type, 0)
+        };
+
+        let group_idx_val = self.builder.ins().iconst(types::I32, group_idx as i64);
+        let call = self.builder.ins().call(
+            self.rt.parallel_exec,
+            &[
+                self.ctx_ptr,
+                group_idx_val,
+                spill_ptr,
+                spill_count,
+                results_buf,
+            ],
+        );
+        let status = self.builder.inst_results(call)[0];
+
+        // Check for error.
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let has_error = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::NotEqual, status, zero);
+
+        let ok_block = self.builder.create_block();
+        if let Some(catch_block) = self.throw_target {
+            self.builder
+                .ins()
+                .brif(has_error, catch_block, &[], ok_block, &[]);
+        } else if let Some(merge) = self.return_merge {
+            let err_block = self.builder.create_block();
+            self.builder
+                .ins()
+                .brif(has_error, err_block, &[], ok_block, &[]);
+            self.builder.switch_to_block(err_block);
+            self.builder.seal_block(err_block);
+            let null_bits = Value::null().to_bits();
+            let null_val = self
+                .builder
+                .ins()
+                .iconst(types::I64, null_bits as i64);
+            self.builder
+                .ins()
+                .jump(merge, &[ir::BlockArg::Value(null_val)]);
+        } else {
+            let err_block = self.builder.create_block();
+            self.builder
+                .ins()
+                .brif(has_error, err_block, &[], ok_block, &[]);
+            self.builder.switch_to_block(err_block);
+            self.builder.seal_block(err_block);
+            let null_bits = Value::null().to_bits();
+            let null_val = self
+                .builder
+                .ins()
+                .iconst(types::I64, null_bits as i64);
+            self.builder.ins().return_(&[null_val]);
+        }
+
+        self.builder.switch_to_block(ok_block);
+        self.builder.seal_block(ok_block);
+
+        // Load JoinValue results into new Cranelift variables.
+        let mut result_idx = 0;
+        for task in tasks {
+            if task.mode == ParallelMode::JoinValue {
+                if let Some(ref target) = task.target {
+                    let offset = (result_idx * 8) as i32;
+                    let val = self.builder.ins().load(
+                        types::I64,
+                        ir::MemFlags::trusted(),
+                        results_buf,
+                        offset,
+                    );
+                    let var = self.builder.declare_var(types::I64);
+                    self.builder.def_var(var, val);
+                    self.locals.insert(target.clone(), var);
+                    result_idx += 1;
+                }
+            }
+        }
+
+        let null_bits = Value::null().to_bits();
+        Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
     // ── Throw check after calls ──────────────────────────────────────
 
     /// Emit a throw-check after a call that may set `ctx.thrown`.
@@ -2872,6 +3096,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────
+
+    fn emit_loop_drops(&mut self, locals_before: &HashMap<String, cranelift_frontend::Variable>) {
+        let outer_vals: HashSet<ir::Value> = locals_before
+            .values()
+            .map(|&var| self.builder.use_var(var))
+            .collect();
+        let mut seen = HashSet::new();
+        let to_drop: Vec<ir::Value> = self
+            .locals
+            .iter()
+            .filter(|(name, _)| {
+                !locals_before.contains_key(name.as_str())
+                    && self.local_types.get(name.as_str()) != Some(&VarType::Num)
+            })
+            .map(|(_, &var)| self.builder.use_var(var))
+            .filter(|val| !outer_vals.contains(val) && seen.insert(*val))
+            .collect();
+        for val in to_drop {
+            self.builder.ins().call(self.rt.drop_value, &[val]);
+        }
+    }
 
     /// Emit a stack-allocated array of u64 values and return a pointer to it.
     fn emit_stack_array(&mut self, vals: &[ir::Value]) -> ir::Value {
@@ -3021,6 +3266,19 @@ fn is_runtime_global_namespace(name: &str) -> bool {
     )
 }
 
+fn is_config_call_pattern(kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::Member(obj, _) => match &obj.kind {
+            ExprKind::Ident(ns) => is_runtime_global_namespace(ns),
+            ExprKind::Member(inner, _) => {
+                matches!(&inner.kind, ExprKind::Ident(ns) if is_runtime_global_namespace(ns))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Returns true if every node in the block is JIT-supported.
 pub fn can_jit_block(block: &Block) -> bool {
     block.stmts.iter().all(can_jit_stmt)
@@ -3056,6 +3314,7 @@ fn can_jit_stmt(stmt: &Stmt) -> bool {
         Stmt::Throw { value, .. } => can_jit_expr(&value.kind),
         Stmt::SetHeaders { fields, .. } => fields.iter().all(|(_, e)| can_jit_expr(&e.kind)),
         Stmt::SetCookies { entries, .. } => entries.iter().all(|e| can_jit_expr(&e.value.kind)),
+        Stmt::Parallel { .. } => true,
         _ => false,
     }
 }
@@ -3070,7 +3329,12 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
         ExprKind::Str(_) => true,
         ExprKind::InterpolatedStr(parts) => parts.iter().all(|p| can_jit_expr(&p.kind)),
         ExprKind::Call(callee, args) => {
-            can_jit_expr(&callee.kind) && args.iter().all(|a| can_jit_expr(&a.expr().kind))
+            let callee_ok = if is_config_call_pattern(&callee.kind) {
+                true
+            } else {
+                can_jit_expr(&callee.kind)
+            };
+            callee_ok && args.iter().all(|a| can_jit_expr(&a.expr().kind))
         }
         ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => can_jit_expr(&obj.kind),
         ExprKind::Index(obj, idx) => can_jit_expr(&obj.kind) && can_jit_expr(&idx.kind),
@@ -3174,6 +3438,7 @@ pub fn define_fn_body(
     direct_args: bool,
     numeric_fns: &HashSet<String>,
     seed_numeric_params: bool,
+    parallel_groups: &mut Vec<super::ParallelTaskGroup>,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
     let rt_ids = declare_runtime_ids(module, pointer_type)?;
@@ -3258,6 +3523,7 @@ pub fn define_fn_body(
         scalar_fields: HashMap::new(),
         sroa_return_fields: None,
         last_sroa_fields: None,
+        parallel_groups,
     };
 
     let result = compiler.compile_block(body)?;
