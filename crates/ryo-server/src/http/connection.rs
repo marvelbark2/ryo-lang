@@ -379,7 +379,12 @@ pub fn bind_worker_listeners(
         ));
     }
 
-    #[cfg(unix)]
+    // SO_REUSEPORT only gives true per-worker accept-queue distribution on
+    // Linux (kernel hashes source IP:port across listeners).  On macOS the
+    // kernel routes all connections to the *last* bound listener, starving
+    // every other worker.  Fall back to cloned listeners there — all workers
+    // race on a single accept queue, which gives good distribution.
+    #[cfg(target_os = "linux")]
     {
         match bind_reuseport_listeners(addr, num_workers) {
             Ok(listeners) => {
