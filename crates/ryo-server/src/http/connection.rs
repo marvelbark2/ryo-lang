@@ -379,12 +379,7 @@ pub fn bind_worker_listeners(
         ));
     }
 
-    // SO_REUSEPORT only gives true per-worker accept-queue distribution on
-    // Linux (kernel hashes source IP:port across listeners).  On macOS the
-    // kernel routes all connections to the *last* bound listener, starving
-    // every other worker.  Fall back to cloned listeners there — all workers
-    // race on a single accept queue, which gives good distribution.
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         match bind_reuseport_listeners(addr, num_workers) {
             Ok(listeners) => {
@@ -533,6 +528,24 @@ pub fn bind_reuseport_listeners(
     for _ in 0..num_workers {
         listeners.push(bind_one_reuseport_listener(addr)?);
     }
+    Ok(listeners)
+}
+
+/// Bind ONE socket with SO_REUSEPORT + SO_REUSEADDR, then clone it for all
+/// workers.  Used on macOS where N separate SO_REUSEPORT sockets all route to
+/// the last-bound one.  The single shared accept queue gives even distribution
+/// while the reuseport flag avoids EADDRINUSE on quick restarts.
+#[cfg(unix)]
+pub fn bind_reuseport_shared(
+    addr: SocketAddr,
+    num_workers: usize,
+) -> std::io::Result<Vec<std::net::TcpListener>> {
+    let base = bind_one_reuseport_listener(addr)?;
+    let mut listeners = Vec::with_capacity(num_workers);
+    for _ in 1..num_workers {
+        listeners.push(base.try_clone()?);
+    }
+    listeners.push(base);
     Ok(listeners)
 }
 
