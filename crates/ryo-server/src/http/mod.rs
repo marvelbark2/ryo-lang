@@ -19,7 +19,9 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use tokio::net::{TcpListener, TcpStream};
+#[cfg(not(target_os = "macos"))]
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
 
 use ryo_jit::JitCache;
 
@@ -1009,7 +1011,51 @@ pub async fn serve(
         .map(|n| n.get())
         .unwrap_or(4);
     let num_workers = (num_cores * ctx.server_config.worker_multiplier).max(1);
-    let worker_listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
+    // On macOS, SO_REUSEPORT routes all connections to the last-bound listener,
+    // starving all other workers.  Use a single-acceptor dispatch model instead:
+    // one thread does blocking accept() and round-robins connections to workers
+    // via tokio::sync::mpsc channels.
+    //
+    // On Linux, SO_REUSEPORT hashes the source 4-tuple across listeners, giving
+    // even distribution with zero overhead — keep direct accept.
+    #[cfg(target_os = "macos")]
+    let (worker_inputs, _acceptor_handle) = {
+        let blocking_listener = bind_blocking_listener(addr)?;
+        let mut senders = Vec::with_capacity(num_workers);
+        let mut inputs = Vec::with_capacity(num_workers);
+        for _ in 0..num_workers {
+            let (tx, rx) =
+                tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
+            senders.push(tx);
+            inputs.push(rx);
+        }
+        let n = num_workers;
+        let handle = std::thread::Builder::new()
+            .name("ryo-acceptor".into())
+            .spawn(move || {
+                let mut next = 0usize;
+                loop {
+                    match blocking_listener.accept() {
+                        Ok((stream, addr)) => {
+                            let _ = stream.set_nonblocking(true);
+                            let _ = senders[next].try_send((stream, addr));
+                            next = (next + 1) % n;
+                        }
+                        Err(_) => {}
+                    }
+                }
+            })
+            .expect("failed to spawn acceptor thread");
+        if options.verbose {
+            eprintln!("[server] dispatch mode: single acceptor → {num_workers} workers (macOS)");
+        }
+        (inputs, Some(handle))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (worker_inputs, _acceptor_handle): (Vec<std::net::TcpListener>, Option<std::thread::JoinHandle<()>>) = {
+        let listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
+        (listeners, None)
+    };
     let route_statuses: Vec<ryo_runtime::metrics::RouteStartupStatus> = program
         .server
         .routes
@@ -1150,7 +1196,7 @@ pub async fn serve(
     let mut worker_ready_rxs: Vec<tokio::sync::oneshot::Receiver<Result<(), String>>> =
         Vec::with_capacity(num_workers);
 
-    for (worker_id, worker_listener) in worker_listeners.into_iter().enumerate() {
+    for (worker_id, worker_input) in worker_inputs.into_iter().enumerate() {
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         worker_ready_rxs.push(ready_rx);
 
@@ -1169,8 +1215,11 @@ pub async fn serve(
 
                 let local = tokio::task::LocalSet::new();
                 local.block_on(&rt, async move {
-                    let listener = match TcpListener::from_std(worker_listener) {
-                        Ok(l) => l,
+                    #[cfg(target_os = "macos")]
+                    let mut accept_source = AcceptSource::Channel(worker_input);
+                    #[cfg(not(target_os = "macos"))]
+                    let mut accept_source = match TcpListener::from_std(worker_input) {
+                        Ok(l) => AcceptSource::Listener(l),
                         Err(e) => {
                             let _ = ready_tx.send(Err(format!(
                                 "worker listener init failed on worker {worker_id}: {e}"
@@ -1203,7 +1252,7 @@ pub async fn serve(
                             _ = shutdown_rx.changed() => {
                                 break;
                             }
-                            result = listener.accept() => {
+                            result = accept_source.accept() => {
                                 let (stream, peer_addr) = match result {
                                     Ok(v) => v,
                                     Err(e) => {

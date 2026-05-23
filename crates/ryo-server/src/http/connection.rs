@@ -367,6 +367,7 @@ pub fn raise_fd_limit(verbose: bool) {
     }
 }
 
+#[allow(dead_code)]
 pub fn bind_worker_listeners(
     addr: SocketAddr,
     num_workers: usize,
@@ -520,6 +521,7 @@ fn bind_sockaddr(fd: libc::c_int, addr: SocketAddr) -> std::io::Result<()> {
 }
 
 #[cfg(unix)]
+#[allow(dead_code)]
 pub fn bind_reuseport_listeners(
     addr: SocketAddr,
     num_workers: usize,
@@ -536,6 +538,7 @@ pub fn bind_reuseport_listeners(
 /// the last-bound one.  The single shared accept queue gives even distribution
 /// while the reuseport flag avoids EADDRINUSE on quick restarts.
 #[cfg(unix)]
+#[allow(dead_code)]
 pub fn bind_reuseport_shared(
     addr: SocketAddr,
     num_workers: usize,
@@ -550,6 +553,7 @@ pub fn bind_reuseport_shared(
 }
 
 #[cfg(unix)]
+#[allow(dead_code)]
 pub fn bind_one_reuseport_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
     use std::os::fd::FromRawFd;
 
@@ -649,6 +653,77 @@ pub fn set_sockaddr_in6_len(addr: &mut libc::sockaddr_in6) {
     target_os = "openbsd"
 )))]
 pub fn set_sockaddr_in6_len(_: &mut libc::sockaddr_in6) {}
+
+// ── Accept source (dispatch vs direct) ───────────────────────
+
+#[allow(dead_code)]
+pub enum AcceptSource {
+    Listener(tokio::net::TcpListener),
+    Channel(tokio::sync::mpsc::Receiver<(std::net::TcpStream, SocketAddr)>),
+}
+
+impl AcceptSource {
+    pub async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
+        match self {
+            AcceptSource::Listener(l) => l.accept().await,
+            AcceptSource::Channel(rx) => {
+                let (std_stream, addr) = rx
+                    .recv()
+                    .await
+                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "acceptor closed"))?;
+                let stream = TcpStream::from_std(std_stream)?;
+                Ok((stream, addr))
+            }
+        }
+    }
+}
+
+/// Bind a blocking SO_REUSEADDR listener for the dispatch acceptor thread.
+#[cfg(unix)]
+pub fn bind_blocking_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            unsafe { libc::close(self.0); }
+        }
+    }
+
+    let domain = match addr {
+        SocketAddr::V4(_) => libc::AF_INET,
+        SocketAddr::V6(_) => libc::AF_INET6,
+    };
+    let fd = unsafe { libc::socket(domain, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let guard = FdGuard(fd);
+
+    let one: libc::c_int = 1;
+    let rc = unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&one as *const libc::c_int).cast::<libc::c_void>(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    bind_sockaddr(fd, addr)?;
+
+    let rc = unsafe { libc::listen(fd, LISTEN_BACKLOG) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
+    std::mem::forget(guard);
+    // Stays blocking — used by the dedicated acceptor thread
+    Ok(listener)
+}
 
 /// Drive a hyper connection (HTTP/1.1 or HTTP/2, plain or TLS) to completion.
 ///
