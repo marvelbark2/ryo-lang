@@ -2,12 +2,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ryo_core::varref::VarRef;
-use ryo_jit::{JitCache, ParallelTaskDescriptor};
+use ryo_jit::{DbMethod, JitCache, ParallelTaskDescriptor};
 use ryo_value::control::RuntimeControl;
 use ryo_value::functions::FunctionRegistry;
 use ryo_value::value::Value;
 
 use super::Executor;
+
+fn runtime_block_on<F: std::future::Future>(f: F) -> F::Output {
+    futures::executor::block_on(f)
+}
 
 /// Tree-walk fallback used by JIT trampolines for user-function calls.
 pub fn jit_user_fn_fallback(
@@ -18,7 +22,7 @@ pub fn jit_user_fn_fallback(
     args: Vec<Value>,
     jit_cache: Option<Arc<JitCache>>,
 ) -> Result<Value, RuntimeControl> {
-    futures::executor::block_on(async move {
+    runtime_block_on(async move {
         let mut exec = Executor::new_fast(funcs, resolutions, call_resolutions);
         if let Some(cache) = jit_cache {
             exec.install_jit_arc(cache);
@@ -34,7 +38,7 @@ pub fn jit_config_dispatch(
     method: &str,
     args: &[Value],
 ) -> Result<Value, RuntimeControl> {
-    futures::executor::block_on(
+    runtime_block_on(
         Executor::dispatch_config_method_standalone(kind, config_name, method, args),
     )
 }
@@ -159,6 +163,177 @@ pub fn jit_parallel_exec(
     Ok(slots)
 }
 
+/// Direct compiled-query execution — bypasses generic config dispatch chain.
+pub fn jit_db_exec_compiled(
+    kind: &str,
+    config_name: &str,
+    method: DbMethod,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, RuntimeControl> {
+    let svc = ryo_value::config_registry::get(kind, config_name).ok_or_else(|| {
+        RuntimeControl::Error(format!(
+            "No config '{kind}' with name '{config_name}' registered"
+        ))
+    })?;
+    let driver = svc.driver().unwrap_or("sqlite");
+    runtime_block_on(async {
+        match driver {
+            "postgres" => match method {
+                DbMethod::QueryOne => ryo_db::postgres::config_query_one(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                DbMethod::Query => ryo_db::postgres::config_query(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                DbMethod::Execute => ryo_db::postgres::config_execute(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+            },
+            "mysql" => match method {
+                DbMethod::QueryOne => ryo_db::mysql::config_query_one(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                DbMethod::Query => ryo_db::mysql::config_query(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+                DbMethod::Execute => ryo_db::mysql::config_execute(&svc, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error),
+            },
+            "sqlite" | _ => {
+                let db_path = svc
+                    .get_str("path")
+                    .or_else(|| svc.get_str("url"))
+                    .unwrap_or(":memory:");
+                let query_timeout_ms = svc.get_num("query_timeout_ms");
+                match method {
+                    DbMethod::QueryOne => {
+                        let rows = ryo_db::sqlite::config_query(
+                            config_name,
+                            db_path,
+                            sql,
+                            params,
+                            query_timeout_ms,
+                        )
+                        .await
+                        .map_err(RuntimeControl::Error)?;
+                        if let Some(list) = rows.as_list() {
+                            Ok(list.first().cloned().unwrap_or_else(Value::null))
+                        } else {
+                            Ok(Value::null())
+                        }
+                    }
+                    DbMethod::Query => ryo_db::sqlite::config_query(
+                        config_name,
+                        db_path,
+                        sql,
+                        params,
+                        query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
+                    DbMethod::Execute => ryo_db::sqlite::config_execute(
+                        config_name,
+                        db_path,
+                        sql,
+                        params,
+                        query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error),
+                }
+            }
+        }
+    })
+}
+
+/// Async sibling of [`jit_db_exec_compiled`] used by the server's DB resume
+/// loop. Identical dispatch, but awaits the driver call directly instead of
+/// `block_on`-ing it — so a suspended JIT route's query runs concurrently on the
+/// worker's runtime without holding a thread.
+pub async fn jit_db_exec_compiled_async(
+    kind: &str,
+    config_name: &str,
+    method: DbMethod,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, RuntimeControl> {
+    let svc = ryo_value::config_registry::get(kind, config_name).ok_or_else(|| {
+        RuntimeControl::Error(format!(
+            "No config '{kind}' with name '{config_name}' registered"
+        ))
+    })?;
+    let driver = svc.driver().unwrap_or("sqlite");
+    match driver {
+        "postgres" => match method {
+            DbMethod::QueryOne => ryo_db::postgres::config_query_one(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+            DbMethod::Query => ryo_db::postgres::config_query(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+            DbMethod::Execute => ryo_db::postgres::config_execute(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+        },
+        "mysql" => match method {
+            DbMethod::QueryOne => ryo_db::mysql::config_query_one(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+            DbMethod::Query => ryo_db::mysql::config_query(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+            DbMethod::Execute => ryo_db::mysql::config_execute(&svc, sql, params)
+                .await
+                .map_err(RuntimeControl::Error),
+        },
+        "sqlite" | _ => {
+            let db_path = svc
+                .get_str("path")
+                .or_else(|| svc.get_str("url"))
+                .unwrap_or(":memory:");
+            let query_timeout_ms = svc.get_num("query_timeout_ms");
+            match method {
+                DbMethod::QueryOne => {
+                    let rows = ryo_db::sqlite::config_query(
+                        config_name,
+                        db_path,
+                        sql,
+                        params,
+                        query_timeout_ms,
+                    )
+                    .await
+                    .map_err(RuntimeControl::Error)?;
+                    if let Some(list) = rows.as_list() {
+                        Ok(list.first().cloned().unwrap_or_else(Value::null))
+                    } else {
+                        Ok(Value::null())
+                    }
+                }
+                DbMethod::Query => ryo_db::sqlite::config_query(
+                    config_name,
+                    db_path,
+                    sql,
+                    params,
+                    query_timeout_ms,
+                )
+                .await
+                .map_err(RuntimeControl::Error),
+                DbMethod::Execute => ryo_db::sqlite::config_execute(
+                    config_name,
+                    db_path,
+                    sql,
+                    params,
+                    query_timeout_ms,
+                )
+                .await
+                .map_err(RuntimeControl::Error),
+            }
+        }
+    }
+}
+
 /// Tree-walk fallback used by JIT trampolines for dynamic method dispatch.
 pub fn jit_method_fallback(
     funcs: Arc<FunctionRegistry>,
@@ -168,7 +343,7 @@ pub fn jit_method_fallback(
     method: String,
     args: Vec<Value>,
 ) -> Result<Value, RuntimeControl> {
-    futures::executor::block_on(async move {
+    runtime_block_on(async move {
         let mut exec = Executor::new_fast(funcs, resolutions, call_resolutions);
         exec.dispatch_method_call(&receiver, &method, &args).await
     })

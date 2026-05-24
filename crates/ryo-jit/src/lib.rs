@@ -26,6 +26,11 @@ use ryo_value::{control::RuntimeControl, functions::FunctionRegistry, value::Val
 
 use self::error::JitError;
 
+/// Sentinel return value from JIT: the function suspended for an async DB query.
+/// The HTTP handler should execute the query asynchronously, write the result
+/// to `JitContext::db_result`, and re-enter the JIT function to resume.
+pub const JIT_SUSPENDED: u64 = 0xFFF8_0000_0000_FFFE;
+
 /// Compiled native function pointer: `fn(*mut JitContext, *const u64, u32) -> u64`
 pub type JitFnPtr = unsafe extern "C" fn(*mut JitContext, *const u64, u32) -> u64;
 
@@ -48,6 +53,23 @@ pub type MethodFallback = fn(
 ) -> Result<Value, RuntimeControl>;
 
 pub type ConfigDispatchFn = fn(&str, &str, &str, &[Value]) -> Result<Value, RuntimeControl>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum DbMethod {
+    Query = 0,
+    QueryOne = 1,
+    Execute = 2,
+}
+
+pub struct CompiledQuery {
+    pub config_kind: String,
+    pub config_name: String,
+    pub method: DbMethod,
+    pub sql: String,
+}
+
+pub type DbExecCompiledFn = fn(&str, &str, DbMethod, &str, &[Value]) -> Result<Value, RuntimeControl>;
 
 pub type ParallelExecFn = fn(
     Arc<FunctionRegistry>,
@@ -106,6 +128,10 @@ pub struct JitContext {
     pub blocking_fns: Arc<HashSet<usize>>,
     /// Config service dispatch callback (database.query, cache.get, etc.).
     pub config_dispatch: ConfigDispatchFn,
+    /// Direct compiled-query execution callback (bypasses generic dispatch).
+    pub db_exec_compiled: DbExecCompiledFn,
+    /// Compiled queries registered at JIT compile time, indexed by query_id.
+    pub compiled_queries: Arc<Vec<CompiledQuery>>,
     /// Parallel execution callback for `parallel { }` blocks.
     pub parallel_exec: ParallelExecFn,
     /// Parallel task groups (AST expressions), shared from JitCache.
@@ -114,6 +140,22 @@ pub struct JitContext {
     /// JIT pointers on throwaway executors created during fallback paths
     /// (e.g. `rt_call_builtin` → user fn). Keeps nested user calls fast.
     pub jit_cache: Option<Arc<JitCache>>,
+
+    // ── Async DB suspension fields ──────────────────────────────────
+    /// Non-zero when the JIT suspended for an async DB query. The value
+    /// is the 1-based resume point ID. Zero = normal (not suspended).
+    pub resume_point: u32,
+    /// Query ID into `compiled_queries` for the pending DB call.
+    pub pending_query_id: u32,
+    /// NaN-boxed param values for the pending DB call.
+    pub pending_params: [u64; 16],
+    /// Number of params for the pending DB call.
+    pub pending_nparams: u32,
+    /// NaN-boxed result from the async DB call, written by the HTTP handler
+    /// before re-entering the JIT.
+    pub db_result: u64,
+    /// Spill slots for preserving local variables across DB suspension.
+    pub spill_slots: [u64; 64],
 }
 
 // SAFETY: JitContext is per-request and never aliased across threads.
@@ -143,6 +185,14 @@ pub struct JitCache {
     pub ws_handler_fns: HashMap<(usize, usize), JitFnPtr>,
     /// Parallel task groups stored at compile time, indexed by group_idx.
     pub parallel_task_groups: Arc<Vec<ParallelTaskGroup>>,
+    /// Compiled database queries registered at JIT compile time, indexed by query_id.
+    pub compiled_queries: Arc<Vec<CompiledQuery>>,
+    /// Route spans compiled for the async DB suspend/resume path — the server
+    /// drives them with a re-entry loop, awaiting each query on the worker.
+    pub async_db_route_spans: HashSet<(usize, usize)>,
+    /// Route spans with compiled DB queries on the blocking path — must run via
+    /// spawn_blocking (the trampoline `block_on`s the query).
+    pub blocking_db_route_spans: HashSet<(usize, usize)>,
 }
 
 // SAFETY: After `compile_routes` returns, `_module` is never mutated again.
@@ -195,12 +245,51 @@ impl JitCache {
         // signature passes arguments in registers, plus a thin "generic"
         // wrapper matching JitFnPtr so exec.rs can call it unchanged.
         // For memo functions: keep the generic signature (called by rt_call_memo).
+        // Functions that (transitively) perform a config-service DB call. These
+        // `block_on` in JIT code (~3.7× slower than the executor's async
+        // `.await`), so we keep them — and any route that reaches them — off the
+        // JIT path. The async suspend/resume path is the sole exception, handled
+        // per-route in Phase 3.
+        let db_touching_fns: HashSet<usize> = {
+            let mut flag: Vec<bool> = funcs
+                .funcs
+                .iter()
+                .map(|f| lowering::block_has_db_call(&f.body))
+                .collect();
+            loop {
+                let mut changed = false;
+                for i in 0..funcs.funcs.len() {
+                    if flag[i] {
+                        continue;
+                    }
+                    for j in 0..funcs.funcs.len() {
+                        if i != j
+                            && flag[j]
+                            && lowering::body_calls_fn(&funcs.funcs[i].body, &funcs.funcs[j].name)
+                        {
+                            flag[i] = true;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            flag.iter()
+                .enumerate()
+                .filter_map(|(i, &b)| b.then_some(i))
+                .collect()
+        };
+
         let mut user_fn_ids: HashMap<String, cranelift_module::FuncId> = HashMap::new();
         let mut user_fn_generic_ids: HashMap<String, cranelift_module::FuncId> = HashMap::new();
         let mut user_fn_arities: HashMap<String, usize> = HashMap::new();
         let mut memo_fn_indices: HashMap<String, usize> = HashMap::new();
         for (i, fn_decl) in funcs.funcs.iter().enumerate() {
             if !funcs.jit_blocked.contains(&i)
+                && !db_touching_fns.contains(&i)
                 && lowering::can_jit_block(&fn_decl.body)
                 && !lowering::body_calls_any_param(&fn_decl.body, &fn_decl.params)
             {
@@ -247,6 +336,7 @@ impl JitCache {
         let numeric_fns = lowering::compute_numeric_fns(funcs, &user_fn_ids);
 
         let mut parallel_groups: Vec<ParallelTaskGroup> = Vec::new();
+        let mut compiled_queries: Vec<CompiledQuery> = Vec::new();
 
         // ── Phase 2: Define user function bodies ────────────────────────
         for fn_decl in &funcs.funcs {
@@ -266,6 +356,8 @@ impl JitCache {
                     &numeric_fns,
                     is_numeric,
                     &mut parallel_groups,
+                    &mut compiled_queries,
+                    false, // user fns keep the blocking DB path (no suspend across calls)
                 )?;
             }
         }
@@ -285,15 +377,34 @@ impl JitCache {
 
         // ── Phase 3: Declare & define route handler bodies ──────────────
         let mut route_fn_ids: HashMap<(usize, usize), cranelift_module::FuncId> = HashMap::new();
+        let mut async_db_route_spans: HashSet<(usize, usize)> = HashSet::new();
+        let mut blocking_db_route_spans: HashSet<(usize, usize)> = HashSet::new();
         for route in routes {
             // Pre-check: skip handlers that use unsupported features.
             if !lowering::can_jit_block(&route.handler.body) {
                 continue;
             }
+
+            // Eligible handlers compile DB calls to async suspends; others must
+            // NOT be JIT-compiled if they reach a DB call (directly or via a
+            // called fn), because the JIT path would `block_on` (~3.7× slower).
+            // Let them run on the async executor instead.
+            let async_eligible = lowering::is_async_db_eligible(&route.handler.body);
+            if !async_eligible {
+                let reaches_db = lowering::block_has_db_call(&route.handler.body)
+                    || funcs.funcs.iter().enumerate().any(|(j, f)| {
+                        db_touching_fns.contains(&j)
+                            && lowering::body_calls_fn(&route.handler.body, &f.name)
+                    });
+                if reaches_db {
+                    continue;
+                }
+            }
+
             let key = (route.handler.span.start, route.handler.span.end);
             let func_name = format!("route_{:x}_{:x}", key.0, key.1);
             let func_id = module.declare_function(&func_name, Linkage::Local, &sig)?;
-
+            let cq_before = compiled_queries.len();
             match lowering::define_fn_body(
                 &mut module,
                 func_id,
@@ -307,12 +418,27 @@ impl JitCache {
                 &numeric_fns,
                 false, // route handlers don't get numeric param seeding
                 &mut parallel_groups,
+                &mut compiled_queries,
+                async_eligible,
             ) {
                 Ok(()) => {
                     route_fn_ids.insert(key, func_id);
+                    if compiled_queries.len() > cq_before {
+                        if async_eligible {
+                            async_db_route_spans.insert(key);
+                        } else {
+                            blocking_db_route_spans.insert(key);
+                        }
+                    } else if async_eligible {
+                        // Classifier saw DB syntax but nothing compiled (e.g. a
+                        // shadowed namespace falling back to a blocking method
+                        // call) — force spawn_blocking so the worker can't stall.
+                        blocking_db_route_spans.insert(key);
+                    }
                 }
-                Err(JitError::Unsupported(_)) => {
-                    // Route uses features we can't JIT — will fall back to executor.
+                Err(JitError::Unsupported(ref msg)) => {
+                    #[cfg(debug_assertions)]
+                    eprintln!("[JIT] route {}: define_fn_body bail: {msg}", route.path);
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -354,6 +480,8 @@ impl JitCache {
                     &numeric_fns,
                     false, // WS handlers don't get numeric param seeding
                     &mut parallel_groups,
+                    &mut compiled_queries,
+                    false, // WS handlers keep the blocking DB path
                 ) {
                     Ok(()) => {
                         ws_handler_fn_ids.insert(key, func_id);
@@ -424,6 +552,9 @@ impl JitCache {
             has_memo_fns,
             ws_handler_fns,
             parallel_task_groups: Arc::new(parallel_groups),
+            compiled_queries: Arc::new(compiled_queries),
+            async_db_route_spans,
+            blocking_db_route_spans,
         })
     }
 
@@ -439,6 +570,9 @@ impl JitCache {
             has_memo_fns: false,
             ws_handler_fns: HashMap::new(),
             parallel_task_groups: Arc::new(Vec::new()),
+            compiled_queries: Arc::new(Vec::new()),
+            async_db_route_spans: HashSet::new(),
+            blocking_db_route_spans: HashSet::new(),
         }
     }
 }
@@ -446,6 +580,10 @@ impl JitCache {
 /// Stub config dispatch that always errors (used when no runtime callback is available).
 pub fn stub_config_dispatch(_kind: &str, _config_name: &str, _method: &str, _args: &[Value]) -> Result<Value, RuntimeControl> {
     Err(RuntimeControl::Error("config dispatch not available in this context".into()))
+}
+
+pub fn stub_db_exec_compiled(_kind: &str, _config_name: &str, _method: DbMethod, _sql: &str, _params: &[Value]) -> Result<Value, RuntimeControl> {
+    Err(RuntimeControl::Error("compiled db exec not available in this context".into()))
 }
 
 /// Stub parallel exec that always errors (used when no runtime callback is available).

@@ -264,10 +264,10 @@ pub async fn handle_fast(
     let (parts, body) = req.into_parts();
     let client_disconnect = parts.extensions.get::<ClientDisconnectFlag>().cloned();
     let disconnect_watcher = parts.extensions.get::<DisconnectWatcher>().cloned();
-    match (&client_disconnect, &disconnect_watcher) {
-        (Some(flag), Some(watcher)) => Some(watcher.watch_until_drop(flag.0.clone())),
-        _ => None,
-    };
+    // NOTE: the fast request/response path does NOT spawn a disconnect watcher.
+    // `CancelOnDisconnectIo` already flips `client_closed` on read/write EOF/error,
+    // and responses here complete in microseconds. The watcher is spawned only for
+    // streaming/deferred responses (below), where the connection can sit idle.
     let method_h = parts.method.clone();
     let path = parts.uri.path().to_string();
 

@@ -110,10 +110,18 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
     builder.symbol("rt_map_get_key", rt_map_get_key as *const u8);
     builder.symbol("rt_map_insert", rt_map_insert as *const u8);
     builder.symbol("rt_get_member_idx", rt_get_member_idx as *const u8);
-    // Config service + parallel dispatch
+    // State + config service + parallel dispatch
+    builder.symbol("rt_get_state", rt_get_state as *const u8);
     builder.symbol("rt_config_dispatch", rt_config_dispatch as *const u8);
+    builder.symbol("rt_make_config_ns", rt_make_config_ns as *const u8);
     builder.symbol("rt_parallel_exec", rt_parallel_exec as *const u8);
     builder.symbol("rt_drop_value", rt_drop_value as *const u8);
+    builder.symbol("rt_db_exec_compiled", rt_db_exec_compiled as *const u8);
+    builder.symbol("rt_suspend_for_db", rt_suspend_for_db as *const u8);
+    builder.symbol("rt_get_resume_point", rt_get_resume_point as *const u8);
+    builder.symbol("rt_load_db_result", rt_load_db_result as *const u8);
+    builder.symbol("rt_spill_local", rt_spill_local as *const u8);
+    builder.symbol("rt_restore_local", rt_restore_local as *const u8);
 }
 
 // ── Value lifecycle ─────────────────────────────────────────────────
@@ -240,6 +248,13 @@ fn signal_control(ctx: *mut JitContext, ctrl: ryo_value::control::RuntimeControl
             signal_error(ctx, "unexpected control flow in JIT trampoline");
         }
     }
+}
+
+/// Public helper used by the server's async DB resume loop: record a thrown
+/// value / error onto `ctx.thrown` exactly as the in-JIT trampolines do, so a
+/// failed async query propagates identically to the blocking path.
+pub fn set_thrown_from_control(ctx: &mut JitContext, ctrl: ryo_value::control::RuntimeControl) {
+    signal_control(ctx as *mut JitContext, ctrl);
 }
 
 // ── Arithmetic trampolines ──────────────────────────────────────────
@@ -390,11 +405,7 @@ pub unsafe extern "C" fn rt_get_member(
 /// Locks the mutex once and reads entry at the given index.
 /// Signature: `fn(ctx, obj: u64, field_idx: u32) -> u64`
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rt_get_member_idx(
-    _ctx: *mut JitContext,
-    obj: u64,
-    field_idx: u32,
-) -> u64 {
+pub unsafe extern "C" fn rt_get_member_idx(_ctx: *mut JitContext, obj: u64, field_idx: u32) -> u64 {
     let base = ManuallyDrop::new(Value::from_bits(obj));
     if let Some(m) = base.as_map() {
         let idx = field_idx as usize;
@@ -597,7 +608,14 @@ pub unsafe extern "C" fn rt_call_builtin(
         let resolutions = ctx_ref.resolutions.clone();
         let call_resolutions = ctx_ref.call_resolutions.clone();
         let jit_cache = ctx_ref.jit_cache.clone();
-        let result = (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, args, jit_cache);
+        let result = (ctx_ref.user_fn_fallback)(
+            funcs,
+            resolutions,
+            call_resolutions,
+            fn_idx,
+            args,
+            jit_cache,
+        );
         match result {
             Ok(v) => {
                 let bits = v.to_bits();
@@ -1126,8 +1144,14 @@ pub unsafe extern "C" fn rt_call_memo(
             let resolutions = ctx_ref.resolutions.clone();
             let call_resolutions = ctx_ref.call_resolutions.clone();
             let jit_cache = ctx_ref.jit_cache.clone();
-            let res =
-                (ctx_ref.user_fn_fallback)(funcs, resolutions, call_resolutions, fn_idx, arg_vals, jit_cache);
+            let res = (ctx_ref.user_fn_fallback)(
+                funcs,
+                resolutions,
+                call_resolutions,
+                fn_idx,
+                arg_vals,
+                jit_cache,
+            );
             match res {
                 Ok(v) => {
                     let bits = v.to_bits();
@@ -1819,11 +1843,7 @@ pub unsafe extern "C" fn rt_str_contains(_ctx: *mut JitContext, receiver: u64, a
 
 /// `str.starts_with(prefix)` — returns bool.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rt_str_starts_with(
-    _ctx: *mut JitContext,
-    receiver: u64,
-    arg: u64,
-) -> u64 {
+pub unsafe extern "C" fn rt_str_starts_with(_ctx: *mut JitContext, receiver: u64, arg: u64) -> u64 {
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let arg_val = ManuallyDrop::new(Value::from_bits(arg));
     if let (Some(s), Some(prefix)) = (recv.as_str_val(), arg_val.as_str_val()) {
@@ -1834,11 +1854,7 @@ pub unsafe extern "C" fn rt_str_starts_with(
 
 /// `str.ends_with(suffix)` — returns bool.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rt_str_ends_with(
-    _ctx: *mut JitContext,
-    receiver: u64,
-    arg: u64,
-) -> u64 {
+pub unsafe extern "C" fn rt_str_ends_with(_ctx: *mut JitContext, receiver: u64, arg: u64) -> u64 {
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let arg_val = ManuallyDrop::new(Value::from_bits(arg));
     if let (Some(s), Some(suffix)) = (recv.as_str_val(), arg_val.as_str_val()) {
@@ -1913,7 +1929,11 @@ pub unsafe extern "C" fn rt_str_replace(
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let from_val = ManuallyDrop::new(Value::from_bits(from));
     let to_val = ManuallyDrop::new(Value::from_bits(to));
-    if let (Some(s), Some(f), Some(t)) = (recv.as_str_val(), from_val.as_str_val(), to_val.as_str_val()) {
+    if let (Some(s), Some(f), Some(t)) = (
+        recv.as_str_val(),
+        from_val.as_str_val(),
+        to_val.as_str_val(),
+    ) {
         return Value::str(s.replace(f, t)).to_bits();
     }
     receiver
@@ -2081,7 +2101,10 @@ pub unsafe extern "C" fn rt_map_get_key(_ctx: *mut JitContext, receiver: u64, ke
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let key_val = ManuallyDrop::new(Value::from_bits(key));
     if let Some(map) = recv.as_map() {
-        let v = map.get_value(&*key_val).cloned().unwrap_or_else(Value::null);
+        let v = map
+            .get_value(&*key_val)
+            .cloned()
+            .unwrap_or_else(Value::null);
         let bits = v.to_bits();
         std::mem::forget(v);
         return bits;
@@ -2091,7 +2114,12 @@ pub unsafe extern "C" fn rt_map_get_key(_ctx: *mut JitContext, receiver: u64, ke
 
 /// `map.insert(key, value)` — mutates the map, returns null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rt_map_insert(_ctx: *mut JitContext, receiver: u64, key: u64, val: u64) -> u64 {
+pub unsafe extern "C" fn rt_map_insert(
+    _ctx: *mut JitContext,
+    receiver: u64,
+    key: u64,
+    val: u64,
+) -> u64 {
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let key_val = ManuallyDrop::new(Value::from_bits(key));
     let val_val = ManuallyDrop::new(Value::from_bits(val));
@@ -2104,6 +2132,48 @@ pub unsafe extern "C" fn rt_map_insert(_ctx: *mut JitContext, receiver: u64, key
         }
     }
     Value::null().to_bits()
+}
+
+// ── Server state resolution ─────────────────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_get_state(ctx: *mut JitContext) -> u64 {
+    let ctx_ref = unsafe { &*ctx };
+    if let Some(ref state) = ctx_ref.state {
+        let map: std::collections::HashMap<std::sync::Arc<str>, Value> = state
+            .iter()
+            .map(|(k, v)| (std::sync::Arc::<str>::from(k.as_str()), v.clone()))
+            .collect();
+        let val = Value::map(map);
+        let bits = val.to_bits();
+        std::mem::forget(val);
+        bits
+    } else {
+        Value::null().to_bits()
+    }
+}
+
+// ── Config service namespace resolution ──────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_make_config_ns(
+    _ctx: *mut JitContext,
+    kind_ptr: *const u8,
+    kind_len: u32,
+) -> u64 {
+    let kind = unsafe {
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(kind_ptr, kind_len as usize))
+    };
+    let mut fields = std::collections::HashMap::new();
+    fields.insert(std::sync::Arc::<str>::from("kind"), Value::str(kind));
+    let val = Value::resource(ryo_value::value::ResourceDef {
+        kind: ryo_value::value::ResourceKind::ConfigServiceNs,
+        fields: ryo_value::value::GcCell::new(fields),
+        handle: std::sync::Arc::new(std::sync::Mutex::new(None)),
+    });
+    let bits = val.to_bits();
+    std::mem::forget(val);
+    bits
 }
 
 // ── Config service dispatch trampoline ────────────────────────────────
@@ -2130,10 +2200,7 @@ pub unsafe extern "C" fn rt_config_dispatch(
         ))
     };
     let method = unsafe {
-        std::str::from_utf8_unchecked(std::slice::from_raw_parts(
-            method_ptr,
-            method_len as usize,
-        ))
+        std::str::from_utf8_unchecked(std::slice::from_raw_parts(method_ptr, method_len as usize))
     };
     let args: Vec<Value> = (0..nargs as usize)
         .map(|i| {
@@ -2144,6 +2211,46 @@ pub unsafe extern "C" fn rt_config_dispatch(
 
     let ctx_ref = unsafe { &*ctx };
     let result = (ctx_ref.config_dispatch)(kind, config_name, method, &args);
+
+    match result {
+        Ok(v) => {
+            let bits = v.to_bits();
+            std::mem::forget(v);
+            bits
+        }
+        Err(ctrl) => {
+            signal_control(ctx, ctrl);
+            Value::null().to_bits()
+        }
+    }
+}
+
+// ── Compiled database query trampoline ────────────────────────────────
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_db_exec_compiled(
+    ctx: *mut JitContext,
+    query_id: u32,
+    params_ptr: *const u64,
+    nparams: u32,
+) -> u64 {
+    let ctx_ref = unsafe { &*ctx };
+    let query = &ctx_ref.compiled_queries[query_id as usize];
+
+    let params: Vec<Value> = (0..nparams as usize)
+        .map(|i| {
+            let v = ManuallyDrop::new(Value::from_bits(unsafe { *params_ptr.add(i) }));
+            (*v).clone()
+        })
+        .collect();
+
+    let result = (ctx_ref.db_exec_compiled)(
+        &query.config_kind,
+        &query.config_name,
+        query.method,
+        &query.sql,
+        &params,
+    );
 
     match result {
         Ok(v) => {
@@ -2206,4 +2313,61 @@ pub unsafe extern "C" fn rt_parallel_exec(
             1
         }
     }
+}
+
+// ── Async DB suspension trampolines ────────────────────────────────
+
+/// Write pending DB query info and set resume_point. Called by JIT
+/// instead of rt_db_exec_compiled when async dispatch is available.
+/// Signature: `fn(ctx, query_id: u32, params_ptr: *const u64, nparams: u32, resume_id: u32) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_suspend_for_db(
+    ctx: *mut JitContext,
+    query_id: u32,
+    params_ptr: *const u64,
+    nparams: u32,
+    resume_id: u32,
+) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.pending_query_id = query_id;
+    ctx_ref.pending_nparams = nparams;
+    for i in 0..nparams.min(16) as usize {
+        ctx_ref.pending_params[i] = unsafe { *params_ptr.add(i) };
+    }
+    ctx_ref.resume_point = resume_id;
+    super::JIT_SUSPENDED
+}
+
+/// Read resume_point (0 = normal entry, >0 = resume at that point).
+/// Signature: `fn(ctx) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_get_resume_point(ctx: *mut JitContext) -> u64 {
+    let ctx_ref = unsafe { &*ctx };
+    ctx_ref.resume_point as u64
+}
+
+/// Load the DB result written by the HTTP handler after async query.
+/// Clears resume_point to 0. Signature: `fn(ctx) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_load_db_result(ctx: *mut JitContext) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.resume_point = 0;
+    ctx_ref.db_result
+}
+
+/// Spill one local to ctx.spill_slots[slot_idx].
+/// Signature: `fn(ctx, slot_idx: u32, value: u64) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_spill_local(ctx: *mut JitContext, slot_idx: u32, value: u64) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.spill_slots[slot_idx as usize] = value;
+    Value::null().to_bits()
+}
+
+/// Restore one local from ctx.spill_slots[slot_idx].
+/// Signature: `fn(ctx, slot_idx: u32) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_restore_local(ctx: *mut JitContext, slot_idx: u32) -> u64 {
+    let ctx_ref = unsafe { &*ctx };
+    ctx_ref.spill_slots[slot_idx as usize]
 }

@@ -1171,6 +1171,9 @@ async fn fire(
             let ptg = jit_cache.as_ref()
                 .map(|c| c.parallel_task_groups.clone())
                 .unwrap_or_default();
+            let cq = jit_cache.as_ref()
+                .map(|c| c.compiled_queries.clone())
+                .unwrap_or_default();
             let mut jit_ctx = build_jit_context(
                 funcs.clone(),
                 res.clone(),
@@ -1183,6 +1186,7 @@ async fn fire(
                 memo_fn_ptrs,
                 Some(room_size_fn.clone()),
                 ptg,
+                cq,
                 jit_cache.clone(),
             );
 

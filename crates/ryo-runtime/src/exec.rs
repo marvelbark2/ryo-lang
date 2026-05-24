@@ -37,7 +37,7 @@ use render::html_escape;
 use types::{CachedDbPlan, DeferredWork, StreamMode};
 
 pub use helpers::{send_fields_to_value, send_to_value, value_to_send};
-pub use jit_support::{jit_config_dispatch, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback};
+pub use jit_support::{jit_config_dispatch, jit_db_exec_compiled, jit_db_exec_compiled_async, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback};
 pub use types::{PendingCookie, PendingEvent, SendValue};
 
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive

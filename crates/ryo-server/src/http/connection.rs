@@ -43,6 +43,18 @@ impl Drop for ActiveDisconnectWatch {
     }
 }
 
+/// Wraps the dup'd socket so it can be registered with tokio's reactor via
+/// `AsyncFd` (which needs an `AsRawFd`). Holds the `Arc` alive for the watch task.
+#[cfg(unix)]
+struct FdHolder(Arc<std::net::TcpStream>);
+
+#[cfg(unix)]
+impl AsRawFd for FdHolder {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.0.as_raw_fd()
+    }
+}
+
 impl DisconnectWatcher {
     #[cfg(unix)]
     pub fn from_stream(stream: &TcpStream) -> Option<Self> {
@@ -59,17 +71,34 @@ impl DisconnectWatcher {
     #[cfg(unix)]
     pub fn watch_until_drop(&self, closed: Arc<AtomicBool>) -> ActiveDisconnectWatch {
         let done = Arc::new(AtomicBool::new(false));
-        let done_for_thread = done.clone();
+        let done_for_task = done.clone();
         let stream = self.stream.clone();
 
-        tokio::task::spawn_blocking(move || {
-            let fd = stream.as_raw_fd();
-            let mut buf = [0u8; 1];
+        // Async, reactor-driven disconnect watch — no blocking thread, no polling
+        // spin. The dup'd fd is registered with tokio's reactor; a peer close (EOF)
+        // makes it readable and wakes the task immediately. One lightweight task
+        // per active watch instead of one parked OS thread per connection.
+        tokio::spawn(async move {
+            let async_fd = match tokio::io::unix::AsyncFd::with_interest(
+                FdHolder(stream),
+                tokio::io::Interest::READABLE,
+            ) {
+                Ok(fd) => fd,
+                Err(_) => return,
+            };
             loop {
-                if done_for_thread.load(Ordering::Relaxed) || closed.load(Ordering::Relaxed) {
-                    break;
+                if done_for_task.load(Ordering::Relaxed) || closed.load(Ordering::Relaxed) {
+                    return;
                 }
-
+                let mut guard = match async_fd.readable().await {
+                    Ok(guard) => guard,
+                    Err(_) => {
+                        closed.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                };
+                let fd = async_fd.get_ref().0.as_raw_fd();
+                let mut buf = [0u8; 1];
                 let n = unsafe {
                     libc::recv(
                         fd,
@@ -78,25 +107,19 @@ impl DisconnectWatcher {
                         libc::MSG_PEEK | libc::MSG_DONTWAIT,
                     )
                 };
-
                 if n == 0 {
+                    // Peer closed (EOF).
                     closed.store(true, Ordering::Relaxed);
-                    break;
-                }
-                if n > 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(25));
-                    continue;
-                }
-
-                let err = std::io::Error::last_os_error();
-                match err.kind() {
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted => {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    _ => {
-                        closed.store(true, Ordering::Relaxed);
-                        break;
-                    }
+                    return;
+                } else if n > 0 {
+                    // Unconsumed inbound data (e.g. a pipelined request) keeps the fd
+                    // readable; back off asynchronously to avoid a busy loop. A later
+                    // EOF still wakes us via readability.
+                    guard.clear_ready();
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                } else {
+                    // EWOULDBLOCK / EINTR: spurious readiness; clear and re-arm.
+                    guard.clear_ready();
                 }
             }
         });
@@ -660,6 +683,12 @@ pub fn set_sockaddr_in6_len(_: &mut libc::sockaddr_in6) {}
 pub enum AcceptSource {
     Listener(tokio::net::TcpListener),
     Channel(tokio::sync::mpsc::Receiver<(std::net::TcpStream, SocketAddr)>),
+    Triage {
+        input: tokio::sync::mpsc::Receiver<(std::net::TcpStream, SocketAddr)>,
+        pool_senders: Vec<tokio::sync::mpsc::Sender<(std::net::TcpStream, SocketAddr)>>,
+        prefixes: Vec<Box<[u8]>>,
+        next_pool: std::cell::Cell<usize>,
+    },
 }
 
 impl AcceptSource {
@@ -667,13 +696,46 @@ impl AcceptSource {
         match self {
             AcceptSource::Listener(l) => l.accept().await,
             AcceptSource::Channel(rx) => {
-                let (std_stream, addr) = rx
-                    .recv()
-                    .await
-                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "acceptor closed"))?;
+                let (std_stream, addr) = rx.recv().await.ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "acceptor closed")
+                })?;
                 let stream = TcpStream::from_std(std_stream)?;
                 Ok((stream, addr))
             }
+            AcceptSource::Triage {
+                input,
+                pool_senders,
+                prefixes,
+                next_pool,
+            } => loop {
+                let (std_stream, addr) = input.recv().await.ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "acceptor closed")
+                })?;
+                let stream = TcpStream::from_std(std_stream)?;
+                let _ = stream.set_nodelay(true);
+
+                let mut peek_buf = [0u8; 128];
+                let is_prebuilt = match stream.peek(&mut peek_buf).await {
+                    Ok(n) if n > 0 => {
+                        let end = peek_buf[..n]
+                            .iter()
+                            .position(|&b| b == b'\r')
+                            .unwrap_or(n);
+                        prefixes.iter().any(|p| peek_buf[..end].starts_with(p))
+                    }
+                    _ => false,
+                };
+
+                if is_prebuilt {
+                    return Ok((stream, addr));
+                }
+
+                let std_stream = stream.into_std()?;
+                let idx = next_pool.get();
+                let _ = pool_senders[idx].try_send((std_stream, addr));
+                let n = pool_senders.len();
+                next_pool.set((idx + 1) % n);
+            },
         }
     }
 }
@@ -684,7 +746,9 @@ pub fn bind_blocking_listener(addr: SocketAddr) -> std::io::Result<std::net::Tcp
     struct FdGuard(libc::c_int);
     impl Drop for FdGuard {
         fn drop(&mut self) {
-            unsafe { libc::close(self.0); }
+            unsafe {
+                libc::close(self.0);
+            }
         }
     }
 

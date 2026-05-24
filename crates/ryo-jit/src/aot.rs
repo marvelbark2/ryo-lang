@@ -92,6 +92,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     let empty_arities: HashMap<String, usize> = HashMap::new();
     let empty_numeric: HashSet<String> = HashSet::new();
     let mut parallel_groups = Vec::new();
+    let mut compiled_queries = Vec::new();
     let mut failed_fns = Vec::new();
     for fn_decl in &funcs.funcs {
         if let Some(&func_id) = user_fn_ids.get(&fn_decl.name) {
@@ -108,6 +109,8 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
                 &empty_numeric,
                 false,
                 &mut parallel_groups,
+                &mut compiled_queries,
+                false, // AOT keeps the blocking DB path (no server resume loop)
             ) {
                 Ok(()) => {}
                 Err(JitError::Unsupported(_)) => {
@@ -146,6 +149,8 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             &empty_numeric,
             false,
             &mut parallel_groups,
+            &mut compiled_queries,
+            false, // AOT keeps the blocking DB path (no server resume loop)
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {

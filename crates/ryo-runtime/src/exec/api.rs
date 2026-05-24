@@ -5,8 +5,8 @@ use ryo_compiler::ast::Block;
 use ryo_jit::{JitCache, JitContext};
 
 use super::{
-    jit_config_dispatch, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback, Executor,
-    PendingEvent, Value, WsAction,
+    jit_config_dispatch, jit_db_exec_compiled, jit_method_fallback, jit_parallel_exec,
+    jit_user_fn_fallback, Executor, PendingEvent, Value, WsAction,
 };
 
 impl Executor {
@@ -95,9 +95,17 @@ impl Executor {
             method_fallback: jit_method_fallback,
             blocking_fns: std::sync::Arc::new(self.funcs.blocking.clone()),
             config_dispatch: jit_config_dispatch,
+            db_exec_compiled: jit_db_exec_compiled,
+            compiled_queries: cache.compiled_queries.clone(),
             parallel_exec: jit_parallel_exec,
             parallel_task_groups: cache.parallel_task_groups.clone(),
             jit_cache: cache_handle.clone(),
+            resume_point: 0,
+            pending_query_id: 0,
+            pending_params: [0; 16],
+            pending_nparams: 0,
+            db_result: 0,
+            spill_slots: [0; 64],
         }));
         self.jit_cache = cache_handle;
     }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{ARENA_ACTIVE, GcCell, GcCellGuard, GcFrozenError, Heap, HEAP_BITS, PTR_MASK, Value};
+use super::{ARENA_ACTIVE, GcCell, GcCellGuard, GcFrozenError, HEAP_BITS, Heap, PTR_MASK, Value};
 
 impl Value {
     #[inline]
@@ -11,6 +11,11 @@ impl Value {
         } else {
             Self::from_heap(heap)
         }
+    }
+
+    #[inline]
+    pub fn list_from_iter<I: IntoIterator<Item = Value>>(iter: I) -> Self {
+        Self::list(iter.into_iter().collect())
     }
 
     /// Like `Value::list()` but skips the `has_gc_children` scan and GC

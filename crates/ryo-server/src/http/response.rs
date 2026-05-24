@@ -361,12 +361,36 @@ pub fn redirect_response(location: &str) -> Response<HttpBody> {
 
 // ── Response body builders ────────────────────────────────────
 
+/// Static, pre-parsed content-type values — `from_static` stores the &'static
+/// bytes with no allocation and no header-name/value parsing. Building the
+/// response with `Response::new` + a direct `insert(CONTENT_TYPE, ...)` avoids
+/// the per-response `HeaderName::from_bytes` + `HeaderValue::from_str` that
+/// `Response::builder().header(&str, &str)` performs (a hot spot in profiling).
+#[inline]
+fn response_with_content_type(
+    status: StatusCode,
+    content_type: hyper::header::HeaderValue,
+    body: Bytes,
+) -> Response<HttpBody> {
+    let mut resp = Response::new(full_body(body));
+    *resp.status_mut() = status;
+    resp.headers_mut()
+        .insert(hyper::header::CONTENT_TYPE, content_type);
+    resp
+}
+
+#[inline]
+fn ct_json() -> hyper::header::HeaderValue {
+    hyper::header::HeaderValue::from_static("application/json; charset=utf-8")
+}
+
+#[inline]
+fn ct_text() -> hyper::header::HeaderValue {
+    hyper::header::HeaderValue::from_static("text/plain; charset=utf-8")
+}
+
 pub fn text_response(status: StatusCode, body: &str) -> Response<HttpBody> {
-    Response::builder()
-        .status(status)
-        .header("content-type", "text/plain; charset=utf-8")
-        .body(full_body(Bytes::from(body.to_string())))
-        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("Internal Server Error"))))
+    response_with_content_type(status, ct_text(), Bytes::from(body.to_string()))
 }
 
 pub fn json_error_response(
@@ -383,27 +407,15 @@ pub fn json_error_response(
     } else {
         format!(r#"{{"error":"{}"}}"#, error.replace('"', r#"\""#))
     };
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json; charset=utf-8")
-        .body(full_body(Bytes::from(body)))
-        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
+    response_with_content_type(status, ct_json(), Bytes::from(body))
 }
 
 pub fn json_body(status: StatusCode, body: &str) -> Response<HttpBody> {
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json; charset=utf-8")
-        .body(full_body(Bytes::from(body.to_string())))
-        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
+    response_with_content_type(status, ct_json(), Bytes::from(body.to_string()))
 }
 
 pub fn json_body_owned(status: StatusCode, body: String) -> Response<HttpBody> {
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json; charset=utf-8")
-        .body(full_body(Bytes::from(body)))
-        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
+    response_with_content_type(status, ct_json(), Bytes::from(body))
 }
 
 /// Build a GraphQL transport response with content-type negotiated against

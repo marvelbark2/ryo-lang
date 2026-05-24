@@ -415,6 +415,58 @@ pub fn drop_value_signature() -> ir::Signature {
     sig
 }
 
+/// `fn(ctx, query_id: u32, params_ptr: *const u64, nparams: u32) -> u64`
+/// Direct compiled-query execution — bypasses generic config dispatch.
+pub fn db_exec_compiled_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // query_id
+    sig.params.push(AbiParam::new(pointer_type)); // params_ptr: *const u64
+    sig.params.push(AbiParam::new(types::I32)); // nparams
+    sig.returns.push(AbiParam::new(types::I64)); // result
+    sig
+}
+
+/// `fn(ctx, query_id: u32, params_ptr: *const u64, nparams: u32, resume_id: u32) -> u64`
+/// Records the pending DB query + resume point, returns the JIT_SUSPENDED sentinel.
+pub fn suspend_for_db_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // query_id
+    sig.params.push(AbiParam::new(pointer_type)); // params_ptr: *const u64
+    sig.params.push(AbiParam::new(types::I32)); // nparams
+    sig.params.push(AbiParam::new(types::I32)); // resume_id
+    sig.returns.push(AbiParam::new(types::I64)); // sentinel
+    sig
+}
+
+/// `fn(ctx) -> u64` — reads ctx.resume_point (used by entry dispatch + result load).
+pub fn ctx_to_u64_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.returns.push(AbiParam::new(types::I64));
+    sig
+}
+
+/// `fn(ctx, slot_idx: u32, value: u64) -> u64` — spill one local to ctx.spill_slots.
+pub fn spill_local_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // slot_idx
+    sig.params.push(AbiParam::new(types::I64)); // value
+    sig.returns.push(AbiParam::new(types::I64));
+    sig
+}
+
+/// `fn(ctx, slot_idx: u32) -> u64` — restore one local from ctx.spill_slots.
+pub fn restore_local_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // slot_idx
+    sig.returns.push(AbiParam::new(types::I64));
+    sig
+}
+
 /// `fn(ctx, group_idx, spill_ptr, spill_count, results_ptr) -> u64`
 pub fn parallel_exec_signature(pointer_type: ir::Type) -> ir::Signature {
     let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);

@@ -212,6 +212,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
     let empty_inlinable: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
     let empty_numeric_fns: HashSet<String> = HashSet::new();
     let mut parallel_groups_scratch = Vec::new();
+    let mut compiled_queries_scratch = Vec::new();
     let mut compiler = FnCompiler {
         builder: &mut builder,
         locals: &mut locals,
@@ -234,6 +235,10 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
         sroa_return_fields: None,
         last_sroa_fields: None,
         parallel_groups: &mut parallel_groups_scratch,
+        compiled_queries: &mut compiled_queries_scratch,
+        config_ns_origins: HashMap::new(),
+        suspend_mode: false,
+        resume_blocks: Vec::new(),
     };
 
     let result = compiler.compile_block(&fn_expr.body)?;
@@ -286,7 +291,14 @@ struct RuntimeIds {
     bytes_slice: FuncId,
     bytes_ptr: FuncId,
     bytes_len: FuncId,
+    get_state: FuncId,
     config_dispatch: FuncId,
+    make_config_ns: FuncId,
+    suspend_for_db: FuncId,
+    get_resume_point: FuncId,
+    load_db_result: FuncId,
+    spill_local: FuncId,
+    restore_local: FuncId,
     parallel_exec: FuncId,
     drop_value: FuncId,
     typed_methods: TypedMethodIds,
@@ -327,7 +339,14 @@ fn declare_runtime_ids(
         bytes_slice: module.declare_function("rt_bytes_slice", Linkage::Import, &abi::typed_method_ternary_signature(pointer_type))?,
         bytes_ptr: module.declare_function("rt_bytes_ptr", Linkage::Import, &abi::bytes_ptr_signature(pointer_type))?,
         bytes_len: module.declare_function("rt_bytes_len", Linkage::Import, &abi::bytes_len_signature(pointer_type))?,
+        get_state: module.declare_function("rt_get_state", Linkage::Import, &abi::check_thrown_signature(pointer_type))?,
         config_dispatch: module.declare_function("rt_config_dispatch", Linkage::Import, &abi::config_dispatch_signature(pointer_type))?,
+        make_config_ns: module.declare_function("rt_make_config_ns", Linkage::Import, &abi::make_string_signature(pointer_type))?,
+        suspend_for_db: module.declare_function("rt_suspend_for_db", Linkage::Import, &abi::suspend_for_db_signature(pointer_type))?,
+        get_resume_point: module.declare_function("rt_get_resume_point", Linkage::Import, &abi::ctx_to_u64_signature(pointer_type))?,
+        load_db_result: module.declare_function("rt_load_db_result", Linkage::Import, &abi::ctx_to_u64_signature(pointer_type))?,
+        spill_local: module.declare_function("rt_spill_local", Linkage::Import, &abi::spill_local_signature(pointer_type))?,
+        restore_local: module.declare_function("rt_restore_local", Linkage::Import, &abi::restore_local_signature(pointer_type))?,
         parallel_exec: module.declare_function("rt_parallel_exec", Linkage::Import, &abi::parallel_exec_signature(pointer_type))?,
         drop_value: module.declare_function("rt_drop_value", Linkage::Import, &abi::drop_value_signature())?,
         typed_methods: declare_typed_method_trampolines(module, pointer_type)?,
@@ -371,7 +390,14 @@ fn resolve_runtime_refs(
         bytes_slice: module.declare_func_in_func(ids.bytes_slice, func),
         bytes_ptr: module.declare_func_in_func(ids.bytes_ptr, func),
         bytes_len: module.declare_func_in_func(ids.bytes_len, func),
+        get_state: module.declare_func_in_func(ids.get_state, func),
         config_dispatch: module.declare_func_in_func(ids.config_dispatch, func),
+        make_config_ns: module.declare_func_in_func(ids.make_config_ns, func),
+        suspend_for_db: module.declare_func_in_func(ids.suspend_for_db, func),
+        get_resume_point: module.declare_func_in_func(ids.get_resume_point, func),
+        load_db_result: module.declare_func_in_func(ids.load_db_result, func),
+        spill_local: module.declare_func_in_func(ids.spill_local, func),
+        restore_local: module.declare_func_in_func(ids.restore_local, func),
         parallel_exec: module.declare_func_in_func(ids.parallel_exec, func),
         drop_value: module.declare_func_in_func(ids.drop_value, func),
         str_len: typed.str_len,
@@ -431,7 +457,14 @@ struct RuntimeRefs {
     bytes_slice: ir::FuncRef,
     bytes_ptr: ir::FuncRef,
     bytes_len: ir::FuncRef,
+    get_state: ir::FuncRef,
     config_dispatch: ir::FuncRef,
+    make_config_ns: ir::FuncRef,
+    suspend_for_db: ir::FuncRef,
+    get_resume_point: ir::FuncRef,
+    load_db_result: ir::FuncRef,
+    spill_local: ir::FuncRef,
+    restore_local: ir::FuncRef,
     parallel_exec: ir::FuncRef,
     drop_value: ir::FuncRef,
     // Typed method trampolines — bypass generic rt_call_method_id dispatch
@@ -510,6 +543,20 @@ struct FnCompiler<'a, 'b> {
     last_sroa_fields: Option<HashMap<String, Variable>>,
     /// Accumulates parallel task groups during compilation for storage in JitCache.
     parallel_groups: &'a mut Vec<super::ParallelTaskGroup>,
+    /// Accumulates compiled database queries during compilation for storage in JitCache.
+    compiled_queries: &'a mut Vec<super::CompiledQuery>,
+    /// Tracks locals known to hold config namespace resources (e.g. "db" → ("database", "default")).
+    /// Propagated through inlining so `db.query_one("SQL", [...])` can bypass generic dispatch.
+    config_ns_origins: HashMap<String, (String, String)>,
+    /// When true, compiled DB calls emit an async suspend (spill locals,
+    /// `rt_suspend_for_db`, return `JIT_SUSPENDED`) + a resume block, instead of
+    /// the blocking `rt_db_exec_compiled` call. Only set for handlers the
+    /// `classify_route_db` pre-pass proved suspend-safe (top-level statement
+    /// position DB calls, no other calls, no control flow).
+    suspend_mode: bool,
+    /// Resume blocks created at each DB suspension, indexed by `resume_id - 1`.
+    /// The entry dispatch routes `ctx.resume_point` to the matching block.
+    resume_blocks: Vec<ir::Block>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -746,6 +793,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprKind::Ident(name) => {
                 if let Some(&var) = self.locals.get(name.as_str()) {
                     Ok(self.builder.use_var(var))
+                } else if name == "state" {
+                    let call = self.builder.ins().call(
+                        self.rt.get_state,
+                        &[self.ctx_ptr],
+                    );
+                    Ok(self.builder.inst_results(call)[0])
+                } else if is_runtime_global_namespace(name) {
+                    let kind_ptr = self.emit_static_bytes(name.as_bytes());
+                    let kind_len = self.builder.ins().iconst(types::I32, name.len() as i64);
+                    let call = self.builder.ins().call(
+                        self.rt.make_config_ns,
+                        &[self.ctx_ptr, kind_ptr, kind_len],
+                    );
+                    Ok(self.builder.inst_results(call)[0])
                 } else {
                     Err(JitError::Unsupported(format!(
                         "unresolved variable: {name}"
@@ -840,8 +901,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprKind::FieldAssign(obj, field, val) => self.compile_field_assign(obj, field, val),
             ExprKind::IndexAssign(obj, idx, val) => self.compile_index_assign(obj, idx, val),
             ExprKind::Catch(inner, handler) => self.compile_catch(inner, handler),
-            ExprKind::ForceThrow(_)
-            | ExprKind::Pipe(_, _)
+            ExprKind::ForceThrow(inner) => {
+                let result = self.compile_expr(&inner.kind)?;
+                Ok(self.emit_throw_check(result))
+            }
+            ExprKind::Pipe(_, _)
             | ExprKind::Stream(_)
             | ExprKind::Lambda(_, _)
             | ExprKind::ParallelStream { .. }
@@ -1639,9 +1703,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             args.iter().map(|a| a.expr()).collect()
         };
 
+        // Fast path: compiled database query (skips generic config dispatch).
+        // Must check BEFORE compiling args to avoid wasting work on the SQL string literal.
+        if let Some(result) = self.try_compile_db_query(callee, &positional_exprs)? {
+            return Ok(result);
+        }
+
         // Compile arguments into a stack array
         let mut arg_vals = Vec::with_capacity(positional_exprs.len());
-        for expr in positional_exprs {
+        for expr in &positional_exprs {
             arg_vals.push(self.compile_expr(&expr.kind)?);
         }
 
@@ -1700,6 +1770,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let mut saved: Vec<(String, Variable)> = Vec::new();
                             let mut saved_types: Vec<(String, VarType)> = Vec::new();
                             let mut saved_scalar: Vec<(String, HashMap<String, Variable>)> = Vec::new();
+                            let mut saved_ns: Vec<(String, (String, String))> = Vec::new();
                             for (i, param) in fn_params.iter().enumerate() {
                                 if let Some(&old_var) = self.locals.get(&param.name) {
                                     saved.push((param.name.clone(), old_var));
@@ -1709,6 +1780,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 }
                                 if let Some(sf) = self.scalar_fields.remove(&param.name) {
                                     saved_scalar.push((param.name.clone(), sf));
+                                }
+                                if let Some(old_ns) = self.config_ns_origins.remove(&param.name) {
+                                    saved_ns.push((param.name.clone(), old_ns));
                                 }
                                 let var = self.builder.declare_var(types::I64);
                                 let val = arg_vals.get(i).copied().unwrap_or_else(|| {
@@ -1721,6 +1795,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     let vtype = VarType::from_type_annotation(ann);
                                     if vtype != VarType::Any {
                                         self.local_types.insert(param.name.clone(), vtype);
+                                    }
+                                }
+                                // Propagate config namespace origin through inlining.
+                                if let Some(arg_expr) = positional_exprs.get(i) {
+                                    if let ExprKind::Ident(ns) = &arg_expr.kind {
+                                        if let Some(origin) = self.config_ns_origins.get(ns.as_str()).cloned() {
+                                            self.config_ns_origins.insert(param.name.clone(), origin);
+                                        } else if is_runtime_global_namespace(ns) {
+                                            self.config_ns_origins.insert(
+                                                param.name.clone(),
+                                                (ns.clone(), "default".to_string()),
+                                            );
+                                        }
                                     }
                                 }
                             }
@@ -1777,7 +1864,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
                             self.inline_depth -= 1;
 
-                            // Restore shadowed locals, types, and scalar fields.
+                            // Restore shadowed locals, types, scalar fields, and config ns origins.
                             for (n, v) in saved {
                                 self.locals.insert(n, v);
                             }
@@ -1786,6 +1873,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             }
                             for (n, sf) in saved_scalar {
                                 self.scalar_fields.insert(n, sf);
+                            }
+                            for (n, origin) in saved_ns {
+                                self.config_ns_origins.insert(n, origin);
                             }
 
                             return Ok(result);
@@ -2785,6 +2875,148 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     // ── Config service dispatch ─────────────────────────────────────
 
+    fn try_compile_db_query(
+        &mut self,
+        callee: &Expr,
+        positional_exprs: &[&Expr],
+    ) -> Result<Option<ir::Value>, JitError> {
+        let ExprKind::Member(obj, method) = &callee.kind else {
+            return Ok(None);
+        };
+        let db_method = match method.as_str() {
+            "query_one" => super::DbMethod::QueryOne,
+            "query" => super::DbMethod::Query,
+            "execute" | "exec" => super::DbMethod::Execute,
+            _ => return Ok(None),
+        };
+        let sql = match positional_exprs.first() {
+            Some(e) => match &e.kind {
+                ExprKind::Str(s) => s.as_str(),
+                _ => return Ok(None),
+            },
+            None => return Ok(None),
+        };
+        let (kind, config_name) = match &obj.kind {
+            ExprKind::Ident(ns)
+                if !self.locals.contains_key(ns.as_str())
+                    && is_runtime_global_namespace(ns) =>
+            {
+                (ns.to_string(), "default".to_string())
+            }
+            ExprKind::Ident(name) => {
+                if let Some(origin) = self.config_ns_origins.get(name.as_str()) {
+                    origin.clone()
+                } else {
+                    return Ok(None);
+                }
+            }
+            ExprKind::Member(inner, cfg_name) => {
+                if let ExprKind::Ident(ns) = &inner.kind {
+                    if is_runtime_global_namespace(ns) {
+                        (ns.to_string(), cfg_name.to_string())
+                    } else {
+                        return Ok(None);
+                    }
+                } else {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
+        };
+        let mut param_vals = Vec::new();
+        if let Some(params_expr) = positional_exprs.get(1) {
+            if let ExprKind::List(elements) = &params_expr.kind {
+                for elem in elements {
+                    param_vals.push(self.compile_expr(&elem.kind)?);
+                }
+            } else {
+                return Ok(None);
+            }
+        }
+        // A recognized, compilable DB call. The old blocking `rt_db_exec_compiled`
+        // path used `block_on`, which serializes on the async runtime and
+        // benchmarks ~3.7× slower than the executor's native `.await`. So we ONLY
+        // compile the async suspend/resume path (eligible top-level routes); every
+        // other DB call bails to the executor, which awaits it properly.
+        if !self.suspend_mode {
+            return Err(JitError::Unsupported(
+                "db call not in async-suspend position; defer to executor".into(),
+            ));
+        }
+
+        let query_id = self.compiled_queries.len();
+        self.compiled_queries.push(super::CompiledQuery {
+            config_kind: kind,
+            config_name,
+            method: db_method,
+            sql: sql.to_string(),
+        });
+        let query_id_val = self.builder.ins().iconst(types::I32, query_id as i64);
+        let params_ptr = self.emit_stack_array(&param_vals);
+        let nparams = self
+            .builder
+            .ins()
+            .iconst(types::I32, param_vals.len() as i64);
+
+        // ── Async suspend/resume ────────────────────────────────────
+        // Spill every live local (the entry prologue re-binds params, but user
+        // locals would be lost across the return + re-entry), record the pending
+        // query, and return JIT_SUSPENDED. The HTTP handler runs the query
+        // asynchronously, writes the result, and re-enters; the entry dispatch
+        // jumps to the resume block created below.
+        let mut spill: Vec<Variable> = Vec::with_capacity(self.locals.len());
+        for (_, &var) in self.locals.iter() {
+            spill.push(var);
+        }
+        for (_, fields) in self.scalar_fields.iter() {
+            for (_, &var) in fields.iter() {
+                spill.push(var);
+            }
+        }
+        if spill.len() > 64 {
+            return Err(JitError::Unsupported(
+                "too many live locals across DB suspension".into(),
+            ));
+        }
+        for (slot, &var) in spill.iter().enumerate() {
+            let v = self.builder.use_var(var);
+            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
+            self.builder
+                .ins()
+                .call(self.rt.spill_local, &[self.ctx_ptr, slot_val, v]);
+        }
+        let resume_id = (self.resume_blocks.len() + 1) as i64;
+        let resume_val = self.builder.ins().iconst(types::I32, resume_id);
+        let susp_call = self.builder.ins().call(
+            self.rt.suspend_for_db,
+            &[self.ctx_ptr, query_id_val, params_ptr, nparams, resume_val],
+        );
+        let sentinel = self.builder.inst_results(susp_call)[0];
+        self.builder.ins().return_(&[sentinel]);
+
+        // Resume block: restore locals, load the query result, throw-check.
+        // Left unsealed here; the entry dispatch fixup seals it once its (single)
+        // predecessor brif is emitted.
+        let resume_block = self.builder.create_block();
+        self.resume_blocks.push(resume_block);
+        self.builder.switch_to_block(resume_block);
+        for (slot, &var) in spill.iter().enumerate() {
+            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
+            let rc = self
+                .builder
+                .ins()
+                .call(self.rt.restore_local, &[self.ctx_ptr, slot_val]);
+            let restored = self.builder.inst_results(rc)[0];
+            self.builder.def_var(var, restored);
+        }
+        let load = self
+            .builder
+            .ins()
+            .call(self.rt.load_db_result, &[self.ctx_ptr]);
+        let result = self.builder.inst_results(load)[0];
+        Ok(Some(self.emit_throw_check(result)))
+    }
+
     fn compile_config_call(
         &mut self,
         kind: &str,
@@ -3266,6 +3498,152 @@ fn is_runtime_global_namespace(name: &str) -> bool {
     )
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Async DB suspend/resume eligibility
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Decide whether a route handler is safe to compile for the async DB
+/// suspend/resume path. Eligible iff the body is a flat sequence where every
+/// statement is either:
+///   - a top-level statement-position DB call (`let x = database.query(...)` or
+///     a bare `database.execute(...)`) with a static SQL string and simple
+///     params, or
+///   - a "simple" statement (no calls at all — only literals, identifiers,
+///     member/index access, arithmetic, list/map literals, returns of those).
+/// …and there is at least one DB call.
+///
+/// This is a deliberately conservative *positive* check: because `is_simple_expr`
+/// rejects every `Call`, an eligible body provably contains no call other than
+/// the top-level DB calls. So the synchronous segments between suspensions can
+/// never trigger a blocking trampoline (`block_on`), which would otherwise
+/// deadlock the await-on-worker resume loop on the current-thread runtime.
+/// Anything not provably safe returns `false` and takes the blocking path.
+pub fn is_async_db_eligible(body: &Block) -> bool {
+    let mut has_db = false;
+    for stmt in &body.stmts {
+        // A local that shadows a runtime namespace name would make
+        // `database.query(...)` resolve to a method call (blocking fallback)
+        // rather than a compiled query — bail to be safe.
+        if let Stmt::Let { name, .. } = stmt {
+            if is_runtime_global_namespace(name) {
+                return false;
+            }
+        }
+        match classify_db_stmt(stmt) {
+            DbStmtClass::TopLevelDb => has_db = true,
+            DbStmtClass::Simple => {}
+            DbStmtClass::Unsafe => return false,
+        }
+    }
+    has_db
+}
+
+enum DbStmtClass {
+    TopLevelDb,
+    Simple,
+    Unsafe,
+}
+
+fn classify_db_stmt(stmt: &Stmt) -> DbStmtClass {
+    let expr = match stmt {
+        Stmt::Let { init, .. } => init,
+        Stmt::Expr { expr, .. } => expr,
+        Stmt::Return { value, .. } => {
+            // A return may yield simple data, but not a DB call directly
+            // (handled only in let/expr position to keep codegen simple).
+            return if is_simple_expr(value) {
+                DbStmtClass::Simple
+            } else {
+                DbStmtClass::Unsafe
+            };
+        }
+        _ => return DbStmtClass::Unsafe,
+    };
+    if is_compilable_db_call(expr) {
+        DbStmtClass::TopLevelDb
+    } else if is_simple_expr(expr) {
+        DbStmtClass::Simple
+    } else {
+        DbStmtClass::Unsafe
+    }
+}
+
+/// True if `e` is a DB method call that `try_compile_db_query` will compile to a
+/// suspend: `<ns>[.<name>].query|query_one|execute("static sql"[, [simple,…]])`
+/// where `<ns>` is a runtime global namespace.
+fn is_compilable_db_call(e: &Expr) -> bool {
+    // DB calls must be force-thrown (`db.query(...)!`) or caught, so the common
+    // shape is `ForceThrow(Call(...))` — see through it.
+    let e = match &e.kind {
+        ExprKind::ForceThrow(inner) => inner.as_ref(),
+        _ => e,
+    };
+    let ExprKind::Call(callee, args) = &e.kind else {
+        return false;
+    };
+    let ExprKind::Member(obj, method) = &callee.kind else {
+        return false;
+    };
+    if !matches!(method.as_str(), "query" | "query_one" | "execute" | "exec") {
+        return false;
+    }
+    let ns_ok = match &obj.kind {
+        ExprKind::Ident(ns) => is_runtime_global_namespace(ns),
+        ExprKind::Member(inner, _) => {
+            matches!(&inner.kind, ExprKind::Ident(ns) if is_runtime_global_namespace(ns))
+        }
+        _ => false,
+    };
+    if !ns_ok {
+        return false;
+    }
+    // All args must be positional. First = static string; optional second = a
+    // list literal whose elements are all simple.
+    if args.iter().any(|a| a.is_named()) {
+        return false;
+    }
+    let mut it = args.iter().map(|a| a.expr());
+    let Some(first) = it.next() else {
+        return false;
+    };
+    if !matches!(first.kind, ExprKind::Str(_)) {
+        return false;
+    }
+    match it.next() {
+        None => true,
+        Some(params) => {
+            if it.next().is_some() {
+                return false; // more than 2 args → not the compiled shape
+            }
+            match &params.kind {
+                ExprKind::List(elems) => elems.iter().all(is_simple_expr),
+                _ => false,
+            }
+        }
+    }
+}
+
+/// True if `e` compiles to value ops only — no call/method dispatch. Used to
+/// prove the synchronous segments of an async-DB handler are `block_on`-free.
+fn is_simple_expr(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Null
+        | ExprKind::Bool(_)
+        | ExprKind::Number(_)
+        | ExprKind::Duration(_)
+        | ExprKind::Str(_)
+        | ExprKind::Ident(_) => true,
+        ExprKind::Index(a, b) => is_simple_expr(a) && is_simple_expr(b),
+        ExprKind::Member(o, _) | ExprKind::OptMember(o, _) => is_simple_expr(o),
+        ExprKind::Unary(_, x) | ExprKind::ForceThrow(x) => is_simple_expr(x),
+        ExprKind::Binary(a, _, b) => is_simple_expr(a) && is_simple_expr(b),
+        ExprKind::Coalesce(a, b) => is_simple_expr(a) && is_simple_expr(b),
+        ExprKind::List(xs) => xs.iter().all(is_simple_expr),
+        ExprKind::Map(kvs) => kvs.iter().all(|(_, v)| is_simple_expr(v)),
+        _ => false,
+    }
+}
+
 fn is_config_call_pattern(kind: &ExprKind) -> bool {
     match kind {
         ExprKind::Member(obj, _) => match &obj.kind {
@@ -3322,7 +3700,7 @@ fn can_jit_stmt(stmt: &Stmt) -> bool {
 fn can_jit_expr(kind: &ExprKind) -> bool {
     match kind {
         ExprKind::Null | ExprKind::Bool(_) | ExprKind::Number(_) => true,
-        ExprKind::Ident(name) => !is_runtime_global_namespace(name),
+        ExprKind::Ident(_) => true,
         ExprKind::Binary(l, _, r) => can_jit_expr(&l.kind) && can_jit_expr(&r.kind),
         ExprKind::Unary(_, e) => can_jit_expr(&e.kind),
         ExprKind::Assign(_, e) => can_jit_expr(&e.kind),
@@ -3356,7 +3734,7 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
                     CatchHandler::Arrow(_, expr) => can_jit_expr(&expr.kind),
                 }
         }
-        ExprKind::ForceThrow(_) => false,
+        ExprKind::ForceThrow(inner) => can_jit_expr(&inner.kind),
         _ => false,
     }
 }
@@ -3366,8 +3744,72 @@ pub fn body_calls_any_param(body: &Block, params: &[Param]) -> bool {
     params.iter().any(|p| body_calls_fn(body, &p.name))
 }
 
-fn body_calls_fn(body: &Block, name: &str) -> bool {
+pub fn body_calls_fn(body: &Block, name: &str) -> bool {
     body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+}
+
+/// True if the block contains a config-service DB method call
+/// (`*.query / query_one / execute / exec`) anywhere. Such calls `block_on` in
+/// JIT-compiled code — benchmarked ~3.7× slower than running the query on the
+/// async executor — so DB-touching handlers/functions are kept off the JIT path
+/// unless a route qualifies for the async suspend/resume path
+/// ([`is_async_db_eligible`]).
+pub fn block_has_db_call(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_has_db_call)
+}
+
+fn stmt_has_db_call(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Let { init, .. } => expr_has_db_call(&init.kind),
+        Stmt::Return { value, .. } => expr_has_db_call(&value.kind),
+        Stmt::Expr { expr, .. } => expr_has_db_call(&expr.kind),
+        Stmt::Throw { value, .. } => expr_has_db_call(&value.kind),
+        Stmt::Emit { value, .. } | Stmt::EmitFrom { value, .. } => expr_has_db_call(&value.kind),
+        Stmt::If {
+            cond, then_, else_, ..
+        } => {
+            expr_has_db_call(&cond.kind)
+                || block_has_db_call(then_)
+                || else_.as_ref().is_some_and(block_has_db_call)
+        }
+        Stmt::While { cond, body, .. } => expr_has_db_call(&cond.kind) || block_has_db_call(body),
+        Stmt::ForIn { iterable, body, .. } => {
+            expr_has_db_call(&iterable.kind) || block_has_db_call(body)
+        }
+        Stmt::Loop { body, .. } => block_has_db_call(body),
+        Stmt::Block(b) => block_has_db_call(b),
+        Stmt::SetHeaders { fields, .. } => fields.iter().any(|(_, e)| expr_has_db_call(&e.kind)),
+        Stmt::SetCookies { entries, .. } => entries.iter().any(|e| expr_has_db_call(&e.value.kind)),
+        _ => false,
+    }
+}
+
+fn expr_has_db_call(kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::Call(callee, args) => {
+            let is_db = matches!(
+                &callee.kind,
+                ExprKind::Member(_, m)
+                    if matches!(m.as_str(), "query" | "query_one" | "execute" | "exec")
+            );
+            is_db
+                || expr_has_db_call(&callee.kind)
+                || args.iter().any(|a| expr_has_db_call(&a.expr().kind))
+        }
+        ExprKind::Binary(l, _, r) | ExprKind::Coalesce(l, r) | ExprKind::Pipe(l, r) => {
+            expr_has_db_call(&l.kind) || expr_has_db_call(&r.kind)
+        }
+        ExprKind::Unary(_, e) | ExprKind::Assign(_, e) | ExprKind::ForceThrow(e) => {
+            expr_has_db_call(&e.kind)
+        }
+        ExprKind::Member(o, _) | ExprKind::OptMember(o, _) => expr_has_db_call(&o.kind),
+        ExprKind::Index(o, i) => expr_has_db_call(&o.kind) || expr_has_db_call(&i.kind),
+        ExprKind::List(xs) => xs.iter().any(|e| expr_has_db_call(&e.kind)),
+        ExprKind::Map(kvs) => kvs.iter().any(|(_, v)| expr_has_db_call(&v.kind)),
+        ExprKind::InterpolatedStr(parts) => parts.iter().any(|p| expr_has_db_call(&p.kind)),
+        ExprKind::Catch(inner, _) => expr_has_db_call(&inner.kind),
+        _ => false,
+    }
 }
 
 fn stmt_calls_fn(stmt: &Stmt, name: &str) -> bool {
@@ -3389,6 +3831,16 @@ fn stmt_calls_fn(stmt: &Stmt, name: &str) -> bool {
         }
         Stmt::ForIn { iterable, body, .. } => {
             expr_calls_fn(&iterable.kind, name) || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        Stmt::Loop { body, .. } | Stmt::Block(body) => {
+            body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        Stmt::Throw { value, .. } | Stmt::Emit { value, .. } | Stmt::EmitFrom { value, .. } => {
+            expr_calls_fn(&value.kind, name)
+        }
+        Stmt::SetHeaders { fields, .. } => fields.iter().any(|(_, e)| expr_calls_fn(&e.kind, name)),
+        Stmt::SetCookies { entries, .. } => {
+            entries.iter().any(|e| expr_calls_fn(&e.value.kind, name))
         }
         _ => false,
     }
@@ -3417,6 +3869,35 @@ fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
         ExprKind::Coalesce(l, r) | ExprKind::Pipe(l, r) => {
             expr_calls_fn(&l.kind, name) || expr_calls_fn(&r.kind, name)
         }
+        // Sub-expression-bearing variants — needed so the call graph (and thus
+        // DB-touching detection) sees calls wrapped in `!`, `catch`, parallel
+        // blocks, lambdas, etc.
+        ExprKind::ForceThrow(e) | ExprKind::IsType(e, _) | ExprKind::Lambda(_, e) => {
+            expr_calls_fn(&e.kind, name)
+        }
+        ExprKind::Catch(inner, _) => expr_calls_fn(&inner.kind, name),
+        ExprKind::Match { value, arms } => {
+            expr_calls_fn(&value.kind, name)
+                || arms.iter().any(|(_, e)| expr_calls_fn(&e.kind, name))
+        }
+        ExprKind::ParallelStream { source, body, .. } => {
+            expr_calls_fn(&source.kind, name)
+                || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        ExprKind::Stream(block) | ExprKind::TraceBlock { body: block, .. } => {
+            block.stmts.iter().any(|s| stmt_calls_fn(s, name))
+        }
+        ExprKind::StructInit(_, fields) => {
+            fields.iter().any(|(_, e)| expr_calls_fn(&e.kind, name))
+        }
+        ExprKind::FieldAssign(o, _, v) => {
+            expr_calls_fn(&o.kind, name) || expr_calls_fn(&v.kind, name)
+        }
+        ExprKind::IndexAssign(o, i, v) => {
+            expr_calls_fn(&o.kind, name)
+                || expr_calls_fn(&i.kind, name)
+                || expr_calls_fn(&v.kind, name)
+        }
         _ => false,
     }
 }
@@ -3439,6 +3920,8 @@ pub fn define_fn_body(
     numeric_fns: &HashSet<String>,
     seed_numeric_params: bool,
     parallel_groups: &mut Vec<super::ParallelTaskGroup>,
+    compiled_queries: &mut Vec<super::CompiledQuery>,
+    async_db: bool,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
     let rt_ids = declare_runtime_ids(module, pointer_type)?;
@@ -3502,6 +3985,29 @@ pub fn define_fn_body(
         }
     }
 
+    // ── Async DB suspension: entry resume dispatch ──────────────────
+    // On re-entry after a suspension, `ctx.resume_point` is non-zero; route to
+    // the matching resume block (filled in after the body is compiled) instead
+    // of re-running the handler from the top. The param-binding prologue above
+    // always runs and re-binds args idempotently, so request params survive the
+    // re-entry for free; only user locals are spilled/restored explicitly.
+    let resume_dispatch = if async_db {
+        let rp_call = builder.ins().call(rt_refs.get_resume_point, &[ctx_ptr]);
+        let rp = builder.inst_results(rp_call)[0];
+        let dispatch = builder.create_block();
+        let body_block = builder.create_block();
+        let zero = builder.ins().iconst(types::I64, 0);
+        let is_resume = builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::NotEqual, rp, zero);
+        builder.ins().brif(is_resume, dispatch, &[], body_block, &[]);
+        builder.seal_block(body_block);
+        builder.switch_to_block(body_block);
+        Some((dispatch, rp))
+    } else {
+        None
+    };
+
     let mut compiler = FnCompiler {
         builder: &mut builder,
         locals: &mut locals,
@@ -3524,10 +4030,43 @@ pub fn define_fn_body(
         sroa_return_fields: None,
         last_sroa_fields: None,
         parallel_groups,
+        compiled_queries,
+        config_ns_origins: HashMap::new(),
+        suspend_mode: async_db,
+        resume_blocks: Vec::new(),
     };
 
     let result = compiler.compile_block(body)?;
     compiler.builder.ins().return_(&[result]);
+
+    // ── Fill in the resume dispatch ─────────────────────────────────
+    // Each suspension created a resume block; route `resume_point == k` to the
+    // k-th one. The chain of compares is fine since handlers have very few DB
+    // calls; each resume block has exactly one predecessor (its compare's brif).
+    if let Some((dispatch, rp)) = resume_dispatch {
+        let resume_blocks = std::mem::take(&mut compiler.resume_blocks);
+        compiler.builder.switch_to_block(dispatch);
+        compiler.builder.seal_block(dispatch);
+        for (i, &rb) in resume_blocks.iter().enumerate() {
+            let kval = compiler.builder.ins().iconst(types::I64, (i as i64) + 1);
+            let is_k = compiler
+                .builder
+                .ins()
+                .icmp(ir::condcodes::IntCC::Equal, rp, kval);
+            let next = compiler.builder.create_block();
+            compiler.builder.ins().brif(is_k, rb, &[], next, &[]);
+            compiler.builder.seal_block(rb);
+            compiler.builder.seal_block(next);
+            compiler.builder.switch_to_block(next);
+        }
+        // Unreachable in practice (resume_point always matches a known block).
+        let null = compiler
+            .builder
+            .ins()
+            .iconst(types::I64, Value::null().to_bits() as i64);
+        compiler.builder.ins().return_(&[null]);
+    }
+
     builder.finalize();
     module
         .define_function(func_id, &mut ctx)

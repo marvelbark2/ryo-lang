@@ -952,6 +952,17 @@ pub async fn serve(
         && !server_config.csrf.enabled
         && !server_config.security_headers.enabled;
 
+    #[cfg(target_os = "macos")]
+    let acceptor_prebuilt_prefixes: Vec<Box<[u8]>> =
+        if prebuilt_bypass && tls_state.is_none() {
+            raw_prebuilt_responses
+                .iter()
+                .map(|p| p.request_line_prefix.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+
     let request_arena_enabled = std::env::var("RYO_ENABLE_REQUEST_ARENA")
         .ok()
         .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
@@ -1019,40 +1030,104 @@ pub async fn serve(
     // On Linux, SO_REUSEPORT hashes the source 4-tuple across listeners, giving
     // even distribution with zero overhead — keep direct accept.
     #[cfg(target_os = "macos")]
-    let (worker_inputs, _acceptor_handle) = {
+    let (worker_accept_sources, _acceptor_handle) = {
         let blocking_listener = bind_blocking_listener(addr)?;
-        let mut senders = Vec::with_capacity(num_workers);
-        let mut inputs = Vec::with_capacity(num_workers);
-        for _ in 0..num_workers {
-            let (tx, rx) =
+        let use_triage = !acceptor_prebuilt_prefixes.is_empty() && num_workers > 1;
+
+        if use_triage {
+            // Triage mode: acceptor sends ALL connections to worker-0.
+            // Worker-0 does async peek — if prebuilt, handles locally;
+            // otherwise forwards to pool workers 1..N via channels.
+            let (acceptor_tx, acceptor_rx) =
                 tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
-            senders.push(tx);
-            inputs.push(rx);
-        }
-        let n = num_workers;
-        let handle = std::thread::Builder::new()
-            .name("ryo-acceptor".into())
-            .spawn(move || {
-                let mut next = 0usize;
-                loop {
-                    match blocking_listener.accept() {
-                        Ok((stream, addr)) => {
-                            let _ = stream.set_nonblocking(true);
-                            let _ = senders[next].try_send((stream, addr));
-                            next = (next + 1) % n;
+
+            let mut pool_senders = Vec::with_capacity(num_workers - 1);
+            let mut sources: Vec<AcceptSource> = Vec::with_capacity(num_workers);
+
+            // Pool channels for workers 1..N
+            let mut pool_rxs = Vec::with_capacity(num_workers - 1);
+            for _ in 1..num_workers {
+                let (tx, rx) =
+                    tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
+                pool_senders.push(tx);
+                pool_rxs.push(rx);
+            }
+
+            // Worker-0 = Triage accept source
+            sources.push(AcceptSource::Triage {
+                input: acceptor_rx,
+                pool_senders,
+                prefixes: acceptor_prebuilt_prefixes,
+                next_pool: std::cell::Cell::new(0),
+            });
+
+            // Workers 1..N = Channel accept sources
+            for rx in pool_rxs {
+                sources.push(AcceptSource::Channel(rx));
+            }
+
+            // Acceptor thread: send everything to worker-0
+            let handle = std::thread::Builder::new()
+                .name("ryo-acceptor".into())
+                .spawn(move || {
+                    loop {
+                        match blocking_listener.accept() {
+                            Ok((stream, addr)) => {
+                                let _ = stream.set_nonblocking(true);
+                                let _ = acceptor_tx.try_send((stream, addr));
+                            }
+                            Err(_) => {}
                         }
-                        Err(_) => {}
                     }
-                }
-            })
-            .expect("failed to spawn acceptor thread");
-        if options.verbose {
-            eprintln!("[server] dispatch mode: single acceptor → {num_workers} workers (macOS)");
+                })
+                .expect("failed to spawn acceptor thread");
+
+            if options.verbose {
+                eprintln!(
+                    "[server] triage mode: worker-0 peeks + {} pool workers (macOS)",
+                    num_workers - 1
+                );
+            }
+            (sources, Some(handle))
+        } else {
+            // Plain dispatch: round-robin all connections across all workers
+            let mut senders = Vec::with_capacity(num_workers);
+            let mut sources: Vec<AcceptSource> = Vec::with_capacity(num_workers);
+            for _ in 0..num_workers {
+                let (tx, rx) =
+                    tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
+                senders.push(tx);
+                sources.push(AcceptSource::Channel(rx));
+            }
+
+            let n = num_workers;
+            let handle = std::thread::Builder::new()
+                .name("ryo-acceptor".into())
+                .spawn(move || {
+                    let mut next = 0usize;
+                    loop {
+                        match blocking_listener.accept() {
+                            Ok((stream, addr)) => {
+                                let _ = stream.set_nonblocking(true);
+                                let _ = senders[next].try_send((stream, addr));
+                                next = (next + 1) % n;
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                })
+                .expect("failed to spawn acceptor thread");
+
+            if options.verbose {
+                eprintln!(
+                    "[server] dispatch mode: single acceptor → {num_workers} workers (macOS)"
+                );
+            }
+            (sources, Some(handle))
         }
-        (inputs, Some(handle))
     };
     #[cfg(not(target_os = "macos"))]
-    let (worker_inputs, _acceptor_handle): (Vec<std::net::TcpListener>, Option<std::thread::JoinHandle<()>>) = {
+    let (worker_accept_sources, _acceptor_handle): (Vec<std::net::TcpListener>, Option<std::thread::JoinHandle<()>>) = {
         let listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
         (listeners, None)
     };
@@ -1196,7 +1271,7 @@ pub async fn serve(
     let mut worker_ready_rxs: Vec<tokio::sync::oneshot::Receiver<Result<(), String>>> =
         Vec::with_capacity(num_workers);
 
-    for (worker_id, worker_input) in worker_inputs.into_iter().enumerate() {
+    for (worker_id, worker_input) in worker_accept_sources.into_iter().enumerate() {
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         worker_ready_rxs.push(ready_rx);
 
@@ -1216,7 +1291,7 @@ pub async fn serve(
                 let local = tokio::task::LocalSet::new();
                 local.block_on(&rt, async move {
                     #[cfg(target_os = "macos")]
-                    let mut accept_source = AcceptSource::Channel(worker_input);
+                    let mut accept_source = worker_input;
                     #[cfg(not(target_os = "macos"))]
                     let mut accept_source = match TcpListener::from_std(worker_input) {
                         Ok(l) => AcceptSource::Listener(l),
@@ -1946,6 +2021,7 @@ pub async fn execute_route_for_test(
                 cache.memo_fn_ptrs.clone(),
                 None,
                 cache.parallel_task_groups.clone(),
+                cache.compiled_queries.clone(),
                 None,
             );
             let raw = if route.handler.params.is_empty() {

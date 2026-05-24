@@ -64,9 +64,17 @@ fn jit_route(src: &str) -> Option<Value> {
         method_fallback: jit_method_fallback,
         blocking_fns: std::sync::Arc::new(std::collections::HashSet::new()),
         config_dispatch: ryo_jit::stub_config_dispatch,
+        db_exec_compiled: ryo_jit::stub_db_exec_compiled,
+        compiled_queries: std::sync::Arc::new(Vec::new()),
         parallel_exec: ryo_jit::stub_parallel_exec,
         parallel_task_groups: std::sync::Arc::new(Vec::new()),
         jit_cache: None,
+        resume_point: 0,
+        pending_query_id: 0,
+        pending_params: [0; 16],
+        pending_nparams: 0,
+        db_result: 0,
+        spill_slots: [0; 64],
     };
 
     let raw = if route.handler.params.is_empty() {

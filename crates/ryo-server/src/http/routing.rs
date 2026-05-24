@@ -14,6 +14,61 @@ use crate::jit_support::build_jit_context;
 
 use crate::routes::RouteMatch;
 
+/// Drive a JIT route compiled for the async DB suspend/resume path. Each time
+/// the native function returns `JIT_SUSPENDED` it has recorded a pending query;
+/// we run that query with a real `.await` on the worker runtime (no thread held)
+/// and re-enter, where the function's entry dispatch jumps to the resume point.
+/// Returns the final NaN-boxed result bits plus any headers the handler set.
+async fn run_jit_route_with_resume(
+    fn_ptr: ryo_jit::JitFnPtr,
+    mut jit_ctx: ryo_jit::JitContext,
+    req_bits: Option<u64>,
+) -> (u64, Vec<(String, String)>) {
+    // Cheap Arc clone once — lets us borrow `&str` query metadata each iteration
+    // without re-allocating the SQL/config strings per query.
+    let queries = jit_ctx.compiled_queries.clone();
+    loop {
+        let raw = if let Some(bits) = req_bits {
+            let args = [bits];
+            unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+        } else {
+            unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+        };
+        if raw != ryo_jit::JIT_SUSPENDED {
+            let headers = std::mem::take(&mut jit_ctx.pending_headers);
+            return (raw, headers);
+        }
+        // Suspended: read the pending query, run it async, write the result
+        // (or a thrown error), then loop to re-enter at the resume point.
+        let q = &queries[jit_ctx.pending_query_id as usize];
+        let nparams = (jit_ctx.pending_nparams as usize).min(16);
+        let params: Vec<Value> = (0..nparams)
+            .map(|i| {
+                let v = std::mem::ManuallyDrop::new(Value::from_bits(jit_ctx.pending_params[i]));
+                (*v).clone()
+            })
+            .collect();
+        let res = ryo_runtime::exec::jit_db_exec_compiled_async(
+            &q.config_kind,
+            &q.config_name,
+            q.method,
+            &q.sql,
+            &params,
+        )
+        .await;
+        match res {
+            Ok(v) => {
+                jit_ctx.db_result = v.to_bits();
+                std::mem::forget(v);
+            }
+            Err(ctrl) => {
+                ryo_jit::runtime_calls::set_thrown_from_control(&mut jit_ctx, ctrl);
+                jit_ctx.db_result = Value::null().to_bits();
+            }
+        }
+    }
+}
+
 pub async fn execute_route_fast(
     ctx: &ServerContext,
     path: &str,
@@ -361,6 +416,7 @@ pub async fn execute_route_fast(
                     cache.memo_fn_ptrs.clone(),
                     None,
                     cache.parallel_task_groups.clone(),
+                    cache.compiled_queries.clone(),
                     ctx.jit_cache.clone(),
                 );
 
@@ -381,7 +437,13 @@ pub async fn execute_route_fast(
                     None
                 };
 
-                let (raw, jit_headers) = if ctx.blocking_route_spans.contains(&jit_key) {
+                let (raw, jit_headers) = if cache.async_db_route_spans.contains(&jit_key) {
+                    // Async DB path: drive the suspend/resume loop on this worker,
+                    // awaiting each query without holding a thread.
+                    run_jit_route_with_resume(fn_ptr, jit_ctx, req_bits).await
+                } else if ctx.blocking_route_spans.contains(&jit_key)
+                    || cache.blocking_db_route_spans.contains(&jit_key)
+                {
                     tokio::task::spawn_blocking(move || {
                         let mut jit_ctx = jit_ctx;
                         let raw = if let Some(bits) = req_bits {
@@ -477,6 +539,7 @@ pub async fn execute_route_fast(
                 cache.memo_fn_ptrs.clone(),
                 None,
                 cache.parallel_task_groups.clone(),
+                cache.compiled_queries.clone(),
                 ctx.jit_cache.clone(),
             );
 
@@ -495,7 +558,13 @@ pub async fn execute_route_fast(
                 None
             };
 
-            let (result, pending_headers) = if ctx.blocking_route_spans.contains(&key) {
+            let (result, pending_headers) = if cache.async_db_route_spans.contains(&key) {
+                let (raw, headers) =
+                    run_jit_route_with_resume(fn_ptr, jit_ctx, req_bits).await;
+                (Value::from_bits(raw), headers)
+            } else if ctx.blocking_route_spans.contains(&key)
+                || cache.blocking_db_route_spans.contains(&key)
+            {
                 tokio::task::spawn_blocking(move || {
                     let mut jit_ctx = jit_ctx;
                     let raw = if let Some(bits) = req_bits {

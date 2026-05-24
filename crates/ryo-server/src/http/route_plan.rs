@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
-use hyper::{Response, http::StatusCode};
+use hyper::Response;
 use ryo_compiler::ast::{Arg, Expr, ExprKind, HttpMethod, RouteDecl, Stmt};
 use ryo_value::{
     config_registry::ConfigService,
@@ -494,9 +494,12 @@ fn from_hex(byte: u8) -> Option<u8> {
 }
 
 fn json_response_owned(body: String) -> Response<HttpBody> {
-    Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "application/json; charset=utf-8")
-        .body(full_body(Bytes::from(body)))
-        .unwrap_or_else(|_| Response::new(full_body(Bytes::from("{}"))))
+    // Direct insert of a pre-parsed static content-type — avoids the per-response
+    // header-name/value parsing that `.builder().header(&str, &str)` does.
+    let mut resp = Response::new(full_body(Bytes::from(body)));
+    resp.headers_mut().insert(
+        hyper::header::CONTENT_TYPE,
+        hyper::header::HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    resp
 }
