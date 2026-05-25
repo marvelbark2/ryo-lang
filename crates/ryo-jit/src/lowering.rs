@@ -3754,6 +3754,42 @@ pub fn body_calls_fn(body: &Block, name: &str) -> bool {
 /// async executor — so DB-touching handlers/functions are kept off the JIT path
 /// unless a route qualifies for the async suspend/resume path
 /// ([`is_async_db_eligible`]).
+/// True if the block contains (or recurses into) a loop construct
+/// (`while` / `for` / `loop`). Combined with the transitive call graph, this
+/// flags CPU-heavy routes: a long *synchronous* loop on an async worker has no
+/// yield point and head-of-line-blocks every other connection pinned to that
+/// worker. Such (non-DB) handlers are routed through `spawn_blocking` so the
+/// worker stays free for fast routes.
+pub fn block_has_loop(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_has_loop)
+}
+
+fn stmt_has_loop(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::While { .. } | Stmt::ForIn { .. } | Stmt::Loop { .. } => true,
+        Stmt::If { then_, else_, .. } => {
+            block_has_loop(then_) || else_.as_ref().is_some_and(block_has_loop)
+        }
+        Stmt::Block(b) => block_has_loop(b),
+        Stmt::Let { init, .. } => expr_has_loop(&init.kind),
+        Stmt::Return { value, .. } => expr_has_loop(&value.kind),
+        Stmt::Expr { expr, .. } => expr_has_loop(&expr.kind),
+        _ => false,
+    }
+}
+
+fn expr_has_loop(kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::ParallelStream { body, .. }
+        | ExprKind::Stream(body)
+        | ExprKind::TraceBlock { body, .. } => block_has_loop(body),
+        ExprKind::Match { arms, .. } => arms.iter().any(|(_, e)| expr_has_loop(&e.kind)),
+        ExprKind::Lambda(_, e) | ExprKind::ForceThrow(e) => expr_has_loop(&e.kind),
+        ExprKind::Catch(inner, _) => expr_has_loop(&inner.kind),
+        _ => false,
+    }
+}
+
 pub fn block_has_db_call(block: &Block) -> bool {
     block.stmts.iter().any(stmt_has_db_call)
 }

@@ -443,6 +443,7 @@ pub async fn execute_route_fast(
                     run_jit_route_with_resume(fn_ptr, jit_ctx, req_bits).await
                 } else if ctx.blocking_route_spans.contains(&jit_key)
                     || cache.blocking_db_route_spans.contains(&jit_key)
+                    || cache.cpu_heavy_route_spans.contains(&jit_key)
                 {
                     tokio::task::spawn_blocking(move || {
                         let mut jit_ctx = jit_ctx;
@@ -564,6 +565,7 @@ pub async fn execute_route_fast(
                 (Value::from_bits(raw), headers)
             } else if ctx.blocking_route_spans.contains(&key)
                 || cache.blocking_db_route_spans.contains(&key)
+                || cache.cpu_heavy_route_spans.contains(&key)
             {
                 tokio::task::spawn_blocking(move || {
                     let mut jit_ctx = jit_ctx;

@@ -1,0 +1,47 @@
+fn loop_sum(n) {
+  let i = 0
+  let sum = 0
+
+  loop {
+    i += 1
+    sum += i
+
+    if i == n {
+      break
+    }
+  }
+
+  return sum
+}
+
+fn for_loop(n) {
+  let s = 0
+  for i in range(0, n) {
+    s = s + i
+  }
+  return s
+}
+server {
+  get "/loop_raw" {
+    let s = 0
+    let i = 0
+    loop {
+      i += 1
+      s += i
+
+      if i == 50000000 {
+        break
+      }
+    }
+    return { sum: s }
+  }
+  get "/loop" {
+    let s = loop_sum(50000000)
+    return { sum: s }
+  }
+
+  get "/for" {
+    let s = for_loop(50000000)
+    return { sum: s }
+  }
+}

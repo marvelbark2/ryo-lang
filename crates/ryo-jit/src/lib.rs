@@ -193,6 +193,9 @@ pub struct JitCache {
     /// Route spans with compiled DB queries on the blocking path — must run via
     /// spawn_blocking (the trampoline `block_on`s the query).
     pub blocking_db_route_spans: HashSet<(usize, usize)>,
+    /// Non-DB route spans that (transitively) run a loop — CPU-heavy, run via
+    /// spawn_blocking so a long synchronous handler can't monopolize a worker.
+    pub cpu_heavy_route_spans: HashSet<(usize, usize)>,
 }
 
 // SAFETY: After `compile_routes` returns, `_module` is never mutated again.
@@ -255,6 +258,45 @@ impl JitCache {
                 .funcs
                 .iter()
                 .map(|f| lowering::block_has_db_call(&f.body))
+                .collect();
+            loop {
+                let mut changed = false;
+                for i in 0..funcs.funcs.len() {
+                    if flag[i] {
+                        continue;
+                    }
+                    for j in 0..funcs.funcs.len() {
+                        if i != j
+                            && flag[j]
+                            && lowering::body_calls_fn(&funcs.funcs[i].body, &funcs.funcs[j].name)
+                        {
+                            flag[i] = true;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            flag.iter()
+                .enumerate()
+                .filter_map(|(i, &b)| b.then_some(i))
+                .collect()
+        };
+
+        // Functions that (transitively) contain a loop. A non-DB route reaching
+        // one is CPU-heavy: it would run to completion on its async worker with
+        // no yield point, head-of-line-blocking other connections (measured:
+        // a 165ms handler collapses fast-route throughput from 168k to ~57 req/s
+        // once worker-count of them are in flight). Such routes are run via
+        // spawn_blocking so the worker stays free.
+        let loop_touching_fns: HashSet<usize> = {
+            let mut flag: Vec<bool> = funcs
+                .funcs
+                .iter()
+                .map(|f| lowering::block_has_loop(&f.body))
                 .collect();
             loop {
                 let mut changed = false;
@@ -379,6 +421,7 @@ impl JitCache {
         let mut route_fn_ids: HashMap<(usize, usize), cranelift_module::FuncId> = HashMap::new();
         let mut async_db_route_spans: HashSet<(usize, usize)> = HashSet::new();
         let mut blocking_db_route_spans: HashSet<(usize, usize)> = HashSet::new();
+        let mut cpu_heavy_route_spans: HashSet<(usize, usize)> = HashSet::new();
         for route in routes {
             // Pre-check: skip handlers that use unsupported features.
             if !lowering::can_jit_block(&route.handler.body) {
@@ -434,6 +477,19 @@ impl JitCache {
                         // shadowed namespace falling back to a blocking method
                         // call) — force spawn_blocking so the worker can't stall.
                         blocking_db_route_spans.insert(key);
+                    } else {
+                        // Non-DB route: if it (transitively) runs a loop, it's
+                        // CPU-heavy — offload to spawn_blocking so a long
+                        // synchronous handler can't monopolize an async worker.
+                        // (async-eligible routes can't contain loops by construction.)
+                        let reaches_loop = lowering::block_has_loop(&route.handler.body)
+                            || funcs.funcs.iter().enumerate().any(|(j, f)| {
+                                loop_touching_fns.contains(&j)
+                                    && lowering::body_calls_fn(&route.handler.body, &f.name)
+                            });
+                        if reaches_loop {
+                            cpu_heavy_route_spans.insert(key);
+                        }
                     }
                 }
                 Err(JitError::Unsupported(ref msg)) => {
@@ -555,6 +611,7 @@ impl JitCache {
             compiled_queries: Arc::new(compiled_queries),
             async_db_route_spans,
             blocking_db_route_spans,
+            cpu_heavy_route_spans,
         })
     }
 
@@ -573,6 +630,7 @@ impl JitCache {
             compiled_queries: Arc::new(Vec::new()),
             async_db_route_spans: HashSet::new(),
             blocking_db_route_spans: HashSet::new(),
+            cpu_heavy_route_spans: HashSet::new(),
         }
     }
 }
