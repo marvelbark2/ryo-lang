@@ -17,7 +17,7 @@ use std::sync::Arc;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
 
-use ryo_compiler::ast::{Block, Expr, Param, ParallelMode, RouteDecl, WsRouteDecl};
+use ryo_compiler::ast::{Block, Expr, ParallelMode, Param, RouteDecl, WsRouteDecl};
 use ryo_core::{
     runtime::{RoomSizeFn, WsAction},
     varref::VarRef,
@@ -69,7 +69,8 @@ pub struct CompiledQuery {
     pub sql: String,
 }
 
-pub type DbExecCompiledFn = fn(&str, &str, DbMethod, &str, &[Value]) -> Result<Value, RuntimeControl>;
+pub type DbExecCompiledFn =
+    fn(&str, &str, DbMethod, &str, &[Value]) -> Result<Value, RuntimeControl>;
 
 pub type ParallelExecFn = fn(
     Arc<FunctionRegistry>,
@@ -95,6 +96,13 @@ pub struct ParallelTaskGroup {
     pub captured_names: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum YieldReason {
+    None = 0,
+    AsyncDbCall = 1,
+    CpuFuelExhausted = 2,
+}
 /// Per-request mutable context passed into JIT-compiled functions via pointer.
 /// Contains everything the runtime trampolines need to service JIT calls.
 pub struct JitContext {
@@ -114,6 +122,12 @@ pub struct JitContext {
     pub thrown: u64,
     /// Per-function memo cache: fn_idx → (args_bits → result_bits).
     pub memo_cache: Vec<FxHashMap<Vec<u64>, u64>>,
+    /// 🌟 NEW: Tells the Tokio runner WHY the JIT yielded
+    pub yield_reason: YieldReason,
+
+    /// 🌟 NEW: Decremented on loop back-edges. When 0, triggers a CpuFuelExhausted yield.
+    pub loop_fuel: i32,
+
     /// JIT fn pointers for memo functions, indexed by fn_idx.
     pub memo_fn_ptrs: Vec<Option<JitFnPtr>>,
     /// Queued WebSocket actions produced by JIT-compiled WS handler code.
@@ -156,6 +170,57 @@ pub struct JitContext {
     pub db_result: u64,
     /// Spill slots for preserving local variables across DB suspension.
     pub spill_slots: [u64; 64],
+
+    // ── Cross-frame suspension stacks ───────────────────────────────
+    // The single-frame `resume_point`/`spill_slots` above can't represent
+    // multiple suspended call frames (e.g. a route → helper fn → db.query
+    // chain). These LIFO stacks do: on suspend each active frame pushes its
+    // resume id and live locals (innermost first); on re-entry each frame pops
+    // them back (outermost first) as execution re-descends the call chain.
+    // Manipulated only by trampolines (never inline IR), so a Vec is safe.
+    /// Per-frame resume-point ids, one push per suspended frame.
+    pub resume_stack: Vec<u32>,
+    /// Spilled local values, layered by frame (LIFO, nested by call depth).
+    pub spill_stack: Vec<u64>,
+}
+
+impl JitContext {
+    /// Clear all *per-request* state (keeping allocated capacity) so this
+    /// context can be reused for the next request from a per-worker pool.
+    /// Program-constant fields (`funcs`, `resolutions`, `call_resolutions`,
+    /// `compiled_queries`, `parallel_task_groups`, `jit_cache`, `memo_fn_ptrs`,
+    /// `blocking_fns`, the callback fn-pointers, `room_size_fn`) are left intact;
+    /// the pool's acquire path re-points them only when the program changes.
+    pub fn reset_request_state(&mut self) {
+        self.globals.clear();
+        self.path_params.clear();
+        self.query_params.clear();
+        self.body = Value::null();
+        self.state = None;
+        self.pending_headers.clear();
+        self.pending_cookies.clear();
+        self.ws_actions.clear();
+        self.thrown = 0;
+        // Keep the Vec length (one slot per fn) — just empty each cache.
+        for m in self.memo_cache.iter_mut() {
+            m.clear();
+        }
+        self.yield_reason = YieldReason::None;
+        self.loop_fuel = 10_000;
+        // ── Suspension state — correctness-critical ──────────────────
+        // A stale resume frame, thrown value, or db_result would leak into the
+        // next request and corrupt its result. `db_result` holds NaN-boxed bits
+        // the resume loop already `mem::forget`-ed; just overwrite to 0 — never
+        // `Value::from_bits` it here (that would double-free).
+        self.resume_point = 0;
+        self.pending_query_id = 0;
+        self.pending_nparams = 0;
+        self.db_result = 0;
+        self.pending_params = [0; 16];
+        self.spill_slots = [0; 64];
+        self.resume_stack.clear();
+        self.spill_stack.clear();
+    }
 }
 
 // SAFETY: JitContext is per-request and never aliased across threads.
@@ -362,11 +427,26 @@ impl JitCache {
 
         // Build map of small non-memo user functions eligible for inlining.
         let mut inlinable_fns: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
-        for fn_decl in &funcs.funcs {
-            if !fn_decl.memo
-                && user_fn_ids.contains_key(&fn_decl.name)
-                && fn_decl.body.stmts.len() <= 8
-            {
+        for (i, fn_decl) in funcs.funcs.iter().enumerate() {
+            if fn_decl.memo || fn_decl.body.stmts.len() > 8 {
+                continue;
+            }
+            // Non-DB user fns that were compiled standalone are inlinable.
+            // DB-touching helpers are NOT compiled standalone (they'd block_on),
+            // but inlining a small one into an async-eligible handler turns its
+            // `db.query(...)` into a top-level compiled suspend (namespace flows
+            // through via `config_ns_origins`). So allow small, jit-able,
+            // non-param-recursive DB helpers to inline too.
+            // NOTE: db-touching fns are `jit_blocked` precisely because they call a
+            // throwable IO method (`db.query(...)`). That's exactly what the async
+            // suspend path handles, so we do NOT filter on `jit_blocked` here —
+            // the inline-aware `is_async_db_eligible` classifier vets whether
+            // inlining actually yields a block_on-free, suspendable handler.
+            let eligible = user_fn_ids.contains_key(&fn_decl.name)
+                || (db_touching_fns.contains(&i)
+                    && lowering::can_jit_block(&fn_decl.body)
+                    && !lowering::body_calls_any_param(&fn_decl.body, &fn_decl.params));
+            if eligible {
                 inlinable_fns.insert(
                     fn_decl.name.clone(),
                     (fn_decl.params.clone(), fn_decl.body.clone()),
@@ -432,7 +512,8 @@ impl JitCache {
             // NOT be JIT-compiled if they reach a DB call (directly or via a
             // called fn), because the JIT path would `block_on` (~3.7× slower).
             // Let them run on the async executor instead.
-            let async_eligible = lowering::is_async_db_eligible(&route.handler.body);
+            let async_eligible =
+                lowering::is_async_db_eligible(&route.handler.body, &inlinable_fns);
             if !async_eligible {
                 let reaches_db = lowering::block_has_db_call(&route.handler.body)
                     || funcs.funcs.iter().enumerate().any(|(j, f)| {
@@ -636,12 +717,27 @@ impl JitCache {
 }
 
 /// Stub config dispatch that always errors (used when no runtime callback is available).
-pub fn stub_config_dispatch(_kind: &str, _config_name: &str, _method: &str, _args: &[Value]) -> Result<Value, RuntimeControl> {
-    Err(RuntimeControl::Error("config dispatch not available in this context".into()))
+pub fn stub_config_dispatch(
+    _kind: &str,
+    _config_name: &str,
+    _method: &str,
+    _args: &[Value],
+) -> Result<Value, RuntimeControl> {
+    Err(RuntimeControl::Error(
+        "config dispatch not available in this context".into(),
+    ))
 }
 
-pub fn stub_db_exec_compiled(_kind: &str, _config_name: &str, _method: DbMethod, _sql: &str, _params: &[Value]) -> Result<Value, RuntimeControl> {
-    Err(RuntimeControl::Error("compiled db exec not available in this context".into()))
+pub fn stub_db_exec_compiled(
+    _kind: &str,
+    _config_name: &str,
+    _method: DbMethod,
+    _sql: &str,
+    _params: &[Value],
+) -> Result<Value, RuntimeControl> {
+    Err(RuntimeControl::Error(
+        "compiled db exec not available in this context".into(),
+    ))
 }
 
 /// Stub parallel exec that always errors (used when no runtime callback is available).
@@ -654,5 +750,7 @@ pub fn stub_parallel_exec(
     _values: &[Value],
     _jit_cache: Option<Arc<JitCache>>,
 ) -> Result<Vec<Option<Value>>, RuntimeControl> {
-    Err(RuntimeControl::Error("parallel exec not available in this context".into()))
+    Err(RuntimeControl::Error(
+        "parallel exec not available in this context".into(),
+    ))
 }

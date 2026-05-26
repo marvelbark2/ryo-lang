@@ -229,6 +229,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
         continue_block: None,
         return_merge: None,
         local_types: HashMap::new(),
+        f64_locals: HashSet::new(),
         throw_target: None,
         map_field_layouts: HashMap::new(),
         scalar_fields: HashMap::new(),
@@ -295,10 +296,12 @@ struct RuntimeIds {
     config_dispatch: FuncId,
     make_config_ns: FuncId,
     suspend_for_db: FuncId,
-    get_resume_point: FuncId,
     load_db_result: FuncId,
     spill_local: FuncId,
     restore_local: FuncId,
+    pop_resume: FuncId,
+    spill_push: FuncId,
+    spill_pop: FuncId,
     parallel_exec: FuncId,
     drop_value: FuncId,
     typed_methods: TypedMethodIds,
@@ -312,43 +315,201 @@ fn declare_runtime_ids(
     Ok(RuntimeIds {
         add: module.declare_function("rt_value_add", Linkage::Import, &binop_sig)?,
         eq: module.declare_function("rt_value_eq", Linkage::Import, &binop_sig)?,
-        call_memo: module.declare_function("rt_call_memo", Linkage::Import, &abi::call_fn_signature(pointer_type))?,
-        make_string: module.declare_function("rt_make_string", Linkage::Import, &abi::make_string_signature(pointer_type))?,
-        make_list: module.declare_function("rt_make_list", Linkage::Import, &abi::make_list_signature(pointer_type))?,
-        make_map: module.declare_function("rt_make_map", Linkage::Import, &abi::make_map_signature(pointer_type))?,
-        get_member: module.declare_function("rt_get_member", Linkage::Import, &abi::get_member_signature(pointer_type))?,
-        get_member_idx: module.declare_function("rt_get_member_idx", Linkage::Import, &abi::get_member_idx_signature(pointer_type))?,
-        get_index: module.declare_function("rt_get_index", Linkage::Import, &abi::get_index_signature(pointer_type))?,
-        call_builtin: module.declare_function("rt_call_builtin", Linkage::Import, &abi::call_builtin_signature(pointer_type))?,
-        call_method: module.declare_function("rt_call_method", Linkage::Import, &abi::call_method_signature(pointer_type))?,
-        call_method_id: module.declare_function("rt_call_method_id", Linkage::Import, &abi::call_method_id_signature(pointer_type))?,
-        concat_strings: module.declare_function("rt_concat_strings", Linkage::Import, &abi::concat_strings_signature(pointer_type))?,
-        iter_len: module.declare_function("rt_iter_len", Linkage::Import, &abi::iter_len_signature(pointer_type))?,
-        iter_get: module.declare_function("rt_iter_get", Linkage::Import, &abi::iter_get_signature(pointer_type))?,
-        struct_init: module.declare_function("rt_struct_init", Linkage::Import, &abi::struct_init_signature(pointer_type))?,
-        field_assign: module.declare_function("rt_field_assign", Linkage::Import, &abi::field_assign_signature(pointer_type))?,
-        index_assign: module.declare_function("rt_index_assign", Linkage::Import, &abi::index_assign_signature(pointer_type))?,
-        set_header: module.declare_function("rt_set_header", Linkage::Import, &abi::set_header_signature(pointer_type))?,
-        set_cookie: module.declare_function("rt_set_cookie", Linkage::Import, &abi::set_cookie_signature(pointer_type))?,
-        throw: module.declare_function("rt_throw", Linkage::Import, &abi::throw_signature(pointer_type))?,
-        check_thrown: module.declare_function("rt_check_thrown", Linkage::Import, &abi::check_thrown_signature(pointer_type))?,
-        clear_thrown: module.declare_function("rt_clear_thrown", Linkage::Import, &abi::check_thrown_signature(pointer_type))?,
-        match_eq: module.declare_function("rt_match_eq", Linkage::Import, &abi::match_eq_signature(pointer_type))?,
-        lookup_injected: module.declare_function("rt_lookup_injected", Linkage::Import, &abi::lookup_injected_signature(pointer_type))?,
-        bytes_to_fixed_decimal: module.declare_function("rt_bytes_to_fixed_decimal", Linkage::Import, &abi::bytes_to_fixed_decimal_signature(pointer_type))?,
-        bytes_slice: module.declare_function("rt_bytes_slice", Linkage::Import, &abi::typed_method_ternary_signature(pointer_type))?,
-        bytes_ptr: module.declare_function("rt_bytes_ptr", Linkage::Import, &abi::bytes_ptr_signature(pointer_type))?,
-        bytes_len: module.declare_function("rt_bytes_len", Linkage::Import, &abi::bytes_len_signature(pointer_type))?,
-        get_state: module.declare_function("rt_get_state", Linkage::Import, &abi::check_thrown_signature(pointer_type))?,
-        config_dispatch: module.declare_function("rt_config_dispatch", Linkage::Import, &abi::config_dispatch_signature(pointer_type))?,
-        make_config_ns: module.declare_function("rt_make_config_ns", Linkage::Import, &abi::make_string_signature(pointer_type))?,
-        suspend_for_db: module.declare_function("rt_suspend_for_db", Linkage::Import, &abi::suspend_for_db_signature(pointer_type))?,
-        get_resume_point: module.declare_function("rt_get_resume_point", Linkage::Import, &abi::ctx_to_u64_signature(pointer_type))?,
-        load_db_result: module.declare_function("rt_load_db_result", Linkage::Import, &abi::ctx_to_u64_signature(pointer_type))?,
-        spill_local: module.declare_function("rt_spill_local", Linkage::Import, &abi::spill_local_signature(pointer_type))?,
-        restore_local: module.declare_function("rt_restore_local", Linkage::Import, &abi::restore_local_signature(pointer_type))?,
-        parallel_exec: module.declare_function("rt_parallel_exec", Linkage::Import, &abi::parallel_exec_signature(pointer_type))?,
-        drop_value: module.declare_function("rt_drop_value", Linkage::Import, &abi::drop_value_signature())?,
+        call_memo: module.declare_function(
+            "rt_call_memo",
+            Linkage::Import,
+            &abi::call_fn_signature(pointer_type),
+        )?,
+        make_string: module.declare_function(
+            "rt_make_string",
+            Linkage::Import,
+            &abi::make_string_signature(pointer_type),
+        )?,
+        make_list: module.declare_function(
+            "rt_make_list",
+            Linkage::Import,
+            &abi::make_list_signature(pointer_type),
+        )?,
+        make_map: module.declare_function(
+            "rt_make_map",
+            Linkage::Import,
+            &abi::make_map_signature(pointer_type),
+        )?,
+        get_member: module.declare_function(
+            "rt_get_member",
+            Linkage::Import,
+            &abi::get_member_signature(pointer_type),
+        )?,
+        get_member_idx: module.declare_function(
+            "rt_get_member_idx",
+            Linkage::Import,
+            &abi::get_member_idx_signature(pointer_type),
+        )?,
+        get_index: module.declare_function(
+            "rt_get_index",
+            Linkage::Import,
+            &abi::get_index_signature(pointer_type),
+        )?,
+        call_builtin: module.declare_function(
+            "rt_call_builtin",
+            Linkage::Import,
+            &abi::call_builtin_signature(pointer_type),
+        )?,
+        call_method: module.declare_function(
+            "rt_call_method",
+            Linkage::Import,
+            &abi::call_method_signature(pointer_type),
+        )?,
+        call_method_id: module.declare_function(
+            "rt_call_method_id",
+            Linkage::Import,
+            &abi::call_method_id_signature(pointer_type),
+        )?,
+        concat_strings: module.declare_function(
+            "rt_concat_strings",
+            Linkage::Import,
+            &abi::concat_strings_signature(pointer_type),
+        )?,
+        iter_len: module.declare_function(
+            "rt_iter_len",
+            Linkage::Import,
+            &abi::iter_len_signature(pointer_type),
+        )?,
+        iter_get: module.declare_function(
+            "rt_iter_get",
+            Linkage::Import,
+            &abi::iter_get_signature(pointer_type),
+        )?,
+        struct_init: module.declare_function(
+            "rt_struct_init",
+            Linkage::Import,
+            &abi::struct_init_signature(pointer_type),
+        )?,
+        field_assign: module.declare_function(
+            "rt_field_assign",
+            Linkage::Import,
+            &abi::field_assign_signature(pointer_type),
+        )?,
+        index_assign: module.declare_function(
+            "rt_index_assign",
+            Linkage::Import,
+            &abi::index_assign_signature(pointer_type),
+        )?,
+        set_header: module.declare_function(
+            "rt_set_header",
+            Linkage::Import,
+            &abi::set_header_signature(pointer_type),
+        )?,
+        set_cookie: module.declare_function(
+            "rt_set_cookie",
+            Linkage::Import,
+            &abi::set_cookie_signature(pointer_type),
+        )?,
+        throw: module.declare_function(
+            "rt_throw",
+            Linkage::Import,
+            &abi::throw_signature(pointer_type),
+        )?,
+        check_thrown: module.declare_function(
+            "rt_check_thrown",
+            Linkage::Import,
+            &abi::check_thrown_signature(pointer_type),
+        )?,
+        clear_thrown: module.declare_function(
+            "rt_clear_thrown",
+            Linkage::Import,
+            &abi::check_thrown_signature(pointer_type),
+        )?,
+        match_eq: module.declare_function(
+            "rt_match_eq",
+            Linkage::Import,
+            &abi::match_eq_signature(pointer_type),
+        )?,
+        lookup_injected: module.declare_function(
+            "rt_lookup_injected",
+            Linkage::Import,
+            &abi::lookup_injected_signature(pointer_type),
+        )?,
+        bytes_to_fixed_decimal: module.declare_function(
+            "rt_bytes_to_fixed_decimal",
+            Linkage::Import,
+            &abi::bytes_to_fixed_decimal_signature(pointer_type),
+        )?,
+        bytes_slice: module.declare_function(
+            "rt_bytes_slice",
+            Linkage::Import,
+            &abi::typed_method_ternary_signature(pointer_type),
+        )?,
+        bytes_ptr: module.declare_function(
+            "rt_bytes_ptr",
+            Linkage::Import,
+            &abi::bytes_ptr_signature(pointer_type),
+        )?,
+        bytes_len: module.declare_function(
+            "rt_bytes_len",
+            Linkage::Import,
+            &abi::bytes_len_signature(pointer_type),
+        )?,
+        get_state: module.declare_function(
+            "rt_get_state",
+            Linkage::Import,
+            &abi::check_thrown_signature(pointer_type),
+        )?,
+        config_dispatch: module.declare_function(
+            "rt_config_dispatch",
+            Linkage::Import,
+            &abi::config_dispatch_signature(pointer_type),
+        )?,
+        make_config_ns: module.declare_function(
+            "rt_make_config_ns",
+            Linkage::Import,
+            &abi::make_string_signature(pointer_type),
+        )?,
+        suspend_for_db: module.declare_function(
+            "rt_suspend_for_db",
+            Linkage::Import,
+            &abi::suspend_for_db_signature(pointer_type),
+        )?,
+        load_db_result: module.declare_function(
+            "rt_load_db_result",
+            Linkage::Import,
+            &abi::ctx_to_u64_signature(pointer_type),
+        )?,
+        spill_local: module.declare_function(
+            "rt_spill_local",
+            Linkage::Import,
+            &abi::spill_local_signature(pointer_type),
+        )?,
+        restore_local: module.declare_function(
+            "rt_restore_local",
+            Linkage::Import,
+            &abi::restore_local_signature(pointer_type),
+        )?,
+        pop_resume: module.declare_function(
+            "rt_pop_resume",
+            Linkage::Import,
+            &abi::ctx_to_u64_signature(pointer_type),
+        )?,
+        spill_push: module.declare_function(
+            "rt_spill_push",
+            Linkage::Import,
+            &abi::spill_push_signature(pointer_type),
+        )?,
+        spill_pop: module.declare_function(
+            "rt_spill_pop",
+            Linkage::Import,
+            &abi::ctx_to_u64_signature(pointer_type),
+        )?,
+        parallel_exec: module.declare_function(
+            "rt_parallel_exec",
+            Linkage::Import,
+            &abi::parallel_exec_signature(pointer_type),
+        )?,
+        drop_value: module.declare_function(
+            "rt_drop_value",
+            Linkage::Import,
+            &abi::drop_value_signature(),
+        )?,
         typed_methods: declare_typed_method_trampolines(module, pointer_type)?,
     })
 }
@@ -394,10 +555,12 @@ fn resolve_runtime_refs(
         config_dispatch: module.declare_func_in_func(ids.config_dispatch, func),
         make_config_ns: module.declare_func_in_func(ids.make_config_ns, func),
         suspend_for_db: module.declare_func_in_func(ids.suspend_for_db, func),
-        get_resume_point: module.declare_func_in_func(ids.get_resume_point, func),
         load_db_result: module.declare_func_in_func(ids.load_db_result, func),
         spill_local: module.declare_func_in_func(ids.spill_local, func),
         restore_local: module.declare_func_in_func(ids.restore_local, func),
+        pop_resume: module.declare_func_in_func(ids.pop_resume, func),
+        spill_push: module.declare_func_in_func(ids.spill_push, func),
+        spill_pop: module.declare_func_in_func(ids.spill_pop, func),
         parallel_exec: module.declare_func_in_func(ids.parallel_exec, func),
         drop_value: module.declare_func_in_func(ids.drop_value, func),
         str_len: typed.str_len,
@@ -461,10 +624,12 @@ struct RuntimeRefs {
     config_dispatch: ir::FuncRef,
     make_config_ns: ir::FuncRef,
     suspend_for_db: ir::FuncRef,
-    get_resume_point: ir::FuncRef,
     load_db_result: ir::FuncRef,
     spill_local: ir::FuncRef,
     restore_local: ir::FuncRef,
+    pop_resume: ir::FuncRef,
+    spill_push: ir::FuncRef,
+    spill_pop: ir::FuncRef,
     parallel_exec: ir::FuncRef,
     drop_value: ir::FuncRef,
     // Typed method trampolines — bypass generic rt_call_method_id dispatch
@@ -524,6 +689,12 @@ struct FnCompiler<'a, 'b> {
     /// calls directly into Cranelift IR (e.g. `.len()` on a known List skips
     /// the `rt_call_method_id` trampoline).
     local_types: HashMap<String, VarType>,
+    /// Locals proven to hold only numbers, declared as native `F64` Cranelift
+    /// `Variable`s instead of NaN-boxed `I64`. Keeps a counting loop's induction/
+    /// accumulator vars in FP registers (fadd/fcmp chain directly) instead of
+    /// bitcasting i64↔f64 (an `fmov` register-file crossing) every operation.
+    /// Empty when `suspend_mode` is set (the spill path assumes I64 locals).
+    f64_locals: HashSet<String>,
     /// Target block when a throw is detected after a call.
     /// `None` → emit early return (propagate throw to caller).
     /// `Some(block)` → jump to catch handler block (inside a `catch` expr).
@@ -576,6 +747,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<ir::Value, JitError> {
         match stmt {
             Stmt::Let { name, init, .. } => {
+                // Provably-numeric local → native F64 Variable (no per-op
+                // bitcast). The pre-pass guarantees a numeric, non-null init.
+                if self.is_f64_local(name) {
+                    self.local_types.insert(name.clone(), VarType::Num);
+                    let f = self.compile_f64(&init.kind)?;
+                    let var = self.builder.declare_var(types::F64);
+                    self.builder.def_var(var, f);
+                    self.locals.insert(name.clone(), var);
+                    return Ok(self.builder.ins().bitcast(types::I64, MemFlags::new(), f));
+                }
                 // If init is null, this may be a parser-injected placeholder for
                 // query params, path params, headers, or cookies. Call the runtime
                 // trampoline to look up the real injected value (returns null if
@@ -596,11 +777,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.local_types.insert(name.clone(), vtype);
                     }
                     if let ExprKind::Map(entries) = &init.kind {
-                        let fields: Vec<String> = entries.iter().map(|(k, _)| {
-                            match k {
+                        let fields: Vec<String> = entries
+                            .iter()
+                            .map(|(k, _)| match k {
                                 MapKey::Ident(s) | MapKey::Str(s) => s.to_string(),
-                            }
-                        }).collect();
+                            })
+                            .collect();
                         self.map_field_layouts.insert(name.clone(), fields);
                     } else if let Some(layout) = self.infer_map_layout(&init.kind) {
                         self.map_field_layouts.insert(name.clone(), layout);
@@ -628,16 +810,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.builder.ins().jump(merge, &args);
                         } else if let ExprKind::Map(ref entries) = value.kind {
                             let sentinel_bits = Value::bool_(true).to_bits();
-                            let sentinel = self.builder.ins().iconst(types::I64, sentinel_bits as i64);
+                            let sentinel =
+                                self.builder.ins().iconst(types::I64, sentinel_bits as i64);
                             let mut field_vals = Vec::with_capacity(sroa_fields.len());
                             for field_name in sroa_fields {
-                                let val = entries.iter()
+                                let val = entries
+                                    .iter()
                                     .find(|(k, _)| match k {
-                                        MapKey::Ident(s) | MapKey::Str(s) => s.as_ref() == field_name,
+                                        MapKey::Ident(s) | MapKey::Str(s) => {
+                                            s.as_ref() == field_name
+                                        }
                                     })
                                     .map(|(_, v)| self.compile_expr(&v.kind))
                                     .transpose()?
-                                    .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits as i64));
+                                    .unwrap_or_else(|| {
+                                        self.builder.ins().iconst(types::I64, null_bits as i64)
+                                    });
                                 field_vals.push(val);
                             }
                             let mut args: Vec<BlockArg> = vec![BlockArg::Value(sentinel)];
@@ -792,20 +980,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprKind::Ident(name) => {
                 if let Some(&var) = self.locals.get(name.as_str()) {
-                    Ok(self.builder.use_var(var))
+                    let v = self.builder.use_var(var);
+                    if self.is_f64_local(name) {
+                        // F64 Variable → box back to NaN-boxed I64 for the
+                        // generic value contract (numeric ops read it unboxed
+                        // via `compile_f64` instead and skip this).
+                        Ok(self.builder.ins().bitcast(types::I64, MemFlags::new(), v))
+                    } else {
+                        Ok(v)
+                    }
                 } else if name == "state" {
-                    let call = self.builder.ins().call(
-                        self.rt.get_state,
-                        &[self.ctx_ptr],
-                    );
+                    let call = self.builder.ins().call(self.rt.get_state, &[self.ctx_ptr]);
                     Ok(self.builder.inst_results(call)[0])
                 } else if is_runtime_global_namespace(name) {
                     let kind_ptr = self.emit_static_bytes(name.as_bytes());
                     let kind_len = self.builder.ins().iconst(types::I32, name.len() as i64);
-                    let call = self.builder.ins().call(
-                        self.rt.make_config_ns,
-                        &[self.ctx_ptr, kind_ptr, kind_len],
-                    );
+                    let call = self
+                        .builder
+                        .ins()
+                        .call(self.rt.make_config_ns, &[self.ctx_ptr, kind_ptr, kind_len]);
                     Ok(self.builder.inst_results(call)[0])
                 } else {
                     Err(JitError::Unsupported(format!(
@@ -826,19 +1019,45 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if both_numeric {
                     match op {
                         BinOp::Add => {
-                            let l = self.compile_expr(&lhs.kind)?;
-                            let r = self.compile_expr(&rhs.kind)?;
-                            return Ok(self.inline_f64_arith(l, r, |b, a, c| b.ins().fadd(a, c)));
+                            // Read operands as native F64 (f64-locals stay in FP
+                            // registers, no per-op bitcast); box the result once.
+                            let a = self.compile_f64(&lhs.kind)?;
+                            let b = self.compile_f64(&rhs.kind)?;
+                            let s = self.builder.ins().fadd(a, b);
+                            return Ok(self.builder.ins().bitcast(
+                                types::I64,
+                                MemFlags::new(),
+                                s,
+                            ));
                         }
                         BinOp::Eq => {
-                            let l = self.compile_expr(&lhs.kind)?;
-                            let r = self.compile_expr(&rhs.kind)?;
-                            return Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::Equal));
+                            let a = self.compile_f64(&lhs.kind)?;
+                            let b = self.compile_f64(&rhs.kind)?;
+                            return Ok(self.inline_f64_cmp_vals(
+                                a,
+                                b,
+                                ir::condcodes::FloatCC::Equal,
+                            ));
                         }
                         BinOp::Ne => {
-                            let l = self.compile_expr(&lhs.kind)?;
-                            let r = self.compile_expr(&rhs.kind)?;
-                            return Ok(self.inline_f64_cmp(l, r, ir::condcodes::FloatCC::NotEqual));
+                            let a = self.compile_f64(&lhs.kind)?;
+                            let b = self.compile_f64(&rhs.kind)?;
+                            return Ok(self.inline_f64_cmp_vals(
+                                a,
+                                b,
+                                ir::condcodes::FloatCC::NotEqual,
+                            ));
+                        }
+                        BinOp::Lt | BinOp::Gt | BinOp::Lte | BinOp::Gte => {
+                            let a = self.compile_f64(&lhs.kind)?;
+                            let b = self.compile_f64(&rhs.kind)?;
+                            let cc = match op {
+                                BinOp::Lt => ir::condcodes::FloatCC::LessThan,
+                                BinOp::Gt => ir::condcodes::FloatCC::GreaterThan,
+                                BinOp::Lte => ir::condcodes::FloatCC::LessThanOrEqual,
+                                _ => ir::condcodes::FloatCC::GreaterThanOrEqual,
+                            };
+                            return Ok(self.inline_f64_cmp_vals(a, b, cc));
                         }
                         _ => {}
                     }
@@ -866,6 +1085,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile_unaryop(*op, val)
             }
             ExprKind::Assign(name, expr) => {
+                // f64-local: store native F64 directly (no NaN-box round-trip).
+                if self.is_f64_local(name) {
+                    if let Some(&var) = self.locals.get(name.as_str()) {
+                        let f = self.compile_f64(&expr.kind)?;
+                        self.builder.def_var(var, f);
+                        return Ok(self.builder.ins().bitcast(types::I64, MemFlags::new(), f));
+                    }
+                }
                 // Track type for Add fast-path and typed method dispatch.
                 let vtype = self.infer_expr_type(&expr.kind);
                 if vtype != VarType::Any {
@@ -958,6 +1185,61 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    /// Whether `name` is an unboxed F64 local. Only honored at `inline_depth==0`:
+    /// `f64_locals` is computed from the top-level body, so a same-named local
+    /// introduced by an inlined function must NOT be treated as F64.
+    #[inline]
+    fn is_f64_local(&self, name: &str) -> bool {
+        self.inline_depth == 0 && self.f64_locals.contains(name)
+    }
+
+    /// Compile a numeric expression directly to a native `F64` value, WITHOUT
+    /// the NaN-box round-trip. Reads `f64_locals` straight from their F64
+    /// Variable (no bitcast) and chains arithmetic in FP registers; falls back
+    /// to compiling as a boxed I64 and bitcasting for anything non-numeric
+    /// (which, for an `f64_locals` assignment RHS, is still a runtime number).
+    fn compile_f64(&mut self, kind: &ExprKind) -> Result<ir::Value, JitError> {
+        match kind {
+            ExprKind::Number(n) => Ok(self.builder.ins().f64const(*n)),
+            ExprKind::Ident(name) if self.is_f64_local(name) => {
+                let var = *self.locals.get(name.as_str()).expect("f64 local declared");
+                Ok(self.builder.use_var(var))
+            }
+            ExprKind::Binary(l, op, r)
+                if matches!(
+                    op,
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod
+                ) =>
+            {
+                let a = self.compile_f64(&l.kind)?;
+                let b = self.compile_f64(&r.kind)?;
+                Ok(match op {
+                    BinOp::Add => self.builder.ins().fadd(a, b),
+                    BinOp::Sub => self.builder.ins().fsub(a, b),
+                    BinOp::Mul => self.builder.ins().fmul(a, b),
+                    BinOp::Div => self.builder.ins().fdiv(a, b),
+                    BinOp::Mod => {
+                        let q = self.builder.ins().fdiv(a, b);
+                        let t = self.builder.ins().trunc(q);
+                        let p = self.builder.ins().fmul(t, b);
+                        self.builder.ins().fsub(a, p)
+                    }
+                    _ => unreachable!(),
+                })
+            }
+            ExprKind::Unary(UnOp::Neg, e) => {
+                let v = self.compile_f64(&e.kind)?;
+                Ok(self.builder.ins().fneg(v))
+            }
+            // Non-numeric shape: compile as boxed I64, then reinterpret the bits
+            // as f64 (the NaN-boxed number IS its f64 bits).
+            _ => {
+                let v = self.compile_expr(kind)?;
+                Ok(self.builder.ins().bitcast(types::F64, MemFlags::new(), v))
+            }
+        }
+    }
+
     /// Inline f64 arithmetic: bitcast both operands i64→f64, apply op, bitcast back f64→i64.
     fn inline_f64_arith(
         &mut self,
@@ -982,6 +1264,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> ir::Value {
         let a = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
         let b = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+        self.inline_f64_cmp_vals(a, b, cc)
+    }
+
+    /// fcmp on native F64 operands → NaN-boxed bool tag (no input bitcast).
+    fn inline_f64_cmp_vals(
+        &mut self,
+        a: ir::Value,
+        b: ir::Value,
+        cc: ir::condcodes::FloatCC,
+    ) -> ir::Value {
         let cmp = self.builder.ins().fcmp(cc, a, b);
         let tag_true = self
             .builder
@@ -1000,11 +1292,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .builder
             .ins()
             .iconst(types::I64, Value::null().to_bits() as i64);
-        let cmp = self.builder.ins().icmp(
-            ir::condcodes::IntCC::Equal,
-            val,
-            tag_null,
-        );
+        let cmp = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::Equal, val, tag_null);
         let tag_true = self
             .builder
             .ins()
@@ -1286,7 +1577,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         self.builder.ins().jump(header_block, &[]);
 
-        // Header: evaluate condition
+        // ─── Header: Evaluate Condition ─────────────────────────────────
         self.builder.switch_to_block(header_block);
 
         // Fast path: direct branch on comparison conditions.
@@ -1317,15 +1608,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .brif(is_falsy, exit_block, &[], body_block, &[]);
         }
 
-        // Body
+        // ─── Body: Execute Loop contents ────────────────────────────────
         self.builder.switch_to_block(body_block);
         self.builder.seal_block(body_block);
         let locals_before = self.locals.clone();
+
         let _ = self.compile_block(body)?;
         self.emit_loop_drops(&locals_before);
-        self.builder.ins().jump(header_block, &[]);
 
-        // Seal header after both predecessors (entry jump + back-edge) are known
+        if self.suspend_mode {
+            self.emit_loop_fuel_check(header_block)?;
+        } else {
+            // No cooperative yield needed: plain native back-edge. CPU-bound
+            // loops run at full speed and are offloaded to a blocking thread by
+            // the server so they can't monopolize an async worker.
+            self.builder.ins().jump(header_block, &[]);
+        }
+
+        // Seal header after all predecessors (entry jump + back-edge[s]) are known.
         self.builder.seal_block(header_block);
 
         // Restore loop control targets.
@@ -1336,7 +1636,103 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.builder.switch_to_block(exit_block);
         self.builder.seal_block(exit_block);
         let null_bits = Value::null().to_bits();
+
         Ok(self.builder.ins().iconst(types::I64, null_bits as i64))
+    }
+
+    /// Cooperative-yield back-edge for a suspendable loop ("fiber substrate").
+    /// Only emitted when `self.suspend_mode` is set — i.e. the enclosing handler
+    /// has the entry resume-dispatch wired up (see `define_fn_body`). Decrements
+    /// `ctx.loop_fuel`; when it reaches 0 it spills live locals, records a resume
+    /// point, and returns `JIT_SUSPENDED` so the async runner can yield to Tokio
+    /// and re-enter. Must end with the back-edge `jump header_block`.
+    fn emit_loop_fuel_check(&mut self, header_block: ir::Block) -> Result<(), JitError> {
+        let fuel_offset = memoffset::offset_of!(super::JitContext, loop_fuel) as i32;
+        let reason_offset = memoffset::offset_of!(super::JitContext, yield_reason) as i32;
+        let resume_offset = memoffset::offset_of!(super::JitContext, resume_point) as i32;
+
+        let fuel_val =
+            self.builder
+                .ins()
+                .load(types::I32, ir::MemFlags::trusted(), self.ctx_ptr, fuel_offset);
+        let one = self.builder.ins().iconst(types::I32, 1);
+        let new_fuel = self.builder.ins().isub(fuel_val, one);
+        self.builder
+            .ins()
+            .store(ir::MemFlags::trusted(), new_fuel, self.ctx_ptr, fuel_offset);
+        let zero = self.builder.ins().iconst(types::I32, 0);
+        let is_exhausted = self
+            .builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::Equal, new_fuel, zero);
+
+        let yield_block = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(is_exhausted, yield_block, &[], header_block, &[]);
+
+        // ─── Yield: spill, record resume point, return JIT_SUSPENDED ────
+        self.builder.switch_to_block(yield_block);
+        self.builder.seal_block(yield_block);
+
+        let reason_val = self
+            .builder
+            .ins()
+            .iconst(types::I8, super::YieldReason::CpuFuelExhausted as i64);
+        self.builder
+            .ins()
+            .store(ir::MemFlags::trusted(), reason_val, self.ctx_ptr, reason_offset);
+
+        let mut spill: Vec<Variable> = Vec::with_capacity(self.locals.len());
+        for (_, &var) in self.locals.iter() {
+            spill.push(var);
+        }
+        for (_, fields) in self.scalar_fields.iter() {
+            for (_, &var) in fields.iter() {
+                spill.push(var);
+            }
+        }
+        if spill.len() > 64 {
+            return Err(JitError::Unsupported(
+                "too many live locals across CPU suspension".into(),
+            ));
+        }
+        for (slot, &var) in spill.iter().enumerate() {
+            let v = self.builder.use_var(var);
+            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
+            self.builder
+                .ins()
+                .call(self.rt.spill_local, &[self.ctx_ptr, slot_val, v]);
+        }
+
+        let resume_id = (self.resume_blocks.len() + 1) as i32;
+        let resume_val_i32 = self.builder.ins().iconst(types::I32, resume_id as i64);
+        self.builder
+            .ins()
+            .store(ir::MemFlags::trusted(), resume_val_i32, self.ctx_ptr, resume_offset);
+
+        let sentinel = self
+            .builder
+            .ins()
+            .iconst(types::I64, super::JIT_SUSPENDED as i64);
+        self.builder.ins().return_(&[sentinel]);
+
+        // ─── Resume: restore locals, continue at header ────────────────
+        // Sealed later by `define_fn_body`'s resume-dispatch fixup.
+        let resume_block = self.builder.create_block();
+        self.resume_blocks.push(resume_block);
+        self.builder.switch_to_block(resume_block);
+        for (slot, &var) in spill.iter().enumerate() {
+            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
+            let rc = self
+                .builder
+                .ins()
+                .call(self.rt.restore_local, &[self.ctx_ptr, slot_val]);
+            let restored = self.builder.inst_results(rc)[0];
+            self.builder.def_var(var, restored);
+        }
+        self.builder.ins().jump(header_block, &[]);
+        Ok(())
     }
 
     /// Try to compile a condition expression directly to a branch
@@ -1370,10 +1766,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     _ => return Ok(false),
                 };
-                let l = self.compile_expr(&lhs.kind)?;
-                let r = self.compile_expr(&rhs.kind)?;
-                let a = self.builder.ins().bitcast(types::F64, MemFlags::new(), l);
-                let b = self.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+                // Read operands as native F64: f64-locals come straight from
+                // their FP Variable (no per-iteration box round-trip); other
+                // operands fall back to compile + bitcast (unchanged behavior).
+                let a = self.compile_f64(&lhs.kind)?;
+                let b = self.compile_f64(&rhs.kind)?;
                 let cmp = self.builder.ins().fcmp(cc, a, b);
                 self.builder
                     .ins()
@@ -1411,8 +1808,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         VarType::Any
                     }
                 }
-                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte
-                | BinOp::And | BinOp::Or => VarType::Bool,
+                BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Lte
+                | BinOp::Gt
+                | BinOp::Gte
+                | BinOp::And
+                | BinOp::Or => VarType::Bool,
             },
             ExprKind::Unary(UnOp::Neg, _) => VarType::Num,
             ExprKind::Unary(UnOp::Not, _) => VarType::Bool,
@@ -1423,9 +1826,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .unwrap_or(VarType::Any),
             ExprKind::Call(callee, _) => match &callee.kind {
                 ExprKind::Ident(name) if self.numeric_fns.contains(name.as_str()) => VarType::Num,
-                ExprKind::Member(recv, method) => {
-                    self.infer_method_return_type(&recv.kind, method)
-                }
+                ExprKind::Member(recv, method) => self.infer_method_return_type(&recv.kind, method),
                 _ => VarType::Any,
             },
             ExprKind::Coalesce(a, b) => {
@@ -1438,7 +1839,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return VarType::Any;
                 }
                 let first = self.infer_expr_type(&arms[0].1.kind);
-                if arms.iter().all(|(_, body)| self.infer_expr_type(&body.kind) == first) {
+                if arms
+                    .iter()
+                    .all(|(_, body)| self.infer_expr_type(&body.kind) == first)
+                {
                     first
                 } else {
                     VarType::Any
@@ -1446,7 +1850,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprKind::Member(recv, method) if method == "len" => {
                 let rt = self.infer_expr_type(&recv.kind);
-                if matches!(rt, VarType::Str | VarType::List | VarType::Map | VarType::Bytes) {
+                if matches!(
+                    rt,
+                    VarType::Str | VarType::List | VarType::Map | VarType::Bytes
+                ) {
                     VarType::Num
                 } else {
                     VarType::Any
@@ -1522,45 +1929,87 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (VarType::Str, "to_upper") => Some(self.rt.str_to_upper),
             (VarType::Str, "to_lower") => Some(self.rt.str_to_lower),
             (VarType::Str, "is_empty") => {
-                let call = self.builder.ins().call(self.rt.str_len, &[self.ctx_ptr, receiver]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_len, &[self.ctx_ptr, receiver]);
                 let len_bits = self.builder.inst_results(call)[0];
-                let zero = self.builder.ins().iconst(types::I64, Value::number(0.0).to_bits() as i64);
-                let is_zero = self.builder.ins().icmp(ir::condcodes::IntCC::Equal, len_bits, zero);
-                let true_bits = self.builder.ins().iconst(types::I64, Value::bool_(true).to_bits() as i64);
-                let false_bits = self.builder.ins().iconst(types::I64, Value::bool_(false).to_bits() as i64);
+                let zero = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, Value::number(0.0).to_bits() as i64);
+                let is_zero = self
+                    .builder
+                    .ins()
+                    .icmp(ir::condcodes::IntCC::Equal, len_bits, zero);
+                let true_bits = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, Value::bool_(true).to_bits() as i64);
+                let false_bits = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, Value::bool_(false).to_bits() as i64);
                 let result = self.builder.ins().select(is_zero, true_bits, false_bits);
                 return Ok(Some(result));
             }
             (VarType::Str, "contains") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.str_contains, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_contains, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Str, "starts_with") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.str_starts_with, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_starts_with, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Str, "ends_with") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.str_ends_with, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_ends_with, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Str, "split") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.str_split, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_split, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Str, "replace") => {
-                let from = arg_vals.first().copied()
+                let from = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let to = arg_vals.get(1).copied()
+                let to = arg_vals
+                    .get(1)
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.str_replace, &[self.ctx_ptr, receiver, from, to]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.str_replace, &[self.ctx_ptr, receiver, from, to]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             // ── List methods ──
@@ -1570,40 +2019,67 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (VarType::List, "last") => Some(self.rt.list_last),
             (VarType::List, "reverse") => Some(self.rt.list_reverse),
             (VarType::List, "contains") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.list_contains, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.list_contains, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::List, "join") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.list_join, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.list_join, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             // ── Map methods ──
             (VarType::Map, "len") => Some(self.rt.map_len),
             (VarType::Map, "is_empty") => Some(self.rt.map_is_empty),
             (VarType::Map, "has") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.map_has, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.map_has, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Map, "keys") => Some(self.rt.map_keys),
             (VarType::Map, "values") => Some(self.rt.map_values),
             (VarType::Map, "get_key") => {
-                let arg = arg_vals.first().copied()
+                let arg = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.map_get_key, &[self.ctx_ptr, receiver, arg]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.map_get_key, &[self.ctx_ptr, receiver, arg]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             (VarType::Map, "insert") => {
-                let key = arg_vals.first().copied()
+                let key = arg_vals
+                    .first()
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let val = arg_vals.get(1).copied()
+                let val = arg_vals
+                    .get(1)
+                    .copied()
                     .unwrap_or_else(|| self.builder.ins().iconst(types::I64, null_bits));
-                let call = self.builder.ins().call(self.rt.map_insert, &[self.ctx_ptr, receiver, key, val]);
+                let call = self
+                    .builder
+                    .ins()
+                    .call(self.rt.map_insert, &[self.ctx_ptr, receiver, key, val]);
                 return Ok(Some(self.builder.inst_results(call)[0]));
             }
             // ── Num methods are already inlined as Cranelift IR above ──
@@ -1769,7 +2245,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // Save any caller locals that the inlined params would shadow.
                             let mut saved: Vec<(String, Variable)> = Vec::new();
                             let mut saved_types: Vec<(String, VarType)> = Vec::new();
-                            let mut saved_scalar: Vec<(String, HashMap<String, Variable>)> = Vec::new();
+                            let mut saved_scalar: Vec<(String, HashMap<String, Variable>)> =
+                                Vec::new();
                             let mut saved_ns: Vec<(String, (String, String))> = Vec::new();
                             for (i, param) in fn_params.iter().enumerate() {
                                 if let Some(&old_var) = self.locals.get(&param.name) {
@@ -1800,8 +2277,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 // Propagate config namespace origin through inlining.
                                 if let Some(arg_expr) = positional_exprs.get(i) {
                                     if let ExprKind::Ident(ns) = &arg_expr.kind {
-                                        if let Some(origin) = self.config_ns_origins.get(ns.as_str()).cloned() {
-                                            self.config_ns_origins.insert(param.name.clone(), origin);
+                                        if let Some(origin) =
+                                            self.config_ns_origins.get(ns.as_str()).cloned()
+                                        {
+                                            self.config_ns_origins
+                                                .insert(param.name.clone(), origin);
                                         } else if is_runtime_global_namespace(ns) {
                                             self.config_ns_origins.insert(
                                                 param.name.clone(),
@@ -1831,7 +2311,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
                                 if let Some(ref fields) = sroa_layout {
                                     let null_bits = Value::null().to_bits();
-                                    let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
+                                    let null_val =
+                                        self.builder.ins().iconst(types::I64, null_bits as i64);
                                     let mut args: Vec<BlockArg> = vec![BlockArg::Value(body_val)];
                                     for _ in fields.iter() {
                                         args.push(BlockArg::Value(null_val));
@@ -1951,10 +2432,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 match method.as_str() {
                     "index_of" => {
                         let needle_arg = arg_vals.first().copied().unwrap_or_else(|| {
-                            self.builder.ins().iconst(types::I64, Value::null().to_bits() as i64)
+                            self.builder
+                                .ins()
+                                .iconst(types::I64, Value::null().to_bits() as i64)
                         });
                         let start_arg = arg_vals.get(1).copied().unwrap_or_else(|| {
-                            self.builder.ins().iconst(types::I64, Value::number(0.0).to_bits() as i64)
+                            self.builder
+                                .ins()
+                                .iconst(types::I64, Value::number(0.0).to_bits() as i64)
                         });
 
                         let b_ptr =
@@ -1962,15 +2447,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let b_len =
                             self.emit_runtime_call(self.rt.bytes_len, &[self.ctx_ptr, receiver]);
                         let ptr_i64 =
-                            self.builder.ins().bitcast(types::I64, MemFlags::new(), b_ptr);
+                            self.builder
+                                .ins()
+                                .bitcast(types::I64, MemFlags::new(), b_ptr);
 
                         // Convert needle NaN-boxed f64 → i8 byte value
-                        let needle_f64 = self.builder.ins().bitcast(types::F64, MemFlags::new(), needle_arg);
-                        let needle_i64 = self.builder.ins().fcvt_to_sint_sat(types::I64, needle_f64);
+                        let needle_f64 =
+                            self.builder
+                                .ins()
+                                .bitcast(types::F64, MemFlags::new(), needle_arg);
+                        let needle_i64 =
+                            self.builder.ins().fcvt_to_sint_sat(types::I64, needle_f64);
                         let needle_byte = self.builder.ins().ireduce(types::I8, needle_i64);
 
                         // Convert start NaN-boxed f64 → i64 index, clamp to [0, len]
-                        let start_f64 = self.builder.ins().bitcast(types::F64, MemFlags::new(), start_arg);
+                        let start_f64 =
+                            self.builder
+                                .ins()
+                                .bitcast(types::F64, MemFlags::new(), start_arg);
                         let start_i64 = self.builder.ins().fcvt_to_sint_sat(types::I64, start_f64);
                         let zero = self.builder.ins().iconst(types::I64, 0);
                         let is_neg = self.builder.ins().icmp(
@@ -1995,9 +2489,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let merge_block = self.builder.create_block();
                         self.builder.append_block_param(merge_block, types::I64); // result
 
-                        let null_val = self.builder.ins().iconst(types::I64, Value::null().to_bits() as i64);
+                        let null_val = self
+                            .builder
+                            .ins()
+                            .iconst(types::I64, Value::null().to_bits() as i64);
 
-                        self.builder.ins().jump(loop_header, &[BlockArg::Value(start_clamped)]);
+                        self.builder
+                            .ins()
+                            .jump(loop_header, &[BlockArg::Value(start_clamped)]);
 
                         // loop_header(cursor):
                         self.builder.switch_to_block(loop_header);
@@ -2020,13 +2519,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.builder.switch_to_block(body_block);
                         self.builder.seal_block(body_block);
                         let addr = self.builder.ins().iadd(ptr_i64, cursor);
-                        let addr_ptr = self.builder.ins().bitcast(self.pointer_type, MemFlags::new(), addr);
-                        let byte = self.builder.ins().load(types::I8, MemFlags::new(), addr_ptr, 0);
-                        let matches = self.builder.ins().icmp(
-                            ir::condcodes::IntCC::Equal,
-                            byte,
-                            needle_byte,
-                        );
+                        let addr_ptr =
+                            self.builder
+                                .ins()
+                                .bitcast(self.pointer_type, MemFlags::new(), addr);
+                        let byte = self
+                            .builder
+                            .ins()
+                            .load(types::I8, MemFlags::new(), addr_ptr, 0);
+                        let matches =
+                            self.builder
+                                .ins()
+                                .icmp(ir::condcodes::IntCC::Equal, byte, needle_byte);
                         let one = self.builder.ins().iconst(types::I64, 1);
                         let next_cursor = self.builder.ins().iadd(cursor, one);
                         self.builder.ins().brif(
@@ -2041,8 +2545,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.builder.switch_to_block(found_block);
                         self.builder.seal_block(found_block);
                         let pos_f64 = self.builder.ins().fcvt_from_sint(types::F64, cursor);
-                        let pos_boxed = self.builder.ins().bitcast(types::I64, MemFlags::new(), pos_f64);
-                        self.builder.ins().jump(merge_block, &[BlockArg::Value(pos_boxed)]);
+                        let pos_boxed =
+                            self.builder
+                                .ins()
+                                .bitcast(types::I64, MemFlags::new(), pos_f64);
+                        self.builder
+                            .ins()
+                            .jump(merge_block, &[BlockArg::Value(pos_boxed)]);
 
                         // Seal loop header after all predecessors (entry + back-edge) are added
                         self.builder.seal_block(loop_header);
@@ -2076,7 +2585,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.emit_runtime_call(self.rt.bytes_len, &[self.ctx_ptr, receiver]);
 
                         // NaN-boxed f64 → actual integer index
-                        let idx_f64 = self.builder.ins().bitcast(types::F64, MemFlags::new(), idx_arg);
+                        let idx_f64 =
+                            self.builder
+                                .ins()
+                                .bitcast(types::F64, MemFlags::new(), idx_arg);
                         let idx_i64 = self.builder.ins().fcvt_to_sint_sat(types::I64, idx_f64);
 
                         let in_bounds = self.builder.ins().icmp(
@@ -2089,10 +2601,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let merge_block = self.builder.create_block();
                         self.builder.append_block_param(merge_block, types::I64);
 
-                        let null_val = self.builder.ins().iconst(
-                            types::I64,
-                            Value::null().to_bits() as i64,
-                        );
+                        let null_val = self
+                            .builder
+                            .ins()
+                            .iconst(types::I64, Value::null().to_bits() as i64);
                         self.builder.ins().brif(
                             in_bounds,
                             load_block,
@@ -2104,15 +2616,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.builder.switch_to_block(load_block);
                         self.builder.seal_block(load_block);
 
-                        let ptr_i64 = self.builder.ins().bitcast(types::I64, MemFlags::new(), b_ptr);
+                        let ptr_i64 =
+                            self.builder
+                                .ins()
+                                .bitcast(types::I64, MemFlags::new(), b_ptr);
                         let addr = self.builder.ins().iadd(ptr_i64, idx_i64);
-                        let addr_ptr = self.builder.ins().bitcast(self.pointer_type, MemFlags::new(), addr);
-                        let byte = self.builder.ins().load(types::I8, MemFlags::new(), addr_ptr, 0);
+                        let addr_ptr =
+                            self.builder
+                                .ins()
+                                .bitcast(self.pointer_type, MemFlags::new(), addr);
+                        let byte = self
+                            .builder
+                            .ins()
+                            .load(types::I8, MemFlags::new(), addr_ptr, 0);
                         let byte_u32 = self.builder.ins().uextend(types::I32, byte);
                         let byte_f64 = self.builder.ins().fcvt_from_uint(types::F64, byte_u32);
-                        let result = self.builder.ins().bitcast(types::I64, MemFlags::new(), byte_f64);
+                        let result =
+                            self.builder
+                                .ins()
+                                .bitcast(types::I64, MemFlags::new(), byte_f64);
 
-                        self.builder.ins().jump(merge_block, &[ir::BlockArg::Value(result)]);
+                        self.builder
+                            .ins()
+                            .jump(merge_block, &[ir::BlockArg::Value(result)]);
                         self.builder.switch_to_block(merge_block);
                         self.builder.seal_block(merge_block);
 
@@ -2147,7 +2673,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // type-specific trampoline directly — skips the generic
                 // rt_call_method_id type switch entirely.
                 let recv_type = self.infer_expr_type(&obj.kind);
-                if let Some(result) = self.try_typed_method_call(recv_type, receiver, method, &arg_vals)? {
+                if let Some(result) =
+                    self.try_typed_method_call(recv_type, receiver, method, &arg_vals)?
+                {
                     return Ok(result);
                 }
 
@@ -2212,10 +2740,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if let Some(idx) = layout.iter().position(|f| f == field) {
                     let obj_val = self.compile_expr(&obj.kind)?;
                     let idx_val = self.builder.ins().iconst(types::I32, idx as i64);
-                    let call = self.builder.ins().call(
-                        self.rt.get_member_idx,
-                        &[self.ctx_ptr, obj_val, idx_val],
-                    );
+                    let call = self
+                        .builder
+                        .ins()
+                        .call(self.rt.get_member_idx, &[self.ctx_ptr, obj_val, idx_val]);
                     return Ok(self.builder.inst_results(call)[0]);
                 }
             }
@@ -2898,8 +3426,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let (kind, config_name) = match &obj.kind {
             ExprKind::Ident(ns)
-                if !self.locals.contains_key(ns.as_str())
-                    && is_runtime_global_namespace(ns) =>
+                if !self.locals.contains_key(ns.as_str()) && is_runtime_global_namespace(ns) =>
             {
                 (ns.to_string(), "default".to_string())
             }
@@ -2978,12 +3505,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 "too many live locals across DB suspension".into(),
             ));
         }
-        for (slot, &var) in spill.iter().enumerate() {
+        for &var in spill.iter() {
             let v = self.builder.use_var(var);
-            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
             self.builder
                 .ins()
-                .call(self.rt.spill_local, &[self.ctx_ptr, slot_val, v]);
+                .call(self.rt.spill_push, &[self.ctx_ptr, v]);
         }
         let resume_id = (self.resume_blocks.len() + 1) as i64;
         let resume_val = self.builder.ins().iconst(types::I32, resume_id);
@@ -2994,18 +3520,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let sentinel = self.builder.inst_results(susp_call)[0];
         self.builder.ins().return_(&[sentinel]);
 
-        // Resume block: restore locals, load the query result, throw-check.
-        // Left unsealed here; the entry dispatch fixup seals it once its (single)
-        // predecessor brif is emitted.
+        // Resume block: restore locals (LIFO: pop in reverse of spill order),
+        // load the query result, throw-check. Left unsealed here; the entry
+        // dispatch fixup seals it once its (single) predecessor brif is emitted.
         let resume_block = self.builder.create_block();
         self.resume_blocks.push(resume_block);
         self.builder.switch_to_block(resume_block);
-        for (slot, &var) in spill.iter().enumerate() {
-            let slot_val = self.builder.ins().iconst(types::I32, slot as i64);
-            let rc = self
-                .builder
-                .ins()
-                .call(self.rt.restore_local, &[self.ctx_ptr, slot_val]);
+        for &var in spill.iter().rev() {
+            let rc = self.builder.ins().call(self.rt.spill_pop, &[self.ctx_ptr]);
             let restored = self.builder.inst_results(rc)[0];
             self.builder.def_var(var, restored);
         }
@@ -3056,10 +3578,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     // ── Parallel block execution ──────────────────────────────────────
 
-    fn compile_parallel(
-        &mut self,
-        tasks: &[ParallelTask],
-    ) -> Result<ir::Value, JitError> {
+    fn compile_parallel(&mut self, tasks: &[ParallelTask]) -> Result<ir::Value, JitError> {
         let group_idx = self.parallel_groups.len();
 
         let task_descs: Vec<super::ParallelTaskDescriptor> = tasks
@@ -3102,16 +3621,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         let results_buf = if join_value_count > 0 {
             let size = (join_value_count * 8) as u32;
-            let slot = self
-                .builder
-                .create_sized_stack_slot(ir::StackSlotData::new(
-                    ir::StackSlotKind::ExplicitSlot,
-                    size,
-                    3,
-                ));
-            self.builder
-                .ins()
-                .stack_addr(self.pointer_type, slot, 0)
+            let slot = self.builder.create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                size,
+                3,
+            ));
+            self.builder.ins().stack_addr(self.pointer_type, slot, 0)
         } else {
             self.builder.ins().iconst(self.pointer_type, 0)
         };
@@ -3149,10 +3664,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.builder.switch_to_block(err_block);
             self.builder.seal_block(err_block);
             let null_bits = Value::null().to_bits();
-            let null_val = self
-                .builder
-                .ins()
-                .iconst(types::I64, null_bits as i64);
+            let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
             self.builder
                 .ins()
                 .jump(merge, &[ir::BlockArg::Value(null_val)]);
@@ -3164,10 +3676,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.builder.switch_to_block(err_block);
             self.builder.seal_block(err_block);
             let null_bits = Value::null().to_bits();
-            let null_val = self
-                .builder
-                .ins()
-                .iconst(types::I64, null_bits as i64);
+            let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
             self.builder.ins().return_(&[null_val]);
         }
 
@@ -3416,7 +3925,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let call = self.builder.ins().call(func, args);
         self.builder.inst_results(call)[0]
     }
-
 }
 
 // ── Return analysis for inlining ────────────────────────────
@@ -3436,9 +3944,12 @@ fn collect_return_map_layouts(body: &Block, layout: &mut Option<Vec<String>>) {
         match stmt {
             Stmt::Return { value, .. } => {
                 if let ExprKind::Map(entries) = &value.kind {
-                    let fields: Vec<String> = entries.iter().map(|(k, _)| match k {
-                        MapKey::Ident(s) | MapKey::Str(s) => s.to_string(),
-                    }).collect();
+                    let fields: Vec<String> = entries
+                        .iter()
+                        .map(|(k, _)| match k {
+                            MapKey::Ident(s) | MapKey::Str(s) => s.to_string(),
+                        })
+                        .collect();
                     match layout {
                         None => *layout = Some(fields),
                         Some(existing) => {
@@ -3512,68 +4023,160 @@ fn is_runtime_global_namespace(name: &str) -> bool {
 ///     member/index access, arithmetic, list/map literals, returns of those).
 /// …and there is at least one DB call.
 ///
-/// This is a deliberately conservative *positive* check: because `is_simple_expr`
-/// rejects every `Call`, an eligible body provably contains no call other than
-/// the top-level DB calls. So the synchronous segments between suspensions can
-/// never trigger a blocking trampoline (`block_on`), which would otherwise
-/// deadlock the await-on-worker resume loop on the current-thread runtime.
-/// Anything not provably safe returns `false` and takes the blocking path.
-pub fn is_async_db_eligible(body: &Block) -> bool {
+/// This is a deliberately conservative *positive* check. Synchronous segments
+/// between suspensions must be provably `block_on`-free (only literals, value
+/// ops, and known-pure builtins) or they'd stall the await-on-worker resume
+/// loop. It is **inline-aware**: a top-level call to a small inlinable helper is
+/// analyzed as if inlined, so a route that delegates its DB work to helpers
+/// (e.g. `return get_random_world(database, …)`) is recognized. Namespace flow
+/// is tracked across the inline boundary the same way `config_ns_origins` does
+/// at codegen time, so `db.query_one(...)` where `db` is a param bound to the
+/// `database` namespace counts as a compiled query.
+pub fn is_async_db_eligible(
+    body: &Block,
+    inlinable: &HashMap<String, (Vec<Param>, Block)>,
+) -> bool {
+    let db_ns = HashSet::new();
+    matches!(analyze_db_block(body, inlinable, &db_ns, 0), Some(true))
+}
+
+/// Analyze a (possibly inlined) block. Returns `Some(has_db)` when every
+/// statement is eligible, `None` when anything is not provably safe.
+fn analyze_db_block(
+    block: &Block,
+    inlinable: &HashMap<String, (Vec<Param>, Block)>,
+    db_ns: &HashSet<String>,
+    depth: u8,
+) -> Option<bool> {
     let mut has_db = false;
-    for stmt in &body.stmts {
-        // A local that shadows a runtime namespace name would make
-        // `database.query(...)` resolve to a method call (blocking fallback)
-        // rather than a compiled query — bail to be safe.
-        if let Stmt::Let { name, .. } = stmt {
-            if is_runtime_global_namespace(name) {
-                return false;
+    let mut db_ns = db_ns.clone();
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { name, init, .. } => {
+                // A let that shadows a runtime namespace name with a non-namespace
+                // value would break literal db-call resolution — bail.
+                if is_runtime_global_namespace(name) && db_namespace_of(init, &db_ns).is_none() {
+                    return None;
+                }
+                if analyze_db_value(init, inlinable, &db_ns, depth)? {
+                    has_db = true;
+                }
+                // Track `let x = database` so later `x.query(...)` is recognized.
+                if db_namespace_of(init, &db_ns).is_some() {
+                    db_ns.insert(name.clone());
+                }
+            }
+            Stmt::Return { value, .. } => {
+                if analyze_db_value(value, inlinable, &db_ns, depth)? {
+                    has_db = true;
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                if analyze_db_value(expr, inlinable, &db_ns, depth)? {
+                    has_db = true;
+                }
+            }
+            // Response headers/cookies are pure side effects on the context — safe
+            // as long as their values are simple.
+            Stmt::SetHeaders { fields, .. } => {
+                if !fields.iter().all(|(_, e)| is_simple_expr(e, &db_ns)) {
+                    return None;
+                }
+            }
+            Stmt::SetCookies { entries, .. } => {
+                if !entries.iter().all(|e| is_simple_expr(&e.value, &db_ns)) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(has_db)
+}
+
+/// Classify an expression in statement position. `Some(true)` = a compiled DB
+/// call, `Some(false)` = block_on-free value/builtin, `None` = ineligible.
+fn analyze_db_value(
+    e: &Expr,
+    inlinable: &HashMap<String, (Vec<Param>, Block)>,
+    db_ns: &HashSet<String>,
+    depth: u8,
+) -> Option<bool> {
+    if is_compilable_db_call(e, db_ns) {
+        return Some(true);
+    }
+    // Pure value ops + known-pure builtin calls (e.g. `random_int(...)`) are
+    // block_on-free. Checked BEFORE the inlinable recursion so a builtin that
+    // also happens to have a registered body isn't recursed into.
+    if is_simple_expr(e, db_ns) {
+        return Some(false);
+    }
+    // A call to a small inlinable user helper: analyze its body as if inlined,
+    // propagating which params carry a DB namespace (mirrors codegen inlining).
+    if depth < 3 {
+        let inner = match &e.kind {
+            ExprKind::ForceThrow(x) => x.as_ref(),
+            _ => e,
+        };
+        if let ExprKind::Call(callee, args) = &inner.kind {
+            if let ExprKind::Ident(fname) = &callee.kind {
+                if let Some((params, fbody)) = inlinable.get(fname.as_str()) {
+                    if !args.iter().any(|a| a.is_named())
+                        && args.iter().all(|a| is_simple_expr(a.expr(), db_ns))
+                    {
+                        let mut child_ns = HashSet::new();
+                        for (i, param) in params.iter().enumerate() {
+                            if let Some(arg) = args.get(i) {
+                                if db_namespace_of(arg.expr(), db_ns).is_some() {
+                                    child_ns.insert(param.name.clone());
+                                }
+                            }
+                        }
+                        return analyze_db_block(fbody, inlinable, &child_ns, depth + 1);
+                    }
+                }
             }
         }
-        match classify_db_stmt(stmt) {
-            DbStmtClass::TopLevelDb => has_db = true,
-            DbStmtClass::Simple => {}
-            DbStmtClass::Unsafe => return false,
-        }
     }
-    has_db
+    None
 }
 
-enum DbStmtClass {
-    TopLevelDb,
-    Simple,
-    Unsafe,
-}
-
-fn classify_db_stmt(stmt: &Stmt) -> DbStmtClass {
-    let expr = match stmt {
-        Stmt::Let { init, .. } => init,
-        Stmt::Expr { expr, .. } => expr,
-        Stmt::Return { value, .. } => {
-            // A return may yield simple data, but not a DB call directly
-            // (handled only in let/expr position to keep codegen simple).
-            return if is_simple_expr(value) {
-                DbStmtClass::Simple
-            } else {
-                DbStmtClass::Unsafe
-            };
+/// True if `e` names a DB namespace: a runtime global (`database`) or a local
+/// param/binding already known to hold one.
+fn db_namespace_of(e: &Expr, db_ns: &HashSet<String>) -> Option<()> {
+    match &e.kind {
+        ExprKind::Ident(ns) if is_runtime_global_namespace(ns) || db_ns.contains(ns.as_str()) => {
+            Some(())
         }
-        _ => return DbStmtClass::Unsafe,
-    };
-    if is_compilable_db_call(expr) {
-        DbStmtClass::TopLevelDb
-    } else if is_simple_expr(expr) {
-        DbStmtClass::Simple
-    } else {
-        DbStmtClass::Unsafe
+        _ => None,
     }
 }
 
-/// True if `e` is a DB method call that `try_compile_db_query` will compile to a
+/// Known-pure, non-blocking builtins that are safe in a synchronous segment of
+/// an async-DB handler (no `block_on`, no IO).
+fn is_pure_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "random_int"
+            | "random"
+            | "min"
+            | "max"
+            | "abs"
+            | "floor"
+            | "ceil"
+            | "round"
+            | "sqrt"
+            | "pow"
+            | "to_number"
+            | "to_string"
+            | "len"
+    )
+}
+
+/// True if `e` is a DB method call `try_compile_db_query` will compile to a
 /// suspend: `<ns>[.<name>].query|query_one|execute("static sql"[, [simple,…]])`
-/// where `<ns>` is a runtime global namespace.
-fn is_compilable_db_call(e: &Expr) -> bool {
-    // DB calls must be force-thrown (`db.query(...)!`) or caught, so the common
-    // shape is `ForceThrow(Call(...))` — see through it.
+/// where `<ns>` is a runtime global namespace or a binding in `db_ns`.
+fn is_compilable_db_call(e: &Expr, db_ns: &HashSet<String>) -> bool {
     let e = match &e.kind {
         ExprKind::ForceThrow(inner) => inner.as_ref(),
         _ => e,
@@ -3588,7 +4191,7 @@ fn is_compilable_db_call(e: &Expr) -> bool {
         return false;
     }
     let ns_ok = match &obj.kind {
-        ExprKind::Ident(ns) => is_runtime_global_namespace(ns),
+        ExprKind::Ident(ns) => is_runtime_global_namespace(ns) || db_ns.contains(ns.as_str()),
         ExprKind::Member(inner, _) => {
             matches!(&inner.kind, ExprKind::Ident(ns) if is_runtime_global_namespace(ns))
         }
@@ -3597,8 +4200,6 @@ fn is_compilable_db_call(e: &Expr) -> bool {
     if !ns_ok {
         return false;
     }
-    // All args must be positional. First = static string; optional second = a
-    // list literal whose elements are all simple.
     if args.iter().any(|a| a.is_named()) {
         return false;
     }
@@ -3613,19 +4214,19 @@ fn is_compilable_db_call(e: &Expr) -> bool {
         None => true,
         Some(params) => {
             if it.next().is_some() {
-                return false; // more than 2 args → not the compiled shape
+                return false;
             }
             match &params.kind {
-                ExprKind::List(elems) => elems.iter().all(is_simple_expr),
+                ExprKind::List(elems) => elems.iter().all(|el| is_simple_expr(el, db_ns)),
                 _ => false,
             }
         }
     }
 }
 
-/// True if `e` compiles to value ops only — no call/method dispatch. Used to
-/// prove the synchronous segments of an async-DB handler are `block_on`-free.
-fn is_simple_expr(e: &Expr) -> bool {
+/// True if `e` is `block_on`-free: value ops, plus known-pure builtin calls and
+/// identifiers (including DB-namespace bindings, which are inert until queried).
+fn is_simple_expr(e: &Expr, db_ns: &HashSet<String>) -> bool {
     match &e.kind {
         ExprKind::Null
         | ExprKind::Bool(_)
@@ -3633,13 +4234,17 @@ fn is_simple_expr(e: &Expr) -> bool {
         | ExprKind::Duration(_)
         | ExprKind::Str(_)
         | ExprKind::Ident(_) => true,
-        ExprKind::Index(a, b) => is_simple_expr(a) && is_simple_expr(b),
-        ExprKind::Member(o, _) | ExprKind::OptMember(o, _) => is_simple_expr(o),
-        ExprKind::Unary(_, x) | ExprKind::ForceThrow(x) => is_simple_expr(x),
-        ExprKind::Binary(a, _, b) => is_simple_expr(a) && is_simple_expr(b),
-        ExprKind::Coalesce(a, b) => is_simple_expr(a) && is_simple_expr(b),
-        ExprKind::List(xs) => xs.iter().all(is_simple_expr),
-        ExprKind::Map(kvs) => kvs.iter().all(|(_, v)| is_simple_expr(v)),
+        ExprKind::Index(a, b) => is_simple_expr(a, db_ns) && is_simple_expr(b, db_ns),
+        ExprKind::Member(o, _) | ExprKind::OptMember(o, _) => is_simple_expr(o, db_ns),
+        ExprKind::Unary(_, x) | ExprKind::ForceThrow(x) => is_simple_expr(x, db_ns),
+        ExprKind::Binary(a, _, b) => is_simple_expr(a, db_ns) && is_simple_expr(b, db_ns),
+        ExprKind::Coalesce(a, b) => is_simple_expr(a, db_ns) && is_simple_expr(b, db_ns),
+        ExprKind::List(xs) => xs.iter().all(|x| is_simple_expr(x, db_ns)),
+        ExprKind::Map(kvs) => kvs.iter().all(|(_, v)| is_simple_expr(v, db_ns)),
+        ExprKind::Call(callee, args) => {
+            matches!(&callee.kind, ExprKind::Ident(n) if is_pure_builtin(n))
+                && args.iter().all(|a| is_simple_expr(a.expr(), db_ns))
+        }
         _ => false,
     }
 }
@@ -3760,6 +4365,99 @@ pub fn body_calls_fn(body: &Block, name: &str) -> bool {
 /// yield point and head-of-line-blocks every other connection pinned to that
 /// worker. Such (non-DB) handlers are routed through `spawn_blocking` so the
 /// worker stays free for fast routes.
+/// Pre-pass: non-param locals that provably hold only numbers, so they can be
+/// declared as native `F64` Cranelift `Variable`s (keeping a counting loop's
+/// vars in FP registers instead of bitcasting i64↔f64 every op). Conservative
+/// fixpoint: a local is eligible iff every value assigned to it (its `let` init
+/// + all `=` assignments) is statically numeric given the other eligible locals.
+fn collect_f64_locals(params: &[Param], body: &Block) -> HashSet<String> {
+    let param_names: HashSet<&str> = params.iter().map(|p| p.name.as_str()).collect();
+    let mut rhs_by_name: HashMap<String, Vec<&ExprKind>> = HashMap::new();
+    collect_assigns_block(body, &mut rhs_by_name);
+    let mut candidates: HashSet<String> = rhs_by_name
+        .keys()
+        .filter(|n| !param_names.contains(n.as_str()))
+        .cloned()
+        .collect();
+    loop {
+        let before = candidates.len();
+        let snap = candidates.clone();
+        candidates.retain(|name| {
+            rhs_by_name
+                .get(name)
+                .is_some_and(|v| v.iter().all(|e| static_numeric(e, &snap)))
+        });
+        if candidates.len() == before {
+            break;
+        }
+    }
+    candidates
+}
+
+fn collect_assigns_block<'a>(block: &'a Block, out: &mut HashMap<String, Vec<&'a ExprKind>>) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { name, init, .. } => {
+                out.entry(name.clone()).or_default().push(&init.kind);
+                collect_assigns_expr(&init.kind, out);
+            }
+            Stmt::Expr { expr, .. } => collect_assigns_expr(&expr.kind, out),
+            Stmt::Return { value, .. } => collect_assigns_expr(&value.kind, out),
+            Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                collect_assigns_expr(&cond.kind, out);
+                collect_assigns_block(then_, out);
+                if let Some(e) = else_ {
+                    collect_assigns_block(e, out);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                collect_assigns_expr(&cond.kind, out);
+                collect_assigns_block(body, out);
+            }
+            Stmt::Loop { body, .. } => collect_assigns_block(body, out),
+            Stmt::ForIn { body, .. } => collect_assigns_block(body, out),
+            Stmt::Block(b) => collect_assigns_block(b, out),
+            _ => {}
+        }
+    }
+}
+
+fn collect_assigns_expr<'a>(kind: &'a ExprKind, out: &mut HashMap<String, Vec<&'a ExprKind>>) {
+    match kind {
+        ExprKind::Assign(name, e) => {
+            out.entry(name.clone()).or_default().push(&e.kind);
+            collect_assigns_expr(&e.kind, out);
+        }
+        ExprKind::Binary(l, _, r) => {
+            collect_assigns_expr(&l.kind, out);
+            collect_assigns_expr(&r.kind, out);
+        }
+        ExprKind::Unary(_, e) | ExprKind::ForceThrow(e) => collect_assigns_expr(&e.kind, out),
+        _ => {}
+    }
+}
+
+/// True if `kind` is statically a number: a literal, an eligible numeric local,
+/// or arithmetic over such. Conservative — calls, members, params, for-loop
+/// variables, etc. are treated as non-numeric (the local then stays boxed I64).
+fn static_numeric(kind: &ExprKind, candidates: &HashSet<String>) -> bool {
+    match kind {
+        ExprKind::Number(_) => true,
+        ExprKind::Ident(name) => candidates.contains(name.as_str()),
+        ExprKind::Binary(l, op, r) => {
+            matches!(
+                op,
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod
+            ) && static_numeric(&l.kind, candidates)
+                && static_numeric(&r.kind, candidates)
+        }
+        ExprKind::Unary(UnOp::Neg, e) => static_numeric(&e.kind, candidates),
+        _ => false,
+    }
+}
+
 pub fn block_has_loop(block: &Block) -> bool {
     block.stmts.iter().any(stmt_has_loop)
 }
@@ -3917,15 +4615,12 @@ fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
                 || arms.iter().any(|(_, e)| expr_calls_fn(&e.kind, name))
         }
         ExprKind::ParallelStream { source, body, .. } => {
-            expr_calls_fn(&source.kind, name)
-                || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
+            expr_calls_fn(&source.kind, name) || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
         }
         ExprKind::Stream(block) | ExprKind::TraceBlock { body: block, .. } => {
             block.stmts.iter().any(|s| stmt_calls_fn(s, name))
         }
-        ExprKind::StructInit(_, fields) => {
-            fields.iter().any(|(_, e)| expr_calls_fn(&e.kind, name))
-        }
+        ExprKind::StructInit(_, fields) => fields.iter().any(|(_, e)| expr_calls_fn(&e.kind, name)),
         ExprKind::FieldAssign(o, _, v) => {
             expr_calls_fn(&o.kind, name) || expr_calls_fn(&v.kind, name)
         }
@@ -4022,26 +4717,37 @@ pub fn define_fn_body(
     }
 
     // ── Async DB suspension: entry resume dispatch ──────────────────
-    // On re-entry after a suspension, `ctx.resume_point` is non-zero; route to
-    // the matching resume block (filled in after the body is compiled) instead
-    // of re-running the handler from the top. The param-binding prologue above
-    // always runs and re-binds args idempotently, so request params survive the
-    // re-entry for free; only user locals are spilled/restored explicitly.
+    // On re-entry after a suspension, this frame pops its resume id off the
+    // cross-frame resume stack; if non-zero, route to the matching resume block
+    // (filled in after the body is compiled) instead of re-running from the top.
+    // The param-binding prologue above always runs and re-binds args
+    // idempotently, so params survive re-entry for free; only user locals are
+    // spilled/restored explicitly. Popping (vs. reading) is what makes nesting
+    // work: each frame in the suspended call chain consumes exactly its own id.
     let resume_dispatch = if async_db {
-        let rp_call = builder.ins().call(rt_refs.get_resume_point, &[ctx_ptr]);
+        let rp_call = builder.ins().call(rt_refs.pop_resume, &[ctx_ptr]);
         let rp = builder.inst_results(rp_call)[0];
         let dispatch = builder.create_block();
         let body_block = builder.create_block();
         let zero = builder.ins().iconst(types::I64, 0);
-        let is_resume = builder
+        let is_resume = builder.ins().icmp(ir::condcodes::IntCC::NotEqual, rp, zero);
+        builder
             .ins()
-            .icmp(ir::condcodes::IntCC::NotEqual, rp, zero);
-        builder.ins().brif(is_resume, dispatch, &[], body_block, &[]);
+            .brif(is_resume, dispatch, &[], body_block, &[]);
         builder.seal_block(body_block);
         builder.switch_to_block(body_block);
         Some((dispatch, rp))
     } else {
         None
+    };
+
+    // Provably-numeric locals get native F64 Variables (no per-op i64↔f64
+    // bitcast/`fmov`). Disabled under `async_db`: the suspend spill path reads
+    // locals as I64, so keep them boxed there.
+    let f64_locals = if async_db {
+        HashSet::new()
+    } else {
+        collect_f64_locals(params, body)
     };
 
     let mut compiler = FnCompiler {
@@ -4060,6 +4766,7 @@ pub fn define_fn_body(
         continue_block: None,
         return_merge: None,
         local_types: initial_local_types,
+        f64_locals,
         throw_target: None,
         map_field_layouts: HashMap::new(),
         scalar_fields: HashMap::new(),

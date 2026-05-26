@@ -1,0 +1,32 @@
+server {
+  get "/ping" {
+    return json( {
+        message: "pong",
+        timestamp: clock(),
+        thread: "alive"
+    })
+  }
+
+  get "/block" {
+    print("=== BLOCKING ROUTE STARTED ===")
+    let start = clock()
+
+    // Use sleep in small chunks to give scheduler chance to yield
+    let i = 0
+    while i < 20 {
+      sleep(1000)                    // Should use tokio::sleep if runtime is async
+      i += 1
+      print($"Blocked for {i} seconds so far...")
+    }
+
+    let elapsed = clock() - start
+
+    print("=== BLOCKING ROUTE FINISHED ===")
+
+    return json( {
+        message: "Block completed",
+        elapsed_seconds: elapsed,
+        status: "done"
+    })
+  }
+}

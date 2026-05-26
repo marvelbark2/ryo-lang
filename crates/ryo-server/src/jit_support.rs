@@ -4,8 +4,11 @@ use std::collections::HashSet;
 use std::{collections::HashMap, sync::Arc};
 
 use ryo_core::{runtime::RoomSizeFn, varref::VarRef};
-use ryo_jit::{CompiledQuery, JitCache, JitContext, JitFnPtr, ParallelTaskGroup};
-use ryo_runtime::exec::{jit_config_dispatch, jit_db_exec_compiled, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback};
+use ryo_jit::{CompiledQuery, JitCache, JitContext, JitFnPtr, ParallelTaskGroup, YieldReason};
+use ryo_runtime::exec::{
+    jit_config_dispatch, jit_db_exec_compiled, jit_method_fallback, jit_parallel_exec,
+    jit_user_fn_fallback,
+};
 use ryo_value::{functions::FunctionRegistry, value::Value};
 
 /// The set of blocking fn indices is identical for every request of a given
@@ -86,5 +89,114 @@ where
         pending_nparams: 0,
         db_result: 0,
         spill_slots: [0; 64],
+        yield_reason: YieldReason::None,
+        loop_fuel: 10_000, // Give it initial fuel!
+        resume_stack: Vec::new(),
+        spill_stack: Vec::new(),
     }
+}
+
+thread_local! {
+    /// Per-worker pool of reusable `JitContext`s. Rebuilding one per request
+    /// allocates `path_params`/`query_params` HashMaps + a `memo_cache` Vec; at
+    /// >200k req/s that's the dominant dynamic-route overhead. Mirrors the
+    /// `Executor` pool (`ryo-runtime/src/exec.rs` EXEC_POOL).
+    static JIT_CTX_POOL: RefCell<Vec<JitContext>> = const { RefCell::new(Vec::new()) };
+}
+
+fn jit_cache_ptr_eq(a: &Option<Arc<JitCache>>, b: &Option<Arc<JitCache>>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => Arc::ptr_eq(x, y),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Acquire a `JitContext` from the per-worker pool (or build a fresh one on a
+/// miss). Program-constant fields are taken by reference and only re-pointed
+/// when the program changed (`Arc::ptr_eq` on `funcs` AND `jit_cache` — a
+/// hot-reload can reuse the registry pointer while the compiled program
+/// differs), so the steady-state cost is just clearing + re-filling the
+/// retained request maps. MUST be returned via [`release_jit_context`] on the
+/// SAME worker thread.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn acquire_jit_context<P, Q>(
+    funcs: &Arc<FunctionRegistry>,
+    resolutions: &Arc<[Option<VarRef>]>,
+    call_resolutions: &Arc<[Option<usize>]>,
+    path_params: P,
+    query_params: Q,
+    body: Value,
+    state: Option<Arc<HashMap<String, Value>>>,
+    has_memo_fns: bool,
+    memo_fn_ptrs: &[Option<JitFnPtr>],
+    room_size_fn: Option<RoomSizeFn>,
+    parallel_task_groups: &Arc<Vec<ParallelTaskGroup>>,
+    compiled_queries: &Arc<Vec<CompiledQuery>>,
+    jit_cache: &Option<Arc<JitCache>>,
+) -> JitContext
+where
+    P: IntoIterator<Item = (String, String)>,
+    Q: IntoIterator<Item = (String, String)>,
+{
+    let pooled = JIT_CTX_POOL.with(|pool| pool.borrow_mut().pop());
+    let Some(mut ctx) = pooled else {
+        return build_jit_context(
+            funcs.clone(),
+            resolutions.clone(),
+            call_resolutions.clone(),
+            path_params,
+            query_params,
+            body,
+            state,
+            has_memo_fns,
+            memo_fn_ptrs.to_vec(),
+            room_size_fn,
+            parallel_task_groups.clone(),
+            compiled_queries.clone(),
+            jit_cache.clone(),
+        );
+    };
+
+    ctx.reset_request_state();
+
+    // Re-point program-constant fields only when the program changed.
+    if !Arc::ptr_eq(&ctx.funcs, funcs) || !jit_cache_ptr_eq(&ctx.jit_cache, jit_cache) {
+        ctx.funcs = funcs.clone();
+        ctx.resolutions = resolutions.clone();
+        ctx.call_resolutions = call_resolutions.clone();
+        ctx.compiled_queries = compiled_queries.clone();
+        ctx.parallel_task_groups = parallel_task_groups.clone();
+        ctx.jit_cache = jit_cache.clone();
+        ctx.memo_fn_ptrs = memo_fn_ptrs.to_vec();
+        ctx.blocking_fns = blocking_fns_arc(funcs);
+        ctx.room_size_fn = room_size_fn;
+        if has_memo_fns {
+            ctx.memo_cache
+                .resize_with(funcs.funcs.len(), FxHashMap::default);
+        } else {
+            ctx.memo_cache.clear();
+        }
+    }
+
+    // Fill request inputs into the retained (already-cleared) maps.
+    ctx.path_params.extend(path_params);
+    ctx.query_params.extend(query_params);
+    ctx.body = body;
+    ctx.state = state;
+    ctx
+}
+
+/// Return a `JitContext` to the per-worker pool after a request. Scrubs request
+/// state first so a parked context never pins prior-request `Value`s. Call ONLY
+/// on the worker thread that acquired it (never from a `spawn_blocking` thread).
+pub(crate) fn release_jit_context(mut ctx: JitContext) {
+    const MAX_POOLED: usize = 8;
+    ctx.reset_request_state();
+    JIT_CTX_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < MAX_POOLED {
+            pool.push(ctx);
+        }
+    });
 }

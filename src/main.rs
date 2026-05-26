@@ -174,6 +174,10 @@ enum Commands {
         /// Output binary path (defaults to the source file stem)
         #[arg(short, long)]
         output: Option<String>,
+        /// Link against a debug libryo.a if no optimized release build exists.
+        /// Produces a much slower binary — for fast iteration only.
+        #[arg(long)]
+        allow_debug_lib: bool,
     },
     /// Send a one-shot HTTP request to a route and print the response
     Call {
@@ -1124,6 +1128,7 @@ fn build_binary(
     module_loader: loader::ModuleLoader,
     source_file: &str,
     output: Option<&str>,
+    allow_debug_lib: bool,
 ) {
     use ryo::runtime::functions::build_registry;
     use ryo_jit::aot;
@@ -1220,10 +1225,12 @@ fn build_binary(
         std::process::exit(1);
     }
 
-    // Compile entry.c → entry.o
+    // Compile entry.c → entry.o (optimized; section flags let the linker
+    // dead-strip everything that isn't reachable from the entry point).
     let cc_flags = platform_cc_flags();
     let cc_status = std::process::Command::new("cc")
         .args(&cc_flags)
+        .args(["-O3", "-ffunction-sections", "-fdata-sections"])
         .args(["-c", "-o"])
         .arg(&entry_o)
         .arg(&entry_c)
@@ -1243,14 +1250,24 @@ fn build_binary(
         }
     }
 
-    // Locate libryo.a
-    let lib_path = find_libryo().unwrap_or_else(|| {
-        eprintln!("error: cannot find libryo.a");
-        eprintln!("  Build it first with: cargo build --release");
-        eprintln!("  Or set RYOLIB=/path/to/libryo.a or /path/to/dir");
+    // Locate libryo.a — require an optimized release lib (it IS the bulk of the
+    // produced binary; a debug lib makes the whole runtime slow). `find_libryo`
+    // only falls back to target/debug when `allow_debug_lib` is set.
+    let lib_path = find_libryo(allow_debug_lib).unwrap_or_else(|| {
+        eprintln!("error: no optimized libryo.a found");
+        eprintln!("  Build a host-native release lib first:");
+        eprintln!("    RUSTFLAGS=\"-C target-cpu=native\" cargo build --release");
+        eprintln!("  (plain `cargo build --release` for a portable lib.)");
+        eprintln!("  Or set RYOLIB=/path/to/libryo.a, or pass --allow-debug-lib for a slow iteration build.");
         let _ = std::fs::remove_dir_all(&tmpdir);
         std::process::exit(1);
     });
+    let lib_is_debug = lib_path.components().any(|c| c.as_os_str() == "debug");
+    let lib_profile = if lib_is_debug { "debug — UNOPTIMIZED" } else { "release" };
+    println!("   Library    {} ({lib_profile})", lib_path.display());
+    if lib_is_debug {
+        println!("   ⚠ linking a debug libryo.a — the binary will be slow; rebuild with `cargo build --release`");
+    }
 
     // Link: entry.o + routes.o + libryo.a → output
     let mut link_cmd = std::process::Command::new("cc");
@@ -1262,7 +1279,11 @@ fn build_binary(
         .arg(&routes_o)
         .arg(&lib_path);
 
-    // Add platform-specific system libraries.
+    // Add platform-specific system libraries + link-time optimization:
+    // dead-strip drops every function/section not reachable from the entry
+    // point (only the routes actually used are pulled out of libryo.a), and
+    // symbol stripping shrinks the final binary — closer to a `go build`
+    // artifact, no behavior change.
     #[cfg(target_os = "macos")]
     {
         link_cmd.args([
@@ -1276,11 +1297,21 @@ fn build_binary(
             "-lz",
             "-lm",
             "-lresolv",
+            "-Wl,-dead_strip",
+            "-Wl,-x",
         ]);
     }
     #[cfg(target_os = "linux")]
     {
-        link_cmd.args(["-lz", "-lpthread", "-ldl", "-lm", "-lgcc_s"]);
+        link_cmd.args([
+            "-lz",
+            "-lpthread",
+            "-ldl",
+            "-lm",
+            "-lgcc_s",
+            "-Wl,--gc-sections",
+            "-Wl,--strip-all",
+        ]);
     }
 
     let link_status = link_cmd.status();
@@ -1445,9 +1476,11 @@ fn platform_cc_flags() -> Vec<String> {
     vec![]
 }
 
-/// Search for libryo.a in standard locations.
-fn find_libryo() -> Option<std::path::PathBuf> {
-    // 1. RYOLIB env var
+/// Search for libryo.a in standard locations. Prefers an optimized release
+/// build; only falls back to `target/debug` when `allow_debug` is set (explicit
+/// `RYOLIB` / next-to-binary locations are trusted regardless).
+fn find_libryo(allow_debug: bool) -> Option<std::path::PathBuf> {
+    // 1. RYOLIB env var (explicit — trust the user's choice of profile)
     if let Ok(value) = std::env::var("RYOLIB") {
         let path = std::path::PathBuf::from(&value);
         if path.is_file() {
@@ -1459,7 +1492,7 @@ fn find_libryo() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 2. Next to the ryo binary
+    // 2. Next to the ryo binary (an installed release artifact)
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -1474,11 +1507,17 @@ fn find_libryo() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 4. target/release and target/debug in current working dir
-    for profile in &["release", "debug"] {
-        let p = std::path::PathBuf::from(format!("target/{profile}/libryo.a"));
-        if p.exists() {
-            return Some(p);
+    // 4. target/release in the current working dir (the optimized lib).
+    let release = std::path::PathBuf::from("target/release/libryo.a");
+    if release.exists() {
+        return Some(release);
+    }
+    // 5. target/debug ONLY when explicitly allowed — a debug lib defeats the
+    //    point of `ryo build` (the runtime would be unoptimized).
+    if allow_debug {
+        let debug = std::path::PathBuf::from("target/debug/libryo.a");
+        if debug.exists() {
+            return Some(debug);
         }
     }
 
@@ -2070,13 +2109,24 @@ async fn main() {
                 exit_supervisor_error(err);
             }
         }
-        Commands::Build { file, output } => {
+        Commands::Build {
+            file,
+            output,
+            allow_debug_lib,
+        } => {
             let (program, resolver, module_loader) =
                 get_program_for_build(&file).unwrap_or_else(|e| {
                     eprintln!("Semantic error: {}", e.message);
                     std::process::exit(1);
                 });
-            build_binary(program, resolver, module_loader, &file, output.as_deref());
+            build_binary(
+                program,
+                resolver,
+                module_loader,
+                &file,
+                output.as_deref(),
+                allow_debug_lib,
+            );
         }
         Commands::Call { file, method, path } => {
             let (program, resolver) = get_program_from_file(&file).unwrap_or_else(|e| {

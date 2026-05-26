@@ -75,6 +75,10 @@ fn jit_route(src: &str) -> Option<Value> {
         pending_nparams: 0,
         db_result: 0,
         spill_slots: [0; 64],
+        yield_reason: ryo_jit::YieldReason::None,
+        loop_fuel: 10_000,
+        resume_stack: Vec::new(),
+        spill_stack: Vec::new(),
     };
 
     let raw = if route.handler.params.is_empty() {

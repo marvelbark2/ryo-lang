@@ -79,7 +79,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
     // Build map of small non-memo user functions eligible for inlining.
     let mut inlinable_fns: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
     for fn_decl in &funcs.funcs {
-        if !fn_decl.memo && user_fn_ids.contains_key(&fn_decl.name) && fn_decl.body.stmts.len() <= 5
+        if !fn_decl.memo && user_fn_ids.contains_key(&fn_decl.name) && fn_decl.body.stmts.len() <= 8
         {
             inlinable_fns.insert(
                 fn_decl.name.clone(),

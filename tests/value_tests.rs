@@ -1,3 +1,5 @@
+use std::{collections::HashMap, sync::Arc};
+
 use ryo::runtime::value::{Response, Value};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -103,7 +105,7 @@ fn value_nested_list_stringify() {
 
 #[test]
 fn value_map_stringify() {
-    let mut map = std::collections::HashMap::new();
+    let mut map: HashMap<Arc<str>, Value> = HashMap::new();
     map.insert("name".into(), Value::str("Ada"));
     let val = Value::map(map);
     let s = val.stringify();
@@ -113,7 +115,7 @@ fn value_map_stringify() {
 
 #[test]
 fn value_empty_map_stringify() {
-    let map = std::collections::HashMap::new();
+    let map: HashMap<Arc<str>, Value> = HashMap::new();
     let val = Value::map(map);
     assert_eq!(val.stringify(), "{}");
 }

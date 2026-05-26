@@ -2,11 +2,11 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 use ryo_compiler::ast::Block;
-use ryo_jit::{JitCache, JitContext};
+use ryo_jit::{JitCache, JitContext, YieldReason};
 
 use super::{
-    jit_config_dispatch, jit_db_exec_compiled, jit_method_fallback, jit_parallel_exec,
-    jit_user_fn_fallback, Executor, PendingEvent, Value, WsAction,
+    Executor, PendingEvent, Value, WsAction, jit_config_dispatch, jit_db_exec_compiled,
+    jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback,
 };
 
 impl Executor {
@@ -106,6 +106,10 @@ impl Executor {
             pending_nparams: 0,
             db_result: 0,
             spill_slots: [0; 64],
+            yield_reason: YieldReason::None,
+            loop_fuel: 10_000, // Give it initial fuel!
+            resume_stack: Vec::new(),
+            spill_stack: Vec::new(),
         }));
         self.jit_cache = cache_handle;
     }
@@ -124,7 +128,9 @@ impl Executor {
             Ok(v) => Ok(v),
             Err(super::RuntimeControl::Return(v)) => Ok(v),
             Err(super::RuntimeControl::Error(e)) => Err(e),
-            Err(super::RuntimeControl::Throw(v)) => Err(format!("Uncaught throw: {}", v.stringify())),
+            Err(super::RuntimeControl::Throw(v)) => {
+                Err(format!("Uncaught throw: {}", v.stringify()))
+            }
             Err(other) => Err(format!("Unexpected control flow: {:?}", other)),
         }
     }

@@ -1,0 +1,19 @@
+server {
+  get prebuilt "/plaintext" {
+    headers { "Server": "Ryo" }
+    return text("Hello, World!")
+  }
+
+  get prebuilt "/json" {
+    headers { "Server": "Ryo" }
+    return json({ message: "Hello, World!" })
+  }
+
+  get "/json2" {
+    return { message: "Hello, World!" }
+  }
+
+  get "/text2" {
+    return text("Hello, World!")
+  }
+}

@@ -19,3 +19,4 @@ cranelift-object = { workspace = true }
 object = { workspace = true }
 bumpalo = { workspace = true }
 memchr = { workspace = true }
+memoffset = "0.9.1"

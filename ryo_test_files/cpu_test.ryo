@@ -21,27 +21,62 @@ fn for_loop(n) {
   }
   return s
 }
+
+stream fn sum_stream(current: num, remaining: num, acc: num) {
+  if remaining == 0 {
+    emit acc
+  } else {
+    emit from sum_stream(current + 1, remaining - 1, acc + current)
+  }
+}
+
+fn sum_to_n_recursive(n: num) {
+  let now = clock()
+  let result = sum_stream(1, n, 0) |> last()   // take the final accumulated value
+  let elapsed = clock() - now
+
+  return {
+    sum: result,
+    elapsed: elapsed,
+    method: "recursive_stream"
+  }
+}
 server {
-  get "/loop_raw" {
+  get "/while_raw" {
+    let s = 0
+    let i = 0
+    while i < 50000000 {
+      i += 1
+      s += i
+    }
+    return { sum: s }
+  }
+
+  get "/loop_stream" {
+    let s = sum_to_n_recursive(50000000)
+    return s
+  }
+  get prebuilt "/loop_raw" {
     let s = 0
     let i = 0
     loop {
       i += 1
       s += i
 
-      if i == 50000000 {
+      if i == 50_000_000 {
         break
       }
     }
     return { sum: s }
   }
-  get "/loop" {
+  get prebuilt "/loop" {
     let s = loop_sum(50000000)
     return { sum: s }
   }
 
-  get "/for" {
+  get prebuilt "/for" {
     let s = for_loop(50000000)
     return { sum: s }
   }
+
 }

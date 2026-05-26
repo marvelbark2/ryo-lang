@@ -122,6 +122,10 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
     builder.symbol("rt_load_db_result", rt_load_db_result as *const u8);
     builder.symbol("rt_spill_local", rt_spill_local as *const u8);
     builder.symbol("rt_restore_local", rt_restore_local as *const u8);
+    builder.symbol("rt_push_resume", rt_push_resume as *const u8);
+    builder.symbol("rt_pop_resume", rt_pop_resume as *const u8);
+    builder.symbol("rt_spill_push", rt_spill_push as *const u8);
+    builder.symbol("rt_spill_pop", rt_spill_pop as *const u8);
 }
 
 // ── Value lifecycle ─────────────────────────────────────────────────
@@ -2317,8 +2321,8 @@ pub unsafe extern "C" fn rt_parallel_exec(
 
 // ── Async DB suspension trampolines ────────────────────────────────
 
-/// Write pending DB query info and set resume_point. Called by JIT
-/// instead of rt_db_exec_compiled when async dispatch is available.
+/// Write pending DB query info and push this frame's resume id onto the
+/// resume stack, then signal suspension. Called by JIT at a compiled DB call.
 /// Signature: `fn(ctx, query_id: u32, params_ptr: *const u64, nparams: u32, resume_id: u32) -> u64`
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_suspend_for_db(
@@ -2334,8 +2338,43 @@ pub unsafe extern "C" fn rt_suspend_for_db(
     for i in 0..nparams.min(16) as usize {
         ctx_ref.pending_params[i] = unsafe { *params_ptr.add(i) };
     }
-    ctx_ref.resume_point = resume_id;
+    ctx_ref.resume_stack.push(resume_id);
     super::JIT_SUSPENDED
+}
+
+/// Push a caller frame's resume id (for a call-site suspension propagated up
+/// from a suspended callee). Returns JIT_SUSPENDED so the caller can `return`
+/// the result directly. Signature: `fn(ctx, resume_id: u32) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_push_resume(ctx: *mut JitContext, resume_id: u32) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.resume_stack.push(resume_id);
+    super::JIT_SUSPENDED
+}
+
+/// Pop this frame's resume id at function entry. 0 = fresh call (run from top),
+/// >0 = resume at that point. Signature: `fn(ctx) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_pop_resume(ctx: *mut JitContext) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.resume_stack.pop().unwrap_or(0) as u64
+}
+
+/// Push one spilled local onto the frame-nesting spill stack.
+/// Signature: `fn(ctx, value: u64) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_spill_push(ctx: *mut JitContext, value: u64) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.spill_stack.push(value);
+    Value::null().to_bits()
+}
+
+/// Pop one spilled local from the spill stack (LIFO — restore in reverse of
+/// spill order). Signature: `fn(ctx) -> u64`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_spill_pop(ctx: *mut JitContext) -> u64 {
+    let ctx_ref = unsafe { &mut *ctx };
+    ctx_ref.spill_stack.pop().unwrap_or(0)
 }
 
 /// Read resume_point (0 = normal entry, >0 = resume at that point).
@@ -2346,12 +2385,11 @@ pub unsafe extern "C" fn rt_get_resume_point(ctx: *mut JitContext) -> u64 {
     ctx_ref.resume_point as u64
 }
 
-/// Load the DB result written by the HTTP handler after async query.
-/// Clears resume_point to 0. Signature: `fn(ctx) -> u64`
+/// Load the DB result written by the HTTP handler after an async query.
+/// Signature: `fn(ctx) -> u64`
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_load_db_result(ctx: *mut JitContext) -> u64 {
-    let ctx_ref = unsafe { &mut *ctx };
-    ctx_ref.resume_point = 0;
+    let ctx_ref = unsafe { &*ctx };
     ctx_ref.db_result
 }
 

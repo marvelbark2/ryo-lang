@@ -467,6 +467,25 @@ pub fn restore_local_signature(pointer_type: ir::Type) -> ir::Signature {
     sig
 }
 
+/// `fn(ctx, resume_id: u32) -> u64` — push a caller frame's resume id onto the
+/// cross-frame resume stack; returns the JIT_SUSPENDED sentinel.
+pub fn push_resume_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I32)); // resume_id
+    sig.returns.push(AbiParam::new(types::I64)); // sentinel
+    sig
+}
+
+/// `fn(ctx, value: u64) -> u64` — push one spilled local onto the spill stack.
+pub fn spill_push_signature(pointer_type: ir::Type) -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(pointer_type)); // ctx
+    sig.params.push(AbiParam::new(types::I64)); // value
+    sig.returns.push(AbiParam::new(types::I64));
+    sig
+}
+
 /// `fn(ctx, group_idx, spill_ptr, spill_count, results_ptr) -> u64`
 pub fn parallel_exec_signature(pointer_type: ir::Type) -> ir::Signature {
     let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);

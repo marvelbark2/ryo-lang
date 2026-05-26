@@ -25,14 +25,14 @@ use tokio::net::TcpStream;
 
 use ryo_jit::JitCache;
 
-use crate::jit_support::build_jit_context;
+use crate::jit_support::{acquire_jit_context, build_jit_context, release_jit_context};
 use crate::routes::{RouteMatch, Router};
 use ryo_compiler::ast::Program;
 use ryo_runtime::{
     event_bus::{EventBus, SharedExecutorState},
     exec::{Executor, PendingEvent},
 };
-use ryo_value::value::{Value, ValueKind};
+use ryo_value::value::Value;
 
 mod body;
 mod config;
@@ -150,6 +150,7 @@ async fn build_prebuilt_responses(
     flat_call: Arc<[Option<usize>]>,
     resource_values: &[(String, Value)],
     static_only: bool,
+    jit_cache: Option<&Arc<JitCache>>,
 ) -> Vec<(Method, String, PrebuiltResponse)> {
     let mut cache = Vec::new();
     for route in &program.server.routes {
@@ -170,32 +171,73 @@ async fn build_prebuilt_responses(
         }
 
         let method = route_method_to_hyper(route.method);
-        let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        exec.define_module_bindings(&program.module_bindings);
-        for (rname, rval) in resource_values {
-            exec.env_set(rname, rval.clone());
-        }
-        exec.set_async_events(true);
-        exec.enable_html_chunk_recording();
 
-        let Ok(value) = exec.execute_fn(&route.handler).await else {
-            continue;
-        };
-        let response_headers = exec.take_response_headers();
-        let ValueKind::Response(response) = value.kind() else {
-            continue;
-        };
+        // Evaluate the handler once. Prefer the JIT-compiled native function:
+        // for heavy CPU routes it's ~50× faster than the tree-walk executor, so
+        // startup isn't dominated by *interpreting* the handler we already
+        // compiled. Fall back to the executor when there's no native fn (or it
+        // unexpectedly suspends — a prebuilt route must run to completion).
+        let jit_key = (route.handler.span.start, route.handler.span.end);
+        let jit_eval = jit_cache.and_then(|jc| jc.route_fns.get(&jit_key).map(|&p| (jc, p)));
 
-        let content_type = if response.content_type == "application/json" {
-            "application/json; charset=utf-8"
+        let (value, response_headers) = if let Some((jc, fn_ptr)) = jit_eval {
+            let mut jit_ctx = build_jit_context(
+                funcs.clone(),
+                flat_res.clone(),
+                flat_call.clone(),
+                std::iter::empty::<(String, String)>(),
+                std::iter::empty::<(String, String)>(),
+                Value::null(),
+                None,
+                jc.has_memo_fns,
+                jc.memo_fn_ptrs.clone(),
+                None,
+                jc.parallel_task_groups.clone(),
+                jc.compiled_queries.clone(),
+                Some(jc.clone()),
+            );
+            let raw = if route.handler.params.is_empty() {
+                unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
+            } else {
+                let args = [Value::null().to_bits()];
+                unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), 1) }
+            };
+            if raw == ryo_jit::JIT_SUSPENDED {
+                continue; // suspended (e.g. DB call) — not a prebuildable constant
+            }
+            let headers = std::mem::take(&mut jit_ctx.pending_headers);
+            (Value::from_bits(raw), headers)
         } else {
-            "text/plain; charset=utf-8"
+            let mut exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+            exec.define_module_bindings(&program.module_bindings);
+            for (rname, rval) in resource_values {
+                exec.env_set(rname, rval.clone());
+            }
+            exec.set_async_events(true);
+            exec.enable_html_chunk_recording();
+
+            let Ok(value) = exec.execute_fn(&route.handler).await else {
+                continue;
+            };
+            let response_headers = exec.take_response_headers();
+            (value, response_headers)
         };
-        let body = Bytes::from(response.body.to_string());
-        let content_type = hyper::header::HeaderValue::from_static(content_type);
+        // Serialize whatever the handler returned — an explicit `response(...)`,
+        // a bare map/list (→ JSON), a string, etc. — exactly like the live
+        // request path (`value_to_immediate`). Previously only explicit
+        // `Response` values were cached, so prebuilt routes that returned a map
+        // silently fell through to per-request execution.
+        let imm = response::value_to_immediate(value).await;
+        let body = Bytes::from(imm.body);
+        let content_type = hyper::header::HeaderValue::from_static(imm.content_type);
         let content_length = hyper::header::HeaderValue::from(body.len());
         let mut server = hyper::header::HeaderValue::from_static("ryo");
         let mut extra_headers = Vec::new();
+        if let Some(loc) = imm.location {
+            if let Ok(hv) = hyper::header::HeaderValue::from_str(&loc) {
+                extra_headers.push((hyper::header::LOCATION, hv));
+            }
+        }
         for (name, value) in response_headers {
             if let (Ok(header_name), Ok(header_value)) = (
                 hyper::header::HeaderName::from_bytes(name.as_bytes()),
@@ -212,7 +254,7 @@ async fn build_prebuilt_responses(
             method,
             route.path.clone(),
             PrebuiltResponse {
-                status: StatusCode::from_u16(response.status).unwrap_or(StatusCode::OK),
+                status: StatusCode::from_u16(imm.status).unwrap_or(StatusCode::OK),
                 body,
                 content_type,
                 content_length,
@@ -230,7 +272,7 @@ pub async fn build_prebuilt_response_specs(
     flat_res: Arc<[Option<ryo_core::varref::VarRef>]>,
     flat_call: Arc<[Option<usize>]>,
 ) -> Vec<PrebuiltResponseSpec> {
-    build_prebuilt_responses(program, funcs, flat_res, flat_call, &[], true)
+    build_prebuilt_responses(program, funcs, flat_res, flat_call, &[], true, None)
         .await
         .into_iter()
         .map(|(method, path, response)| prebuilt_response_to_spec(&method, &path, &response))
@@ -707,6 +749,7 @@ pub async fn serve(
         flat_call.clone(),
         &resource_values,
         false,
+        jit_cache.as_ref(),
     )
     .await;
     for (method, path, response) in startup_prebuilt {
@@ -2009,20 +2052,21 @@ pub async fn execute_route_for_test(
     if let Some(ref cache) = jit_cache {
         let key = (route.handler.span.start, route.handler.span.end);
         if let Some(&fn_ptr) = cache.route_fns.get(&key) {
-            let mut jit_ctx = build_jit_context(
-                funcs.clone(),
-                flat_res.clone(),
-                flat_call.clone(),
+            let no_cache: Option<std::sync::Arc<ryo_jit::JitCache>> = None;
+            let mut jit_ctx = acquire_jit_context(
+                &funcs,
+                &flat_res,
+                &flat_call,
                 path_params.iter().cloned(),
                 query_map.iter().map(|(k, v)| (k.clone(), v.clone())),
                 body_val.clone(),
                 server_state.clone(),
                 cache.has_memo_fns,
-                cache.memo_fn_ptrs.clone(),
+                &cache.memo_fn_ptrs,
                 None,
-                cache.parallel_task_groups.clone(),
-                cache.compiled_queries.clone(),
-                None,
+                &cache.parallel_task_groups,
+                &cache.compiled_queries,
+                &no_cache,
             );
             let raw = if route.handler.params.is_empty() {
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, std::ptr::null(), 0) }
@@ -2031,6 +2075,7 @@ pub async fn execute_route_for_test(
                 unsafe { fn_ptr(&mut jit_ctx as *mut _, args.as_ptr(), args.len() as u32) }
             };
             let result = Value::from_bits(raw);
+            release_jit_context(jit_ctx);
             return Ok((result, Vec::new(), Vec::new()));
         }
     }
