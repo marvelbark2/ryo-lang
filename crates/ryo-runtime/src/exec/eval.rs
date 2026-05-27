@@ -1371,18 +1371,30 @@ impl Executor {
                                     )
                                 })? as usize;
                                 if arg_vals[0].as_lazy_stream().is_some() {
-                                    let items = self
-                                        .materialize_pipeline(&arg_vals[0], &[], Some(n))
-                                        .await?;
-                                    return Ok(Value::list(items));
+                                    let existing = arg_vals[0].as_lazy_stream().unwrap();
+                                    let lazy_stream_def = LazyStreamDef {
+                                        source: existing.source.clone(),
+                                        ops: vec![LazyOp::Take(n)],
+                                    };
+
+                                    return Ok(Value::lazy_stream(lazy_stream_def));
                                 } else if arg_vals[0].as_stream().is_some() {
-                                    let items =
-                                        self.collect_stream_items(&arg_vals[0], Some(n)).await?;
-                                    return Ok(Value::list(items));
+                                    let existing = arg_vals[0].as_stream().unwrap();
+                                    let lazy_stream = LazyStreamDef {
+                                        source: Value::stream(existing.clone()),
+                                        ops: vec![LazyOp::Take(n)],
+                                    };
+
+                                    return Ok(Value::lazy_stream(lazy_stream));
                                 } else if arg_vals[0].as_list().is_some() {
                                     let list = arg_vals[0].as_list().unwrap().clone();
-                                    let taken: Vec<Value> = list.into_iter().take(n).collect();
-                                    return Ok(Value::list(taken));
+
+                                    let lazy_stream_def = LazyStreamDef {
+                                        source: Value::list(list),
+                                        ops: vec![LazyOp::Take(n)],
+                                    };
+
+                                    return Ok(Value::lazy_stream(lazy_stream_def));
                                 }
                             }
 

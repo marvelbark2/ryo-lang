@@ -1846,6 +1846,12 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "Expected ')' after parameters")?;
 
+        let return_type = if self.match_kind(&TokenKind::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+
         let body = self.parse_block()?;
         let span = Span::join(start, body.span);
 
@@ -1868,6 +1874,7 @@ impl Parser {
             span,
             name,
             params,
+            return_type,
             has_defer: crate::ast::block_has_defer(&body),
             body,
             local_count: 0,
@@ -5364,6 +5371,7 @@ impl Parser {
                 span: handler.body.span,
                 mutable: false,
                 name: pref.binding.clone(),
+                type_ann: None,
                 init: self.mk_expr(handler.body.span, ExprKind::Null),
             };
             handler.body.stmts.insert(0, stmt);
@@ -5463,6 +5471,7 @@ impl Parser {
                 span: body.span,
                 mutable: false,
                 name: param.clone(),
+                type_ann: None,
                 init: self.mk_expr(body.span, ExprKind::Null),
             };
             body.stmts.insert(0, stmt);
@@ -5476,6 +5485,7 @@ impl Parser {
                 span: body.span,
                 mutable: false,
                 name: param.clone(),
+                type_ann: None,
                 init: self.mk_expr(body.span, ExprKind::Null),
             };
             body.stmts.insert(0, stmt);
@@ -5488,6 +5498,7 @@ impl Parser {
             span: body.span,
             mutable: false,
             name: "headers".into(),
+            type_ann: None,
             init: self.mk_expr(body.span, ExprKind::Null),
         };
         body.stmts.insert(0, stmt);
@@ -5499,6 +5510,7 @@ impl Parser {
             span: body.span,
             mutable: false,
             name: "cookies".into(),
+            type_ann: None,
             init: self.mk_expr(body.span, ExprKind::Null),
         };
         body.stmts.insert(0, stmt);
@@ -5676,6 +5688,7 @@ impl Parser {
                 span: body.span,
                 mutable: false,
                 name: implicit_name.to_string(),
+                type_ann: None,
                 init: self.mk_expr(body.span, ExprKind::Null),
             };
             body.stmts.insert(0, stmt);
@@ -5692,6 +5705,7 @@ impl Parser {
                 span: body.span,
                 mutable: false,
                 name: p.name.clone(),
+                type_ann: None,
                 init: self.mk_expr(body.span, ExprKind::Null),
             };
             body.stmts.insert(0, stmt);
@@ -5739,6 +5753,7 @@ impl Parser {
             span: body.span,
             mutable: false,
             name: "req".to_string(),
+            type_ann: None,
             init: self.mk_expr(body.span, ExprKind::Null),
         };
         body.stmts.insert(0, stmt);
@@ -6106,6 +6121,11 @@ impl Parser {
     fn parse_mut_decl(&mut self) -> Result<Stmt, ParseError> {
         let start = self.next().span;
         let (_, name) = self.expect_ident()?;
+        let type_ann = if self.match_kind(&TokenKind::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
         self.expect(&TokenKind::Eq, "Expected '=' in mut")?;
         let init = self.parse_expr(0)?;
         self.consume_opt_semi();
@@ -6114,12 +6134,18 @@ impl Parser {
             span: Span::join(start, self.prev().span),
             mutable: true,
             name,
+            type_ann,
             init,
         })
     }
     fn parse_decl(&mut self) -> Result<Stmt, ParseError> {
         let start = self.next().span;
         let (_, name) = self.expect_ident()?;
+        let type_ann = if self.match_kind(&TokenKind::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
         self.expect(&TokenKind::Eq, "Expected '=' in let")?;
         let init = self.parse_expr(0)?;
         self.consume_opt_semi();
@@ -6128,6 +6154,7 @@ impl Parser {
             span: Span::join(start, self.prev().span),
             mutable: false,
             name,
+            type_ann,
             init,
         })
     }

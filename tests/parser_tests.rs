@@ -495,6 +495,26 @@ fn parse_mut_statement() {
 }
 
 #[test]
+fn parse_mut_statement_with_type_annotation() {
+    let prog = parse_ok(r#"server { get "/x" { mut x:num = 0; return json({ x: x }) } }"#);
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    assert!(matches!(&stmts[0], Stmt::Let { name, mutable, type_ann: Some(TypeAnnotation::Num), .. } if name == "x" && *mutable));
+}
+
+#[test]
+fn parse_let_statement_with_type_annotation() {
+    let prog = parse_ok(r#"server { get "/x" { let x:int = 0; return json({ x: x }) } }"#);
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    assert!(matches!(&stmts[0], Stmt::Let { name, mutable, type_ann: Some(TypeAnnotation::Int), .. } if name == "x" && !*mutable));
+}
+
+#[test]
+fn parse_function_return_type_annotation() {
+    let prog = parse_ok(r#"fn answer(): int { return 42 } server { get "/x" { return answer() } }"#);
+    assert!(matches!(prog.functions[0].return_type, Some(TypeAnnotation::Int)));
+}
+
+#[test]
 fn parse_return_statement() {
     let prog = parse_ok(r#"server { get "/x" { return text("ok") } }"#);
     let stmts = &prog.server.routes[0].handler.body.stmts;

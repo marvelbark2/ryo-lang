@@ -252,6 +252,12 @@ impl Executor {
                     LazyOp::Each(lambda) => {
                         self.call_lambda(lambda, &[current.clone()]).await?;
                     }
+
+                    LazyOp::Take(n) => {
+                        if result.len() >= *n {
+                            break 'outer;
+                        }
+                    }
                     LazyOp::SplitByte(_) => {
                         // Source-level op; pass through unchanged.
                     }
@@ -1016,6 +1022,16 @@ impl Executor {
                         return Ok(());
                     }
                 }
+
+                LazyOp::Take(n) => {
+                    let n = *n as f64;
+                    if !n.is_finite() || n <= 0.0 {
+                        return Ok(());
+                    }
+                    if (*produced as f64) >= n {
+                        return Ok(());
+                    }
+                }
                 LazyOp::Each(lambda) => {
                     self.call_lambda(lambda, &[current.clone()]).await?;
                 }
@@ -1057,6 +1073,19 @@ impl Executor {
                 }
                 LazyOp::Each(lambda) => {
                     self.call_lambda(lambda, &[current.clone()]).await?;
+                }
+
+                LazyOp::Take(n) => {
+                    let n = *n as f64;
+                    if !n.is_finite() || n <= 0.0 {
+                        return Ok(());
+                    }
+                    let count = acc.as_number().ok_or_else(|| {
+                        RuntimeControl::Error("Accumulator must be a number for take()".into())
+                    })?;
+                    if count >= n {
+                        return Ok(());
+                    }
                 }
                 LazyOp::SplitByte(_) => {}
             }
@@ -1334,6 +1363,16 @@ impl Executor {
                 }
                 LazyOp::Each(lambda) => {
                     self.call_lambda(lambda, &[current.clone()]).await?;
+                }
+
+                LazyOp::Take(n) => {
+                    let n = *n as f64;
+                    if !n.is_finite() || n <= 0.0 {
+                        return Ok(());
+                    }
+                    if (*produced as f64) >= n {
+                        return Ok(());
+                    }
                 }
                 LazyOp::SplitByte(_) => {}
             }
@@ -2041,6 +2080,18 @@ impl Executor {
                                 }
                                 LazyOp::Each(lambda) => {
                                     self.call_lambda(lambda, &[current.clone()]).await?;
+                                }
+
+                                LazyOp::Take(n) => {
+                                    let n = *n as f64;
+                                    if !n.is_finite() || n <= 0.0 {
+                                        pass = false;
+                                        break;
+                                    }
+                                    if (items.len() as f64) >= n {
+                                        pass = false;
+                                        break;
+                                    }
                                 }
                                 LazyOp::SplitByte(_) => {}
                             }

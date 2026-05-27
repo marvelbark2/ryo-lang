@@ -3889,6 +3889,7 @@ dependencies = [
  "ryo-core",
  "serde",
  "serde_json",
+ "smallvec",
  "tempfile",
  "tokio",
 ]

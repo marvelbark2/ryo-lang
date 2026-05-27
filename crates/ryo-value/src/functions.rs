@@ -32,6 +32,7 @@ pub struct FunctionRegistry {
     pub jit_blocked: HashSet<usize>,
     /// `true` if any function in the registry is memoized — gates memo_cache alloc.
     pub has_memo_fns: bool,
+    fn_return_types: Vec<Option<TypeAnnotation>>,
     /// Per-function: `true` if the function has any typed parameter annotations.
     /// Used to skip the type-check loop for common untyped functions.
     typed_params: Vec<bool>,
@@ -107,6 +108,10 @@ impl FunctionRegistry {
         self.typed_params.get(idx).copied().unwrap_or(false)
     }
 
+    pub fn fn_return_type(&self, idx: usize) -> Option<&TypeAnnotation> {
+        self.fn_return_types.get(idx).and_then(|rt| rt.as_ref())
+    }
+
     /// Returns `true` if the function at `idx` contains any `defer` statement.
     #[inline(always)]
     pub fn has_defer(&self, idx: usize) -> bool {
@@ -175,6 +180,7 @@ pub fn build_registry_with_jit_blocked(
             span: m.span,
             name: mangled.clone(),
             params,
+            return_type: None,
             has_defer: ryo_compiler::ast::block_has_defer(&m.body),
             body: m.body.clone(),
             local_count: m.local_count,
@@ -239,6 +245,9 @@ pub fn build_registry_with_jit_blocked(
 
     let has_memo_fns = funcs.iter().any(|f| f.memo);
 
+    let fn_return_types: Vec<Option<TypeAnnotation>> =
+        funcs.iter().map(|f| f.return_type.clone()).collect();
+
     let typed_params: Vec<bool> = funcs
         .iter()
         .map(|f| f.params.iter().any(|p| p.type_ann.is_some()))
@@ -279,6 +288,7 @@ pub fn build_registry_with_jit_blocked(
         blocking,
         jit_blocked,
         has_memo_fns,
+        fn_return_types,
         typed_params,
         has_defer,
         sync_eligible,

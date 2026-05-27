@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ryo_compiler::ast::*;
 use ryo_value::control::RuntimeControl;
-use ryo_value::value::Value;
+use ryo_value::value::{Value, check_type};
 
 use super::helpers::{
     format_sse_frame, is_async_discard_pattern, send_key_to_string, truthy, value_to_send,
@@ -14,29 +14,22 @@ impl Executor {
         for stmt in &block.stmts {
             // Fast-path: inline common stmts to avoid async_recursion box per call.
             match stmt {
-                Stmt::Break { .. } => return Err(RuntimeControl::Break),
-                Stmt::Continue { .. } => return Err(RuntimeControl::Continue),
-                Stmt::Return { value, .. } => {
-                    let val = match self.eval_simple(value) {
-                        Some(v) => v,
-                        None => self.eval_expr(value).await?,
-                    };
-                    return Err(RuntimeControl::Return(val));
-                }
-                // Fast-path: only when NOT an async(source, fn) discard call.
-                // Async-discard expressions fall to the `_` arm → execute_stmt
-                // which calls try_execute_discard_async_expr correctly.
-                // This guard keeps ONE .await in this arm, keeping the state machine small.
-                Stmt::Expr { expr, .. } if !is_async_discard_pattern(expr) => {
-                    if self.eval_simple(expr).is_none() {
-                        self.eval_expr(expr).await?;
-                    }
-                }
-                Stmt::Let { id, name, init, .. } if self.injected_bindings.is_empty() => {
+                Stmt::Let {
+                    id,
+                    name,
+                    type_ann,
+                    init,
+                    ..
+                } if self.injected_bindings.is_empty() => {
                     let val = match self.eval_simple(init) {
                         Some(v) => v,
                         None => self.eval_expr(init).await?,
                     };
+                    if let Some(type_ann) = type_ann
+                        && let Err(e) = check_type(&val, type_ann, name)
+                    {
+                        return Err(RuntimeControl::Error(e));
+                    }
                     let sid = id.0 as usize;
                     if sid < self.resolutions.len()
                         && let Some(VarRef::Local(slot)) = self.resolutions[sid]
@@ -83,11 +76,22 @@ impl Executor {
                         self.eval_expr(expr).await?;
                     }
                 }
-                Stmt::Let { id, name, init, .. } if self.injected_bindings.is_empty() => {
+                Stmt::Let {
+                    id,
+                    name,
+                    type_ann,
+                    init,
+                    ..
+                } if self.injected_bindings.is_empty() => {
                     let val = match self.eval_simple(init) {
                         Some(v) => v,
                         None => self.eval_expr(init).await?,
                     };
+                    if let Some(type_ann) = type_ann
+                        && let Err(e) = check_type(&val, type_ann, name)
+                    {
+                        return Err(RuntimeControl::Error(e));
+                    }
                     let sid = id.0 as usize;
                     if sid < self.resolutions.len()
                         && let Some(VarRef::Local(slot)) = self.resolutions[sid]
@@ -144,9 +148,13 @@ impl Executor {
     pub(super) async fn execute_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeControl> {
         self.check_cancelled()?;
         match stmt {
-            Stmt::Let { id, name, init, .. } => {
-                // If this is a parser-injected path-param placeholder (`let id = null`),
-                // use the real extracted value instead of evaluating the null init.
+            Stmt::Let {
+                id,
+                name,
+                type_ann,
+                init,
+                ..
+            } => {
                 let val = if let Some(injected) = self.injected_bindings.remove(name.as_str()) {
                     injected
                 } else {
@@ -155,7 +163,11 @@ impl Executor {
                         None => self.eval_expr(init).await?,
                     }
                 };
-                // FAST PATH: write to local slot if resolved inside a call frame
+                if let Some(type_ann) = type_ann
+                    && let Err(e) = check_type(&val, type_ann, name)
+                {
+                    return Err(RuntimeControl::Error(e));
+                }
                 let sid = id.0 as usize;
                 if sid < self.resolutions.len()
                     && let Some(VarRef::Local(slot)) = self.resolutions[sid]
@@ -164,7 +176,6 @@ impl Executor {
                     self.locals_slab[frame.base + slot as usize] = val;
                     return Ok(());
                 }
-                // fallback: env (top-level or no frame)
                 self.env.define(name.clone(), val);
                 Ok(())
             }

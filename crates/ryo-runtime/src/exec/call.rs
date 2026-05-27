@@ -258,7 +258,13 @@ impl Executor {
                     );
                     self.exec_trace_depth = self.exec_trace_depth.saturating_sub(1);
                 }
-                return Ok(Value::from_bits(raw));
+                let value = Value::from_bits(raw);
+                if let Some(return_type) = self.funcs.fn_return_type(fn_idx)
+                    && let Err(e) = ryo_value::value::check_type(&value, return_type, "return")
+                {
+                    return Err(RuntimeControl::Error(e));
+                }
+                return Ok(value);
             }
         }
 
@@ -346,6 +352,11 @@ impl Executor {
                 }
                 self.frames.pop();
                 self.locals_slab.truncate(base);
+                if let Some(return_type) = self.funcs.fn_return_type(fn_idx)
+                    && let Err(e) = ryo_value::value::check_type(&v, return_type, "return")
+                {
+                    return Err(RuntimeControl::Error(e));
+                }
                 return Ok(v);
             }
         }
@@ -377,6 +388,12 @@ impl Executor {
             Err(RuntimeControl::Return(v)) => v,
             Err(other) => return Err(other),
         };
+
+        if let Some(return_type) = self.funcs.fn_return_type(fn_idx)
+            && let Err(e) = ryo_value::value::check_type(&value, return_type, "return")
+        {
+            return Err(RuntimeControl::Error(e));
+        }
 
         if is_memo {
             self.memo_cache[fn_idx].insert(memo_key.unwrap(), value.clone());

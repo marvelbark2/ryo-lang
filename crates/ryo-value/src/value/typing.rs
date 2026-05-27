@@ -25,13 +25,7 @@ pub fn check_type(
                 false
             }
         }
-        TypeAnnotation::Float => {
-            if let Some(n) = val.as_number() {
-                n.fract() != 0.0
-            } else {
-                false
-            }
-        }
+        TypeAnnotation::Float => val.as_number().is_some(),
         TypeAnnotation::Num => val.as_number().is_some(),
         TypeAnnotation::Bytes => val.as_bytes_buf().is_some(),
         TypeAnnotation::Array(inner) => {

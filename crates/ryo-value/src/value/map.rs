@@ -1,4 +1,5 @@
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -114,22 +115,24 @@ impl Hash for MapValueKey {
 
 const MAX_MAP_POOL: usize = 64;
 const MAX_SMALL_VEC_POOL: usize = 128;
-const SMALL_MAP_MAX: usize = 8;
+pub const SMALL_MAP_MAX: usize = 8;
 
 thread_local! {
     static MAP_POOL: std::cell::RefCell<Vec<FxHashMap<MapValueKey, Value>>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static SMALL_VEC_POOL: std::cell::RefCell<Vec<Vec<(MapValueKey, Value)>>> =
+    static SMALL_VEC_POOL: std::cell::RefCell<Vec<SmallVec<[(MapValueKey, Value); SMALL_MAP_MAX]>>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[inline]
 pub(crate) fn take_pooled_map() -> FxHashMap<MapValueKey, Value> {
-    MAP_POOL.with(|pool| pool.borrow_mut().pop()).unwrap_or_default()
+    MAP_POOL
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default()
 }
 
 #[inline]
-pub(crate) fn take_pooled_small_vec() -> Vec<(MapValueKey, Value)> {
+pub(crate) fn take_pooled_small_vec() -> SmallVec<[(MapValueKey, Value); SMALL_MAP_MAX]> {
     SMALL_VEC_POOL
         .with(|pool| pool.borrow_mut().pop())
         .unwrap_or_default()
@@ -140,14 +143,14 @@ pub(crate) fn take_pooled_small_vec() -> Vec<(MapValueKey, Value)> {
 /// for the common 3-field response maps.
 #[derive(Debug)]
 pub enum RyoMap {
-    Small(Vec<(MapValueKey, Value)>),
+    Small(SmallVec<[(MapValueKey, Value); SMALL_MAP_MAX]>),
     Large(FxHashMap<MapValueKey, Value>),
 }
 
 impl RyoMap {
     #[inline]
     pub fn new() -> Self {
-        RyoMap::Small(Vec::new())
+        RyoMap::Small(SmallVec::new())
     }
 
     #[inline]
@@ -287,8 +290,10 @@ impl RyoMap {
         match self {
             RyoMap::Small(v) => {
                 if v.len() + additional > SMALL_MAP_MAX {
-                    let mut map =
-                        FxHashMap::with_capacity_and_hasher(v.len() + additional, Default::default());
+                    let mut map = FxHashMap::with_capacity_and_hasher(
+                        v.len() + additional,
+                        Default::default(),
+                    );
                     for (k, val) in v.drain(..) {
                         map.insert(k, val);
                     }
@@ -471,7 +476,7 @@ impl<'a> Iterator for RyoMapIter<'a> {
 }
 
 pub enum RyoMapIntoIter {
-    Small(std::vec::IntoIter<(MapValueKey, Value)>),
+    Small(smallvec::IntoIter<[(MapValueKey, Value); SMALL_MAP_MAX]>),
     Large(std::collections::hash_map::IntoIter<MapValueKey, Value>),
 }
 

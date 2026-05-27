@@ -35,7 +35,7 @@ server {
     x = on_launch()
   }
   get "/" {
-    let name = "Ryo"
+    mut name: str = "Ryo"
 
     let n_env = secret("TEST_ENV")
 

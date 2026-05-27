@@ -1062,6 +1062,104 @@ fn typed_param_bytes_rejects_string() {
 }
 
 #[test]
+fn let_type_annotation_accepts_matching_value() {
+    let val = exec_route(
+        r#"
+        server {
+            get "/" {
+                let x: int = 1
+                return json({ x: x })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"x\":1"));
+}
+
+#[test]
+fn let_type_annotation_rejects_mismatch() {
+    let result = exec_route(
+        r#"
+        server {
+            get "/" {
+                let x: int = "oops"
+                return text("ok")
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn fn_return_type_annotation_accepts_matching_value() {
+    let val = exec_route(
+        r#"
+        fn id(n: int): int { return n }
+        server {
+            get "/" {
+                return json({ value: id(7) })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"value\":7"));
+}
+
+#[test]
+fn fn_return_type_annotation_rejects_mismatch() {
+    let result = exec_route(
+        r#"
+        fn bad(): int { return "wrong" }
+        server {
+            get "/" {
+                return bad()
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn fn_return_float_accepts_whole_number() {
+    let val = exec_route(
+        r#"
+        fn val(): float { return 2 }
+        server {
+            get "/" {
+                return json({ value: val() })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"value\":2"));
+}
+
+#[test]
 fn execute_route_typed_body_coerces_scalar_fields() {
     let mut payload = std::collections::HashMap::new();
     payload.insert(std::sync::Arc::<str>::from("name"), Value::str("Ada"));

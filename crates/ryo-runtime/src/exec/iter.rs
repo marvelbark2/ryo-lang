@@ -1009,6 +1009,19 @@ impl Executor {
                 LazyOp::Each(lambda) => {
                     self.call_lambda(lambda, &[current.clone()]).await?;
                 }
+
+                LazyOp::Take(n) => {
+                    if let Some(num) = current.as_number() {
+                        if num.is_nan() || num < 0.0 || num >= *n as f64 {
+                            return Ok(None);
+                        }
+                    } else {
+                        return Err(RuntimeControl::Error(
+                            "Take operator requires numeric stream items".into(),
+                        ));
+                    }
+                }
+
                 LazyOp::SplitByte(_) => {
                     // SplitByte is a source-level op consumed in the for-in driver.
                     // It should never appear as a per-item op; pass through unchanged.

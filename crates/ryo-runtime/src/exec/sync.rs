@@ -3,6 +3,7 @@ use std::sync::Arc;
 use ryo_compiler::ast::{Block, Expr, ExprKind, MapKey, Stmt};
 
 use super::{CallFrame, Executor, RuntimeControl, RyoMap, Value, VarRef};
+use ryo_value::value::check_type;
 
 impl Executor {
     /// sync builtin (Range, Json, Math, etc.) and all arguments are "simple".
@@ -115,8 +116,19 @@ impl Executor {
 
         for s in init {
             match s {
-                Stmt::Let { id, name, init, .. } if self.injected_bindings.is_empty() => {
+                Stmt::Let {
+                    id,
+                    name,
+                    type_ann,
+                    init,
+                    ..
+                } if self.injected_bindings.is_empty() => {
                     let val = self.eval_simple(init)?;
+                    if let Some(type_ann) = type_ann
+                        && check_type(&val, type_ann, name).is_err()
+                    {
+                        return None;
+                    }
                     let sid = id.0 as usize;
                     if sid < self.resolutions.len()
                         && let Some(VarRef::Local(slot)) = self.resolutions[sid]

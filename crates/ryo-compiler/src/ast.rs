@@ -338,6 +338,7 @@ pub struct FnDecl {
     pub span: Span,
     pub name: String,
     pub params: Vec<Param>,
+    pub return_type: Option<TypeAnnotation>,
     pub body: Block,
     pub local_count: u16,
     pub memo: bool,
@@ -1360,6 +1361,7 @@ pub enum Stmt {
         span: Span,
         mutable: bool,
         name: String,
+        type_ann: Option<TypeAnnotation>,
         init: Expr,
     },
     Return {
@@ -1581,7 +1583,7 @@ pub enum ExprKind {
 
     Unary(UnOp, Box<Expr>),
     Binary(Box<Expr>, BinOp, Box<Expr>),
-    Assign(String, Box<Expr>),
+    Assign(String, Box<Expr>), // x = expr only
 
     Coalesce(Box<Expr>, Box<Expr>),
     Catch(Box<Expr>, CatchHandler),

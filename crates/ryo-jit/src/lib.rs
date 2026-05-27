@@ -573,9 +573,9 @@ impl JitCache {
                         }
                     }
                 }
-                Err(JitError::Unsupported(ref msg)) => {
+                Err(JitError::Unsupported(ref _msg)) => {
                     #[cfg(debug_assertions)]
-                    eprintln!("[JIT] route {}: define_fn_body bail: {msg}", route.path);
+                    eprintln!("[JIT] route {}: define_fn_body bail: {_msg}", route.path);
                     continue;
                 }
                 Err(e) => return Err(e),

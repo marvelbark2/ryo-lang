@@ -963,6 +963,7 @@ mod tests {
                     span: dummy_span(),
                     mutable: false,
                     name: "x".to_string(),
+                    type_ann: None,
                     init: num_expr(5.0),
                 },
                 Stmt::Expr {

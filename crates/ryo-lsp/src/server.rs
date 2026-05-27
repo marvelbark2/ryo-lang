@@ -676,6 +676,7 @@ fn analyze(src: &str) -> Analysis {
                             span: imp.span,
                             name: name.clone(),
                             params: vec![],
+                            return_type: None,
                             has_defer: false,
                             body: ast::Block {
                                 span: imp.span,

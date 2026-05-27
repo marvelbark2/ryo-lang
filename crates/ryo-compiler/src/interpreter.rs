@@ -507,6 +507,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 mutable: _,
                 name,
                 init,
+                ..
             } => {
                 // Check if the init value violates data-only rules before walking
                 self.pass.on_let_init(*span, name, init)?;

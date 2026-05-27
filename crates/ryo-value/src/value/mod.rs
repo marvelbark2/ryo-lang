@@ -1,4 +1,5 @@
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -6,6 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::gc;
+use crate::value::map::SMALL_MAP_MAX;
 
 mod arena;
 mod bytes;
@@ -295,7 +297,7 @@ impl Value {
     /// Take a recycled small-map `Vec` from the thread-local pool.
     /// Falls back to a new empty Vec when the pool is empty.
     #[inline]
-    pub fn take_pooled_small_vec() -> Vec<(MapValueKey, Value)> {
+    pub fn take_pooled_small_vec() -> SmallVec<[(MapValueKey, Value); SMALL_MAP_MAX]> {
         map::take_pooled_small_vec()
     }
 
