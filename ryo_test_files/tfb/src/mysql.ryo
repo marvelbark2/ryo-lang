@@ -5,7 +5,7 @@ config database {
   url: "mysql://benchmarkdbuser:benchmarkdbpass@localhost:3306/hello_world"
 
   pool {
-    max: 1024
+    max: 64
   }
 }
 
