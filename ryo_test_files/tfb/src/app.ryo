@@ -6,7 +6,7 @@ config database {
 }
 
 database {
-  url: "orm_test.db"
+  url: "./orm_test.db"
 }
 
 struct World {

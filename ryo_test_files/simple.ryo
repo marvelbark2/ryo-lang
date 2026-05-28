@@ -48,9 +48,11 @@ server {
     let y = { x: 10 }
     change_y(y)
 
-    for i in y {
-      print(i)
-    }
+    let first: float = 0.1
+    let second: float = 0.2
+    let result: float = first * second
+
+    print(result)
     return json({ y: y })
   }
 
