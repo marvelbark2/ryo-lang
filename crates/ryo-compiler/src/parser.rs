@@ -54,6 +54,11 @@ pub struct Parser {
     middleware_names: HashSet<String>,
     provider_names: HashSet<String>,
     store_names: HashSet<String>,
+    /// When true, a `{` following an ORM fetch call must NOT be parsed as a
+    /// GraphQL fetch-block selection set (spec §5) — the brace belongs to an
+    /// enclosing `if`/`while`/`for`/`match`/`trace` body. Mirrors Rust's
+    /// struct-literal restriction in condition position.
+    no_fetch_block: bool,
 }
 
 impl Parser {
@@ -69,7 +74,19 @@ impl Parser {
             middleware_names: HashSet::new(),
             provider_names: HashSet::new(),
             store_names: HashSet::new(),
+            no_fetch_block: false,
         }
+    }
+
+    /// Parse an expression with fetch-block selection sets suppressed — used for
+    /// the condition/scrutinee position of `if`/`while`/`for-in`/`match`/`trace`,
+    /// where a trailing `{` opens the construct's body, not a selection set.
+    fn parse_cond_expr(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
+        let prev = self.no_fetch_block;
+        self.no_fetch_block = true;
+        let result = self.parse_expr(min_bp);
+        self.no_fetch_block = prev;
+        result
     }
 
     /// Return the current expression-ID counter (one past the highest allocated ID).
@@ -1365,6 +1382,7 @@ impl Parser {
         let mut table = String::new();
         let mut field_meta: HashMap<String, FieldMeta> = HashMap::new();
         let mut relations: Vec<RelationDecl> = Vec::new();
+        let mut cache: Option<CacheBlock> = None;
 
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             // `table "name"` directive
@@ -1372,6 +1390,14 @@ impl Parser {
                 self.next(); // consume "table"
                 let (_, t) = self.expect_string()?;
                 table = t;
+                self.consume_opt_semi();
+                continue;
+            }
+
+            // `cache { ttl 5m, write evict }` directive (relational cache, §4)
+            if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "cache") {
+                self.next(); // consume "cache"
+                cache = Some(self.parse_model_cache_block()?);
                 self.consume_opt_semi();
                 continue;
             }
@@ -1464,7 +1490,77 @@ impl Parser {
             table,
             field_meta,
             relations,
+            cache,
         })
+    }
+
+    /// Parse the `cache { ttl 5m, write refresh|evict }` block inside a model.
+    fn parse_model_cache_block(&mut self) -> Result<CacheBlock, ParseError> {
+        self.expect(&TokenKind::LBrace, "Expected '{' after 'cache'")?;
+        let mut cb = CacheBlock::default();
+
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let key = match &self.peek().kind {
+                TokenKind::Ident(s) => s.clone(),
+                _ => {
+                    return Err(
+                        self.error("Expected a cache option (ttl, write, track) in cache block")
+                    );
+                }
+            };
+            self.next(); // consume option name
+
+            match key.as_str() {
+                "ttl" => match &self.peek().kind {
+                    TokenKind::Duration(v, unit) => {
+                        let (v, unit) = (*v, unit.clone());
+                        self.next();
+                        cb.ttl_ms = Some(duration_to_ms(v, &unit));
+                    }
+                    _ => return Err(self.error("Expected a duration after 'ttl' (e.g. `ttl 5m`)")),
+                },
+                "write" => {
+                    let (_, mode) = self.expect_ident()?;
+                    cb.write = match mode.as_str() {
+                        "refresh" => CacheWrite::Refresh,
+                        "evict" => CacheWrite::Evict,
+                        other => {
+                            return Err(self.error(&format!(
+                                "Unknown cache write strategy '{other}' (expected refresh or evict)"
+                            )));
+                        }
+                    };
+                }
+                "track" => {
+                    let (_, mode) = self.expect_ident()?;
+                    cb.track = match mode.as_str() {
+                        "auto" => CacheTrack::Auto,
+                        "hook" => CacheTrack::Hook,
+                        "trigger" => CacheTrack::Trigger,
+                        "off" => CacheTrack::Off,
+                        other => {
+                            return Err(self.error(&format!(
+                                "Unknown cache track mode '{other}' (expected auto, hook, trigger, off)"
+                            )));
+                        }
+                    };
+                }
+                other => {
+                    return Err(self.error(&format!(
+                        "Unknown cache option '{other}' (expected ttl, write, track)"
+                    )));
+                }
+            }
+
+            // Options may be separated by `,` or a newline/`;`.
+            if self.check(&TokenKind::Comma) {
+                self.next();
+            }
+            self.consume_opt_semi();
+        }
+
+        self.expect(&TokenKind::RBrace, "Expected '}' to close cache block")?;
+        Ok(cb)
     }
 
     /// Parse the top-level `database { url: expr [max_connections: expr] }` block.
@@ -6210,7 +6306,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "Expected ')' after if condition")?;
             e
         } else {
-            self.parse_expr(0)?
+            self.parse_cond_expr(0)?
         };
 
         let then_ = self.parse_block()?; // e.g. parses: { ... }
@@ -6488,7 +6584,7 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::KwIn, "Expected 'in' in for loop")?;
-        let iterable = self.parse_expr(0)?;
+        let iterable = self.parse_cond_expr(0)?;
         let body = self.parse_block()?;
 
         Ok(Stmt::ForIn {
@@ -6508,7 +6604,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "Expected ')' after while condition")?;
             e
         } else {
-            self.parse_expr(0)?
+            self.parse_cond_expr(0)?
         };
 
         let body = self.parse_block()?;
@@ -6554,6 +6650,16 @@ impl Parser {
                             Span::join(call_span_start, end),
                             ExprKind::Call(Box::new(left), args),
                         );
+                        // GraphQL fetch block: `Type.find(pk) { sel }` /
+                        // `Type.all(args) { sel }` (spec §5). Only attaches to an
+                        // ORM fetch verb, and never when a `{` opens an enclosing
+                        // control-flow body (`no_fetch_block`).
+                        if !self.no_fetch_block
+                            && self.check(&TokenKind::LBrace)
+                            && Self::is_fetch_call(&left)
+                        {
+                            left = self.parse_fetch_block(left)?;
+                        }
                         continue;
                     }
                     PostfixKind::Member => {
@@ -6796,7 +6902,7 @@ impl Parser {
     }
 
     fn parse_match_expr(&mut self, start: Span) -> Result<Expr, ParseError> {
-        let value = self.parse_expr(0)?;
+        let value = self.parse_cond_expr(0)?;
         self.expect(&TokenKind::LBrace, "Expected '{' after match value")?;
 
         let mut arms = Vec::new();
@@ -6822,6 +6928,89 @@ impl Parser {
                 arms,
             },
         ))
+    }
+
+    /// True when `expr` is a call to an ORM fetch entry point — the only calls a
+    /// GraphQL selection set (spec §5) may follow: `Type.find(...)`,
+    /// `Type.all(...)`, `Type.first(...)`, `Type.get(...)`, or a query-builder
+    /// terminal of the same name.
+    fn is_fetch_call(expr: &Expr) -> bool {
+        if let ExprKind::Call(callee, _) = &expr.kind
+            && let ExprKind::Member(_, name) = &callee.kind
+        {
+            matches!(name.as_str(), "find" | "all" | "first" | "get")
+        } else {
+            false
+        }
+    }
+
+    /// Parse a fetch-block selection set attached to a fetch call, producing a
+    /// `Fetch` expression (spec §5). Assumes the next token is `{`.
+    fn parse_fetch_block(&mut self, base: Expr) -> Result<Expr, ParseError> {
+        let start = span_of(&base);
+        self.expect(&TokenKind::LBrace, "Expected '{' to open fetch selection")?;
+        // Inside a selection set, nested selections and field arguments may again
+        // contain `{`, so the control-flow guard is lifted for the body.
+        let prev = self.no_fetch_block;
+        self.no_fetch_block = false;
+        let selection = self.parse_selection_set()?;
+        let end = self
+            .expect(&TokenKind::RBrace, "Expected '}' to close fetch selection")?
+            .span;
+        self.no_fetch_block = prev;
+        Ok(self.mk_expr(
+            Span::join(start, end),
+            ExprKind::Fetch {
+                base: Box::new(base),
+                selection,
+            },
+        ))
+    }
+
+    /// Parse the comma/whitespace-separated fields between `{` and `}`:
+    /// `alias: name(args) { nested }`, where alias, args and nested are optional.
+    fn parse_selection_set(&mut self) -> Result<Vec<FieldSel>, ParseError> {
+        let mut fields = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // `name` or `alias: name`
+            let (_, first) = self.expect_ident()?;
+            let (alias, name) = if self.match_kind(&TokenKind::Colon) {
+                let (_, real) = self.expect_ident()?;
+                (Some(first), real)
+            } else {
+                (None, first)
+            };
+
+            // optional `(arg: value, ...)`
+            let args = if self.match_kind(&TokenKind::LParen) {
+                let a = self.parse_arg_list(TokenKind::RParen)?;
+                self.expect(&TokenKind::RParen, "Expected ')' after fetch field arguments")?;
+                a
+            } else {
+                Vec::new()
+            };
+
+            // optional nested `{ ... }`
+            let selection = if self.check(&TokenKind::LBrace) {
+                self.expect(&TokenKind::LBrace, "Expected '{'")?;
+                let s = self.parse_selection_set()?;
+                self.expect(&TokenKind::RBrace, "Expected '}' to close nested selection")?;
+                s
+            } else {
+                Vec::new()
+            };
+
+            fields.push(FieldSel {
+                alias,
+                name,
+                args,
+                selection,
+            });
+
+            // Fields are separated by an optional comma (GraphQL allows none).
+            self.match_kind(&TokenKind::Comma);
+        }
+        Ok(fields)
     }
 
     fn parse_str_expr(&mut self, start: Span, s: String) -> Result<Expr, ParseError> {
@@ -7054,7 +7243,7 @@ impl Parser {
                     Ok(self.mk_expr(t.span, ExprKind::Ident("trace".to_string())))
                 } else {
                     // trace "Name" { body } → trace block (lexically-scoped span)
-                    let name = self.parse_expr(0)?;
+                    let name = self.parse_cond_expr(0)?;
                     self.expect(&TokenKind::LBrace, "Expected '{' after trace block name")?;
                     let mut stmts = Vec::new();
                     while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -7806,6 +7995,11 @@ impl Parser {
     fn parse_arg_list(&mut self, terminator: TokenKind) -> Result<Vec<Arg>, ParseError> {
         let mut args: Vec<Arg> = Vec::new();
         let mut seen_named = false;
+        // Inside a bracketed argument list a trailing `{` cannot be a control-flow
+        // body, so fetch-block selections are allowed even within a condition.
+        // (Parse errors abort compilation, so restoring only on success is fine.)
+        let prev_no_fetch = self.no_fetch_block;
+        self.no_fetch_block = false;
         if !self.check(&terminator) {
             loop {
                 // Named arg: lookahead is `Ident ':'`
@@ -7834,6 +8028,7 @@ impl Parser {
                 break;
             }
         }
+        self.no_fetch_block = prev_no_fetch;
         Ok(args)
     }
 

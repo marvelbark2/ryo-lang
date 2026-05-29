@@ -8,7 +8,7 @@ use ryo_value::protocol::{
     CacheDriver, ConfigKind, DatabaseDriver, DatabaseMethod, MailMethod, MetricKind, QueueDriver,
     StorageDriver, TelemetryLogLevel, TelemetryTraceMethod, WsSocketMethod,
 };
-use ryo_value::value::{ResourceKind, Value};
+use ryo_value::value::{RcStr, ResourceDef, ResourceKind, Value};
 
 use super::Executor;
 use super::helpers::{dispatch_duration_method, dispatch_duration_ns_method, map_key_to_string};
@@ -157,6 +157,7 @@ impl Executor {
                 "limit" => "__orm_qb_limit",
                 "offset" => "__orm_qb_offset",
                 "with_" | "with" => "__orm_qb_with",
+                "ttl" => "__orm_qb_ttl",
                 "fetch" | "all" => "__orm_qb_fetch",
                 "cursor" => "__orm_qb_cursor",
                 "first" => "__orm_qb_first",
@@ -576,14 +577,18 @@ impl Executor {
                                 )
                             })?;
                         let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-                        return ryo_db::sqlite::tx_execute(res, &sql, &params)
+                        let out = ryo_db::sqlite::tx_execute(res, &sql, &params)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_record_write(res, &sql);
+                        return Ok(out);
                     }
                     "commit" => {
-                        return ryo_db::sqlite::tx_commit(res)
+                        let out = ryo_db::sqlite::tx_commit(res)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_invalidate_writes(res);
+                        return Ok(out);
                     }
                     "rollback" => {
                         return ryo_db::sqlite::tx_rollback(res)
@@ -623,14 +628,18 @@ impl Executor {
                                 )
                             })?;
                         let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-                        return ryo_db::postgres::pgtx_execute(res, &sql, &params)
+                        let out = ryo_db::postgres::pgtx_execute(res, &sql, &params)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_record_write(res, &sql);
+                        return Ok(out);
                     }
                     "commit" => {
-                        return ryo_db::postgres::pgtx_commit(res)
+                        let out = ryo_db::postgres::pgtx_commit(res)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_invalidate_writes(res);
+                        return Ok(out);
                     }
                     "rollback" => {
                         return ryo_db::postgres::pgtx_rollback(res)
@@ -670,14 +679,18 @@ impl Executor {
                                 )
                             })?;
                         let params: Vec<Value> = args.get(1..).unwrap_or(&[]).to_vec();
-                        return ryo_db::mysql::mytx_execute(res, &sql, &params)
+                        let out = ryo_db::mysql::mytx_execute(res, &sql, &params)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_record_write(res, &sql);
+                        return Ok(out);
                     }
                     "commit" => {
-                        return ryo_db::mysql::mytx_commit(res)
+                        let out = ryo_db::mysql::mytx_commit(res)
                             .await
-                            .map_err(RuntimeControl::Error);
+                            .map_err(RuntimeControl::Error)?;
+                        Self::tx_invalidate_writes(res);
+                        return Ok(out);
                     }
                     "rollback" => {
                         return ryo_db::mysql::mytx_rollback(res)
@@ -1164,7 +1177,7 @@ impl Executor {
                     }
                     DatabaseMethod::Execute => {
                         let (sql, params) = parse_sql_and_params(args, method)?;
-                        ryo_db::sqlite::config_execute(
+                        let out = ryo_db::sqlite::config_execute(
                             config_name,
                             db_path,
                             sql,
@@ -1172,7 +1185,10 @@ impl Executor {
                             query_timeout_ms,
                         )
                         .await
-                        .map_err(RuntimeControl::Error)
+                        .map_err(RuntimeControl::Error)?;
+                        // Change tracking: a raw write keeps cached models coherent (§9).
+                        ryo_db::orm::cache::invalidate_for_sql(sql);
+                        Ok(out)
                     }
                     DatabaseMethod::Transaction => {
                         ryo_db::sqlite::config_transaction(config_name, db_path, query_timeout_ms)
@@ -1199,9 +1215,11 @@ impl Executor {
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
-                    ryo_db::postgres::config_execute(svc, sql, params)
+                    let out = ryo_db::postgres::config_execute(svc, sql, params)
                         .await
-                        .map_err(RuntimeControl::Error)
+                        .map_err(RuntimeControl::Error)?;
+                    ryo_db::orm::cache::invalidate_for_sql(sql);
+                    Ok(out)
                 }
                 DatabaseMethod::Transaction => ryo_db::postgres::config_transaction(svc)
                     .await
@@ -1234,9 +1252,11 @@ impl Executor {
                 }
                 DatabaseMethod::Execute => {
                     let (sql, params) = parse_sql_and_params(args, method)?;
-                    ryo_db::mysql::config_execute(svc, sql, params)
+                    let out = ryo_db::mysql::config_execute(svc, sql, params)
                         .await
-                        .map_err(RuntimeControl::Error)
+                        .map_err(RuntimeControl::Error)?;
+                    ryo_db::orm::cache::invalidate_for_sql(sql);
+                    Ok(out)
                 }
                 DatabaseMethod::Transaction => ryo_db::mysql::config_transaction(svc)
                     .await
@@ -1246,6 +1266,54 @@ impl Executor {
                     todo!("database.prepare() is not yet implemented for mysql driver")
                 }
             },
+        }
+    }
+
+    /// Key under which a transaction resource accumulates the tables it has
+    /// written, so the cache can be invalidated on commit rather than execute.
+    const TX_DIRTY_KEY: &'static str = "__ryo_dirty_tables";
+
+    /// Record a transaction's write target. Cache effects are deferred to commit
+    /// (§9.3): a rollback emits no events, so the cache is never advanced past a
+    /// change the database discards. Only tables backing a cached model are kept.
+    fn tx_record_write(res: &ResourceDef, sql: &str) {
+        let Some(table) = ryo_db::orm::cache::write_target_table(sql) else {
+            return;
+        };
+        if ryo_db::orm::model_for_table(&table).is_none() {
+            return;
+        }
+        let mut fields = res.fields.lock().unwrap();
+        let mut list: Vec<Value> = fields
+            .get(Self::TX_DIRTY_KEY)
+            .and_then(|v| v.as_list().map(|l| l.iter().cloned().collect()))
+            .unwrap_or_default();
+        if !list.iter().any(|v| v.as_str_val() == Some(table.as_str())) {
+            list.push(Value::str(&table));
+        }
+        let key: RcStr = Arc::from(Self::TX_DIRTY_KEY);
+        fields.insert(key, Value::list(list));
+    }
+
+    /// On commit, invalidate every cached model the transaction wrote (§9.3).
+    fn tx_invalidate_writes(res: &ResourceDef) {
+        let tables: Vec<String> = {
+            let fields = res.fields.lock().unwrap();
+            fields
+                .get(Self::TX_DIRTY_KEY)
+                .and_then(|v| {
+                    v.as_list().map(|l| {
+                        l.iter()
+                            .filter_map(|v| v.as_str_val().map(|s| s.to_string()))
+                            .collect()
+                    })
+                })
+                .unwrap_or_default()
+        };
+        for table in tables {
+            if let Some(model) = ryo_db::orm::model_for_table(&table) {
+                ryo_db::orm::cache::invalidate_model(&model);
+            }
         }
     }
 

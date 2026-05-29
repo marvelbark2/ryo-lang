@@ -1,0 +1,186 @@
+// Smoke test for GraphQL-style fetch blocks (spec/trees-ryo.md §5).
+database { url: "fetch_smoke.db" max: 40 }
+
+config cache {
+  driver: "memory"
+  max_size: 10000
+}
+
+struct Product {
+  id: num,
+  name: str,
+  price: num
+
+  model {
+    table "products"
+    id => primary_key auto_increment
+    cache { ttl 1h }
+  }
+}
+
+struct Item {
+  id: num,
+  qty: num,
+  order_id: num,
+  product_id: num
+
+  model {
+    table "items"
+    id         => primary_key auto_increment
+    order_id   => foreign_key(Order.id)
+    product_id => foreign_key(Product.id)
+    product    => belongs_to(Product, "product_id")
+    cache { ttl 30m }
+  }
+}
+
+struct User {
+  id: num,
+  name: str
+
+  model {
+    table "users"
+    id     => primary_key auto_increment
+    orders => has_many(Order, "user_id")
+    cache { ttl 1h }
+  }
+}
+
+struct Order {
+  id: num,
+  total: num,
+  status: str,
+  user_id: num,
+  created_at: str
+
+  model {
+    table "orders"
+    id      => primary_key auto_increment
+    user_id => foreign_key(User.id)
+    user    => belongs_to(User, "user_id")
+    items   => has_many(Item, "order_id")
+    cache { ttl 5m, write evict }
+  }
+}
+
+server {
+  config {
+    worker_multiplier: 4
+  }
+  // Singular + nested relations, with scalar projection and an alias.
+  get "/orders/{id}" {
+    let o = Order.find(to_number(id)) {
+      total
+      state: status
+      user { name }
+      items {
+        qty
+        product { name, price }
+      }
+    }
+    return json(o)
+  }
+
+  // Plural relation with filter/sort/page arguments (the headline §5.5 case).
+  get "/users/{id}" {
+    let u = User.find(to_number(id)) {
+      name
+      orders(status: ["completed", "paid"], sort: "-created_at", first: 20, ttl: 30s) {
+        id
+        total
+        status
+        items { qty, product { name } }
+      }
+    }
+    return json(u)
+  }
+
+  // Root collection with arguments.
+  get "/paid" {
+    let rows = Order.all(status: "paid", sort: "-created_at", first: 10) {
+      total
+      status
+      user { name }
+    }
+    return json(rows)
+  }
+
+  // Query-builder chain terminated by .all() { selection }.
+  get "/recent/{uid}" {
+    let rows = Order.query()
+    .where_("user_id", "=", to_number(uid))
+    .order_by("created_at", "desc")
+    .all() {
+      total
+      user_id
+      user { name }
+    }
+    return json(rows)
+  }
+
+  // Control-flow regression: a fetch call in an `if` condition must NOT swallow
+  // the `{` as a selection set — this is an ordinary null check.
+  get "/exists/{id}" {
+    if Order.find(to_number(id)) {
+      return json({ found: true })
+    }
+    return json({ found: false })
+  }
+
+  get "/stress" {
+    Order.query()
+    .limit(1000)
+    .order_by("created_at", "desc")
+    .all() {
+      id
+      status
+      total
+      created_at
+      user {
+        id
+        name
+        email
+      }
+      items {
+        id
+        quantity
+        unit_price
+        product {
+          id
+          name
+          price
+        }
+      }
+    };
+  }
+
+  get "/stress/{limit}" {
+    Order.query()
+    .limit(to_number(limit))
+    .order_by("created_at", "desc")
+    .all() {
+      id
+      status
+      total
+      created_at
+      user {
+        id
+        name
+        email
+      }
+      items {
+        id
+        quantity
+        unit_price
+        product {
+          id
+          name
+          price
+        }
+      }
+    }
+  }
+  get "/stress/null" {
+    return json(null)
+  }
+}

@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 ryo-value = { path = "../ryo-value" }
 ryo-metrics = { path = "../ryo-metrics" }
+ryo-storage = { path = "../ryo-storage" }
 tokio = { workspace = true }
 serde_json = { workspace = true }
 sqlite = { workspace = true }
@@ -14,6 +15,10 @@ postgres-types = { workspace = true }
 mysql_async = { workspace = true }
 bytes = { workspace = true }
 smallvec = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+tempfile = { workspace = true }
 
 [features]
 profiling = []

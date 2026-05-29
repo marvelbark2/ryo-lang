@@ -868,6 +868,29 @@ impl<'a> Formatter<'a> {
 
     // ── Expressions ───────────────────────────────────────────
 
+    fn fetch_field(&mut self, f: &FieldSel) -> fmt::Result {
+        let label = match &f.alias {
+            Some(a) => format!("Field({}: {})", a, f.name),
+            None => format!("Field({})", f.name),
+        };
+        self.line(label)?;
+        self.with_indent(|this| {
+            if !f.args.is_empty() {
+                this.line(format!("Args [{}]", f.args.len()))?;
+                this.with_indent(|this| {
+                    for a in &f.args {
+                        this.expr(a.expr())?;
+                    }
+                    Ok(())
+                })?;
+            }
+            for sub in &f.selection {
+                this.fetch_field(sub)?;
+            }
+            Ok(())
+        })
+    }
+
     fn expr(&mut self, e: &Expr) -> fmt::Result {
         let kind = &e.kind;
         match kind {
@@ -933,6 +956,21 @@ impl<'a> Formatter<'a> {
                         })?;
                     }
                     Ok(())
+                })
+            }
+
+            ExprKind::Fetch { base, selection } => {
+                self.line("Fetch")?;
+                self.with_indent(|this| {
+                    this.line("Base")?;
+                    this.with_indent(|this| this.expr(base))?;
+                    this.line(format!("Selection [{}]", selection.len()))?;
+                    this.with_indent(|this| {
+                        for f in selection {
+                            this.fetch_field(f)?;
+                        }
+                        Ok(())
+                    })
                 })
             }
 

@@ -549,6 +549,12 @@ pub fn expr_uses_deferred_html(expr: &ryo_compiler::ast::Expr) -> bool {
             expr_uses_deferred_html(callee)
                 || args.iter().any(|a| expr_uses_deferred_html(a.expr()))
         }
+        ExprKind::Fetch { base, selection } => {
+            expr_uses_deferred_html(base)
+                || ryo_compiler::ast::selection_arg_exprs(selection)
+                    .iter()
+                    .any(|e| expr_uses_deferred_html(e))
+        }
         ExprKind::Assign(_, value) => expr_uses_deferred_html(value),
         ExprKind::IndexAssign(target, index, value) => {
             expr_uses_deferred_html(target)

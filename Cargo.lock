@@ -3708,10 +3708,12 @@ dependencies = [
  "mysql_async",
  "postgres-types",
  "ryo-metrics",
+ "ryo-storage",
  "ryo-value",
  "serde_json",
  "smallvec",
  "sqlite",
+ "tempfile",
  "tokio",
  "tokio-postgres",
 ]

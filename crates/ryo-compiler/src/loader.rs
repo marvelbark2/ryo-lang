@@ -596,6 +596,12 @@ fn collect_expr_dependencies(
                 );
             }
         }
+        ExprKind::Fetch { base, selection } => {
+            collect_expr_dependencies(base, module, closure, pending_functions, pending_events);
+            for arg in crate::ast::selection_arg_exprs(selection) {
+                collect_expr_dependencies(arg, module, closure, pending_functions, pending_events);
+            }
+        }
         ExprKind::Member(target, _)
         | ExprKind::OptMember(target, _)
         | ExprKind::Unary(_, target) => {

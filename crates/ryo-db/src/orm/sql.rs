@@ -5,6 +5,42 @@
 use super::{Condition, OrmModelMeta};
 use ryo_value::value::Value;
 
+/// Render a conjunctive `WHERE` clause and its bound parameters.
+///
+/// List-valued `in` / `not in` conditions expand to `field IN (?, ?, …)` with
+/// one parameter per element (an empty list folds to the constant `0`/`1`, since
+/// `IN ()` is not valid SQL). Every other operator renders as `field op ?`.
+/// Returns `("", [])` when there are no conditions; the clause includes its
+/// leading space (`" WHERE …"`).
+fn render_where(conditions: &[Condition]) -> (String, Vec<Value>) {
+    if conditions.is_empty() {
+        return (String::new(), Vec::new());
+    }
+    let mut clauses: Vec<String> = Vec::with_capacity(conditions.len());
+    let mut params: Vec<Value> = Vec::new();
+    for c in conditions {
+        let op = c.op.to_ascii_lowercase();
+        if (op == "in" || op == "not in")
+            && let Some(list) = c.value.as_list()
+        {
+            let items: Vec<Value> = list.iter().cloned().collect();
+            drop(list);
+            if items.is_empty() {
+                clauses.push(if op == "in" { "0" } else { "1" }.to_string());
+            } else {
+                let kw = if op == "not in" { "NOT IN" } else { "IN" };
+                let ph = vec!["?"; items.len()].join(", ");
+                clauses.push(format!("{} {} ({})", c.field, kw, ph));
+                params.extend(items);
+            }
+        } else {
+            clauses.push(format!("{} {} ?", c.field, c.op));
+            params.push(c.value.clone());
+        }
+    }
+    (format!(" WHERE {}", clauses.join(" AND ")), params)
+}
+
 // ── SELECT builders ───────────────────────────────────────────
 
 /// Build `SELECT * FROM {table} WHERE pk = ?`  
@@ -26,17 +62,8 @@ pub fn build_select(
     offset: Option<i64>,
 ) -> (String, Vec<Value>) {
     let mut sql = format!("SELECT * FROM {}", meta.table);
-    let mut params: Vec<Value> = Vec::new();
-
-    if !conditions.is_empty() {
-        let clauses: Vec<String> = conditions
-            .iter()
-            .map(|c| format!("{} {} ?", c.field, c.op))
-            .collect();
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
-        params.extend(conditions.iter().map(|c| c.value.clone()));
-    }
+    let (where_sql, params) = render_where(conditions);
+    sql.push_str(&where_sql);
 
     if let Some((field, dir)) = order_by {
         let dir_str = if dir.eq_ignore_ascii_case("desc") {
@@ -61,18 +88,8 @@ pub fn build_select(
 /// Build `SELECT COUNT(*) FROM {table}` with optional WHERE.
 pub fn build_count(meta: &OrmModelMeta, conditions: &[Condition]) -> (String, Vec<Value>) {
     let mut sql = format!("SELECT COUNT(*) as count FROM {}", meta.table);
-    let mut params: Vec<Value> = Vec::new();
-
-    if !conditions.is_empty() {
-        let clauses: Vec<String> = conditions
-            .iter()
-            .map(|c| format!("{} {} ?", c.field, c.op))
-            .collect();
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
-        params.extend(conditions.iter().map(|c| c.value.clone()));
-    }
-
+    let (where_sql, params) = render_where(conditions);
+    sql.push_str(&where_sql);
     (sql, params)
 }
 
@@ -147,6 +164,33 @@ pub fn build_update(
     (sql, params)
 }
 
+/// Build an optimistic-locking UPDATE (spec §6.5):
+/// `UPDATE t SET …, version = version + 1 WHERE pk = ? AND version = ?`.
+/// `fields` must exclude both the primary key and the version column. Params are
+/// the field values, then the pk, then the expected version. Pair with a
+/// `changes == 0` check to detect a lost update (`E-RCACHE-030`).
+pub fn build_update_optimistic(
+    meta: &OrmModelMeta,
+    fields: &[(&str, &Value)],
+    pk_value: &Value,
+    version_field: &str,
+    expected_version: &Value,
+) -> (String, Vec<Value>) {
+    let mut sets: Vec<String> = fields.iter().map(|(k, _)| format!("{} = ?", k)).collect();
+    sets.push(format!("{vf} = {vf} + 1", vf = version_field));
+    let sql = format!(
+        "UPDATE {} SET {} WHERE {} = ? AND {} = ?",
+        meta.table,
+        sets.join(", "),
+        meta.primary_key,
+        version_field
+    );
+    let mut params: Vec<Value> = fields.iter().map(|(_, v)| (*v).clone()).collect();
+    params.push(pk_value.clone());
+    params.push(expected_version.clone());
+    (sql, params)
+}
+
 /// Build `DELETE FROM {table} WHERE pk = ?`
 pub fn build_delete_by_pk(meta: &OrmModelMeta, pk_value: &Value) -> (String, Vec<Value>) {
     let sql = format!("DELETE FROM {} WHERE {} = ?", meta.table, meta.primary_key);
@@ -156,18 +200,8 @@ pub fn build_delete_by_pk(meta: &OrmModelMeta, pk_value: &Value) -> (String, Vec
 /// Build `DELETE FROM {table}` with optional WHERE conditions.
 pub fn build_delete_where(meta: &OrmModelMeta, conditions: &[Condition]) -> (String, Vec<Value>) {
     let mut sql = format!("DELETE FROM {}", meta.table);
-    let mut params: Vec<Value> = Vec::new();
-
-    if !conditions.is_empty() {
-        let clauses: Vec<String> = conditions
-            .iter()
-            .map(|c| format!("{} {} ?", c.field, c.op))
-            .collect();
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
-        params.extend(conditions.iter().map(|c| c.value.clone()));
-    }
-
+    let (where_sql, params) = render_where(conditions);
+    sql.push_str(&where_sql);
     (sql, params)
 }
 
@@ -184,15 +218,9 @@ pub fn build_update_where(
     let mut sql = format!("UPDATE {} SET {}", meta.table, sets.join(", "));
     let mut params: Vec<Value> = update_fields.iter().map(|(_, v)| (*v).clone()).collect();
 
-    if !conditions.is_empty() {
-        let clauses: Vec<String> = conditions
-            .iter()
-            .map(|c| format!("{} {} ?", c.field, c.op))
-            .collect();
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
-        params.extend(conditions.iter().map(|c| c.value.clone()));
-    }
+    let (where_sql, where_params) = render_where(conditions);
+    sql.push_str(&where_sql);
+    params.extend(where_params);
 
     (sql, params)
 }

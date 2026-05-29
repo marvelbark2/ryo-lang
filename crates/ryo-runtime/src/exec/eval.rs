@@ -1126,6 +1126,8 @@ impl Executor {
                 }))
             }
 
+            Fetch { base, selection } => self.eval_fetch(base, selection).await,
+
             FieldAssign(obj, field, rhs) => {
                 let base = self.eval_expr(obj).await?;
                 let val = self.eval_expr(rhs).await?;

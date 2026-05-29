@@ -1139,6 +1139,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             | ExprKind::Html(_)
             | ExprKind::IsType(_, _)
             | ExprKind::TraceBlock { .. }
+            | ExprKind::Fetch { .. }
             | ExprKind::ShCmd { .. }
             | ExprKind::ShBlock { .. } => Err(JitError::Unsupported(format!(
                 "expression not supported in JIT: {:?}",

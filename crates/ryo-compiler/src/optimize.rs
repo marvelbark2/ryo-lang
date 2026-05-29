@@ -557,6 +557,19 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
             }
         }
 
+        ExprKind::Fetch { base, selection } => {
+            optimize_expr(&mut base.kind, ctx);
+            fn opt_sel(sels: &mut [FieldSel], ctx: &mut OptCtx) {
+                for sel in sels {
+                    for arg in &mut sel.args {
+                        optimize_expr(&mut arg.expr_mut().kind, ctx);
+                    }
+                    opt_sel(&mut sel.selection, ctx);
+                }
+            }
+            opt_sel(selection, ctx);
+        }
+
         ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => {
             optimize_expr(&mut obj.kind, ctx);
         }

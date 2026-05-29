@@ -192,12 +192,51 @@ pub struct FieldMeta {
     pub directives: Vec<FieldDirective>,
 }
 
+/// Write strategy for a cached model: how a committed write propagates to the
+/// cache node once the database write succeeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CacheWrite {
+    /// Re-read the row and replace the node (warm cache). Default.
+    #[default]
+    Refresh,
+    /// Delete the node; the next read repopulates lazily.
+    Evict,
+}
+
+/// How a cached model learns about writes (spec/trees-ryo.md §9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CacheTrack {
+    /// Best in-process tracking for the driver. Default.
+    #[default]
+    Auto,
+    /// In-process only: ORM + raw writes on this process invalidate.
+    Hook,
+    /// DB triggers / CDC feed (parsed; not yet wired — behaves as Auto).
+    Trigger,
+    /// No automatic invalidation; coherence is TTL-only.
+    Off,
+}
+
+/// The `cache { ttl 5m, write evict, track off }` directive inside a `model {}`
+/// block (see spec/trees-ryo.md §4). Opt-in relational caching for the struct.
+#[derive(Debug, Clone, Default)]
+pub struct CacheBlock {
+    /// Per-node TTL in milliseconds (falls back to the service default).
+    pub ttl_ms: Option<u64>,
+    /// What a committed write does to the node.
+    pub write: CacheWrite,
+    /// Change-tracking mode (§9.2).
+    pub track: CacheTrack,
+}
+
 /// The `model { table "x" ... }` sub-block inside a struct.
 #[derive(Debug, Clone)]
 pub struct ModelBlock {
     pub table: String,
     pub field_meta: std::collections::HashMap<String, FieldMeta>,
     pub relations: Vec<RelationDecl>,
+    /// Optional relational-cache configuration (`cache { ... }`).
+    pub cache: Option<CacheBlock>,
 }
 
 /// Top-level `database { url: "sqlite://..." }` declaration.
@@ -1515,6 +1554,34 @@ pub enum Arg {
     Named(String, Expr),
 }
 
+/// One field in a fetch-block selection set (spec/trees-ryo.md §5).
+///
+/// `name` is the selected column or relation; `alias` (if present) renames it in
+/// the result; `args` filter/sort/page a plural relation or root collection;
+/// `selection` is the nested set for a relation (empty for a scalar).
+#[derive(Debug, Clone)]
+pub struct FieldSel {
+    pub alias: Option<String>,
+    pub name: String,
+    pub args: Vec<Arg>,
+    pub selection: Vec<FieldSel>,
+}
+
+/// Flatten every field-argument expression in a selection subtree (including
+/// nested relations). Lets AST walkers recurse into a `Fetch` node's arguments
+/// without re-implementing the tree traversal each time.
+pub fn selection_arg_exprs(selection: &[FieldSel]) -> Vec<&Expr> {
+    let mut out = Vec::new();
+    let mut stack: Vec<&FieldSel> = selection.iter().collect();
+    while let Some(sel) = stack.pop() {
+        for arg in &sel.args {
+            out.push(arg.expr());
+        }
+        stack.extend(sel.selection.iter());
+    }
+    out
+}
+
 impl Arg {
     pub fn expr(&self) -> &Expr {
         match self {
@@ -1606,6 +1673,15 @@ pub enum ExprKind {
     Match {
         value: Box<Expr>,
         arms: Vec<(Pattern, Expr)>,
+    },
+
+    /// `Type.find(pk) { selection }` / `Type.all(args) { selection }` — a
+    /// GraphQL-style fetch block over the relational cache (spec/trees-ryo.md §5).
+    /// `base` is the underlying ORM fetch call; `selection` shapes the response
+    /// and chooses which relations to resolve.
+    Fetch {
+        base: Box<Expr>,
+        selection: Vec<FieldSel>,
     },
 
     StructInit(String, Vec<(String, Expr)>), // Point { x: 1, y: 2 }

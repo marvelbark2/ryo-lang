@@ -380,9 +380,14 @@ pub async fn serve(
         // Register every struct that has a `model {}` block.
         for s in &program.structs {
             if let Some(model) = &s.model {
+                use ryo_compiler::ast::CacheTrack;
+                use ryo_compiler::ast::CacheWrite;
                 use ryo_compiler::ast::FieldDirective;
                 use ryo_compiler::ast::RelationKind;
-                use ryo_db::orm::{OrmModelMeta, OrmRelation, OrmRelationKind};
+                use ryo_db::orm::{
+                    OrmCacheConfig, OrmModelMeta, OrmRelation, OrmRelationKind, OrmTrack,
+                    OrmWriteStrategy, schema_fingerprint,
+                };
 
                 let pk_field = model
                     .field_meta
@@ -429,14 +434,41 @@ pub async fn serve(
                     })
                     .collect();
 
+                let fields_vec: Vec<String> =
+                    s.fields.iter().map(|f| f.name.clone()).collect();
+
+                // Detect an optimistic-version column (a field named `version`).
+                let version_field = fields_vec
+                    .iter()
+                    .find(|f| f.as_str() == "version")
+                    .cloned();
+
+                // Translate the `cache { }` block into runtime cache config.
+                let cache = model.cache.as_ref().map(|cb| OrmCacheConfig {
+                    ttl_ms: cb.ttl_ms,
+                    write: match cb.write {
+                        CacheWrite::Refresh => OrmWriteStrategy::Refresh,
+                        CacheWrite::Evict => OrmWriteStrategy::Evict,
+                    },
+                    schema_fp: schema_fingerprint(&fields_vec, &relations),
+                    track: match cb.track {
+                        CacheTrack::Auto => OrmTrack::Auto,
+                        CacheTrack::Hook => OrmTrack::Hook,
+                        CacheTrack::Trigger => OrmTrack::Trigger,
+                        CacheTrack::Off => OrmTrack::Off,
+                    },
+                });
+
                 ryo_db::orm::register_model(
                     s.name.clone(),
                     OrmModelMeta {
                         table: model.table.clone(),
                         primary_key: pk_field,
                         auto_increment_pk: auto_incr,
-                        fields: s.fields.iter().map(|f| f.name.clone()).collect(),
+                        fields: fields_vec,
                         relations,
+                        cache,
+                        version_field,
                     },
                 );
             }

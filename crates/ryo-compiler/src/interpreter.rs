@@ -736,6 +736,14 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 Ok(())
             }
 
+            Fetch { base, selection } => {
+                self.walk_expr(base)?;
+                for arg in crate::ast::selection_arg_exprs(selection) {
+                    self.walk_expr(arg)?;
+                }
+                Ok(())
+            }
+
             Coalesce(left, right) => {
                 self.walk_expr(left)?;
                 self.walk_expr(right)

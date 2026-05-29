@@ -158,6 +158,7 @@ pub async fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         "__orm_qb_limit" => Some(Ok(orm_qb_limit(args))),
         "__orm_qb_offset" => Some(Ok(orm_qb_offset(args))),
         "__orm_qb_with" => Some(Ok(orm_qb_with(args))),
+        "__orm_qb_ttl" => Some(Ok(orm_qb_ttl(args))),
 
         // ── QueryBuilder terminals ─────────────────────────────
         "__orm_qb_fetch" => Some(orm_qb_fetch(args).await),
@@ -187,8 +188,34 @@ async fn orm_find(args: &[Value]) -> Result<Value, String> {
 
     let meta = orm::get_model(&model_name)
         .ok_or_else(|| format!("ORM: unknown model '{}'", model_name))?;
-    let (sql_str, params) = sql::build_find(&meta, &pk_val);
 
+    if meta.cache.is_some() {
+        // Cache fast path: a hit returns the cached row without touching the DB.
+        if let Some(row) = orm::cache::get_node(&meta, &model_name, &pk_val) {
+            ryo_metrics::record_rcache_hit();
+            return Ok(row_to_struct(&model_name, &row));
+        }
+
+        // Miss → single-flight the DB load so concurrent misses for this pk
+        // collapse into one query (§7.3). Hold the guard across load + populate.
+        let key = orm::cache::node_flight_key(&meta, &model_name, &pk_val);
+        let _flight = orm::flight::acquire(&key).await;
+        if let Some(row) = orm::cache::get_node(&meta, &model_name, &pk_val) {
+            ryo_metrics::record_rcache_hit(); // a peer flight populated it
+            return Ok(row_to_struct(&model_name, &row));
+        }
+        ryo_metrics::record_rcache_miss();
+
+        let (sql_str, params) = sql::build_find(&meta, &pk_val);
+        let row = orm_get(&sql_str, &params).await?;
+        if row.is_null() {
+            return Ok(Value::null());
+        }
+        orm::cache::put_node(&meta, &model_name, &pk_val, &row); // whole-row (§5.1)
+        return Ok(row_to_struct(&model_name, &row));
+    }
+
+    let (sql_str, params) = sql::build_find(&meta, &pk_val);
     let row = orm_get(&sql_str, &params).await?;
     if row.is_null() {
         return Ok(Value::null());
@@ -240,6 +267,7 @@ async fn orm_delete_by_pk(args: &[Value]) -> Result<Value, String> {
     let (sql_str, params) = sql::build_delete_by_pk(&meta, &pk_val);
 
     orm_run(&sql_str, &params).await?;
+    invalidate_on_delete(&meta, &model_name, &pk_val);
     Ok(Value::null())
 }
 
@@ -294,22 +322,122 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
             && let Some(last_id) = map.get("last_id").cloned()
         {
             drop(map);
-            inst.fields.lock().unwrap().insert(pk_key, last_id);
+            inst.fields.lock().unwrap().insert(pk_key.clone(), last_id);
         }
     } else {
         let pk_value = pk_val_opt.unwrap();
         let pk_name = meta.primary_key.clone();
-        let field_pairs: Vec<(&str, &Value)> = field_pairs_owned
-            .iter()
-            .filter(|(fname, _)| fname.as_str() != pk_name.as_str())
-            .map(|(k, v)| (k.as_str(), v))
-            .collect();
 
-        let (sql_str, params) = sql::build_update(&meta, &field_pairs, &pk_value);
-        orm_run(&sql_str, &params).await?;
+        // Optimistic concurrency (§6.5): when the model has a `version` column,
+        // guard the UPDATE with `WHERE pk = ? AND version = ?` and bump it. A
+        // zero-row result means another writer advanced the row first.
+        let version_info = meta.version_field.as_ref().and_then(|vf| {
+            field_pairs_owned
+                .iter()
+                .find(|(name, _)| name == vf)
+                .and_then(|(_, v)| v.as_number())
+                .map(|cur| (vf.clone(), cur))
+        });
+
+        if let Some((vf, cur_version)) = version_info {
+            // Exclude both the pk and the version column from the SET list
+            // (the builder writes `version = version + 1` itself).
+            let field_pairs: Vec<(&str, &Value)> = field_pairs_owned
+                .iter()
+                .filter(|(fname, _)| fname != &pk_name && fname != &vf)
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+
+            let (sql_str, params) = sql::build_update_optimistic(
+                &meta,
+                &field_pairs,
+                &pk_value,
+                &vf,
+                &Value::number(cur_version),
+            );
+            let result = orm_run(&sql_str, &params).await?;
+            let changes = result
+                .as_map()
+                .and_then(|m| m.get("changes").and_then(|v| v.as_number()))
+                .unwrap_or(0.0);
+            if changes == 0.0 {
+                return Err(format!(
+                    "E-RCACHE-030: optimistic-lock conflict saving {model_name} \
+                     (id={}, version={cur_version}); the row was modified by another \
+                     writer. Reload and retry.",
+                    pk_value.stringify()
+                ));
+            }
+            // Reflect the new version in the in-memory instance.
+            inst.fields
+                .lock()
+                .unwrap()
+                .insert(Arc::from(vf.as_str()), Value::number(cur_version + 1.0));
+        } else {
+            let field_pairs: Vec<(&str, &Value)> = field_pairs_owned
+                .iter()
+                .filter(|(fname, _)| fname.as_str() != pk_name.as_str())
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+
+            let (sql_str, params) = sql::build_update(&meta, &field_pairs, &pk_value);
+            orm_run(&sql_str, &params).await?;
+        }
+    }
+
+    // Keep the cache coherent: refresh or evict the node, then bump the
+    // model generation so cached collections recompute (§6.4, §6.6).
+    // `track off` disables this — coherence is TTL-only there (§9.2).
+    if meta.tracking_enabled() {
+        let pk_now = inst
+            .fields
+            .lock()
+            .unwrap()
+            .get(&pk_key)
+            .cloned()
+            .filter(|v| !v.is_null());
+        if let Some(pk_now) = pk_now {
+            apply_write_strategy(&meta, &model_name, &pk_now).await?;
+        }
+        orm::cache::bump_generation(&model_name);
+        ryo_metrics::record_rcache_invalidation();
     }
 
     Ok(Value::null())
+}
+
+/// After a committed single-row write, update the node per the model's write
+/// strategy: `Refresh` re-reads the row and stores it; `Evict` deletes it.
+async fn apply_write_strategy(
+    meta: &orm::OrmModelMeta,
+    model_name: &str,
+    pk: &Value,
+) -> Result<(), String> {
+    match meta.cache.as_ref().map(|c| c.write) {
+        Some(orm::OrmWriteStrategy::Refresh) => {
+            let (sql_str, params) = sql::build_find(meta, pk);
+            let row = orm_get(&sql_str, &params).await?;
+            if row.is_null() {
+                orm::cache::evict_node(meta, model_name, pk);
+            } else {
+                orm::cache::put_node(meta, model_name, pk, &row);
+            }
+        }
+        Some(orm::OrmWriteStrategy::Evict) => {
+            orm::cache::evict_node(meta, model_name, pk);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+/// Remove a deleted row's node and bump the generation (§6.4, §7.4).
+fn invalidate_on_delete(meta: &orm::OrmModelMeta, model_name: &str, pk: &Value) {
+    if meta.tracking_enabled() {
+        orm::cache::evict_node(meta, model_name, pk);
+        orm::cache::bump_generation(model_name);
+        ryo_metrics::record_rcache_invalidation();
+    }
 }
 
 async fn orm_save_many(args: &[Value]) -> Result<Value, String> {
@@ -427,6 +555,7 @@ async fn orm_delete_instance(args: &[Value]) -> Result<Value, String> {
 
     let (sql_str, params) = sql::build_delete_by_pk(&meta, &pk_val);
     orm_run(&sql_str, &params).await?;
+    invalidate_on_delete(&meta, &model_name, &pk_val);
     Ok(Value::null())
 }
 
@@ -613,6 +742,20 @@ fn orm_qb_with(args: &[Value]) -> Value {
     })
 }
 
+/// Set a per-call-site collection TTL override in milliseconds (§5.9). Accepts a
+/// duration (converted from nanos) or a plain number of ms.
+fn orm_qb_ttl(args: &[Value]) -> Value {
+    let qb = args.first().cloned().unwrap_or_else(Value::null);
+    let ttl_ms = args.get(1).and_then(|v| {
+        v.as_duration_nanos()
+            .map(|ns| (ns / 1_000_000).max(0) as u64)
+            .or_else(|| v.as_number().map(|n| n.max(0.0) as u64))
+    });
+    with_qb_state(&qb, |state| {
+        state.ttl_ms = ttl_ms;
+    })
+}
+
 // ── QueryBuilder terminal operations ──────────────────────────
 
 #[allow(clippy::type_complexity)]
@@ -626,6 +769,7 @@ fn read_qb_state(
         Option<i64>,
         Option<i64>,
         Vec<String>,
+        Option<u64>,
     ),
     String,
 > {
@@ -646,6 +790,7 @@ fn read_qb_state(
         state.limit,
         state.offset,
         state.with_relations.clone(),
+        state.ttl_ms,
     ))
 }
 
@@ -678,6 +823,7 @@ async fn load_relations(
         let related_meta = orm::get_model(&rel.target)
             .ok_or_else(|| format!("ORM: unknown related model '{}'", rel.target))?;
 
+        // TODO: this naive N+1 approach can be optimized with fewer queries for HasMany by batching the child.fk IN (parent.pk, ...) lookups. For now we expect users to specify only a few relations and/or small collections.
         for struct_val in structs {
             let related = match &rel.kind {
                 OrmRelationKind::HasMany | OrmRelationKind::HasOne => {
@@ -745,17 +891,103 @@ async fn load_relations(
     Ok(())
 }
 
+/// Try to satisfy a query entirely from cache: a live collection id-list whose
+/// every row is still present as a node. Returns `None` (forcing a recompute)
+/// if the collection is absent/stale or any node is missing.
+async fn try_collection_hit(
+    meta: &orm::OrmModelMeta,
+    model_name: &str,
+    coll_hash: u64,
+    with_relations: &[String],
+) -> Result<Option<Value>, String> {
+    let Some(ids) = orm::cache::get_collection(meta, model_name, coll_hash) else {
+        return Ok(None);
+    };
+    let mut hits: Vec<Value> = Vec::with_capacity(ids.len());
+    for id in &ids {
+        match orm::cache::get_node(meta, model_name, id) {
+            Some(row) => hits.push(row_to_struct(model_name, &row)),
+            None => return Ok(None), // a node expired/evicted — recompute
+        }
+    }
+    let structs = Value::list(hits);
+    if !with_relations.is_empty()
+        && let Some(list) = structs.as_list()
+    {
+        let items: Vec<Value> = list.clone();
+        drop(list);
+        load_relations(&items, model_name, with_relations).await?;
+    }
+    Ok(Some(structs))
+}
+
 async fn orm_qb_fetch(args: &[Value]) -> Result<Value, String> {
     let qb = args
         .first()
         .ok_or("__orm_qb_fetch: expected QueryBuilder")?;
-    let (model_name, conditions, order_by, limit, offset, with_relations) = read_qb_state(qb)?;
+    let (model_name, conditions, order_by, limit, offset, with_relations, ttl_ms) =
+        read_qb_state(qb)?;
 
     let meta = orm::get_model(&model_name)
         .ok_or_else(|| format!("ORM: unknown model '{}'", model_name))?;
-    let (sql_str, params) = sql::build_select(&meta, &conditions, order_by.as_ref(), limit, offset);
 
+    // The collection key discriminator for this query shape (cache only).
+    let coll_hash = meta
+        .cache
+        .as_ref()
+        .map(|_| orm::cache::hash_query(&conditions, &order_by, limit, offset, &with_relations));
+
+    // Collection fast path.
+    if let Some(h) = coll_hash
+        && let Some(structs) = try_collection_hit(&meta, &model_name, h, &with_relations).await?
+    {
+        ryo_metrics::record_rcache_hit();
+        return Ok(structs);
+    }
+
+    // Miss/stale → single-flight the recompute so concurrent misses for the same
+    // query collapse into one database pass (§7.3). Hold the guard across it.
+    let _flight = match coll_hash {
+        Some(h) => {
+            let key = orm::cache::collection_flight_key(&meta, &model_name, h);
+            let guard = orm::flight::acquire(&key).await;
+            // Re-check: a peer flight may have populated while we waited.
+            if let Some(structs) =
+                try_collection_hit(&meta, &model_name, h, &with_relations).await?
+            {
+                ryo_metrics::record_rcache_hit();
+                return Ok(structs);
+            }
+            ryo_metrics::record_rcache_recompute();
+            Some(guard)
+        }
+        None => None,
+    };
+
+    // Recompute from the database.
+    let (sql_str, params) = sql::build_select(&meta, &conditions, order_by.as_ref(), limit, offset);
     let rows = orm_all(&sql_str, &params).await?;
+
+    // Populate the node cache and the collection id-list (§5.5, §5.9). The id-list
+    // depends only on the root model's data (no joins yet), so its gen_set is the
+    // root model alone.
+    if let Some(h) = coll_hash
+        && let Some(rows_list) = rows.as_list()
+    {
+        let mut ids: Vec<Value> = Vec::with_capacity(rows_list.len());
+        for row in rows_list.iter() {
+            let pk = row
+                .as_map()
+                .and_then(|m| m.get(meta.primary_key.as_str()).cloned());
+            if let Some(pk) = pk {
+                orm::cache::put_node(&meta, &model_name, &pk, row);
+                ids.push(pk);
+            }
+        }
+        drop(rows_list);
+        orm::cache::put_collection(&meta, &model_name, h, ids, &[], ttl_ms);
+    }
+
     let structs = rows_to_structs(&model_name, &rows);
 
     // Eager-load relations requested via .with_("relation")
@@ -774,7 +1006,8 @@ async fn orm_qb_cursor(args: &[Value]) -> Result<Value, String> {
     let qb = args
         .first()
         .ok_or("__orm_qb_cursor: expected QueryBuilder")?;
-    let (model_name, conditions, order_by, limit, offset, with_relations) = read_qb_state(qb)?;
+    let (model_name, conditions, order_by, limit, offset, with_relations, _ttl) =
+        read_qb_state(qb)?;
 
     let meta = orm::get_model(&model_name)
         .ok_or_else(|| format!("ORM: unknown model '{}'", model_name))?;
@@ -802,7 +1035,7 @@ async fn orm_qb_first(args: &[Value]) -> Result<Value, String> {
     let qb = args
         .first()
         .ok_or("__orm_qb_first: expected QueryBuilder")?;
-    let (model_name, conditions, order_by, _, _, with_relations) = read_qb_state(qb)?;
+    let (model_name, conditions, order_by, _, _, with_relations, _ttl) = read_qb_state(qb)?;
 
     let meta = orm::get_model(&model_name)
         .ok_or_else(|| format!("ORM: unknown model '{}'", model_name))?;
@@ -876,6 +1109,12 @@ async fn orm_qb_update(args: &[Value]) -> Result<Value, String> {
 
     let (sql_str, params) = sql::build_update_where(&meta, &field_pairs, &conditions);
     orm_run(&sql_str, &params).await?;
+    // Bulk write: invalidate the whole model so collections recompute and stale
+    // nodes are dropped (§9.4); skipped under `track off`.
+    if meta.tracking_enabled() {
+        orm::cache::invalidate_model(&model_name);
+        ryo_metrics::record_rcache_invalidation();
+    }
     Ok(Value::null())
 }
 
@@ -889,5 +1128,9 @@ async fn orm_qb_delete(args: &[Value]) -> Result<Value, String> {
         .ok_or_else(|| format!("ORM: unknown model '{}'", model_name))?;
     let (sql_str, params) = sql::build_delete_where(&meta, &conditions);
     orm_run(&sql_str, &params).await?;
+    if meta.tracking_enabled() {
+        orm::cache::invalidate_model(&model_name);
+        ryo_metrics::record_rcache_invalidation();
+    }
     Ok(Value::null())
 }

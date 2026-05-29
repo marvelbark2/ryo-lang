@@ -1,0 +1,48 @@
+// Smoke test for the relational `cache { }` directive (spec/trees-ryo.md).
+database { url: "rcache_smoke.db" }
+
+struct User {
+  id: num,
+  name: str
+
+  model {
+    table "users"
+    id => primary_key auto_increment
+    cache { ttl 1h }
+  }
+}
+
+struct Order {
+  id: num,
+  total: num,
+  status: str,
+  user_id: num
+
+  model {
+    table "orders"
+    id      => primary_key auto_increment
+    user_id => foreign_key(User.id)
+    user    => belongs_to(User, "user_id")
+    cache { ttl 5m, write evict }
+  }
+}
+
+server {
+  get "/orders/{id}" {
+    let o = Order.query()
+      .where_("id", "=", to_number(id))
+      .with_("user")
+      .first()
+    return json(o)
+  }
+
+  get "/users/{id}/orders" {
+    let rows = Order.query()
+      .where_("user_id", "=", to_number(id))
+      .where_("status", "in", ["completed", "paid"])
+      .order_by("created_at", "desc")
+      .limit(20)
+      .all()
+    return json(rows)
+  }
+}

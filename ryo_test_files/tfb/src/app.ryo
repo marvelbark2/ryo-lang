@@ -7,6 +7,12 @@ config database {
 
 database {
   url: "./orm_test.db"
+  max: 40
+}
+
+config cache {
+  driver: "memory"
+  max_size: 10000
 }
 
 struct World {
@@ -16,6 +22,11 @@ struct World {
   model {
     table "world"
     id    => primary_key auto_increment
+
+    cache {
+      ttl 5m,
+      write evict
+    }
   }
 }
 
@@ -89,6 +100,10 @@ fn update_world_worker(database, num, max_rows) {
 server {
   state {
     MaxRows = 10000
+  }
+
+  config {
+    worker_multiplier: 4
   }
 
   get prebuilt "/plaintext" {

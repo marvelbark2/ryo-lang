@@ -684,6 +684,18 @@ impl Resolver {
                 None
             }
 
+            ExprKind::Fetch { base, selection } => {
+                if let Some(v) = self.find_uncaught_in_expr(base, may_throw_fns, caught) {
+                    return Some(v);
+                }
+                for arg in crate::ast::selection_arg_exprs(selection) {
+                    if let Some(v) = self.find_uncaught_in_expr(arg, may_throw_fns, caught) {
+                        return Some(v);
+                    }
+                }
+                None
+            }
+
             ExprKind::Assign(_, value) => self.find_uncaught_in_expr(value, may_throw_fns, caught),
 
             ExprKind::Catch(inner, handler) => {
@@ -1064,6 +1076,12 @@ impl Resolver {
                 Self::collect_calls_expr(callee, out);
                 for a in args {
                     Self::collect_calls_expr(a.expr(), out);
+                }
+            }
+            ExprKind::Fetch { base, selection } => {
+                Self::collect_calls_expr(base, out);
+                for arg in crate::ast::selection_arg_exprs(selection) {
+                    Self::collect_calls_expr(arg, out);
                 }
             }
             ExprKind::Binary(l, _, r)
@@ -1498,6 +1516,14 @@ impl Resolver {
                         .any(|a| Self::is_blocking_in_expr(a.expr(), may_block))
             }
 
+            ExprKind::Fetch { base, selection } => {
+                // A fetch block performs ORM/DB I/O via its base call.
+                Self::is_blocking_in_expr(base, may_block)
+                    || crate::ast::selection_arg_exprs(selection)
+                        .iter()
+                        .any(|e| Self::is_blocking_in_expr(e, may_block))
+            }
+
             ExprKind::Assign(_, value) => Self::is_blocking_in_expr(value, may_block),
 
             ExprKind::Catch(inner, handler) => {
@@ -1615,6 +1641,14 @@ impl Resolver {
                     || args
                         .iter()
                         .any(|a| Self::is_jit_blocked_in_expr(a.expr(), jit_blocked))
+            }
+
+            ExprKind::Fetch { base, selection } => {
+                // ORM/DB I/O — never JIT this path (see project memory).
+                Self::is_jit_blocked_in_expr(base, jit_blocked)
+                    || crate::ast::selection_arg_exprs(selection)
+                        .iter()
+                        .any(|e| Self::is_jit_blocked_in_expr(e, jit_blocked))
             }
 
             ExprKind::Assign(_, value) => Self::is_jit_blocked_in_expr(value, jit_blocked),

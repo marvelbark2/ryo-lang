@@ -21,6 +21,7 @@ mod call;
 mod deferred;
 mod eval;
 mod event;
+mod fetch;
 mod helpers;
 mod iter;
 mod jit_support;

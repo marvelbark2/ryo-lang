@@ -162,6 +162,46 @@ pub fn slow_queries_total() -> u64 {
     SLOW_QUERIES_TOTAL.load(Ordering::Relaxed)
 }
 
+// ── Relational cache metrics (spec/trees-ryo.md §14) ──────────
+
+static RCACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static RCACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+static RCACHE_RECOMPUTES: AtomicU64 = AtomicU64::new(0);
+static RCACHE_INVALIDATIONS: AtomicU64 = AtomicU64::new(0);
+
+/// A relational-cache read served from cache (node or collection).
+pub fn record_rcache_hit() {
+    RCACHE_HITS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A relational-cache read that fell through to the database.
+pub fn record_rcache_miss() {
+    RCACHE_MISSES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A collection id-list rebuilt from the database (miss or stale generation).
+pub fn record_rcache_recompute() {
+    RCACHE_RECOMPUTES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A model whose cache was invalidated by a write (ORM or raw/bulk SQL).
+pub fn record_rcache_invalidation() {
+    RCACHE_INVALIDATIONS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn rcache_hits_total() -> u64 {
+    RCACHE_HITS.load(Ordering::Relaxed)
+}
+pub fn rcache_misses_total() -> u64 {
+    RCACHE_MISSES.load(Ordering::Relaxed)
+}
+pub fn rcache_recomputes_total() -> u64 {
+    RCACHE_RECOMPUTES.load(Ordering::Relaxed)
+}
+pub fn rcache_invalidations_total() -> u64 {
+    RCACHE_INVALIDATIONS.load(Ordering::Relaxed)
+}
+
 // ── Prometheus text format serializer (item #37) ──────────────
 
 /// Render all metrics as a Prometheus text format response body.
@@ -177,6 +217,10 @@ pub fn prometheus_text() -> String {
     let pool_wait_us = db_pool_wait_us_total();
     let pool_errors = db_pool_errors_total();
     let slow_q = slow_queries_total();
+    let rc_hits = rcache_hits_total();
+    let rc_misses = rcache_misses_total();
+    let rc_recomputes = rcache_recomputes_total();
+    let rc_invalidations = rcache_invalidations_total();
 
     format!(
         "# HELP ryo_uptime_seconds Seconds since server started\n\
@@ -221,7 +265,23 @@ pub fn prometheus_text() -> String {
          \n\
          # HELP ryo_slow_queries_total Queries exceeding the slow-query threshold\n\
          # TYPE ryo_slow_queries_total counter\n\
-         ryo_slow_queries_total {slow_q}\n",
+         ryo_slow_queries_total {slow_q}\n\
+         \n\
+         # HELP ryo_rcache_hits_total Relational-cache reads served from cache\n\
+         # TYPE ryo_rcache_hits_total counter\n\
+         ryo_rcache_hits_total {rc_hits}\n\
+         \n\
+         # HELP ryo_rcache_misses_total Relational-cache reads that hit the database\n\
+         # TYPE ryo_rcache_misses_total counter\n\
+         ryo_rcache_misses_total {rc_misses}\n\
+         \n\
+         # HELP ryo_rcache_recomputes_total Collection id-lists rebuilt from the database\n\
+         # TYPE ryo_rcache_recomputes_total counter\n\
+         ryo_rcache_recomputes_total {rc_recomputes}\n\
+         \n\
+         # HELP ryo_rcache_invalidations_total Models invalidated by a write\n\
+         # TYPE ryo_rcache_invalidations_total counter\n\
+         ryo_rcache_invalidations_total {rc_invalidations}\n",
     )
 }
 
@@ -229,7 +289,7 @@ pub fn prometheus_text() -> String {
 pub fn metrics_json() -> String {
     let up = uptime_seconds();
     format!(
-        r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{dpa},"db_pool_idle":{dpi},"db_pool_waits_total":{dpw},"db_pool_wait_us_total":{dpwu},"db_pool_errors_total":{dpe},"slow_queries_total":{sq}}}"#,
+        r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{dpa},"db_pool_idle":{dpi},"db_pool_waits_total":{dpw},"db_pool_wait_us_total":{dpwu},"db_pool_errors_total":{dpe},"slow_queries_total":{sq},"rcache_hits_total":{rch},"rcache_misses_total":{rcm},"rcache_recomputes_total":{rcr},"rcache_invalidations_total":{rci}}}"#,
         up = up,
         req = requests_total(),
         err = errors_total(),
@@ -241,6 +301,10 @@ pub fn metrics_json() -> String {
         dpwu = db_pool_wait_us_total(),
         dpe = db_pool_errors_total(),
         sq = slow_queries_total(),
+        rch = rcache_hits_total(),
+        rcm = rcache_misses_total(),
+        rcr = rcache_recomputes_total(),
+        rci = rcache_invalidations_total(),
     )
 }
 
