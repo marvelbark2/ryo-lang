@@ -741,7 +741,11 @@ impl AcceptSource {
 }
 
 /// Bind a blocking SO_REUSEADDR listener for the dispatch acceptor thread.
+/// Only called on macOS (the single-acceptor dispatch path); on other Unix
+/// targets the per-worker `bind_worker_listeners` is used instead, so this is
+/// dead there — mirror the `allow` its sibling already carries.
 #[cfg(unix)]
+#[allow(dead_code)]
 pub fn bind_blocking_listener(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
     struct FdGuard(libc::c_int);
     impl Drop for FdGuard {
