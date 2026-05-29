@@ -1,0 +1,115 @@
+###############################################################################
+# Ryo Soak Test — 24h sustained load with metrics collection
+#
+# Usage:
+#   cd soak/
+#   docker compose up --build                    # full 24h run
+#   DURATION=3600 docker compose up --build      # 1h quick test
+#   DURATION=600  docker compose up --build      # 10min smoke
+#
+# After completion:
+#   docker compose run --rm report               # print pass/fail summary
+#   cat ./data/metrics.csv                       # raw time-series data
+#
+# Cleanup:
+#   docker compose down -v
+###############################################################################
+
+x-duration: &duration ${DURATION:-86400}
+
+services:
+  # ── Ryo server under test ─────────────────────────────────────
+  server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["run", "/app/soak/app.ryo"]
+    volumes:
+      - ./app.ryo:/app/soak/app.ryo:ro
+    ports:
+      - "8081:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "2.0"
+    pid: host
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://0.0.0.0:8080/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  # ── Load generator (wrk) ──────────────────────────────────────
+  load:
+    build:
+      context: .
+      dockerfile: Dockerfile.wrk
+    command: >
+      -t4 -c50 -d${DURATION:-86400}s
+      -s /app/load.lua
+      --latency
+      http://server:8080/ping
+    depends_on:
+      server:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "1.0"
+
+  # ── Burst load (periodic spikes every 30min) ──────────────────
+  burst:
+    build:
+      context: .
+      dockerfile: Dockerfile.wrk
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          echo "[burst] spike at $$(date)"
+          wrk -t2 -c200 -d30s -s /app/load.lua http://server:8080/ping
+          echo "[burst] cooldown 30min"
+          sleep 1770
+        done
+    depends_on:
+      server:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "1.0"
+
+  # ── Metrics collector ─────────────────────────────────────────
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile.collector
+    environment:
+      - COLLECT_INTERVAL=30
+    pid: "service:server"
+    volumes:
+      - ./data:/data
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # ── Report (run manually after soak completes) ────────────────
+  report:
+    image: alpine:3.21
+    volumes:
+      - ./data:/data:ro
+      - ./report.sh:/app/report.sh:ro
+    entrypoint: ["/bin/sh", "/app/report.sh"]
+    environment:
+      - MAX_RSS_GROWTH_PCT=${MAX_RSS_GROWTH_PCT:-25}
+      - MAX_FD_GROWTH=${MAX_FD_GROWTH:-50}
+      - SERVER_URL=http://server:8080
+    depends_on:
+      - server
+    profiles:
+      - report

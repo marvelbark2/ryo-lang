@@ -2,6 +2,41 @@ mod common;
 use common::*;
 
 use std::fs;
+use std::sync::Arc;
+
+use ryo::server::http::{execute_route_for_test, string_to_method};
+use ryo::server::routes::Router;
+
+fn exec_route_from_file_tokio(
+    path: &std::path::Path,
+    method: &str,
+    route_path: &str,
+    query: Option<&str>,
+    use_jit: bool,
+) -> Result<ryo::runtime::value::Value, String> {
+    let (program, resolver) = compile_file(path);
+    let program = Arc::new(program);
+    let resolver = Arc::new(resolver);
+    let router = Arc::new(Router::compile(&program));
+    let method_h = string_to_method(method).expect("invalid method");
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+
+    rt.block_on(execute_route_for_test(
+        program,
+        router,
+        resolver,
+        route_path.to_string(),
+        method_h,
+        query.map(str::to_string),
+        None,
+        use_jit,
+    ))
+    .map(|(value, _chunks, _pending)| value)
+}
 
 // ── File I/O tests ────────────────────────────────────────────────────────────
 
@@ -118,6 +153,179 @@ fn std_file_lines_stream_yields_each_line() {
     assert_eq!(body["first"], "alpha");
     assert_eq!(body["second"], "beta");
     assert_eq!(body["third"], "gamma");
+}
+
+#[test]
+fn std_file_chunks_stream_yields_bytes_chunks() {
+    let project = TestDir::new("stdlib-file-chunks");
+    let main_path = project.abs("main.ryo");
+    let dir = project.rel("workspace");
+    let file = format!("{dir}/chunks.txt");
+
+    fs::write(
+        &main_path,
+        format!(
+            r#"
+            import {{ mkdir, open, remove, rmdir, write }} from "std/file"
+
+            server {{
+                get "/chunks" {{
+                    mkdir("{dir}")
+                    write("{file}", "abcdefghijkl")
+
+                    let f = open("{file}", "r")
+                    let texts = []
+                    let sizes = []
+                    for chunk in f.chunks(5) {{
+                        texts.push(chunk.to_str())
+                        sizes.push(chunk.len())
+                    }}
+                    f.close()
+
+                    remove("{file}")
+                    rmdir("{dir}")
+
+                    return json({{
+                        count: texts.len(),
+                        first: texts[0],
+                        second: texts[1],
+                        third: texts[2],
+                        first_size: sizes[0],
+                        last_size: sizes[2]
+                    }})
+                }}
+            }}
+        "#
+        ),
+    )
+    .expect("write main");
+
+    let body = response_json(
+        exec_route_from_file(&main_path, "GET", "/chunks", None, false)
+            .expect("execute file chunks route"),
+    );
+
+    assert_eq!(body["count"], 3);
+    assert_eq!(body["first"], "abcde");
+    assert_eq!(body["second"], "fghij");
+    assert_eq!(body["third"], "kl");
+    assert_eq!(json_f64(&body, "first_size"), 5.0);
+    assert_eq!(json_f64(&body, "last_size"), 2.0);
+}
+
+#[test]
+fn std_file_chunks_stream_can_align_to_stop_byte() {
+    let project = TestDir::new("stdlib-file-chunks-stop-byte");
+    let main_path = project.abs("main.ryo");
+    let dir = project.rel("workspace");
+    let file = format!("{dir}/chunks.txt");
+
+    fs::write(
+        &main_path,
+        format!(
+            r#"
+            import {{ mkdir, open, remove, rmdir, write }} from "std/file"
+
+            server {{
+                get "/chunks" {{
+                    mkdir("{dir}")
+                    write("{file}", "alpha\nbeta\ngamma\nz\n")
+
+                    let f = open("{file}", "r")
+                    let texts = []
+                    let sizes = []
+                    for chunk in f.chunks(7, 10) {{
+                        texts.push(chunk.to_str())
+                        sizes.push(chunk.len())
+                    }}
+                    f.close()
+
+                    remove("{file}")
+                    rmdir("{dir}")
+
+                    return json({{
+                        count: texts.len(),
+                        first: texts[0],
+                        second: texts[1],
+                        first_size: sizes[0],
+                        second_size: sizes[1]
+                    }})
+                }}
+            }}
+        "#
+        ),
+    )
+    .expect("write main");
+
+    let body = response_json(
+        exec_route_from_file(&main_path, "GET", "/chunks", None, false)
+            .expect("execute file stop-byte chunks route"),
+    );
+
+    assert_eq!(body["count"], 2);
+    assert_eq!(body["first"], "alpha\nbeta\n");
+    assert_eq!(body["second"], "gamma\nz\n");
+    assert_eq!(json_f64(&body, "first_size"), 11.0);
+    assert_eq!(json_f64(&body, "second_size"), 8.0);
+}
+
+#[test]
+fn std_file_partitions_support_parallel_random_access_chunks() {
+    let project = TestDir::new("stdlib-file-partitions");
+    let main_path = project.abs("main.ryo");
+    let dir = project.rel("workspace");
+    let file = format!("{dir}/chunks.txt");
+
+    fs::write(
+        &main_path,
+        format!(
+            r#"
+            import {{ mkdir, open, remove, rmdir, write }} from "std/file"
+
+            server {{
+                get "/chunks" {{
+                    mkdir("{dir}")
+                    write("{file}", "alpha\nbeta\ngamma\nz\n")
+
+                    let f = open("{file}", "r")
+                    let parts = f.partitions(7)
+                    let texts = parallel(parts, limit: 3) {{ part =>
+                        let chunk = f.chunk_at(part.offset, part.size, 10)
+                        emit {{ index: part.index, offset: part.offset, text: chunk.to_str() }}
+                    }}
+                    f.close()
+
+                    remove("{file}")
+                    rmdir("{dir}")
+
+                    return json({{
+                        count: texts.len(),
+                        first_offset: texts[0].offset,
+                        second_offset: texts[1].offset,
+                        third_offset: texts[2].offset,
+                        first: texts[0].text,
+                        second: texts[1].text,
+                        third: texts[2].text
+                    }})
+                }}
+            }}
+        "#
+        ),
+    )
+    .expect("write main");
+
+    let body = response_json(
+        exec_route_from_file_tokio(&main_path, "GET", "/chunks", None, false)
+            .expect("execute file partition chunks route"),
+    );
+
+    assert_eq!(body["count"], 3);
+    assert_eq!(json_f64(&body, "first_offset"), 0.0);
+    assert_eq!(json_f64(&body, "second_offset"), 7.0);
+    assert_eq!(json_f64(&body, "third_offset"), 14.0);
+    assert_eq!(body["first"], "alpha\nbeta\n");
+    assert_eq!(body["second"], "gamma\n");
+    assert_eq!(body["third"], "z\n");
 }
 
 // ── Time tests ────────────────────────────────────────────────────────────────

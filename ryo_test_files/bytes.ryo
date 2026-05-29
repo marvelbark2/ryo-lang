@@ -1,0 +1,237 @@
+import { open, read_bytes } from "std/file"
+
+fn test_1(bytes: bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let count = 0
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+    pos = line[2]
+    count = count + 1
+  }
+
+  return count
+}
+
+fn test_2(bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let count = 0
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+
+    let line_start = line[0]
+    let line_end = line[1]
+    pos = line[2]
+
+    // NEW: Find ';' using next_byte instead of index_of
+    let sep = bytes.next_byte(59, line_start)
+    if sep == null || sep[0] >= line_end {
+      continue
+    }
+
+    count = count + 1
+  }
+
+  return count
+}
+
+
+fn test_3(bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let count = 0
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+
+    let line_start = line[0]
+    let line_end = line[1]
+    pos = line[2]
+
+    let sep = bytes.index_of(59, line_start)
+    if sep == null || sep >= line_end {
+      continue
+    }
+
+    // NEW: Extract the station name
+    let name = bytes.slice(line_start, sep)
+
+    count = count + 1
+  }
+
+  return count
+}
+
+fn test_4(bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let count = 0
+
+  // Skip header line
+  let first_line = bytes.next_byte(10, 0)
+  if first_line != null {
+    pos = first_line[2]
+  }
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+
+    let line_start = line[0]
+    let line_end = line[1]
+    pos = line[2]
+
+    let sep = bytes.index_of(59, line_start)
+    if sep == null || sep >= line_end {
+      continue
+    }
+
+    let name = bytes.slice(line_start, sep)
+
+    let temp = bytes.to_fixed_decimal(sep + 1, line_end, 10)
+
+    if temp == null {
+      continue
+    }
+
+
+
+    count = count + 1
+  }
+
+  return count
+}
+
+
+fn debug_temp(bytes) {
+  let line = bytes.next_byte(10, 0)
+  let sep = bytes.next_byte(59, line[0])
+
+  let temp_start = sep[0] + 1
+  let temp_end = line[1]
+
+  let raw = bytes.slice(temp_start, temp_end)
+  let parsed = bytes.to_fixed_decimal(temp_start, temp_end, 10)
+
+  return {
+    "raw_slice": raw,
+    "parsed": parsed
+  }
+}
+
+
+fn test_5(bytes) {
+  let pos = 0
+  let len = bytes.len()
+  let count = 0
+  let stats = {}
+
+  // Skip header
+  let first = bytes.next_byte(10, 0)
+  if first != null {
+    pos = first[2]
+  }
+
+  while pos < len {
+    let line = bytes.next_byte(10, pos)
+    if line == null {
+      break
+    }
+
+    let line_start = line[0]
+    let line_end = line[1]
+    pos = line[2]
+
+    let sep = bytes.index_of(59, line_start)
+    if sep == null || sep >= line_end {
+      continue
+    }
+
+    let name = bytes.slice(line_start, sep)
+    let temp = bytes.to_fixed_decimal(sep + 1, line_end, 10)
+
+    if temp == null {
+      continue
+    }
+
+    // === Real aggregation ===
+    if stats[name] == null {
+      stats[name] = { "min": temp, "max": temp, "sum": temp, "count": 1 }
+    } else {
+      let s = stats[name]
+      if temp < s.min { s.min = temp }
+      if temp > s.max { s.max = temp }
+      s.sum = s.sum + temp
+      s.count = s.count + 1
+    }
+
+    count = count + 1
+  }
+
+  return { "count": count, "stations": stats.len() }
+}
+
+
+
+fn get_chunk() {
+  let file = open(env("TRC_PATH"), "r")!
+  let chunk_size = 1024 * 1024 * 64
+  let parts = file.partitions_by_byte(chunk_size, 10)
+
+  return file.read_partition(parts[0])
+}
+
+server {
+  state {
+    loaded = get_chunk()
+  }
+
+  get "/test_1" {
+    let chunk = get_chunk()
+    let result = test_1(chunk)
+    return json({ result: result })
+  }
+
+  get "/test_2" {
+    let start = clock()
+    let result = test_2(state.loaded)
+    let end = clock()
+    return json({ result: result, duration: end - start })
+  }
+
+  get "/test_3" {
+    let start = clock()
+    let result = test_3(state.loaded)
+    let end = clock()
+    return json({ result: result, duration: end - start })
+  }
+
+  get "/test_4" {
+    let start = clock()
+    let result = test_4(state.loaded)
+    let end = clock()
+    return json({ result: result, duration: end - start })
+  }
+
+  get "/test_5" {
+    print(state.loaded)
+    let start = clock()
+    let result = test_5(state.loaded)
+    let end = clock()
+    return json({ result: result, duration: end - start })
+  }
+}

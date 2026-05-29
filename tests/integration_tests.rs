@@ -10,8 +10,8 @@ use ryo::compiler::resolver::Resolver;
 use ryo::runtime::exec::Executor;
 use ryo::runtime::functions::build_registry;
 use ryo::runtime::value::Value;
+use ryo::server::http::{execute_route_with_body, string_to_method};
 use ryo::server::routes::Router;
-use ryo::server::server::{execute_route_with_body, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // FULL PIPELINE HELPERS
@@ -530,7 +530,7 @@ fn fn_registry_build() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     assert!(registry.get_index("foo").is_some());
     assert!(registry.get_index("bar").is_some());
     assert!(registry.get_index("baz").is_none());
@@ -544,7 +544,7 @@ fn fn_registry_get_by_index() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     let idx = registry.get_index("hello").expect("hello not found");
     let f = registry.get(idx);
     assert_eq!(f.name, "hello");
@@ -562,7 +562,7 @@ fn fn_registry_preserves_order() {
         server { get "/" { return null } }
     "#,
     );
-    let registry = build_registry(&program);
+    let registry = build_registry(&program, &std::collections::HashSet::new());
     let a = registry.get_index("aaa").unwrap();
     let b = registry.get_index("bbb").unwrap();
     let c = registry.get_index("ccc").unwrap();
@@ -576,7 +576,7 @@ fn fn_registry_preserves_order() {
 #[test]
 fn executor_new_empty() {
     let (program, resolver) = compile(r#"server { get "/" { return null } }"#);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let exec = Executor::new(
         funcs,
         resolver.resolutions.clone(),
@@ -589,7 +589,7 @@ fn executor_new_empty() {
 #[test]
 fn executor_define_path_param() {
     let (program, resolver) = compile(r#"server { get "/users/{id}" { return text(id) } }"#);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let mut exec = Executor::new(
         funcs,
         resolver.resolutions.clone(),
@@ -1028,6 +1028,135 @@ fn typed_param_map_check() {
     .unwrap();
     let r = val.as_response().expect("Expected Response");
     assert_eq!(r.body, "Ada");
+}
+
+#[test]
+fn typed_param_bytes_accepts_bytes() {
+    let val = exec_route(
+        r#"
+        fn accept(data: bytes) { return json({ ok: true }) }
+        server { get "/" { return accept(bytes([1, 2, 3])) } }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"ok\":true"));
+}
+
+#[test]
+fn typed_param_bytes_rejects_string() {
+    let result = exec_route(
+        r#"
+        fn accept(data: bytes) { return json({ ok: true }) }
+        server { get "/" { return accept("abc") } }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn let_type_annotation_accepts_matching_value() {
+    let val = exec_route(
+        r#"
+        server {
+            get "/" {
+                let x: int = 1
+                return json({ x: x })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"x\":1"));
+}
+
+#[test]
+fn let_type_annotation_rejects_mismatch() {
+    let result = exec_route(
+        r#"
+        server {
+            get "/" {
+                let x: int = "oops"
+                return text("ok")
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn fn_return_type_annotation_accepts_matching_value() {
+    let val = exec_route(
+        r#"
+        fn id(n: int): int { return n }
+        server {
+            get "/" {
+                return json({ value: id(7) })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"value\":7"));
+}
+
+#[test]
+fn fn_return_type_annotation_rejects_mismatch() {
+    let result = exec_route(
+        r#"
+        fn bad(): int { return "wrong" }
+        server {
+            get "/" {
+                return bad()
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    );
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("Type error"));
+}
+
+#[test]
+fn fn_return_float_accepts_whole_number() {
+    let val = exec_route(
+        r#"
+        fn val(): float { return 2 }
+        server {
+            get "/" {
+                return json({ value: val() })
+            }
+        }
+    "#,
+        "GET",
+        "/",
+        None,
+    )
+    .unwrap();
+    let r = val.as_response().expect("Expected Response");
+    assert!(r.body.contains("\"value\":2"));
 }
 
 #[test]

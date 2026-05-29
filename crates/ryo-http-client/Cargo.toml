@@ -1,0 +1,10 @@
+[package]
+name = "ryo-http-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ryo-value = { path = "../ryo-value" }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }

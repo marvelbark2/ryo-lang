@@ -1,5 +1,3 @@
-// Shell execution tests
-
 test "sh basic command" {
   let result = sh$"echo hello"
   assert result.ok == true
@@ -24,4 +22,52 @@ test "sh.exec api" {
   let result = sh.exec("echo from exec")
   assert result.ok == true
   assert result.stdout == "from exec\n"
+}
+
+// =========================================================================
+// LIMIT TESTING: Pushing the boundaries of ryo's shell engine
+// =========================================================================
+
+test "sh limit: complex pipelines and redirects" {
+  // Verifies if ryo's shell execution handles complex subshells, pipes, and awk/grep
+  let result = sh$"echo 'apple\nbanana\ncherry' | grep 'banana' | tr 'a-z' 'A-Z'"
+  assert result.ok == true
+  assert result.stdout == "BANANA\n"
+}
+
+test "sh limit: environment variable injection" {
+  // Verifies that local environment variables are correctly inherited or isolated
+  let result = sh$"ENV_VAR_TEST=ryo_power env | grep ENV_VAR_TEST"
+  assert result.ok == true
+  assert result.stdout == "ENV_VAR_TEST=ryo_power\n"
+}
+
+test "sh limit: large output buffering (1MB+)" {
+  // Stress tests the non-blocking pipe buffer.
+  // Ensures the runtime doesn't deadlock when child process stdout exceeds OS pipe capacity (usually 64KB)
+  let result = sh$"dd if=/dev/zero bs=1024 count=1000 2>/dev/null | wc -c"
+  assert result.ok == true
+  // Should successfully read exactly 1,024,000 bytes
+  assert result.stdout.trim() == "1024000"
+}
+
+test "sh limit: concurrent execution (epoll non-blocking stress)" {
+  // Spawns 5 concurrent sleep/echo commands.
+  // If ryo's epoll integration is correct, these will run in parallel and finish in ~1 second total,
+  // rather than running sequentially and taking 5 seconds.
+  let start_time = clock()
+
+  parallel {
+    r1 = sh$"sleep 1 && echo 1"
+    r2 = sh$"sleep 1 && echo 2"
+    r3 = sh$"sleep 1 && echo 3"
+  }
+
+  let elapsed = clock() - start_time
+
+  assert r1.stdout == "1\n"
+  assert r2.stdout == "2\n"
+  assert r3.stdout == "3\n"
+  // Assert that they ran concurrently (elapsed time should be close to 1s, definitely under 2.5s)
+  assert elapsed < 2500 // milliseconds
 }

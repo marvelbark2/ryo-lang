@@ -19,7 +19,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(
@@ -46,7 +46,7 @@ fn eval_html_with_chunks(src: &str) -> (String, Vec<String>) {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(
@@ -301,7 +301,7 @@ fn html_deferred_chunks_stream_through_channel_incrementally() {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -403,7 +403,7 @@ fn html_deferred_channel_shell_arrives_before_slow_component() {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);
@@ -1191,7 +1191,7 @@ server {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = &program.server.routes[2]; // /status
     let mut exec = Executor::new(
         funcs,
@@ -1226,7 +1226,7 @@ fn run_route_n(src: &str, n: usize) -> Value {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = &program.server.routes[n];
 
     let mut exec = Executor::new(
@@ -1360,7 +1360,7 @@ fn html_streamed_for_flushes_shell_before_slow_stream_yields() {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<String>(16);

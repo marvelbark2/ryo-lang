@@ -45,6 +45,31 @@ stream fn slow_numbers() {
   emit 3
 }
 
+fn _fib_recursive(a: int, b: int) {
+  return stream {
+    emit a
+    // Recursive step: call self with new state (b, a+b)
+    // 'emit from' flattens the result into the current stream
+    emit from _fib_recursive(b, a + b)
+  }
+}
+
+// Same thing using `stream fn` sugar
+stream fn _fib_recursive_v2(a: int, b: int) {
+  emit a
+  emit from _fib_recursive_v2(b, a + b)
+}
+
+fn fib_stream_v2() {
+  return _fib_recursive_v2(1, 1)
+}
+
+// Public API
+fn fib_stream() {
+  // Start the recursion with 0, 1
+  return _fib_recursive(1, 1)
+}
+
 
 
 server {
@@ -69,6 +94,20 @@ server {
     return json({ result: result, elapsed: elapsed })
   }
 
+  get "/fib_stream" {
+    let now = clock()
+    let result = fib_stream() |> take(40) |> last()
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
+  get "/fib_stream_v2" {
+    let now = clock()
+    let result = fib_stream_v2() |> take(40) |> last()
+    let elapsed = clock() - now
+    return json({ result: result, elapsed: elapsed })
+  }
+
   get "/stats/live" {
     let stats_stream = server_stats() |> take(5)
     return json(stats_stream)  // Ryo will stream this response as items are emitted
@@ -76,6 +115,20 @@ server {
 
   get "/stream-test" {
     return json(slow_numbers())
+  }
+
+  get "/large-stream" {
+    let i = 0
+
+    let processingStart = clock()
+
+    for num in naturals() {
+      if i >= 1000000 { break }
+      i = i + 1
+    }
+    let end = clock()
+    print($"Processed 1 million items in {end - processingStart} seconds")
+    return json({ message: "Stream processed 1 million items" })
   }
 
   get "/t" {

@@ -1,0 +1,61 @@
+import { open } from "std/file"
+
+fn chunk_lines(chunk: bytes) {
+  let lines = chunk.split(bytes("\n"))
+  return lines
+}
+
+fn parse_line(line: bytes) {
+  let parts = line.split(bytes(";"))
+  return parts
+}
+
+fn chunk_stats(cols, stats) {
+  return stats
+}
+
+fn parse_chunk(chunk: bytes) {
+  let lines = chunk_lines(chunk)
+  return lines
+    |> map(line => parse_line(line))
+    |> reduce((acc, cols) => chunk_stats(cols, acc), {})
+}
+
+fn parallel_parse(parts, file) {
+  let x = parallel(parts) { part =>
+    let buf = file.read_partition(part)
+    parse_chunk(buf)
+  }
+  return x
+}
+
+fn process_file(file_path) {
+  let file = open(file_path, "r")!
+  let chunkSize = 1024 * 1024 * 64
+  let wall_start = clock()
+
+  let parts = file.partitions_by_byte(chunkSize, 10)
+
+  return parallel_parse(parts, file)
+
+}
+server {
+  get "/debug" {
+    let filePath = env("TRC_PATH")
+    let wall_start = clock()
+
+    process_file(filePath)
+
+
+    return json( {
+        ok: true,
+        wall_time: clock() - wall_start
+    })
+
+
+  }
+
+  get "/ping" {
+    return json({ ok: true })
+  }
+}

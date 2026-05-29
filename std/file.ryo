@@ -21,6 +21,7 @@ struct FileStat {
 struct File {
   path:   str,
   mode:   str,
+  size:   num,
   handle: any,
   open:   bool
 }
@@ -78,6 +79,109 @@ fn (self: File) lines() {
   }
 }
 
+// ── chunks(size, stop_byte?) ── lazy bytes stream ────────────
+//
+// Returns a stream that yields `bytes` chunks from the current file cursor.
+// This is faster for large files than line-by-line reads because each native
+// call moves many bytes through the runtime at once.
+//
+// If `stop_byte` is provided, each chunk will grow past the nominal `size`
+// until that byte is included. This keeps chunk boundaries self-contained for
+// delimiter-driven formats such as newline-separated records.
+fn (self: File) chunks(size, stop_byte) {
+  if !self.open { return null }
+  if size == null { size = 65536 }
+  let handle = self.handle
+  return stream {
+    loop {
+      let chunk = __file_read_chunk(handle, size, stop_byte)
+      if chunk == null { break }
+      emit chunk
+    }
+  }
+}
+
+// ── chunk_at(offset, size, stop_byte?) ── random-access bytes read ─────────
+//
+// Reads one self-contained chunk using a byte offset instead of the shared file
+// cursor. For non-zero offsets and delimiter-driven formats, `stop_byte`
+// discards the partial prefix row and extends the end to include the next
+// delimiter, making the returned chunk safe to parse independently.
+fn (self: File) chunk_at(offset, size, stop_byte) {
+  if !self.open { return null }
+  if size == null { size = 65536 }
+  return __file_read_chunk_at(self.handle, offset, size, stop_byte)
+}
+
+// ── partitions(size) ── nominal byte regions for parallel reads ────────────
+//
+// Returns a small list of offset descriptors that can be fed into `parallel`
+// together with `chunk_at(...)` for offset-based multi-core parsing.
+fn (self: File) partitions(size) {
+  if !self.open { return [] }
+  if size == null { size = 65536 }
+  if size <= 0 { return [] }
+  return __file_partitions(self.handle, size)
+}
+
+// ── partitionsByByte(size, delimiter) ── delimiter-aligned regions ──────────
+//
+// Like partitions(size) but extends each boundary forward until `delimiter`
+// byte is found, so partition descriptors are accurate — the `size` field
+// reflects the actual bytes including the extended boundary.
+// Partitions tile the file exactly with no overlap or gap.
+//
+// Use this instead of partitions(size) + chunk_at(offset, size, stop_byte)
+// when you need accurate sizes up-front (static work distribution, etc.).
+//
+// Example — 8-way parallel parse with local accumulators:
+//   let groups = file.partitionsByByte(64 * 1024 * 1024, 10).chunk_by(8)
+//   let partials = parallel(groups, limit: 8) { group =>
+//     let local = {}
+//     for part in group {
+//       let stats = process_chunk(file.chunk_at(part.offset, part.size, null))
+//       if stats != null { merge_stats(local, stats) }
+//     }
+//     emit local
+//   }
+fn (self: File) partitions_by_byte(size, delimiter) {
+  if !self.open { return [] }
+  if size == null { size = 65536 }
+  if size <= 0 { return [] }
+  if delimiter == null { return self.partitions(size) }
+  return __file_partitions_delimited(self.handle, size, delimiter)
+}
+
+// ── read_partition(part) ── bounded partition read ────────────────────────
+//
+// Returns a virtual bytes view for a pre-computed partition descriptor from
+// `part.offset` (inclusive) to `part.end` (exclusive). Hot byte methods read
+// from the file on demand instead of allocating the whole partition.
+//
+// Unlike chunk_at there is no delimiter scanning, no cursor advancement, and
+// no size re-calculation. The file handle mutex is held only during the fd
+// clone so parallel workers never contend on reads.
+//
+// Use with partitions_by_byte for the static-partition parallel pipeline:
+//   let groups = file.partitions_by_byte(64 * 1024 * 1024, 10).chunk_by(8)
+//   let results = parallel(groups, limit: 8, keep_order: false) { group =>
+//     let local = {}
+//     for part in group {
+//       let buf = file.read_partition(part)
+//       merge_stats(local, buf.delimited_stats({ ... }))
+//     }
+//     emit local
+//   }
+fn (self: File) read_partition(part) {
+  if !self.open { return null }
+  return __file_read_partition(self.handle, part.offset, part.end)
+}
+
+fn (self: File) drop_partition(part) {
+  if !self.open { return null }
+  __file_drop_partition(self.handle, part.offset, part.end)
+}
+
 // ── Constructor ───────────────────────────────────────────────
 // mode: "r" = read (default), "w" = write/truncate, "a" = append
 
@@ -88,6 +192,7 @@ fn open(path, mode) {
   return File {
     path:   path,
     mode:   mode,
+    size:   handle.size,
     handle: handle,
     open:   true
   }

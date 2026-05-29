@@ -28,8 +28,8 @@ use ryo::compiler::optimize;
 use ryo::compiler::parser::Parser;
 use ryo::compiler::resolver::Resolver;
 use ryo::runtime::value::{Value, ValueKind};
+use ryo::server::http::{ServeOptions, execute_route_for_test, serve, string_to_method};
 use ryo::server::routes::Router;
-use ryo::server::server::{ServeOptions, execute_route_for_test, serve, string_to_method};
 
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
 

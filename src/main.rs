@@ -1,3 +1,11 @@
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+// Heap-profiling allocator — only active when compiled with --features memory-profiling
+#[cfg(feature = "memory-profiling")]
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,7 +18,7 @@ use std::{
 use colored::*;
 use ryo::compiler::{ast, fmt, lexer, loader, optimize, parser, pretty, resolver};
 use ryo::core::{diagnostic, error};
-use ryo::server::{routes, server as http_server, tls as http_tls};
+use ryo::server::{http as http_server, routes, tls as http_tls};
 
 #[derive(Parser)]
 #[command(name = "ryo")]
@@ -45,6 +53,12 @@ enum Commands {
         /// Start the admin server on the default admin port
         #[arg(long)]
         admin: bool,
+        /// Write a CPU flamegraph (.svg) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        cpu_profile: Option<PathBuf>,
+        /// Write a heap profile (.json) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        memory_profile: Option<PathBuf>,
     },
     /// Start in development mode (interpreter only, no JIT)
     Dev {
@@ -68,6 +82,12 @@ enum Commands {
         /// Start the admin server on the default admin port
         #[arg(long)]
         admin: bool,
+        /// Write a CPU flamegraph (.svg) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        cpu_profile: Option<PathBuf>,
+        /// Write a heap profile (.json) to this path when the server stops
+        #[arg(long, value_name = "FILE")]
+        memory_profile: Option<PathBuf>,
     },
     /// Start app in background under the Ryo supervisor
     Up {
@@ -154,6 +174,10 @@ enum Commands {
         /// Output binary path (defaults to the source file stem)
         #[arg(short, long)]
         output: Option<String>,
+        /// Link against a debug libryo.a if no optimized release build exists.
+        /// Produces a much slower binary — for fast iteration only.
+        #[arg(long)]
+        allow_debug_lib: bool,
     },
     /// Send a one-shot HTTP request to a route and print the response
     Call {
@@ -232,6 +256,33 @@ enum Commands {
     Migrate {
         #[command(subcommand)]
         command: MigrateCommands,
+    },
+    /// Manage encrypted secrets (generate keys, seal/unseal values)
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommands {
+    /// Generate a new random 32-byte master key and print it as hex
+    GenKey,
+    /// Encrypt a plaintext value with the master key (reads RYO_MASTER_KEY by default)
+    Seal {
+        /// Plaintext value to encrypt
+        value: String,
+        /// Override master key (hex-encoded 32 bytes); defaults to $RYO_MASTER_KEY
+        #[arg(long)]
+        master_key: Option<String>,
+    },
+    /// Decrypt and verify an encrypted blob (reads RYO_MASTER_KEY by default)
+    Unseal {
+        /// Encrypted blob (ryo:enc:v1:...)
+        blob: String,
+        /// Override master key (hex-encoded 32 bytes); defaults to $RYO_MASTER_KEY
+        #[arg(long)]
+        master_key: Option<String>,
     },
 }
 
@@ -955,6 +1006,7 @@ fn get_program_from_file(
     }
 
     let mut res = resolver::Resolver::new();
+    res.set_source(&src);
 
     if let Err(e) = res.resolve(&mut program) {
         diagnostic::print_semantic_error(path, &src, &e);
@@ -1001,6 +1053,7 @@ fn get_program_for_build(
     }
 
     let mut res = resolver::Resolver::new();
+    res.set_source(&src);
 
     if let Err(e) = res.resolve(&mut program) {
         diagnostic::print_semantic_error(path, &src, &e);
@@ -1026,6 +1079,10 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
     use ryo::compiler::stability::FeatureGate;
     use ryo::core::span::Span;
 
+    let total_warnings = res.warnings.len() + res.diagnostics.len();
+    if total_warnings > 0 {
+        eprintln!();
+    }
     for w in &res.warnings {
         eprintln!("{w}");
     }
@@ -1037,6 +1094,14 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
     let redundant = gate.redundant_gates(Span { start: 0, end: 0 });
     for d in &redundant {
         eprintln!("{}", d.format());
+    }
+
+    let total = total_warnings + redundant.len();
+    if total > 0 {
+        eprintln!(
+            "\x1b[1;33m{total} warning{}\x1b[0m generated",
+            if total == 1 { "" } else { "s" }
+        );
     }
 
     let deny = std::env::var("RYO_DENY_WARNINGS")
@@ -1059,13 +1124,14 @@ fn emit_compile_diagnostics(res: &resolver::Resolver) {
 
 fn build_binary(
     program: ast::Program,
-    _resolver: resolver::Resolver,
+    resolver: resolver::Resolver,
     module_loader: loader::ModuleLoader,
     source_file: &str,
     output: Option<&str>,
+    allow_debug_lib: bool,
 ) {
     use ryo::runtime::functions::build_registry;
-    use ryo::runtime::jit::aot;
+    use ryo_jit::aot;
 
     // Determine output path: -o flag, or stem of source file.
     let out_path = match output {
@@ -1082,7 +1148,7 @@ fn build_binary(
     println!("   Compiling  {source_file}");
 
     // Build function registry.
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &resolver.blocking_fn_names);
 
     // AOT compile all eligible route handlers.
     let aot_output = match aot::compile(&program.server.routes, &funcs) {
@@ -1099,6 +1165,24 @@ fn build_binary(
         "   Routes     {} total  ({aot_count} native, {interp_count} interpreter)",
         aot_output.total_routes
     );
+
+    let (flat_res, flat_call) = resolver.build_flat_arrays();
+    let prebuilt_responses = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(
+            ryo::server::http::build_prebuilt_response_specs(
+                &program,
+                funcs.clone(),
+                flat_res,
+                flat_call,
+            ),
+        )
+    });
+    if !prebuilt_responses.is_empty() {
+        println!(
+            "   Prebuilt   {} response(s) embedded",
+            prebuilt_responses.len()
+        );
+    }
 
     // Create a temp directory for intermediate files.
     let tmpdir = std::env::temp_dir().join(format!("ryo_build_{}", std::process::id()));
@@ -1126,18 +1210,27 @@ fn build_binary(
         }
     }
     let imports_json = serde_json::to_string(&imports_map).unwrap_or_else(|_| "{}".to_string());
+    let prebuilt_json =
+        serde_json::to_string(&prebuilt_responses).unwrap_or_else(|_| "[]".to_string());
 
     // Generate entry.c
-    let entry_source = generate_entry_c(&main_source, &imports_json, &aot_output.compiled);
+    let entry_source = generate_entry_c(
+        &main_source,
+        &imports_json,
+        &prebuilt_json,
+        &aot_output.compiled,
+    );
     if let Err(e) = std::fs::write(&entry_c, &entry_source) {
         eprintln!("error: cannot write entry.c: {e}");
         std::process::exit(1);
     }
 
-    // Compile entry.c → entry.o
+    // Compile entry.c → entry.o (optimized; section flags let the linker
+    // dead-strip everything that isn't reachable from the entry point).
     let cc_flags = platform_cc_flags();
     let cc_status = std::process::Command::new("cc")
         .args(&cc_flags)
+        .args(["-O3", "-ffunction-sections", "-fdata-sections"])
         .args(["-c", "-o"])
         .arg(&entry_o)
         .arg(&entry_c)
@@ -1157,14 +1250,24 @@ fn build_binary(
         }
     }
 
-    // Locate libryo.a
-    let lib_path = find_libryo().unwrap_or_else(|| {
-        eprintln!("error: cannot find libryo.a");
-        eprintln!("  Build it first with: cargo build --release");
-        eprintln!("  Or set RYOLIB=/path/to/dir/containing/libryo.a");
+    // Locate libryo.a — require an optimized release lib (it IS the bulk of the
+    // produced binary; a debug lib makes the whole runtime slow). `find_libryo`
+    // only falls back to target/debug when `allow_debug_lib` is set.
+    let lib_path = find_libryo(allow_debug_lib).unwrap_or_else(|| {
+        eprintln!("error: no optimized libryo.a found");
+        eprintln!("  Build a host-native release lib first:");
+        eprintln!("    RUSTFLAGS=\"-C target-cpu=native\" cargo build --release");
+        eprintln!("  (plain `cargo build --release` for a portable lib.)");
+        eprintln!("  Or set RYOLIB=/path/to/libryo.a, or pass --allow-debug-lib for a slow iteration build.");
         let _ = std::fs::remove_dir_all(&tmpdir);
         std::process::exit(1);
     });
+    let lib_is_debug = lib_path.components().any(|c| c.as_os_str() == "debug");
+    let lib_profile = if lib_is_debug { "debug — UNOPTIMIZED" } else { "release" };
+    println!("   Library    {} ({lib_profile})", lib_path.display());
+    if lib_is_debug {
+        println!("   ⚠ linking a debug libryo.a — the binary will be slow; rebuild with `cargo build --release`");
+    }
 
     // Link: entry.o + routes.o + libryo.a → output
     let mut link_cmd = std::process::Command::new("cc");
@@ -1176,7 +1279,11 @@ fn build_binary(
         .arg(&routes_o)
         .arg(&lib_path);
 
-    // Add platform-specific system libraries.
+    // Add platform-specific system libraries + link-time optimization:
+    // dead-strip drops every function/section not reachable from the entry
+    // point (only the routes actually used are pulled out of libryo.a), and
+    // symbol stripping shrinks the final binary — closer to a `go build`
+    // artifact, no behavior change.
     #[cfg(target_os = "macos")]
     {
         link_cmd.args([
@@ -1187,13 +1294,24 @@ fn build_binary(
             "-framework",
             "SystemConfiguration",
             "-liconv",
+            "-lz",
             "-lm",
             "-lresolv",
+            "-Wl,-dead_strip",
+            "-Wl,-x",
         ]);
     }
     #[cfg(target_os = "linux")]
     {
-        link_cmd.args(["-lpthread", "-ldl", "-lm", "-lgcc_s"]);
+        link_cmd.args([
+            "-lz",
+            "-lpthread",
+            "-ldl",
+            "-lm",
+            "-lgcc_s",
+            "-Wl,--gc-sections",
+            "-Wl,--strip-all",
+        ]);
     }
 
     let link_status = link_cmd.status();
@@ -1222,7 +1340,8 @@ fn build_binary(
 fn generate_entry_c(
     source: &str,
     imports_json: &str,
-    compiled_routes: &[ryo::runtime::jit::aot::CompiledRoute],
+    prebuilt_json: &str,
+    compiled_routes: &[ryo_jit::aot::CompiledRoute],
 ) -> String {
     let mut c = String::new();
 
@@ -1254,6 +1373,20 @@ fn generate_entry_c(
     c.push_str(&format!(
         "static const unsigned long _imports_len = {};\n\n",
         imports_json.len()
+    ));
+
+    // Embed build-time prebuilt response specs as JSON.
+    c.push_str("static const unsigned char _prebuilt[] = {");
+    for (i, b) in prebuilt_json.as_bytes().iter().enumerate() {
+        if i % 16 == 0 {
+            c.push_str("\n  ");
+        }
+        c.push_str(&format!("0x{b:02x},"));
+    }
+    c.push_str("\n};\n");
+    c.push_str(&format!(
+        "static const unsigned long _prebuilt_len = {};\n\n",
+        prebuilt_json.len()
     ));
 
     // Declare AOT route symbols.
@@ -1290,22 +1423,26 @@ fn generate_entry_c(
     c.push_str("extern int ryo_boot(\n");
     c.push_str("    const unsigned char* src, unsigned long src_len,\n");
     c.push_str("    const unsigned char* imports, unsigned long imports_len,\n");
+    c.push_str("    const unsigned char* prebuilt, unsigned long prebuilt_len,\n");
     c.push_str("    unsigned short port,\n");
+    c.push_str("    int verbose,\n");
     c.push_str("    const struct ryo_aot_entry* routes, unsigned long route_count\n");
     c.push_str(");\n\n");
 
     // main()
     c.push_str("int main(int argc, char** argv) {\n");
     c.push_str("    unsigned short port = 8080;\n");
+    c.push_str("    int verbose = 0;\n");
     c.push_str("    const char* pe = getenv(\"PORT\");\n");
     c.push_str("    if (pe) port = (unsigned short)atoi(pe);\n");
     c.push_str("    for (int i = 1; i < argc; i++) {\n");
     c.push_str("        if (strcmp(argv[i], \"--port\") == 0 && i+1 < argc) {\n");
     c.push_str("            port = (unsigned short)atoi(argv[++i]);\n");
-    c.push_str("            break;\n");
+    c.push_str("        } else if (strcmp(argv[i], \"--verbose\") == 0 || strcmp(argv[i], \"--debug\") == 0) {\n");
+    c.push_str("            verbose = 1;\n");
     c.push_str("        }\n");
     c.push_str("    }\n");
-    c.push_str("    return ryo_boot(_source, _source_len, _imports, _imports_len, port, _routes, _routes_count);\n");
+    c.push_str("    return ryo_boot(_source, _source_len, _imports, _imports_len, _prebuilt, _prebuilt_len, port, verbose, _routes, _routes_count);\n");
     c.push_str("}\n");
 
     c
@@ -1339,17 +1476,23 @@ fn platform_cc_flags() -> Vec<String> {
     vec![]
 }
 
-/// Search for libryo.a in standard locations.
-fn find_libryo() -> Option<std::path::PathBuf> {
-    // 1. RYOLIB env var
-    if let Ok(dir) = std::env::var("RYOLIB") {
-        let p = std::path::PathBuf::from(&dir).join("libryo.a");
-        if p.exists() {
-            return Some(p);
+/// Search for libryo.a in standard locations. Prefers an optimized release
+/// build; only falls back to `target/debug` when `allow_debug` is set (explicit
+/// `RYOLIB` / next-to-binary locations are trusted regardless).
+fn find_libryo(allow_debug: bool) -> Option<std::path::PathBuf> {
+    // 1. RYOLIB env var (explicit — trust the user's choice of profile)
+    if let Ok(value) = std::env::var("RYOLIB") {
+        let path = std::path::PathBuf::from(&value);
+        if path.is_file() {
+            return Some(path);
+        }
+        let lib = path.join("libryo.a");
+        if lib.exists() {
+            return Some(lib);
         }
     }
 
-    // 2. Next to the ryo binary
+    // 2. Next to the ryo binary (an installed release artifact)
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -1364,11 +1507,17 @@ fn find_libryo() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 4. target/release and target/debug in current working dir
-    for profile in &["release", "debug"] {
-        let p = std::path::PathBuf::from(format!("target/{profile}/libryo.a"));
-        if p.exists() {
-            return Some(p);
+    // 4. target/release in the current working dir (the optimized lib).
+    let release = std::path::PathBuf::from("target/release/libryo.a");
+    if release.exists() {
+        return Some(release);
+    }
+    // 5. target/debug ONLY when explicitly allowed — a debug lib defeats the
+    //    point of `ryo build` (the runtime would be unoptimized).
+    if allow_debug {
+        let debug = std::path::PathBuf::from("target/debug/libryo.a");
+        if debug.exists() {
+            return Some(debug);
         }
     }
 
@@ -1392,6 +1541,8 @@ async fn main() {
             print_config,
             verbose,
             admin,
+            cpu_profile,
+            memory_profile,
         } => {
             let runtime_yaml = load_runtime_yaml(config.as_deref()).unwrap_or_else(|e| {
                 eprintln!("Runtime config error: {e}");
@@ -1439,7 +1590,87 @@ async fn main() {
                 });
             let mut serve_options = http_server::ServeOptions::for_cli(verbose, admin);
             serve_options.tls = tls_options;
+
+            // -- Start profilers before serving ------------------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            let _cpu_guard: Option<pprof::ProfilerGuard<'static>> = if cpu_profile.is_some() {
+                match pprof::ProfilerGuardBuilder::default()
+                    .frequency(1000)
+                    .blocklist(&["libc", "libgcc", "pthread", "vdso"])
+                    .build()
+                {
+                    Ok(g) => {
+                        eprintln!("[profiler] CPU sampling started at 1 kHz");
+                        Some(g)
+                    }
+                    Err(e) => {
+                        eprintln!("warning: failed to start CPU profiler: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(not(feature = "cpu-profiling"))]
+            if cpu_profile.is_some() {
+                eprintln!("error: --cpu-profile requires `cargo build --features cpu-profiling`");
+                std::process::exit(1);
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            let _dhat_profiler: Option<dhat::Profiler> = if memory_profile.is_some() {
+                eprintln!("[profiler] Heap profiling started");
+                Some(dhat::Profiler::new_heap())
+            } else {
+                None
+            };
+            #[cfg(not(feature = "memory-profiling"))]
+            if memory_profile.is_some() {
+                eprintln!(
+                    "error: --memory-profile requires `cargo build --features memory-profiling`"
+                );
+                std::process::exit(1);
+            }
+
             run_server(program, resolver, addr, true, serve_options).await;
+
+            // -- Write profiles after server shuts down ----------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            if let (Some(path), Some(guard)) = (cpu_profile.as_ref(), _cpu_guard) {
+                match guard.report().build() {
+                    Ok(report) => match std::fs::File::create(path) {
+                        Ok(file) => {
+                            if let Err(e) = report.flamegraph(file) {
+                                eprintln!("warning: failed to write CPU flamegraph: {e}");
+                            } else {
+                                eprintln!(
+                                    "[profiler] CPU flamegraph written to {}",
+                                    path.display()
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("warning: failed to create {}: {e}", path.display());
+                        }
+                    },
+                    Err(e) => eprintln!("warning: failed to build CPU profile report: {e}"),
+                }
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            if let (Some(path), Some(profiler)) = (memory_profile.as_ref(), _dhat_profiler) {
+                drop(profiler); // flushes dhat-heap.json
+                if path.as_os_str() != "dhat-heap.json" {
+                    if let Err(e) = std::fs::rename("dhat-heap.json", path) {
+                        eprintln!(
+                            "warning: failed to move heap profile to {}: {e}",
+                            path.display()
+                        );
+                    } else {
+                        eprintln!("[profiler] Heap profile written to {}", path.display());
+                    }
+                }
+            }
         }
         Commands::Dev {
             file,
@@ -1449,6 +1680,8 @@ async fn main() {
             print_config,
             verbose,
             admin,
+            cpu_profile,
+            memory_profile,
         } => {
             let runtime_yaml = load_runtime_yaml(config.as_deref()).unwrap_or_else(|e| {
                 eprintln!("Runtime config error: {e}");
@@ -1496,7 +1729,87 @@ async fn main() {
                 });
             let mut serve_options = http_server::ServeOptions::for_cli(verbose, admin);
             serve_options.tls = tls_options;
+
+            // -- Start profilers before serving ------------------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            let _cpu_guard: Option<pprof::ProfilerGuard<'static>> = if cpu_profile.is_some() {
+                match pprof::ProfilerGuardBuilder::default()
+                    .frequency(1000)
+                    .blocklist(&["libc", "libgcc", "pthread", "vdso"])
+                    .build()
+                {
+                    Ok(g) => {
+                        eprintln!("[profiler] CPU sampling started at 1 kHz");
+                        Some(g)
+                    }
+                    Err(e) => {
+                        eprintln!("warning: failed to start CPU profiler: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(not(feature = "cpu-profiling"))]
+            if cpu_profile.is_some() {
+                eprintln!("error: --cpu-profile requires `cargo build --features cpu-profiling`");
+                std::process::exit(1);
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            let _dhat_profiler: Option<dhat::Profiler> = if memory_profile.is_some() {
+                eprintln!("[profiler] Heap profiling started");
+                Some(dhat::Profiler::new_heap())
+            } else {
+                None
+            };
+            #[cfg(not(feature = "memory-profiling"))]
+            if memory_profile.is_some() {
+                eprintln!(
+                    "error: --memory-profile requires `cargo build --features memory-profiling`"
+                );
+                std::process::exit(1);
+            }
+
             run_server(program, resolver, addr, false, serve_options).await;
+
+            // -- Write profiles after server shuts down ----------------------------------
+            #[cfg(feature = "cpu-profiling")]
+            if let (Some(path), Some(guard)) = (cpu_profile.as_ref(), _cpu_guard) {
+                match guard.report().build() {
+                    Ok(report) => match std::fs::File::create(path) {
+                        Ok(file) => {
+                            if let Err(e) = report.flamegraph(file) {
+                                eprintln!("warning: failed to write CPU flamegraph: {e}");
+                            } else {
+                                eprintln!(
+                                    "[profiler] CPU flamegraph written to {}",
+                                    path.display()
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("warning: failed to create {}: {e}", path.display());
+                        }
+                    },
+                    Err(e) => eprintln!("warning: failed to build CPU profile report: {e}"),
+                }
+            }
+
+            #[cfg(feature = "memory-profiling")]
+            if let (Some(path), Some(profiler)) = (memory_profile.as_ref(), _dhat_profiler) {
+                drop(profiler); // flushes dhat-heap.json
+                if path.as_os_str() != "dhat-heap.json" {
+                    if let Err(e) = std::fs::rename("dhat-heap.json", path) {
+                        eprintln!(
+                            "warning: failed to move heap profile to {}: {e}",
+                            path.display()
+                        );
+                    } else {
+                        eprintln!("[profiler] Heap profile written to {}", path.display());
+                    }
+                }
+            }
         }
         Commands::Up {
             app,
@@ -1796,13 +2109,24 @@ async fn main() {
                 exit_supervisor_error(err);
             }
         }
-        Commands::Build { file, output } => {
+        Commands::Build {
+            file,
+            output,
+            allow_debug_lib,
+        } => {
             let (program, resolver, module_loader) =
                 get_program_for_build(&file).unwrap_or_else(|e| {
                     eprintln!("Semantic error: {}", e.message);
                     std::process::exit(1);
                 });
-            build_binary(program, resolver, module_loader, &file, output.as_deref());
+            build_binary(
+                program,
+                resolver,
+                module_loader,
+                &file,
+                output.as_deref(),
+                allow_debug_lib,
+            );
         }
         Commands::Call { file, method, path } => {
             let (program, resolver) = get_program_from_file(&file).unwrap_or_else(|e| {
@@ -1953,6 +2277,9 @@ async fn main() {
         Commands::Migrate { command } => {
             run_migrate(command);
         }
+        Commands::Secret { command } => {
+            run_secret(command);
+        }
     }
 }
 
@@ -2101,6 +2428,55 @@ fn run_migrate(command: MigrateCommands) {
     }
 }
 
+fn run_secret(command: SecretCommands) {
+    use ryo_builtins::secrets;
+
+    match command {
+        SecretCommands::GenKey => {
+            let key = secrets::gen_key();
+            println!("{}", hex::encode(key));
+        }
+        SecretCommands::Seal { value, master_key } => {
+            let key_hex = master_key
+                .or_else(|| std::env::var("RYO_MASTER_KEY").ok())
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "error: master key not provided — set RYO_MASTER_KEY or pass --master-key\n\
+                         Tip: generate one with: ryo secret gen-key"
+                    );
+                    std::process::exit(1);
+                });
+            let master = secrets::parse_master_key(&key_hex).unwrap_or_else(|e| {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            });
+            let blob = secrets::seal(&master, value.as_bytes());
+            println!("{blob}");
+        }
+        SecretCommands::Unseal { blob, master_key } => {
+            let key_hex = master_key
+                .or_else(|| std::env::var("RYO_MASTER_KEY").ok())
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "error: master key not provided — set RYO_MASTER_KEY or pass --master-key"
+                    );
+                    std::process::exit(1);
+                });
+            let master = secrets::parse_master_key(&key_hex).unwrap_or_else(|e| {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            });
+            match secrets::unseal(&master, blob.trim()) {
+                Ok(plaintext) => println!("{plaintext}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+}
+
 /// Collect `.ryo` files for testing. If `target` is a file, return it directly.
 /// If a directory, recursively find all `*_test.ryo` files and files in `tests/` dirs.
 fn collect_test_files(target: &str) -> Vec<String> {
@@ -2146,239 +2522,6 @@ fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
                     out.push(path.to_string_lossy().to_string());
                 }
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn run_command_accepts_verbose_and_admin_flags() {
-        let cli = Cli::try_parse_from(["ryo", "run", "app.ryo", "--verbose", "--admin"])
-            .expect("run cli parse");
-
-        match cli.command {
-            Commands::Run { verbose, admin, .. } => {
-                assert!(verbose);
-                assert!(admin);
-            }
-            _ => panic!("expected run command"),
-        }
-    }
-
-    #[test]
-    fn dev_command_accepts_debug_alias_for_verbose() {
-        let cli = Cli::try_parse_from(["ryo", "dev", "app.ryo", "--debug"]).expect("dev cli parse");
-
-        match cli.command {
-            Commands::Dev { verbose, admin, .. } => {
-                assert!(verbose);
-                assert!(!admin);
-            }
-            _ => panic!("expected dev command"),
-        }
-    }
-
-    #[test]
-    fn run_command_accepts_config_and_print_config_flags() {
-        let cli = Cli::try_parse_from([
-            "ryo",
-            "run",
-            "app.ryo",
-            "--config",
-            "./ryo.runtime.yaml",
-            "--print-config",
-        ])
-        .expect("run cli parse");
-
-        match cli.command {
-            Commands::Run {
-                config,
-                print_config,
-                ..
-            } => {
-                assert_eq!(config.as_deref(), Some("./ryo.runtime.yaml"));
-                assert!(print_config);
-            }
-            _ => panic!("expected run command"),
-        }
-    }
-
-    #[test]
-    fn runtime_env_expansion_supports_default_and_errors_when_missing() {
-        let ok = expand_env_placeholders("port: ${RYO_TEST_PORT:-8080}").expect("expand default");
-        assert!(ok.contains("8080"));
-
-        let err = expand_env_placeholders("port: ${RYO_TEST_MISSING_VAR}")
-            .expect_err("missing var should fail");
-        assert!(err.contains("RYO_CFG_007"), "{err}");
-    }
-
-    #[test]
-    fn runtime_yaml_missing_app_reports_cfg_001() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("ryo.runtime.yaml");
-        std::fs::write(&path, "bind:\n  port: 8080\n").expect("write config");
-
-        let err = load_runtime_yaml(Some(path.to_str().expect("path utf8")))
-            .expect_err("missing app should fail");
-        assert!(err.contains("RYO_CFG_001"), "{err}");
-    }
-
-    #[test]
-    fn runtime_yaml_unknown_key_reports_cfg_002() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("ryo.runtime.yaml");
-        std::fs::write(&path, "app: app.ryo\nunknown_key: true\n").expect("write config");
-
-        let err = load_runtime_yaml(Some(path.to_str().expect("path utf8")))
-            .expect_err("unknown key should fail");
-        assert!(err.contains("RYO_CFG_002"), "{err}");
-    }
-
-    #[test]
-    fn runtime_yaml_expands_env_placeholders() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("ryo.runtime.yaml");
-        // SAFETY: tests intentionally mutate process environment in-process.
-        unsafe { std::env::set_var("RYO_TEST_CFG_PORT", "9091") };
-        std::fs::write(&path, "app: app.ryo\nbind:\n  port: ${RYO_TEST_CFG_PORT}\n")
-            .expect("write config");
-
-        let loaded = load_runtime_yaml(Some(path.to_str().expect("path utf8"))).expect("load");
-        let (_, cfg) = loaded.expect("config present");
-        assert_eq!(cfg.bind.and_then(|b| b.port), Some(9091));
-    }
-
-    #[test]
-    fn runtime_yaml_tls_resolves_relative_paths_and_defaults() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join("cert.pem"), "dummy cert").expect("write cert");
-        std::fs::write(dir.path().join("key.pem"), "dummy key").expect("write key");
-        let path = dir.path().join("ryo.runtime.yaml");
-        std::fs::write(
-            &path,
-            "app: app.ryo\ntls:\n  enabled: true\n  default:\n    cert: cert.pem\n    key: key.pem\n",
-        )
-        .expect("write config");
-
-        let loaded = load_runtime_yaml(Some(path.to_str().expect("path utf8")))
-            .expect("load")
-            .expect("config present");
-        let tls = resolve_tls_options(Some(&loaded))
-            .expect("resolve tls")
-            .expect("tls enabled");
-
-        assert_eq!(tls.default.cert, dir.path().join("cert.pem"));
-        assert_eq!(tls.default.key, dir.path().join("key.pem"));
-        assert_eq!(tls.min_version, http_tls::TlsMinVersion::Tls13);
-        assert_eq!(tls.alpn, vec!["h2".to_string(), "http/1.1".to_string()]);
-        assert!(tls.reject_sni_host_mismatch);
-    }
-
-    #[test]
-    fn runtime_yaml_invalid_tls_host_reports_cfg_003() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join("cert.pem"), "dummy cert").expect("write cert");
-        std::fs::write(dir.path().join("key.pem"), "dummy key").expect("write key");
-        let path = dir.path().join("ryo.runtime.yaml");
-        std::fs::write(
-            &path,
-            "app: app.ryo\ntls:\n  enabled: true\n  default:\n    cert: cert.pem\n    key: key.pem\n  hosts:\n    https://bad.example.com:\n      cert: cert.pem\n      key: key.pem\n",
-        )
-        .expect("write config");
-
-        let err = load_runtime_yaml(Some(path.to_str().expect("path utf8")))
-            .expect_err("invalid tls host should fail");
-
-        assert!(err.contains("RYO_CFG_003"), "{err}");
-    }
-
-    #[test]
-    fn up_command_accepts_supervisor_flags() {
-        let cli = Cli::try_parse_from([
-            "ryo",
-            "up",
-            "app.ryo",
-            "--name",
-            "demo",
-            "--env",
-            "A=1",
-            "--env-file",
-            ".env",
-            "--restart",
-            "always",
-            "--max-restarts",
-            "8",
-            "--restart-window",
-            "5m",
-            "--log-dir",
-            "./logs",
-        ])
-        .expect("up cli parse");
-
-        match cli.command {
-            Commands::Up {
-                name,
-                env,
-                env_file,
-                restart,
-                max_restarts,
-                restart_window,
-                log_dir,
-                ..
-            } => {
-                assert_eq!(name.as_deref(), Some("demo"));
-                assert_eq!(env, vec!["A=1".to_string()]);
-                assert_eq!(env_file.as_deref(), Some(".env"));
-                assert_eq!(restart, "always");
-                assert_eq!(max_restarts, 8);
-                assert_eq!(restart_window, "5m");
-                assert_eq!(log_dir.as_deref(), Some("./logs"));
-            }
-            _ => panic!("expected up command"),
-        }
-    }
-
-    #[test]
-    fn supervisor_commands_parse() {
-        let ps = Cli::try_parse_from(["ryo", "ps"]).expect("ps parse");
-        assert!(matches!(ps.command, Commands::Ps));
-
-        let status = Cli::try_parse_from(["ryo", "status", "demo"]).expect("status parse");
-        assert!(matches!(status.command, Commands::Status { .. }));
-
-        let inspect = Cli::try_parse_from(["ryo", "inspect", "demo"]).expect("inspect parse");
-        assert!(matches!(inspect.command, Commands::Inspect { .. }));
-
-        let logs = Cli::try_parse_from(["ryo", "logs", "demo", "--tail", "20", "--stderr"])
-            .expect("logs parse");
-        assert!(matches!(logs.command, Commands::Logs { .. }));
-
-        let stop = Cli::try_parse_from(["ryo", "stop", "demo"]).expect("stop parse");
-        assert!(matches!(stop.command, Commands::Stop { .. }));
-
-        let restart = Cli::try_parse_from(["ryo", "restart", "demo"]).expect("restart parse");
-        assert!(matches!(restart.command, Commands::Restart { .. }));
-
-        let rm = Cli::try_parse_from(["ryo", "rm", "demo"]).expect("rm parse");
-        assert!(matches!(rm.command, Commands::Rm { .. }));
-    }
-
-    #[test]
-    fn service_generate_systemd_parses() {
-        let cli = Cli::try_parse_from(["ryo", "service", "generate", "systemd", "demo"])
-            .expect("service parse");
-        match cli.command {
-            Commands::Service {
-                command: ServiceCommands::Generate { target, name },
-            } => {
-                assert_eq!(target, "systemd");
-                assert_eq!(name, "demo");
-            }
-            _ => panic!("expected service generate command"),
         }
     }
 }

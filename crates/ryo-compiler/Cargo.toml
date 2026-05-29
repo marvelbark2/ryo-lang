@@ -1,0 +1,9 @@
+[package]
+name = "ryo-compiler"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ryo-core = { path = "../ryo-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }

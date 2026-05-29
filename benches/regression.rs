@@ -131,6 +131,8 @@ fn bench_orm_sql(c: &mut Criterion) {
         auto_increment_pk: true,
         fields: vec!["id".into(), "name".into(), "email".into(), "age".into()],
         relations: vec![],
+        cache: None,
+        version_field: None,
     };
     let name = Value::str("Ada");
     let email = Value::str("ada@example.com");

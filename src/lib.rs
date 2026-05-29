@@ -1,6 +1,9 @@
 // ── Core utilities ─────────────────────────────────────────────────────────
 pub mod core;
 
+// ── C ABI boot entry for standalone build output ──────────────────────────
+pub mod boot;
+
 // ── Compiler frontend ──────────────────────────────────────────────────────
 pub mod compiler;
 
@@ -17,4 +20,4 @@ pub mod supervisor;
 pub mod lsp;
 
 // ── Schema migration tool (roadmap #87) ────────────────────────────────────
-pub mod migrate;
+pub use ryo_builtins::migrate;

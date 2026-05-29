@@ -495,6 +495,26 @@ fn parse_mut_statement() {
 }
 
 #[test]
+fn parse_mut_statement_with_type_annotation() {
+    let prog = parse_ok(r#"server { get "/x" { mut x:num = 0; return json({ x: x }) } }"#);
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    assert!(matches!(&stmts[0], Stmt::Let { name, mutable, type_ann: Some(TypeAnnotation::Num), .. } if name == "x" && *mutable));
+}
+
+#[test]
+fn parse_let_statement_with_type_annotation() {
+    let prog = parse_ok(r#"server { get "/x" { let x:int = 0; return json({ x: x }) } }"#);
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    assert!(matches!(&stmts[0], Stmt::Let { name, mutable, type_ann: Some(TypeAnnotation::Int), .. } if name == "x" && !*mutable));
+}
+
+#[test]
+fn parse_function_return_type_annotation() {
+    let prog = parse_ok(r#"fn answer(): int { return 42 } server { get "/x" { return answer() } }"#);
+    assert!(matches!(prog.functions[0].return_type, Some(TypeAnnotation::Int)));
+}
+
+#[test]
 fn parse_return_statement() {
     let prog = parse_ok(r#"server { get "/x" { return text("ok") } }"#);
     let stmts = &prog.server.routes[0].handler.body.stmts;
@@ -699,6 +719,40 @@ fn parse_for_in() {
     );
     let stmts = &prog.server.routes[0].handler.body.stmts;
     assert!(matches!(&stmts[2], Stmt::ForIn { .. }));
+}
+
+#[test]
+fn parse_indexed_for_in() {
+    let prog = parse_ok(
+        r#"
+        server {
+            get "/x" {
+                let items = [1, 2, 3]
+                for item, i in items {
+                    print($"{i}:{item}")
+                }
+                return json({ ok: true })
+            }
+        }
+    "#,
+    );
+    let stmts = &prog.server.routes[0].handler.body.stmts;
+    match &stmts[1] {
+        Stmt::ForIn {
+            variable,
+            index_variable,
+            ..
+        } => {
+            assert!(
+                matches!(&variable.kind, ryo::compiler::ast::ExprKind::Ident(name) if name == "item")
+            );
+            assert!(matches!(
+                index_variable.as_ref().map(|expr| &expr.kind),
+                Some(ryo::compiler::ast::ExprKind::Ident(name)) if name == "i"
+            ));
+        }
+        other => panic!("expected indexed for-in, got {other:?}"),
+    }
 }
 
 #[test]
@@ -1231,12 +1285,12 @@ fn parse_fn_mixed_typed_untyped_params() {
 fn parse_fn_all_type_annotations() {
     let prog = parse_ok(
         r#"
-        fn all(a: str, b: int, c: float, d: num, e: bool, f: list, g: map, h: any) { return a }
+        fn all(a: str, b: int, c: float, d: num, e: bool, f: list, g: map, h: any, i: bytes) { return a }
         server { get "/" { return null } }
     "#,
     );
     let params = &prog.functions[0].params;
-    assert_eq!(params.len(), 8);
+    assert_eq!(params.len(), 9);
     assert_eq!(params[0].type_ann, Some(TypeAnnotation::Str));
     assert_eq!(params[1].type_ann, Some(TypeAnnotation::Int));
     assert_eq!(params[2].type_ann, Some(TypeAnnotation::Float));
@@ -1245,6 +1299,7 @@ fn parse_fn_all_type_annotations() {
     assert_eq!(params[5].type_ann, Some(TypeAnnotation::List));
     assert_eq!(params[6].type_ann, Some(TypeAnnotation::Map));
     assert_eq!(params[7].type_ann, Some(TypeAnnotation::Any));
+    assert_eq!(params[8].type_ann, Some(TypeAnnotation::Bytes));
 }
 
 #[test]

@@ -1,0 +1,21 @@
+services:
+  tfb-database:
+    image: techempower/postgres:local
+    container_name: tfb-database
+    environment:
+      POSTGRES_DB: hello_world
+      POSTGRES_USER: benchmarkdbuser
+      POSTGRES_PASSWORD: benchmarkdbpass
+    ports:
+      - "5432:5432"
+    networks:
+      - tfb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmarkdbuser -d hello_world"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  tfb:
+    driver: bridge

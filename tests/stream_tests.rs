@@ -18,7 +18,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(
@@ -258,6 +258,64 @@ server {
     assert_eq!(eval_list(src), vec![0.0, 1.0, 2.0]);
 }
 
+#[test]
+fn for_in_stream_breaks_without_materializing() {
+    let src = r#"
+fn infinite() {
+  return stream {
+    let i = 0
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+server {
+  get "/test" {
+    let result = []
+    for n in infinite() {
+      if n >= 5 {
+        break
+      }
+      result.push(n)
+    }
+    return result
+  }
+}
+"#;
+    assert_eq!(eval_list(src), vec![0.0, 1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn for_in_lazy_pipeline_breaks_without_materializing() {
+    let src = r#"
+fn infinite() {
+  return stream {
+    let i = 0
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+server {
+  get "/test" {
+    let result = []
+    let seen = 0
+    for n in infinite() |> filter(x => x % 2 == 0) {
+      result.push(n)
+      seen = seen + 1
+      if seen >= 4 {
+        break
+      }
+    }
+    return result
+  }
+}
+"#;
+    assert_eq!(eval_list(src), vec![0.0, 2.0, 4.0, 6.0]);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // FIBONACCI WITH PIPE + TAKE
 // ═══════════════════════════════════════════════════════════════════════════
@@ -485,6 +543,132 @@ server { get "/test" {
 }
 
 #[test]
+fn async_method_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return [1, 2, 3, 4].async(x => x * 10, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![10.0, 20.0, 30.0, 40.0]);
+}
+
+#[test]
+fn pipe_async_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return [1, 2, 3, 4] |> async(x => x + 100, 3)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![101.0, 102.0, 103.0, 104.0]);
+}
+
+#[test]
+fn async_function_maps_list() {
+    let nums = eval_list(
+        r#"
+server { get "/test" {
+  return async([1, 2, 3], x => x * x, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![1.0, 4.0, 9.0]);
+}
+
+#[test]
+fn async_maps_lazy_stream_after_filter() {
+    let nums = eval_list(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    while i <= 6 {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  return nums()
+    |> filter(x => x % 2 == 0)
+    |> async(x => x * 5, 3)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![10.0, 20.0, 30.0]);
+}
+
+#[test]
+fn async_maps_taken_infinite_stream() {
+    let nums = eval_list(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  return nums()
+    |> take(4)
+    |> async(x => x + 10, 2)
+} }
+"#,
+    );
+    assert_eq!(nums, vec![11.0, 12.0, 13.0, 14.0]);
+}
+
+#[test]
+fn discarded_pipe_async_still_executes_and_propagates_errors() {
+    let err = run_route(
+        r#"
+  server { get "/test" {
+    [1, 2, 3] |> async(x => 10 / (x - x), 2)
+    return "ok"
+  } }
+  "#,
+    )
+    .expect_err("discarded async should still execute its lambda");
+
+    assert!(err.contains("Division by zero"), "unexpected error: {err}");
+}
+
+#[test]
+fn discarded_pipe_async_stream_source_still_executes_and_propagates_errors() {
+    let err = run_route(
+        r#"
+fn nums() {
+  return stream {
+    let i = 1
+    loop {
+      emit i
+      i = i + 1
+    }
+  }
+}
+
+server { get "/test" {
+  nums()
+    |> take(4)
+    |> async(x => 10 / (x - x), 2)
+  return "ok"
+} }
+"#,
+    )
+    .expect_err("discarded async over streams should still execute its lambda");
+
+    assert!(err.contains("Division by zero"), "unexpected error: {err}");
+}
+
+#[test]
 fn pipe_reduce_over_list() {
     let src = r#"
 server { get "/test" {
@@ -704,6 +888,35 @@ server { get "/test" {
 "#;
     let val = run_route(src).unwrap();
     assert_eq!(val.as_number(), Some(3.0));
+}
+
+#[test]
+fn pipeline_group_by_list() {
+    let src = r#"
+server { get "/test" {
+  let grouped = [1, 2, 3, 4, 5]
+    |> group_by(x => x % 2)
+  return grouped.get_key("0").len() * 10 + grouped.get_key("1").len()
+} }
+"#;
+    let val = run_route(src).unwrap();
+    assert_eq!(val.as_number(), Some(23.0));
+}
+
+#[test]
+fn list_stream_pipe_filter_map_group_by() {
+    let src = r#"
+server { get "/test" {
+  let rows = [["alpha", 1], ["beta", 2], ["alpha", 3]]
+  let grouped = rows.stream()
+    |> filter(row => row[1] != 2)
+    |> group_by(row => row[0])
+
+  return grouped.get_key("alpha").len()
+} }
+"#;
+    let val = run_route(src).unwrap();
+    assert_eq!(val.as_number(), Some(2.0));
 }
 
 #[test]

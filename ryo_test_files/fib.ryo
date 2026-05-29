@@ -111,16 +111,10 @@ server {
     return json({ result: result, elapsed: elapsed })
   }
 
-  get "/fib_stream_test" {
-    let now = clock()
-    let result = fib_stream_v2()
-    let elapsed = clock() - now
-    return json(result)
-  }
-
   get "/fib_cache" {
     let now = clock()
-    let result = fib_cached(40)
+    // TODO: BUG - LSP shows errors of handling it!
+    let result = fib_cached(40)!
     let elapsed = clock() - now
     return json({ result: result, elapsed: elapsed })
   }

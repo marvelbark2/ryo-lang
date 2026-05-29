@@ -7,8 +7,8 @@ use ryo::compiler::resolver::Resolver;
 use ryo::runtime::exec::Executor;
 use ryo::runtime::functions::build_registry;
 use ryo::runtime::value::{Value, ValueKind};
+use ryo::server::http::{execute_route, string_to_method};
 use ryo::server::routes::Router;
-use ryo::server::server::{execute_route, string_to_method};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HELPERS
@@ -23,7 +23,7 @@ fn run_route(src: &str) -> Result<Value, String> {
     resolver.resolve(&mut program).expect("Resolve failed");
     optimize::optimize_program(&mut program);
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let route = program.server.routes.first().expect("No routes");
 
     let mut exec = Executor::new(
@@ -492,7 +492,7 @@ fn registry_stores_event_handlers() {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let handlers = funcs.get_event_handlers("Foo");
     assert!(handlers.is_some(), "Expected handlers for 'Foo'");
     assert_eq!(handlers.unwrap().len(), 2);
@@ -510,7 +510,7 @@ fn registry_stores_event_field_names() {
     let mut resolver = Resolver::new();
     resolver.resolve(&mut program).expect("Resolve failed");
 
-    let funcs = build_registry(&program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
     let fields = funcs.get_event_fields("Order");
     assert!(fields.is_some());
     let fields = fields.unwrap();

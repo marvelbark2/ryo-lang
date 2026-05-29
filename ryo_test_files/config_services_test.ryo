@@ -35,36 +35,36 @@ server {
 
   // Database: create table, insert, query
   get "/db-test" {
-    database.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
-    database.execute("INSERT INTO users (name, age) VALUES (?, ?)", ["Alice", 30])
-    database.execute("INSERT INTO users (name, age) VALUES (?, ?)", ["Bob", 25])
+    database.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")!
+    database.execute("INSERT INTO users (name, age) VALUES (?, ?)", ["Alice", 30])!
+    database.execute("INSERT INTO users (name, age) VALUES (?, ?)", ["Bob", 25])!
 
-    let users = database.query("SELECT * FROM users")
+    let users = database.query("SELECT * FROM users")!
     return json({ status: "ok", users: users })
   }
 
   // Named database: database.reports
   get "/db-named" {
-    database.reports.execute("CREATE TABLE IF NOT EXISTS stats (id INTEGER PRIMARY KEY, metric TEXT, value REAL)")
-    database.reports.execute("INSERT INTO stats (metric, value) VALUES (?, ?)", ["requests", 42.5])
+    database.reports.execute("CREATE TABLE IF NOT EXISTS stats (id INTEGER PRIMARY KEY, metric TEXT, value REAL)")!
+    database.reports.execute("INSERT INTO stats (metric, value) VALUES (?, ?)", ["requests", 42.5])!
 
-    let stats = database.reports.query("SELECT * FROM stats")
+    let stats = database.reports.query("SELECT * FROM stats")!
     return json({ status: "ok", stats: stats })
   }
 
   // Cache: set, get, has, del, keys
   get "/cache-test" {
-    cache.set("greeting", "hello")
-    cache.set("count", 42)
-    cache.set("ttl-item", "expires soon", 5000)
+    cache.set("greeting", "hello")!
+    cache.set("count", 42)!
+    cache.set("ttl-item", "expires soon", 5000)!
 
-    let greeting = cache.get("greeting")
-    let count = cache.get("count")
-    let has_it = cache.has("greeting")
-    let all_keys = cache.keys()
+    let greeting = cache.get("greeting")!
+    let count = cache.get("count")!
+    let has_it = cache.has("greeting")!
+    let all_keys = cache.keys()!
 
-    cache.del("count")
-    let after_del = cache.has("count")
+    cache.del("count")!
+    let after_del = cache.has("count")!
 
     return json( {
         greeting: greeting,
@@ -77,12 +77,12 @@ server {
 
   // Queue: publish, pop, count
   get "/queue-test" {
-    queue.publish("tasks", { action: "send_email", to: "alice@example.com" })
-    queue.publish("tasks", { action: "generate_report", id: 42 })
+    queue.publish("tasks", { action: "send_email", to: "alice@example.com" })!
+    queue.publish("tasks", { action: "generate_report", id: 42 })!
 
-    let count = queue.count("tasks")
-    let first = queue.pop("tasks")
-    let after_pop = queue.count("tasks")
+    let count = queue.count("tasks")!
+    let first = queue.pop("tasks")!
+    let after_pop = queue.count("tasks")!
 
     return json( {
         initial_count: count,
@@ -93,12 +93,12 @@ server {
 
   // Storage: write, read, exists, list, delete
   get "/storage-test" {
-    storage.write("test.txt", "Hello, storage!")
-    let content = storage.read("test.txt")
-    let exists = storage.exists("test.txt")
-    let files = storage.list("../../")
-    storage.delete("test.txt")
-    let after_del = storage.exists("test.txt")
+    storage.write("test.txt", "Hello, storage!")!
+    let content = storage.read("test.txt")!
+    let exists = storage.exists("test.txt")!
+    let files = storage.list("../../")!
+    storage.delete("test.txt")!
+    let after_del = storage.exists("test.txt")!
 
     return json( {
         content: content,

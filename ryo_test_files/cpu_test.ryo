@@ -1,0 +1,75 @@
+fn loop_sum(n) {
+  let i = 0
+  let sum = 0
+
+  loop {
+    i += 1
+    sum += i
+
+    if i == n {
+      break
+    }
+  }
+
+  return sum
+}
+
+fn for_loop(n) {
+  let s = 0
+  for i in range(0, n) {
+    s = s + i
+  }
+  return s
+}
+
+stream fn stream_nums(start) {
+  let n = start
+
+  loop {
+    emit n
+    n = n + 1
+  }
+}
+server {
+  get "/while_raw" {
+    mut s: int = 0;
+    mut i: int = 0;
+
+    while i < 50000000 {
+      i += 1
+      s += i
+    }
+    return { sum: s }
+  }
+
+  get "/loop_stream" {
+    let s = stream_nums(1)
+      |> take(50_000_000)
+      |> last()
+    return { sum: s }
+  }
+
+  get prebuilt "/loop_raw" {
+    let s = 0
+    let i = 0
+    loop {
+      i += 1
+      s += i
+
+      if i == 50_000_000 {
+        break
+      }
+    }
+    return { sum: s }
+  }
+  get prebuilt "/loop" {
+    let s = loop_sum(50000000)
+    return { sum: s }
+  }
+
+  get prebuilt "/for" {
+    let s = for_loop(50000000)
+    return { sum: s }
+  }
+
+}

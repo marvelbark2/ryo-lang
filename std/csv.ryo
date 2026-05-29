@@ -1,0 +1,641 @@
+// std/csv
+// CSV policy lives here; reusable parser helpers are kept public for other formats.
+
+import { open } from "std/file"
+
+struct Parser {
+  cfg: map
+}
+
+struct Row {
+  fields: list,
+  line: num
+}
+
+fn options() {
+  return {
+    field_sep: ",",
+    record_sep: "\n",
+    quote: "\"",
+    headers: false,
+    skip_header: false,
+    schema: null,
+    strict: false,
+    trim_cr: true,
+    on_error: "raise",
+    workers: null,
+    chunk_size: 1024 * 1024 * 64,
+    partitioned: false
+  }
+}
+
+fn dialect(field_sep, record_sep) {
+  let cfg = options()
+  cfg.insert("field_sep", field_sep)
+  cfg.insert("record_sep", record_sep)
+  return cfg
+}
+
+fn comma() {
+  return dialect(",", "\n")
+}
+
+fn semicolon() {
+  return dialect(";", "\n")
+}
+
+fn tsv() {
+  return dialect("\t", "\n")
+}
+
+fn with_headers(headers) {
+  let cfg = options()
+  cfg.insert("headers", headers)
+  return cfg
+}
+
+fn without_headers() {
+  let cfg = options()
+  cfg.insert("headers", false)
+  return cfg
+}
+
+fn column(name, kind) {
+  return { name: name, kind: kind }
+}
+
+fn str_col(name) {
+  return column(name, "str")
+}
+
+fn bytes_col(name) {
+  return column(name, "bytes")
+}
+
+fn int_col(name) {
+  return column(name, "int")
+}
+
+fn float_col(name) {
+  return column(name, "float")
+}
+
+fn bool_col(name) {
+  return column(name, "bool")
+}
+
+fn schema(columns) {
+  return columns
+}
+
+fn parser(cfg) {
+  return Parser { cfg: normalize_options(cfg) }
+}
+
+fn (self: Parser) parse(data) {
+  return parse(data, self.cfg)
+}
+
+fn (self: Parser) rows(data) {
+  return rows(data, self.cfg)
+}
+
+fn (self: Parser) rows_stream(data) {
+  return rows_stream(data, self.cfg)
+}
+
+fn (self: Parser) file(path) {
+  return file(path, self.cfg)
+}
+
+fn (self: Row) has(index) {
+  return index >= 0 && index < self.fields.len()
+}
+
+fn (self: Row) bytes(index) {
+  if !self.has(index) {
+    return null
+  }
+  return self.fields[index]
+}
+
+fn (self: Row) str(index) {
+  let field = self.bytes(index)
+  if field == null {
+    return null
+  }
+  return field.to_str()
+}
+
+fn (self: Row) int(index) {
+  let text = self.str(index)
+  if text == null {
+    return null
+  }
+  return text.trim().to_int()
+}
+
+fn (self: Row) float(index) {
+  let text = self.str(index)
+  if text == null {
+    return null
+  }
+  return text.trim().to_float()
+}
+
+fn (self: Row) fixed_decimal(index, scale) {
+  if scale == null {
+    scale = 1
+  }
+
+  let field = self.bytes(index)
+  if field == null {
+    return null
+  }
+
+  let i = 0
+  let neg = false
+  let value = 0
+  let in_decimal = false
+  let decimal_factor = 1
+  let seen_digit = false
+
+  if field.len() > 0 && field.at(0) == 45 {
+    neg = true
+    i = 1
+  }
+
+  while i < field.len() {
+    let b = field.at(i)
+    if b == 46 {
+      if in_decimal {
+        throw parse_error("BAD_FIXED_DECIMAL", "fixed decimal contains more than one decimal point", self.line, index)
+      }
+      in_decimal = true
+      i = i + 1
+      continue
+    }
+
+    let digit = b - 48
+    if digit < 0 || digit > 9 {
+      throw parse_error("BAD_FIXED_DECIMAL", "fixed decimal contains a non-digit byte", self.line, index)
+    }
+
+    value = (value * 10) + digit
+    seen_digit = true
+    if in_decimal {
+      decimal_factor = decimal_factor * 10
+    }
+    i = i + 1
+  }
+
+  if !seen_digit {
+    throw parse_error("BAD_FIXED_DECIMAL", "fixed decimal field is empty", self.line, index)
+  }
+
+  while decimal_factor < scale {
+    value = value * 10
+    decimal_factor = decimal_factor * 10
+  }
+
+  while decimal_factor > scale {
+    value = value / 10
+    decimal_factor = decimal_factor / 10
+  }
+
+  if neg {
+    return value * -1
+  }
+  return value
+}
+
+fn parse(data, cfg) {
+  return rows(data, cfg)
+}
+
+fn parse_text(text, cfg) {
+  return rows(text, cfg)
+}
+
+fn rows_stream(data, cfg) {
+  return rows(data, cfg)
+}
+
+fn stream_text(text, cfg) {
+  return rows_stream(text, cfg)
+}
+
+fn file(path, cfg) {
+  let c = normalize_options(cfg)
+  let f = open(path, "r")
+  if f == null {
+    throw parse_error("OPEN_FAILED", $"could not open csv file {path}", 0, 0)
+  }
+
+  let delimiter = byte_sep(c.record_sep)
+  let skip_first = c.headers == true || c.skip_header == true
+
+  return stream {
+    if c.partitioned {
+      let parts = f.partitions_by_byte(c.chunk_size, delimiter)
+      for part in parts {
+        let chunk = f.read_partition(part)
+        let batch = raw_rows_from_bytes(chunk, c, part.index == 0 && skip_first)
+        for row in batch {
+          if row != null {
+            emit row
+          }
+        }
+      }
+    } else {
+      let first = true
+      for chunk in f.chunks(c.chunk_size, delimiter) {
+        let batch = raw_rows_from_bytes(chunk, c, first && skip_first)
+        first = false
+        for row in batch {
+          if row != null {
+            emit row
+          }
+        }
+      }
+    }
+  }
+}
+
+fn row_objects(data, cfg) {
+  let c = normalize_options(cfg)
+  return raw_rows_from_bytes(source_bytes(data), c, c.headers == true || c.skip_header == true)
+}
+
+fn should_skip_header(cfg) {
+  return cfg.headers == true || cfg.skip_header == true
+}
+
+fn raw_rows_from_bytes(source, cfg, skip_first) {
+  let records = record_ranges(source, cfg)
+  let out = []
+  let i = 0
+  if skip_first {
+    i = 1
+  }
+
+  while i < records.len() {
+    let row = raw_record_result(source, records[i], cfg)
+    if row != null {
+      out.push(row)
+    }
+    i = i + 1
+  }
+
+  return out
+}
+
+fn raw_record_result(source, rec, cfg) {
+  let row = make_row(split_record(source, rec, cfg), rec.line) catch (err) {
+    if cfg.on_error == "skip" {
+      return null
+    }
+    if cfg.on_error == "keep" {
+      return { error: true, line: rec.line, detail: err }
+    }
+    throw err
+  }
+  return row
+}
+
+fn make_row(fields, line) {
+  return Row { fields: fields, line: line }
+}
+
+fn normalize_options(cfg) {
+  let out = options()
+  if cfg == null {
+    return out
+  }
+
+  for key in cfg.keys() {
+    out.insert(key, cfg.get_key(key))
+  }
+  return out
+}
+
+fn source_bytes(data) {
+  if data is str {
+    return bytes(data)
+  }
+  return data
+}
+
+fn byte_sep(sep) {
+  if sep is num {
+    return sep
+  }
+
+  let raw = bytes(sep)
+  if raw.len() != 1 {
+    throw parse_error("BAD_SEPARATOR", "separator must be one byte", 0, 0)
+  }
+  return raw.at(0)
+}
+
+fn record_ranges(data, cfg) {
+  let sep = byte_sep(cfg.record_sep)
+  let ranges = []
+  let start = 0
+  let line = 1
+
+  let len = data.len()
+
+  while start <= len {
+    let pos = data.index_of(sep, start)
+    let end = len
+    if pos != null {
+      end = pos
+    }
+
+    if end > start {
+      ranges.push({ start: start, end: end, line: line })
+    }
+
+    if pos == null {
+      break
+    }
+
+    start = pos + 1
+    line = line + 1
+  }
+
+  return ranges
+}
+
+fn trim_record_end(data, start, end, cfg) {
+  if cfg.trim_cr && end > start && data.at(end - 1) == 13 {
+    return end - 1
+  }
+  return end
+}
+
+fn split_record(data, rec, cfg) {
+  let end = trim_record_end(data, rec.start, rec.end, cfg)
+  if cfg.quote == null || cfg.quote == false {
+    return split_fields(data, rec.start, end, byte_sep(cfg.field_sep))
+  }
+  return split_quoted_fields(data, rec.start, end, byte_sep(cfg.field_sep), byte_sep(cfg.quote), rec.line)
+}
+
+fn split_fields(data, start, end, sep) {
+  let fields = []
+  let field_start = start
+
+  while field_start <= end {
+    let pos = data.index_of(sep, field_start)
+    let field_end = end
+    if pos != null && pos < end {
+      field_end = pos
+    }
+
+    fields.push(data.slice(field_start, field_end))
+
+    if pos == null || pos >= end {
+      break
+    }
+    field_start = pos + 1
+  }
+
+  return fields
+}
+
+fn split_quoted_fields(data, start, end, sep, quote, line) {
+  let fields = []
+  let current = []
+  let i = start
+  let quoted = false
+
+  while i < end {
+    let b = data.at(i)
+
+    if quoted {
+      if b == quote {
+        if i + 1 < end && data.at(i + 1) == quote {
+          current.push(quote)
+          i = i + 2
+        } else {
+          quoted = false
+          i = i + 1
+        }
+      } else {
+        current.push(b)
+        i = i + 1
+      }
+    } else {
+      if b == sep {
+        fields.push(bytes(current))
+        current = []
+        i = i + 1
+      } else if b == quote && current.len() == 0 {
+        quoted = true
+        i = i + 1
+      } else {
+        current.push(b)
+        i = i + 1
+      }
+    }
+  }
+
+  if quoted {
+    throw parse_error("UNCLOSED_QUOTE", "quoted field was not closed", line, fields.len())
+  }
+
+  fields.push(bytes(current))
+  return fields
+}
+
+fn field_names(fields) {
+  let names = []
+  for field in fields {
+    names.push(field.to_str())
+  }
+  return names
+}
+
+fn normalize_schema(spec, headers) {
+  let names = []
+  let kinds = []
+
+  if headers != null {
+    for name in headers {
+      names.push(name)
+    }
+  }
+
+  if spec == null {
+    return { names: names, kinds: kinds }
+  }
+
+  if spec is list {
+    for col in spec {
+      if col is map {
+        if headers == null && col.name != null {
+          names.push(col.name)
+        }
+        kinds.push(col.kind ?? "bytes")
+      } else {
+        kinds.push(col)
+      }
+    }
+    return { names: names, kinds: kinds }
+  }
+
+  if spec is map {
+    if headers != null {
+      for name in headers {
+        kinds.push(spec.get_key(name) ?? "bytes")
+      }
+    } else {
+      for name in spec.keys() {
+        names.push(name)
+        kinds.push(spec.get_key(name))
+      }
+    }
+  }
+
+  return { names: names, kinds: kinds }
+}
+
+fn kind_at(schema_info, index) {
+  if index < schema_info.kinds.len() {
+    return schema_info.kinds[index]
+  }
+  return "bytes"
+}
+
+fn cast_field(field, kind) {
+  if kind == null || kind == "bytes" {
+    return field
+  }
+
+  let text = field.to_str()
+  if kind == "str" || kind == "string" {
+    return text
+  }
+  if kind == "int" || kind == "integer" {
+    return text.trim().to_int()
+  }
+  if kind == "float" || kind == "num" || kind == "number" {
+    return text.trim().to_float()
+  }
+  if kind == "bool" || kind == "boolean" {
+    let lower = text.trim().to_lower()
+    if lower == "true" || lower == "1" || lower == "yes" {
+      return true
+    }
+    if lower == "false" || lower == "0" || lower == "no" {
+      return false
+    }
+    throw parse_error("BAD_BOOL", "boolean field must be true/false, 1/0, or yes/no", 0, 0)
+  }
+
+  throw parse_error("BAD_TYPE", $"unsupported csv schema type {kind}", 0, 0)
+}
+
+fn build_row(fields, schema_info, line, strict) {
+  let expected = schema_info.names.len()
+  if strict && expected > 0 && fields.len() != expected {
+    throw parse_error("FIELD_COUNT", "row field count does not match headers/schema", line, fields.len())
+  }
+
+  if expected > 0 {
+    let row = {}
+    let i = 0
+    while i < fields.len() {
+      let name = $"_{i}"
+      if i < schema_info.names.len() {
+        name = schema_info.names[i]
+      }
+      row.insert(name, cast_field(fields[i], kind_at(schema_info, i)))
+      i = i + 1
+    }
+    return row
+  }
+
+  let row = []
+  let i = 0
+  while i < fields.len() {
+    row.push(cast_field(fields[i], kind_at(schema_info, i)))
+    i = i + 1
+  }
+  return row
+}
+
+fn parse_record(data, rec, schema_info, cfg) {
+  let fields = split_record(data, rec, cfg)
+  return build_row(fields, schema_info, rec.line, cfg.strict)
+}
+
+fn parse_record_result(data, rec, schema_info, cfg) {
+  let row = parse_record(data, rec, schema_info, cfg) catch (err) {
+    if cfg.on_error == "skip" {
+      return null
+    }
+    if cfg.on_error == "keep" {
+      return { error: true, line: rec.line, detail: err }
+    }
+    throw err
+  }
+  return row
+}
+
+fn rows(data, cfg) {
+  let c = normalize_options(cfg)
+  let source = source_bytes(data)
+  let records = record_ranges(source, c)
+  if records.len() == 0 {
+    return []
+  }
+
+  let start = 0
+  let names = null
+  if c.headers == true {
+    names = field_names(split_record(source, records[0], c))
+    start = 1
+  } else if c.headers is list {
+    names = c.headers
+  } else if c.skip_header == true {
+    start = 1
+  }
+
+  let schema_info = normalize_schema(c.schema, names)
+  let work = []
+  let i = start
+  while i < records.len() {
+    work.push(records[i])
+    i = i + 1
+  }
+
+  let parsed = []
+  if c.workers == 1 {
+    for rec in work {
+      parsed.push(parse_record_result(source, rec, schema_info, c))
+    }
+  } else if c.workers == null || c.workers == 0 {
+    parsed = parallel(work, keep_order: true) { rec =>
+      emit parse_record_result(source, rec, schema_info, c)
+    }
+  } else {
+    parsed = parallel(work, limit: c.workers, keep_order: true) { rec =>
+      emit parse_record_result(source, rec, schema_info, c)
+    }
+  }
+
+  let out = []
+  for row in parsed {
+    if row != null {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+fn parse_error(code, message, line, n_column) {
+  return { error: true, code: code, message: message, line: line, column: n_column }
+}

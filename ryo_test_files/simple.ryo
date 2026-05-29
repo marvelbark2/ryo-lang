@@ -35,7 +35,7 @@ server {
     x = on_launch()
   }
   get "/" {
-    let name = "Ryo"
+    mut name: str = "Ryo"
 
     let n_env = secret("TEST_ENV")
 
@@ -47,7 +47,25 @@ server {
   get "/change_y" {
     let y = { x: 10 }
     change_y(y)
+
+    let first: float = 0.1
+    let second: float = 0.2
+    let result: float = first * second
+
+    print(result)
     return json({ y: y })
+  }
+
+  get "/while-closure" {
+    let i = 0
+
+    while i < 5 {
+      defer { print($"Deferred in iteration {i}") }
+      print($"In iteration {i}")
+      i = i + 1
+    }
+
+    return text($"Check the console for deferred prints with {i} ends")
   }
 
   get "/defer-res" {
@@ -94,6 +112,19 @@ server {
       0
     }
     return json({ result: result })
+  }
+
+  get "/test-sort" {
+    let result = {
+      "k1": "apple" < "banana", // true
+      "k2": "apple" > "banana", // false
+      "k3": "apple" == "apple", // true
+      "k4": "apple" != "banana", // true
+      "k5": "apple" < "apple", // false
+      "k6": "car" > "cat"
+    }
+
+    return json(result)
   }
 
   get "/x" {

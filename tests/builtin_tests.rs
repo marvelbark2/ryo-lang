@@ -1,5 +1,7 @@
-use ryo::runtime::builtins::{call_builtin as call_builtin_async, is_builtin};
-use ryo::runtime::value::{ResourceKind, Value};
+use std::{collections::HashMap, sync::Arc};
+
+use ryo_builtins::{call_builtin as call_builtin_async, is_builtin};
+use ryo_value::value::{ResourceKind, Value};
 
 fn call_builtin(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     futures::executor::block_on(call_builtin_async(name, args))
@@ -186,7 +188,8 @@ fn builtin_json_empty_list() {
 
 #[test]
 fn builtin_json_map() {
-    let mut map = std::collections::HashMap::new();
+    let mut map: HashMap<Arc<str>, Value> = HashMap::new();
+
     map.insert("a".into(), Value::number(1.0));
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Some(r) = result.as_response() {
@@ -199,7 +202,8 @@ fn builtin_json_map() {
 
 #[test]
 fn builtin_json_empty_map() {
-    let map = std::collections::HashMap::new();
+    let map: HashMap<Arc<str>, Value> = HashMap::new();
+
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Some(r) = result.as_response() {
         assert_eq!(r.body, "{}");
@@ -211,7 +215,7 @@ fn builtin_json_empty_map() {
 #[test]
 fn builtin_json_nested_structure() {
     let inner = Value::list(vec![Value::number(1.0)]);
-    let mut map = std::collections::HashMap::new();
+    let mut map: HashMap<Arc<str>, Value> = HashMap::new();
     map.insert("items".into(), inner);
     let result = call_builtin("json", &[Value::map(map)]).unwrap().unwrap();
     if let Some(r) = result.as_response() {

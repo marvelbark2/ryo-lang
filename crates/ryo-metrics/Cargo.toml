@@ -1,0 +1,4 @@
+[package]
+name = "ryo-metrics"
+version.workspace = true
+edition.workspace = true

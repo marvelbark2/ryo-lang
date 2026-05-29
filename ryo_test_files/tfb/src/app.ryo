@@ -1,0 +1,229 @@
+import { random_int, min, max } from "std/math"
+
+config database {
+  driver: "postgres"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
+}
+
+database {
+  url: "./orm_test.db"
+  max: 40
+}
+
+config cache {
+  driver: "memory"
+  max_size: 10000
+}
+
+struct World {
+  id:    int,
+  randomnumber:  int,
+
+  model {
+    table "world"
+    id    => primary_key auto_increment
+
+    cache {
+      ttl 5m,
+      write evict
+    }
+  }
+}
+
+
+fn get_world_by_id(db, id) {
+  return db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
+}
+
+fn update_world(db, id, randomnumber) {
+  return db.execute("UPDATE world SET randomnumber = $1 WHERE id = $2", [randomnumber, id])
+}
+
+fn get_random_number(max_rows) {
+  return random_int(1, max_rows)
+}
+
+stream fn get_random_numbers(max_rows) {
+  loop {
+    emit get_random_number(max_rows)
+  }
+}
+
+
+
+fn get_random_world(database, max_rows) {
+  let id = get_random_number(max_rows)
+  let world = get_world_by_id(database, id)!
+
+  return world
+}
+
+
+fn sort_fortunes(fortunes) {
+  let n = fortunes.len()
+  for i in range(0, n) {
+    for j in range(0, n - i - 1) {
+      if fortunes[j].message.gt(fortunes[j + 1].message) {
+        let temp = fortunes[j]
+        fortunes[j] = fortunes[j + 1]
+        fortunes[j + 1] = temp
+      }
+    }
+  }
+  return fortunes
+}
+
+fn sorted_fortunes(rows) {
+  let results = [
+    { id: 0, message: "Additional fortune added at request time." }
+  ]
+
+  for row in rows {
+    results.push(row)
+  }
+
+  return sort_fortunes(results)
+}
+
+
+fn update_world_worker(database, num, max_rows) {
+  let world = get_world_by_id(database, num)!
+
+  let new_random = get_random_number(max_rows)
+  world.randomnumber = new_random
+
+  let update_result = update_world(database, world.id, new_random)!
+
+  return world
+}
+
+server {
+  state {
+    MaxRows = 10000
+  }
+
+  config {
+    worker_multiplier: 4
+  }
+
+  get prebuilt "/plaintext" {
+    headers {
+      "Server": "Ryo"
+    }
+    return text("Hello, World!")
+  }
+
+  get prebuilt "/json" {
+    headers {
+      "Server": "Ryo"
+    }
+
+    return json({ message: "Hello, World!" })
+  }
+
+  get "/json2" {
+    return { message: "Hello, World!" }
+  }
+
+
+  get "/db" {
+    headers {
+      "Server": "Ryo"
+    }
+    return get_random_world(database, state.MaxRows)
+  }
+
+  get "/db2" {
+    return database.query_one("SELECT id, randomnumber FROM world WHERE id = 1")!
+  }
+
+  get "/db3" {
+    let id = get_random_number(state.MaxRows)
+    let world = World.find(id) catch (e) {
+      print($"Error fetching world: {e}")
+      return json({ error: "Database error" })
+    }
+
+    if world == null {
+      return json({ error: "Not found" })
+    }
+
+    return json(world)
+  }
+
+
+  get "/query?queries" {
+    headers {
+      "Server": "Ryo"
+    }
+    let n_queries = to_number(queries) catch => 1
+    let queries_num = max(1, min(n_queries, 500))
+
+    if(queries_num == 1) {
+      let row = get_random_world(database, state.MaxRows)
+      return json([row])
+    }
+    let numbers = []
+    for i in range(0, queries_num) {
+      numbers.push(get_random_number(state.MaxRows))
+    }
+
+
+
+    let results = parallel(numbers) { num =>
+      emit get_world_by_id(database, num)!
+    }
+
+    return json(results)
+  }
+
+  get "/update?queries" {
+    headers {
+      "Server": "Ryo"
+    }
+    queries = to_number(queries) catch => 1
+    let queries_num = min(queries, 500)
+    let numbers = get_random_numbers(state.MaxRows) |> take(queries_num)
+
+    let results = numbers |> async(
+      num => update_world_worker(database, num, state.MaxRows),
+      queries_num
+    )
+
+    return json(results)
+  }
+
+  get "/fortunes" {
+    headers {
+      "Server": "Ryo"
+    }
+    let fortunes = database.query('SELECT id, message FROM fortune') catch {
+      return text("Database error")
+    }
+
+    let fortunes_sorted = sorted_fortunes(fortunes)
+
+    return html {
+      ${raw("<!DOCTYPE html>")}
+      <html>
+        <head>
+          <title>Fortunes</title>
+        </head>
+        <body>
+          <table>
+            <tr>
+              <th>id</th>
+              <th>message</th>
+            </tr>
+            {for fortune in fortunes_sorted {
+                <tr>
+                  <td>{fortune.id}</td>
+                  <td>{fortune.message}</td>
+                </tr>
+            }}
+          </table>
+        </body>
+      </html>
+    }
+  }
+}

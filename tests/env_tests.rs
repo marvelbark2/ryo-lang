@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use ryo::runtime::env::Env;
 use ryo::runtime::value::Value;
 
@@ -181,7 +184,8 @@ fn env_store_list() {
 #[test]
 fn env_store_map() {
     let mut env = Env::new();
-    let mut map = std::collections::HashMap::new();
+    let mut map: HashMap<Arc<str>, Value> = HashMap::new();
+
     map.insert("key".into(), Value::str("value"));
     env.define("obj".into(), Value::map(map));
     let v = env.get("obj").unwrap();

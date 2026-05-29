@@ -1,4 +1,4 @@
-fn while_loop() { 
+fn while_loop() {
   let i = 0
   let sum = 0
 
@@ -20,6 +20,18 @@ fn for_loop() {
   return sum
 }
 
+fn test_while_loop() {
+  let i = 0
+  let limit = 1000000   // 1 million iterations
+
+  while i < limit {
+    i = i + 1
+  }
+
+  return i
+}
+
+
 server {
   get "/while" (req) {
     let sum = while_loop()
@@ -29,5 +41,12 @@ server {
   get "/for" (req) {
     let sum = for_loop()
     return json({ sum: sum })
+  }
+
+  get "/test-while" (req) {
+    let start = clock()
+    let result = test_while_loop()
+    let end = clock()
+    return json({ result: result, duration: end - start })
   }
 }

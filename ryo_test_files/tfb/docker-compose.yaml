@@ -1,0 +1,34 @@
+services:
+  tfb-database:
+    image: techempower/postgres:latest
+    container_name: tfb-database
+    environment:
+      POSTGRES_DB: hello_world
+      POSTGRES_USER: benchmarkdbuser
+      POSTGRES_PASSWORD: benchmarkdbpass
+    ports:
+      - "5432:5432"
+    networks:
+      - tfb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmarkdbuser -d hello_world"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ryo:
+    build:
+      context: .
+      dockerfile: ryo.dockerfile
+    container_name: ryo-tfb
+    ports:
+      - "8080:8080"
+    networks:
+      - tfb
+    depends_on:
+      tfb-database:
+        condition: service_healthy
+
+networks:
+  tfb:
+    driver: bridge

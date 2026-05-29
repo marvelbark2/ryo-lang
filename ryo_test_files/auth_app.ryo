@@ -10,8 +10,6 @@
 //   - Request body validation with types
 //   - CORS response headers
 //
-// Run:   cargo run -- run ryo_test_files/auth_app.ryo
-// Test:  Use auth_app.rest (VS Code REST Client)
 // ──────────────────────────────────────────────────────────────
 
 import { open } from "std/db/sqlite"
@@ -77,7 +75,7 @@ middleware RequireAuth {
 
 // ── Providers ────────────────────────────────────────────────
 fn get_current_user(db, token) {
-  let rows = db.query("SELECT token, username, role, display_name FROM sessions WHERE token = ?", [token])
+  let rows = db.query("SELECT token, username, role, display_name FROM sessions WHERE token = ?", [token])!
   if rows.len() == 0 {
     return null
   }
@@ -88,7 +86,7 @@ provide CurrentUser {
   if token == null {
     reject(401, "No auth token")
   }
-  let user = get_current_user(state.db, token)
+  let user = get_current_user(state.db, token)!
   if user == null {
     reject(401, "Invalid or expired session")
   }
@@ -130,12 +128,12 @@ server {
     let password = body.password
     let role = body.role ?? "user"
 
-    let existing = state.db.query("SELECT username FROM users WHERE username = ?", [username])
+    let existing = state.db.query("SELECT username FROM users WHERE username = ?", [username])!
     if existing.len() > 0 {
       return json({ error: "User already exists", username: username }, 409)
     }
 
-    state.db.exec("INSERT INTO users VALUES (?, ?, ?, ?)", [username, password, role, username])
+    state.db.exec("INSERT INTO users VALUES (?, ?, ?, ?)", [username, password, role, username])!
 
     return json( {
         ok: true,
@@ -149,7 +147,7 @@ server {
     let username = body.username
     let password = body.password
 
-    let rows = state.db.query("SELECT username, password, role, display_name FROM users WHERE username = ?", [username])
+    let rows = state.db.query("SELECT username, password, role, display_name FROM users WHERE username = ?", [username])!
     if rows.len() == 0 {
       return json({ error: "Invalid credentials" }, 401)
     }
@@ -164,7 +162,7 @@ server {
 
     token.repeat(16)
 
-    state.db.exec("INSERT INTO sessions VALUES (?, ?, ?, ?)", [token, username, user.role, user.display_name])
+    state.db.exec("INSERT INTO sessions VALUES (?, ?, ?, ?)", [token, username, user.role, user.display_name])!
 
     cookies {
       session: token (http_only: true, secure: false, max_age: 3600, path: "/")
@@ -188,7 +186,7 @@ server {
     use RequireAuth
 
     post "/logout" (user: CurrentUser) {
-      state.db.exec("DELETE FROM sessions WHERE token = ?", [user.token])
+      state.db.exec("DELETE FROM sessions WHERE token = ?", [user.token])!
 
       cookies {
         session: "" (http_only: true, max_age: 0, path: "/")
@@ -206,8 +204,8 @@ server {
     }
 
     put "/me" body: ProfileBody (user: CurrentUser) {
-      state.db.exec("UPDATE users SET display_name = ? WHERE username = ?", [body.display_name, user.username])
-      state.db.exec("UPDATE sessions SET display_name = ? WHERE username = ?", [body.display_name, user.username])
+      state.db.exec("UPDATE users SET display_name = ? WHERE username = ?", [body.display_name, user.username])!
+      state.db.exec("UPDATE sessions SET display_name = ? WHERE username = ?", [body.display_name, user.username])!
 
       return json( {
           ok: true,
@@ -217,7 +215,7 @@ server {
     }
 
     get "/users" {
-      let rows = state.db.query("SELECT username, role, display_name FROM users", [])
+      let rows = state.db.query("SELECT username, role, display_name FROM users", [])!
       return json({ users: rows })
     }
 
@@ -227,12 +225,12 @@ server {
       use RequireAdmin
 
       get "/sessions" (user: CurrentUser) {
-        let rows = state.db.query("SELECT token, username, role, display_name FROM sessions", [])
+        let rows = state.db.query("SELECT token, username, role, display_name FROM sessions", [])!
         return json({ sessions: rows })
       }
 
       delete "/sessions" (user: CurrentUser) {
-        state.db.exec("DELETE FROM sessions", [])
+        state.db.exec("DELETE FROM sessions", [])!
         return json({ ok: true, message: "All sessions cleared" })
       }
 
@@ -241,13 +239,13 @@ server {
           return json({ error: "Cannot delete the admin account" }, 403)
         }
 
-        let rows = state.db.query("SELECT username FROM users WHERE username = ?", [target])
+        let rows = state.db.query("SELECT username FROM users WHERE username = ?", [target])!
         if rows.len() == 0 {
           return json({ error: "User not found" }, 404)
         }
 
-        state.db.exec("DELETE FROM sessions WHERE username = ?", [target])
-        state.db.exec("DELETE FROM users WHERE username = ?", [target])
+        state.db.exec("DELETE FROM sessions WHERE username = ?", [target])!
+        state.db.exec("DELETE FROM users WHERE username = ?", [target])!
         return json({ ok: true, message: $"User {target} deleted" })
       }
     }

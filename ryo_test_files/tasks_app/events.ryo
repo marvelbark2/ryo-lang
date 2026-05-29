@@ -12,7 +12,7 @@ event TaskCreated {
 
   on (e) {
     e
-      |> map(x => { title: x.title, p: x.priority })
+      |> map(x => ({ title: x.title, p: x.priority }))
       |> each(x => print($"analytics: {x.title} {x.p}"))
   }
 }
