@@ -72,6 +72,12 @@ pub async fn handle_sse(
 
     let frame_tx_exec = frame_tx.clone();
     tokio::task::spawn_blocking(move || {
+        // Drain this blocking thread's GC registry on task end. SSE handlers
+        // are typically long-running (one `execute_fn` that iterates emitting
+        // frames) and allocate registered containers (ctx/req/query/headers,
+        // plus whatever the user emits). Without this, the blocking thread
+        // accumulates dead `Weak`s in GEN1 across SSE sessions.
+        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

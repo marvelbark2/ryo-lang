@@ -481,6 +481,7 @@ pub async fn execute_route_fast(
                     // Only use OS threads for true blocking FFI/C-calls now.
                     // Runs on a blocking-pool thread → do NOT pool (let it drop).
                     tokio::task::spawn_blocking(move || {
+                        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
                         let mut jit_ctx = jit_ctx;
                         let raw = if let Some(bits) = req_bits {
                             let args = [bits];
@@ -608,6 +609,7 @@ pub async fn execute_route_fast(
             {
                 // Blocking-pool thread → do NOT pool (let it drop).
                 tokio::task::spawn_blocking(move || {
+                    let _drain_gc = ryo_value::gc::DrainGcOnDrop;
                     let mut jit_ctx = jit_ctx;
                     let raw = if let Some(bits) = req_bits {
                         let args = [bits];

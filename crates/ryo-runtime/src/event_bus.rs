@@ -95,6 +95,7 @@ impl EventBus {
                 // ── Fire-and-forget handler dispatch ──
                 let shared = shared.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _drain_gc = ryo_value::gc::DrainGcOnDrop;
                     let mut exec = Executor::acquire_fast(
                         shared.funcs.clone(),
                         shared.resolutions.clone(),

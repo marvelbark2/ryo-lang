@@ -328,6 +328,44 @@ fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
     })
 }
 
+/// RAII guard that drains this thread's GC registry (full major collection)
+/// when dropped. Place at the top of a `spawn_blocking` closure that runs
+/// Ryo code:
+///
+/// ```ignore
+/// tokio::task::spawn_blocking(move || {
+///     let _drain = ryo_value::gc::DrainGcOnDrop;
+///     // ... run Ryo handler ...
+/// })
+/// ```
+///
+/// Why this exists: blocking-pool threads are long-lived and pooled — they
+/// outlive any single task. Each task that allocates GC containers leaves
+/// `Weak`s in the thread's `GEN0`/`GEN1`. The threshold trigger only fires
+/// during sustained allocation; once load ends, the registry stops draining
+/// and the dead `Weak`s pin `Arc<Heap>` backing blocks until the thread is
+/// reused enough to re-cross the threshold (or never, if the pool is idle).
+/// HTTP dispatch's `collect_if_needed` runs on the *worker* thread after
+/// `.await`, not on the blocking thread where the registrations happened —
+/// so it doesn't drain them. This guard closes that hole.
+///
+/// `collect_cycles()` is a no-op when both generations are empty (~ns),
+/// and is bounded by per-task allocation count when non-empty.
+#[cfg(not(feature = "no-gc"))]
+pub struct DrainGcOnDrop;
+
+#[cfg(not(feature = "no-gc"))]
+impl Drop for DrainGcOnDrop {
+    #[inline]
+    fn drop(&mut self) {
+        let _ = collect_cycles();
+    }
+}
+
+/// Epsilon mode: drain guard is a no-op.
+#[cfg(feature = "no-gc")]
+pub struct DrainGcOnDrop;
+
 /// Number of live tracked containers (for debugging / `gc_count()` builtin).
 #[cfg(not(feature = "no-gc"))]
 pub fn container_count() -> usize {

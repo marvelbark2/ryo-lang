@@ -422,6 +422,7 @@ async fn drive_graphql_ws(
                     }) => {
                         let decl_ref = decl.clone();
                         let frames = tokio::task::spawn_blocking(move || {
+                            let _drain_gc = ryo_value::gc::DrainGcOnDrop;
                             graphql_ws_subscribe_sync(
                                 &decl_ref,
                                 &id,
@@ -1043,6 +1044,8 @@ async fn run_block_upgrade(
 
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
+        // Drain this blocking thread's GC registry on task end — see DrainGcOnDrop.
+        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
         let mut exec = mk_exec(
             &funcs,
             &res,
@@ -1110,6 +1113,8 @@ async fn run_block_cleanup(
 
     let handle = tokio::runtime::Handle::current();
     let _ = tokio::task::spawn_blocking(move || {
+        // Drain this blocking thread's GC registry on task end — see DrainGcOnDrop.
+        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
         let mut exec = mk_exec(
             &funcs,
             &res,
@@ -1253,6 +1258,14 @@ async fn fire(
 
         let handle = tokio::runtime::Handle::current();
         let result = tokio::task::spawn_blocking(move || {
+            // ★ Hot path: every non-JIT WS message lands here on a blocking-pool
+            // thread. Without this drain, each invocation leaves `ctx_val`'s
+            // nested-map `Weak` in this thread's GEN0/GEN1; the threshold
+            // trigger drains GEN0 under sustained load but never touches the
+            // GEN1 survivors when the burst ends — that's the RSS plateau.
+            // `DrainGcOnDrop` runs a full major collection at task end (~ns
+            // for empty registries, bounded by per-task allocs otherwise).
+            let _drain_gc = ryo_value::gc::DrainGcOnDrop;
             let mut exec = mk_exec(
                 &funcs,
                 &res,

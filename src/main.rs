@@ -1,3 +1,4 @@
+#[cfg(not(feature = "memory-profiling"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -1263,10 +1264,16 @@ fn build_binary(
         std::process::exit(1);
     });
     let lib_is_debug = lib_path.components().any(|c| c.as_os_str() == "debug");
-    let lib_profile = if lib_is_debug { "debug — UNOPTIMIZED" } else { "release" };
+    let lib_profile = if lib_is_debug {
+        "debug — UNOPTIMIZED"
+    } else {
+        "release"
+    };
     println!("   Library    {} ({lib_profile})", lib_path.display());
     if lib_is_debug {
-        println!("   ⚠ linking a debug libryo.a — the binary will be slow; rebuild with `cargo build --release`");
+        println!(
+            "   ⚠ linking a debug libryo.a — the binary will be slow; rebuild with `cargo build --release`"
+        );
     }
 
     // Link: entry.o + routes.o + libryo.a → output
@@ -2510,17 +2517,18 @@ fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
             }
             collect_ryo_files_recursive(&path, out);
         } else if let Some(ext) = path.extension()
-            && ext == "ryo" {
-                // Include files named *_test.ryo, or any .ryo files in a tests/ directory
-                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-                let in_tests_dir = path
-                    .parent()
-                    .and_then(|p| p.file_name())
-                    .map(|n| n == "tests")
-                    .unwrap_or(false);
-                if file_name.ends_with("_test.ryo") || in_tests_dir {
-                    out.push(path.to_string_lossy().to_string());
-                }
+            && ext == "ryo"
+        {
+            // Include files named *_test.ryo, or any .ryo files in a tests/ directory
+            let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+            let in_tests_dir = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .map(|n| n == "tests")
+                .unwrap_or(false);
+            if file_name.ends_with("_test.ryo") || in_tests_dir {
+                out.push(path.to_string_lossy().to_string());
             }
+        }
     }
 }

@@ -200,6 +200,8 @@ pub async fn handle_streaming(
     let event_bus = event_bus.clone();
 
     tokio::task::spawn_blocking(move || {
+        // Drain this blocking thread's GC registry on task end — see DrainGcOnDrop.
+        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

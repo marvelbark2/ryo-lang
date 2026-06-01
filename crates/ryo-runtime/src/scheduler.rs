@@ -100,6 +100,7 @@ async fn fire_emit(
 ) {
     let name_for_error = event_name.clone();
     let result = tokio::task::spawn_blocking(move || {
+        let _drain_gc = ryo_value::gc::DrainGcOnDrop;
         let mut exec = Executor::acquire_fast(
             shared.funcs.clone(),
             shared.resolutions.clone(),
