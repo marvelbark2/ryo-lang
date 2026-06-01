@@ -714,7 +714,24 @@ async fn drive(
                 break;
             }
         }
+
+        // Drive the cycle collector from the connection loop. Every message
+        // handler (`on_msg`/`fire`) allocates GC containers (the `msg`/event
+        // maps + whatever the user block builds) into this worker thread's
+        // thread-local GEN0. With thread-per-core (`new_current_thread` +
+        // SO_REUSEPORT), a WS connection is pinned to one worker that never
+        // runs the HTTP dispatch path, so `collect_if_needed` is otherwise
+        // never called here. Without this, each message leaks its container's
+        // `Arc` backing block (the GEN0 `Weak` pins the allocation even after
+        // strong refs drop) → unbounded RSS that plateaus after the load ends.
+        // Threshold-gated (~2ns under threshold); mirrors the parallel-worker
+        // drive in `exec/iter.rs`.
+        ryo_value::gc::collect_if_needed();
     }
+
+    // Flush the final sub-threshold batch so a quiet connection doesn't leave
+    // its registry uncollected for the life of the (pooled) worker thread.
+    ryo_value::gc::collect_cycles();
 
     // ── Cleanup block ──
     if route.cleanup.is_some() {
