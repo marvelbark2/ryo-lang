@@ -24,11 +24,10 @@ fn blocking_fns_arc(funcs: &Arc<FunctionRegistry>) -> Arc<HashSet<usize>> {
     let key = Arc::as_ptr(funcs) as usize;
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
-        if let Some((k, arc)) = c.as_ref() {
-            if *k == key {
+        if let Some((k, arc)) = c.as_ref()
+            && *k == key {
                 return arc.clone();
             }
-        }
         let arc = Arc::new(funcs.blocking.clone());
         *c = Some((key, arc.clone()));
         arc

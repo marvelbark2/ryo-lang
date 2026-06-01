@@ -41,6 +41,9 @@
 //! In tests (`#[test] config mail`), `mail.incoming.<source>.inject(msg)` can
 //! simulate an inbound message and fire the configured event.
 
+// The incoming-mail config carries an irreducibly complex handler type.
+#![allow(clippy::type_complexity)]
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -452,11 +455,10 @@ async fn do_send(args: &[Value]) -> Result<Value, String> {
 
     // Optional reply_to
     let reply_to = get_str("reply_to").or_else(|| config.reply_to.clone());
-    if let Some(rt) = reply_to {
-        if let Ok(mbox) = rt.parse::<Mailbox>() {
+    if let Some(rt) = reply_to
+        && let Ok(mbox) = rt.parse::<Mailbox>() {
             builder = builder.reply_to(mbox);
         }
-    }
 
     // CC
     if let Some(cc_val) = msg_map.get("cc") {

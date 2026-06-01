@@ -150,7 +150,11 @@ pub struct InterfaceDecl {
 #[derive(Debug, Clone)]
 pub struct InterfaceMethod {
     pub name: String,
-    pub params: Vec<String>,
+    /// Method parameters (receiver `self` is implicit, not listed). Types are
+    /// optional until Stage 1 enforcement requires them.
+    pub params: Vec<Param>,
+    /// Declared return type (`name(...): T`). `None` until annotated.
+    pub return_type: Option<TypeAnnotation>,
     pub default_body: Option<Block>,
 }
 
@@ -309,6 +313,9 @@ pub struct MethodDecl {
     pub receiver_type: String,
     pub name: String,
     pub params: Vec<Param>,
+    /// Declared return type (`fn (self) name(...): T`). `None` until annotated;
+    /// Stage 1 will require this on every struct method.
+    pub return_type: Option<TypeAnnotation>,
     pub body: Block,
     pub local_count: u16,
 }
@@ -652,7 +659,9 @@ impl GraphqlSchemaField {
 
 /// What kind of declaration produced this field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum GraphqlOpKind {
+    #[default]
     Query,
     Mutation,
     Subscription,
@@ -661,11 +670,6 @@ pub enum GraphqlOpKind {
     Field,
 }
 
-impl Default for GraphqlOpKind {
-    fn default() -> Self {
-        GraphqlOpKind::Query
-    }
-}
 
 /// A reference to a named loader from a field site:
 /// `field x: Y { load LoaderName { key: <expr> } }`.
@@ -839,17 +843,14 @@ pub struct GraphqlCache {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum GraphqlCacheScope {
+    #[default]
     Request,
     User,
     Global,
 }
 
-impl Default for GraphqlCacheScope {
-    fn default() -> Self {
-        GraphqlCacheScope::Request
-    }
-}
 
 /// `complexity { base: N, multiplier: <expr> }`.
 #[derive(Debug, Clone)]
@@ -1373,11 +1374,38 @@ pub fn block_has_defer(block: &Block) -> bool {
     block.stmts.iter().any(stmt_has_defer)
 }
 
+/// True if `block` contains a value-emitting statement (`emit` / `emit from`) at
+/// any depth, descending into control-flow blocks but NOT into nested
+/// `parallel`/`stream` expressions (those own their emit scope). `emit Event {…}`
+/// is event dispatch, not a value emit, so it does not count.
+///
+/// Single-sourced: the resolver uses this to require `parallel` streams to couple
+/// emit with assignment, and the runtime uses it to decide whether a `parallel`
+/// stream collects (emits) or runs fire-and-forget/detached (no emit). The two
+/// must agree, so they share this one predicate.
+pub fn block_emits(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_emits)
+}
+
+fn stmt_emits(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Emit { .. } | Stmt::EmitFrom { .. } => true,
+        Stmt::If { then_, else_, .. } => {
+            block_emits(then_) || else_.as_ref().is_some_and(block_emits)
+        }
+        Stmt::While { body, .. } | Stmt::ForIn { body, .. } | Stmt::Loop { body, .. } => {
+            block_emits(body)
+        }
+        Stmt::Block(b) => block_emits(b),
+        _ => false,
+    }
+}
+
 fn stmt_has_defer(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Defer { .. } => true,
         Stmt::If { then_, else_, .. } => {
-            block_has_defer(then_) || else_.as_ref().map_or(false, block_has_defer)
+            block_has_defer(then_) || else_.as_ref().is_some_and(block_has_defer)
         }
         Stmt::While { body, .. } => block_has_defer(body),
         Stmt::ForIn { body, .. } => block_has_defer(body),

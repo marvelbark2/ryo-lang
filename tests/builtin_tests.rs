@@ -599,8 +599,7 @@ fn sqlite_run_insert_and_get() {
             .get(&std::sync::Arc::from("name"))
             .unwrap()
             .as_str_val()
-            .unwrap()
-            .as_ref() as &str,
+            .unwrap() as &str,
         "Alice"
     );
     assert_eq!(

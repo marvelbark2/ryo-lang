@@ -4,7 +4,7 @@ struct Point {
   y: num
 }
 
-fn (self: Point) sqrt(x) {
+fn (self: Point) sqrt(x: any): any {
   let g = x
   let i = 0
 
@@ -16,17 +16,17 @@ fn (self: Point) sqrt(x) {
   return g
 }
 // ── Method declarations ──
-fn (self: Point) display() {
+fn (self: Point) display(): any {
   let result = $"Point(x: {self.x}, y: {self.y})"
   print(result)
 }
 
-fn (self: Point) translate(dx: num, dy: num) {
+fn (self: Point) translate(dx: num, dy: num): any {
   self.x = self.x + dx
   self.y = self.y + dy
 }
 
-fn (self: Point) distance_to(other: Point) {
+fn (self: Point) distance_to(other: Point): any {
   let dx = self.x - other.x
   let dy = self.y - other.y
   
@@ -40,7 +40,7 @@ struct User {
   age: num
 }
 
-fn (self: User) greet() {
+fn (self: User) greet(): any {
   let greeting = $"Hello, my name is {self.name} and I am {self.age} years old."
   print(greeting)
 }

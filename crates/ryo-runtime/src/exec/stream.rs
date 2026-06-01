@@ -646,8 +646,8 @@ impl Executor {
     ) -> Result<bool, RuntimeControl> {
         match &expr.kind {
             ExprKind::Call(callee, args) => {
-                if let ExprKind::Ident(name) = &callee.kind {
-                    if name == "async" && (args.len() == 2 || args.len() == 3) {
+                if let ExprKind::Ident(name) = &callee.kind
+                    && name == "async" && (args.len() == 2 || args.len() == 3) {
                         let source = self.eval_expr(args[0].expr()).await?;
                         let lambda_val = self.eval_expr(args[1].expr()).await?;
                         let lambda = lambda_val
@@ -667,10 +667,9 @@ impl Executor {
                             .await?;
                         return Ok(true);
                     }
-                }
 
-                if let ExprKind::Member(obj, method_name) = &callee.kind {
-                    if method_name == "async" && (args.len() == 1 || args.len() == 2) {
+                if let ExprKind::Member(obj, method_name) = &callee.kind
+                    && method_name == "async" && (args.len() == 1 || args.len() == 2) {
                         let source = self.eval_expr(obj).await?;
                         if source.as_list().is_some()
                             || source.as_stream().is_some()
@@ -695,10 +694,9 @@ impl Executor {
                             return Ok(true);
                         }
                     }
-                }
 
-                if let ExprKind::OptMember(obj, method_name) = &callee.kind {
-                    if method_name == "async" && (args.len() == 1 || args.len() == 2) {
+                if let ExprKind::OptMember(obj, method_name) = &callee.kind
+                    && method_name == "async" && (args.len() == 1 || args.len() == 2) {
                         let source = self.eval_expr(obj).await?;
                         if source.is_null() {
                             return Ok(true);
@@ -726,15 +724,14 @@ impl Executor {
                             return Ok(true);
                         }
                     }
-                }
 
                 Ok(false)
             }
 
             ExprKind::Pipe(left, right) => {
-                if let ExprKind::Call(callee, args) = &right.kind {
-                    if let ExprKind::Ident(name) = &callee.kind {
-                        if name == "async" && (args.len() == 1 || args.len() == 2) {
+                if let ExprKind::Call(callee, args) = &right.kind
+                    && let ExprKind::Ident(name) = &callee.kind
+                        && name == "async" && (args.len() == 1 || args.len() == 2) {
                             let source = self.eval_expr(left).await?;
                             let lambda_val = self.eval_expr(args[0].expr()).await?;
                             let lambda = lambda_val
@@ -754,8 +751,6 @@ impl Executor {
                                 .await?;
                             return Ok(true);
                         }
-                    }
-                }
 
                 Ok(false)
             }

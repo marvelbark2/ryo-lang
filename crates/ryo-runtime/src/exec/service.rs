@@ -39,11 +39,10 @@ impl Executor {
         }
 
         // Duration namespace (static constructors): duration.from_seconds(5) etc.
-        if let Some(res) = receiver.as_resource() {
-            if res.kind == ResourceKind::DurationNs {
+        if let Some(res) = receiver.as_resource()
+            && res.kind == ResourceKind::DurationNs {
                 return dispatch_duration_ns_method(method_name, args);
             }
-        }
 
         // Store method dispatch: state.counter.increment()
         if let Some(store) = receiver.as_store() {

@@ -30,8 +30,8 @@ fn make_order(id: Value, name: &str) -> Value {
     fields.insert_new(Arc::<str>::from("id"), id);
     fields.insert_new(Arc::<str>::from("name"), Value::str(name));
     Value::struct_instance(StructInstance {
-        type_name: "Order".to_string(),
-        fields: GcCell::new(fields),
+        type_name: "Order".into(),
+        fields: GcCell::new(fields.into()),
     })
 }
 

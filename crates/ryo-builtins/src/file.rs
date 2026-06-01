@@ -189,7 +189,7 @@ fn read_some_at(file: &std::fs::File, offset: u64, buf: &mut [u8]) -> std::io::R
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileExt;
-        return file.read_at(buf, offset);
+        file.read_at(buf, offset)
     }
 
     #[cfg(windows)]
@@ -439,11 +439,10 @@ fn file_read_chunk(args: &[Value]) -> Option<Result<Value, String>> {
                     if let Some(stop) = stop_byte {
                         let reached_target = chunk.len() >= chunk_size;
                         let ends_on_stop = chunk.last().copied() == Some(stop);
-                        if reached_target && !ends_on_stop {
-                            if let Err(e) = reader.read_until(stop, &mut chunk) {
+                        if reached_target && !ends_on_stop
+                            && let Err(e) = reader.read_until(stop, &mut chunk) {
                                 return Some(Err(format!("__file_read_chunk: {e}")));
                             }
-                        }
                     }
                     Some(Ok(Value::bytes(chunk)))
                 }
@@ -595,8 +594,8 @@ fn file_read_chunk_at(args: &[Value]) -> Option<Result<Value, String>> {
     };
 
     let mut start = offset;
-    if offset != 0 {
-        if let Some(stop) = stop_byte {
+    if offset != 0
+        && let Some(stop) = stop_byte {
             start = match find_byte_at_or_after(&file, offset, stop, file_len) {
                 Ok(Some(pos)) => pos.saturating_add(1),
                 Ok(None) => return Some(Ok(Value::null())),
@@ -606,22 +605,20 @@ fn file_read_chunk_at(args: &[Value]) -> Option<Result<Value, String>> {
                 return Some(Ok(Value::null()));
             }
         }
-    }
 
     let mut end = offset.saturating_add(chunk_size as u64).min(file_len);
     if end < start {
         end = start;
     }
 
-    if let Some(stop) = stop_byte {
-        if end < file_len {
+    if let Some(stop) = stop_byte
+        && end < file_len {
             end = match find_byte_at_or_after(&file, end, stop, file_len) {
                 Ok(Some(pos)) => pos.saturating_add(1),
                 Ok(None) => file_len,
                 Err(e) => return Some(Err(e)),
             };
         }
-    }
 
     if end <= start {
         return Some(Ok(Value::null()));

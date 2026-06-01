@@ -117,9 +117,7 @@ pub fn down(dir: &str, database_url: Option<&str>, dry_run: bool) -> Result<(), 
         target.version,
         target.name,
         applied
-            .keys()
-            .filter(|v| **v != top_version)
-            .next_back()
+            .keys().rfind(|v| **v != top_version)
             .copied()
             .unwrap_or(0)
     );
@@ -267,7 +265,7 @@ pub fn load_migrations(dir: &str) -> Result<Vec<Migration>, String> {
         });
     }
 
-    for (orphan, path) in down_files {
+    if let Some((orphan, path)) = down_files.into_iter().next() {
         return Err(format!(
             "E-MIG-001: {} has no matching .up.sql for version {orphan:04}",
             path.display()

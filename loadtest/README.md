@@ -97,3 +97,86 @@ latency runs, 128 connections for the latency phase.
 - [ ] Ryo built with `--release`.
 - [ ] Same flags / route / connection counts for both frameworks.
 - [ ] Ignore the single-sample `max`; trust p99 / p99.9.
+
+---
+
+# Multi-core scaling test (`scale.sh` + `scaling-report.sh`)
+
+`bench.sh` answers *"is Ryo as fast as X on this box?"*. The scaling test answers the
+only question left after parity on 2 cores: **does Ryo hold its per-core throughput
+as cores climb?** (We measured ~42k req/s/core; the claim to prove is that 16 cores
+≈ 16×, not that a shared bottleneck flattens the curve.)
+
+## The one rule that makes or breaks it
+
+**The client must always out-provision the server**, and the network must not cap
+the packet rate — otherwise you measure the rig, not Ryo (exactly what pinned every
+framework at ~118k on the 2-vCPU rig). So at each step the generator is *bigger*
+than the server, and you **prove server-boundness by watching server CPU**: near
+100% busy = the ceiling is real; idle = the client/network is the wall and the
+number is meaningless for scaling.
+
+## Instance plan (AWS; non-burstable, same AZ, one **cluster placement group**)
+
+| Step | Server (under test) | Client (generator) | Why the client is bigger |
+| ---- | ------------------- | ------------------ | ------------------------ |
+| 2c   | `c5.large` (2)      | `c5.xlarge` (4)    | headroom so client never caps |
+| 4c   | `c5.xlarge` (4)     | `c5.2xlarge` (8)   | |
+| 8c   | `c5.2xlarge` (8)    | `c5.4xlarge` (16)  | |
+| 16c  | `c5.4xlarge` (16)   | `c5.9xlarge` (36)  | |
+| 36c  | `c5.9xlarge` (36)   | **`c5n`.9xlarge ×1–2** | small packets need `c5n` PPS headroom; add a 2nd client if it pegs |
+
+`c5n` for the top tiers: `/json` at 1M+ req/s is millions of tiny packets/s, which
+hits the standard ENA PPS allowance long before bandwidth. Put both boxes on
+`c5n` once you pass ~8 cores. Verify RTT `< 1ms` (`ping`).
+
+## Per step
+
+**Server** — build release, bind `0.0.0.0`, workers = cores:
+
+```sh
+cargo build --release --bin ryo
+# workers = cores: set `server { config { worker_multiplier: 1 } }` in app.ryo
+./target/release/ryo run app.ryo
+sudo apt-get install -y sysstat   # provides mpstat, for CPU capture
+```
+
+**Client** — one `scale.sh` per server size; pass the server's core count and let
+it sample server CPU over SSH:
+
+```sh
+chmod +x scale.sh scaling-report.sh
+SERVER_SSH=ubuntu@<server_priv_ip> ./scale.sh <server_priv_ip> 2  8080 ryo /json
+SERVER_SSH=ubuntu@<server_priv_ip> ./scale.sh <server_priv_ip> 4  8080 ryo /json
+SERVER_SSH=ubuntu@<server_priv_ip> ./scale.sh <server_priv_ip> 8  8080 ryo /json
+SERVER_SSH=ubuntu@<server_priv_ip> ./scale.sh <server_priv_ip> 16 8080 ryo /json
+```
+
+Then the table:
+
+```sh
+./scaling-report.sh ryo
+```
+
+```
+framework    cores  ceiling(r/s)   per-core     efficiency   srv-cpu%
+ryo          2      118000         59000        100%         98
+ryo          4      232000         58000        98%          97
+ryo          8      450000         56250        95%          96
+ryo          16     520000         32500        55%          71       <-- server idle: rig-bound, not real
+```
+
+## How to read it (decision tree)
+
+- **Per-core flat + srv-cpu ~100%** → **linear scaling, server-bound.** This is the
+  win: extrapolate toward libreactor's bare-metal numbers.
+- **Per-core falls while srv-cpu ~100%** → **real bottleneck inside Ryo** at that
+  core count. Profile the server: candidates are the single acceptor thread, global
+  atomic metrics counters (cache-line contention), or allocator contention. That's a
+  fix, and a valuable finding.
+- **Per-core falls but srv-cpu is LOW** → **not Ryo — the rig capped you** (client
+  CPU pegged, or `c5n` PPS limit). Grow the client / switch to `c5n` and re-run that
+  step. Don't report it as a Ryo limit.
+
+Run libreactor through the identical steps (`scale.sh ... libreactor /json`) for a
+side-by-side scaling curve — `scaling-report.sh` with no filter prints all labels.

@@ -130,7 +130,7 @@ fn optimize_block(block: &mut Block, ctx: &mut OptCtx) {
     }
 
     // Dead code elimination: remove stmts after `return`, `break`, `continue`, `throw`.
-    if let Some(pos) = block.stmts.iter().position(|s| is_terminator(s)) {
+    if let Some(pos) = block.stmts.iter().position(is_terminator) {
         block.stmts.truncate(pos + 1);
     }
 }
@@ -156,13 +156,11 @@ fn optimize_stmt(stmt: &mut Stmt, ctx: &mut OptCtx) {
             // Track constant immutable bindings for propagation.
             // Skip Null: runtime-injected vars (path/query params) are
             // initialized to null and overwritten before execution.
-            if !*mutable {
-                if let Some(c) = as_const(&init.kind) {
-                    if !matches!(c, Const::Null) {
+            if !*mutable
+                && let Some(c) = as_const(&init.kind)
+                    && !matches!(c, Const::Null) {
                         ctx.consts.insert(name.clone(), c);
                     }
-                }
-            }
         }
         Stmt::Return { value, .. } => {
             optimize_expr(&mut value.kind, ctx);
@@ -218,8 +216,8 @@ fn optimize_stmt(stmt: &mut Stmt, ctx: &mut OptCtx) {
 
             optimize_expr(&mut cond.kind, ctx);
             // If condition is always false, eliminate the loop.
-            if let Some(c) = as_const(&cond.kind) {
-                if !is_truthy(&c) {
+            if let Some(c) = as_const(&cond.kind)
+                && !is_truthy(&c) {
                     *stmt = Stmt::Expr {
                         span: cond.span,
                         expr: Expr {
@@ -230,7 +228,6 @@ fn optimize_stmt(stmt: &mut Stmt, ctx: &mut OptCtx) {
                     };
                     return;
                 }
-            }
             optimize_loop_body(body, ctx);
         }
         Stmt::ForIn {
@@ -353,14 +350,12 @@ fn optimize_loop_body(body: &mut Block, ctx: &mut OptCtx) {
             mutable: false,
             ..
         } = stmt
-        {
-            if is_pure_expr(&init.kind) && !references_any(&init.kind, &loop_defs) {
+            && is_pure_expr(&init.kind) && !references_any(&init.kind, &loop_defs) {
                 // This binding is loop-invariant — hoist it.
                 loop_defs.remove(name);
                 hoisted.push(stmt);
                 continue;
             }
-        }
         remaining.push(stmt);
     }
 
@@ -528,20 +523,18 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
             }
 
             // Constant folding.
-            if let (Some(lc), Some(rc)) = (as_const(&lhs.kind), as_const(&rhs.kind)) {
-                if let Some(result) = fold_binary(&lc, *op, &rc) {
+            if let (Some(lc), Some(rc)) = (as_const(&lhs.kind), as_const(&rhs.kind))
+                && let Some(result) = fold_binary(&lc, *op, &rc) {
                     *kind = result.to_expr_kind();
                 }
-            }
         }
 
         ExprKind::Unary(op, expr) => {
             optimize_expr(&mut expr.kind, ctx);
-            if let Some(c) = as_const(&expr.kind) {
-                if let Some(result) = fold_unary(*op, &c) {
+            if let Some(c) = as_const(&expr.kind)
+                && let Some(result) = fold_unary(*op, &c) {
                     *kind = result.to_expr_kind();
                 }
-            }
         }
 
         ExprKind::Assign(name, expr) => {
@@ -603,11 +596,10 @@ fn optimize_expr(kind: &mut ExprKind, ctx: &mut OptCtx) {
             optimize_expr(&mut a.kind, ctx);
             optimize_expr(&mut b.kind, ctx);
             // If a is a non-null constant, replace with a.
-            if let Some(c) = as_const(&a.kind) {
-                if !matches!(c, Const::Null) {
+            if let Some(c) = as_const(&a.kind)
+                && !matches!(c, Const::Null) {
                     *kind = a.kind.clone();
                 }
-            }
         }
 
         ExprKind::Match { value, arms } => {

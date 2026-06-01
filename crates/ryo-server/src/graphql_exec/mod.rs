@@ -233,12 +233,11 @@ async fn pre_resolve_loaders(
                         let full_key = format!("gql:loader:{}:{}", loader.name, cache_key);
                         let full_key_value = ryo_value::value::Value::str(full_key);
                         let cached = ryo_storage::memory_cache::get(cname, &full_key_value);
-                        if !cached.is_null() {
-                            if let Ok(jv) = ryo_builtins::json::value_to_json_value(&cached) {
+                        if !cached.is_null()
+                            && let Ok(jv) = ryo_builtins::json::value_to_json_value(&cached) {
                                 cached_entries.insert(cache_key, jv);
                                 continue;
                             }
-                        }
                     }
                     miss_keys.push(key.clone());
                 }
@@ -431,23 +430,21 @@ fn collect_records_of_type<'a>(
         .iter()
         .chain(decl.schema.paginates.iter())
     {
-        if tf.return_type.name == type_name {
-            if let Some(v) = field_overrides.get(&tf.name) {
+        if tf.return_type.name == type_name
+            && let Some(v) = field_overrides.get(&tf.name) {
                 push_records(v, &mut out);
             }
-        }
     }
     // Loaders whose return-element type matches: their map values are the
     // records (one per parent key for one-to-one, list per parent key for
     // one-to-many).
     for loader in &decl.schema.loaders {
-        if loader.return_type.name == type_name {
-            if let Some(map) = loader_overrides.get(&loader.name) {
+        if loader.return_type.name == type_name
+            && let Some(map) = loader_overrides.get(&loader.name) {
                 for v in map.values() {
                     push_records(v, &mut out);
                 }
             }
-        }
     }
     out
 }
@@ -1767,16 +1764,17 @@ impl<'a> TypeIndex<'a> {
 ///   (`object` types are never valid in this position).
 /// - GQ4.12 §5.8.5: a variable's default value must be type-coercible to
 ///   the declared type at validation time.
+///
 /// GQ2.14: Detect non-null circular references in input types (which would
 /// make it impossible to construct a valid value).
 fn detect_input_circular_refs(schema: &GraphqlSchema) -> Result<(), ExecError> {
     let input_map: HashMap<&str, &GraphqlInputDecl> =
         schema.inputs.iter().map(|i| (i.name.as_str(), i)).collect();
 
-    fn dfs<'a>(
+    fn dfs(
         current: &str,
         stack: &mut Vec<String>,
-        input_map: &HashMap<&str, &'a GraphqlInputDecl>,
+        input_map: &HashMap<&str, &GraphqlInputDecl>,
         visited: &mut HashSet<String>,
     ) -> Result<(), ExecError> {
         if stack.contains(&current.to_string()) {
@@ -1835,8 +1833,8 @@ fn validate_document_with_schema(
                     location: None,
                 });
             }
-            if let Some(default) = &vd.default {
-                if let Err(reason) = check_default_compatible(&vd.type_ref, default) {
+            if let Some(default) = &vd.default
+                && let Err(reason) = check_default_compatible(&vd.type_ref, default) {
                     return Err(ExecError {
                         message: format!(
                             "Variable '${}' default does not match declared type '{}': {}",
@@ -1847,7 +1845,6 @@ fn validate_document_with_schema(
                         location: None,
                     });
                 }
-            }
         }
     }
     validate_document(document)?;
@@ -2015,8 +2012,8 @@ fn validate_document(document: &[OperationDef]) -> Result<(), ExecError> {
     // §5.2.1.1 — operation-name uniqueness.
     let mut names: HashSet<&str> = HashSet::new();
     for op in document {
-        if let Some(n) = op.name.as_deref() {
-            if !names.insert(n) {
+        if let Some(n) = op.name.as_deref()
+            && !names.insert(n) {
                 return Err(ExecError {
                     message: format!("Operation name '{}' is declared more than once", n),
                     path: Vec::new(),
@@ -2024,7 +2021,6 @@ fn validate_document(document: &[OperationDef]) -> Result<(), ExecError> {
                     location: None,
                 });
             }
-        }
     }
     // §5.2.2.1 — lone anonymous operation.
     let anonymous_count = document.iter().filter(|op| op.name.is_none()).count();
@@ -2092,7 +2088,7 @@ fn validate_document(document: &[OperationDef]) -> Result<(), ExecError> {
 }
 
 /// Collect all `$variable` names referenced anywhere in a selection set (recursive).
-fn all_referenced_variables<'a>(selections: &'a [Selection]) -> HashSet<&'a str> {
+fn all_referenced_variables(selections: &[Selection]) -> HashSet<&str> {
     let mut out = HashSet::new();
     for sel in selections {
         for (_, arg) in &sel.args {
@@ -2113,11 +2109,10 @@ fn first_undeclared_variable<'a>(
 ) -> Option<&'a str> {
     for sel in selections {
         for (_, arg) in &sel.args {
-            if let Argument::Variable(name) = arg {
-                if !declared.contains(name.as_str()) {
+            if let Argument::Variable(name) = arg
+                && !declared.contains(name.as_str()) {
                     return Some(name.as_str());
                 }
-            }
         }
         if let Some(found) = first_undeclared_variable(&sel.selection_set, declared) {
             return Some(found);
@@ -2682,8 +2677,8 @@ fn enter_field(
     ctx.complexity = ctx.complexity.saturating_add(cost);
 
     let limits = &ctx.schema.limits;
-    if let Some(max_depth) = limits.max_depth {
-        if ctx.depth > max_depth {
+    if let Some(max_depth) = limits.max_depth
+        && ctx.depth > max_depth {
             let mut p = path.to_vec();
             p.push(name.to_string());
             return Err(ExecError {
@@ -2693,9 +2688,8 @@ fn enter_field(
                 location: None,
             });
         }
-    }
-    if let Some(max_complexity) = limits.max_complexity {
-        if ctx.complexity > max_complexity {
+    if let Some(max_complexity) = limits.max_complexity
+        && ctx.complexity > max_complexity {
             let mut p = path.to_vec();
             p.push(name.to_string());
             return Err(ExecError {
@@ -2705,9 +2699,8 @@ fn enter_field(
                 location: None,
             });
         }
-    }
-    if let Some(max_aliases) = limits.max_aliases {
-        if ctx.field_count > max_aliases {
+    if let Some(max_aliases) = limits.max_aliases
+        && ctx.field_count > max_aliases {
             let mut p = path.to_vec();
             p.push(name.to_string());
             return Err(ExecError {
@@ -2717,7 +2710,6 @@ fn enter_field(
                 location: None,
             });
         }
-    }
     Ok(())
 }
 
@@ -3070,8 +3062,8 @@ fn coerce_field_args(
     }
     // Surface unprovided variables for any vars referenced even if filtered above.
     for (_, arg) in &sel.args {
-        if let Argument::Variable(name) = arg {
-            if !coerced_variables.contains_key(name) {
+        if let Argument::Variable(name) = arg
+            && !coerced_variables.contains_key(name) {
                 let mut p = path.to_vec();
                 p.push(sel.name.clone());
                 return Err(ExecError {
@@ -3081,7 +3073,6 @@ fn coerce_field_args(
                     location: None,
                 });
             }
-        }
     }
     Ok(out)
 }

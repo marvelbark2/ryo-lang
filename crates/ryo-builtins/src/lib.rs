@@ -1,3 +1,8 @@
+// Subjective design lints accepted project-wide: some builtins take many
+// parameters, and a few boxed-closure/handle types are irreducibly complex —
+// factoring them out adds indirection without improving clarity.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 pub mod bytes;
 pub mod core;
 pub mod crypto;

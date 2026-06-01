@@ -459,11 +459,10 @@ impl Executor {
 
     #[inline]
     fn check_cancelled(&self) -> Result<(), RuntimeControl> {
-        if let Some(flag) = self.cancel_flag.as_ref() {
-            if flag.load(Ordering::Relaxed) {
+        if let Some(flag) = self.cancel_flag.as_ref()
+            && flag.load(Ordering::Relaxed) {
                 return Err(RuntimeControl::Error("__CLIENT_CLOSED__".into()));
             }
-        }
         Ok(())
     }
 }

@@ -13,6 +13,8 @@ mod arena;
 mod bytes;
 mod cell;
 mod defs;
+mod field_store;
+mod layout;
 mod list;
 mod map;
 mod response;
@@ -21,6 +23,8 @@ mod typing;
 pub use arena::{ARENA_ACTIVE, arena_reset, with_arena};
 pub use bytes::{ByteSource, RecycledBuffer, RyoBytes};
 pub use cell::{GcCell, GcCellGuard, GcFrozenError, GcPoisonError};
+pub use field_store::{FieldStore, FieldStoreIter};
+pub use layout::StructLayout;
 pub use defs::{
     Heap, LambdaDef, LazyOp, LazyStreamDef, ModuleDef, RcStr, ResourceDef, ResourceKind,
     ShellResultData, StoreHandle, StoreInner, StreamDef, StructInstance, UploadData, UploadSource,
@@ -547,7 +551,7 @@ impl Value {
     #[inline]
     pub fn struct_fields_mut_checked(
         inst: &StructInstance,
-    ) -> Result<GcCellGuard<'_, RyoMap>, GcFrozenError> {
+    ) -> Result<GcCellGuard<'_, FieldStore>, GcFrozenError> {
         inst.fields.lock_mut()
     }
 
@@ -848,6 +852,130 @@ impl Value {
             ValueKind::ShellResult(_) => "shell_result",
             ValueKind::Upload(_) => "upload",
         }
+    }
+}
+
+// ── Struct field-access ABI (roadmap #3, Move 3b — inline IR) ────────────────
+//
+// Byte offsets + discriminants for the `Value → Heap::StructInstance →
+// FieldStore::Slots → values[slot]` chain, MEASURED from the real in-process
+// layout — never hardcoded. `#[repr(u8)]` on `Heap`/`FieldStore` guarantees a
+// readable discriminant at offset 0; everything else is probed. The JIT bakes
+// these into inlined, *guarded* slot loads (it runs in this same binary, so the
+// measured offsets are exact). `struct_abi_walk_matches_real_fields` is the
+// safety check that these constants reproduce real field reads.
+#[derive(Debug, Clone, Copy)]
+pub struct StructAbi {
+    /// `Heap` discriminant byte for the `StructInstance` variant.
+    pub heap_disc_struct_instance: u8,
+    /// `FieldStore` discriminant byte for the `Slots` variant.
+    pub fieldstore_disc_slots: u8,
+    /// Bytes from a `*Heap` to the contained `FieldStore`.
+    pub heap_to_fieldstore: usize,
+    /// Bytes from a `*FieldStore` to the `values` `Box<[Value]>` fat pointer;
+    /// its first word is the element base pointer.
+    pub fieldstore_to_values: usize,
+    /// NaN-box mask: a `Value` is heap iff `(bits & heap_bits) == heap_bits`.
+    pub heap_bits: u64,
+    /// NaN-box pointer mask: `bits & ptr_mask` is the `*Heap`.
+    pub ptr_mask: u64,
+    /// Size of one slot element (`Value` is `repr(transparent)` u64 = 8).
+    pub value_stride: usize,
+    /// Signed byte offset of the `GcCell.frozen` flag relative to the
+    /// `FieldStore` address (an inline store guards on this for immutability).
+    pub frozen_offset: isize,
+}
+
+/// Probe the real `Heap`/`FieldStore` layout. Cheap; the JIT calls it once at
+/// compile time.
+pub fn probe_struct_abi() -> StructAbi {
+    use std::sync::Arc;
+    // FieldStore::Slots discriminant + `values` offset (intrinsic field offsets,
+    // independent of nesting — measured on a standalone value).
+    let layout = StructLayout::new(
+        Arc::from("__abi_probe__"),
+        [Arc::<str>::from("a"), Arc::<str>::from("b")],
+    );
+    let vals: Box<[Value]> = vec![Value::number(1.0), Value::number(2.0)].into_boxed_slice();
+    let fs = FieldStore::from_slots(layout, vals);
+    let fs_base = &fs as *const FieldStore as usize;
+    let fieldstore_disc_slots = unsafe { *(fs_base as *const u8) };
+    let fieldstore_to_values = match &fs {
+        FieldStore::Slots { values, .. } => values as *const Box<[Value]> as usize - fs_base,
+        FieldStore::Map(_) => unreachable!("from_slots produced a Map"),
+    };
+
+    // Heap::StructInstance discriminant + offset to its FieldStore.
+    let si = StructInstance {
+        type_name: Arc::from("__abi_probe__"),
+        fields: GcCell::new(fs),
+    };
+    let heap = Heap::StructInstance(si);
+    let heap_base = &heap as *const Heap as usize;
+    let heap_disc_struct_instance = unsafe { *(heap_base as *const u8) };
+    let (heap_to_fieldstore, frozen_offset) = match &heap {
+        Heap::StructInstance(si) => {
+            let frozen_offset = si.fields.probe_frozen_offset();
+            let guard = si.fields.lock().unwrap();
+            (
+                (&*guard as *const FieldStore as usize) - heap_base,
+                frozen_offset,
+            )
+        }
+        _ => unreachable!(),
+    };
+
+    StructAbi {
+        heap_disc_struct_instance,
+        fieldstore_disc_slots,
+        heap_to_fieldstore,
+        fieldstore_to_values,
+        heap_bits: HEAP_BITS,
+        ptr_mask: PTR_MASK,
+        value_stride: std::mem::size_of::<Value>(),
+        frozen_offset,
+    }
+}
+
+#[cfg(test)]
+mod struct_abi_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// Safety keystone: reproduce the JIT's inline walk from `StructAbi` on a
+    /// freshly-built instance and assert it reads the real field values. If this
+    /// passes, the JIT's identical walk is correct; if a layout/offset ever
+    /// drifts, this fails loudly instead of corrupting memory at runtime.
+    #[test]
+    fn struct_abi_walk_matches_real_fields() {
+        let abi = probe_struct_abi();
+        let layout = StructLayout::new(
+            Arc::from("P"),
+            [Arc::<str>::from("x"), Arc::<str>::from("y")],
+        );
+        let vals: Box<[Value]> = vec![Value::number(7.0), Value::number(9.0)].into_boxed_slice();
+        let v = Value::struct_instance(StructInstance {
+            type_name: Arc::from("P"),
+            fields: GcCell::new(FieldStore::from_slots(layout, vals)),
+        });
+        let heap_ptr = v.raw_heap_ptr() as *const u8;
+        unsafe {
+            assert_eq!(*heap_ptr, abi.heap_disc_struct_instance, "heap discriminant");
+            let fs_ptr = heap_ptr.add(abi.heap_to_fieldstore);
+            assert_eq!(*fs_ptr, abi.fieldstore_disc_slots, "fieldstore discriminant");
+            let box_word = fs_ptr.add(abi.fieldstore_to_values) as *const *const Value;
+            let base = *box_word;
+            assert_eq!((*base.add(0)).as_number(), Some(7.0), "slot 0");
+            assert_eq!((*base.add(1)).as_number(), Some(9.0), "slot 1");
+
+            // Frozen flag: 0 for a fresh struct; flips to 1 after freezing. This
+            // validates the offset the inline store's immutability guard uses.
+            let frozen = (fs_ptr as isize + abi.frozen_offset) as *const u8;
+            assert_eq!(*frozen, 0, "fresh struct must read not-frozen");
+            v.as_struct_instance().unwrap().fields.freeze();
+            assert_eq!(*frozen, 1, "frozen flag must read 1 after freeze");
+        }
+        drop(v);
     }
 }
 

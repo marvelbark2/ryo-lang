@@ -27,6 +27,115 @@ fn run_route(src: &str) -> Result<Value, String> {
     futures::executor::block_on(exec.execute_fn(&route.handler))
 }
 
+/// Resolve only, returning the error message on failure.
+fn resolve_result(src: &str) -> Result<(), String> {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    Resolver::new()
+        .resolve(&mut program)
+        .map_err(|e| e.message)
+}
+
+fn route(body: &str) -> String {
+    format!("server {{ get \"/\" {{ {body} }} }}")
+}
+
+// ── parallel-stream emit/assign coupling (resolver) ───────────────────────────
+
+#[test]
+fn parallel_stream_discarded_without_emit_is_allowed() {
+    // Fire-and-forget side effects: no emit, result discarded → fine.
+    resolve_result(&route(
+        "parallel(range(0, 10)) { item => sleep(10) } return text(\"ok\")",
+    ))
+    .expect("side-effect-only parallel must be allowed");
+}
+
+#[test]
+fn parallel_stream_assigned_with_emit_is_allowed() {
+    resolve_result(&route(
+        "let out = parallel(range(0, 10)) { item => emit item } return json(out)",
+    ))
+    .expect("assigned + emitting parallel must be allowed");
+}
+
+#[test]
+fn parallel_stream_emit_without_assign_errors() {
+    let err = resolve_result(&route(
+        "parallel(range(0, 10)) { item => emit item } return text(\"ok\")",
+    ))
+    .expect_err("emit with discarded result must error");
+    assert!(err.contains("discarded"), "got: {err}");
+}
+
+#[test]
+fn parallel_stream_assigned_without_emit_errors() {
+    let err = resolve_result(&route(
+        "let out = parallel(range(0, 10)) { item => sleep(10) } return text(\"ok\")",
+    ))
+    .expect_err("assigned without emit must error");
+    assert!(err.contains("never emits"), "got: {err}");
+}
+
+#[test]
+fn parallel_stream_fire_and_forget_does_not_block_handler() {
+    // A discarded, non-emitting parallel runs detached: the handler returns
+    // immediately instead of awaiting the (here, 2s) workers.
+    let src = r#"
+        server { get "/" {
+            parallel(range(0, 4)) { item => sleep(2000) }
+            return text("done")
+        } }
+    "#;
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut parser = Parser::new(tokens);
+    let mut program = parser.parse_program().expect("Parse failed");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("Resolve failed");
+    optimize::optimize_program(&mut program);
+    let funcs = build_registry(&program, &std::collections::HashSet::new());
+    let route = program.server.routes.first().expect("No routes").clone();
+    let mut exec = Executor::new(
+        funcs,
+        resolver.resolutions.clone(),
+        resolver.call_resolutions.clone(),
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+
+    let start = std::time::Instant::now();
+    let val = rt
+        .block_on(exec.execute_fn(&route.handler))
+        .expect("route");
+    let elapsed = start.elapsed();
+
+    // Don't wait on the detached 2s sleepers when tearing the runtime down.
+    rt.shutdown_background();
+
+    assert!(
+        elapsed.as_millis() < 500,
+        "fire-and-forget parallel blocked the handler for {}ms",
+        elapsed.as_millis()
+    );
+    assert!(
+        matches!(val.kind(), ValueKind::Response(_) | ValueKind::Str(_)),
+        "handler should still return its own value, got {:?}",
+        val
+    );
+}
+
+#[test]
+fn parallel_stream_emit_nested_in_if_counts_as_emit() {
+    // emit buried in control flow still satisfies the assign-requires-emit rule.
+    resolve_result(&route(
+        "let out = parallel(range(0, 10)) { n => if n > 0 { emit n } } return json(out)",
+    ))
+    .expect("emit inside an if must count");
+}
+
 fn run_route_tokio(src: &str) -> Result<Value, String> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut parser = Parser::new(tokens);

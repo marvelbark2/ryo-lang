@@ -63,7 +63,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             let mut out = Vec::with_capacity(list.len());
             for (i, v) in list.iter().enumerate() {
                 match v.as_number() {
-                    Some(n) if n >= 0.0 && n <= 255.0 => out.push(n as u8),
+                    Some(n) if (0.0..=255.0).contains(&n) => out.push(n as u8),
                     Some(n) => {
                         return Some(Err(format!(
                             "bytes.from_list: element {i} out of range 0–255: {n}"
@@ -115,7 +115,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             };
             Some(
                 std::str::from_utf8(b.as_ref())
-                    .map(|s| Value::str(s))
+                    .map(Value::str)
                     .map_err(|e| format!("bytes.to_str: not valid UTF-8: {e}")),
             )
         }
@@ -346,7 +346,7 @@ pub fn cast(args: &[Value]) -> Option<Result<Value, String>> {
         let mut out = Vec::with_capacity(list.len());
         for (i, item) in list.iter().enumerate() {
             match item.as_number() {
-                Some(n) if n >= 0.0 && n <= 255.0 => out.push(n as u8),
+                Some(n) if (0.0..=255.0).contains(&n) => out.push(n as u8),
                 Some(n) => {
                     return Some(Err(format!(
                         "bytes(list): element {i} out of range 0–255: {n}"

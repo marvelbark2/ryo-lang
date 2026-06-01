@@ -126,6 +126,12 @@ fn hint_for_semantic_error(err: &SemanticError) -> Option<String> {
         UndefinedTypeMember => Some(
             "check the type declaration for the list of valid fields".into(),
         ),
+        MissingStructField => Some(
+            "structs are sealed — provide every declared field at initialization".into(),
+        ),
+        InvalidParallelStream => Some(
+            "a `parallel(src){…}` that emits must be assigned (`let out = parallel(...)`); one that is assigned must emit. For side-effects only, neither emit nor assign.".into(),
+        ),
         BareStoreName => Some(
             "access state variables through the 'state' object: state.counter, state.users, etc.".into(),
         ),

@@ -140,7 +140,7 @@ pub async fn execute_route_fast(
     }
     let cancel_flag = client_disconnect.as_ref().map(|flag| flag.0.clone());
 
-    if super::response::to_http_method(&method_h).is_none() {
+    if super::response::to_http_method(method_h).is_none() {
         return Err("Method not supported".into());
     }
 
@@ -156,11 +156,10 @@ pub async fn execute_route_fast(
     let route = &route_match.route;
     let path_params = &route_match.params;
 
-    if let Some(max) = route.max_body_size {
-        if body_len > max {
+    if let Some(max) = route.max_body_size
+        && body_len > max {
             return Err("__413__".into());
         }
-    }
 
     if let Some(ref mode) = route.auth_mode {
         let auth_header = req_headers
@@ -265,8 +264,8 @@ pub async fn execute_route_fast(
         exec.set_async_events(true);
         let req_val = if route.uses_req {
             build_request_value(
-                &method_h,
-                &path,
+                method_h,
+                path,
                 &query_map,
                 &body,
                 req_headers,
@@ -453,8 +452,8 @@ pub async fn execute_route_fast(
                 let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                     let req_val = req_arg.unwrap_or_else(|| {
                         build_request_value(
-                            &method_h,
-                            &path,
+                            method_h,
+                            path,
                             &query_map,
                             &body,
                             req_headers,
@@ -584,8 +583,8 @@ pub async fn execute_route_fast(
 
             let req_bits: Option<u64> = if !route.handler.params.is_empty() {
                 let req_val = build_request_value(
-                    &method_h,
-                    &path,
+                    method_h,
+                    path,
                     &query_map,
                     &body,
                     req_headers,
@@ -704,8 +703,8 @@ pub async fn execute_route_fast(
 
     let result = if route.handler.params.len() == 1 {
         let req_val = build_request_value(
-            &method_h,
-            &path,
+            method_h,
+            path,
             &query_map,
             &body,
             req_headers,

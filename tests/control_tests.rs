@@ -75,7 +75,7 @@ fn runtime_control_return_bool() {
 fn runtime_control_return_list() {
     let ctrl = RuntimeControl::Return(Value::list(vec![Value::number(1.0), Value::number(2.0)]));
     match ctrl {
-        RuntimeControl::Return(v) => assert!(v.as_list().map_or(false, |l| l.len() == 2)),
+        RuntimeControl::Return(v) => assert!(v.as_list().is_some_and(|l| l.len() == 2)),
         _ => panic!("Expected Return(List)"),
     }
 }

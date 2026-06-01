@@ -1302,7 +1302,7 @@ fn ext_math_random_in_range() {
     let val = run_route(r#"server { get "/" { return __math_random() } }"#).unwrap();
     let n = val.as_number().unwrap();
     assert!(
-        n >= 0.0 && n < 1.0,
+        (0.0..1.0).contains(&n),
         "random() should be in [0, 1), got {}",
         n
     );

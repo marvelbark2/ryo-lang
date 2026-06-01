@@ -3,14 +3,14 @@
 // The Core Contract
 // Every item in our FS must do these things
 interface Node {
-    get_name()
-    get_size()
-    print_tree(indent)
-    
+    get_name(): any
+    get_size(): any
+    print_tree(indent: any): any
+
     // The Polymorphic fix for missing 'is' keyword:
-    // We ask the node to search itself. 
+    // We ask the node to search itself.
     // Files check their name, Dirs check their children.
-    find(query) 
+    find(query: any): any
 }
 
 // ── Structs ───────────────────────────────────────────────────
@@ -27,37 +27,37 @@ struct Dir: Node {
 
 // ── Implementation: File ──────────────────────────────────────
 
-fn (self: File) get_name() { 
+fn (self: File) get_name(): any { 
     return self.name 
 }
 
-fn (self: File) get_size() { 
+fn (self: File) get_size(): any { 
     return self.content.len() 
 }
 
-fn (self: File) print_tree(indent) {
+fn (self: File) print_tree(indent: any): any {
     // TODO: Add sugar syntax for this kind of printing pattern, via default value in arguments? E.g. `fn print_tree(indent = "")` so we don't have to check for null every time.
     if indent == null { indent = "" }
     print($"{indent}📄 {self.name} ({self.get_size()}b)")
 }
 
 // Leaf node search: just check my own name
-fn (self: File) find(query) {
+fn (self: File) find(query: any): any {
     return self.name == query
 }
 
 // ── Implementation: Directory ─────────────────────────────────
 
-fn (self: Dir) get_name() { 
+fn (self: Dir) get_name(): any { 
     return self.name 
 }
 
-fn (self: Dir) get_size() {
+fn (self: Dir) get_size(): any {
     let total = self.children |> sum(node => node.get_size())
     return total
 }
 
-fn (self: Dir) print_tree(indent) {
+fn (self: Dir) print_tree(indent: any): any {
     if indent == null { indent = "" }
     print($"{indent}📂 {self.name}/")
     
@@ -66,7 +66,7 @@ fn (self: Dir) print_tree(indent) {
 }
 
 // Recursive search
-fn (self: Dir) find(query) {
+fn (self: Dir) find(query: any): any {
     if self.name == query { return true }
     for node in self.children {
         if node.find(query) {
@@ -79,7 +79,7 @@ fn (self: Dir) find(query) {
     return result
 }
 
-fn (self: Dir) add(node) {
+fn (self: Dir) add(node: any): any {
     self.children.push(node)
 }
 

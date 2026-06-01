@@ -142,7 +142,7 @@ impl EventBus {
     pub fn subscribe(&self, event_name: &str) -> mpsc::Receiver<PendingEvent> {
         let (tx, rx) = mpsc::channel(EVENT_BUS_SUBSCRIBER_CAPACITY);
         let mut subs = self.subscribers.lock().unwrap();
-        let senders = subs.entry(event_name.to_string()).or_insert_with(Vec::new);
+        let senders = subs.entry(event_name.to_string()).or_default();
         senders.retain(|sender| !sender.is_closed());
         senders.push(tx);
         rx

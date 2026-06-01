@@ -5,28 +5,28 @@ struct PgStatement {
   finalized: bool
 }
 
-fn (self: PgStatement) check() {
+fn (self: PgStatement) check(): any {
   if self.finalized {
     print("Error: Cannot use a finalized statement")
   }
 }
 
 // Run: INSERT / UPDATE / DELETE → { changes }
-fn (self: PgStatement) run(params) {
+fn (self: PgStatement) run(params: any): any {
   if params == null { params = [] }
   self.check()
   return __pg_run(self.stmt, params)
 }
 
 // Get: SELECT single row → map | null
-fn (self: PgStatement) get(params) {
+fn (self: PgStatement) get(params: any): any {
   if params == null { params = [] }
   self.check()
   return __pg_get(self.stmt, params)
 }
 
 // All: SELECT all rows → [map]
-fn (self: PgStatement) all(params) {
+fn (self: PgStatement) all(params: any): any {
   if params == null { params = [] }
   self.check()
   return __pg_all(self.stmt, params)
@@ -34,7 +34,7 @@ fn (self: PgStatement) all(params) {
 
 // Iterate: SELECT stream (Cursor)
 // Usage: for row in stmt.iterate(args) { ... }
-fn (self: PgStatement) iterate(params) {
+fn (self: PgStatement) iterate(params: any): any {
   if params == null { params = [] }
   self.check()
 
@@ -52,7 +52,7 @@ fn (self: PgStatement) iterate(params) {
 }
 
 // Finalize: Release resources
-fn (self: PgStatement) finalize() {
+fn (self: PgStatement) finalize(): any {
   if !self.finalized {
     __pg_finalize(self.stmt)
     self.finalized = true
@@ -68,7 +68,7 @@ struct PgDatabase {
 }
 
 // Prepare Statement
-fn (self: PgDatabase) prepare(sql) {
+fn (self: PgDatabase) prepare(sql: any): any {
   if !self.open {
     print("Error: Database is closed")
     return null
@@ -84,7 +84,7 @@ fn (self: PgDatabase) prepare(sql) {
 }
 
 // Exec: Helper for INSERT/UPDATE/DELETE
-fn (self: PgDatabase) exec(sql, args) {
+fn (self: PgDatabase) exec(sql: any, args: any): any {
   if args == null { args = [] }
 
   let stmt = self.prepare(sql)
@@ -95,7 +95,7 @@ fn (self: PgDatabase) exec(sql, args) {
 }
 
 // Query: Helper for SELECT
-fn (self: PgDatabase) query(sql, params) {
+fn (self: PgDatabase) query(sql: any, params: any): any {
   if params == null { params = [] }
 
   let stmt = self.prepare(sql)
@@ -105,7 +105,7 @@ fn (self: PgDatabase) query(sql, params) {
 }
 
 // QueryOne: Helper for single-row SELECT
-fn (self: PgDatabase) query_one(sql, params) {
+fn (self: PgDatabase) query_one(sql: any, params: any): any {
   if params == null { params = [] }
 
   let stmt = self.prepare(sql)
@@ -115,7 +115,7 @@ fn (self: PgDatabase) query_one(sql, params) {
 }
 
 // Transaction Wrapper
-fn (self: PgDatabase) transaction(block) {
+fn (self: PgDatabase) transaction(block: any): any {
   self.exec("BEGIN", [])
 
   let result = block() catch(e) {
@@ -129,7 +129,7 @@ fn (self: PgDatabase) transaction(block) {
 }
 
 // Close DB
-fn (self: PgDatabase) close() {
+fn (self: PgDatabase) close(): any {
   if self.open {
     __pg_close(self.handle)
     self.open = false

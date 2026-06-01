@@ -5,28 +5,28 @@ struct Statement {
   finalized: bool
 }
 
-fn (self: Statement) check() {
+fn (self: Statement) check(): any {
   if self.finalized {
     print("Error: Cannot use a finalized statement")
   }
 }
 
 // Run: INSERT / UPDATE / DELETE
-fn (self: Statement) run(params) {
+fn (self: Statement) run(params: any): any {
   if params == null { params = [] }
   self.check()
   return __sqlite_run(self.stmt, params)
 }
 
 // Get: SELECT single row
-fn (self: Statement) get(params) {
+fn (self: Statement) get(params: any): any {
   if params == null { params = [] }
   self.check()
   return __sqlite_get(self.stmt, params)
 }
 
 // All: SELECT all rows (List)
-fn (self: Statement) all(params) {
+fn (self: Statement) all(params: any): any {
   if params == null { params = [] }
   self.check()
   return __sqlite_all(self.stmt, params)
@@ -34,7 +34,7 @@ fn (self: Statement) all(params) {
 
 // Iterate: SELECT stream (Cursor)
 // Usage: for row in stmt.iterate(args) { ... }
-fn (self: Statement) iterate(params) {
+fn (self: Statement) iterate(params: any): any {
   if params == null { params = [] }
   self.check()
 
@@ -61,7 +61,7 @@ fn (self: Statement) iterate(params) {
 }
 
 // Finalize: Free memory
-fn (self: Statement) finalize() {
+fn (self: Statement) finalize(): any {
   if !self.finalized {
     __sqlite_finalize(self.stmt)
     self.finalized = true
@@ -77,7 +77,7 @@ struct Database {
 }
 
 // Prepare Statement
-fn (self: Database) prepare(sql) {
+fn (self: Database) prepare(sql: any): any {
   if !self.open { 
     print("Error: Database is closed") 
     return null
@@ -93,7 +93,7 @@ fn (self: Database) prepare(sql) {
 }
 
 // Exec: Helper for simple queries
-fn (self: Database) exec(sql, args) {
+fn (self: Database) exec(sql: any, args: any): any {
   if args == null { args = [] }
   
   let stmt = self.prepare(sql)
@@ -104,7 +104,7 @@ fn (self: Database) exec(sql, args) {
 }
 
 // Query: Helper for SELECTs
-fn (self: Database) query(sql, params) {
+fn (self: Database) query(sql: any, params: any): any {
   let stmt = self.prepare(sql)
   let rows = stmt.all(params)
   stmt.finalize()
@@ -112,7 +112,7 @@ fn (self: Database) query(sql, params) {
 }
 
 // Close DB
-fn (self: Database) close() {
+fn (self: Database) close(): any {
   if self.open {
     __sqlite_close(self.handle)
     self.open = false
@@ -120,7 +120,7 @@ fn (self: Database) close() {
 }
 
 // Transaction Wrapper
-fn (self: Database) transaction(block) {
+fn (self: Database) transaction(block: any): any {
   self.exec("BEGIN", [])
   
   // Try to run the block

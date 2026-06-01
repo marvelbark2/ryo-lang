@@ -41,6 +41,8 @@ struct Analysis {
     vars: Vec<VarDef>,
     /// Pre-computed line index for O(log n) offset↔position mapping.
     line_index: LineIndex,
+    /// Raw source text, for context detection (e.g. fetch-block selections).
+    source: String,
 }
 
 #[derive(Clone)]
@@ -638,6 +640,7 @@ fn analyze(src: &str) -> Analysis {
                 diagnostics,
                 vars: Vec::new(),
                 line_index: idx,
+                source: src.to_string(),
             };
         }
     };
@@ -660,6 +663,7 @@ fn analyze(src: &str) -> Analysis {
                 diagnostics,
                 vars: Vec::new(),
                 line_index: idx,
+                source: src.to_string(),
             };
         }
     };
@@ -715,12 +719,16 @@ fn analyze(src: &str) -> Analysis {
     // 5) Collect all variable definitions with scope info
     let vars = collect_all_vars(&idx, &program);
 
+    // 6) Lenient fetch-selection field check (E-RCACHE-021, informational).
+    validate_fetches(&idx, &program, &mut diagnostics);
+
     Analysis {
         program: Some(program),
         symbols,
         diagnostics,
         vars,
         line_index: idx,
+        source: src.to_string(),
     }
 }
 
@@ -1079,8 +1087,8 @@ fn collect_all_vars(idx: &LineIndex, prog: &ast::Program) -> Vec<VarDef> {
             ));
         }
         for seg in route.path.split('/') {
-            if let Some(param) = seg.strip_prefix(':') {
-                if !route.path_params.contains(&param.to_string()) {
+            if let Some(param) = seg.strip_prefix(':')
+                && !route.path_params.contains(&param.to_string()) {
                     vars.push(VarDef::param(
                         param,
                         "string",
@@ -1088,7 +1096,6 @@ fn collect_all_vars(idx: &LineIndex, prog: &ast::Program) -> Vec<VarDef> {
                         scope,
                     ));
                 }
-            }
         }
         for qp in &route.query_params {
             vars.push(VarDef::param(
@@ -1634,11 +1641,10 @@ fn extract_known_fields(expr: &ast::Expr) -> Vec<FieldInfo> {
 
 /// If `expr` is a list literal, return the map keys of the first element.
 fn extract_elem_map_keys(expr: &ast::Expr) -> Vec<String> {
-    if let ast::ExprKind::List(items) = &expr.kind {
-        if let Some(first) = items.first() {
+    if let ast::ExprKind::List(items) = &expr.kind
+        && let Some(first) = items.first() {
             return extract_map_keys_from_expr(first);
         }
-    }
     vec![]
 }
 
@@ -1673,14 +1679,12 @@ fn infer_element_type_and_keys(iterable: &ast::Expr, vars: &[VarDef]) -> (String
                     if var.name == *root_name {
                         // Find the field value in the var's known_fields
                         if let Some(field_info) = var.known_fields.iter().find(|f| f.name == *field)
-                        {
-                            if field_info.elem_type != "any" {
+                            && field_info.elem_type != "any" {
                                 return (
                                     field_info.elem_type.clone(),
                                     field_info.elem_map_keys.clone(),
                                 );
                             }
-                        }
                         break;
                     }
                 }
@@ -1819,6 +1823,418 @@ fn type_ann_str(t: &ast::TypeAnnotation) -> String {
     }
 }
 
+// ─── Fetch-block selection completion (#5) ───────────────────
+//
+// Inside a GraphQL-style fetch selection — `Model.find(id) { █ }` or a nested
+// `relation { █ }` — offer the backing model's scalar fields and relations.
+// Detection scans the source backward from the cursor: find the innermost
+// enclosing `{`, then identify what precedes it. `Model.verb(...)` yields that
+// model; a bare `relation`/`relation(...)` resolves the parent selection's model
+// (recursively) and then the relation's target type. It only returns a model
+// when the pattern truly matches, so it never fires inside code blocks, maps, or
+// struct literals.
+
+fn lsp_struct<'a>(prog: &'a ast::Program, name: &str) -> Option<&'a ast::StructDecl> {
+    prog.structs.iter().find(|s| s.name == name)
+}
+
+fn lsp_is_model(prog: &ast::Program, name: &str) -> bool {
+    lsp_struct(prog, name).is_some_and(|s| s.model.is_some())
+}
+
+fn relation_target(prog: &ast::Program, model: &str, field: &str) -> Option<String> {
+    let mb = lsp_struct(prog, model)?.model.as_ref()?;
+    let r = mb.relations.iter().find(|r| r.field == field)?;
+    Some(match &r.kind {
+        ast::RelationKind::HasMany { target, .. }
+        | ast::RelationKind::BelongsTo { target, .. }
+        | ast::RelationKind::HasOne { target, .. } => target.clone(),
+    })
+}
+
+fn skip_ws_back(b: &[u8], mut i: usize) -> usize {
+    while i > 0 && b[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    i
+}
+
+/// Given `i` just past a `)`, return the index of the matching `(`.
+fn match_paren_back(b: &[u8], mut i: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    while i > 0 {
+        i -= 1;
+        match b[i] {
+            b')' => depth += 1,
+            b'(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Read an identifier ending at `i` (exclusive). Returns (ident, start index).
+fn read_ident_back(b: &[u8], i: usize) -> Option<(String, usize)> {
+    let mut j = i;
+    while j > 0 && (b[j - 1].is_ascii_alphanumeric() || b[j - 1] == b'_') {
+        j -= 1;
+    }
+    if j == i {
+        return None;
+    }
+    Some((String::from_utf8_lossy(&b[j..i]).into_owned(), j))
+}
+
+/// The model whose fields apply to the fetch selection enclosing `offset`.
+fn fetch_selection_model(src: &str, offset: usize, prog: &ast::Program) -> Option<String> {
+    let b = src.as_bytes();
+    let mut i = offset.min(b.len());
+    let mut depth = 0i32;
+    while i > 0 {
+        i -= 1;
+        match b[i] {
+            b'}' => depth += 1,
+            b'{' => {
+                if depth == 0 {
+                    return model_before_brace(src, i, prog);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn model_before_brace(src: &str, brace_idx: usize, prog: &ast::Program) -> Option<String> {
+    let b = src.as_bytes();
+    let mut i = skip_ws_back(b, brace_idx);
+    // Optional argument list immediately before the brace.
+    if i > 0 && b[i - 1] == b')' {
+        i = match_paren_back(b, i)?;
+        i = skip_ws_back(b, i);
+    }
+    let (name, before) = read_ident_back(b, i)?;
+    let j = skip_ws_back(b, before);
+    if j > 0 && b[j - 1] == b'.' {
+        // `Model.verb(...) {` — receiver is the model; verb must read the model.
+        let k = skip_ws_back(b, j - 1);
+        let (recv, _) = read_ident_back(b, k)?;
+        if matches!(name.as_str(), "find" | "all" | "first" | "get") && lsp_is_model(prog, &recv)
+        {
+            return Some(recv);
+        }
+        return None;
+    }
+    // Bare `relation {` / `relation(...) {` — nested: resolve the parent
+    // selection's model, then this relation's target type.
+    let parent = fetch_selection_model(src, brace_idx, prog)?;
+    relation_target(prog, &parent, &name)
+}
+
+/// Completion items for a fetch selection on `model`: scalar fields, plus
+/// relations (offered with a `{ }` nesting snippet and their target type).
+fn fetch_field_completions(prog: &ast::Program, model: &str) -> Vec<CompletionItem> {
+    let mut items = Vec::new();
+    let Some(s) = lsp_struct(prog, model) else {
+        return items;
+    };
+    for f in &s.fields {
+        items.push(CompletionItem {
+            label: f.name.clone(),
+            kind: Some(CompletionItemKind::FIELD),
+            detail: f.type_ann.as_ref().map(|t| format!("{}", t)),
+            ..Default::default()
+        });
+    }
+    if let Some(mb) = &s.model {
+        for r in &mb.relations {
+            let (target, rkind) = match &r.kind {
+                ast::RelationKind::HasMany { target, .. } => (target, "has_many"),
+                ast::RelationKind::BelongsTo { target, .. } => (target, "belongs_to"),
+                ast::RelationKind::HasOne { target, .. } => (target, "has_one"),
+            };
+            items.push(CompletionItem {
+                label: r.field.clone(),
+                kind: Some(CompletionItemKind::REFERENCE),
+                detail: Some(format!("→ {target} ({rkind})")),
+                insert_text: Some(format!("{} {{ $0 }}", r.field)),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                ..Default::default()
+            });
+        }
+    }
+    items
+}
+
+/// The innermost bracket (`(` or `{`) enclosing `offset`, with its byte index.
+fn enclosing_bracket(src: &str, offset: usize) -> Option<(u8, usize)> {
+    let b = src.as_bytes();
+    let mut i = offset.min(b.len());
+    let (mut paren, mut brace) = (0i32, 0i32);
+    while i > 0 {
+        i -= 1;
+        match b[i] {
+            b')' => paren += 1,
+            b'}' => brace += 1,
+            b'(' => {
+                if paren == 0 {
+                    return Some((b'(', i));
+                }
+                paren -= 1;
+            }
+            b'{' => {
+                if brace == 0 {
+                    return Some((b'{', i));
+                }
+                brace -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The model whose fields are valid args inside a `(…)`: `Model.verb(█)` → that
+/// model; a relation's `rel(█)` → the relation's target type.
+fn model_before_paren(src: &str, paren_idx: usize, prog: &ast::Program) -> Option<String> {
+    let b = src.as_bytes();
+    let i = skip_ws_back(b, paren_idx);
+    let (name, before) = read_ident_back(b, i)?;
+    let j = skip_ws_back(b, before);
+    if j > 0 && b[j - 1] == b'.' {
+        let k = skip_ws_back(b, j - 1);
+        let (recv, _) = read_ident_back(b, k)?;
+        if matches!(name.as_str(), "find" | "all" | "first" | "get") && lsp_is_model(prog, &recv)
+        {
+            return Some(recv);
+        }
+        return None;
+    }
+    let parent = fetch_selection_model(src, paren_idx, prog)?;
+    relation_target(prog, &parent, &name)
+}
+
+enum FetchCtx {
+    Selection(String),
+    Args(String),
+}
+
+/// Classify the fetch context at the cursor by the innermost enclosing bracket:
+/// a `{` selection set, or a `(` argument list.
+fn fetch_context(src: &str, offset: usize, prog: &ast::Program) -> Option<FetchCtx> {
+    match enclosing_bracket(src, offset)? {
+        (b'{', idx) => model_before_brace(src, idx, prog).map(FetchCtx::Selection),
+        (b'(', idx) => model_before_paren(src, idx, prog).map(FetchCtx::Args),
+        _ => None,
+    }
+}
+
+/// Argument completions inside a fetch `(…)`: the universal paging/sort/ttl args
+/// plus the model's scalar fields as equality / `IN` filters.
+fn fetch_arg_completions(prog: &ast::Program, model: &str) -> Vec<CompletionItem> {
+    let mut items = Vec::new();
+    let universal: &[(&str, &str, &str)] = &[
+        ("sort", "sort: \"$0\"", "order by a column (prefix - for descending)"),
+        ("first", "first: $0", "limit the number of rows"),
+        ("limit", "limit: $0", "limit the number of rows"),
+        ("offset", "offset: $0", "skip rows"),
+        ("ttl", "ttl: $0", "per-call cache TTL (e.g. 30s)"),
+    ];
+    for (i, &(name, snip, detail)) in universal.iter().enumerate() {
+        items.push(CompletionItem {
+            label: name.into(),
+            kind: Some(CompletionItemKind::KEYWORD),
+            detail: Some(detail.into()),
+            insert_text: Some(snip.into()),
+            insert_text_format: Some(InsertTextFormat::SNIPPET),
+            sort_text: Some(format!("0_{i}_{name}")),
+            ..Default::default()
+        });
+    }
+    if let Some(s) = lsp_struct(prog, model) {
+        for f in &s.fields {
+            let ty = f.type_ann.as_ref().map(|t| format!("{t}")).unwrap_or_default();
+            items.push(CompletionItem {
+                label: f.name.clone(),
+                kind: Some(CompletionItemKind::FIELD),
+                detail: Some(format!("filter by {} {ty}", f.name).trim_end().to_string()),
+                insert_text: Some(format!("{}: $0", f.name)),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                sort_text: Some(format!("1_{}", f.name)),
+                ..Default::default()
+            });
+        }
+    }
+    items
+}
+
+/// Hover markdown for a selected field/relation `word` on `model`: its type (or
+/// relation target + kind), plus the model's cache status.
+fn fetch_field_hover(prog: &ast::Program, model: &str, word: &str) -> Option<String> {
+    let s = lsp_struct(prog, model)?;
+    let cache_note = s
+        .model
+        .as_ref()
+        .and_then(|mb| mb.cache.as_ref())
+        .map(|cb| match cb.ttl_ms {
+            Some(ms) => format!("\n\n*cached · ttl {ms}ms*"),
+            None => "\n\n*cached*".to_string(),
+        })
+        .unwrap_or_default();
+    if let Some(f) = s.fields.iter().find(|f| f.name == word) {
+        let ty = f
+            .type_ann
+            .as_ref()
+            .map(|t| format!("{t}"))
+            .unwrap_or_else(|| "any".into());
+        return Some(format!("```ryo\n{model}.{}: {ty}\n```{cache_note}", f.name));
+    }
+    if let Some(mb) = &s.model
+        && let Some(r) = mb.relations.iter().find(|r| r.field == word)
+    {
+        let (target, kind) = match &r.kind {
+            ast::RelationKind::HasMany { target, .. } => (target, "has_many"),
+            ast::RelationKind::BelongsTo { target, .. } => (target, "belongs_to"),
+            ast::RelationKind::HasOne { target, .. } => (target, "has_one"),
+        };
+        return Some(format!(
+            "```ryo\n{model}.{}: {target}\n```\n*relation · {kind}*{cache_note}",
+            r.field
+        ));
+    }
+    None
+}
+
+// ─── Fetch-selection validation (E-RCACHE-021, informational) ─
+//
+// Ryo projection is lenient: a selected field not declared on the model resolves
+// to `null`. So an unknown field is surfaced as INFORMATION (a likely typo), not
+// an error. Ranges point at the whole fetch expression (`FieldSel` has no span).
+
+fn fetch_base_model(base: &ast::Expr) -> Option<String> {
+    if let ast::ExprKind::Call(callee, _) = &base.kind
+        && let ast::ExprKind::Member(recv, _) = &callee.kind
+        && let ast::ExprKind::Ident(m) = &recv.kind
+    {
+        return Some(m.clone());
+    }
+    None
+}
+
+fn validate_selection(
+    prog: &ast::Program,
+    model: &str,
+    selection: &[ast::FieldSel],
+    range: Range,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(s) = lsp_struct(prog, model) else {
+        return;
+    };
+    for fs in selection {
+        let is_scalar = s.fields.iter().any(|f| f.name == fs.name);
+        let target = relation_target(prog, model, &fs.name);
+        match (is_scalar, target) {
+            (_, Some(t)) => validate_selection(prog, &t, &fs.selection, range, out),
+            (false, None) => out.push(Diagnostic {
+                range,
+                severity: Some(DiagnosticSeverity::INFORMATION),
+                source: Some("ryo".into()),
+                message: format!(
+                    "E-RCACHE-021: '{}' is not a declared field or relation on {model} (projects null)",
+                    fs.name
+                ),
+                ..Default::default()
+            }),
+            _ => {}
+        }
+    }
+}
+
+fn vf_expr(idx: &LineIndex, prog: &ast::Program, e: &ast::Expr, out: &mut Vec<Diagnostic>) {
+    match &e.kind {
+        ast::ExprKind::Fetch { base, selection } => {
+            vf_expr(idx, prog, base, out);
+            if let Some(model) = fetch_base_model(base)
+                && lsp_is_model(prog, &model)
+            {
+                validate_selection(prog, &model, selection, idx.span_to_range(e.span), out);
+            }
+        }
+        ast::ExprKind::Call(callee, args) => {
+            vf_expr(idx, prog, callee, out);
+            for a in args {
+                vf_expr(idx, prog, a.expr(), out);
+            }
+        }
+        ast::ExprKind::Member(x, _)
+        | ast::ExprKind::OptMember(x, _)
+        | ast::ExprKind::Unary(_, x)
+        | ast::ExprKind::Assign(_, x) => vf_expr(idx, prog, x, out),
+        ast::ExprKind::Index(x, y)
+        | ast::ExprKind::Binary(x, _, y)
+        | ast::ExprKind::Pipe(x, y)
+        | ast::ExprKind::Coalesce(x, y) => {
+            vf_expr(idx, prog, x, out);
+            vf_expr(idx, prog, y, out);
+        }
+        ast::ExprKind::Lambda(_, body) => vf_expr(idx, prog, body, out),
+        ast::ExprKind::Stream(block) => vf_block(idx, prog, block, out),
+        _ => {}
+    }
+}
+
+fn vf_block(idx: &LineIndex, prog: &ast::Program, b: &ast::Block, out: &mut Vec<Diagnostic>) {
+    for s in &b.stmts {
+        match s {
+            ast::Stmt::Let { init, .. } => vf_expr(idx, prog, init, out),
+            ast::Stmt::Return { value, .. }
+            | ast::Stmt::Emit { value, .. }
+            | ast::Stmt::EmitFrom { value, .. }
+            | ast::Stmt::Is { cond: value, .. } => vf_expr(idx, prog, value, out),
+            ast::Stmt::Expr { expr, .. } => vf_expr(idx, prog, expr, out),
+            ast::Stmt::If {
+                cond, then_, else_, ..
+            } => {
+                vf_expr(idx, prog, cond, out);
+                vf_block(idx, prog, then_, out);
+                if let Some(b) = else_ {
+                    vf_block(idx, prog, b, out);
+                }
+            }
+            ast::Stmt::While { cond, body, .. } => {
+                vf_expr(idx, prog, cond, out);
+                vf_block(idx, prog, body, out);
+            }
+            ast::Stmt::ForIn { iterable, body, .. } => {
+                vf_expr(idx, prog, iterable, out);
+                vf_block(idx, prog, body, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Walk function, method, and route-handler bodies, flagging unknown fields in
+/// fetch-block selections.
+fn validate_fetches(idx: &LineIndex, prog: &ast::Program, out: &mut Vec<Diagnostic>) {
+    for f in &prog.functions {
+        vf_block(idx, prog, &f.body, out);
+    }
+    for m in &prog.methods {
+        vf_block(idx, prog, &m.body, out);
+    }
+    for r in &prog.server.routes {
+        vf_block(idx, prog, &r.handler.body, out);
+    }
+}
+
 // ─── Completion ──────────────────────────────────────────────
 
 fn on_completion(state: &LspState, params: CompletionParams) -> Option<CompletionResponse> {
@@ -1845,6 +2261,23 @@ fn on_completion(state: &LspState, params: CompletionParams) -> Option<Completio
         items.extend(dot_completions(&root, analysis, &pos));
         // Always return here in dot context — never fall through to globals
         return Some(CompletionResponse::Array(items));
+    }
+
+    // ── Inside a GraphQL fetch block → selection fields, or relation args ──
+    if let Some(prog) = &analysis.program {
+        let offset = analysis.line_index.position_to_offset(pos);
+        match fetch_context(&analysis.source, offset, prog) {
+            Some(FetchCtx::Selection(model)) => {
+                let fitems = fetch_field_completions(prog, &model);
+                if !fitems.is_empty() {
+                    return Some(CompletionResponse::Array(fitems));
+                }
+            }
+            Some(FetchCtx::Args(model)) => {
+                return Some(CompletionResponse::Array(fetch_arg_completions(prog, &model)));
+            }
+            None => {}
+        }
     }
 
     // ── Pipeline: after `|>` → prioritize pipeline-compatible functions ──
@@ -2130,8 +2563,8 @@ fn dot_completions(root: &str, analysis: &Analysis, pos: &Position) -> Vec<Compl
     }
     // Also check import declarations directly (in case module_bindings wasn't populated)
     for imp in &prog.imports {
-        if let ast::ImportKind::Module(alias) = &imp.kind {
-            if alias == root {
+        if let ast::ImportKind::Module(alias) = &imp.kind
+            && alias == root {
                 for fn_name in stdlib_exports(&imp.path) {
                     items.push(CompletionItem {
                         label: fn_name.clone(),
@@ -2144,7 +2577,6 @@ fn dot_completions(root: &str, analysis: &Analysis, pos: &Position) -> Vec<Compl
                     return items;
                 }
             }
-        }
     }
 
     // ── 5. Static struct/type access (User., LoginBody., etc.) ──
@@ -2882,7 +3314,8 @@ fn add_socket_methods(items: &mut Vec<CompletionItem>) {
         });
     }
     // Socket fields
-    for &(f, d) in &[("connected", "bool")] {
+    {
+        let &(f, d) = &("connected", "bool");
         items.push(CompletionItem {
             label: f.into(),
             kind: Some(CompletionItemKind::FIELD),
@@ -3115,15 +3548,14 @@ fn collect_ryo_modules(base: &std::path::Path, dir: &std::path::Path, out: &mut 
         let path = entry.path();
         if path.is_dir() {
             collect_ryo_modules(base, &path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("ryo") {
-            if let Ok(rel) = path.strip_prefix(base) {
+        } else if path.extension().and_then(|e| e.to_str()) == Some("ryo")
+            && let Ok(rel) = path.strip_prefix(base) {
                 let module_path = format!(
                     "std/{}",
                     rel.with_extension("").to_string_lossy().replace('\\', "/")
                 );
                 out.push(module_path);
             }
-        }
     }
 }
 
@@ -3259,6 +3691,23 @@ fn on_hover(state: &LspState, params: HoverParams) -> Option<Hover> {
     let analysis = state.analyses.get(uri)?;
 
     let word = analysis.line_index.word_at(pos)?;
+
+    // Fetch-block selection: hovering a selected field/relation shows its type
+    // (or relation target) and the backing model's cache status.
+    if let Some(prog) = &analysis.program {
+        let offset = analysis.line_index.position_to_offset(pos);
+        if let Some(FetchCtx::Selection(model)) = fetch_context(&analysis.source, offset, prog)
+            && let Some(md) = fetch_field_hover(prog, &model, &word)
+        {
+            return Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: md,
+                }),
+                range: None,
+            });
+        }
+    }
 
     // Check keywords
     if let Some(doc) = keyword_doc(&word) {
@@ -3855,8 +4304,8 @@ fn on_folding_range(state: &LspState, params: FoldingRangeParams) -> Option<Vec<
                 comment_start = Some(i);
             }
         } else {
-            if let Some(start) = comment_start {
-                if i - start > 1 {
+            if let Some(start) = comment_start
+                && i - start > 1 {
                     ranges.push(FoldingRange {
                         start_line: start,
                         start_character: None,
@@ -3866,7 +4315,6 @@ fn on_folding_range(state: &LspState, params: FoldingRangeParams) -> Option<Vec<
                         collapsed_text: None,
                     });
                 }
-            }
             comment_start = None;
         }
 
@@ -3891,9 +4339,9 @@ fn on_folding_range(state: &LspState, params: FoldingRangeParams) -> Option<Vec<
             } else if !in_str && !in_dbl {
                 if b == b'{' {
                     stack.push(i);
-                } else if b == b'}' {
-                    if let Some(start) = stack.pop() {
-                        if i > start {
+                } else if b == b'}'
+                    && let Some(start) = stack.pop()
+                        && i > start {
                             ranges.push(FoldingRange {
                                 start_line: start,
                                 start_character: None,
@@ -3903,8 +4351,6 @@ fn on_folding_range(state: &LspState, params: FoldingRangeParams) -> Option<Vec<
                                 collapsed_text: None,
                             });
                         }
-                    }
-                }
             }
             j += 1;
         }
@@ -4357,8 +4803,8 @@ fn collect_call_param_hints(
 
             if !fn_name.is_empty() {
                 // Find matching function definition
-                if let Some(func) = prog.functions.iter().find(|f| f.name == fn_name) {
-                    if func.params.len() >= 2 {
+                if let Some(func) = prog.functions.iter().find(|f| f.name == fn_name)
+                    && func.params.len() >= 2 {
                         // Parse arguments to find their positions
                         if let Some(args) = parse_call_args(line, i) {
                             for (arg_idx, (arg_start, _arg_end)) in args.iter().enumerate() {
@@ -4378,7 +4824,6 @@ fn collect_call_param_hints(
                             }
                         }
                     }
-                }
             }
         }
         i += 1;
@@ -5032,6 +5477,181 @@ mod tests {
 
     fn make_analysis(src: &str) -> Analysis {
         analyze(src)
+    }
+
+    #[test]
+    fn fetch_selection_completes_model_fields_and_nested_relations() {
+        let src = r#"struct User {
+  id: num, name: str
+  model {
+    table "users"
+    id => primary_key auto_increment
+    orders => has_many(Order, "user_id")
+  }
+}
+struct Order {
+  id: num, total: num, user_id: num
+  model { table "orders"  id => primary_key auto_increment }
+}
+server {
+  get "/u/{id}" {
+    let u = User.find(to_number(id)) {
+      orders {
+      }
+    }
+    return json(u)
+  }
+}
+"#;
+        let a = make_analysis(src);
+        let prog = a.program.as_ref().expect("parses");
+
+        // Cursor just inside the top-level `User.find(...) {` selection.
+        let top = src.find("User.find(to_number(id)) {").unwrap()
+            + "User.find(to_number(id)) {".len();
+        let model = fetch_selection_model(src, top, prog).expect("detects User");
+        assert_eq!(model, "User");
+        let labels: Vec<String> = fetch_field_completions(prog, &model)
+            .iter()
+            .map(|i| i.label.clone())
+            .collect();
+        assert!(labels.iter().any(|l| l == "id"), "scalars: {labels:?}");
+        assert!(labels.iter().any(|l| l == "name"), "scalars: {labels:?}");
+        assert!(labels.iter().any(|l| l == "orders"), "relation: {labels:?}");
+
+        // Cursor inside the nested `orders {` → resolves to the relation target.
+        let nested = src.find("orders {").unwrap() + "orders {".len();
+        let nmodel = fetch_selection_model(src, nested, prog).expect("detects Order");
+        assert_eq!(nmodel, "Order");
+        let nlabels: Vec<String> = fetch_field_completions(prog, &nmodel)
+            .iter()
+            .map(|i| i.label.clone())
+            .collect();
+        assert!(nlabels.iter().any(|l| l == "total"), "Order fields: {nlabels:?}");
+
+        // Must NOT fire inside an ordinary code block / map literal.
+        let body = src.find("return json(u)").unwrap();
+        assert!(
+            fetch_selection_model(src, body, prog).is_none(),
+            "should not treat a route body as a fetch selection"
+        );
+    }
+
+    #[test]
+    fn fetch_arg_completion_offers_filters_and_paging() {
+        let src = r#"struct User {
+  id: num, name: str
+  model { table "users"  id => primary_key auto_increment  orders => has_many(Order, "user_id") }
+}
+struct Order {
+  id: num, total: num, status: str, user_id: num
+  model { table "orders"  id => primary_key auto_increment }
+}
+server {
+  get "/u/{id}" {
+    let u = User.find(to_number(id)) {
+      orders() {
+        total
+      }
+    }
+    return json(u)
+  }
+}
+"#;
+        let a = make_analysis(src);
+        let prog = a.program.as_ref().expect("parses");
+
+        // Cursor inside the relation's argument list `orders(█)`.
+        let p = src.find("orders(").unwrap() + "orders(".len();
+        let model = match fetch_context(src, p, prog) {
+            Some(FetchCtx::Args(m)) => m,
+            _ => panic!("expected Args context inside orders(...)"),
+        };
+        assert_eq!(model, "Order");
+        let labels: Vec<String> = fetch_arg_completions(prog, &model)
+            .iter()
+            .map(|i| i.label.clone())
+            .collect();
+        // universal paging/sort/ttl args
+        for arg in ["sort", "first", "limit", "offset", "ttl"] {
+            assert!(labels.iter().any(|l| l == arg), "missing {arg}: {labels:?}");
+        }
+        // the relation target's columns as filters
+        assert!(labels.iter().any(|l| l == "status"), "filter field: {labels:?}");
+        assert!(labels.iter().any(|l| l == "total"), "filter field: {labels:?}");
+
+        // And the selection inside `orders { … }` is still field completion (Order).
+        let sel = src.find("orders() {").unwrap() + "orders() {".len();
+        assert!(
+            matches!(fetch_context(src, sel, prog), Some(FetchCtx::Selection(ref m)) if m == "Order"),
+            "selection inside orders {{ }} should resolve to Order"
+        );
+    }
+
+    #[test]
+    fn fetch_field_hover_shows_type_relation_and_cache() {
+        let src = r#"struct User {
+  id: num, name: str
+  model { table "users"  id => primary_key auto_increment  orders => has_many(Order, "user_id")  cache { ttl 1h } }
+}
+struct Order { id: num, total: num  model { table "orders"  id => primary_key auto_increment } }
+server {
+  get "/" { return json(User.find(1) { name }) }
+}
+"#;
+        let a = make_analysis(src);
+        let prog = a.program.as_ref().expect("parses");
+
+        let scalar = fetch_field_hover(prog, "User", "name").expect("scalar field hover");
+        assert!(scalar.contains("name: str"), "type: {scalar}");
+        assert!(scalar.contains("cached"), "cache note: {scalar}");
+
+        let rel = fetch_field_hover(prog, "User", "orders").expect("relation hover");
+        assert!(rel.contains("Order") && rel.contains("has_many"), "relation: {rel}");
+
+        assert!(fetch_field_hover(prog, "User", "nope").is_none());
+    }
+
+    #[test]
+    fn fetch_unknown_selection_field_flagged_as_information() {
+        let src = r#"struct User {
+  id: num, name: str
+  model { table "users"  id => primary_key auto_increment  orders => has_many(Order, "user_id") }
+}
+struct Order { id: num, total: num  model { table "orders"  id => primary_key auto_increment } }
+server {
+  get "/" {
+    return json(User.find(1) {
+      name
+      emial
+      orders { total bogus }
+    })
+  }
+}
+"#;
+        let a = make_analysis(src);
+        let msgs: Vec<String> = a.diagnostics.iter().map(|d| d.message.clone()).collect();
+
+        // Typo'd scalar on the root model is flagged.
+        assert!(
+            msgs.iter().any(|m| m.contains("E-RCACHE-021") && m.contains("emial")),
+            "should flag typo'd User field: {msgs:?}"
+        );
+        // Unknown field inside the nested relation selection is flagged too.
+        assert!(
+            msgs.iter().any(|m| m.contains("E-RCACHE-021") && m.contains("bogus")),
+            "should flag unknown nested Order field: {msgs:?}"
+        );
+        // Valid scalar and relation are NOT flagged.
+        assert!(!msgs.iter().any(|m| m.contains("'name'")), "name valid: {msgs:?}");
+        assert!(!msgs.iter().any(|m| m.contains("'orders'")), "orders valid: {msgs:?}");
+        // It's an informational hint, never an error (lenient projection).
+        let d = a
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("emial"))
+            .unwrap();
+        assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
     }
 
     fn make_state(src: &str) -> (LspState, Uri) {

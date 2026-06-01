@@ -457,14 +457,13 @@ impl Parser {
         // If the base server (often the fallback) has no telemetry block,
         // fall back to the first virtual server that declares one so the
         // legacy `program.server.telemetry` consumer still sees it.
-        if merged.telemetry.is_none() {
-            if let Some(found) = servers
+        if merged.telemetry.is_none()
+            && let Some(found) = servers
                 .iter()
                 .find_map(|v| v.server.telemetry.as_ref().cloned())
             {
                 merged.telemetry = Some(found);
             }
-        }
         merged.span = span;
         merged
     }
@@ -1082,7 +1081,7 @@ impl Parser {
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             let (_, method_name) = self.expect_ident()?;
 
-            // Parse parameter names (no type annotations in interface signatures)
+            // Parse typed parameters (types optional until Stage 1 enforcement).
             self.expect(
                 &TokenKind::LParen,
                 "Expected '(' after interface method name",
@@ -1090,8 +1089,7 @@ impl Parser {
             let mut params = Vec::new();
             if !self.check(&TokenKind::RParen) {
                 loop {
-                    let (_, pname) = self.expect_ident()?;
-                    params.push(pname);
+                    params.push(self.parse_param()?);
                     if !self.match_kind(&TokenKind::Comma) {
                         break;
                     }
@@ -1101,6 +1099,13 @@ impl Parser {
                 &TokenKind::RParen,
                 "Expected ')' after interface method params",
             )?;
+
+            // Optional return type, same `: T` syntax as methods/free functions.
+            let return_type = if self.match_kind(&TokenKind::Colon) {
+                Some(self.parse_type_annotation()?)
+            } else {
+                None
+            };
 
             // Optional default body
             let default_body = if self.check(&TokenKind::LBrace) {
@@ -1113,6 +1118,7 @@ impl Parser {
             methods.push(InterfaceMethod {
                 name: method_name,
                 params,
+                return_type,
                 default_body,
             });
         }
@@ -1735,15 +1741,14 @@ impl Parser {
 
             // env("KEY") / env("KEY", "fallback") / secret("KEY")
             ExprKind::Call(callee, args) => {
-                if let ExprKind::Ident(name) = &callee.kind {
-                    if name == "env" || name == "secret" {
+                if let ExprKind::Ident(name) = &callee.kind
+                    && (name == "env" || name == "secret") {
                         // Validate that all arguments are also declarative
                         for arg in args {
                             Self::validate_config_value(arg.expr())?;
                         }
                         return Ok(());
                     }
-                }
                 Err(ParseError {
                     span: expr.span,
                     message: "E-CONFIG-010: non-declarative expression in config block. \
@@ -1809,6 +1814,13 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "Expected ')' after method params")?;
 
+        // Optional return type, same `: T` syntax as free functions.
+        let return_type = if self.match_kind(&TokenKind::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+
         let body = self.parse_block()?;
         let span = Span::join(start, body.span);
 
@@ -1818,6 +1830,7 @@ impl Parser {
             receiver_type,
             name,
             params,
+            return_type,
             body,
             local_count: 0,
         })
@@ -3219,7 +3232,8 @@ impl Parser {
                 self.next(); // consume '@'
                 let (dspan, dname) = self.expect_ident()?;
                 if dname == "deprecated" {
-                    let reason = if self.match_kind(&TokenKind::LParen) {
+                    
+                    if self.match_kind(&TokenKind::LParen) {
                         // expect `reason: "..."`
                         let (_, rname) = self.expect_ident()?;
                         if rname == "reason" {
@@ -3239,8 +3253,7 @@ impl Parser {
                         }
                     } else {
                         Some("No longer supported".to_string())
-                    };
-                    reason
+                    }
                 } else {
                     // Not @deprecated — backtrack and ignore
                     let _ = dspan;
@@ -3328,8 +3341,8 @@ impl Parser {
         Self::validate_graphql_type_name(&name, name_span)?;
         // GQ2.7: optional `implements I [, J ...]` clause before '{'.
         let mut implements: Vec<String> = Vec::new();
-        if let TokenKind::Ident(ref s) = self.peek().kind.clone() {
-            if s == "implements" {
+        if let TokenKind::Ident(ref s) = self.peek().kind.clone()
+            && s == "implements" {
                 self.next(); // consume 'implements'
                 loop {
                     let (_, iname) = self.expect_ident()?;
@@ -3342,7 +3355,6 @@ impl Parser {
                     }
                 }
             }
-        }
         self.expect(&TokenKind::LBrace, "Expected '{' to open object body")?;
         let mut fields: Vec<crate::ast::GraphqlSchemaField> = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -5446,15 +5458,13 @@ impl Parser {
             .filter(|p| {
                 if let Some(TypeAnnotation::Struct(ref tname) | TypeAnnotation::Type(ref tname)) =
                     p.type_ann
-                {
-                    if self.provider_names.contains(tname) {
+                    && self.provider_names.contains(tname) {
                         providers.push(ProviderRef {
                             binding: p.name.clone(),
                             provider: tname.clone(),
                         });
                         return false; // remove from handler params
                     }
-                }
                 true
             })
             .collect();

@@ -34,7 +34,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                     .map_err(|e| format!("base64_decode: {e}"))
                     .and_then(|bytes| {
                         String::from_utf8(bytes)
-                            .map(|s| Value::str(s))
+                            .map(Value::str)
                             .map_err(|e| format!("base64_decode: non-UTF-8: {e}"))
                     }),
             )
@@ -62,7 +62,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                     .map_err(|e| format!("base64url_decode: {e}"))
                     .and_then(|bytes| {
                         String::from_utf8(bytes)
-                            .map(|s| Value::str(s))
+                            .map(Value::str)
                             .map_err(|e| format!("base64url_decode: non-UTF-8: {e}"))
                     }),
             )
@@ -87,7 +87,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                     .map_err(|e| format!("hex_decode: {e}"))
                     .and_then(|bytes| {
                         String::from_utf8(bytes)
-                            .map(|s| Value::str(s))
+                            .map(Value::str)
                             .map_err(|e| format!("hex_decode: non-UTF-8: {e}"))
                     }),
             )
@@ -246,7 +246,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             if args.is_empty() {
                 return Some(Err("json_encode(value) expects 1 arg".into()));
             }
-            Some(crate::json::to_json(&args[0]).map(|s| Value::str(s)))
+            Some(crate::json::to_json(&args[0]).map(Value::str))
         }
 
         // __encoding_json_decode(s) → Ryo value
@@ -330,7 +330,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             }
             Some(
                 String::from_utf8(out)
-                    .map(|s| Value::str(s))
+                    .map(Value::str)
                     .map_err(|e| format!("percent_decode: non-UTF-8 sequence: {e}")),
             )
         }

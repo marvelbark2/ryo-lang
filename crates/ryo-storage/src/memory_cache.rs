@@ -183,13 +183,12 @@ fn record_eviction(config_name: &str) {
 fn is_alive(cache: &mut HashMap<CacheKey, CacheEntry>, key: &Value, config_name: &str) -> bool {
     let cache_key = CacheKey::new(key);
     if let Some(entry) = cache.get(&cache_key) {
-        if let Some(expires) = entry.expires_at {
-            if Instant::now() >= expires {
+        if let Some(expires) = entry.expires_at
+            && Instant::now() >= expires {
                 cache.remove(&cache_key);
                 record_eviction(config_name);
                 return false;
             }
-        }
         true
     } else {
         false
@@ -351,13 +350,12 @@ pub fn take(config_name: &str, key: &Value) -> Value {
     let mut s = store().lock().unwrap();
     let cache = s.entry(config_name.to_string()).or_default();
     if let Some(entry) = cache.remove(&CacheKey::new(key)) {
-        if let Some(expires) = entry.expires_at {
-            if Instant::now() >= expires {
+        if let Some(expires) = entry.expires_at
+            && Instant::now() >= expires {
                 record_eviction(config_name);
                 record_miss(config_name);
                 return Value::null();
             }
-        }
         record_hit(config_name);
         entry.value
     } else {
@@ -393,12 +391,11 @@ pub fn rename(config_name: &str, old_key: &Value, new_key: &Value) -> bool {
     let cache = s.entry(config_name.to_string()).or_default();
     if let Some(entry) = cache.remove(&CacheKey::new(old_key)) {
         // Check not expired
-        if let Some(expires) = entry.expires_at {
-            if Instant::now() >= expires {
+        if let Some(expires) = entry.expires_at
+            && Instant::now() >= expires {
                 record_eviction(config_name);
                 return false;
             }
-        }
         cache.insert(CacheKey::new(new_key), entry);
         true
     } else {
@@ -529,7 +526,7 @@ fn evict_expired(cache: &mut HashMap<CacheKey, CacheEntry>, config_name: &str) {
     let now = Instant::now();
     let expired: Vec<CacheKey> = cache
         .iter()
-        .filter(|(_, e)| e.expires_at.map_or(false, |exp| now >= exp))
+        .filter(|(_, e)| e.expires_at.is_some_and(|exp| now >= exp))
         .map(|(k, _)| k.clone())
         .collect();
     for key in &expired {

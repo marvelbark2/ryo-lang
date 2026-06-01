@@ -2,7 +2,6 @@
 ///
 /// Works on raw source text (not AST), so it handles files with
 /// syntax errors and is fast.
-
 pub fn format_source(input: &str) -> String {
     let lines: Vec<&str> = input.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
@@ -109,7 +108,7 @@ pub fn format_source(input: &str) -> String {
     }
 
     // Remove trailing blank lines, add final newline
-    while out.last().map_or(false, |l| l.is_empty()) {
+    while out.last().is_some_and(|l| l.is_empty()) {
         out.pop();
     }
     out.push(String::new());
@@ -215,10 +214,10 @@ fn normalize_line(line: &str) -> String {
     // "} else {" normalization
     if let Some(pos) = s.find('}') {
         let rest = s[pos + 1..].trim_start();
-        if rest.starts_with("else") {
-            let after_else = rest[4..].trim_start();
-            if after_else.starts_with('{') {
-                let after_brace = after_else[1..].trim_start();
+        if let Some(after_else) = rest.strip_prefix("else") {
+            let after_else = after_else.trim_start();
+            if let Some(after_brace) = after_else.strip_prefix('{') {
+                let after_brace = after_brace.trim_start();
                 if after_brace.is_empty() {
                     s = format!("{}}} else {{", &s[..pos]);
                 } else {
@@ -228,8 +227,8 @@ fn normalize_line(line: &str) -> String {
         }
         // "} catch" normalization
         let rest2 = s[pos + 1..].trim_start();
-        if rest2.starts_with("catch") {
-            let after_catch = rest2[5..].trim_start();
+        if let Some(after_catch) = rest2.strip_prefix("catch") {
+            let after_catch = after_catch.trim_start();
             if after_catch.starts_with('(') {
                 s = format!("{}}} catch{}", &s[..pos], after_catch);
             } else if after_catch.starts_with("=>") {

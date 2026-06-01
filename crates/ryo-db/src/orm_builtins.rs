@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use crate::orm::sql;
 use crate::orm::{self, Condition, QueryBuilderState};
 use crate::sqlite as sqlite_builtins;
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, StructInstance, Value};
+use ryo_value::value::{
+    FieldStore, GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, StructInstance, StructLayout,
+    Value,
+};
 
 // ── Thread-local ORM statement cache ──────────────────────────
 //
@@ -88,21 +91,67 @@ fn map_key_to_string(key: &Value) -> String {
         .unwrap_or_else(|| key.stringify())
 }
 
+thread_local! {
+    /// Per-worker cache of a model's slot layout, built from its declared field
+    /// order. Reused by every row of that model so instances carry only values.
+    static ORM_LAYOUT_CACHE: RefCell<HashMap<String, Arc<StructLayout>>> =
+        RefCell::new(HashMap::with_capacity(16));
+}
+
+/// The slot layout for a model (cached per worker), or `None` if unregistered.
+fn model_layout(type_name: &str) -> Option<Arc<StructLayout>> {
+    if let Some(layout) = ORM_LAYOUT_CACHE.with(|c| c.borrow().get(type_name).cloned()) {
+        return Some(layout);
+    }
+    let meta = orm::get_model(type_name)?;
+    let layout = StructLayout::new(
+        Arc::from(type_name),
+        meta.fields.iter().map(|f| Arc::from(f.as_str())),
+    );
+    ORM_LAYOUT_CACHE.with(|c| c.borrow_mut().insert(type_name.to_string(), layout.clone()));
+    Some(layout)
+}
+
 /// Convert a row map into a StructInstance with the given type name.
 fn row_to_struct(type_name: &str, row: &Value) -> Value {
-    if let Some(guard) = row.as_map() {
-        let mut fields = RyoMap::with_capacity(guard.len());
-        for (k, v) in guard.iter() {
-            fields.insert_new_value(k.clone(), v.clone());
+    let Some(guard) = row.as_map() else {
+        return Value::null();
+    };
+
+    // Fast path (#3): a full row whose columns are exactly the model's declared
+    // fields → slot-backed instance sharing the cached layout (no per-row keys).
+    if let Some(layout) = model_layout(type_name)
+        && guard.len() == layout.len()
+        && (0..layout.len()).all(|i| {
+            layout
+                .key_at(i)
+                .and_then(|k| k.as_str_val())
+                .is_some_and(|n| guard.get(n).is_some())
+        })
+    {
+        let mut vals: Box<[Value]> = (0..layout.len()).map(|_| Value::null()).collect();
+        for i in 0..layout.len() {
+            if let Some(name) = layout.key_at(i).and_then(|k| k.as_str_val())
+                && let Some(v) = guard.get(name)
+            {
+                vals[i] = v.clone();
+            }
         }
-        let inst = StructInstance {
-            type_name: type_name.to_string(),
-            fields: GcCell::new(fields),
-        };
-        Value::struct_instance(inst)
-    } else {
-        Value::null()
+        return Value::struct_instance(StructInstance {
+            type_name: type_name.into(),
+            fields: GcCell::new(FieldStore::from_slots(layout, vals)),
+        });
     }
+
+    // Fallback: map of all row columns (original behavior; tolerates extras).
+    let mut fields = RyoMap::with_capacity(guard.len());
+    for (k, v) in guard.iter() {
+        fields.insert_new_value(k.clone(), v.clone());
+    }
+    Value::struct_instance(StructInstance {
+        type_name: type_name.into(),
+        fields: GcCell::new(fields.into()),
+    })
 }
 
 /// Convert a list of row maps into a list of StructInstances.

@@ -2509,8 +2509,8 @@ fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
                 continue;
             }
             collect_ryo_files_recursive(&path, out);
-        } else if let Some(ext) = path.extension() {
-            if ext == "ryo" {
+        } else if let Some(ext) = path.extension()
+            && ext == "ryo" {
                 // Include files named *_test.ryo, or any .ryo files in a tests/ directory
                 let file_name = path.file_name().unwrap_or_default().to_string_lossy();
                 let in_tests_dir = path
@@ -2522,6 +2522,5 @@ fn collect_ryo_files_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
                     out.push(path.to_string_lossy().to_string());
                 }
             }
-        }
     }
 }

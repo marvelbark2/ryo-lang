@@ -144,6 +144,14 @@ impl Executor {
         // run pure interpreter even though the parent had JIT installed.
         let jit_cache_snapshot = self.jit_cache.clone();
 
+        // A stream whose body never emits has nothing to collect. The resolver
+        // guarantees such a stream is always discarded (a bare statement), so it
+        // is fire-and-forget: spawn the workers and return immediately without
+        // awaiting them, instead of blocking the handler until every worker
+        // finishes. `block_emits` is the same predicate the resolver uses, so the
+        // two stay in lock-step.
+        let detach = !block_emits(body);
+
         // ── 5. Spawn a fixed blocking worker pool ──────────────────────────
         //
         // `parallel(source) { ... }` is intended for blocking/CPU-heavy work
@@ -206,9 +214,33 @@ impl Executor {
                             break;
                         }
                     }
+
+                    // Prune this worker's thread-local GC registry. `spawn_blocking`
+                    // threads are pooled and reused, so their GEN0/GEN1 (which every
+                    // allocated container registers into) grow unbounded otherwise:
+                    // `collect_if_needed` runs only on the request/dispatch thread,
+                    // never here. Without this, parallel-allocated containers pin
+                    // their Arc backing blocks forever (the parallel+ORM RSS leak).
+                    ryo_value::gc::collect_if_needed();
                 }
+                // Final drain before the pooled thread parks, so a sub-threshold
+                // last batch doesn't leave its registry uncollected until reuse.
+                ryo_value::gc::collect_cycles();
             });
             handles.push(jh);
+        }
+
+        // ── 5b. Fire-and-forget: don't await detached workers ──────────────
+        // Dropping the `spawn_blocking` JoinHandles does NOT cancel the tasks —
+        // they run to completion in the background on the blocking pool. Workers
+        // capture only Arc snapshots (env/locals/frames/funcs), so they are safe
+        // after this handler returns and the executor is reused. Errors in a
+        // detached worker are intentionally not propagated (the response is
+        // already produced); the body never emits, so there is nothing to
+        // collect. Each worker still prunes its own GC registry (see the loop).
+        if detach {
+            drop(handles);
+            return Ok(Value::list(vec![]));
         }
 
         // ── 6. Wait for all tasks ──────────────────────────────────────────
@@ -519,11 +551,10 @@ impl Executor {
                 }
 
                 // Check if the SSE frame channel is still open (client disconnected?)
-                if let Some(ref tx) = self.sse_frame_sender {
-                    if tx.is_closed() {
+                if let Some(ref tx) = self.sse_frame_sender
+                    && tx.is_closed() {
                         break;
                     }
-                }
             }
 
             return Ok(());

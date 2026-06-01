@@ -16,17 +16,17 @@ fn map_key_to_string(key: &Value) -> String {
 thread_local! {
     /// Current request's trace_id, set by the server runtime.
     static CURRENT_TRACE_ID: std::cell::RefCell<Option<String>> =
-        std::cell::RefCell::new(None);
+        const { std::cell::RefCell::new(None) };
 
     /// Active span stack for `trace "Name" { ... }` blocks.
     /// Each entry is a Value::resource(SpanData).
     static ACTIVE_SPAN_STACK: std::cell::RefCell<Vec<Value>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
 
     /// Trace block entries recorded during request handling.
     /// Drained by the server auto-instrumentation tree.
     static TRACE_BLOCK_ENTRIES: std::cell::RefCell<Vec<(String, u128)>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // ─── Span data stored in the resource handle ──────────────────
@@ -355,16 +355,14 @@ fn active_set_attribute(args: &[Value]) -> Option<Result<Value, String>> {
     let val = args.get(1)?.clone();
     ACTIVE_SPAN_STACK.with(|stack| {
         let stack = stack.borrow();
-        if let Some(span_val) = stack.last() {
-            if let Some(res) = span_val.as_resource() {
+        if let Some(span_val) = stack.last()
+            && let Some(res) = span_val.as_resource() {
                 let mut lock = res.handle.lock().unwrap();
-                if let Some(any) = lock.as_mut() {
-                    if let Some(span) = any.downcast_mut::<SpanData>() {
+                if let Some(any) = lock.as_mut()
+                    && let Some(span) = any.downcast_mut::<SpanData>() {
                         span.attributes.insert(key, val);
                     }
-                }
             }
-        }
     });
     Some(Ok(Value::null()))
 }
@@ -385,20 +383,18 @@ fn active_add_event(args: &[Value]) -> Option<Result<Value, String>> {
     };
     ACTIVE_SPAN_STACK.with(|stack| {
         let stack = stack.borrow();
-        if let Some(span_val) = stack.last() {
-            if let Some(res) = span_val.as_resource() {
+        if let Some(span_val) = stack.last()
+            && let Some(res) = span_val.as_resource() {
                 let mut lock = res.handle.lock().unwrap();
-                if let Some(any) = lock.as_mut() {
-                    if let Some(span) = any.downcast_mut::<SpanData>() {
+                if let Some(any) = lock.as_mut()
+                    && let Some(span) = any.downcast_mut::<SpanData>() {
                         span.events.push(SpanEvent {
                             name: event_name,
                             timestamp_us: span.start.elapsed().as_micros(),
                             attributes: attrs,
                         });
                     }
-                }
             }
-        }
     });
     Some(Ok(Value::null()))
 }
@@ -408,11 +404,11 @@ fn active_set_status(args: &[Value]) -> Option<Result<Value, String>> {
     let status = args.first()?.as_str_val()?.to_string();
     ACTIVE_SPAN_STACK.with(|stack| {
         let stack = stack.borrow();
-        if let Some(span_val) = stack.last() {
-            if let Some(res) = span_val.as_resource() {
+        if let Some(span_val) = stack.last()
+            && let Some(res) = span_val.as_resource() {
                 let mut lock = res.handle.lock().unwrap();
-                if let Some(any) = lock.as_mut() {
-                    if let Some(span) = any.downcast_mut::<SpanData>() {
+                if let Some(any) = lock.as_mut()
+                    && let Some(span) = any.downcast_mut::<SpanData>() {
                         span.status = match status.as_str() {
                             "ok" => SpanStatus::Ok,
                             "error" => {
@@ -426,9 +422,7 @@ fn active_set_status(args: &[Value]) -> Option<Result<Value, String>> {
                             _ => SpanStatus::Unset,
                         };
                     }
-                }
             }
-        }
     });
     Some(Ok(Value::null()))
 }
@@ -553,7 +547,7 @@ fn telemetry_log(args: &[Value]) -> Option<Result<Value, String>> {
     if let Some(m) = &ctx {
         for (k, v) in m.iter() {
             let val_str = match v.as_str_val() {
-                Some(s) => format!("\"{}\"", escape_json(&s)),
+                Some(s) => format!("\"{}\"", escape_json(s)),
                 None => v.stringify(),
             };
             let key = map_key_to_string(k);
@@ -591,18 +585,17 @@ fn telemetry_log(args: &[Value]) -> Option<Result<Value, String>> {
         .lock()
         .unwrap()
         .as_ref()
-        .map_or(false, |s| s.silent);
+        .is_some_and(|s| s.silent);
     if !is_silent {
         println!("{}", pretty);
     }
 
     // Also write to console sink file if active
-    if let Some(sink) = CONSOLE_SINK.lock().unwrap().as_ref() {
-        if let Some(file_mutex) = &sink.file {
+    if let Some(sink) = CONSOLE_SINK.lock().unwrap().as_ref()
+        && let Some(file_mutex) = &sink.file {
             let mut f = file_mutex.lock().unwrap();
             let _ = writeln!(f, "{}", json_line);
         }
-    }
 
     Some(Ok(Value::null()))
 }
@@ -619,7 +612,7 @@ fn console_init(args: &[Value]) -> Option<Result<Value, String>> {
                 match std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open(std::path::Path::new(&*path))
+                    .open(std::path::Path::new(path))
                 {
                     Ok(f) => Some(Mutex::new(f)),
                     Err(e) => {
@@ -978,7 +971,7 @@ static RESOURCE_ATTRS: std::sync::LazyLock<Mutex<Vec<(String, String)>>> =
 
 /// Initialize the OTLP exporter with the given config.
 pub fn init_otlp_exporter(cfg: &ryo_compiler::ast::OtlpConfig, is_grpc: bool) {
-    let headers = cfg.headers.as_ref().map(|h| h.clone()).unwrap_or_default();
+    let headers = cfg.headers.clone().unwrap_or_default();
     let config = OtlpExporterConfig {
         endpoint: cfg.endpoint.clone(),
         headers,

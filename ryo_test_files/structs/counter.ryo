@@ -2,15 +2,15 @@ struct Cache {
   elements: [any]
 }
 
-fn (self: Cache) add(element) {
+fn (self: Cache) add(element: any): any {
   self.elements.push(element)
 }
 
-fn (self: Cache) clean() {
+fn (self: Cache) clean(): any {
   self.elements.clear()
 }
 
-fn (self: Cache) size() {
+fn (self: Cache) size(): any {
   return self.elements.len()
 }
 

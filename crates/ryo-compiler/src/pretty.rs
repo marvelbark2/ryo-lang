@@ -102,7 +102,12 @@ impl<'a> Formatter<'a> {
         self.line(format!("InterfaceDecl {}", i.name))?;
         self.with_indent(|this| {
             for m in &i.methods {
-                let params = m.params.join(", ");
+                let params = m
+                    .params
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 if let Some(body) = &m.default_body {
                     this.line(format!("Method {} ({}) (default)", m.name, params))?;
                     this.with_indent(|this| this.block(body))?;

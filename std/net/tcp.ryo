@@ -6,7 +6,7 @@ struct Socket {
 // ─── Methods ───────────────────────────────────────
 
 // 1. Send Data (Writer)
-fn (self: Socket) write(data: str) {
+fn (self: Socket) write(data: str): any {
   if !self.connected { return false }
   
   // Write returns number of bytes written, or -1 on error
@@ -15,13 +15,13 @@ fn (self: Socket) write(data: str) {
 }
 
 // Alias for convenience
-fn (self: Socket) send(data: str) {
+fn (self: Socket) send(data: str): any {
   return self.write(data)
 }
 
 // 2. Read Data (The Stream Generator!)
 // This turns the socket into an Async Iterator
-fn (self: Socket) incoming() {
+fn (self: Socket) incoming(): any {
   defer {
     self.close() // Ensure socket is closed when done
   }
@@ -43,7 +43,7 @@ fn (self: Socket) incoming() {
 }
 
 // 3. Close Connection
-fn (self: Socket) close() {
+fn (self: Socket) close(): any {
   if self.connected {
     __socket_close(self.socket)
     self.connected = false

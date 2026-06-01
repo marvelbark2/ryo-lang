@@ -13,7 +13,7 @@ fn parse(src: &str) -> Result<Program, ryo::core::error::ParseError> {
 }
 
 fn parse_ok(src: &str) -> Program {
-    parse(src).expect(&format!("Parse failed for: {}", src))
+    parse(src).unwrap_or_else(|_| panic!("Parse failed for: {}", src))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

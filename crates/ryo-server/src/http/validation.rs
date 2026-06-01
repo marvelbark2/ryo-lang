@@ -207,7 +207,7 @@ pub fn coerce_value_against_type_annotation(
         }
         TypeAnnotation::Struct(expected_name) => {
             if let Some(instance) = value.as_struct_instance() {
-                if instance.type_name == *expected_name {
+                if instance.type_name.as_ref() == expected_name.as_str() {
                     Some(value.clone())
                 } else {
                     push_type_mismatch(details, path, type_ann, value);
@@ -222,11 +222,10 @@ pub fn coerce_value_against_type_annotation(
             if value.as_upload().is_some() {
                 return Some(value.clone());
             }
-            if let Some(items) = value.as_list() {
-                if items.len() == 1 && items[0].as_upload().is_some() {
+            if let Some(items) = value.as_list()
+                && items.len() == 1 && items[0].as_upload().is_some() {
                     return Some(items[0].clone());
                 }
-            }
             push_type_mismatch(details, path, type_ann, value);
             None
         }
@@ -353,8 +352,8 @@ pub fn parse_request_body_with_limits(
                 .max_body_size
                 .map(|max_size| body.len() <= max_size)
                 .unwrap_or(true);
-            if within_size_limit {
-                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
+            if within_size_limit
+                && let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
                     let within_depth_limit = limits
                         .max_depth
                         .map(|max_depth| json_depth(&json) <= max_depth)
@@ -363,7 +362,6 @@ pub fn parse_request_body_with_limits(
                         return Ok(json_to_value(&json));
                     }
                 }
-            }
             match std::str::from_utf8(body) {
                 Ok(text) => Ok(Value::str(text)),
                 Err(_) => Err("Request body must be valid UTF-8 or JSON".into()),
@@ -491,7 +489,7 @@ pub fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
             expr_uses_deferred_html(expr)
                 || message
                     .as_ref()
-                    .map_or(false, |m| expr_uses_deferred_html(m))
+                    .is_some_and(expr_uses_deferred_html)
         }
         Stmt::AssertThrows {
             expr, expected_msg, ..
@@ -499,7 +497,7 @@ pub fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
             expr_uses_deferred_html(expr)
                 || expected_msg
                     .as_ref()
-                    .map_or(false, |m| expr_uses_deferred_html(m))
+                    .is_some_and(expr_uses_deferred_html)
         }
         Stmt::AssertApprox {
             left,
@@ -511,7 +509,7 @@ pub fn stmt_uses_deferred_html(stmt: &ryo_compiler::ast::Stmt) -> bool {
                 || expr_uses_deferred_html(right)
                 || tolerance
                     .as_ref()
-                    .map_or(false, |t| expr_uses_deferred_html(t))
+                    .is_some_and(expr_uses_deferred_html)
         }
         Stmt::Is { cond, .. } => expr_uses_deferred_html(cond),
     }
@@ -580,7 +578,7 @@ pub fn expr_uses_deferred_html(expr: &ryo_compiler::ast::Expr) -> bool {
         ExprKind::Html(nodes) => html_nodes_use_deferred(nodes),
         ExprKind::IsType(inner, _) => expr_uses_deferred_html(inner),
         ExprKind::TraceBlock { name, body } => {
-            expr_uses_deferred_html(name) || body.stmts.iter().any(|s| stmt_uses_deferred_html(s))
+            expr_uses_deferred_html(name) || body.stmts.iter().any(stmt_uses_deferred_html)
         }
         ExprKind::ShCmd { parts, opts: _ } => parts.iter().any(expr_uses_deferred_html),
         ExprKind::ShBlock { lines, opts: _ } => {

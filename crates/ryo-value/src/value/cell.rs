@@ -68,6 +68,16 @@ impl<T> GcCell<T> {
     pub fn get_mut(&mut self) -> &mut T {
         self.inner.get_mut()
     }
+
+    /// Signed byte offset of the `frozen` flag relative to the contained value's
+    /// address (`inner.get()`). Used by the JIT (Move 3b) to inline the
+    /// frozen/immutability guard before an inline slot store. `GcCell` has no
+    /// `repr(C)`, so this is measured, not assumed.
+    pub fn probe_frozen_offset(&self) -> isize {
+        let inner = self.inner.get() as isize;
+        let frozen = &self.frozen as *const Cell<bool> as isize;
+        frozen - inner
+    }
 }
 
 /// RAII guard for `GcCell`, drop-in replacement for `MutexGuard`.

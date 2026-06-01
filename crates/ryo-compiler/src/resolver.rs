@@ -22,6 +22,28 @@ struct ThrowableViolation {
     message: String,
 }
 
+/// A compile-time-resolved struct field access (roadmap #3, Move 1).
+///
+/// Emitted for field reads/writes and struct-init fields whose receiver type is
+/// statically known (sealed declared structs). `layout_id` indexes
+/// [`Resolver::struct_layouts`]; `slot` is the field's position in that layout.
+/// The interpreter already does slot access at eval time, so this map is the
+/// annotation the JIT (Move 3) consumes to emit direct slot loads/stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldSlot {
+    pub layout_id: u32,
+    pub slot: u32,
+}
+
+/// The compile-time layout of a declared struct: its name and fields in slot
+/// order. Indexed by `layout_id`. Mirrors the runtime `StructLayout` shape so
+/// Move 3 can match a resolved slot to a concrete layout.
+#[derive(Debug, Clone)]
+pub struct StructLayoutInfo {
+    pub name: String,
+    pub fields: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct Resolver {
     // compile-time scope stack: name -> slot
@@ -103,6 +125,20 @@ pub struct Resolver {
     /// Variable name → type name for typed bindings (e.g., `body` → `"CreateTodo"`).
     typed_bindings: HashMap<String, String>,
 
+    // ── Sealed structs + compile-time slots (roadmap #3, Moves 1 & 2) ──────
+    /// Declared struct name → its fields in slot order (from `struct Foo { ... }`).
+    /// Drives both sealing (closed field set) and slot resolution.
+    struct_field_order: HashMap<String, Vec<String>>,
+    /// Declared struct name → its stable layout id (index into `struct_layouts`).
+    struct_layout_ids: HashMap<String, u32>,
+    /// Receiver type of the method currently being resolved (for typing `self`).
+    current_receiver_type: Option<String>,
+    /// OUTPUT: stable layout table, indexed by `layout_id`.
+    pub struct_layouts: Vec<StructLayoutInfo>,
+    /// OUTPUT: ExprId of a field read/write/init → its resolved slot. Consumed by
+    /// the JIT (Move 3) to emit direct slot loads instead of name lookups.
+    pub field_slots: HashMap<ExprId, FieldSlot>,
+
     // ── Diagnostic warnings ───────────────────────────────────────
     /// Non-fatal warnings collected during resolution (printed but don't fail).
     /// Kept as strings for backward compatibility with early ad-hoc warnings.
@@ -175,6 +211,11 @@ impl Resolver {
             current_store_name: None,
             current_store_state_vars: Vec::new(),
             type_fields: HashMap::new(),
+            struct_field_order: HashMap::new(),
+            struct_layout_ids: HashMap::new(),
+            current_receiver_type: None,
+            struct_layouts: Vec::new(),
+            field_slots: HashMap::new(),
             typed_bindings: HashMap::new(),
             warnings: Vec::new(),
             diagnostics: Vec::new(),
@@ -213,6 +254,42 @@ impl Resolver {
         self.check_uncaught_throwables(program)?;
         self.analyze_blocking_functions(program);
         run_pass(program, self)
+    }
+
+    /// If `field` is a declared field of `type_name`, record its compile-time
+    /// slot for `node` and return `true`; otherwise record nothing and return
+    /// `false` (the field is a method/builtin, or — for writes — an error).
+    /// Caller guarantees `type_name` is a known struct.
+    fn annotate_field_slot(&mut self, node: ExprId, type_name: &str, field: &str) -> bool {
+        let Some(slot) = self.struct_field_order[type_name]
+            .iter()
+            .position(|f| f == field)
+        else {
+            return false;
+        };
+        let layout_id = self.struct_layout_ids[type_name];
+        self.field_slots.insert(
+            node,
+            FieldSlot {
+                layout_id,
+                slot: slot as u32,
+            },
+        );
+        true
+    }
+
+    /// Record any params with an explicit struct type (`p: Foo`) as typed
+    /// bindings, so direct field access through them resolves to slots and is
+    /// sealed. Only known declared structs are registered.
+    fn register_typed_struct_params(&mut self, params: &[Param]) {
+        for p in params {
+            if let Some(TypeAnnotation::Struct(type_name)) = &p.type_ann
+                && self.struct_field_order.contains_key(type_name)
+            {
+                self.typed_bindings
+                    .insert(p.name.clone(), type_name.clone());
+            }
+        }
     }
 
     /// Extract the root identifier name from a (possibly chained) expression.
@@ -320,30 +397,28 @@ impl Resolver {
                     v.message,
                 ));
             }
-            if let Some(stop) = &resource.stop {
-                if let Some(v) = self.find_uncaught_in_block(&stop.body, &may_throw_fns, false) {
+            if let Some(stop) = &resource.stop
+                && let Some(v) = self.find_uncaught_in_block(&stop.body, &may_throw_fns, false) {
                     return Err(sem_err(
                         v.span,
                         SemanticErrorCode::UncaughtThrowable,
                         v.message,
                     ));
                 }
-            }
         }
 
         for event in &program.events {
             for handler in &event.handlers {
                 match handler {
                     EventHandler::Block { body, guard, .. } => {
-                        if let Some(g) = guard {
-                            if let Some(v) = self.find_uncaught_in_expr(g, &may_throw_fns, false) {
+                        if let Some(g) = guard
+                            && let Some(v) = self.find_uncaught_in_expr(g, &may_throw_fns, false) {
                                 return Err(sem_err(
                                     v.span,
                                     SemanticErrorCode::UncaughtThrowable,
                                     v.message,
                                 ));
                             }
-                        }
                         if let Some(v) = self.find_uncaught_in_block(body, &may_throw_fns, false) {
                             return Err(sem_err(
                                 v.span,
@@ -408,28 +483,25 @@ impl Resolver {
                 }
             }
 
-            if let Some(upgrade) = &ws.upgrade {
-                if let Some(v) = self.find_uncaught_in_block(&upgrade.body, may_throw_fns, false) {
+            if let Some(upgrade) = &ws.upgrade
+                && let Some(v) = self.find_uncaught_in_block(&upgrade.body, may_throw_fns, false) {
                     return Some(v);
                 }
-            }
 
             for handler in &ws.handlers {
-                if let Some(guard) = &handler.guard {
-                    if let Some(v) = self.find_uncaught_in_expr(guard, may_throw_fns, false) {
+                if let Some(guard) = &handler.guard
+                    && let Some(v) = self.find_uncaught_in_expr(guard, may_throw_fns, false) {
                         return Some(v);
                     }
-                }
                 if let Some(v) = self.find_uncaught_in_block(&handler.body, may_throw_fns, false) {
                     return Some(v);
                 }
             }
 
-            if let Some(cleanup) = &ws.cleanup {
-                if let Some(v) = self.find_uncaught_in_block(cleanup, may_throw_fns, false) {
+            if let Some(cleanup) = &ws.cleanup
+                && let Some(v) = self.find_uncaught_in_block(cleanup, may_throw_fns, false) {
                     return Some(v);
                 }
-            }
         }
 
         for lifecycle in &server.lifecycle_handlers {
@@ -491,12 +563,11 @@ impl Resolver {
                 if let Some(v) = self.find_uncaught_in_block(then_, may_throw_fns, caught) {
                     return Some(v);
                 }
-                if let Some(else_block) = else_ {
-                    if let Some(v) = self.find_uncaught_in_block(else_block, may_throw_fns, caught)
+                if let Some(else_block) = else_
+                    && let Some(v) = self.find_uncaught_in_block(else_block, may_throw_fns, caught)
                     {
                         return Some(v);
                     }
-                }
                 None
             }
 
@@ -554,12 +625,11 @@ impl Resolver {
                         return Some(v);
                     }
                     for opt in &entry.options {
-                        if let CookieOption::MaxAge(expr) = opt {
-                            if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, caught)
+                        if let CookieOption::MaxAge(expr) = opt
+                            && let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, caught)
                             {
                                 return Some(v);
                             }
-                        }
                     }
                 }
                 None
@@ -569,11 +639,10 @@ impl Resolver {
                 if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, caught) {
                     return Some(v);
                 }
-                if let Some(msg) = message {
-                    if let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
+                if let Some(msg) = message
+                    && let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
                         return Some(v);
                     }
-                }
                 None
             }
 
@@ -583,11 +652,10 @@ impl Resolver {
                 if let Some(v) = self.find_uncaught_in_expr(expr, may_throw_fns, true) {
                     return Some(v);
                 }
-                if let Some(msg) = expected_msg {
-                    if let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
+                if let Some(msg) = expected_msg
+                    && let Some(v) = self.find_uncaught_in_expr(msg, may_throw_fns, caught) {
                         return Some(v);
                     }
-                }
                 None
             }
 
@@ -603,11 +671,10 @@ impl Resolver {
                 if let Some(v) = self.find_uncaught_in_expr(right, may_throw_fns, caught) {
                     return Some(v);
                 }
-                if let Some(tol) = tolerance {
-                    if let Some(v) = self.find_uncaught_in_expr(tol, may_throw_fns, caught) {
+                if let Some(tol) = tolerance
+                    && let Some(v) = self.find_uncaught_in_expr(tol, may_throw_fns, caught) {
                         return Some(v);
                     }
-                }
                 None
             }
         }
@@ -671,8 +738,8 @@ impl Resolver {
                     }
                 }
 
-                if !caught {
-                    if let Some(label) = Self::throwable_call_label(callee, may_throw_fns) {
+                if !caught
+                    && let Some(label) = Self::throwable_call_label(callee, may_throw_fns) {
                         return Some(ThrowableViolation {
                             span: expr.span,
                             message: format!(
@@ -680,7 +747,6 @@ impl Resolver {
                             ),
                         });
                     }
-                }
                 None
             }
 
@@ -745,11 +811,10 @@ impl Resolver {
                 if let Some(v) = self.find_uncaught_in_expr(source, may_throw_fns, caught) {
                     return Some(v);
                 }
-                if let Some(limit_expr) = limit {
-                    if let Some(v) = self.find_uncaught_in_expr(limit_expr, may_throw_fns, caught) {
+                if let Some(limit_expr) = limit
+                    && let Some(v) = self.find_uncaught_in_expr(limit_expr, may_throw_fns, caught) {
                         return Some(v);
                     }
-                }
                 self.find_uncaught_in_block(body, may_throw_fns, caught)
             }
 
@@ -858,11 +923,10 @@ impl Resolver {
                 attrs, children, ..
             } => {
                 for attr in attrs {
-                    if let HtmlAttr::Dynamic { value, .. } = attr {
-                        if let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
+                    if let HtmlAttr::Dynamic { value, .. } = attr
+                        && let Some(v) = self.find_uncaught_in_expr(value, may_throw_fns, caught) {
                             return Some(v);
                         }
-                    }
                 }
                 self.find_uncaught_in_html_nodes(children, may_throw_fns, caught)
             }
@@ -1239,13 +1303,12 @@ impl Resolver {
             if current == name {
                 return true;
             }
-            if visited.insert(current) {
-                if let Some(callees) = call_graph.get(current) {
+            if visited.insert(current)
+                && let Some(callees) = call_graph.get(current) {
                     for callee in callees {
                         stack.push(callee.as_str());
                     }
                 }
-            }
         }
         false
     }
@@ -1364,9 +1427,11 @@ impl Resolver {
             // event-loop scheduling. JIT eligibility is tracked separately by
             // `jit_blocked_fn_names` and by the runtime lowerer's support check.
             Stmt::While { cond, body, .. } => {
-                Self::is_blocking_in_expr(cond, may_block)
-                    || Self::is_blocking_in_block(body, may_block)
-                    || true
+                // Conservative: any `while` may loop indefinitely, so treat it as
+                // blocking regardless of its condition/body.
+                let _ = Self::is_blocking_in_expr(cond, may_block);
+                let _ = Self::is_blocking_in_block(body, may_block);
+                true
             }
             Stmt::Loop { body, .. } => {
                 // Infinite loop — always blocking (event-loop starvation risk).
@@ -1375,10 +1440,10 @@ impl Resolver {
             }
             Stmt::Parallel { tasks, .. } => {
                 // Spawns concurrent work — considered blocking at the task level.
-                tasks
+                let _ = tasks
                     .iter()
-                    .any(|t| Self::is_blocking_in_expr(&t.expr, may_block))
-                    || true
+                    .any(|t| Self::is_blocking_in_expr(&t.expr, may_block));
+                true
             }
 
             // Recurse into sub-blocks / expressions.
@@ -2099,17 +2164,14 @@ impl Resolver {
                         }
                     } else if let Some(default_body) = &m.default_body {
                         // Inject default method: receiver `self`, then interface params
-                        let params: Vec<crate::ast::Param> = m
-                            .params
-                            .iter()
-                            .map(|p| crate::ast::Param::untyped(p.clone()))
-                            .collect();
+                        let params: Vec<crate::ast::Param> = m.params.clone();
                         injected.push(MethodDecl {
                             span: iface.span,
                             receiver_name: "self".to_string(),
                             receiver_type: s.name.clone(),
                             name: m.name.clone(),
                             params,
+                            return_type: None,
                             body: default_body.clone(),
                             local_count: 0,
                         });
@@ -2221,13 +2283,22 @@ impl AstPass for Resolver {
     type Err = SemanticError;
 
     fn on_program_start(&mut self, p: &Program) -> Result<(), Self::Err> {
-        // Register struct names
+        // Register struct names + sealed-struct layouts (slot order from the
+        // declaration). Each gets a stable layout id = its index in `struct_layouts`.
         for s in &p.structs {
             self.struct_names.insert(s.name.clone());
             // Track ORM model names so `User.find(...)` etc. are recognised.
             if s.model.is_some() {
                 self.model_names.insert(s.name.clone());
             }
+            let fields: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
+            let layout_id = self.struct_layouts.len() as u32;
+            self.struct_layout_ids.insert(s.name.clone(), layout_id);
+            self.struct_field_order.insert(s.name.clone(), fields.clone());
+            self.struct_layouts.push(StructLayoutInfo {
+                name: s.name.clone(),
+                fields,
+            });
         }
 
         // Register event names (also as struct names for StructInit resolution)
@@ -2363,6 +2434,7 @@ impl AstPass for Resolver {
         self.current_fn_name = Some(f.name.clone());
         self.current_fn_uses_state = false;
         self.next_slot = 0;
+        self.register_typed_struct_params(&f.params);
         self.begin_scope();
 
         for p in &f.params {
@@ -2373,6 +2445,7 @@ impl AstPass for Resolver {
 
     fn on_fn_decl_end(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
         f.local_count = self.next_slot;
+        self.typed_bindings.clear();
         self.end_scope();
         self.in_function = false;
         if self.current_fn_uses_state {
@@ -2436,6 +2509,14 @@ impl AstPass for Resolver {
         self.in_function = true;
         self.next_slot = 0;
         self.current_method_receiver = Some((m.receiver_name.clone(), m.name.clone()));
+        self.current_receiver_type = Some(m.receiver_type.clone());
+        // Type `self` (and any struct-typed params) so direct field access
+        // resolves to slots and is sealed against undeclared fields.
+        if self.struct_field_order.contains_key(&m.receiver_type) {
+            self.typed_bindings
+                .insert(m.receiver_name.clone(), m.receiver_type.clone());
+        }
+        self.register_typed_struct_params(&m.params);
         self.begin_scope();
 
         // Receiver gets slot 0
@@ -2451,6 +2532,8 @@ impl AstPass for Resolver {
     fn on_method_decl_end(&mut self, m: &mut MethodDecl) -> Result<(), Self::Err> {
         m.local_count = self.next_slot;
         self.current_method_receiver = None;
+        self.current_receiver_type = None;
+        self.typed_bindings.clear();
         self.end_scope();
         self.in_function = false;
         Ok(())
@@ -2745,8 +2828,8 @@ impl AstPass for Resolver {
                 "Maps cannot contain functions or lambdas. Store data only — use top-level fn declarations for behavior".to_string(),
             ));
         }
-        if let ExprKind::Ident(name) = &value.kind {
-            if self.fn_indices.contains_key(name.as_str()) {
+        if let ExprKind::Ident(name) = &value.kind
+            && self.fn_indices.contains_key(name.as_str()) {
                 return Err(sem_err(
                     span,
                     SemanticErrorCode::FunctionInMap,
@@ -2756,7 +2839,6 @@ impl AstPass for Resolver {
                     ),
                 ));
             }
-        }
         Ok(())
     }
 
@@ -2768,8 +2850,8 @@ impl AstPass for Resolver {
                 "Lists cannot contain lambdas. Store data only — use top-level fn declarations for behavior".to_string(),
             ));
         }
-        if let ExprKind::Ident(name) = &value.kind {
-            if self.fn_indices.contains_key(name.as_str()) {
+        if let ExprKind::Ident(name) = &value.kind
+            && self.fn_indices.contains_key(name.as_str()) {
                 return Err(sem_err(
                     span,
                     SemanticErrorCode::FunctionInList,
@@ -2779,7 +2861,6 @@ impl AstPass for Resolver {
                     ),
                 ));
             }
-        }
         Ok(())
     }
 
@@ -2799,8 +2880,8 @@ impl AstPass for Resolver {
                 ),
             ));
         }
-        if let ExprKind::Ident(name) = &value.kind {
-            if self.fn_indices.contains_key(name.as_str()) {
+        if let ExprKind::Ident(name) = &value.kind
+            && self.fn_indices.contains_key(name.as_str()) {
                 return Err(sem_err(
                     span,
                     SemanticErrorCode::FunctionInStruct,
@@ -2810,7 +2891,6 @@ impl AstPass for Resolver {
                     ),
                 ));
             }
-        }
         Ok(())
     }
 
@@ -2825,8 +2905,8 @@ impl AstPass for Resolver {
                 ),
             ));
         }
-        if let ExprKind::Ident(ref fn_name) = init.kind {
-            if self.fn_indices.contains_key(fn_name.as_str()) {
+        if let ExprKind::Ident(ref fn_name) = init.kind
+            && self.fn_indices.contains_key(fn_name.as_str()) {
                 return Err(sem_err(
                     span,
                     SemanticErrorCode::FunctionAsLetBinding,
@@ -2836,11 +2916,46 @@ impl AstPass for Resolver {
                     ),
                 ));
             }
+        // Assigning a `parallel(src){…}` stream that never emits → the binding is
+        // always empty. The body must `emit` for the result to carry data.
+        if let ExprKind::ParallelStream { body, .. } = &init.kind
+            && !crate::ast::block_emits(body)
+        {
+            return Err(sem_err(
+                span,
+                SemanticErrorCode::InvalidParallelStream,
+                format!(
+                    "'{}' is assigned a parallel stream whose body never emits — it would always be empty. Add `emit value` in the body, or drop the assignment if it's for side-effects only.",
+                    name
+                ),
+            ));
         }
         Ok(())
     }
 
-    fn on_field_assign(&mut self, span: Span, obj: &Expr, field: &str) -> Result<(), Self::Err> {
+    fn on_expr_stmt(&mut self, expr: &Expr) -> Result<(), Self::Err> {
+        // A `parallel(src){…}` used as a bare statement discards its result. If
+        // the body `emit`s, the collected values are thrown away — almost always
+        // a mistake. Assign it (`let out = parallel(...)`) or drop the emit.
+        if let ExprKind::ParallelStream { body, .. } = &expr.kind
+            && crate::ast::block_emits(body)
+        {
+            return Err(sem_err(
+                expr.span,
+                SemanticErrorCode::InvalidParallelStream,
+                "parallel stream emits values but its result is discarded. Assign it (`let out = parallel(...)`), or remove the `emit` if you only need the side-effects.".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn on_field_assign(
+        &mut self,
+        id: ExprId,
+        span: Span,
+        obj: &Expr,
+        field: &str,
+    ) -> Result<(), Self::Err> {
         if !self.state_vars.is_empty() && Self::expr_is_state_root(obj) {
             return Err(sem_err(
                 span,
@@ -2850,10 +2965,85 @@ impl AstPass for Resolver {
                 ),
             ));
         }
+        // Sealing: a write through a *direct* ident receiver of known struct type
+        // can only target a declared field — assigning an unknown field would add
+        // one, which sealed structs forbid (it would also force a Slots→Map
+        // promotion at runtime). Direct-ident only (see `on_member_access`).
+        if let ExprKind::Ident(name) = &obj.kind
+            && let Some(type_name) = self.typed_bindings.get(name).cloned()
+            && self.struct_field_order.contains_key(&type_name)
+        {
+            if self.annotate_field_slot(id, &type_name, field) {
+                // declared field → slot recorded; fall through to mutation tracking
+            } else {
+                let available = self.struct_field_order[&type_name].join(", ");
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::UndefinedTypeMember,
+                    format!(
+                        "Struct '{}' has no field '{}' — structs are sealed and cannot gain fields. Available fields: {}",
+                        type_name, field, available
+                    ),
+                ));
+            }
+        }
         // Detect methods that mutate their receiver
-        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
-            if Self::expr_root_name(obj) == Some(receiver.as_str()) {
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver
+            && Self::expr_root_name(obj) == Some(receiver.as_str()) {
                 self.mutating_method_names.insert(method_name.clone());
+            }
+        Ok(())
+    }
+
+    fn on_struct_init(
+        &mut self,
+        _id: ExprId,
+        span: Span,
+        name: &str,
+        fields: &[(String, Expr)],
+    ) -> Result<(), Self::Err> {
+        // Only declared structs are sealed. Events use StructInit syntax too but
+        // keep their existing (tolerant) behavior; unknown names error elsewhere.
+        let Some(declared) = self.struct_field_order.get(name).cloned() else {
+            return Ok(());
+        };
+        let layout_id = self.struct_layout_ids[name];
+
+        // No unknown fields (sealing), and record each field's slot (Move 1).
+        for (fname, fexpr) in fields {
+            match declared.iter().position(|d| d == fname) {
+                Some(slot) => {
+                    self.field_slots.insert(
+                        fexpr.id,
+                        FieldSlot {
+                            layout_id,
+                            slot: slot as u32,
+                        },
+                    );
+                }
+                None => {
+                    return Err(sem_err(
+                        span,
+                        SemanticErrorCode::UndefinedTypeMember,
+                        format!(
+                            "Struct '{}' has no field '{}' — structs are sealed. Available fields: {}",
+                            name,
+                            fname,
+                            declared.join(", ")
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // Every declared field must be provided (sealing).
+        for d in &declared {
+            if !fields.iter().any(|(fname, _)| fname == d) {
+                return Err(sem_err(
+                    span,
+                    SemanticErrorCode::MissingStructField,
+                    format!("Missing field '{}' in struct '{}' initialization", d, name),
+                ));
             }
         }
         Ok(())
@@ -2868,11 +3058,10 @@ impl AstPass for Resolver {
             ));
         }
         // Detect methods that mutate their receiver via index assign
-        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
-            if Self::expr_root_name(obj) == Some(receiver.as_str()) {
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver
+            && Self::expr_root_name(obj) == Some(receiver.as_str()) {
                 self.mutating_method_names.insert(method_name.clone());
             }
-        }
         Ok(())
     }
 
@@ -2880,8 +3069,8 @@ impl AstPass for Resolver {
         // Rule B: no I/O method calls inside store bodies
         if self.in_store {
             const FORBIDDEN_METHODS: &[&str] = &["query", "execute", "run"];
-            if let Some(root) = Self::expr_root_name(obj) {
-                if root == "db" && FORBIDDEN_METHODS.contains(&method) {
+            if let Some(root) = Self::expr_root_name(obj)
+                && root == "db" && FORBIDDEN_METHODS.contains(&method) {
                     return Err(sem_err(
                         span,
                         SemanticErrorCode::StoreRuleViolation,
@@ -2891,7 +3080,6 @@ impl AstPass for Resolver {
                         ),
                     ));
                 }
-            }
         }
 
         // Extra method names that look like mutations from the user's perspective,
@@ -2916,23 +3104,42 @@ impl AstPass for Resolver {
 
         // Detect methods that mutate their receiver via nested builtin calls.
         // e.g. `self.items.push(x)` inside a method body → method is mutating.
-        if let Some((ref receiver, ref method_name)) = self.current_method_receiver {
-            if (crate::builtins_meta::is_any_mutating(method) || BLOCKED_ON_STATE.contains(&method))
+        if let Some((ref receiver, ref method_name)) = self.current_method_receiver
+            && (crate::builtins_meta::is_any_mutating(method) || BLOCKED_ON_STATE.contains(&method))
                 && Self::expr_root_name(obj) == Some(receiver.as_str())
             {
                 self.mutating_method_names.insert(method_name.clone());
             }
-        }
 
         Ok(())
     }
 
-    fn on_member_access(&mut self, span: Span, obj: &Expr, field: &str) -> Result<(), Self::Err> {
+    fn on_member_access(
+        &mut self,
+        id: ExprId,
+        span: Span,
+        obj: &Expr,
+        field: &str,
+    ) -> Result<(), Self::Err> {
+        // Sealed-struct field read: a *direct* ident receiver of known struct
+        // type. Direct-ident only, because `expr_root_name` digs through nested
+        // access (`self.items.push` → root `self`) and would mis-resolve `push`
+        // against the root's layout. Reads only annotate the slot when `field`
+        // is a real field — they never error, since `self.foo()` method/builtin
+        // calls reach this same node and a read cannot add a field anyway.
+        if let ExprKind::Ident(name) = &obj.kind
+            && let Some(type_name) = self.typed_bindings.get(name).cloned()
+            && self.struct_field_order.contains_key(&type_name)
+        {
+            self.annotate_field_slot(id, &type_name, field);
+            return Ok(());
+        }
+
         // Check if the object is a typed binding (e.g., body with body: CreateTodo)
-        if let Some(root) = Self::expr_root_name(obj) {
-            if let Some(type_name) = self.typed_bindings.get(root) {
-                if let Some(fields) = self.type_fields.get(type_name) {
-                    if !fields.contains(field) {
+        if let Some(root) = Self::expr_root_name(obj)
+            && let Some(type_name) = self.typed_bindings.get(root)
+                && let Some(fields) = self.type_fields.get(type_name)
+                    && !fields.contains(field) {
                         let available: Vec<&String> = fields.iter().collect();
                         return Err(sem_err(
                             span,
@@ -2949,9 +3156,6 @@ impl AstPass for Resolver {
                             ),
                         ));
                     }
-                }
-            }
-        }
         Ok(())
     }
 

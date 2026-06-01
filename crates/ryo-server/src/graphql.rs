@@ -9,7 +9,7 @@ use crate::query;
 pub const MAX_BATCH_SIZE: usize = 25;
 
 /// Maximum bytes accepted for the GraphQL request body (POST).
-pub const MAX_BODY_BYTES: usize = 1 * 1024 * 1024; // 1 MiB
+pub const MAX_BODY_BYTES: usize = 1024 * 1024; // 1 MiB
 
 /// Maximum length of a `query` query-string parameter (GET).
 pub const MAX_GET_QUERY_BYTES: usize = 8 * 1024; // 8 KiB
@@ -404,8 +404,8 @@ fn parse_get_request(
         .map(str::to_string);
 
     let variables_raw = params.get("variables").map(String::as_str);
-    if let Some(v) = variables_raw {
-        if let Some(max_variables) = limits.max_get_variables_bytes
+    if let Some(v) = variables_raw
+        && let Some(max_variables) = limits.max_get_variables_bytes
             && v.len() > max_variables
         {
             return Err(GraphqlHttpError::payload_too_large(format!(
@@ -413,7 +413,6 @@ fn parse_get_request(
                 max_variables
             )));
         }
-    }
     let variables = parse_variables_from_query_param(variables_raw, limits)?;
 
     Ok(vec![GraphqlHttpRequest {

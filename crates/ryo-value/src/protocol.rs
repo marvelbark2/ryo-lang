@@ -245,8 +245,10 @@ impl MailMethod {
 
 /// SMTP encryption mode stored in `SmtpConfig`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Default)]
 pub enum MailEncryption {
     /// STARTTLS — the default (`"tls"` or `"starttls"`).
+    #[default]
     Tls,
     /// Implicit TLS on port 465 (`"ssl"`).
     Ssl,
@@ -269,16 +271,13 @@ impl MailEncryption {
     }
 }
 
-impl Default for MailEncryption {
-    fn default() -> Self {
-        Self::Tls
-    }
-}
 
 /// Mail transport backend stored in `MailClientConfig`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Default)]
 pub enum MailTransport {
     /// Real SMTP send via lettre.
+    #[default]
     Smtp,
     /// In-memory store — for tests.
     Memory,
@@ -301,11 +300,6 @@ impl MailTransport {
     }
 }
 
-impl Default for MailTransport {
-    fn default() -> Self {
-        Self::Smtp
-    }
-}
 
 // ── File ──────────────────────────────────────────────────────────────────────
 

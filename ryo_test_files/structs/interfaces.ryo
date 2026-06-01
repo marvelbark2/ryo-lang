@@ -1,27 +1,27 @@
-interface Logger { write(msg) }
-interface Json   { to_json() }
-interface Auth   { has_permission(p) }
+interface Logger { write(msg: any): any }
+interface Json   { to_json(): any }
+interface Auth   { has_permission(p: any): any }
 
-interface Stream { emitting(val) }
+interface Stream { emitting(val: any): any }
 
 struct User: Logger, Json, Auth, Stream {
     id: num,
     username: str
 }
 
-fn (self: User) write(msg) { 
+fn (self: User) write(msg: any): any { 
     print($"USER_{self.id}: {msg}") 
 }
 
-fn (self: User) to_json() { 
+fn (self: User) to_json(): any { 
     return json({ id: self.id }) 
 }
 
-fn (self: User) has_permission(p) { 
+fn (self: User) has_permission(p: any): any { 
     return self.id == 1 && p == "view_user"
 }
 
-fn (self: User) emitting(val) {
+fn (self: User) emitting(val: any): any {
     print($"Stream emitted value: {val}")
 }
 

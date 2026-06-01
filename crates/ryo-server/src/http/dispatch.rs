@@ -274,8 +274,8 @@ pub async fn handle_fast(
     #[cfg(feature = "profiling")]
     let _pt_route_lookup = std::time::Instant::now();
 
-    if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS) {
-        if let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
+    if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS)
+        && let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
             #[cfg(feature = "trace")]
             eprintln!(
                 "[TRACE][BUILT ] prebuilt cache hit: {} {}",
@@ -290,7 +290,7 @@ pub async fn handle_fast(
                     .filter_map(|v| v.to_str().ok())
                     .flat_map(|s| s.split(';'))
                     .any(|pair| {
-                        pair.trim().split_once('=').map_or(false, |(k, _)| {
+                        pair.trim().split_once('=').is_some_and(|(k, _)| {
                             k.trim() == ctx.server_config.csrf.cookie_name
                         })
                     })
@@ -334,7 +334,6 @@ pub async fn handle_fast(
 
             return response;
         }
-    }
 
     let request_host = parts
         .headers
@@ -437,7 +436,7 @@ pub async fn handle_fast(
             .filter_map(|v| v.to_str().ok())
             .flat_map(|s| s.split(';'))
             .any(|pair| {
-                pair.trim().split_once('=').map_or(false, |(k, _)| {
+                pair.trim().split_once('=').is_some_and(|(k, _)| {
                     k.trim() == ctx.server_config.csrf.cookie_name
                 })
             })
@@ -578,7 +577,7 @@ pub async fn handle_fast(
     #[cfg(feature = "profiling")]
     let _pt_body_collect = std::time::Instant::now();
 
-    let route_uses_body = matched_route.as_ref().map_or(true, |rm| rm.route.uses_body);
+    let route_uses_body = matched_route.as_ref().is_none_or(|rm| rm.route.uses_body);
     let body_bytes = if !route_uses_body && !csrf_needs_body_check {
         drop(body);
         Bytes::new()
@@ -1011,11 +1010,7 @@ pub async fn handle_fast(
     if csrf_needs_body_check {
         let body_form_token = if let Some(map) = body_value.as_map() {
             if let Some(value) = map.get("__csrf") {
-                if let Some(token) = value.as_str_val() {
-                    Some(token.to_string())
-                } else {
-                    None
-                }
+                value.as_str_val().map(|token| token.to_string())
             } else {
                 None
             }
@@ -1117,7 +1112,7 @@ pub async fn handle_fast(
             if inc.mode != "webhook" {
                 continue;
             }
-            let webhook_path = inc.path.as_deref().unwrap_or_else(|| "").to_string();
+            let webhook_path = inc.path.as_deref().unwrap_or("").to_string();
             let effective_path = if webhook_path.is_empty() {
                 format!("/_mail/{}", inc.source)
             } else {
@@ -1254,8 +1249,8 @@ pub async fn handle_fast(
     }
 
     {
-        if let Some(rm) = matched_route.as_ref() {
-            if rm.route.sse {
+        if let Some(rm) = matched_route.as_ref()
+            && rm.route.sse {
                 #[cfg(feature = "trace")]
                 eprintln!("[TRACE][SSE   ] {} {} → SSE route", method_h.as_str(), path);
                 let mut resp = handle_sse(
@@ -1286,7 +1281,6 @@ pub async fn handle_fast(
                 maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
                 return resp;
             }
-        }
     }
 
     if ctx.has_deferred_html {

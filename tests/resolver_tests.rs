@@ -20,7 +20,7 @@ fn resolve(src: &str) -> Result<(Program, Resolver), ryo::core::error::SemanticE
 }
 
 fn resolve_ok(src: &str) -> (Program, Resolver) {
-    resolve(src).expect(&format!("Resolve failed for: {}", src))
+    resolve(src).unwrap_or_else(|_| panic!("Resolve failed for: {}", src))
 }
 
 fn resolve_err(src: &str) -> ryo::core::error::SemanticError {

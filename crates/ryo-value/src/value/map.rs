@@ -520,22 +520,18 @@ pub(crate) fn recycle_ryo_map(ryo_map: &mut RyoMap) {
             MAP_POOL.with(|pool| {
                 if let Ok(mut p) = pool.try_borrow_mut()
                     && p.len() < MAX_MAP_POOL
-                {
-                    if let RyoMap::Large(m) = std::mem::take(ryo_map) {
+                    && let RyoMap::Large(m) = std::mem::take(ryo_map) {
                         p.push(m);
                     }
-                }
             });
         }
         RyoMap::Small(_) => {
             SMALL_VEC_POOL.with(|pool| {
                 if let Ok(mut p) = pool.try_borrow_mut()
                     && p.len() < MAX_SMALL_VEC_POOL
-                {
-                    if let RyoMap::Small(v) = std::mem::take(ryo_map) {
+                    && let RyoMap::Small(v) = std::mem::take(ryo_map) {
                         p.push(v);
                     }
-                }
             });
         }
     }

@@ -1293,8 +1293,8 @@ async fn get_worker_prepared(
             guard.0 = generation;
             return Step::NeedConnect;
         }
-        if let Some(entry) = guard.1.get(&svc.name) {
-            if !entry.client.is_closed() {
+        if let Some(entry) = guard.1.get(&svc.name)
+            && !entry.client.is_closed() {
                 if let Some(cached) = entry.stmts.get(sql) {
                     return Step::Hit(
                         Arc::clone(&entry.client),
@@ -1304,7 +1304,6 @@ async fn get_worker_prepared(
                 }
                 return Step::NeedPrepare(Arc::clone(&entry.client));
             }
-        }
         Step::NeedConnect
     });
 

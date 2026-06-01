@@ -24,7 +24,7 @@ use memchr::{memchr, memchr_iter, memmem};
 pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Result<Value, String> {
     match receiver.kind() {
         ValueKind::Bytes(b) => match BytesMethod::from_name(method_name) {
-            Some(m) => exec_bytes(receiver, &b, m, args),
+            Some(m) => exec_bytes(receiver, b, m, args),
             None => Err(format!("No method '{method_name}' on Bytes")),
         },
 
@@ -46,8 +46,8 @@ pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Resul
         ValueKind::List(_) => {
             // mutating path first
             if let Some(m) = ListMethod::from_name(method_name) {
-                if m.is_mutating() {
-                    if let Some(check) = receiver.as_list_mut_checked() {
+                if m.is_mutating()
+                    && let Some(check) = receiver.as_list_mut_checked() {
                         return match check {
                             Ok(mut list) => {
                                 let result = exec_list_mut(&mut list, m, args);
@@ -62,7 +62,6 @@ pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Resul
                             )),
                         };
                     }
-                }
                 // read-only path
                 let list = receiver.as_list().unwrap();
                 return exec_list(&list, m, args);
@@ -73,8 +72,8 @@ pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Resul
         ValueKind::Map(_) => {
             // mutating path first
             if let Some(m) = MapMethod::from_name(method_name) {
-                if m.is_mutating() {
-                    if let Some(check) = receiver.as_map_mut_checked() {
+                if m.is_mutating()
+                    && let Some(check) = receiver.as_map_mut_checked() {
                         return match check {
                             Ok(mut map) => {
                                 let result = exec_map_mut(&mut map, m, args);
@@ -89,7 +88,6 @@ pub fn call_method(receiver: &Value, method_name: &str, args: &[Value]) -> Resul
                             )),
                         };
                     }
-                }
                 // read-only path
                 let map = receiver.as_map().unwrap();
                 return exec_map(&map, m, args);
@@ -497,7 +495,7 @@ fn exec_bytes(
         BytesMethod::ToB64Url => Ok(Value::str(general_purpose::URL_SAFE_NO_PAD.encode(b))),
 
         BytesMethod::ToStr => {
-            let start = if let Some(arg) = args.get(0) {
+            let start = if let Some(arg) = args.first() {
                 require_usize(m.name(), arg)?.min(b.len())
             } else {
                 0
@@ -626,7 +624,7 @@ fn exec_bytes(
         }
         BytesMethod::ToInt => {
             let len = b.len();
-            let start = if let Some(arg) = args.get(0) {
+            let start = if let Some(arg) = args.first() {
                 require_usize(m.name(), arg)?.min(len)
             } else {
                 0
@@ -666,7 +664,7 @@ fn exec_bytes(
 
         BytesMethod::ToFloat => {
             let len = b.len();
-            let start = if let Some(arg) = args.get(0) {
+            let start = if let Some(arg) = args.first() {
                 require_usize(m.name(), arg)?.min(len)
             } else {
                 0
@@ -1003,7 +1001,7 @@ pub fn to_fixed_decimal(bytes: &[u8], start: usize, end: usize, scale: u32) -> O
     let mut neg = false;
 
     // sign
-    match buf.get(0)? {
+    match buf.first()? {
         b'-' => {
             neg = true;
             i = 1;

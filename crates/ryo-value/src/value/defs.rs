@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use crate::env::Env;
 use ryo_compiler::ast::Block;
 
-use super::{GcCell, Response, RyoBytes, RyoMap, Value, map};
+use super::{FieldStore, GcCell, Response, RyoBytes, RyoMap, Value, map};
 
 /// Shared reference-counted string, used as map keys.
 pub type RcStr = Arc<str>;
@@ -106,8 +106,15 @@ impl UploadData {
 }
 
 // Heap object behind a single Arc<Heap>
-
+//
+// `#[repr(u8)]` (roadmap #3, Move 3b — inline IR): guarantees a readable u8
+// discriminant at offset 0 and a deterministic `repr(C)`-style payload layout, so
+// the JIT can inline struct field loads behind a discriminant guard. The exact
+// payload offsets are *measured* at runtime by `probe_struct_abi()` (same binary
+// as the JIT), never hardcoded. Changing/reordering variants is safe — the probe
+// + the layout self-check test track it.
 #[derive(Debug)]
+#[repr(u8)]
 pub enum Heap {
     Str(String),
     Bytes(RyoBytes),
@@ -154,7 +161,11 @@ impl Drop for Heap {
     fn drop(&mut self) {
         match self {
             Heap::Map(cell) => map::recycle_ryo_map(cell.get_mut()),
-            Heap::StructInstance(si) => map::recycle_ryo_map(si.fields.get_mut()),
+            Heap::StructInstance(si) => {
+                if let FieldStore::Map(m) = si.fields.get_mut() {
+                    map::recycle_ryo_map(m);
+                }
+            }
             Heap::List(cell) => cell.get_mut().clear(),
             Heap::Resource(r) => r.fields.get_mut().clear(),
             _ => {}
@@ -253,8 +264,8 @@ impl Heap {
 /// A struct instance: type name + mutable fields.
 #[derive(Debug)]
 pub struct StructInstance {
-    pub type_name: String,
-    pub fields: GcCell<RyoMap>,
+    pub type_name: RcStr,
+    pub fields: GcCell<FieldStore>,
 }
 
 impl Clone for StructInstance {

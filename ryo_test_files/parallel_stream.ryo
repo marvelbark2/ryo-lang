@@ -1,87 +1,101 @@
 server {
   get "/process" {
-      let items = [1, 2, 3, 4, 5]
+    let items = [1, 2, 3, 4, 5]
 
     let results = parallel(items, limit: 3, keep_order: false) { item =>
-          emit { id: item, status: "processing" }
-          emit { id: item, result: item * 2 }
-      }
+      emit { id: item, status: "processing" }
+      emit { id: item, result: item * 2 }
+    }
 
-      return json(results)
+    return json(results)
   }
 
   get "/ordered" {
-      let items = [10, 20, 30]
+    let items = [10, 20, 30]
 
     // keep_order defaults to true -> results keep source order
-      let results = parallel(items, limit: 2) { item =>
-          emit { value: item, squared: item * item }
-      }
+    let results = parallel(items, limit: 2) { item =>
+      emit { value: item, squared: item * item }
+    }
 
-      return json(results)
+    return json(results)
   }
 
   get "/filtered" {
-      let items = [1, 2, 3, 4, 5, 6, 7, 8]
+    let items = [1, 2, 3, 4, 5, 6, 7, 8]
 
-      // Workers can conditionally emit — items that don't match simply emit nothing
+    // Workers can conditionally emit — items that don't match simply emit nothing
     let evens = parallel(items, limit: 4, keep_order: false) { item =>
-          if item % 2 == 0 {
-              emit { even: item }
-          }
+      if item % 2 == 0 {
+        emit { even: item }
       }
+    }
 
-      return json(evens)
+    return json(evens)
   }
 
-    // Faster items should arrive first when keep_order = false.
+  // Faster items should arrive first when keep_order = false.
   // Expected rough output order by id: 2 (100ms), 3 (200ms), 1 (500ms)
   get "/timing-unordered" {
-      let items = [
-          { id: 1, delay: 500 },
-          { id: 2, delay: 100 },
-          { id: 3, delay: 200 }
-      ]
+    let items = [
+      { id: 1, delay: 500 },
+      { id: 2, delay: 100 },
+      { id: 3, delay: 200 }
+    ]
 
-      let out = parallel(items, limit: 3, keep_order: false) { item =>
-          sleep(item.delay)
-          emit { id: item.id, delay: item.delay, done: true }
-      }
+    let out = parallel(items, limit: 3, keep_order: false) { item =>
+      sleep(item.delay)
+      emit { id: item.id, delay: item.delay, done: true }
+    }
 
-      return json(out)
+    return json(out)
+  }
+
+  get "/large_parallel" {
+    let limit = 10_000
+    let items = range(0, limit)
+
+    let x = 0
+
+    parallel(items) { item =>
+      x = x + 1
+    }
+
+    return json({ processed: limit })
   }
 
   // Same delays as above, but ordered output should follow input order.
   // Expected output order by id: 1, 2, 3
   get "/timing-ordered" {
-      let items = [
-          { id: 1, delay: 500 },
-          { id: 2, delay: 100 },
-          { id: 3, delay: 200 }
-      ]
+    let items = [
+      { id: 1, delay: 500 },
+      { id: 2, delay: 100 },
+      { id: 3, delay: 200 }
+    ]
 
     let out = parallel(items, limit: 3, keep_order: true) { item =>
-          sleep(item.delay)
-          emit { id: item.id, delay: item.delay, done: true }
-      }
+      sleep(item.delay)
+      emit { id: item.id, delay: item.delay, done: true }
+    }
 
-      return json(out)
+    return json(out)
   }
+
 
   // Control case: limit: 1 behaves like serial execution.
   // Expected output order by id: 1, 2, 3
   get "/timing-serial" {
-      let items = [
-          { id: 1, delay: 250 },
-          { id: 2, delay: 150 },
-          { id: 3, delay: 50 }
-      ]
+    let items = [
+      { id: 1, delay: 250 },
+      { id: 2, delay: 150 },
+      { id: 3, delay: 50 }
+    ]
 
     let out = parallel(items, limit: 1, keep_order: true) { item =>
-          sleep(item.delay)
-          emit { id: item.id, delay: item.delay, done: true }
-      }
+      sleep(item.delay)
+      emit { id: item.id, delay: item.delay, done: true }
+    }
 
-      return json(out)
+    return json(out)
   }
 }

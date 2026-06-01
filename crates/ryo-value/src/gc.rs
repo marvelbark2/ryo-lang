@@ -36,8 +36,8 @@ use super::value::Heap;
 // recently allocated containers.  No cross-thread mutex contention.
 #[cfg(not(feature = "no-gc"))]
 thread_local! {
-    static GEN0: RefCell<Vec<Weak<Heap>>> = RefCell::new(Vec::new());
-    static GEN1: RefCell<Vec<Weak<Heap>>> = RefCell::new(Vec::new());
+    static GEN0: RefCell<Vec<Weak<Heap>>> = const { RefCell::new(Vec::new()) };
+    static GEN1: RefCell<Vec<Weak<Heap>>> = const { RefCell::new(Vec::new()) };
     static LOCAL_ALLOCS: RefCell<usize> = const { RefCell::new(0) };
     static LOCAL_MINOR_COUNT: RefCell<usize> = const { RefCell::new(0) };
 }
@@ -94,7 +94,7 @@ pub fn collect_if_needed() -> usize {
         *m += 1;
         v
     });
-    if minor % MAJOR_FREQ == 0 {
+    if minor.is_multiple_of(MAJOR_FREQ) {
         collect_major()
     } else {
         collect_minor()
@@ -201,7 +201,7 @@ struct GcScratch {
 
 #[cfg(not(feature = "no-gc"))]
 thread_local! {
-    static GC_SCRATCH: RefCell<GcScratch> = RefCell::new(GcScratch {
+    static GC_SCRATCH: RefCell<GcScratch> = const { RefCell::new(GcScratch {
         live: Vec::new(),
         ptr_idx: Vec::new(),
         unique_indices: Vec::new(),
@@ -209,7 +209,7 @@ thread_local! {
         reachable: Vec::new(),
         stack: Vec::new(),
         survivors: Vec::new(),
-    });
+    }) };
 }
 
 // ── shared collection core ──────────────────────────────────────────

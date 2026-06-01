@@ -181,12 +181,12 @@ fn my_to_ryo(mv: MyValue) -> Value {
             Ok(s) => Value::str(&s),
             Err(e) => Value::bytes(e.into_bytes()),
         },
-        MyValue::Date(year, mon, day, hr, min, sec, micro) => Value::str(&format!(
+        MyValue::Date(year, mon, day, hr, min, sec, micro) => Value::str(format!(
             "{year:04}-{mon:02}-{day:02} {hr:02}:{min:02}:{sec:02}.{micro:06}"
         )),
         MyValue::Time(neg, days, hr, min, sec, micro) => {
             let sign = if neg { "-" } else { "" };
-            Value::str(&format!(
+            Value::str(format!(
                 "{sign}{days}d {hr:02}:{min:02}:{sec:02}.{micro:06}"
             ))
         }
@@ -562,12 +562,7 @@ pub async fn mytx_rollback(res: &ResourceDef) -> Result<Value, String> {
 // ── Low-level builtin dispatcher (parallel to __pg_*) ─────────
 
 pub async fn call(name: &str) -> Option<Result<Value, String>> {
-    match name {
-        // No low-level builtins are wired yet; the high-level config API
-        // covers all `database.*` calls. Reserved for parity with `__pg_*`
-        // and future direct-handle use.
-        _ => Some(Err(format!("Unknown mysql builtin: {name}"))),
-    }
+    Some(Err(format!("Unknown mysql builtin: {name}")))
 }
 
 // ── Tests ──────────────────────────────────────────────────────

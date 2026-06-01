@@ -1675,11 +1675,10 @@ struct TxHandle {
 
 impl Drop for TxHandle {
     fn drop(&mut self) {
-        if !self.committed {
-            if let Ok(c) = self.conn.lock() {
+        if !self.committed
+            && let Ok(c) = self.conn.lock() {
                 let _ = c.execute("ROLLBACK");
             }
-        }
     }
 }
 

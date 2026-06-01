@@ -233,11 +233,10 @@ async fn build_prebuilt_responses(
         let content_length = hyper::header::HeaderValue::from(body.len());
         let mut server = hyper::header::HeaderValue::from_static("ryo");
         let mut extra_headers = Vec::new();
-        if let Some(loc) = imm.location {
-            if let Ok(hv) = hyper::header::HeaderValue::from_str(&loc) {
+        if let Some(loc) = imm.location
+            && let Ok(hv) = hyper::header::HeaderValue::from_str(&loc) {
                 extra_headers.push((hyper::header::LOCATION, hv));
             }
-        }
         for (name, value) in response_headers {
             if let (Ok(header_name), Ok(header_value)) = (
                 hyper::header::HeaderName::from_bytes(name.as_bytes()),
@@ -653,8 +652,8 @@ pub async fn serve(
                 // Rollback: stop already-started resources in reverse order.
                 for (rname, rval) in resource_values.iter().rev() {
                     // Find the matching ResourceDecl to get the stop block.
-                    if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-                        if let Some(ref stop_block) = rdecl.stop {
+                    if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
+                        && let Some(ref stop_block) = rdecl.stop {
                             let mut stop_exec = Executor::new_fast(
                                 funcs.clone(),
                                 flat_res.clone(),
@@ -669,7 +668,6 @@ pub async fn serve(
                                 );
                             }
                         }
-                    }
                 }
                 std::process::exit(1);
             }
@@ -689,8 +687,8 @@ pub async fn serve(
             eprintln!("[lifecycle] FATAL: on start handler failed: {}", e);
             // Tear down resources in reverse order.
             for (rname, rval) in resource_values.iter().rev() {
-                if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-                    if let Some(ref stop_block) = rdecl.stop {
+                if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
+                    && let Some(ref stop_block) = rdecl.stop {
                         let mut stop_exec =
                             Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
                         stop_exec.define_module_bindings(&program.module_bindings);
@@ -702,7 +700,6 @@ pub async fn serve(
                             );
                         }
                     }
-                }
             }
             std::process::exit(1);
         }
@@ -787,7 +784,7 @@ pub async fn serve(
     for (method, path, response) in startup_prebuilt {
         if !prebuilt_responses
             .iter()
-            .any(|(cached_method, cached_path, _)| cached_method == &method && cached_path == &path)
+            .any(|(cached_method, cached_path, _)| cached_method == method && cached_path == &path)
         {
             prebuilt_responses.push((method, path, response));
         }
@@ -1146,12 +1143,9 @@ pub async fn serve(
                 .name("ryo-acceptor".into())
                 .spawn(move || {
                     loop {
-                        match blocking_listener.accept() {
-                            Ok((stream, addr)) => {
-                                let _ = stream.set_nonblocking(true);
-                                let _ = acceptor_tx.try_send((stream, addr));
-                            }
-                            Err(_) => {}
+                        if let Ok((stream, addr)) = blocking_listener.accept() {
+                            let _ = stream.set_nonblocking(true);
+                            let _ = acceptor_tx.try_send((stream, addr));
                         }
                     }
                 })
@@ -1181,13 +1175,10 @@ pub async fn serve(
                 .spawn(move || {
                     let mut next = 0usize;
                     loop {
-                        match blocking_listener.accept() {
-                            Ok((stream, addr)) => {
-                                let _ = stream.set_nonblocking(true);
-                                let _ = senders[next].try_send((stream, addr));
-                                next = (next + 1) % n;
-                            }
-                            Err(_) => {}
+                        if let Ok((stream, addr)) = blocking_listener.accept() {
+                            let _ = stream.set_nonblocking(true);
+                            let _ = senders[next].try_send((stream, addr));
+                            next = (next + 1) % n;
                         }
                     }
                 })
@@ -1266,7 +1257,7 @@ pub async fn serve(
         if let Some(ref param_name) = handler.param {
             // Build info object: { addr, workers, pid }
             let mut info_map: HashMap<ryo_value::value::RcStr, Value> = HashMap::new();
-            info_map.insert(Arc::from("addr"), Value::str(&addr.to_string()));
+            info_map.insert(Arc::from("addr"), Value::str(addr.to_string()));
             info_map.insert(Arc::from("workers"), Value::number(num_workers as f64));
             info_map.insert(Arc::from("pid"), Value::number(std::process::id() as f64));
             listen_exec.env_set(param_name, Value::map(info_map));
@@ -1526,8 +1517,8 @@ pub async fn serve(
                                         // Checked FIRST: skips extensions insert, rate-limiter,
                                         // and full handler. Pre-built HeaderMap clone replaces
                                         // per-header construction. No Box allocation.
-                                        if ctx.prebuilt_bypass {
-                                            if let Some(cached) = ctx.find_prebuilt(req.method(), req.uri().path()) {
+                                        if ctx.prebuilt_bypass
+                                            && let Some(cached) = ctx.find_prebuilt(req.method(), req.uri().path()) {
                                                 #[cfg(feature = "trace")]
                                                 eprintln!("[TRACE][BUILT ] service_fn prebuilt hit: {} {}", req.method().as_str(), req.uri().path());
                                                 let mut resp = Response::new(
@@ -1551,7 +1542,6 @@ pub async fn serve(
                                                 }
                                                 return Ok::<_, Infallible>(resp);
                                             }
-                                        }
 
                                         // ── Slow path: full request processing ──
                                         let mut req = req;
@@ -1808,8 +1798,8 @@ pub async fn serve(
 
     // ── Lifecycle: resource stop blocks (reverse declaration order) ──
     for (rname, rval) in ctx.resource_values.iter().rev() {
-        if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname) {
-            if let Some(ref stop_block) = rdecl.stop {
+        if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
+            && let Some(ref stop_block) = rdecl.stop {
                 let mut stop_exec = Executor::new_fast(
                     ctx.funcs.clone(),
                     ctx.resolutions.clone(),
@@ -1826,7 +1816,6 @@ pub async fn serve(
                     eprintln!("[lifecycle] resource '{}' stopped", rname);
                 }
             }
-        }
     }
 
     // ── Lifecycle: config cleanup (auto-closure) ─────────────────────

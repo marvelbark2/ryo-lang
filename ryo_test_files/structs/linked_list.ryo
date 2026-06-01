@@ -10,7 +10,7 @@ struct LinkedList {
 
 
 
-fn (self: LinkedList) add_first(value: num) {
+fn (self: LinkedList) add_first(value: num): any {
   let current_first_node = self.first
   let first_node = Node {
     value: value,
@@ -24,7 +24,7 @@ fn (self: LinkedList) add_first(value: num) {
   }
 }
 
-fn (self: LinkedList) add_last(value: num) {
+fn (self: LinkedList) add_last(value: num): any {
   let last_node = Node {
     value: value,
     next: null
@@ -40,7 +40,7 @@ fn (self: LinkedList) add_last(value: num) {
   self.last = last_node
 }
 
-fn (self: LinkedList) to_stream() {
+fn (self: LinkedList) to_stream(): any {
   stream {
     let current = self.first
     let i = 0
@@ -55,14 +55,14 @@ fn (self: LinkedList) to_stream() {
   }
 }
 
-fn (self: LinkedList) index_of(val: num) {
+fn (self: LinkedList) index_of(val: num): any {
   let stream_list = self.to_stream()
 
   let result = stream_list |> filter(item => item.value == val) |> take(1)
   return result[0]?.index ?? -1
 }
 
-fn (self: LinkedList) contains(val: num) {
+fn (self: LinkedList) contains(val: num): any {
   let stream_list = self.to_stream()
   let filtered = stream_list |> exists(item => item.value == val)
   return filtered

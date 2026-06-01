@@ -111,6 +111,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
                 &mut parallel_groups,
                 &mut compiled_queries,
                 false, // AOT keeps the blocking DB path (no server resume loop)
+                &funcs.struct_defs,
             ) {
                 Ok(()) => {}
                 Err(JitError::Unsupported(_)) => {
@@ -151,6 +152,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             &mut parallel_groups,
             &mut compiled_queries,
             false, // AOT keeps the blocking DB path (no server resume loop)
+            &funcs.struct_defs,
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {

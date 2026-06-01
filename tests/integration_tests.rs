@@ -843,11 +843,11 @@ fn all_http_methods_compile() {
             r#"server {{ {} "/test" {{ return text("ok") }} }}"#,
             method_kw
         );
-        let tokens = lex_all(&src).expect(&format!("Lex failed for {}", method_kw));
+        let tokens = lex_all(&src).unwrap_or_else(|_| panic!("Lex failed for {}", method_kw));
         let mut parser = Parser::new(tokens);
         let program = parser
             .parse_program()
-            .expect(&format!("Parse failed for {}", method_kw));
+            .unwrap_or_else(|_| panic!("Parse failed for {}", method_kw));
         assert_eq!(program.server.routes.len(), 1);
     }
 }
@@ -866,7 +866,7 @@ fn all_http_methods_execute() {
     for (ryo_kw, http_method) in &methods {
         let src = format!(r#"server {{ {} "/test" {{ return text("ok") }} }}"#, ryo_kw);
         let result = exec_route(&src, http_method, "/test", None)
-            .expect(&format!("Failed to execute {} route", http_method));
+            .unwrap_or_else(|_| panic!("Failed to execute {} route", http_method));
 
         let r = result.as_response().unwrap_or_else(|| {
             panic!(

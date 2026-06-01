@@ -49,14 +49,12 @@ pub fn apply_request_id_header(
 ) {
     if request_id.enabled
         && let Some(req_id) = req_id
-    {
-        if let (Some(name), Ok(value)) = (
+        && let (Some(name), Ok(value)) = (
             request_id_header_name_cached(request_id),
             hyper::header::HeaderValue::from_str(req_id),
         ) {
             response.headers_mut().insert(name, value);
         }
-    }
 }
 
 pub fn append_vary_header(response: &mut Response<HttpBody>, value: &str) {

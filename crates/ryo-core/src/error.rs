@@ -51,4 +51,9 @@ pub enum SemanticErrorCode {
     EmitOutsideSse,
     /// A throwable operation can escape without an enclosing `catch`.
     UncaughtThrowable,
+    /// A `StructInit` omits a field declared on a sealed struct type.
+    MissingStructField,
+    /// A `parallel(source){…}` stream mismatches emit and assignment: it either
+    /// emits but discards the result, or is assigned but never emits.
+    InvalidParallelStream,
 }

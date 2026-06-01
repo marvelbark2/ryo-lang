@@ -41,7 +41,7 @@ pub fn check_type(
         TypeAnnotation::Type(_) => val.as_map().is_some(),
         TypeAnnotation::Struct(expected_name) => {
             if let Some(inst) = val.as_struct_instance() {
-                inst.type_name == *expected_name
+                inst.type_name.as_ref() == expected_name.as_str()
             } else {
                 false
             }

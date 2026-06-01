@@ -31,8 +31,8 @@ fn inst(type_name: &str, pairs: &[(&str, Value)]) -> Value {
         fields.insert_new(Arc::<str>::from(*k), v.clone());
     }
     Value::struct_instance(StructInstance {
-        type_name: type_name.to_string(),
-        fields: GcCell::new(fields),
+        type_name: type_name.into(),
+        fields: GcCell::new(fields.into()),
     })
 }
 

@@ -113,27 +113,27 @@ fn sleep(duration) {
 
 // ── Methods on DateTime ──────────────────────────────────────
 
-fn (self: DateTime) to_iso() {
+fn (self: DateTime) to_iso(): any {
     return __time_to_iso(self)
 }
 
-fn (self: DateTime) format(format_str) {
+fn (self: DateTime) format(format_str: any): any {
     return __time_format(self, format_str)
 }
 
-fn (self: DateTime) unix() {
+fn (self: DateTime) unix(): any {
     return __time_unix(self)
 }
 
-fn (self: DateTime) unix_milli() {
+fn (self: DateTime) unix_milli(): any {
     return __time_unix_milli(self)
 }
 
-fn (self: DateTime) unix_nano() {
+fn (self: DateTime) unix_nano(): any {
     return __time_unix_nano(self)
 }
 
-fn (self: DateTime) add(duration) {
+fn (self: DateTime) add(duration: any): any {
     let raw = __time_add(self, duration)
     return DateTime {
         year: raw.year,
@@ -146,30 +146,30 @@ fn (self: DateTime) add(duration) {
     }
 }
 
-fn (self: DateTime) sub(other) {
+fn (self: DateTime) sub(other: any): any {
     return __time_diff_in_ns(self, other)
 }
 
-fn (self: DateTime) before(other) {
+fn (self: DateTime) before(other: any): any {
     return __time_diff_in_ns(self, other) < 0
 }
 
-fn (self: DateTime) after(other) {
+fn (self: DateTime) after(other: any): any {
     return __time_diff_in_ns(self, other) > 0
 }
 
-fn (self: DateTime) equal(other) {
+fn (self: DateTime) equal(other: any): any {
     return __time_diff_in_ns(self, other) == 0
 }
 
-fn (self: DateTime) weekday() {
+fn (self: DateTime) weekday(): any {
     return __time_weekday(self)
 }
 
-fn (self: DateTime) year_day() {
+fn (self: DateTime) year_day(): any {
     return __time_year_day(self)
 }
 
-fn (self: DateTime) is_zero() {
+fn (self: DateTime) is_zero(): any {
     return self.year == 0 && self.month == 0 && self.day == 0 && self.hour == 0 && self.minute == 0 && self.second == 0 && self.nanosecond == 0
 }

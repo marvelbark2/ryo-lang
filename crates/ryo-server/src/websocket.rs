@@ -1255,11 +1255,10 @@ async fn fire(
                 exec.env_set(n, param);
             }
             // Evaluate where guard (if present) before executing body
-            if let Some(ref guard_expr) = h_guard {
-                if !handle.block_on(exec.eval_guard(guard_expr)) {
+            if let Some(ref guard_expr) = h_guard
+                && !handle.block_on(exec.eval_guard(guard_expr)) {
                     return Ok(Vec::new()); // Guard failed — skip handler
                 }
-            }
             match handle.block_on(exec.execute_block_pub(&h_body)) {
                 Ok(_) => Ok(exec.take_ws_actions()),
                 Err(e) => Err(e),
@@ -1388,11 +1387,10 @@ async fn apply_actions(
     }
 
     // Single flush for all batched send/sendJson frames
-    if needs_flush {
-        if let Some(ref mut s) = sink {
+    if needs_flush
+        && let Some(ref mut s) = sink {
             let _ = s.flush().await;
         }
-    }
 }
 
 // ── Value builders ────────────────────────────────────────────

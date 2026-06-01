@@ -300,12 +300,11 @@ fn type_matches_list(content_type: &str, list: &[String]) -> bool {
             return true;
         }
         // Support wildcard: "image/*" matches "image/png"
-        if let Some(prefix) = pat.strip_suffix("/*") {
-            if ct_lower.starts_with(prefix) && ct_lower.as_bytes().get(prefix.len()) == Some(&b'/')
+        if let Some(prefix) = pat.strip_suffix("/*")
+            && ct_lower.starts_with(prefix) && ct_lower.as_bytes().get(prefix.len()) == Some(&b'/')
             {
                 return true;
             }
-        }
     }
     false
 }
@@ -525,9 +524,8 @@ fn extract_header_param(header_value: &str, param_name: &str) -> Option<String> 
     let value_start = start + search.len();
     let rest = &header_value[value_start..];
 
-    if rest.starts_with('"') {
+    if let Some(inner) = rest.strip_prefix('"') {
         // Quoted value
-        let inner = &rest[1..];
         let end = inner.find('"').unwrap_or(inner.len());
         Some(inner[..end].to_string())
     } else {
@@ -544,7 +542,7 @@ fn extract_header_param(header_value: &str, param_name: &str) -> Option<String> 
 /// - Empty → "unnamed".
 pub fn sanitize_filename(raw: &str) -> String {
     // Take basename only — strip directory components
-    let basename = raw.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(raw);
+    let basename = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
 
     // Remove null bytes and control characters
     let cleaned: String = basename

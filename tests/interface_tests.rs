@@ -19,7 +19,7 @@ fn parse(src: &str) -> Result<Program, ryo::core::error::ParseError> {
 }
 
 fn parse_ok(src: &str) -> Program {
-    parse(src).expect(&format!("Parse failed for: {src}"))
+    parse(src).unwrap_or_else(|_| panic!("Parse failed for: {src}"))
 }
 
 fn resolve(src: &str) -> Result<(Program, Resolver), ryo::core::error::SemanticError> {
@@ -33,7 +33,7 @@ fn resolve(src: &str) -> Result<(Program, Resolver), ryo::core::error::SemanticE
 }
 
 fn resolve_ok(src: &str) -> (Program, Resolver) {
-    resolve(src).expect(&format!("Resolve failed for: {src}"))
+    resolve(src).unwrap_or_else(|_| panic!("Resolve failed for: {src}"))
 }
 
 fn resolve_err(src: &str) -> ryo::core::error::SemanticError {
@@ -88,10 +88,35 @@ fn parse_interface_decl_basic() {
     assert_eq!(iface.name, "Logger");
     assert_eq!(iface.methods.len(), 2);
     assert_eq!(iface.methods[0].name, "write");
-    assert_eq!(iface.methods[0].params, vec!["msg".to_string()]);
+    assert_eq!(iface.methods[0].params.len(), 1);
+    assert_eq!(iface.methods[0].params[0].name, "msg");
     assert!(iface.methods[0].default_body.is_none());
     assert_eq!(iface.methods[1].name, "info");
     assert!(iface.methods[1].default_body.is_none());
+}
+
+#[test]
+fn typed_method_signatures_parse() {
+    // Increment 2: interface method params + return type, and struct method
+    // return type, all populate the AST (types still optional pre-enforcement).
+    let prog = parse_ok(
+        r#"
+        interface Priced { price(rate: num): num }
+        struct Order { subtotal: num }
+        fn (self: Order) total(rate: num): num { return self.subtotal * rate }
+        "#,
+    );
+
+    let im = &prog.interfaces[0].methods[0];
+    assert_eq!(im.name, "price");
+    assert_eq!(im.params[0].name, "rate");
+    assert_eq!(im.params[0].type_ann, Some(TypeAnnotation::Num));
+    assert_eq!(im.return_type, Some(TypeAnnotation::Num));
+
+    let sm = &prog.methods[0];
+    assert_eq!(sm.name, "total");
+    assert_eq!(sm.params[0].type_ann, Some(TypeAnnotation::Num));
+    assert_eq!(sm.return_type, Some(TypeAnnotation::Num));
 }
 
 #[test]
@@ -213,7 +238,7 @@ fn resolve_compliance_full_implementation() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { }
+        fn (self: User) write(msg: any): any { }
         server { }
     "#,
     );
@@ -229,7 +254,7 @@ fn resolve_compliance_with_default_method_injected() {
             info(msg) { self.write($"[INFO] {msg}") }
         }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { }
+        fn (self: User) write(msg: any): any { }
         server { }
     "#,
     );
@@ -252,8 +277,8 @@ fn resolve_compliance_two_interfaces_no_overlap() {
         interface Logger { write(msg) }
         interface Serializable { to_json() }
         struct User: Logger, Serializable { name: str }
-        fn (self: User) write(msg) { }
-        fn (self: User) to_json() { return "{}" }
+        fn (self: User) write(msg: any): any { }
+        fn (self: User) to_json(): any { return "{}" }
         server { }
     "#,
     );
@@ -300,7 +325,7 @@ fn resolve_error_missing_one_of_two_methods() {
         r#"
         interface Logger { write(msg) info(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { }
+        fn (self: User) write(msg: any): any { }
         server { }
     "#,
     );
@@ -318,7 +343,7 @@ fn resolve_error_arity_mismatch() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(a, b) { }
+        fn (self: User) write(a: any, b: any): any { }
         server { }
     "#,
     );
@@ -373,7 +398,7 @@ fn resolve_no_error_when_struct_resolves_ambiguous_method() {
         interface A { shared(x) }
         interface B { shared(x) }
         struct Foo: A, B { }
-        fn (self: Foo) shared(x) { }
+        fn (self: Foo) shared(x: any): any { }
         server { }
     "#,
     );
@@ -389,7 +414,7 @@ fn registry_knows_interface() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { }
+        fn (self: User) write(msg: any): any { }
         server { }
     "#,
     )
@@ -421,8 +446,8 @@ fn registry_knows_struct_implements() {
         interface Logger { write(msg) }
         interface Serializable { to_json() }
         struct User: Logger, Serializable { id: num }
-        fn (self: User) write(msg) { }
-        fn (self: User) to_json() { return "{}" }
+        fn (self: User) write(msg: any): any { }
+        fn (self: User) to_json(): any { return "{}" }
         server { }
     "#,
     )
@@ -449,7 +474,7 @@ fn exec_direct_method_call() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num, name: str }
-        fn (self: User) write(msg) { return msg }
+        fn (self: User) write(msg: any): any { return msg }
         server {
             get "/" {
                 let u = User { id: 1, name: "Alice" }
@@ -471,7 +496,7 @@ fn exec_injected_default_method() {
             info(msg) { return $"[INFO] {msg}" }
         }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { return msg }
+        fn (self: User) write(msg: any): any { return msg }
         server {
             get "/" {
                 let u = User { id: 1 }
@@ -490,7 +515,7 @@ fn exec_polymorphic_param_dispatch() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { return $"U:{msg}" }
+        fn (self: User) write(msg: any): any { return $"U:{msg}" }
         fn do_log(logger: Logger, msg) { return logger.write(msg) }
         server {
             get "/" {
@@ -510,7 +535,7 @@ fn exec_polymorphic_wrong_type_error() {
         r#"
         interface Logger { write(msg) }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { return msg }
+        fn (self: User) write(msg: any): any { return msg }
         struct Bot { name: str }
         fn do_log(logger: Logger, msg) { return logger.write(msg) }
         server {
@@ -537,7 +562,7 @@ fn exec_default_mixin_calls_concrete_write() {
             info(msg) { self.write($"[INFO] {msg}") }
         }
         struct User: Logger { id: num }
-        fn (self: User) write(msg) { return $"ID={self.id}:{msg}" }
+        fn (self: User) write(msg: any): any { return $"ID={self.id}:{msg}" }
         server {
             get "/" {
                 let u = User { id: 42 }
@@ -557,8 +582,8 @@ fn exec_struct_with_two_interfaces() {
         interface Logger { write(msg) }
         interface Serializable { to_str() }
         struct Record: Logger, Serializable { val: num }
-        fn (self: Record) write(msg) { return $"LOG:{msg}" }
-        fn (self: Record) to_str() { return $"Record({self.val})" }
+        fn (self: Record) write(msg: any): any { return $"LOG:{msg}" }
+        fn (self: Record) to_str(): any { return $"Record({self.val})" }
         server {
             get "/" {
                 let r = Record { val: 7 }

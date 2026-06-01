@@ -105,7 +105,7 @@ fn counter(name) {
 }
 
 // Increment a counter by 1 or a given amount.
-fn (self: Counter) inc(amount, labels) {
+fn (self: Counter) inc(amount: any, labels: any): any {
   if amount == null {
     return __telemetry_counter_inc(self.name, 1)
   }
@@ -134,7 +134,7 @@ fn histogram(name) {
 }
 
 // Record a value in the histogram.
-fn (self: Histogram) record(value, labels) {
+fn (self: Histogram) record(value: any, labels: any): any {
   if labels == null {
     return __telemetry_histogram_record(self.name, value)
   }
@@ -159,7 +159,7 @@ fn gauge(name) {
 }
 
 // Set the gauge to a specific value.
-fn (self: Gauge) set(value, labels) {
+fn (self: Gauge) set(value: any, labels: any): any {
   if labels == null {
     return __telemetry_gauge_set(self.name, value)
   }

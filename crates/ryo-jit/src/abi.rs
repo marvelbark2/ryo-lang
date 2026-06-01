@@ -415,6 +415,16 @@ pub fn drop_value_signature() -> ir::Signature {
     sig
 }
 
+/// `fn(bits: u64) -> u64` — clone a NaN-boxed Value (increment refcount if
+/// Arc-heap; no-op for numbers/arena), returning the same bits. Used by inline
+/// struct slot reads/writes to keep ownership balanced.
+pub fn clone_value_signature() -> ir::Signature {
+    let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    sig.params.push(AbiParam::new(types::I64)); // bits
+    sig.returns.push(AbiParam::new(types::I64)); // same bits
+    sig
+}
+
 /// `fn(ctx, query_id: u32, params_ptr: *const u64, nparams: u32) -> u64`
 /// Direct compiled-query execution — bypasses generic config dispatch.
 pub fn db_exec_compiled_signature(pointer_type: ir::Type) -> ir::Signature {

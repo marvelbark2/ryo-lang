@@ -104,7 +104,7 @@ async fn json_body_over_depth_cap_is_rejected() {
     for _ in 0..64 {
         payload.push_str("{\"a\":");
     }
-    payload.push_str("1");
+    payload.push('1');
     for _ in 0..64 {
         payload.push('}');
     }

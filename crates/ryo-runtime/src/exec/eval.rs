@@ -23,13 +23,11 @@ impl Executor {
             Str(s) => Some(Value::str(s.as_str())),
             Ident(_name) => {
                 let id: usize = expr.id.0 as usize;
-                if id < self.resolutions.len() {
-                    if let Some(VarRef::Local(slot)) = self.resolutions[id] {
-                        if let Some(frame) = self.frames.last() {
+                if id < self.resolutions.len()
+                    && let Some(VarRef::Local(slot)) = self.resolutions[id]
+                        && let Some(frame) = self.frames.last() {
                             return Some(self.locals_slab[frame.base + slot as usize].clone());
                         }
-                    }
-                }
                 None
             }
             // Binary op where both sides are also simple — avoids 2× Box<Future>.
@@ -585,11 +583,10 @@ impl Executor {
                             }
                         }
                         for (name, val) in evaled {
-                            if let Some(n) = name {
-                                if let Some(idx) = params.iter().position(|p| p == &n) {
+                            if let Some(n) = name
+                                && let Some(idx) = params.iter().position(|p| p == &n) {
                                     result[idx] = val;
                                 }
-                            }
                         }
                         // Trim trailing nulls that are beyond param count
                         result.truncate(params.len());
@@ -1098,6 +1095,40 @@ impl Executor {
             }
 
             StructInit(name, field_exprs) => {
+                let layout = self
+                    .funcs
+                    .get_struct_layout(name)
+                    .ok_or_else(|| RuntimeControl::Error(format!("Unknown struct '{}'", name)))?
+                    .clone();
+
+                // Fast path (#3): the provided fields are exactly the declared
+                // ones (any order) → build a slot-backed instance directly. The
+                // name check is static (no eval), so it's free.
+                let exact = field_exprs.len() == layout.len()
+                    && field_exprs
+                        .iter()
+                        .all(|(fname, _)| layout.slot_of(fname).is_some());
+
+                if exact {
+                    let mut vals: Box<[ryo_value::value::Value]> =
+                        (0..layout.len()).map(|_| Value::null()).collect();
+                    for (fname, fexpr) in field_exprs {
+                        let val = self.eval_expr(fexpr).await?;
+                        // safe: `exact` guarantees every name resolves to a slot
+                        if let Some(i) = layout.slot_of(fname) {
+                            vals[i] = val;
+                        }
+                    }
+                    return Ok(Value::struct_instance(StructInstance {
+                        type_name: name.as_str().into(),
+                        fields: ryo_value::value::GcCell::new(
+                            ryo_value::value::FieldStore::from_slots(layout, vals),
+                        ),
+                    }));
+                }
+
+                // Fallback: map-backed, preserving the original missing-field
+                // validation and tolerance of extra fields.
                 let struct_fields = self
                     .funcs
                     .get_struct_fields(name)
@@ -1110,7 +1141,6 @@ impl Executor {
                     fields.insert_new(Arc::<str>::from(field_name.as_str()), val);
                 }
 
-                // Validate all required fields are present
                 for sf in &struct_fields {
                     if fields.get(sf.as_str()).is_none() {
                         return Err(RuntimeControl::Error(format!(
@@ -1121,8 +1151,8 @@ impl Executor {
                 }
 
                 Ok(Value::struct_instance(StructInstance {
-                    type_name: name.clone(),
-                    fields: ryo_value::value::GcCell::new(fields),
+                    type_name: name.as_str().into(),
+                    fields: ryo_value::value::GcCell::new(fields.into()),
                 }))
             }
 
@@ -1261,7 +1291,7 @@ impl Executor {
                     name => {
                         // Check struct instance type name
                         if let Some(si) = val.as_struct_instance() {
-                            si.type_name == name
+                            si.type_name.as_ref() == name
                         } else if let Some(r) = val.as_resource() {
                             r.kind.as_str() == name
                         } else {

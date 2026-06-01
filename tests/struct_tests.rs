@@ -18,7 +18,7 @@ fn parse(src: &str) -> Result<Program, ryo::core::error::ParseError> {
 }
 
 fn parse_ok(src: &str) -> Program {
-    parse(src).expect(&format!("Parse failed for: {}", src))
+    parse(src).unwrap_or_else(|_| panic!("Parse failed for: {}", src))
 }
 
 fn resolve_ok(src: &str) -> (Program, Resolver) {
@@ -142,7 +142,7 @@ fn parse_method_decl_no_params() {
     let prog = parse_ok(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) display() { return self.x }
+        fn (self: Point) display(): any { return self.x }
         server { }
     "#,
     );
@@ -159,7 +159,7 @@ fn parse_method_decl_with_params() {
     let prog = parse_ok(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
@@ -178,7 +178,7 @@ fn parse_method_with_struct_param() {
     let prog = parse_ok(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) distance_to(other: Point) {
+        fn (self: Point) distance_to(other: Point): any {
             return self.x - other.x
         }
         server { }
@@ -266,7 +266,7 @@ fn resolve_struct_and_method() {
     let (_prog, _res) = resolve_ok(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) get_x() { return self.x }
+        fn (self: Point) get_x(): any { return self.x }
         server { get "/" {
             let p = Point { x: 1, y: 2 }
             return text("ok")
@@ -281,7 +281,7 @@ fn resolve_method_params_have_slots() {
     let (prog, _res) = resolve_ok(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
@@ -298,6 +298,160 @@ fn resolve_method_params_have_slots() {
         "Expected at least 3 locals in method, got {}",
         m.local_count
     );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SEALING + COMPILE-TIME SLOTS (roadmap #3, Moves 1 & 2)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Resolve `src`, returning the resolver on success or the error message.
+fn resolve_result(src: &str) -> Result<Resolver, String> {
+    let tokens = lex_all(src).expect("Lex failed");
+    let mut p = Parser::new(tokens);
+    let mut program = p.parse_program().expect("Parse failed");
+    let mut res = Resolver::new();
+    match res.resolve(&mut program) {
+        Ok(()) => Ok(res),
+        Err(e) => Err(e.message),
+    }
+}
+
+/// All resolved (layout_id, slot) pairs in the field-slot table, sorted.
+fn slot_pairs(res: &Resolver) -> Vec<(u32, u32)> {
+    let mut v: Vec<(u32, u32)> = res
+        .field_slots
+        .values()
+        .map(|fs| (fs.layout_id, fs.slot))
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn seal_struct_init_unknown_field_errors() {
+    let err = resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        server { get "/" {
+            let p = Point { x: 1, y: 2, z: 3 }
+            return text("ok")
+        } }
+    "#,
+    )
+    .expect_err("unknown field z should be a sealing error");
+    assert!(err.contains('z') && err.contains("Point"), "got: {err}");
+}
+
+#[test]
+fn seal_struct_init_missing_field_errors() {
+    let err = resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        server { get "/" {
+            let p = Point { x: 1 }
+            return text("ok")
+        } }
+    "#,
+    )
+    .expect_err("missing field y should be a sealing error");
+    assert!(err.contains('y'), "got: {err}");
+}
+
+#[test]
+fn seal_struct_init_exact_fields_ok() {
+    // Order-independence: declared x,y but provided y,x — still valid.
+    resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        server { get "/" {
+            let p = Point { y: 2, x: 1 }
+            return text("ok")
+        } }
+    "#,
+    )
+    .expect("exact fields (any order) must resolve");
+}
+
+#[test]
+fn seal_undeclared_field_write_on_self_errors() {
+    let err = resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        fn (self: Point) bad(): any { self.z = 5 }
+        server { get "/" { return text("ok") } }
+    "#,
+    )
+    .expect_err("assigning undeclared field self.z must error");
+    assert!(err.contains('z'), "got: {err}");
+}
+
+#[test]
+fn seal_declared_field_write_on_self_ok() {
+    resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        fn (self: Point) shift(d: num): any { self.x = self.x + d }
+        server { get "/" { return text("ok") } }
+    "#,
+    )
+    .expect("writing a declared field must resolve");
+}
+
+#[test]
+fn seal_method_call_on_self_not_flagged() {
+    // `self.scaled()` is a method call, not a field — must NOT be flagged, and
+    // nested access `self.x` through the chain must not false-positive either.
+    resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        fn (self: Point) scaled(): any { return self.x }
+        fn (self: Point) caller(): any { return self.scaled() }
+        server { get "/" { return text("ok") } }
+    "#,
+    )
+    .expect("method calls through self must not trip sealing");
+}
+
+#[test]
+fn slots_resolved_for_struct_init_and_self_reads() {
+    let res = resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        fn (self: Point) sum(): any { return self.x + self.y }
+        server { get "/" {
+            let p = Point { x: 1, y: 2 }
+            return text("ok")
+        } }
+    "#,
+    )
+    .expect("resolve");
+
+    // Layout 0 = Point with fields [x, y].
+    assert_eq!(res.struct_layouts.len(), 1);
+    assert_eq!(res.struct_layouts[0].name, "Point");
+    assert_eq!(res.struct_layouts[0].fields, vec!["x", "y"]);
+
+    // StructInit fields x→slot0, y→slot1; self.x→slot0, self.y→slot1.
+    let pairs = slot_pairs(&res);
+    assert!(pairs.contains(&(0, 0)), "expected x→slot0, got {pairs:?}");
+    assert!(pairs.contains(&(0, 1)), "expected y→slot1, got {pairs:?}");
+    // Every resolved slot is in range for the layout.
+    assert!(pairs.iter().all(|&(lid, slot)| (slot as usize) < res.struct_layouts[lid as usize].fields.len()));
+}
+
+#[test]
+fn slots_resolved_for_typed_param() {
+    let res = resolve_result(
+        r#"
+        struct Point { x: num, y: num }
+        fn dist(p: Point): any { return p.x + p.y }
+        server { get "/" { return text("ok") } }
+    "#,
+    )
+    .expect("resolve");
+    // p.x and p.y resolve against Point's layout via the typed param.
+    let pairs = slot_pairs(&res);
+    assert!(pairs.contains(&(0, 0)) && pairs.contains(&(0, 1)), "got {pairs:?}");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -393,7 +547,7 @@ fn exec_struct_method_returns_value() {
     let val = run_route(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) sum() { return self.x + self.y }
+        fn (self: Point) sum(): any { return self.x + self.y }
         server { get "/" {
             let p = Point { x: 3, y: 4 }
             return p.sum()
@@ -409,7 +563,7 @@ fn exec_struct_method_with_params() {
     let val = run_route(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) add(dx: num, dy: num) {
+        fn (self: Point) add(dx: num, dy: num): any {
             return self.x + dx + self.y + dy
         }
         server { get "/" {
@@ -427,7 +581,7 @@ fn exec_struct_method_mutates_fields() {
     let val = run_route(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
@@ -448,7 +602,7 @@ fn exec_struct_method_with_struct_param() {
     let val = run_route(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) distance_sq(other: Point) {
+        fn (self: Point) distance_sq(other: Point): any {
             let dx = self.x - other.x
             let dy = self.y - other.y
             return dx * dx + dy * dy
@@ -553,7 +707,7 @@ fn exec_struct_method_returns_text() {
     let result = eval_text(
         r#"
         struct User { name: str, age: num }
-        fn (self: User) greet() {
+        fn (self: User) greet(): any {
             return self.name
         }
         server { get "/" {
@@ -574,7 +728,7 @@ fn exec_struct_mutate_then_read() {
     let val = run_route(
         r#"
         struct Counter { val: num }
-        fn (self: Counter) inc() {
+        fn (self: Counter) inc(): any {
             self.val = self.val + 1
         }
         server { get "/" {
@@ -599,8 +753,8 @@ fn exec_struct_multiple_methods() {
     let val = run_route(
         r#"
         struct Rect { w: num, h: num }
-        fn (self: Rect) area() { return self.w * self.h }
-        fn (self: Rect) perimeter() { return 2 * (self.w + self.h) }
+        fn (self: Rect) area(): any { return self.w * self.h }
+        fn (self: Rect) perimeter(): any { return 2 * (self.w + self.h) }
         server { get "/" {
             let r = Rect { w: 5, h: 3 }
             return r.area() + r.perimeter()
@@ -622,15 +776,15 @@ fn exec_struct_method_display_with_distance() {
     let result = eval_text(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) display() {
+        fn (self: Point) display(): any {
             let result = $"Point(x: {self.x}, y: {self.y})"
             print(result)
         }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
-        fn (self: Point) distance_to(other: Point) {
+        fn (self: Point) distance_to(other: Point): any {
             let dx = self.x - other.x
             let dy = self.y - other.y
             dx * dx + dy * dy
@@ -651,21 +805,21 @@ fn exec_struct_two_types_display_bug() {
     let result = eval_text(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) display() {
+        fn (self: Point) display(): any {
             let result = $"Point(x: {self.x}, y: {self.y})"
             print(result)
         }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
-        fn (self: Point) distance_to(other: Point) {
+        fn (self: Point) distance_to(other: Point): any {
             let dx = self.x - other.x
             let dy = self.y - other.y
             dx * dx + dy * dy
         }
         struct User { name: str, age: num }
-        fn (self: User) greet() {
+        fn (self: User) greet(): any {
             let greeting = $"Hello {self.name}"
             print(greeting)
         }
@@ -684,21 +838,21 @@ fn exec_struct_method_with_print_and_interpolation() {
     let result = eval_text(
         r#"
         struct Point { x: num, y: num }
-        fn (self: Point) display() {
+        fn (self: Point) display(): any {
             let result = $"Point(x: {self.x}, y: {self.y})"
             print(result)
         }
-        fn (self: Point) translate(dx: num, dy: num) {
+        fn (self: Point) translate(dx: num, dy: num): any {
             self.x = self.x + dx
             self.y = self.y + dy
         }
-        fn (self: Point) distance_to(other: Point) {
+        fn (self: Point) distance_to(other: Point): any {
             let dx = self.x - other.x
             let dy = self.y - other.y
             dx * dx + dy * dy
         }
         struct User { name: str, age: num }
-        fn (self: User) greet() {
+        fn (self: User) greet(): any {
             let greeting = $"Hello, my name is {self.name} and I am {self.age} years old."
             print(greeting)
         }

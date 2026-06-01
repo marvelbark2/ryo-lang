@@ -27,25 +27,25 @@ struct File {
 }
 
 // Read entire contents into a string.
-fn (self: File) read() {
+fn (self: File) read(): any {
   if !self.open { return null }
   return __file_read_all(self.handle)
 }
 
 // Write text (truncates; only valid in "w" mode).
-fn (self: File) write(content) {
+fn (self: File) write(content: any): any {
   if !self.open { return null }
   __file_write(self.handle, content)
 }
 
 // Append text (only valid in "a" mode).
-fn (self: File) append(content) {
+fn (self: File) append(content: any): any {
   if !self.open { return null }
   __file_append(self.handle, content)
 }
 
 // Release the OS handle.
-fn (self: File) close() {
+fn (self: File) close(): any {
   if self.open {
     __file_close(self.handle)
     self.open = false
@@ -67,7 +67,7 @@ fn (self: File) close() {
 //   }
 //   f.close()
 //
-fn (self: File) lines() {
+fn (self: File) lines(): any {
   if !self.open { return null }
   let handle = self.handle
   return stream {
@@ -88,7 +88,7 @@ fn (self: File) lines() {
 // If `stop_byte` is provided, each chunk will grow past the nominal `size`
 // until that byte is included. This keeps chunk boundaries self-contained for
 // delimiter-driven formats such as newline-separated records.
-fn (self: File) chunks(size, stop_byte) {
+fn (self: File) chunks(size: any, stop_byte: any): any {
   if !self.open { return null }
   if size == null { size = 65536 }
   let handle = self.handle
@@ -107,7 +107,7 @@ fn (self: File) chunks(size, stop_byte) {
 // cursor. For non-zero offsets and delimiter-driven formats, `stop_byte`
 // discards the partial prefix row and extends the end to include the next
 // delimiter, making the returned chunk safe to parse independently.
-fn (self: File) chunk_at(offset, size, stop_byte) {
+fn (self: File) chunk_at(offset: any, size: any, stop_byte: any): any {
   if !self.open { return null }
   if size == null { size = 65536 }
   return __file_read_chunk_at(self.handle, offset, size, stop_byte)
@@ -117,7 +117,7 @@ fn (self: File) chunk_at(offset, size, stop_byte) {
 //
 // Returns a small list of offset descriptors that can be fed into `parallel`
 // together with `chunk_at(...)` for offset-based multi-core parsing.
-fn (self: File) partitions(size) {
+fn (self: File) partitions(size: any): any {
   if !self.open { return [] }
   if size == null { size = 65536 }
   if size <= 0 { return [] }
@@ -144,7 +144,7 @@ fn (self: File) partitions(size) {
 //     }
 //     emit local
 //   }
-fn (self: File) partitions_by_byte(size, delimiter) {
+fn (self: File) partitions_by_byte(size: any, delimiter: any): any {
   if !self.open { return [] }
   if size == null { size = 65536 }
   if size <= 0 { return [] }
@@ -172,12 +172,12 @@ fn (self: File) partitions_by_byte(size, delimiter) {
 //     }
 //     emit local
 //   }
-fn (self: File) read_partition(part) {
+fn (self: File) read_partition(part: any): any {
   if !self.open { return null }
   return __file_read_partition(self.handle, part.offset, part.end)
 }
 
-fn (self: File) drop_partition(part) {
+fn (self: File) drop_partition(part: any): any {
   if !self.open { return null }
   __file_drop_partition(self.handle, part.offset, part.end)
 }

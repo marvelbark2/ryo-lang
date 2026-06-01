@@ -116,6 +116,7 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
     builder.symbol("rt_make_config_ns", rt_make_config_ns as *const u8);
     builder.symbol("rt_parallel_exec", rt_parallel_exec as *const u8);
     builder.symbol("rt_drop_value", rt_drop_value as *const u8);
+    builder.symbol("rt_clone_value", rt_clone_value as *const u8);
     builder.symbol("rt_db_exec_compiled", rt_db_exec_compiled as *const u8);
     builder.symbol("rt_suspend_for_db", rt_suspend_for_db as *const u8);
     builder.symbol("rt_get_resume_point", rt_get_resume_point as *const u8);
@@ -133,6 +134,16 @@ pub fn register_trampolines(builder: &mut JITBuilder) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_drop_value(bits: u64) {
     let _ = Value::from_bits(bits);
+}
+
+/// Increment the refcount of an Arc-heap Value (no-op for numbers/arena) and
+/// return the same bits. Lets inline struct slot loads/stores keep a value's
+/// ownership balanced without a full member-access trampoline.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rt_clone_value(bits: u64) -> u64 {
+    let v = ManuallyDrop::new(Value::from_bits(bits));
+    std::mem::forget((*v).clone());
+    bits
 }
 
 // ── Raw bytes extraction / construction trampolines ────────────────
@@ -411,8 +422,8 @@ pub unsafe extern "C" fn rt_get_member(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_get_member_idx(_ctx: *mut JitContext, obj: u64, field_idx: u32) -> u64 {
     let base = ManuallyDrop::new(Value::from_bits(obj));
+    let idx = field_idx as usize;
     if let Some(m) = base.as_map() {
-        let idx = field_idx as usize;
         match &*m {
             RyoMap::Small(v) if idx < v.len() => {
                 let result = v[idx].1.clone();
@@ -422,6 +433,18 @@ pub unsafe extern "C" fn rt_get_member_idx(_ctx: *mut JitContext, obj: u64, fiel
             }
             _ => {}
         }
+    }
+    // Declared (sealed) struct: the JIT resolved the field to its slot at compile
+    // time. Sealing guarantees the instance is slot-backed with that layout, so
+    // `get_slot` is a direct index. `None` only if a non-Slots store slips through
+    // — then fall through to null rather than read the wrong field.
+    if let Some(inst) = base.as_struct_instance()
+        && let Some(v) = inst.fields.lock().unwrap().get_slot(idx)
+    {
+        let result = v.clone();
+        let bits = result.to_bits();
+        std::mem::forget(result);
+        return bits;
     }
     Value::null().to_bits()
 }
@@ -857,13 +880,49 @@ pub unsafe extern "C" fn rt_struct_init(
 
     let ctx_ref = unsafe { &*ctx };
 
-    // Verify struct exists in the registry.
-    if ctx_ref.funcs.get_struct_fields(name).is_none() {
+    let n = count as usize;
+
+    // Fast path (matches the interpreter + Move 3): when the provided fields are
+    // exactly the declared layout, build a slot-backed instance so JIT field
+    // reads can use `get_slot` directly. Sealing guarantees declared structs
+    // always hit this path.
+    if let Some(layout) = ctx_ref.funcs.get_struct_layout(name)
+        && n == layout.len()
+    {
+        let layout = layout.clone();
+        let mut vals: Box<[Value]> = (0..n).map(|_| Value::null()).collect();
+        let mut all_resolved = true;
+        for i in 0..n {
+            let key_val = ManuallyDrop::new(Value::from_bits(unsafe { *keys_ptr.add(i) }));
+            let val_val = ManuallyDrop::new(Value::from_bits(unsafe { *vals_ptr.add(i) }));
+            match key_val.as_str_val().and_then(|k| layout.slot_of(k)) {
+                Some(slot) => vals[slot] = (*val_val).clone(),
+                None => {
+                    all_resolved = false;
+                    break;
+                }
+            }
+        }
+        if all_resolved {
+            let val = Value::struct_instance(ryo_value::value::StructInstance {
+                type_name: name.into(),
+                fields: ryo_value::value::GcCell::new(
+                    ryo_value::value::FieldStore::from_slots(layout, vals),
+                ),
+            });
+            let bits = val.to_bits();
+            std::mem::forget(val);
+            return bits;
+        }
+    } else if ctx_ref.funcs.get_struct_fields(name).is_none() {
+        // Unknown struct (also covers event names, which aren't structs).
         return Value::null().to_bits();
     }
 
-    let mut fields = ryo_value::value::RyoMap::with_capacity(count as usize);
-    for i in 0..count as usize {
+    // Fallback: map-backed (extra/unknown fields — sealing should prevent this
+    // for declared structs, but keep name-keyed behavior for safety).
+    let mut fields = ryo_value::value::RyoMap::with_capacity(n);
+    for i in 0..n {
         let key_val = ManuallyDrop::new(Value::from_bits(unsafe { *keys_ptr.add(i) }));
         let val_val = ManuallyDrop::new(Value::from_bits(unsafe { *vals_ptr.add(i) }));
         let key_str: std::sync::Arc<str> = std::sync::Arc::from(key_val.stringify().as_str());
@@ -871,8 +930,8 @@ pub unsafe extern "C" fn rt_struct_init(
     }
 
     let val = Value::struct_instance(ryo_value::value::StructInstance {
-        type_name: name.to_string(),
-        fields: ryo_value::value::GcCell::new(fields),
+        type_name: name.into(),
+        fields: ryo_value::value::GcCell::new(fields.into()),
     });
     let bits = val.to_bits();
     std::mem::forget(val);
@@ -1333,15 +1392,14 @@ pub unsafe extern "C" fn rt_call_method_id(
             }
         }
         Some(MethodId::Has) => {
-            if let Some(arg) = args.first() {
-                if let ValueKind::Map(map) = recv.kind() {
+            if let Some(arg) = args.first()
+                && let ValueKind::Map(map) = recv.kind() {
                     return Value::bool_(map.contains_value_key(arg)).to_bits();
                 }
-            }
         }
         Some(MethodId::GetKey) => {
-            if let Some(arg0) = args.first() {
-                if let ValueKind::Map(map) = recv.kind() {
+            if let Some(arg0) = args.first()
+                && let ValueKind::Map(map) = recv.kind() {
                     let v = map
                         .get_value(arg0)
                         .cloned()
@@ -1350,7 +1408,6 @@ pub unsafe extern "C" fn rt_call_method_id(
                     std::mem::forget(v);
                     return bits;
                 }
-            }
         }
         Some(MethodId::Entries) => {
             if let ValueKind::Map(map) = recv.kind() {
@@ -1381,8 +1438,8 @@ pub unsafe extern "C" fn rt_call_method_id(
                         }
                     }
                     ValueKind::Bytes(b) => {
-                        if let Some(delim) = arg.as_number() {
-                            if delim.is_finite()
+                        if let Some(delim) = arg.as_number()
+                            && delim.is_finite()
                                 && delim.fract() == 0.0
                                 && (0.0..=255.0).contains(&delim)
                             {
@@ -1403,16 +1460,15 @@ pub unsafe extern "C" fn rt_call_method_id(
                                 std::mem::forget(v);
                                 return bits;
                             }
-                        }
                     }
                     _ => {}
                 }
             }
         }
         Some(MethodId::SplitOnce) => {
-            if let Some(arg) = args.first() {
-                if let ValueKind::Str(s) | ValueKind::Html(s) = recv.kind() {
-                    if let Some(delim) = arg.as_str_val() {
+            if let Some(arg) = args.first()
+                && let ValueKind::Str(s) | ValueKind::Html(s) = recv.kind()
+                    && let Some(delim) = arg.as_str_val() {
                         let v = s
                             .split_once(delim)
                             .map(|(l, r)| Value::list(vec![Value::str(l), Value::str(r)]))
@@ -1421,17 +1477,13 @@ pub unsafe extern "C" fn rt_call_method_id(
                         std::mem::forget(v);
                         return bits;
                     }
-                }
-            }
         }
         Some(MethodId::Replace) => {
-            if let (Some(a0), Some(a1)) = (args.get(0), args.get(1)) {
-                if let ValueKind::Str(s) | ValueKind::Html(s) = recv.kind() {
-                    if let (Some(from), Some(to)) = (a0.as_str_val(), a1.as_str_val()) {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1))
+                && let ValueKind::Str(s) | ValueKind::Html(s) = recv.kind()
+                    && let (Some(from), Some(to)) = (a0.as_str_val(), a1.as_str_val()) {
                         return Value::str(s.replace(from, to)).to_bits();
                     }
-                }
-            }
         }
         // ═══════════════ ToInt / ToFloat ═══════════════
         Some(MethodId::ToInt) => match recv.kind() {
@@ -1492,8 +1544,8 @@ pub unsafe extern "C" fn rt_call_method_id(
 
                 if let Some(arg0) = args.first() {
                     // Fast byte path
-                    if let Some(byte) = arg0.as_number() {
-                        if byte.is_finite() && byte.fract() == 0.0 && (0.0..=255.0).contains(&byte)
+                    if let Some(byte) = arg0.as_number()
+                        && byte.is_finite() && byte.fract() == 0.0 && (0.0..=255.0).contains(&byte)
                         {
                             match b.index_of_byte(byte as u8, start) {
                                 Ok(Some(pos)) => return Value::number(pos as f64).to_bits(),
@@ -1501,7 +1553,6 @@ pub unsafe extern "C" fn rt_call_method_id(
                                 Err(_) => {} // fall through to fallback for error
                             }
                         }
-                    }
                     // Bytes needle path
                     if let Some(needle) = arg0.as_bytes_buf() {
                         if needle.is_empty() {
@@ -1519,8 +1570,7 @@ pub unsafe extern "C" fn rt_call_method_id(
         Some(MethodId::Slice) => {
             if let ValueKind::Bytes(b) = recv.kind() {
                 let len = b.len() as isize;
-                let start = args
-                    .get(0)
+                let start = args.first()
                     .and_then(|v| v.as_number())
                     .map(|n| n as isize)
                     .unwrap_or(0);
@@ -1550,13 +1600,12 @@ pub unsafe extern "C" fn rt_call_method_id(
             }
         }
         Some(MethodId::ToFixedDecimal) => {
-            if let ValueKind::Bytes(b) = recv.kind() {
-                if args.len() == 1 || args.len() == 3 {
+            if let ValueKind::Bytes(b) = recv.kind()
+                && (args.len() == 1 || args.len() == 3) {
                     let (start, end, scale_arg) = if args.len() == 1 {
-                        (0, b.len(), args.get(0))
+                        (0, b.len(), args.first())
                     } else {
-                        let start = args
-                            .get(0)
+                        let start = args.first()
                             .and_then(|v| v.as_number())
                             .map(|n| n as usize)
                             .unwrap_or(0)
@@ -1574,9 +1623,9 @@ pub unsafe extern "C" fn rt_call_method_id(
                         return Value::null().to_bits();
                     }
 
-                    if let Some(scale_val) = scale_arg {
-                        if let Some(scale) = scale_val.as_number() {
-                            if scale.is_finite() && scale.fract() == 0.0 && scale > 0.0 {
+                    if let Some(scale_val) = scale_arg
+                        && let Some(scale) = scale_val.as_number()
+                            && scale.is_finite() && scale.fract() == 0.0 && scale > 0.0 {
                                 let scale = scale as i64;
                                 if let Some(value) =
                                     to_fixed_decimal(b.as_ref(), start, end, scale as u32)
@@ -1586,11 +1635,8 @@ pub unsafe extern "C" fn rt_call_method_id(
                                 }
                                 return Value::null().to_bits();
                             }
-                        }
-                    }
                 }
                 // Wrong arity or invalid args — fall through to string fallback for error
-            }
         }
 
         _ => {}
@@ -1637,15 +1683,12 @@ pub unsafe extern "C" fn rt_call_method_id(
         _ => "",
     };
 
-    if !method_name.is_empty() {
-        match ryo_value::value_methods::call_method(&recv, method_name, &args) {
-            Ok(v) => {
-                let bits = v.to_bits();
-                std::mem::forget(v);
-                return bits;
-            }
-            Err(_) => {}
-        }
+    if !method_name.is_empty()
+        && let Ok(v) = ryo_value::value_methods::call_method(&recv, method_name, &args)
+    {
+        let bits = v.to_bits();
+        std::mem::forget(v);
+        return bits;
     }
 
     // Final fallback: JIT method_fallback via throwaway Executor.
@@ -1710,15 +1753,14 @@ pub unsafe extern "C" fn rt_bytes_index_of(
         .min(bytes.len());
 
     // Fast path: needle is a single byte (number 0-255)
-    if let Some(byte) = needle_val.as_number() {
-        if byte.is_finite() && byte.fract() == 0.0 && (0.0..=255.0).contains(&byte) {
+    if let Some(byte) = needle_val.as_number()
+        && byte.is_finite() && byte.fract() == 0.0 && (0.0..=255.0).contains(&byte) {
             match bytes.index_of_byte(byte as u8, start_pos) {
                 Ok(Some(pos)) => return Value::number(pos as f64).to_bits(),
                 Ok(None) => return Value::null().to_bits(),
                 Err(_) => return Value::null().to_bits(),
             }
         }
-    }
 
     // Bytes needle path
     if let Some(needle_bytes) = needle_val.as_bytes_buf() {
@@ -2066,7 +2108,7 @@ pub unsafe extern "C" fn rt_map_has(_ctx: *mut JitContext, receiver: u64, arg: u
     let recv = ManuallyDrop::new(Value::from_bits(receiver));
     let arg_val = ManuallyDrop::new(Value::from_bits(arg));
     if let Some(map) = recv.as_map() {
-        return Value::bool_(map.contains_value_key(&*arg_val)).to_bits();
+        return Value::bool_(map.contains_value_key(&arg_val)).to_bits();
     }
     Value::bool_(false).to_bits()
 }
@@ -2106,7 +2148,7 @@ pub unsafe extern "C" fn rt_map_get_key(_ctx: *mut JitContext, receiver: u64, ke
     let key_val = ManuallyDrop::new(Value::from_bits(key));
     if let Some(map) = recv.as_map() {
         let v = map
-            .get_value(&*key_val)
+            .get_value(&key_val)
             .cloned()
             .unwrap_or_else(Value::null);
         let bits = v.to_bits();
@@ -2301,14 +2343,10 @@ pub unsafe extern "C" fn rt_parallel_exec(
 
     match result {
         Ok(join_results) => {
-            let mut idx = 0;
-            for val_opt in &join_results {
-                if let Some(val) = val_opt {
-                    let bits = val.to_bits();
-                    std::mem::forget(val.clone());
-                    unsafe { *results_ptr.add(idx) = bits };
-                    idx += 1;
-                }
+            for (idx, val) in join_results.iter().flatten().enumerate() {
+                let bits = val.to_bits();
+                std::mem::forget(val.clone());
+                unsafe { *results_ptr.add(idx) = bits };
             }
             0
         }

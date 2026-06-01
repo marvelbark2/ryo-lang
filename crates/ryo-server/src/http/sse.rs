@@ -35,11 +35,7 @@ pub async fn handle_sse(
 
     let (frame_tx, frame_rx) = tokio::sync::mpsc::channel::<String>(256);
 
-    let event_rx = if let Some(ref event_type) = route.events_type {
-        Some(event_bus.subscribe(event_type))
-    } else {
-        None
-    };
+    let event_rx = route.events_type.as_ref().map(|event_type| event_bus.subscribe(event_type));
 
     let headers_snapshot: Vec<(String, String)> = if route.uses_headers || route.uses_cookies {
         req_headers
@@ -55,7 +51,7 @@ pub async fn handle_sse(
         Vec::new()
     };
 
-    let ctx = Arc::clone(&ctx);
+    let ctx = Arc::clone(ctx);
     let heartbeat_ms = route.heartbeat_ms;
     let frame_tx_heartbeat = frame_tx.clone();
 

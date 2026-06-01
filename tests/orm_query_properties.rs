@@ -104,8 +104,8 @@ fn no_user_string_in_sql(sql: &str, params: &[Value]) {
             )
     }
     for p in params {
-        if let Some(s) = p.as_str_val() {
-            if !s.is_empty() && s.chars().any(|c| !is_structural(c)) {
+        if let Some(s) = p.as_str_val()
+            && !s.is_empty() && s.chars().any(|c| !is_structural(c)) {
                 assert!(
                     !sql.contains(s),
                     "user-controlled string {:?} leaked into SQL {:?}",
@@ -113,7 +113,6 @@ fn no_user_string_in_sql(sql: &str, params: &[Value]) {
                     sql
                 );
             }
-        }
     }
 }
 

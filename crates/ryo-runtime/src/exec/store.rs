@@ -84,7 +84,7 @@ impl Executor {
             arena_prev
         };
 
-        let copied_args: Vec<Value> = args.iter().map(|v| deep_copy_value(v)).collect();
+        let copied_args: Vec<Value> = args.iter().map(deep_copy_value).collect();
         let store_inner = Arc::clone(&store.inner);
 
         let base = self.locals_slab.len();
@@ -93,13 +93,12 @@ impl Executor {
 
         for (i, p) in method.params.iter().enumerate() {
             let arg = copied_args.get(i).cloned().unwrap_or(Value::null());
-            if let Some(ref type_ann) = p.type_ann {
-                if let Err(e) = ryo_value::value::check_type(&arg, type_ann, &p.name) {
+            if let Some(ref type_ann) = p.type_ann
+                && let Err(e) = ryo_value::value::check_type(&arg, type_ann, &p.name) {
                     self.locals_slab.truncate(base);
                     self.env.end_scope();
                     return Err(RuntimeControl::Error(e));
                 }
-            }
             self.locals_slab[base + i] = arg;
         }
 

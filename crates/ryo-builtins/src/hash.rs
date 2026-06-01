@@ -23,7 +23,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
                 .unwrap_or(12);
             Some(
                 bcrypt::hash(&password, cost)
-                    .map(|h| Value::str(h))
+                    .map(Value::str)
                     .map_err(|e| format!("bcrypt_hash: {e}")),
             )
         }
@@ -43,7 +43,7 @@ pub fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
             };
             Some(
                 bcrypt::verify(&password, &hash)
-                    .map(|ok| Value::bool_(ok))
+                    .map(Value::bool_)
                     .map_err(|e| format!("bcrypt_verify: {e}")),
             )
         }

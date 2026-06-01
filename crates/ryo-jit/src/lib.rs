@@ -4,6 +4,10 @@
 //! to the tree-walk executor (via runtime trampolines) for complex
 //! features like streams, events, parallel, and ORM.
 
+// Codegen lowering routines legitimately take many parameters (builder, env,
+// block refs, …); threading them through a struct would not aid clarity.
+#![allow(clippy::too_many_arguments)]
+
 pub mod abi;
 pub mod aot;
 pub mod error;
@@ -480,6 +484,7 @@ impl JitCache {
                     &mut parallel_groups,
                     &mut compiled_queries,
                     false, // user fns keep the blocking DB path (no suspend across calls)
+                    &funcs.struct_defs,
                 )?;
             }
         }
@@ -489,12 +494,11 @@ impl JitCache {
             if let (Some(&generic_id), Some(&direct_id)) = (
                 user_fn_generic_ids.get(&fn_decl.name),
                 user_fn_ids.get(&fn_decl.name),
-            ) {
-                if !fn_decl.memo {
+            )
+                && !fn_decl.memo {
                     let arity = fn_decl.params.len();
                     lowering::define_generic_wrapper(&mut module, generic_id, direct_id, arity)?;
                 }
-            }
         }
 
         // ── Phase 3: Declare & define route handler bodies ──────────────
@@ -544,6 +548,7 @@ impl JitCache {
                 &mut parallel_groups,
                 &mut compiled_queries,
                 async_eligible,
+                &funcs.struct_defs,
             ) {
                 Ok(()) => {
                     route_fn_ids.insert(key, func_id);
@@ -619,6 +624,7 @@ impl JitCache {
                     &mut parallel_groups,
                     &mut compiled_queries,
                     false, // WS handlers keep the blocking DB path
+                    &funcs.struct_defs,
                 ) {
                     Ok(()) => {
                         ws_handler_fn_ids.insert(key, func_id);

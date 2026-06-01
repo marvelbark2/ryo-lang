@@ -278,12 +278,11 @@ fn resolve_fixtures<'a>(
                 .ok_or_else(|| format!("unknown fixture '{type_name}'"))?;
 
             // Check shared cache first
-            if fixture.shared {
-                if let Some(cached) = shared_cache.get(type_name) {
+            if fixture.shared
+                && let Some(cached) = shared_cache.get(type_name) {
                     result.push((param.name.clone(), cached.clone()));
                     continue;
                 }
-            }
 
             // Instantiate the fixture (recursively resolve its own dependencies)
             let val = instantiate_fixture(

@@ -3176,9 +3176,11 @@ fn resolve_plain_list_allowed() {
 
 #[test]
 fn resolve_lambda_in_struct_init_rejected() {
+    // `handler` is declared so sealing passes the field and the function-in-struct
+    // rule is what fires (structs are sealed *and* pure data).
     let err = resolve_err(
         r#"
-        struct Action { name: str }
+        struct Action { name: str, handler: any }
         server { get "/" {
             let a = Action { name: "ok", handler: x => x + 1 }
             return text("ok")
@@ -3197,9 +3199,9 @@ fn resolve_fn_ref_in_struct_init_rejected() {
     let err = resolve_err(
         r#"
         fn double(x) { return x * 2 }
-        struct Action { name: str }
+        struct Action { name: str, handler: any }
         server { get "/" {
-            let a = Action { handler: double }
+            let a = Action { name: "n", handler: double }
             return text("ok")
         } }
     "#,

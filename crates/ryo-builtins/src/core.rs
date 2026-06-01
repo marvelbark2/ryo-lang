@@ -200,11 +200,11 @@ fn call_range(args: &[Value]) -> Option<Result<Value, String>> {
     let capacity = if step > 0 && end > start {
         let delta = (end - start) as u64;
         let s = step as u64;
-        ((delta + s - 1) / s) as usize
+        delta.div_ceil(s) as usize
     } else if step < 0 && start > end {
         let delta = (start - end) as u64;
         let s = (-step) as u64;
-        ((delta + s - 1) / s) as usize
+        delta.div_ceil(s) as usize
     } else {
         0
     };

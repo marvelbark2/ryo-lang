@@ -149,6 +149,150 @@ fn assert_jit_matches_executor(src: &str) -> Value {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// STRUCT SLOT READS (roadmap #3, Move 3) — JIT lowers obj.field to a slot index
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn jit_struct_field_read_first_slot() {
+    let v = assert_jit_matches_executor(
+        r#"struct Point { x: num, y: num }
+           server { get "/" {
+               let p = Point { x: 42, y: 7 }
+               return p.x
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(42.0));
+}
+
+#[test]
+fn jit_struct_field_read_second_slot() {
+    let v = assert_jit_matches_executor(
+        r#"struct Point { x: num, y: num }
+           server { get "/" {
+               let p = Point { x: 42, y: 7 }
+               return p.y
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(7.0));
+}
+
+#[test]
+fn jit_struct_field_read_out_of_decl_order() {
+    // Fields provided in a different order than declared — slot is by declaration.
+    let v = assert_jit_matches_executor(
+        r#"struct Rec { a: num, b: num, c: num }
+           server { get "/" {
+               let r = Rec { c: 3, a: 1, b: 2 }
+               return r.b
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(2.0));
+}
+
+#[test]
+fn jit_struct_field_read_in_arithmetic_and_loop() {
+    // The hot case: repeated slot reads inside a loop.
+    let v = assert_jit_matches_executor(
+        r#"struct Point { x: num, y: num }
+           server { get "/" {
+               let p = Point { x: 5, y: 10 }
+               let sum = 0
+               for i in range(0, 4) { sum = sum + p.x + p.y }
+               return sum
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(60.0));
+}
+
+#[test]
+fn jit_struct_field_read_string_field() {
+    let v = assert_jit_matches_executor(
+        r#"struct User { name: str, age: num }
+           server { get "/" {
+               let u = User { name: "Ada", age: 30 }
+               return u.name
+           } }"#,
+    );
+    assert_eq!(v.stringify(), "Ada");
+}
+
+#[test]
+fn jit_field_assign_numeric_inline() {
+    let v = assert_jit_matches_executor(
+        r#"struct Point { x: num, y: num }
+           server { get "/" {
+               let p = Point { x: 1, y: 2 }
+               p.x = 99
+               return p.x
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(99.0));
+}
+
+#[test]
+fn jit_field_assign_numeric_in_loop() {
+    // The hot case: inline slot store with no refcount ops (numeric field).
+    let v = assert_jit_matches_executor(
+        r#"struct Point { x: num, y: num }
+           server { get "/" {
+               let p = Point { x: 0, y: 5 }
+               for i in range(0, 10) { p.x = p.x + p.y }
+               return p.x
+           } }"#,
+    );
+    assert_eq!(v.as_number(), Some(50.0));
+}
+
+#[test]
+fn jit_field_assign_heap_field() {
+    // Heap write: incref new, drop old.
+    let v = assert_jit_matches_executor(
+        r#"struct User { name: str, age: num }
+           server { get "/" {
+               let u = User { name: "Ada", age: 30 }
+               u.name = "Bob"
+               return u.name
+           } }"#,
+    );
+    assert_eq!(v.stringify(), "Bob");
+}
+
+#[test]
+fn jit_struct_heap_read_loop_refcount() {
+    // Refcount guard for inline READS: `let v = u.name` is loop-scoped, so
+    // `emit_loop_drops` drops it every iteration. Without the read's incref this
+    // underflows the field's refcount → UAF/abort. Correct → "hello" survives.
+    let v = assert_jit_matches_executor(
+        r#"struct User { name: str, age: num }
+           server { get "/" {
+               let u = User { name: "hello", age: 0 }
+               let cnt = 0
+               for i in range(0, 1000) {
+                   let v = u.name
+                   if v != "" { cnt = cnt + 1 }
+               }
+               return u.name
+           } }"#,
+    );
+    assert_eq!(v.stringify(), "hello");
+}
+
+#[test]
+fn jit_struct_heap_write_loop_refcount() {
+    // Refcount guard for inline WRITES: 1000 heap overwrites must drop each old
+    // value exactly once and incref each new one. A miss leaks or double-frees.
+    let v = assert_jit_matches_executor(
+        r#"struct User { name: str, age: num }
+           server { get "/" {
+               let u = User { name: "init", age: 0 }
+               for i in range(0, 1000) { u.name = "x" }
+               return u.name
+           } }"#,
+    );
+    assert_eq!(v.stringify(), "x");
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // LITERAL TESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -765,11 +909,11 @@ fn jit_blocked_is_narrower_than_event_loop_blocking() {
             return __file_open(path, "r")
         }
 
-        fn (self: File) chunk_at(offset, size, stop_byte) {
+        fn (self: File) chunk_at(offset: any, size: any, stop_byte: any): any {
             return __file_read_chunk_at(self.handle, offset, size, stop_byte)
         }
 
-        fn (self: File) partitions(size) {
+        fn (self: File) partitions(size: any): any {
             return __file_partitions(self.handle, size)
         }
 

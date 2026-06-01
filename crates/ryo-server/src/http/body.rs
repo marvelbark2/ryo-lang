@@ -8,13 +8,13 @@ use ryo_builtins::telemetry::AutoSpanEntry;
 // Thread-local storage for auto-telemetry span entries within a single request.
 thread_local! {
     pub static TELEMETRY_ENTRIES: std::cell::RefCell<Vec<AutoSpanEntry>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
     /// Per-request trace ID (128-bit hex string) for trace-correlated logging.
     pub static TELEMETRY_TRACE_ID: std::cell::RefCell<Option<String>> =
-        std::cell::RefCell::new(None);
+        const { std::cell::RefCell::new(None) };
     /// Per-request unique identifier (injected as X-Request-Id).
     pub static REQUEST_ID: std::cell::RefCell<Option<String>> =
-        std::cell::RefCell::new(None);
+        const { std::cell::RefCell::new(None) };
     pub static CACHED_DATE: std::cell::RefCell<(std::time::Instant, HeaderValue)> =
         std::cell::RefCell::new((
             std::time::Instant::now(),

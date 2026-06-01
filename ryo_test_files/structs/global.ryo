@@ -3,16 +3,16 @@ struct Counter {
 }
 
 
-fn (counter: Counter) increment() {
+fn (counter: Counter) increment(): any {
   // TODO: Allow += operator later
   counter.count = counter.count + 1
 }
 
-fn (counter: Counter) decrement() {
+fn (counter: Counter) decrement(): any {
   counter.count = counter.count - 1
 }
 
-fn (counter: Counter) reset() {
+fn (counter: Counter) reset(): any {
   counter.count = 0
 }
 

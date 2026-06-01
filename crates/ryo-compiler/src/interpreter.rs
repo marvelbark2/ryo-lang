@@ -175,8 +175,11 @@ pub trait AstPass {
         Ok(())
     }
 
+    /// Fired on a field read `obj.field`. `id` is the ExprId of the Member node
+    /// (used to key compile-time slot resolutions).
     fn on_member_access(
         &mut self,
+        _id: ExprId,
         _span: Span,
         _obj: &Expr,
         _field: &str,
@@ -224,7 +227,35 @@ pub trait AstPass {
     fn on_let_init(&mut self, _span: Span, _name: &str, _init: &Expr) -> Result<(), Self::Err> {
         Ok(())
     }
-    fn on_field_assign(&mut self, _span: Span, _obj: &Expr, _field: &str) -> Result<(), Self::Err> {
+
+    /// Fired for a bare expression statement (`Stmt::Expr`) — an expression whose
+    /// value is discarded. Lets passes distinguish "result used" (let-init,
+    /// return, …) from "result thrown away".
+    fn on_expr_stmt(&mut self, _expr: &Expr) -> Result<(), Self::Err> {
+        Ok(())
+    }
+    /// Fired on a field write `obj.field = value`. `id` is the ExprId of the
+    /// FieldAssign node (used to key compile-time slot resolutions).
+    fn on_field_assign(
+        &mut self,
+        _id: ExprId,
+        _span: Span,
+        _obj: &Expr,
+        _field: &str,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
+    /// Fired once per `StructInit` (`Type { ... }`), before its fields are walked.
+    /// `id` is the ExprId of the StructInit node and `fields` the provided
+    /// `(name, value)` pairs in source order.
+    fn on_struct_init(
+        &mut self,
+        _id: ExprId,
+        _span: Span,
+        _name: &str,
+        _fields: &[(String, Expr)],
+    ) -> Result<(), Self::Err> {
         Ok(())
     }
     fn on_index_assign(&mut self, _span: Span, _obj: &Expr) -> Result<(), Self::Err> {
@@ -535,7 +566,10 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 self.walk_expr(cond)?;
                 self.walk_block(body)
             }
-            Stmt::Expr { expr, .. } => self.walk_expr(expr),
+            Stmt::Expr { expr, .. } => {
+                self.pass.on_expr_stmt(expr)?;
+                self.walk_expr(expr)
+            }
 
             Stmt::Block(b) => {
                 self.pass.on_block_start()?;
@@ -716,7 +750,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             Member(obj, name) | OptMember(obj, name) => {
-                self.pass.on_member_access(e.span, obj, name)?;
+                self.pass.on_member_access(e.id, e.span, obj, name)?;
                 self.walk_expr(obj)
             }
 
@@ -821,7 +855,8 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 Ok(())
             }
 
-            StructInit(_name, fields) => {
+            StructInit(name, fields) => {
+                self.pass.on_struct_init(e.id, e.span, name, fields)?;
                 for (field_name, val) in fields {
                     self.pass.on_struct_init_field(e.span, field_name, val)?;
                     self.walk_expr(val)?;
@@ -830,7 +865,7 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
             }
 
             FieldAssign(obj, field, value) => {
-                self.pass.on_field_assign(e.span, obj, field)?;
+                self.pass.on_field_assign(e.id, e.span, obj, field)?;
                 self.walk_expr(obj)?;
                 self.walk_expr(value)?;
                 Ok(())

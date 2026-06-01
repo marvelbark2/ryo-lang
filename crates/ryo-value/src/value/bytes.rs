@@ -9,6 +9,9 @@ const VIRTUAL_BYTES_INLINE_WINDOW_SIZE: usize = 256;
 
 pub trait ByteSource: Send + Sync {
     fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     fn read_exact_at(&self, offset: usize, dst: &mut [u8]) -> Result<(), String>;
     fn slice(&self, range: Range<usize>) -> Arc<dyn ByteSource>;
 }
@@ -176,20 +179,20 @@ impl Drop for RecycledBuffer {
 
 pub enum RyoBytes {
     /// 1. Owned: A standard mutable heap allocation.
-    /// Used when the user builds a buffer dynamically (e.g., `let b = bytes.new()`).
+    ///    Used when the user builds a buffer dynamically (e.g., `let b = bytes.new()`).
     Owned(Vec<u8>),
 
     /// 2. Shared: Zero-copy, reference-counted bytes (using the `bytes` crate).
-    /// Used when slicing. Slicing this does NOT copy data, it just increments a counter.
+    ///    Used when slicing. Slicing this does NOT copy data, it just increments a counter.
     Shared(bytes::Bytes),
 
     /// 3. Memory Mapped (Mmap): File-backed virtual memory.
-    /// The Arc ensures the Mmap lives as long as any derived slice.
-    /// Deref returns the entire file contents.
+    ///    The Arc ensures the Mmap lives as long as any derived slice.
+    ///    Deref returns the entire file contents.
     Mmap(Arc<memmap2::Mmap>),
 
     /// 4. MmapSlice: A zero-copy sub-range of a memory-mapped file.
-    /// Clone is O(1): arc bump + two usize copies.
+    ///    Clone is O(1): arc bump + two usize copies.
     MmapSlice {
         mmap: Arc<memmap2::Mmap>,
         /// Pre-computed pointer + length (zero-copy, fast deref)
@@ -198,15 +201,15 @@ pub enum RyoBytes {
     },
 
     /// 5. Pooled: Recycled memory to prevent the OS from zeroing out RAM repeatedly.
-    /// Acquired from a global `deadpool::managed::Pool`.
+    ///    Acquired from a global `deadpool::managed::Pool`.
     Pooled(RecycledBuffer),
 
     /// 6. Static: Hardcoded binary data in the compiled binary or fixed memory.
     Static(&'static [u8]),
 
     /// 7. Virtual: A byte window backed by a random-access source.
-    /// Hot methods (`len`, byte `index_of`, `slice`, numeric parsing windows)
-    /// can operate without first materializing the whole window.
+    ///    Hot methods (`len`, byte `index_of`, `slice`, numeric parsing windows)
+    ///    can operate without first materializing the whole window.
     Virtual(VirtualBytes),
 }
 

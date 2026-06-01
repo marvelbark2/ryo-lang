@@ -819,9 +819,8 @@ pub async fn drive_connection<C>(
         conn.await
     };
 
-    if let Err(e) = result {
-        if super::context::should_log_connection_error(&e) {
+    if let Err(e) = result
+        && super::context::should_log_connection_error(&e) {
             eprintln!("[{proto}] connection error from {peer_ip}: {e}");
         }
-    }
 }

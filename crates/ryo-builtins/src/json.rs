@@ -131,7 +131,7 @@ fn write_list_item_no_cycle(it: &Value, buf: &mut String) -> Result<(), String> 
         } else {
             let i = n as i64;
             if (i as f64) == n {
-                if i >= 0 && i < 10 {
+                if (0..10).contains(&i) {
                     // SAFETY: b'0'..=b'9' are valid single-byte UTF-8.
                     unsafe { buf.as_mut_vec().push(b'0' + i as u8) };
                 } else {
@@ -183,7 +183,7 @@ fn write_value_no_cycle(v: &Value, buf: &mut String) -> Result<(), String> {
             }
             buf.push(']');
         }
-        ValueKind::Map(map) => write_map_no_cycle(&*map, buf)?,
+        ValueKind::Map(map) => write_map_no_cycle(&map, buf)?,
         _ => {
             // Fall back to full cycle-detection path for complex/rare types.
             let mut visited = JSON_VISITED.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
@@ -248,7 +248,7 @@ fn write_json_inner(v: &Value, buf: &mut String, visited: &mut Vec<usize>) -> Re
                         let i = n as i64;
                         if (i as f64) == n {
                             // Single ASCII digit fast path (covers range(0..9) — ~2 ns/item).
-                            if i >= 0 && i < 10 {
+                            if (0..10).contains(&i) {
                                 // SAFETY: b'0'..=b'9' are valid single-byte UTF-8.
                                 unsafe { buf.as_mut_vec().push(b'0' + i as u8) };
                             } else {
@@ -345,7 +345,7 @@ fn write_json_inner(v: &Value, buf: &mut String, visited: &mut Vec<usize>) -> Re
             buf.push_str("{\"ok\":");
             buf.push_str(if r.ok { "true" } else { "false" });
             buf.push_str(",\"code\":");
-            write_i64_fast(r.code as i64, buf);
+            write_i64_fast(r.code, buf);
             buf.push_str(",\"stdout\":\"");
             escape_json_to(&r.stdout, buf);
             buf.push_str("\",\"stderr\":\"");

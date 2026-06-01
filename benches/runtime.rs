@@ -21,7 +21,7 @@ use ryo::{
         exec::{Executor, PendingEvent, SendValue},
         functions::{FunctionRegistry, build_registry},
         gc,
-        value::{RcStr, RyoMap, Value},
+        value::{FieldStore, GcCell, RcStr, RyoMap, StructInstance, StructLayout, Value},
     },
     server::{query::parse_query, routes::Router},
 };
@@ -182,6 +182,42 @@ fn bench_values(c: &mut Criterion) {
     let stringify_value = Value::map(small_row_map());
     group.bench_function("stringify_small_map", |b| {
         b.iter(|| black_box(stringify_value.stringify()));
+    });
+
+    // Mimics the ORM projection per-row cost: create a struct instance reusing an
+    // already-interned model name. Measures the `type_name` allocation per row.
+    let model_name = arc_str("OrderRow");
+    group.bench_function("struct_instance_project_row", |b| {
+        b.iter(|| {
+            let inst = Value::struct_instance(StructInstance {
+                type_name: model_name.clone(),
+                fields: GcCell::new(small_row_map().into()),
+            });
+            black_box(inst)
+        });
+    });
+
+    // Slot-backed construction (#3): the same 3-field row, but the shared layout
+    // is built once and each row stores only a `[Value]` slot array (no per-row
+    // key allocations). This is the projection's per-row cost after slot-indexing.
+    let slot_layout = StructLayout::new(
+        arc_str("OrderRow"),
+        [arc_str("id"), arc_str("name"), arc_str("active")],
+    );
+    group.bench_function("struct_instance_from_slots", |b| {
+        b.iter(|| {
+            let vals: Box<[Value]> = vec![
+                Value::number(42.0),
+                Value::str("Ada"),
+                Value::bool_(true),
+            ]
+            .into_boxed_slice();
+            let inst = Value::struct_instance(StructInstance {
+                type_name: model_name.clone(),
+                fields: GcCell::new(FieldStore::from_slots(slot_layout.clone(), vals)),
+            });
+            black_box(inst)
+        });
     });
 
     group.finish();

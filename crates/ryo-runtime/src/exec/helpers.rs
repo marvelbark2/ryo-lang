@@ -418,7 +418,7 @@ fn value_to_send_with_depth(v: &Value, depth: usize) -> SendValue {
             })
             .collect();
         SendValue::Struct {
-            type_name: inst.type_name.clone(),
+            type_name: inst.type_name.to_string(),
             fields,
         }
     } else {
@@ -466,8 +466,8 @@ fn send_to_value_with_depth(sv: &SendValue, depth: usize) -> Value {
                 );
             }
             Value::struct_instance(StructInstance {
-                type_name: type_name.clone(),
-                fields: GcCell::new(map),
+                type_name: type_name.as_str().into(),
+                fields: GcCell::new(map.into()),
             })
         }
     }
@@ -512,13 +512,12 @@ pub(super) fn format_sse_frame(val: &Value) -> String {
         }
     }
 
-    if let Some(retry_val) = map.get("retry") {
-        if let Some(n) = retry_val.as_number() {
+    if let Some(retry_val) = map.get("retry")
+        && let Some(n) = retry_val.as_number() {
             frame.push_str("retry: ");
             frame.push_str(&(n as u64).to_string());
             frame.push('\n');
         }
-    }
 
     if let Some(data_val) = map.get("data") {
         let data_str = if data_val.as_map().is_some()

@@ -211,6 +211,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
     let empty_memo_fns: HashMap<String, usize> = HashMap::new();
     let empty_inlinable: HashMap<String, (Vec<Param>, Block)> = HashMap::new();
     let empty_numeric_fns: HashSet<String> = HashSet::new();
+    let empty_struct_field_order: HashMap<String, Vec<String>> = HashMap::new();
     let mut parallel_groups_scratch = Vec::new();
     let mut compiled_queries_scratch = Vec::new();
     let mut compiler = FnCompiler {
@@ -232,6 +233,8 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
         f64_locals: HashSet::new(),
         throw_target: None,
         map_field_layouts: HashMap::new(),
+        struct_field_order: &empty_struct_field_order,
+        struct_locals: HashMap::new(),
         scalar_fields: HashMap::new(),
         sroa_return_fields: None,
         last_sroa_fields: None,
@@ -304,6 +307,7 @@ struct RuntimeIds {
     spill_pop: FuncId,
     parallel_exec: FuncId,
     drop_value: FuncId,
+    clone_value: FuncId,
     typed_methods: TypedMethodIds,
 }
 
@@ -510,6 +514,11 @@ fn declare_runtime_ids(
             Linkage::Import,
             &abi::drop_value_signature(),
         )?,
+        clone_value: module.declare_function(
+            "rt_clone_value",
+            Linkage::Import,
+            &abi::clone_value_signature(),
+        )?,
         typed_methods: declare_typed_method_trampolines(module, pointer_type)?,
     })
 }
@@ -563,6 +572,7 @@ fn resolve_runtime_refs(
         spill_pop: module.declare_func_in_func(ids.spill_pop, func),
         parallel_exec: module.declare_func_in_func(ids.parallel_exec, func),
         drop_value: module.declare_func_in_func(ids.drop_value, func),
+        clone_value: module.declare_func_in_func(ids.clone_value, func),
         str_len: typed.str_len,
         str_contains: typed.str_contains,
         str_starts_with: typed.str_starts_with,
@@ -632,6 +642,7 @@ struct RuntimeRefs {
     spill_pop: ir::FuncRef,
     parallel_exec: ir::FuncRef,
     drop_value: ir::FuncRef,
+    clone_value: ir::FuncRef,
     // Typed method trampolines — bypass generic rt_call_method_id dispatch
     str_len: ir::FuncRef,
     str_contains: ir::FuncRef,
@@ -702,6 +713,14 @@ struct FnCompiler<'a, 'b> {
     /// Known map-literal field layouts: variable name → ordered list of field names.
     /// Enables positional field access (`rt_get_member_idx`) instead of string lookup.
     map_field_layouts: HashMap<String, Vec<String>>,
+    /// Declared struct field order, by type name (from `funcs.struct_defs`). Lets
+    /// the JIT resolve `obj.field` on a known struct local to a slot index.
+    struct_field_order: &'a HashMap<String, Vec<String>>,
+    /// Locals proven to hold a declared struct of a given type (`let p = Point{…}`
+    /// or a `p: Point` param). Sealing (roadmap #3 Move 2) guarantees such a value
+    /// is always slot-backed with that type's layout, so field reads lower to a
+    /// direct slot index (`rt_get_member_idx`) instead of a name lookup.
+    struct_locals: HashMap<String, String>,
     /// SROA: decomposed map-literal fields. variable name → (field name → Cranelift variable).
     /// When a variable has scalar fields, member access resolves to a direct variable read
     /// instead of a trampoline call — eliminating both map allocation and field lookup.
@@ -787,6 +806,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     } else if let Some(layout) = self.infer_map_layout(&init.kind) {
                         self.map_field_layouts.insert(name.clone(), layout);
                     }
+                    // Track declared-struct locals (`let p = Point { … }`) for the
+                    // slot fast path; on any other init, clear stale typing so a
+                    // shadowing rebind can't read the old layout.
+                    match &init.kind {
+                        ExprKind::StructInit(ty, _) if self.struct_field_order.contains_key(ty) => {
+                            self.struct_locals.insert(name.clone(), ty.clone());
+                        }
+                        _ => {
+                            self.struct_locals.remove(name);
+                        }
+                    }
                     self.compile_expr(&init.kind)?
                 };
                 let var = self.builder.declare_var(types::I64);
@@ -798,8 +828,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(val)
             }
             Stmt::Return { value, .. } => {
-                if let Some(ref sroa_fields) = self.sroa_return_fields.clone() {
-                    if let Some(merge) = self.return_merge {
+                if let Some(ref sroa_fields) = self.sroa_return_fields.clone()
+                    && let Some(merge) = self.return_merge {
                         let null_bits = Value::null().to_bits();
                         if matches!(value.kind, ExprKind::Null) {
                             let null_val = self.builder.ins().iconst(types::I64, null_bits as i64);
@@ -847,7 +877,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.builder.seal_block(after);
                         return Ok(self.builder.ins().iconst(types::I64, null_bits as i64));
                     }
-                }
                 let val = self.compile_expr(&value.kind)?;
                 if let Some(merge) = self.return_merge {
                     self.builder.ins().jump(merge, &[BlockArg::Value(val)]);
@@ -1086,19 +1115,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprKind::Assign(name, expr) => {
                 // f64-local: store native F64 directly (no NaN-box round-trip).
-                if self.is_f64_local(name) {
-                    if let Some(&var) = self.locals.get(name.as_str()) {
+                if self.is_f64_local(name)
+                    && let Some(&var) = self.locals.get(name.as_str()) {
                         let f = self.compile_f64(&expr.kind)?;
                         self.builder.def_var(var, f);
                         return Ok(self.builder.ins().bitcast(types::I64, MemFlags::new(), f));
                     }
-                }
                 // Track type for Add fast-path and typed method dispatch.
                 let vtype = self.infer_expr_type(&expr.kind);
                 if vtype != VarType::Any {
                     self.local_types.insert(name.clone(), vtype);
                 } else {
                     self.local_types.remove(name.as_str());
+                }
+                // Keep struct-local typing in sync on reassignment: a same-type
+                // StructInit keeps the slot fast path; anything else clears it so
+                // we never read a stale layout.
+                match &expr.kind {
+                    ExprKind::StructInit(ty, _) if self.struct_field_order.contains_key(ty) => {
+                        self.struct_locals.insert(name.clone(), ty.clone());
+                    }
+                    _ => {
+                        self.struct_locals.remove(name.as_str());
+                    }
                 }
                 let val = self.compile_expr(&expr.kind)?;
                 if let Some(&var) = self.locals.get(name.as_str()) {
@@ -1899,13 +1938,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Returns `Some(field_names)` if all non-null return paths return map literals
     /// with the same field layout.
     fn infer_map_layout(&self, kind: &ExprKind) -> Option<Vec<String>> {
-        if let ExprKind::Call(callee, _) = kind {
-            if let ExprKind::Ident(fn_name) = &callee.kind {
-                if let Some((_, fn_body)) = self.inlinable_fns.get(fn_name.as_str()) {
+        if let ExprKind::Call(callee, _) = kind
+            && let ExprKind::Ident(fn_name) = &callee.kind
+                && let Some((_, fn_body)) = self.inlinable_fns.get(fn_name.as_str()) {
                     return extract_map_layout_from_block(fn_body);
                 }
-            }
-        }
         None
     }
 
@@ -2163,11 +2200,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                     for arg in args {
-                        if let Some(n) = arg.name() {
-                            if let Some(idx) = params.iter().position(|p| p.name == n) {
+                        if let Some(n) = arg.name()
+                            && let Some(idx) = params.iter().position(|p| p.name == n) {
                                 result[idx] = Some(arg.expr());
                             }
-                        }
                     }
                     result.iter().filter_map(|e| *e).collect()
                 } else {
@@ -2199,11 +2235,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return self.compile_config_call(ns, "default", method, &arg_vals);
                 }
                 ExprKind::Member(inner, config_name) => {
-                    if let ExprKind::Ident(ns) = &inner.kind {
-                        if is_runtime_global_namespace(ns) {
+                    if let ExprKind::Ident(ns) = &inner.kind
+                        && is_runtime_global_namespace(ns) {
                             return self.compile_config_call(ns, config_name, method, &arg_vals);
                         }
-                    }
                 }
                 _ => {}
             }
@@ -2229,9 +2264,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // Uses return_merge to convert `return` stmts into jumps,
                 // allowing inlining of functions with early returns.
                 // Self-recursive calls are allowed up to the depth limit.
-                if self.inline_depth < 3 {
-                    if let Some((fn_params, fn_body)) = self.inlinable_fns.get(name.as_str()) {
-                        if fn_body.stmts.len() <= 8 {
+                if self.inline_depth < 3
+                    && let Some((fn_params, fn_body)) = self.inlinable_fns.get(name.as_str())
+                        && fn_body.stmts.len() <= 8 {
                             let fn_params = fn_params.clone();
                             let fn_body = fn_body.clone();
                             let has_return = body_has_return(&fn_body);
@@ -2276,8 +2311,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     }
                                 }
                                 // Propagate config namespace origin through inlining.
-                                if let Some(arg_expr) = positional_exprs.get(i) {
-                                    if let ExprKind::Ident(ns) = &arg_expr.kind {
+                                if let Some(arg_expr) = positional_exprs.get(i)
+                                    && let ExprKind::Ident(ns) = &arg_expr.kind {
                                         if let Some(origin) =
                                             self.config_ns_origins.get(ns.as_str()).cloned()
                                         {
@@ -2290,7 +2325,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             );
                                         }
                                     }
-                                }
                             }
 
                             self.inline_depth += 1;
@@ -2362,8 +2396,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
                             return Ok(result);
                         }
-                    }
-                }
                 if let Some(&fn_ref) = self.user_fn_refs.get(name.as_str()) {
                     // Direct-arg calling convention: pass args in registers
                     // instead of through a stack array.
@@ -2728,17 +2760,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn compile_member(&mut self, obj: &Expr, field: &str) -> Result<ir::Value, JitError> {
         // SROA fast path: field was decomposed into a Cranelift variable — zero overhead.
-        if let ExprKind::Ident(ref var_name) = obj.kind {
-            if let Some(fields) = self.scalar_fields.get(var_name) {
-                if let Some(&var) = fields.get(field) {
+        if let ExprKind::Ident(ref var_name) = obj.kind
+            && let Some(fields) = self.scalar_fields.get(var_name)
+                && let Some(&var) = fields.get(field) {
                     return Ok(self.builder.use_var(var));
                 }
-            }
-        }
         // Fast path: positional index access for variables with known map field layouts.
-        if let ExprKind::Ident(ref var_name) = obj.kind {
-            if let Some(layout) = self.map_field_layouts.get(var_name) {
-                if let Some(idx) = layout.iter().position(|f| f == field) {
+        if let ExprKind::Ident(ref var_name) = obj.kind
+            && let Some(layout) = self.map_field_layouts.get(var_name)
+                && let Some(idx) = layout.iter().position(|f| f == field) {
                     let obj_val = self.compile_expr(&obj.kind)?;
                     let idx_val = self.builder.ins().iconst(types::I32, idx as i64);
                     let call = self
@@ -2747,7 +2777,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .call(self.rt.get_member_idx, &[self.ctx_ptr, obj_val, idx_val]);
                     return Ok(self.builder.inst_results(call)[0]);
                 }
-            }
+        // Sealed-struct fast path (roadmap #3, Move 3): a local proven to hold a
+        // declared struct lowers `obj.field` to a direct slot read. Move 2 sealing
+        // guarantees the instance is slot-backed with this layout, so the resolved
+        // index is valid — no name lookup. Slot computed first so the layout
+        // borrows end before `compile_expr` takes `&mut self`.
+        let struct_slot: Option<usize> = if let ExprKind::Ident(ref var_name) = obj.kind {
+            self.struct_locals
+                .get(var_name)
+                .and_then(|ty| self.struct_field_order.get(ty))
+                .and_then(|fields| fields.iter().position(|f| f == field))
+        } else {
+            None
+        };
+        if let Some(slot) = struct_slot {
+            let obj_val = self.compile_expr(&obj.kind)?;
+            return Ok(self.compile_struct_slot_read(obj_val, slot));
         }
         let obj_val = self.compile_expr(&obj.kind)?;
         let field_bytes = field.as_bytes();
@@ -2761,6 +2806,163 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &[self.ctx_ptr, obj_val, field_ptr, field_len],
         );
         Ok(self.builder.inst_results(call)[0])
+    }
+
+    /// The probed `Heap`/`FieldStore` layout (Move 3b). Measured once from the
+    /// real in-process layout, so the inlined offsets below are always exact.
+    fn struct_abi(&self) -> &'static ryo_value::value::StructAbi {
+        static ABI: std::sync::OnceLock<ryo_value::value::StructAbi> = std::sync::OnceLock::new();
+        ABI.get_or_init(ryo_value::value::probe_struct_abi)
+    }
+
+    /// Increment `val`'s refcount iff it is a heap value (numbers/bools/null and
+    /// arena values are skipped — `rt_clone_value` would no-op them, but the
+    /// inline is-heap check keeps the numeric fast path call-free). Keeps slot
+    /// reads/writes ownership-balanced with the runtime helpers.
+    fn emit_incref_if_heap(&mut self, val: ir::Value) {
+        use ir::condcodes::IntCC;
+        let heap_bits_imm = self.struct_abi().heap_bits as i64;
+        let heap_bits = self.builder.ins().iconst(types::I64, heap_bits_imm);
+        let masked = self.builder.ins().band(val, heap_bits);
+        let is_heap = self.builder.ins().icmp(IntCC::Equal, masked, heap_bits);
+        let do_blk = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(is_heap, do_blk, &[], cont, &[]);
+        self.builder.switch_to_block(do_blk);
+        self.builder.seal_block(do_blk);
+        self.builder.ins().call(self.rt.clone_value, &[val]);
+        self.builder.ins().jump(cont, &[]);
+        self.builder.switch_to_block(cont);
+        self.builder.seal_block(cont);
+    }
+
+    /// Decrement `val`'s refcount iff it is a heap value (drops it). Used to
+    /// release the previous occupant of a slot before overwriting it.
+    fn emit_drop_if_heap(&mut self, val: ir::Value) {
+        use ir::condcodes::IntCC;
+        let heap_bits_imm = self.struct_abi().heap_bits as i64;
+        let heap_bits = self.builder.ins().iconst(types::I64, heap_bits_imm);
+        let masked = self.builder.ins().band(val, heap_bits);
+        let is_heap = self.builder.ins().icmp(IntCC::Equal, masked, heap_bits);
+        let do_blk = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(is_heap, do_blk, &[], cont, &[]);
+        self.builder.switch_to_block(do_blk);
+        self.builder.seal_block(do_blk);
+        self.builder.ins().call(self.rt.drop_value, &[val]);
+        self.builder.ins().jump(cont, &[]);
+        self.builder.switch_to_block(cont);
+        self.builder.seal_block(cont);
+    }
+
+    /// Inline a sealed-struct slot read (Move 3b): emit the
+    /// `Value → Heap::StructInstance → FieldStore::Slots → values[slot]` pointer
+    /// chase as native loads, guarded by an is-heap check plus the two
+    /// discriminant checks. On any guard miss it falls back to the safe
+    /// name/slot runtime helper `rt_get_member_idx`, so a wrong-typed value can
+    /// never read out of bounds. Offsets/discriminants come from `struct_abi()`.
+    fn compile_struct_slot_read(&mut self, obj_val: ir::Value, slot: usize) -> ir::Value {
+        use ir::condcodes::IntCC;
+        let abi = *self.struct_abi();
+
+        let slow_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        // Guard 1: is-heap — (obj & heap_bits) == heap_bits. Avoids derefing a
+        // non-heap value (number/bool/null).
+        let heap_bits = self.builder.ins().iconst(types::I64, abi.heap_bits as i64);
+        let masked = self.builder.ins().band(obj_val, heap_bits);
+        let is_heap = self.builder.ins().icmp(IntCC::Equal, masked, heap_bits);
+        let after_g1 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(is_heap, after_g1, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g1);
+        self.builder.seal_block(after_g1);
+
+        // heap_ptr = obj & ptr_mask  (the `*Heap` from Arc::into_raw).
+        let ptr_mask = self.builder.ins().iconst(types::I64, abi.ptr_mask as i64);
+        let heap_ptr = self.builder.ins().band(obj_val, ptr_mask);
+
+        // Guard 2: Heap discriminant == StructInstance.
+        let disc = self
+            .builder
+            .ins()
+            .load(types::I8, MemFlags::trusted(), heap_ptr, 0);
+        let want_disc = self
+            .builder
+            .ins()
+            .iconst(types::I8, abi.heap_disc_struct_instance as i64);
+        let disc_ok = self.builder.ins().icmp(IntCC::Equal, disc, want_disc);
+        let after_g2 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(disc_ok, after_g2, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g2);
+        self.builder.seal_block(after_g2);
+
+        // fs_ptr = heap_ptr + heap_to_fieldstore.
+        let fs_ptr = self
+            .builder
+            .ins()
+            .iadd_imm(heap_ptr, abi.heap_to_fieldstore as i64);
+
+        // Guard 3: FieldStore discriminant == Slots.
+        let fdisc = self
+            .builder
+            .ins()
+            .load(types::I8, MemFlags::trusted(), fs_ptr, 0);
+        let want_fdisc = self
+            .builder
+            .ins()
+            .iconst(types::I8, abi.fieldstore_disc_slots as i64);
+        let fdisc_ok = self.builder.ins().icmp(IntCC::Equal, fdisc, want_fdisc);
+        let after_g3 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(fdisc_ok, after_g3, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g3);
+        self.builder.seal_block(after_g3);
+
+        // base = *(fs_ptr + fieldstore_to_values)  (Box<[Value]> data pointer).
+        let base = self.builder.ins().load(
+            types::I64,
+            MemFlags::trusted(),
+            fs_ptr,
+            abi.fieldstore_to_values as i32,
+        );
+        // val = *(base + slot * value_stride).
+        let val = self.builder.ins().load(
+            types::I64,
+            MemFlags::trusted(),
+            base,
+            (slot * abi.value_stride) as i32,
+        );
+        // The slow path (`rt_get_member_idx`) returns an *owned* (cloned) value;
+        // match that so downstream drops stay balanced (else a heap field read
+        // dropped by `emit_loop_drops` would underflow the slot's refcount).
+        self.emit_incref_if_heap(val);
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(val)]);
+
+        // Slow path: the safe runtime helper (handles non-Slots, wrong type, etc.).
+        self.builder.switch_to_block(slow_block);
+        self.builder.seal_block(slow_block);
+        let idx_val = self.builder.ins().iconst(types::I32, slot as i64);
+        let call = self
+            .builder
+            .ins()
+            .call(self.rt.get_member_idx, &[self.ctx_ptr, obj_val, idx_val]);
+        let slow_val = self.builder.inst_results(call)[0];
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(slow_val)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        self.builder.block_params(merge_block)[0]
     }
 
     // ── Index access ────────────────────────────────────────────────
@@ -2881,13 +3083,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // ── Range fast-path ─────────────────────────────────────────
         // Detect `for i in range(...)` and lower to a native counter
         // loop instead of materialising the entire list.
-        if let ExprKind::Call(callee, args) = &iterable.kind {
-            if let ExprKind::Ident(name) = &callee.kind {
-                if name == "range" && (1..=3).contains(&args.len()) {
+        if let ExprKind::Call(callee, args) = &iterable.kind
+            && let ExprKind::Ident(name) = &callee.kind
+                && name == "range" && (1..=3).contains(&args.len()) {
                     return self.compile_for_range(&var_name, args, body);
                 }
-            }
-        }
 
         // ── General list iteration ──────────────────────────────────
         // Evaluate the iterable once.
@@ -3329,6 +3529,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         field: &str,
         val: &Expr,
     ) -> Result<ir::Value, JitError> {
+        // Sealed-struct fast path (Move 3b): a write through a local proven to
+        // hold a declared struct lowers to an inlined slot store. Resolve the
+        // slot first so the layout borrows end before compiling sub-exprs.
+        let struct_slot: Option<usize> = if let ExprKind::Ident(ref var_name) = obj.kind {
+            self.struct_locals
+                .get(var_name)
+                .and_then(|ty| self.struct_field_order.get(ty))
+                .and_then(|fields| fields.iter().position(|f| f == field))
+        } else {
+            None
+        };
+        if let Some(slot) = struct_slot {
+            let obj_val = self.compile_expr(&obj.kind)?;
+            let val_val = self.compile_expr(&val.kind)?;
+            return Ok(self.compile_struct_slot_write(obj_val, slot, val_val, field));
+        }
+
         let obj_val = self.compile_expr(&obj.kind)?;
         let val_val = self.compile_expr(&val.kind)?;
         let field_bytes = field.as_bytes();
@@ -3342,6 +3559,141 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &[self.ctx_ptr, obj_val, field_ptr, field_len, val_val],
         );
         Ok(self.builder.inst_results(call)[0])
+    }
+
+    /// Inline a sealed-struct slot store (Move 3b): `obj.field = val`. Same
+    /// guard chain as the read (is-heap + Heap-disc + Slots-disc) plus a
+    /// **frozen** guard (immutability), then `incref new → store → drop old`
+    /// (refcount-balanced; numeric fields skip both via `is-heap`). Any guard
+    /// miss — non-struct, non-Slots, or frozen — falls back to the safe
+    /// `rt_field_assign` (which also produces the frozen/immutability error).
+    fn compile_struct_slot_write(
+        &mut self,
+        obj_val: ir::Value,
+        slot: usize,
+        val_val: ir::Value,
+        field: &str,
+    ) -> ir::Value {
+        use ir::condcodes::IntCC;
+        let abi = *self.struct_abi();
+
+        let slow_block = self.builder.create_block();
+        let merge_block = self.builder.create_block();
+        self.builder.append_block_param(merge_block, types::I64);
+
+        // Guard 1: is-heap(obj).
+        let heap_bits = self.builder.ins().iconst(types::I64, abi.heap_bits as i64);
+        let masked = self.builder.ins().band(obj_val, heap_bits);
+        let is_heap = self.builder.ins().icmp(IntCC::Equal, masked, heap_bits);
+        let after_g1 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(is_heap, after_g1, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g1);
+        self.builder.seal_block(after_g1);
+
+        let ptr_mask = self.builder.ins().iconst(types::I64, abi.ptr_mask as i64);
+        let heap_ptr = self.builder.ins().band(obj_val, ptr_mask);
+
+        // Guard 2: Heap disc == StructInstance.
+        let disc = self
+            .builder
+            .ins()
+            .load(types::I8, MemFlags::trusted(), heap_ptr, 0);
+        let want_disc = self
+            .builder
+            .ins()
+            .iconst(types::I8, abi.heap_disc_struct_instance as i64);
+        let disc_ok = self.builder.ins().icmp(IntCC::Equal, disc, want_disc);
+        let after_g2 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(disc_ok, after_g2, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g2);
+        self.builder.seal_block(after_g2);
+
+        let fs_ptr = self
+            .builder
+            .ins()
+            .iadd_imm(heap_ptr, abi.heap_to_fieldstore as i64);
+
+        // Guard 3: FieldStore disc == Slots.
+        let fdisc = self
+            .builder
+            .ins()
+            .load(types::I8, MemFlags::trusted(), fs_ptr, 0);
+        let want_fdisc = self
+            .builder
+            .ins()
+            .iconst(types::I8, abi.fieldstore_disc_slots as i64);
+        let fdisc_ok = self.builder.ins().icmp(IntCC::Equal, fdisc, want_fdisc);
+        let after_g3 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(fdisc_ok, after_g3, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g3);
+        self.builder.seal_block(after_g3);
+
+        // Guard 4: not frozen (immutability). frozen flag is a byte: 0 = mutable.
+        let frozen_addr = self
+            .builder
+            .ins()
+            .iadd_imm(fs_ptr, abi.frozen_offset as i64);
+        let frozen = self
+            .builder
+            .ins()
+            .load(types::I8, MemFlags::trusted(), frozen_addr, 0);
+        let zero8 = self.builder.ins().iconst(types::I8, 0);
+        let not_frozen = self.builder.ins().icmp(IntCC::Equal, frozen, zero8);
+        let after_g4 = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(not_frozen, after_g4, &[], slow_block, &[]);
+        self.builder.switch_to_block(after_g4);
+        self.builder.seal_block(after_g4);
+
+        // Fast store: base = Box data ptr; read old; incref new; store; drop old.
+        let base = self.builder.ins().load(
+            types::I64,
+            MemFlags::trusted(),
+            fs_ptr,
+            abi.fieldstore_to_values as i32,
+        );
+        let off = (slot * abi.value_stride) as i32;
+        let old = self
+            .builder
+            .ins()
+            .load(types::I64, MemFlags::trusted(), base, off);
+        self.emit_incref_if_heap(val_val);
+        self.builder
+            .ins()
+            .store(MemFlags::trusted(), val_val, base, off);
+        self.emit_drop_if_heap(old);
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(val_val)]);
+
+        // Slow path: safe runtime helper (handles non-Slots, wrong type, frozen).
+        self.builder.switch_to_block(slow_block);
+        self.builder.seal_block(slow_block);
+        let field_bytes = field.as_bytes();
+        let field_ptr = self.emit_static_bytes(field_bytes);
+        let field_len = self
+            .builder
+            .ins()
+            .iconst(types::I32, field_bytes.len() as i64);
+        let call = self.builder.ins().call(
+            self.rt.field_assign,
+            &[self.ctx_ptr, obj_val, field_ptr, field_len, val_val],
+        );
+        let slow_val = self.builder.inst_results(call)[0];
+        self.builder
+            .ins()
+            .jump(merge_block, &[BlockArg::Value(slow_val)]);
+
+        self.builder.switch_to_block(merge_block);
+        self.builder.seal_block(merge_block);
+        self.builder.block_params(merge_block)[0]
     }
 
     // ── Index assign ────────────────────────────────────────────────
@@ -3687,9 +4039,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // Load JoinValue results into new Cranelift variables.
         let mut result_idx = 0;
         for task in tasks {
-            if task.mode == ParallelMode::JoinValue {
-                if let Some(ref target) = task.target {
-                    let offset = (result_idx * 8) as i32;
+            if task.mode == ParallelMode::JoinValue
+                && let Some(ref target) = task.target {
+                    let offset = result_idx * 8;
                     let val = self.builder.ins().load(
                         types::I64,
                         ir::MemFlags::trusted(),
@@ -3701,7 +4053,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.locals.insert(target.clone(), var);
                     result_idx += 1;
                 }
-            }
         }
 
         let null_bits = Value::null().to_bits();
@@ -3714,6 +4065,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// If a throw is detected:
     ///   - With `throw_target` (inside catch): jumps to the catch handler.
     ///   - Without `throw_target`: returns immediately (propagates throw).
+    ///
     /// Returns the call result value for the non-thrown continuation.
     fn emit_throw_check(&mut self, call_result: ir::Value) -> ir::Value {
         let check_call = self
@@ -3977,20 +4329,20 @@ fn collect_return_map_layouts(body: &Block, layout: &mut Option<Vec<String>>) {
 }
 
 fn body_has_return(body: &Block) -> bool {
-    body.stmts.iter().any(|s| stmt_has_return(s))
+    body.stmts.iter().any(stmt_has_return)
 }
 
 fn stmt_has_return(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Return { .. } => true,
         Stmt::If { then_, else_, .. } => {
-            then_.stmts.iter().any(|s| stmt_has_return(s))
+            then_.stmts.iter().any(stmt_has_return)
                 || else_
                     .as_ref()
-                    .map_or(false, |b| b.stmts.iter().any(|s| stmt_has_return(s)))
+                    .is_some_and(|b| b.stmts.iter().any(stmt_has_return))
         }
         Stmt::While { body, .. } | Stmt::ForIn { body, .. } => {
-            body.stmts.iter().any(|s| stmt_has_return(s))
+            body.stmts.iter().any(stmt_has_return)
         }
         _ => false,
     }
@@ -4022,6 +4374,7 @@ fn is_runtime_global_namespace(name: &str) -> bool {
 ///     params, or
 ///   - a "simple" statement (no calls at all — only literals, identifiers,
 ///     member/index access, arithmetic, list/map literals, returns of those).
+///
 /// …and there is at least one DB call.
 ///
 /// This is a deliberately conservative *positive* check. Synchronous segments
@@ -4119,25 +4472,21 @@ fn analyze_db_value(
             ExprKind::ForceThrow(x) => x.as_ref(),
             _ => e,
         };
-        if let ExprKind::Call(callee, args) = &inner.kind {
-            if let ExprKind::Ident(fname) = &callee.kind {
-                if let Some((params, fbody)) = inlinable.get(fname.as_str()) {
-                    if !args.iter().any(|a| a.is_named())
+        if let ExprKind::Call(callee, args) = &inner.kind
+            && let ExprKind::Ident(fname) = &callee.kind
+                && let Some((params, fbody)) = inlinable.get(fname.as_str())
+                    && !args.iter().any(|a| a.is_named())
                         && args.iter().all(|a| is_simple_expr(a.expr(), db_ns))
                     {
                         let mut child_ns = HashSet::new();
                         for (i, param) in params.iter().enumerate() {
-                            if let Some(arg) = args.get(i) {
-                                if db_namespace_of(arg.expr(), db_ns).is_some() {
+                            if let Some(arg) = args.get(i)
+                                && db_namespace_of(arg.expr(), db_ns).is_some() {
                                     child_ns.insert(param.name.clone());
                                 }
-                            }
                         }
                         return analyze_db_block(fbody, inlinable, &child_ns, depth + 1);
                     }
-                }
-            }
-        }
     }
     None
 }
@@ -4227,6 +4576,7 @@ fn is_compilable_db_call(e: &Expr, db_ns: &HashSet<String>) -> bool {
 
 /// True if `e` is `block_on`-free: value ops, plus known-pure builtin calls and
 /// identifiers (including DB-namespace bindings, which are inert until queried).
+#[allow(clippy::only_used_in_recursion)]
 fn is_simple_expr(e: &Expr, db_ns: &HashSet<String>) -> bool {
     match &e.kind {
         ExprKind::Null
@@ -4278,7 +4628,7 @@ fn can_jit_stmt(stmt: &Stmt) -> bool {
         } => {
             can_jit_expr(&cond.kind)
                 && can_jit_block(then_)
-                && else_.as_ref().is_none_or(|b| can_jit_block(b))
+                && else_.as_ref().is_none_or(can_jit_block)
         }
         Stmt::While { cond, body, .. } => can_jit_expr(&cond.kind) && can_jit_block(body),
         Stmt::Block(block) => can_jit_block(block),
@@ -4559,7 +4909,7 @@ fn stmt_calls_fn(stmt: &Stmt, name: &str) -> bool {
                 || then_.stmts.iter().any(|s| stmt_calls_fn(s, name))
                 || else_
                     .as_ref()
-                    .map_or(false, |b| b.stmts.iter().any(|s| stmt_calls_fn(s, name)))
+                    .is_some_and(|b| b.stmts.iter().any(|s| stmt_calls_fn(s, name)))
         }
         Stmt::While { cond, body, .. } => {
             expr_calls_fn(&cond.kind, name) || body.stmts.iter().any(|s| stmt_calls_fn(s, name))
@@ -4584,11 +4934,10 @@ fn stmt_calls_fn(stmt: &Stmt, name: &str) -> bool {
 fn expr_calls_fn(kind: &ExprKind, name: &str) -> bool {
     match kind {
         ExprKind::Call(callee, args) => {
-            if let ExprKind::Ident(n) = &callee.kind {
-                if n == name {
+            if let ExprKind::Ident(n) = &callee.kind
+                && n == name {
                     return true;
                 }
-            }
             expr_calls_fn(&callee.kind, name)
                 || args.iter().any(|a| expr_calls_fn(&a.expr().kind, name))
         }
@@ -4654,6 +5003,7 @@ pub fn define_fn_body(
     parallel_groups: &mut Vec<super::ParallelTaskGroup>,
     compiled_queries: &mut Vec<super::CompiledQuery>,
     async_db: bool,
+    struct_field_order: &HashMap<String, Vec<String>>,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
     let rt_ids = declare_runtime_ids(module, pointer_type)?;
@@ -4770,6 +5120,8 @@ pub fn define_fn_body(
         f64_locals,
         throw_target: None,
         map_field_layouts: HashMap::new(),
+        struct_field_order,
+        struct_locals: HashMap::new(),
         scalar_fields: HashMap::new(),
         sroa_return_fields: None,
         last_sroa_fields: None,
@@ -4779,6 +5131,18 @@ pub fn define_fn_body(
         suspend_mode: async_db,
         resume_blocks: Vec::new(),
     };
+
+    // Seed struct-typed params (`fn (self: Point) …`, `fn f(p: Point) …`) so
+    // direct field reads through them lower to slot indices.
+    for param in params {
+        if let Some(TypeAnnotation::Struct(type_name)) = &param.type_ann
+            && compiler.struct_field_order.contains_key(type_name)
+        {
+            compiler
+                .struct_locals
+                .insert(param.name.clone(), type_name.clone());
+        }
+    }
 
     let result = compiler.compile_block(body)?;
     compiler.builder.ins().return_(&[result]);
@@ -4892,7 +5256,7 @@ fn stmt_is_numeric_safe(stmt: &Stmt, user_fns: &HashMap<String, FuncId>) -> bool
                 && block_is_numeric_safe(then_, user_fns)
                 && else_
                     .as_ref()
-                    .map_or(true, |e| block_is_numeric_safe(e, user_fns))
+                    .is_none_or(|e| block_is_numeric_safe(e, user_fns))
         }
         Stmt::While { cond, body, .. } => {
             expr_is_numeric_safe(&cond.kind, user_fns) && block_is_numeric_safe(body, user_fns)

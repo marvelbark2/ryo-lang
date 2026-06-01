@@ -176,16 +176,14 @@ fn extract_str_field(val: &Value, key: &str) -> Option<String> {
 /// Substitute `{param}` placeholders in a path template.
 fn substitute_path_params(template: &str, opts_val: &Value) -> Result<String, String> {
     let mut path = template.to_string();
-    if let Some(map) = opts_val.as_map() {
-        if let Some(params_val) = map.get("params") {
-            if let Some(params_map) = params_val.as_map() {
+    if let Some(map) = opts_val.as_map()
+        && let Some(params_val) = map.get("params")
+            && let Some(params_map) = params_val.as_map() {
                 for (key, val) in params_map.iter() {
                     let placeholder = format!("{{{}}}", map_key_to_string(key));
                     path = path.replace(&placeholder, &val.stringify());
                 }
             }
-        }
-    }
     if path.contains('{') {
         return Err(format!(
             "HttpClient: unresolved path parameters in '{}'",
@@ -197,26 +195,23 @@ fn substitute_path_params(template: &str, opts_val: &Value) -> Result<String, St
 
 /// Extract a sub-map as key-value string pairs (for query, form, headers).
 fn extract_section_pairs(opts_val: &Value, key: &str) -> Vec<(String, String)> {
-    if let Some(map) = opts_val.as_map() {
-        if let Some(section_val) = map.get(key) {
-            if let Some(section_map) = section_val.as_map() {
+    if let Some(map) = opts_val.as_map()
+        && let Some(section_val) = map.get(key)
+            && let Some(section_map) = section_val.as_map() {
                 return section_map
                     .iter()
                     .map(|(k, v)| (map_key_to_string(k), v.stringify()))
                     .collect();
             }
-        }
-    }
     Vec::new()
 }
 
 /// Extract a sub-map as a JSON value (for body serialization).
 fn extract_section_json(opts_val: &Value, key: &str) -> Option<serde_json::Value> {
-    if let Some(map) = opts_val.as_map() {
-        if let Some(section_val) = map.get(key) {
+    if let Some(map) = opts_val.as_map()
+        && let Some(section_val) = map.get(key) {
             return Some(value_to_json(section_val));
         }
-    }
     None
 }
 
@@ -340,7 +335,7 @@ async fn execute_request(
             Ok(json) => {
                 let data = json_to_value(json);
                 // On success (2xx), return parsed data directly for ergonomic access
-                if status >= 200 && status < 300 {
+                if (200..300).contains(&status) {
                     return Ok(data);
                 }
                 // On error, wrap with status

@@ -7,6 +7,8 @@ use ryo_compiler::ast::{
     Block, EventHandler, FnDecl, Param, Program, Stmt, StoreDecl, TypeAnnotation,
 };
 
+use crate::value::StructLayout;
+
 /// Indexed function registry: O(1) lookup by either name (→ index) or index (→ FnDecl).
 #[derive(Debug, Clone)]
 pub struct FunctionRegistry {
@@ -14,6 +16,8 @@ pub struct FunctionRegistry {
     by_name: HashMap<String, usize>,
     /// struct_name → list of field names
     pub struct_defs: HashMap<String, Vec<String>>,
+    /// struct_name → shared slot layout (interned once; powers slot-indexed instances)
+    pub struct_layouts: HashMap<String, Arc<StructLayout>>,
     /// type_name -> (method_name -> fn index in `funcs`)
     method_by_type: HashMap<String, HashMap<String, usize>>,
     /// event_name → list of handlers
@@ -78,6 +82,11 @@ impl FunctionRegistry {
     /// Look up struct field names by struct name.
     pub fn get_struct_fields(&self, name: &str) -> Option<&Vec<String>> {
         self.struct_defs.get(name)
+    }
+
+    /// The shared slot layout for a struct type, for building slot-indexed instances.
+    pub fn get_struct_layout(&self, name: &str) -> Option<&Arc<StructLayout>> {
+        self.struct_layouts.get(name)
     }
 
     /// Look up a method by (struct type, method name) → fn index.
@@ -155,13 +164,26 @@ pub fn build_registry_with_jit_blocked(
     }
 
     // Struct definitions
-    let mut struct_defs = HashMap::new();
+    let mut struct_defs: HashMap<String, Vec<String>> = HashMap::new();
     for s in &program.structs {
         struct_defs.insert(
             s.name.clone(),
             s.fields.iter().map(|f| f.name.clone()).collect(),
         );
     }
+
+    // Slot layouts (#3): one shared StructLayout per type, reused by every
+    // instance so per-instance storage carries only values.
+    let struct_layouts: HashMap<String, Arc<StructLayout>> = struct_defs
+        .iter()
+        .map(|(name, fields)| {
+            let layout = StructLayout::new(
+                Arc::from(name.as_str()),
+                fields.iter().map(|f| Arc::from(f.as_str())),
+            );
+            (name.clone(), layout)
+        })
+        .collect();
 
     // Methods → desugared into FnDecls with mangled names
     let mut method_by_type: HashMap<String, HashMap<String, usize>> = HashMap::new();
@@ -279,6 +301,7 @@ pub fn build_registry_with_jit_blocked(
         funcs,
         by_name,
         struct_defs,
+        struct_layouts,
         method_by_type,
         event_handlers,
         event_fields,
@@ -307,7 +330,7 @@ fn stmt_has_defer(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Defer { .. } => true,
         Stmt::If { then_, else_, .. } => {
-            block_has_defer(then_) || else_.as_ref().map_or(false, block_has_defer)
+            block_has_defer(then_) || else_.as_ref().is_some_and(block_has_defer)
         }
         Stmt::While { body, .. } => block_has_defer(body),
         Stmt::ForIn { body, .. } => block_has_defer(body),

@@ -339,8 +339,8 @@ impl Executor {
                 .push(self.defer_pool.pop().unwrap_or_default());
         }
 
-        if !has_defer {
-            if let Some(v) = unsafe { self.try_execute_block_sync(&*body) } {
+        if !has_defer
+            && let Some(v) = unsafe { self.try_execute_block_sync(&*body) } {
                 #[cfg(feature = "trace")]
                 {
                     let fn_name = self.funcs.get(fn_idx).name.as_str();
@@ -359,7 +359,6 @@ impl Executor {
                 }
                 return Ok(v);
             }
-        }
 
         #[cfg(feature = "trace")]
         {

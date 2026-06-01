@@ -92,34 +92,34 @@ fn parser(cfg) {
   return Parser { cfg: normalize_options(cfg) }
 }
 
-fn (self: Parser) parse(data) {
+fn (self: Parser) parse(data: any): any {
   return parse(data, self.cfg)
 }
 
-fn (self: Parser) rows(data) {
+fn (self: Parser) rows(data: any): any {
   return rows(data, self.cfg)
 }
 
-fn (self: Parser) rows_stream(data) {
+fn (self: Parser) rows_stream(data: any): any {
   return rows_stream(data, self.cfg)
 }
 
-fn (self: Parser) file(path) {
+fn (self: Parser) file(path: any): any {
   return file(path, self.cfg)
 }
 
-fn (self: Row) has(index) {
+fn (self: Row) has(index: any): any {
   return index >= 0 && index < self.fields.len()
 }
 
-fn (self: Row) bytes(index) {
+fn (self: Row) bytes(index: any): any {
   if !self.has(index) {
     return null
   }
   return self.fields[index]
 }
 
-fn (self: Row) str(index) {
+fn (self: Row) str(index: any): any {
   let field = self.bytes(index)
   if field == null {
     return null
@@ -127,7 +127,7 @@ fn (self: Row) str(index) {
   return field.to_str()
 }
 
-fn (self: Row) int(index) {
+fn (self: Row) int(index: any): any {
   let text = self.str(index)
   if text == null {
     return null
@@ -135,7 +135,7 @@ fn (self: Row) int(index) {
   return text.trim().to_int()
 }
 
-fn (self: Row) float(index) {
+fn (self: Row) float(index: any): any {
   let text = self.str(index)
   if text == null {
     return null
@@ -143,7 +143,7 @@ fn (self: Row) float(index) {
   return text.trim().to_float()
 }
 
-fn (self: Row) fixed_decimal(index, scale) {
+fn (self: Row) fixed_decimal(index: any, scale: any): any {
   if scale == null {
     scale = 1
   }

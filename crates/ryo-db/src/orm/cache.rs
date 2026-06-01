@@ -49,11 +49,11 @@ fn node_key_str(model: &str, fp: u32, pk: &Value) -> String {
 }
 
 fn node_key(model: &str, fp: u32, pk: &Value) -> Value {
-    Value::str(&node_key_str(model, fp, pk))
+    Value::str(node_key_str(model, fp, pk))
 }
 
 fn gen_key(model: &str) -> Value {
-    Value::str(&format!("gen:{model}"))
+    Value::str(format!("gen:{model}"))
 }
 
 fn collection_key_str(model: &str, fp: u32, args_hash: u64) -> String {
@@ -61,7 +61,7 @@ fn collection_key_str(model: &str, fp: u32, args_hash: u64) -> String {
 }
 
 fn collection_key(model: &str, fp: u32, args_hash: u64) -> Value {
-    Value::str(&collection_key_str(model, fp, args_hash))
+    Value::str(collection_key_str(model, fp, args_hash))
 }
 
 /// Stable string key for single-flighting a node population (§7.3).

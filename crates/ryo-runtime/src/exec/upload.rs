@@ -76,11 +76,11 @@ impl Executor {
                         "upload.save() requires a destination path argument".into(),
                     )
                 })?;
-                let final_path = resolve_upload_dest(&dest, &upload.filename);
+                let final_path = resolve_upload_dest(dest, &upload.filename);
 
                 stream_upload_to_path(upload, &final_path, "upload.save()")
                     .await
-                    .map(|_| Value::str(&final_path.to_string_lossy()))
+                    .map(|_| Value::str(final_path.to_string_lossy()))
             }
             "save_to" => {
                 let first = args.first().ok_or_else(|| {
@@ -89,14 +89,14 @@ impl Executor {
                     )
                 })?;
                 if let Some(dir) = first.as_str_val() {
-                    let dir_path = std::path::Path::new(&*dir);
+                    let dir_path = std::path::Path::new(dir);
                     tokio::fs::create_dir_all(dir_path)
                         .await
                         .map_err(|e| RuntimeControl::Error(format!("upload.save_to(): {e}")))?;
                     let final_path = dir_path.join(&upload.filename);
                     stream_upload_to_path(upload, &final_path, "upload.save_to()")
                         .await
-                        .map(|_| Value::str(&final_path.to_string_lossy()))
+                        .map(|_| Value::str(final_path.to_string_lossy()))
                 } else {
                     Err(RuntimeControl::Error(
                         "upload.save_to(): first arg must be a directory path (string). \
@@ -141,7 +141,7 @@ impl Executor {
                             }
                             hasher.update(&buf[..n]);
                         }
-                        Ok(Value::str(&hex::encode(hasher.finalize())))
+                        Ok(Value::str(hex::encode(hasher.finalize())))
                     }
                     UploadHashAlgorithm::Sha1 => {
                         use std::io::Read;
@@ -155,7 +155,7 @@ impl Executor {
                             }
                             hasher.update(&buf[..n]);
                         }
-                        Ok(Value::str(&hex::encode(hasher.finalize())))
+                        Ok(Value::str(hex::encode(hasher.finalize())))
                     }
                 }
             }

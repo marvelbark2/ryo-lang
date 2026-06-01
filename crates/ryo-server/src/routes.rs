@@ -95,13 +95,12 @@ impl TrieNode {
             params.truncate(mark);
         }
         // Wildcard match (lowest priority): consume all remaining segments.
-        if let Some(wc) = &self.wildcard_child {
-            if !wc.routes.is_empty() {
+        if let Some(wc) = &self.wildcard_child
+            && !wc.routes.is_empty() {
                 // Capture the matched portion as the "*" param.
                 params.push(("*".to_string(), segments.join("/")));
                 return Some(wc.routes.as_slice());
             }
-        }
         None
     }
 }
@@ -351,8 +350,8 @@ pub fn normalize_declared_host(host: &str) -> Result<String, String> {
     {
         return Err("invalid host literal".to_string());
     }
-    if h.starts_with("*.") {
-        if h[2..].is_empty() || h[2..].contains('*') {
+    if let Some(rest) = h.strip_prefix("*.") {
+        if rest.is_empty() || rest.contains('*') {
             return Err("invalid wildcard host".to_string());
         }
         return Ok(h);

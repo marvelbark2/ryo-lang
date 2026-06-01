@@ -10,12 +10,11 @@ fn resolve_path(base: &str, file_path: &str) -> PathBuf {
     // Security: prevent path traversal outside base directory
     match resolved.canonicalize() {
         Ok(canonical) => {
-            if let Ok(base_canonical) = base.canonicalize() {
-                if !canonical.starts_with(&base_canonical) {
+            if let Ok(base_canonical) = base.canonicalize()
+                && !canonical.starts_with(&base_canonical) {
                     // Fallback: return base + filename only (strip ..)
                     return base.join(PathBuf::from(file_path).file_name().unwrap_or_default());
                 }
-            }
             canonical
         }
         Err(_) => resolved, // File doesn't exist yet, can't canonicalize

@@ -9,12 +9,13 @@
 //! relation resolution goes back through the query builder, the node and
 //! collection caches are consulted at every level for free.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ryo_compiler::ast::{Arg, Expr, ExprKind, FieldSel};
 use ryo_db::orm::{self, OrmRelation, OrmRelationKind};
 use ryo_value::control::RuntimeControl;
-use ryo_value::value::{GcCell, RyoMap, StructInstance, Value};
+use ryo_value::value::{FieldStore, GcCell, RyoMap, StructInstance, StructLayout, Value};
 
 use super::Executor;
 
@@ -139,15 +140,16 @@ impl Executor {
         if value.is_null() {
             return Ok(Value::null());
         }
-        // A collection resolves element-wise.
+        // A collection resolves as a *batch*: every selected relation is loaded
+        // once across all rows (a single `… WHERE <join> IN (…)` query) rather
+        // than one query per row, eliminating the N+1 (§5.5). Singular nodes fall
+        // through to the per-node path.
         if let Some(list) = value.as_list() {
             let items: Vec<Value> = list.iter().cloned().collect();
             drop(list);
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                out.push(self.resolve_selection_one(item, model, selection).await?);
-            }
-            return Ok(Value::list(out));
+            return Ok(Value::list(
+                self.resolve_selection_list(items, model, selection).await?,
+            ));
         }
         self.resolve_selection_one(value, model, selection).await
     }
@@ -189,8 +191,8 @@ impl Executor {
         }
 
         Ok(Value::struct_instance(StructInstance {
-            type_name: model.to_string(),
-            fields: GcCell::new(projected),
+            type_name: model.into(),
+            fields: GcCell::new(projected.into()),
         }))
     }
 
@@ -237,6 +239,266 @@ impl Executor {
 
         self.resolve_selection(related, &rel.target, &field.selection).await
     }
+
+    /// Batched projection of a collection. Scalars are copied per row; each
+    /// selected relation is resolved **once across the whole batch** (one
+    /// `… WHERE <join> IN (…)` query, then grouped back to each row), so a
+    /// fetch over N rows with relations costs O(depth) queries, not O(N).
+    #[async_recursion::async_recursion]
+    async fn resolve_selection_list(
+        &mut self,
+        items: Vec<Value>,
+        model: &str,
+        selection: &[FieldSel],
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        if items.is_empty() || selection.is_empty() {
+            return Ok(items);
+        }
+        let Some(meta) = orm::get_model(model) else {
+            return Ok(items);
+        };
+
+        // Compiled projection plan, built once for the whole batch (#3): the
+        // output field names (selection order) become a single shared slot
+        // layout, so every projected row stores only a `[Value]` slot array —
+        // no per-row keys, no per-field relation scan, no per-row type-name.
+        let ty: Arc<str> = Arc::from(model);
+        let out_keys: Vec<Arc<str>> = selection
+            .iter()
+            .map(|f| Arc::from(f.alias.as_deref().unwrap_or(&f.name)))
+            .collect();
+        let layout = StructLayout::new(ty.clone(), out_keys.iter().cloned());
+        // Per slot: the source scalar field, or `None` for a relation (pass 2).
+        let scalar_srcs: Vec<Option<&str>> = selection
+            .iter()
+            .map(|f| {
+                if meta.relations.iter().any(|r| r.field == f.name) {
+                    None
+                } else {
+                    Some(f.name.as_str())
+                }
+            })
+            .collect();
+
+        // Pass 1: per-row slot array; scalars filled, relation slots left null. A
+        // non-struct element (e.g. null) gets no projection and passes through.
+        let mut rows: Vec<Option<Box<[Value]>>> = items
+            .iter()
+            .map(|item| {
+                let inst = item.as_struct_instance()?;
+                let fields = inst.fields.lock().unwrap();
+                let mut vals: Box<[Value]> =
+                    (0..selection.len()).map(|_| Value::null()).collect();
+                for (i, src) in scalar_srcs.iter().enumerate() {
+                    if let Some(src) = src {
+                        vals[i] = fields.get(src).cloned().unwrap_or(Value::null());
+                    }
+                }
+                Some(vals)
+            })
+            .collect();
+
+        // Pass 2: one batched load per selected relation, filling its slot.
+        for (i, field) in selection.iter().enumerate() {
+            let Some(rel) = meta.relations.iter().find(|r| r.field == field.name) else {
+                continue;
+            };
+            let resolved = self
+                .resolve_relation_batched(&items, &meta.primary_key, rel, field)
+                .await?;
+            for (row, val) in rows.iter_mut().zip(resolved) {
+                if let Some(vals) = row {
+                    vals[i] = val;
+                }
+            }
+        }
+
+        Ok(rows
+            .into_iter()
+            .zip(items)
+            .map(|(slot, original)| match slot {
+                Some(vals) => Value::struct_instance(StructInstance {
+                    type_name: ty.clone(),
+                    fields: GcCell::new(FieldStore::from_slots(layout.clone(), vals)),
+                }),
+                None => original,
+            })
+            .collect())
+    }
+
+    /// Resolve one selected relation for an entire batch of `parents` at once,
+    /// returning one value per parent (aligned by index). Issues a single
+    /// `WHERE <join> IN (…)` query, then maps/groups the rows back.
+    #[async_recursion::async_recursion]
+    async fn resolve_relation_batched(
+        &mut self,
+        parents: &[Value],
+        parent_pk: &str,
+        rel: &OrmRelation,
+        field: &FieldSel,
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        let rargs = self.parse_relation_args(&field.args).await?;
+        match rel.kind {
+            // many-to-one: gather each parent's FK, load the referenced targets in
+            // one query keyed by the target's primary key, map back.
+            OrmRelationKind::BelongsTo => {
+                let keys: Vec<Value> = parents.iter().map(|p| field_of(p, &rel.fk)).collect();
+                let distinct = distinct_non_null(&keys);
+                let target_pk = orm::get_model(&rel.target)
+                    .map(|m| m.primary_key)
+                    .unwrap_or_else(|| "id".to_string());
+                let children = if distinct.is_empty() {
+                    Vec::new()
+                } else {
+                    self.batched_query(&rel.target, &target_pk, &distinct, &rargs.filters, None, &rargs.ttl)
+                        .await?
+                };
+                let index = index_by_key(&children, &target_pk);
+                let aligned: Vec<Value> = keys
+                    .iter()
+                    .map(|k| index.get(&key_string(k)).cloned().unwrap_or(Value::null()))
+                    .collect();
+                self.resolve_selection_list(aligned, &rel.target, &field.selection)
+                    .await
+            }
+            // one-to-many / one-to-one: load all children whose FK is in the parent
+            // PK set in one query, group by FK, then page each group in memory
+            // (a single batched LIMIT can't express a per-parent limit).
+            OrmRelationKind::HasMany | OrmRelationKind::HasOne => {
+                let pks: Vec<Value> = parents.iter().map(|p| field_of(p, parent_pk)).collect();
+                let distinct = distinct_non_null(&pks);
+                let children = if distinct.is_empty() {
+                    Vec::new()
+                } else {
+                    self.batched_query(&rel.target, &rel.fk, &distinct, &rargs.filters, rargs.order.clone(), &rargs.ttl)
+                        .await?
+                };
+                let groups = group_by_key(children, &rel.fk);
+
+                // Build each parent's paged group, flattened so the sub-selection
+                // recurses across all children at once; remember the chunk sizes.
+                let mut counts: Vec<usize> = Vec::with_capacity(pks.len());
+                let mut flat: Vec<Value> = Vec::new();
+                for pk in &pks {
+                    let mut g = groups.get(&key_string(pk)).cloned().unwrap_or_default();
+                    if let Some(off) = rargs.offset.filter(|o| *o > 0) {
+                        let off = (off as usize).min(g.len());
+                        g.drain(0..off);
+                    }
+                    if let Some(lim) = rargs.limit {
+                        g.truncate(lim.max(0) as usize);
+                    }
+                    counts.push(g.len());
+                    flat.extend(g);
+                }
+                let resolved = self
+                    .resolve_selection_list(flat, &rel.target, &field.selection)
+                    .await?;
+
+                let mut it = resolved.into_iter();
+                let is_one = matches!(rel.kind, OrmRelationKind::HasOne);
+                Ok(counts
+                    .into_iter()
+                    .map(|c| {
+                        let chunk: Vec<Value> = it.by_ref().take(c).collect();
+                        if is_one {
+                            chunk.into_iter().next().unwrap_or(Value::null())
+                        } else {
+                            Value::list(chunk)
+                        }
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    /// Parse relation arguments into uniform parts (filters/sort/ttl apply to the
+    /// batched query; first/limit/offset are per-parent, applied after grouping).
+    async fn parse_relation_args(&mut self, args: &[Arg]) -> Result<RelArgs, RuntimeControl> {
+        let mut r = RelArgs::default();
+        for arg in args {
+            let Arg::Named(name, expr) = arg else {
+                continue;
+            };
+            let value = self.eval_expr(expr).await?;
+            match name.as_str() {
+                "sort" => {
+                    if let Some(s) = value.as_str_val() {
+                        r.order = Some(match s.strip_prefix('-') {
+                            Some(rest) => (rest.to_string(), "desc".to_string()),
+                            None => (s.to_string(), "asc".to_string()),
+                        });
+                    }
+                }
+                "first" | "limit" => r.limit = value.as_number().map(|n| n as i64),
+                "offset" => r.offset = value.as_number().map(|n| n as i64),
+                "ttl" => r.ttl = Some(value),
+                "after" | "where" => {}
+                field => {
+                    let op = if value.as_list().is_some() { "in" } else { "=" };
+                    r.filters.push((field.to_string(), op.to_string(), value));
+                }
+            }
+        }
+        Ok(r)
+    }
+
+    /// Run one `SELECT … WHERE <in_col> IN (in_vals) [filters] [order] [ttl]`
+    /// through the cache-aware query builder, returning the rows.
+    async fn batched_query(
+        &mut self,
+        target: &str,
+        in_col: &str,
+        in_vals: &[Value],
+        filters: &[(String, String, Value)],
+        order: Option<(String, String)>,
+        ttl: &Option<Value>,
+    ) -> Result<Vec<Value>, RuntimeControl> {
+        let qb = orm_call("__orm_query", &[Value::str(target)]).await?;
+        orm_call(
+            "__orm_qb_where",
+            &[
+                qb.clone(),
+                Value::str(in_col),
+                Value::str("in"),
+                Value::list(in_vals.to_vec()),
+            ],
+        )
+        .await?;
+        for (f, op, v) in filters {
+            orm_call(
+                "__orm_qb_where",
+                &[qb.clone(), Value::str(f), Value::str(op), v.clone()],
+            )
+            .await?;
+        }
+        if let Some((col, dir)) = order {
+            orm_call(
+                "__orm_qb_order",
+                &[qb.clone(), Value::str(&col), Value::str(&dir)],
+            )
+            .await?;
+        }
+        if let Some(t) = ttl {
+            orm_call("__orm_qb_ttl", &[qb.clone(), t.clone()]).await?;
+        }
+        let result = orm_call("__orm_qb_fetch", &[qb]).await?;
+        Ok(result
+            .as_list()
+            .map(|l| l.iter().cloned().collect())
+            .unwrap_or_default())
+    }
+}
+
+/// Uniform (batch-applicable) relation arguments, separated from the per-parent
+/// paging args (`first`/`offset`) which are applied after grouping.
+#[derive(Default)]
+struct RelArgs {
+    order: Option<(String, String)>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    ttl: Option<Value>,
+    filters: Vec<(String, String, Value)>,
 }
 
 /// Read a scalar field off a struct-instance value (`null` if absent).
@@ -258,12 +520,12 @@ fn field_of(value: &Value, name: &str) -> Value {
 /// name, or the first element of a collection.
 fn model_of_value(value: &Value) -> Option<String> {
     if let Some(inst) = value.as_struct_instance() {
-        return Some(inst.type_name.clone());
+        return Some(inst.type_name.to_string());
     }
     if let Some(list) = value.as_list() {
         return list
             .iter()
-            .find_map(|v| v.as_struct_instance().map(|i| i.type_name.clone()));
+            .find_map(|v| v.as_struct_instance().map(|i| i.type_name.to_string()));
     }
     None
 }
@@ -275,4 +537,59 @@ async fn orm_call(name: &str, args: &[Value]) -> Result<Value, RuntimeControl> {
         .await
         .ok_or_else(|| RuntimeControl::Error(format!("ORM builtin {name} returned None")))?
         .map_err(RuntimeControl::Error)
+}
+
+/// Stable string key for a join value, used to map/group batched relation rows.
+/// Numbers and strings (the only legal key types) compare by value; integral
+/// floats normalize so a parent PK and a child FK read from SQLite match.
+fn key_string(v: &Value) -> String {
+    if let Some(n) = v.as_number() {
+        if n.is_finite() && n.fract() == 0.0 {
+            return (n as i64).to_string();
+        }
+        return n.to_string();
+    }
+    if let Some(s) = v.as_str_val() {
+        return s.to_string();
+    }
+    if v.is_null() {
+        return "\u{0}null".to_string();
+    }
+    v.stringify()
+}
+
+/// Distinct, non-null join keys (preserving first-seen order) for an `IN (…)`.
+fn distinct_non_null(keys: &[Value]) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for k in keys {
+        if !k.is_null() && seen.insert(key_string(k)) {
+            out.push(k.clone());
+        }
+    }
+    out
+}
+
+/// Index rows by a column's value (last write wins; used for unique-PK targets).
+fn index_by_key(rows: &[Value], col: &str) -> HashMap<String, Value> {
+    let mut m = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let k = field_of(row, col);
+        if !k.is_null() {
+            m.insert(key_string(&k), row.clone());
+        }
+    }
+    m
+}
+
+/// Group rows by a column's value (used to fan child rows back to their parent).
+fn group_by_key(rows: Vec<Value>, col: &str) -> HashMap<String, Vec<Value>> {
+    let mut m: HashMap<String, Vec<Value>> = HashMap::new();
+    for row in rows {
+        let k = field_of(&row, col);
+        if !k.is_null() {
+            m.entry(key_string(&k)).or_default().push(row);
+        }
+    }
+    m
 }

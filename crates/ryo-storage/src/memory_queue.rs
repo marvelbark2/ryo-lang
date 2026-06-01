@@ -371,7 +371,7 @@ pub fn drain(config_name: &str, topic: &str, n: Option<usize>) -> Value {
 pub fn topics(config_name: &str) -> Value {
     let s = store().lock().unwrap();
     if let Some(queues) = s.get(config_name) {
-        let names: Vec<Value> = queues.keys().map(|t| Value::str(t)).collect();
+        let names: Vec<Value> = queues.keys().map(Value::str).collect();
         Value::list(names)
     } else {
         Value::list(vec![])

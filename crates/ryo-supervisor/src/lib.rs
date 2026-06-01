@@ -497,8 +497,7 @@ pub fn up(opts: UpOptions) -> Result<(), SupervisorError> {
 
     if let Ok(state) = load_state(&opts.name)
         && state.status == AppStatus::Running
-    {
-        if let Some(pid) = state.supervisor_pid.or(state.pid)
+        && let Some(pid) = state.supervisor_pid.or(state.pid)
             && pid_alive(pid)
         {
             return Err(SupervisorError::StateConflict(format!(
@@ -506,7 +505,6 @@ pub fn up(opts: UpOptions) -> Result<(), SupervisorError> {
                 opts.name
             )));
         }
-    }
 
     let mut env_map = HashMap::new();
     if let Some(env_file) = &opts.env_file {
