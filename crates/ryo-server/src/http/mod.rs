@@ -1760,6 +1760,7 @@ pub async fn serve(
     // in-flight connections complete (no fixed sleep).
     let _ = tokio::time::timeout(DRAIN_TIMEOUT, async {
         tokio::task::spawn_blocking(move || {
+            let _drain = ryo_value::gc::DrainGcOnDrop;
             for handle in worker_handles {
                 let _ = handle.join();
             }

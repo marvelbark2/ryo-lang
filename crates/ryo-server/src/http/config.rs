@@ -137,7 +137,16 @@ impl Default for ServerConfig {
                 window_ms: RATE_LIMIT_WINDOW.as_millis() as u64,
             },
             websocket: ServerWebSocketConfig {
-                conn_channel_size: None,
+                // Per-connection outbound queue depth (messages).
+                // Bounded with drop-on-full (mirrors uWebSockets' maxBackpressure
+                // — slow consumers lose frames rather than stalling the
+                // broadcast fan-out). 65536 is sized to absorb high-fanout
+                // chat-style bursts (e.g. N×N broadcast at line rate) without
+                // dropping under healthy load. At ~50B/message that's ~3 MB
+                // per connection in the worst case.
+                // Set to 0 in `server.config.websocket` for unbounded
+                // (lossless, memory grows with burst).
+                conn_channel_size: Some(65536),
                 event_channel_size: None,
                 graphql_init_timeout_ms: None,
             },

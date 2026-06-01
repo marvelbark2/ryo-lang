@@ -28,10 +28,21 @@ enum WsOutboundRx {
 }
 
 impl WsOutboundTx {
-    async fn send(&self, text: tungstenite::Utf8Bytes) -> bool {
+    /// Non-blocking dispatch for the broadcast hot-path. A bounded channel
+    /// caps per-connection memory; on overflow the message is dropped rather
+    /// than awaited, so a slow consumer can never stall the fan-out loop or
+    /// the fast peers that share it. Mirrors uWebSockets' `maxBackpressure`
+    /// behavior — slow clients lose frames instead of holding the publisher
+    /// hostage. Operators who need lossless delivery can opt into an unbounded
+    /// channel via `server.config.websocket.conn_channel_size: 0`.
+    fn dispatch(&self, text: tungstenite::Utf8Bytes) {
         match self {
-            Self::Bounded(tx) => tx.send(text).await.is_ok(),
-            Self::Unbounded(tx) => tx.send(text).is_ok(),
+            Self::Bounded(tx) => {
+                let _ = tx.try_send(text);
+            }
+            Self::Unbounded(tx) => {
+                let _ = tx.send(text);
+            }
         }
     }
 }
@@ -518,7 +529,6 @@ type Sink = futures_util::stream::SplitSink<
 
 // ── Main connection loop ──────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
 async fn drive(
     ws: tokio_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>,
     cid: u64,
@@ -1266,6 +1276,7 @@ async fn fire(
 
         let handle = tokio::runtime::Handle::current();
         let result = tokio::task::spawn_blocking(move || {
+            let _drain = ryo_value::gc::DrainGcOnDrop;
             let mut exec = mk_exec(
                 &funcs,
                 &res,
@@ -1406,7 +1417,7 @@ async fn apply_actions(
                         .unwrap_or_default()
                 };
                 for target in targets {
-                    let _ = target.send(payload.clone()).await;
+                    target.dispatch(payload.clone());
                 }
             }
             WsAction::Pong(d) => {

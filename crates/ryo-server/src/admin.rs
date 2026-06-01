@@ -68,7 +68,21 @@ async fn handle_admin(_req: Request<Incoming>) -> Result<Response<AdminBody>, In
 
     let resp = match path {
         // ── Prometheus metrics (#37, #38–#43, #45) ─────────────────
-        "/metrics" => prometheus(metrics::prometheus_text()),
+        "/metrics" => {
+            let (gc_cols, gc_freed, _) = ryo_value::gc::global_stats();
+            let mut body = metrics::prometheus_text();
+            body.push_str(&format!(
+                "\n\
+                 # HELP ryo_gc_collections_total Non-empty GC passes (minor + major) since start\n\
+                 # TYPE ryo_gc_collections_total counter\n\
+                 ryo_gc_collections_total {gc_cols}\n\
+                 \n\
+                 # HELP ryo_gc_objects_collected_total Cycle objects freed by the GC since start\n\
+                 # TYPE ryo_gc_objects_collected_total counter\n\
+                 ryo_gc_objects_collected_total {gc_freed}\n"
+            ));
+            prometheus(body)
+        }
 
         // ── Liveness (#40) — always 200 ────────────────────────────
         "/healthz" => {
@@ -106,11 +120,12 @@ async fn handle_admin(_req: Request<Incoming>) -> Result<Response<AdminBody>, In
 
             // Memory: use RSS via /proc/self/status on Linux or getrusage on macOS
             let rss_kb = resident_set_kb();
+            let (gc_cols, gc_freed, gc_tracked) = ryo_value::gc::global_stats();
 
             json(
                 StatusCode::OK,
                 format!(
-                    r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{pool_active},"db_pool_idle":{pool_idle},"db_pool_waits_total":{pool_waits},"db_pool_errors_total":{pool_errors},"slow_queries_total":{slow_q},"rss_kb":{rss_kb}}}"#,
+                    r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{pool_active},"db_pool_idle":{pool_idle},"db_pool_waits_total":{pool_waits},"db_pool_errors_total":{pool_errors},"slow_queries_total":{slow_q},"rss_kb":{rss_kb},"gc_collections_total":{gc_cols},"gc_objects_collected_total":{gc_freed},"gc_tracked_containers":{gc_tracked}}}"#,
                 ),
             )
         }

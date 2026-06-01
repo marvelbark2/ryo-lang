@@ -51,6 +51,10 @@ static ALLOCS_SINCE_GC: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(feature = "no-gc"))]
 static GC_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
+/// Total objects freed by the cycle collector since process start.
+#[cfg(not(feature = "no-gc"))]
+static GC_OBJECTS_COLLECTED_TOTAL: AtomicUsize = AtomicUsize::new(0);
+
 /// Default allocation threshold before a collection is triggered.
 #[cfg(not(feature = "no-gc"))]
 const GC_THRESHOLD: usize = 4096;
@@ -128,13 +132,13 @@ pub fn collect_cycles() -> usize {
 fn collect_minor() -> usize {
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() = 0);
     ALLOCS_SINCE_GC.store(0, Relaxed);
-    GC_GENERATION.fetch_add(1, Relaxed);
 
     let entries = GEN0.with(|g| std::mem::take(&mut *g.borrow_mut()));
 
     if entries.is_empty() {
         return 0;
     }
+    GC_GENERATION.fetch_add(1, Relaxed);
 
     let (collected, survivors) = do_collect(entries);
 
@@ -152,7 +156,6 @@ fn collect_minor() -> usize {
 fn collect_major() -> usize {
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() = 0);
     ALLOCS_SINCE_GC.store(0, Relaxed);
-    GC_GENERATION.fetch_add(1, Relaxed);
 
     let gen0 = GEN0.with(|g| std::mem::take(&mut *g.borrow_mut()));
     let gen1 = GEN1.with(|g| std::mem::take(&mut *g.borrow_mut()));
@@ -163,6 +166,7 @@ fn collect_major() -> usize {
     if all.is_empty() {
         return 0;
     }
+    GC_GENERATION.fetch_add(1, Relaxed);
 
     let (collected, survivors) = do_collect(all);
 
@@ -310,6 +314,7 @@ fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
                 collected += 1;
             }
         }
+        GC_OBJECTS_COLLECTED_TOTAL.fetch_add(collected, Relaxed);
 
         // Collect Weak refs for surviving (reachable) containers.
         survivors.extend(
@@ -365,6 +370,29 @@ impl Drop for DrainGcOnDrop {
 /// Epsilon mode: drain guard is a no-op.
 #[cfg(feature = "no-gc")]
 pub struct DrainGcOnDrop;
+
+/// Snapshot of global GC statistics for the admin metrics portal.
+///
+/// Returns `(collections_total, objects_collected_total, tracked_containers)` where:
+/// - `collections_total` — number of GC passes (minor + major) since process start.
+/// - `objects_collected_total` — total cycle objects freed since process start.
+/// - `tracked_containers` — live containers currently in GEN0 + GEN1 on the **calling thread**.
+///   This is a per-thread view; cross-thread aggregation is not supported because the
+///   generational registry is intentionally thread-local.
+#[cfg(not(feature = "no-gc"))]
+pub fn global_stats() -> (u64, u64, usize) {
+    let collections = GC_GENERATION.load(Relaxed) as u64;
+    let collected = GC_OBJECTS_COLLECTED_TOTAL.load(Relaxed) as u64;
+    let tracked = container_count();
+    (collections, collected, tracked)
+}
+
+/// Epsilon mode: all GC stats are zero.
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub fn global_stats() -> (u64, u64, usize) {
+    (0, 0, 0)
+}
 
 /// Number of live tracked containers (for debugging / `gc_count()` builtin).
 #[cfg(not(feature = "no-gc"))]
