@@ -1375,6 +1375,36 @@ pub async fn serve(
                     }
                     let _ = ready_tx.send(Ok(()));
 
+                    // ── Per-worker background GC tick ──────────────────────────
+                    // Drains this worker's thread-local GEN0/GEN1 every 250ms.
+                    // Without this, a worker handling long-lived connections (WS,
+                    // SSE) or finishing a burst never returns to a drive site:
+                    // `collect_if_needed` is threshold-gated (4096 allocs) and
+                    // dispatch-end only runs for completed HTTP requests, so its
+                    // GEN1 fills with dead `Weak`s that pin `Arc<Heap>` backing
+                    // blocks for the life of the thread (RSS plateau symptom).
+                    // `spawn_local` keeps the task on this worker's current-thread
+                    // runtime, so `collect_cycles` operates on the right
+                    // thread-local registries. The task exits when the runtime
+                    // shuts down with the worker. 250ms is well under typical
+                    // burst durations yet adds <0.1% CPU.
+                    #[cfg(not(feature = "no-gc"))]
+                    tokio::task::spawn_local(async {
+                        let mut tick = tokio::time::interval(
+                            std::time::Duration::from_millis(250),
+                        );
+                        tick.set_missed_tick_behavior(
+                            tokio::time::MissedTickBehavior::Delay,
+                        );
+                        // First tick fires immediately — skip it so we don't
+                        // collect before any allocation has happened.
+                        tick.tick().await;
+                        loop {
+                            tick.tick().await;
+                            ryo_value::gc::collect_cycles();
+                        }
+                    });
+
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
                     let request_timeout = ctx.server_config.request_timeout();

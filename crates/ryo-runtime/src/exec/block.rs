@@ -224,6 +224,14 @@ impl Executor {
 
             Stmt::While { cond, body, .. } => {
                 loop {
+                    // Drive the cycle collector from unbounded interpreter loops.
+                    // A long-lived `while` (SSE generators, background jobs) runs
+                    // on a thread that may never return to HTTP dispatch — the only
+                    // other place collection is triggered — so without this its
+                    // thread-local GEN0 grows one `Weak` per container allocation
+                    // and pins the `Arc` backing blocks forever (RSS plateau).
+                    // Threshold-gated: ~2ns no-op under 4096 allocs.
+                    ryo_value::gc::collect_if_needed();
                     let c = match self.eval_simple(cond) {
                         Some(v) => v,
                         None => self.eval_expr(cond).await?,
@@ -305,6 +313,11 @@ impl Executor {
 
             Stmt::Loop { body, .. } => {
                 loop {
+                    // Drive the cycle collector — see the `while` arm above. An
+                    // unbounded `loop {}` (the common SSE/WS generator pattern) on
+                    // a non-dispatch thread would otherwise leak its container
+                    // backing blocks for the life of the worker thread.
+                    ryo_value::gc::collect_if_needed();
                     self.env.begin_scope();
                     let body_res = self.execute_block(body).await;
                     self.env.end_scope();

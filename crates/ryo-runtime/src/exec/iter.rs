@@ -516,6 +516,11 @@ impl Executor {
 
             let mut event_index = 0usize;
             loop {
+                // Drive the cycle collector before parking on the next event.
+                // `for event in events {}` is an unbounded SSE bus loop on a
+                // thread that never reaches HTTP dispatch; without this the
+                // per-event container backing blocks leak (RSS plateau).
+                ryo_value::gc::collect_if_needed();
                 // Await the next event from the bus subscription.
                 let ev = rx.recv().await;
                 let Some(pending) = ev else {
