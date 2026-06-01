@@ -234,9 +234,10 @@ async fn build_prebuilt_responses(
         let mut server = hyper::header::HeaderValue::from_static("ryo");
         let mut extra_headers = Vec::new();
         if let Some(loc) = imm.location
-            && let Ok(hv) = hyper::header::HeaderValue::from_str(&loc) {
-                extra_headers.push((hyper::header::LOCATION, hv));
-            }
+            && let Ok(hv) = hyper::header::HeaderValue::from_str(&loc)
+        {
+            extra_headers.push((hyper::header::LOCATION, hv));
+        }
         for (name, value) in response_headers {
             if let (Ok(header_name), Ok(header_value)) = (
                 hyper::header::HeaderName::from_bytes(name.as_bytes()),
@@ -433,14 +434,10 @@ pub async fn serve(
                     })
                     .collect();
 
-                let fields_vec: Vec<String> =
-                    s.fields.iter().map(|f| f.name.clone()).collect();
+                let fields_vec: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
 
                 // Detect an optimistic-version column (a field named `version`).
-                let version_field = fields_vec
-                    .iter()
-                    .find(|f| f.as_str() == "version")
-                    .cloned();
+                let version_field = fields_vec.iter().find(|f| f.as_str() == "version").cloned();
 
                 // Translate the `cache { }` block into runtime cache config.
                 let cache = model.cache.as_ref().map(|cb| OrmCacheConfig {
@@ -653,21 +650,19 @@ pub async fn serve(
                 for (rname, rval) in resource_values.iter().rev() {
                     // Find the matching ResourceDecl to get the stop block.
                     if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
-                        && let Some(ref stop_block) = rdecl.stop {
-                            let mut stop_exec = Executor::new_fast(
-                                funcs.clone(),
-                                flat_res.clone(),
-                                flat_call.clone(),
+                        && let Some(ref stop_block) = rdecl.stop
+                    {
+                        let mut stop_exec =
+                            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+                        stop_exec.define_module_bindings(&program.module_bindings);
+                        stop_exec.env_set(&stop_block.param, rval.clone());
+                        if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
+                            eprintln!(
+                                "[lifecycle] resource '{}' rollback stop error: {}",
+                                rname, se
                             );
-                            stop_exec.define_module_bindings(&program.module_bindings);
-                            stop_exec.env_set(&stop_block.param, rval.clone());
-                            if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
-                                eprintln!(
-                                    "[lifecycle] resource '{}' rollback stop error: {}",
-                                    rname, se
-                                );
-                            }
                         }
+                    }
                 }
                 std::process::exit(1);
             }
@@ -688,18 +683,19 @@ pub async fn serve(
             // Tear down resources in reverse order.
             for (rname, rval) in resource_values.iter().rev() {
                 if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
-                    && let Some(ref stop_block) = rdecl.stop {
-                        let mut stop_exec =
-                            Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-                        stop_exec.define_module_bindings(&program.module_bindings);
-                        stop_exec.env_set(&stop_block.param, rval.clone());
-                        if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
-                            eprintln!(
-                                "[lifecycle] resource '{}' rollback stop error: {}",
-                                rname, se
-                            );
-                        }
+                    && let Some(ref stop_block) = rdecl.stop
+                {
+                    let mut stop_exec =
+                        Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
+                    stop_exec.define_module_bindings(&program.module_bindings);
+                    stop_exec.env_set(&stop_block.param, rval.clone());
+                    if let Err(se) = stop_exec.execute_block_pub(&stop_block.body).await {
+                        eprintln!(
+                            "[lifecycle] resource '{}' rollback stop error: {}",
+                            rname, se
+                        );
                     }
+                }
             }
             std::process::exit(1);
         }
@@ -1025,15 +1021,14 @@ pub async fn serve(
         && !server_config.security_headers.enabled;
 
     #[cfg(target_os = "macos")]
-    let acceptor_prebuilt_prefixes: Vec<Box<[u8]>> =
-        if prebuilt_bypass && tls_state.is_none() {
-            raw_prebuilt_responses
-                .iter()
-                .map(|p| p.request_line_prefix.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let acceptor_prebuilt_prefixes: Vec<Box<[u8]>> = if prebuilt_bypass && tls_state.is_none() {
+        raw_prebuilt_responses
+            .iter()
+            .map(|p| p.request_line_prefix.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     let request_arena_enabled = std::env::var("RYO_ENABLE_REQUEST_ARENA")
         .ok()
@@ -1119,8 +1114,7 @@ pub async fn serve(
             // Pool channels for workers 1..N
             let mut pool_rxs = Vec::with_capacity(num_workers - 1);
             for _ in 1..num_workers {
-                let (tx, rx) =
-                    tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
+                let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
                 pool_senders.push(tx);
                 pool_rxs.push(rx);
             }
@@ -1163,8 +1157,7 @@ pub async fn serve(
             let mut senders = Vec::with_capacity(num_workers);
             let mut sources: Vec<AcceptSource> = Vec::with_capacity(num_workers);
             for _ in 0..num_workers {
-                let (tx, rx) =
-                    tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
+                let (tx, rx) = tokio::sync::mpsc::channel::<(std::net::TcpStream, SocketAddr)>(256);
                 senders.push(tx);
                 sources.push(AcceptSource::Channel(rx));
             }
@@ -1193,7 +1186,10 @@ pub async fn serve(
         }
     };
     #[cfg(not(target_os = "macos"))]
-    let (worker_accept_sources, _acceptor_handle): (Vec<std::net::TcpListener>, Option<std::thread::JoinHandle<()>>) = {
+    let (worker_accept_sources, _acceptor_handle): (
+        Vec<std::net::TcpListener>,
+        Option<std::thread::JoinHandle<()>>,
+    ) = {
         let listeners = bind_worker_listeners(addr, num_workers, options.verbose)?;
         (listeners, None)
     };
@@ -1375,67 +1371,67 @@ pub async fn serve(
                     }
                     let _ = ready_tx.send(Ok(()));
 
-                    // ── Per-worker background GC tick ──────────────────────────
-                    // Drains this worker's thread-local GEN0/GEN1 every 250ms.
-                    // Without this, a worker handling long-lived connections (WS,
-                    // SSE) or finishing a burst never returns to a drive site:
-                    // `collect_if_needed` is threshold-gated (4096 allocs) and
-                    // dispatch-end only runs for completed HTTP requests, so its
-                    // GEN1 fills with dead `Weak`s that pin `Arc<Heap>` backing
-                    // blocks for the life of the thread (RSS plateau symptom).
-                    // `spawn_local` keeps the task on this worker's current-thread
-                    // runtime, so `collect_cycles` operates on the right
-                    // thread-local registries. The task exits when the runtime
-                    // shuts down with the worker. 250ms is well under typical
-                    // burst durations yet adds <0.1% CPU.
-                    #[cfg(not(feature = "no-gc"))]
-                    tokio::task::spawn_local(async {
-                        // mimalloc maintains a per-thread heap. `mi_collect(true)`
-                        // purges only the *calling* thread's heap (plus shared/
-                        // abandoned segments). Live worker threads each cache
-                        // ~tens of MB of freelist pages after a burst; without a
-                        // per-thread purge they stay resident even after our GC
-                        // runs and frees the Arcs. This is what produced the
-                        // 324 MB → 329 MB (single 5 MB drop, ~10 s in) plateau:
-                        // mimalloc's global purge_delay fired once for shared
-                        // segments, but each worker's own heap was never asked
-                        // to release. Calling `mi_collect(true)` *from* each
-                        // worker thread fixes that.
-                        //
-                        // Declared inline (no new dep) — `libmimalloc-sys` is
-                        // already in the binary via the `mimalloc` global
-                        // allocator in `src/main.rs`, so the symbol resolves at
-                        // link time. If the global allocator is ever swapped,
-                        // remove this call.
-                        unsafe extern "C" {
-                            fn mi_collect(force: bool);
-                        }
+                    // // ── Per-worker background GC tick ──────────────────────────
+                    // // Drains this worker's thread-local GEN0/GEN1 every 250ms.
+                    // // Without this, a worker handling long-lived connections (WS,
+                    // // SSE) or finishing a burst never returns to a drive site:
+                    // // `collect_if_needed` is threshold-gated (4096 allocs) and
+                    // // dispatch-end only runs for completed HTTP requests, so its
+                    // // GEN1 fills with dead `Weak`s that pin `Arc<Heap>` backing
+                    // // blocks for the life of the thread (RSS plateau symptom).
+                    // // `spawn_local` keeps the task on this worker's current-thread
+                    // // runtime, so `collect_cycles` operates on the right
+                    // // thread-local registries. The task exits when the runtime
+                    // // shuts down with the worker. 250ms is well under typical
+                    // // burst durations yet adds <0.1% CPU.
+                    // #[cfg(not(feature = "no-gc"))]
+                    // tokio::task::spawn_local(async {
+                    //     // mimalloc maintains a per-thread heap. `mi_collect(true)`
+                    //     // purges only the *calling* thread's heap (plus shared/
+                    //     // abandoned segments). Live worker threads each cache
+                    //     // ~tens of MB of freelist pages after a burst; without a
+                    //     // per-thread purge they stay resident even after our GC
+                    //     // runs and frees the Arcs. This is what produced the
+                    //     // 324 MB → 329 MB (single 5 MB drop, ~10 s in) plateau:
+                    //     // mimalloc's global purge_delay fired once for shared
+                    //     // segments, but each worker's own heap was never asked
+                    //     // to release. Calling `mi_collect(true)` *from* each
+                    //     // worker thread fixes that.
+                    //     //
+                    //     // Declared inline (no new dep) — `libmimalloc-sys` is
+                    //     // already in the binary via the `mimalloc` global
+                    //     // allocator in `src/main.rs`, so the symbol resolves at
+                    //     // link time. If the global allocator is ever swapped,
+                    //     // remove this call.
+                    //     unsafe extern "C" {
+                    //         fn mi_collect(force: bool);
+                    //     }
 
-                        let mut tick = tokio::time::interval(
-                            std::time::Duration::from_millis(250),
-                        );
-                        tick.set_missed_tick_behavior(
-                            tokio::time::MissedTickBehavior::Delay,
-                        );
-                        // First tick fires immediately — skip it so we don't
-                        // collect before any allocation has happened.
-                        tick.tick().await;
-                        // Call `mi_collect` every 4th tick (~1 s) to amortise
-                        // its per-thread scan cost against the burst rate.
-                        let mut tick_count: u32 = 0;
-                        loop {
-                            tick.tick().await;
-                            ryo_value::gc::collect_cycles();
-                            tick_count = tick_count.wrapping_add(1);
-                            if tick_count.is_multiple_of(4) {
-                                // SAFETY: `mi_collect` is provided by the
-                                // mimalloc C library statically linked into
-                                // the binary via the `mimalloc` crate's global
-                                // allocator. Pure FFI, no aliasing concerns.
-                                unsafe { mi_collect(true) };
-                            }
-                        }
-                    });
+                    //     let mut tick = tokio::time::interval(
+                    //         std::time::Duration::from_millis(250),
+                    //     );
+                    //     tick.set_missed_tick_behavior(
+                    //         tokio::time::MissedTickBehavior::Delay,
+                    //     );
+                    //     // First tick fires immediately — skip it so we don't
+                    //     // collect before any allocation has happened.
+                    //     tick.tick().await;
+                    //     // Call `mi_collect` every 4th tick (~1 s) to amortise
+                    //     // its per-thread scan cost against the burst rate.
+                    //     let mut tick_count: u32 = 0;
+                    //     loop {
+                    //         tick.tick().await;
+                    //         ryo_value::gc::collect_cycles();
+                    //         tick_count = tick_count.wrapping_add(1);
+                    //         if tick_count.is_multiple_of(4) {
+                    //             // SAFETY: `mi_collect` is provided by the
+                    //             // mimalloc C library statically linked into
+                    //             // the binary via the `mimalloc` crate's global
+                    //             // allocator. Pure FFI, no aliasing concerns.
+                    //             unsafe { mi_collect(true) };
+                    //         }
+                    //     }
+                    // });
 
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
@@ -1861,23 +1857,24 @@ pub async fn serve(
     // ── Lifecycle: resource stop blocks (reverse declaration order) ──
     for (rname, rval) in ctx.resource_values.iter().rev() {
         if let Some(rdecl) = program.resources.iter().find(|r| &r.name == rname)
-            && let Some(ref stop_block) = rdecl.stop {
-                let mut stop_exec = Executor::new_fast(
-                    ctx.funcs.clone(),
-                    ctx.resolutions.clone(),
-                    ctx.call_resolutions.clone(),
+            && let Some(ref stop_block) = rdecl.stop
+        {
+            let mut stop_exec = Executor::new_fast(
+                ctx.funcs.clone(),
+                ctx.resolutions.clone(),
+                ctx.call_resolutions.clone(),
+            );
+            stop_exec.define_module_bindings(&program.module_bindings);
+            stop_exec.env_set(&stop_block.param, rval.clone());
+            if let Err(e) = stop_exec.execute_block_pub(&stop_block.body).await {
+                eprintln!(
+                    "[lifecycle] resource '{}' stop error (non-fatal): {}",
+                    rname, e
                 );
-                stop_exec.define_module_bindings(&program.module_bindings);
-                stop_exec.env_set(&stop_block.param, rval.clone());
-                if let Err(e) = stop_exec.execute_block_pub(&stop_block.body).await {
-                    eprintln!(
-                        "[lifecycle] resource '{}' stop error (non-fatal): {}",
-                        rname, e
-                    );
-                } else if options.verbose {
-                    eprintln!("[lifecycle] resource '{}' stopped", rname);
-                }
+            } else if options.verbose {
+                eprintln!("[lifecycle] resource '{}' stopped", rname);
             }
+        }
     }
 
     // ── Lifecycle: config cleanup (auto-closure) ─────────────────────
