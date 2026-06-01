@@ -14,21 +14,21 @@ use ryo_runtime::exec::{Executor, WsAction, send_fields_to_value};
 use ryo_value::functions::FunctionRegistry;
 use ryo_value::value::Value;
 
-use crate::jit_support::build_jit_context;
+use crate::jit_support::{acquire_jit_context, release_jit_context};
 
 #[derive(Clone)]
 pub enum WsOutboundTx {
-    Bounded(mpsc::Sender<String>),
-    Unbounded(mpsc::UnboundedSender<String>),
+    Bounded(mpsc::Sender<tungstenite::Utf8Bytes>),
+    Unbounded(mpsc::UnboundedSender<tungstenite::Utf8Bytes>),
 }
 
 enum WsOutboundRx {
-    Bounded(mpsc::Receiver<String>),
-    Unbounded(mpsc::UnboundedReceiver<String>),
+    Bounded(mpsc::Receiver<tungstenite::Utf8Bytes>),
+    Unbounded(mpsc::UnboundedReceiver<tungstenite::Utf8Bytes>),
 }
 
 impl WsOutboundTx {
-    async fn send(&self, text: String) -> bool {
+    async fn send(&self, text: tungstenite::Utf8Bytes) -> bool {
         match self {
             Self::Bounded(tx) => tx.send(text).await.is_ok(),
             Self::Unbounded(tx) => tx.send(text).is_ok(),
@@ -37,14 +37,14 @@ impl WsOutboundTx {
 }
 
 impl WsOutboundRx {
-    async fn recv(&mut self) -> Option<String> {
+    async fn recv(&mut self) -> Option<tungstenite::Utf8Bytes> {
         match self {
             Self::Bounded(rx) => rx.recv().await,
             Self::Unbounded(rx) => rx.recv().await,
         }
     }
 
-    fn try_recv(&mut self) -> Result<String, mpsc::error::TryRecvError> {
+    fn try_recv(&mut self) -> Result<tungstenite::Utf8Bytes, mpsc::error::TryRecvError> {
         match self {
             Self::Bounded(rx) => rx.try_recv(),
             Self::Unbounded(rx) => rx.try_recv(),
@@ -668,10 +668,10 @@ async fn drive(
             // Drain broadcast messages — batch feed + single flush
             Some(text) = conn_rx.recv() => {
                 let mut sink = tx.lock().await;
-                let _ = sink.feed(tungstenite::Message::Text(text.into())).await;
+                let _ = sink.feed(tungstenite::Message::Text(text)).await;
                 // Drain any additional queued messages without waiting
                 while let Ok(more) = conn_rx.try_recv() {
-                    let _ = sink.feed(tungstenite::Message::Text(more.into())).await;
+                    let _ = sink.feed(tungstenite::Message::Text(more)).await;
                 }
                 let _ = sink.flush().await;
             }
@@ -1186,30 +1186,37 @@ async fn fire(
         });
 
         if let Some(fn_ptr) = jit_fn {
-            let (has_memo_fns, memo_fn_ptrs) = jit_cache
+            // Hot WS-message path. Use the worker-pooled JIT context recycler so
+            // we don't pay for `memo_fn_ptrs.clone()` + `path_params`/`query_params`
+            // HashMap rebuilds on every message — the pool re-points
+            // program-constant fields only when the program changes and otherwise
+            // just clears + refills the retained maps via `reset_request_state`.
+            let (has_memo_fns, memo_fn_ptrs_slice) = jit_cache
                 .as_ref()
-                .map(|cache| (cache.has_memo_fns, cache.memo_fn_ptrs.clone()))
-                .unwrap_or((false, Vec::new()));
-            let ptg = jit_cache.as_ref()
+                .map(|cache| (cache.has_memo_fns, cache.memo_fn_ptrs.as_slice()))
+                .unwrap_or((false, &[][..]));
+            let ptg = jit_cache
+                .as_ref()
                 .map(|c| c.parallel_task_groups.clone())
                 .unwrap_or_default();
-            let cq = jit_cache.as_ref()
+            let cq = jit_cache
+                .as_ref()
                 .map(|c| c.compiled_queries.clone())
                 .unwrap_or_default();
-            let mut jit_ctx = build_jit_context(
-                funcs.clone(),
-                res.clone(),
-                call_res.clone(),
+            let mut jit_ctx = acquire_jit_context(
+                funcs,
+                res,
+                call_res,
                 pp.iter().map(|(k, v)| (k.clone(), v.clone())),
                 qm.iter().map(|(k, v)| (k.clone(), v.clone())),
                 Value::null(),
                 None,
                 has_memo_fns,
-                memo_fn_ptrs,
+                memo_fn_ptrs_slice,
                 Some(room_size_fn.clone()),
-                ptg,
-                cq,
-                jit_cache.clone(),
+                &ptg,
+                &cq,
+                jit_cache,
             );
 
             let mut arg_values: Vec<Value> = Vec::with_capacity(3);
@@ -1227,6 +1234,7 @@ async fn fire(
             }
 
             let mut actions = std::mem::take(&mut jit_ctx.ws_actions);
+            release_jit_context(jit_ctx);
             if is_event_bus {
                 for a in &mut actions {
                     if let WsAction::Broadcast(_, _, ps) = a {
@@ -1258,14 +1266,6 @@ async fn fire(
 
         let handle = tokio::runtime::Handle::current();
         let result = tokio::task::spawn_blocking(move || {
-            // ★ Hot path: every non-JIT WS message lands here on a blocking-pool
-            // thread. Without this drain, each invocation leaves `ctx_val`'s
-            // nested-map `Weak` in this thread's GEN0/GEN1; the threshold
-            // trigger drains GEN0 under sustained load but never touches the
-            // GEN1 survivors when the burst ends — that's the RSS plateau.
-            // `DrainGcOnDrop` runs a full major collection at task end (~ns
-            // for empty registries, bounded by per-task allocs otherwise).
-            let _drain_gc = ryo_value::gc::DrainGcOnDrop;
             let mut exec = mk_exec(
                 &funcs,
                 &res,
@@ -1286,11 +1286,16 @@ async fn fire(
             }
             // Evaluate where guard (if present) before executing body
             if let Some(ref guard_expr) = h_guard
-                && !handle.block_on(exec.eval_guard(guard_expr)) {
-                    return Ok(Vec::new()); // Guard failed — skip handler
-                }
+                && !handle.block_on(exec.eval_guard(guard_expr))
+            {
+                return Ok(Vec::new()); // Guard failed — skip handler
+            }
             match handle.block_on(exec.execute_block_pub(&h_body)) {
-                Ok(_) => Ok(exec.take_ws_actions()),
+                Ok(_) => {
+                    let action = exec.take_ws_actions();
+                    drop(exec);
+                    Ok(action)
+                }
                 Err(e) => Err(e),
             }
         })
@@ -1387,6 +1392,11 @@ async fn apply_actions(
                 rooms.lock().unwrap().retain(|r| r != &room);
             }
             WsAction::Broadcast(room, msg, publish_self) => {
+                // Wrap the body once as `Utf8Bytes` (refcount over `Bytes`) so
+                // every per-recipient clone is a refcount bump, not a heap copy.
+                // With 32 recipients that's 31 fewer allocs per message vs. the
+                // old `String`-clone fan-out.
+                let payload: tungstenite::Utf8Bytes = msg.into();
                 let targets: Vec<WsOutboundTx> = {
                     let rm = shared.rooms.lock().unwrap();
                     rm.get(&room)
@@ -1400,7 +1410,7 @@ async fn apply_actions(
                         .unwrap_or_default()
                 };
                 for target in targets {
-                    let _ = target.send(msg.clone()).await;
+                    let _ = target.send(payload.clone()).await;
                 }
             }
             WsAction::Pong(d) => {
@@ -1417,10 +1427,9 @@ async fn apply_actions(
     }
 
     // Single flush for all batched send/sendJson frames
-    if needs_flush
-        && let Some(ref mut s) = sink {
-            let _ = s.flush().await;
-        }
+    if needs_flush && let Some(ref mut s) = sink {
+        let _ = s.flush().await;
+    }
 }
 
 // ── Value builders ────────────────────────────────────────────

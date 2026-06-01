@@ -159,6 +159,11 @@ where
 
     ctx.reset_request_state();
 
+    // Per-call: `room_size_fn` is `None` for HTTP routes but `Some(...)` for WS
+    // handlers, so a context that bounces between the two would otherwise carry
+    // a stale value. Refcount bump is cheap; always overwrite.
+    ctx.room_size_fn = room_size_fn;
+
     // Re-point program-constant fields only when the program changed.
     if !Arc::ptr_eq(&ctx.funcs, funcs) || !jit_cache_ptr_eq(&ctx.jit_cache, jit_cache) {
         ctx.funcs = funcs.clone();
@@ -169,7 +174,6 @@ where
         ctx.jit_cache = jit_cache.clone();
         ctx.memo_fn_ptrs = memo_fn_ptrs.to_vec();
         ctx.blocking_fns = blocking_fns_arc(funcs);
-        ctx.room_size_fn = room_size_fn;
         if has_memo_fns {
             ctx.memo_cache
                 .resize_with(funcs.funcs.len(), FxHashMap::default);

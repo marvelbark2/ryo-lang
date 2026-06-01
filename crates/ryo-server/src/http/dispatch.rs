@@ -275,65 +275,66 @@ pub async fn handle_fast(
     let _pt_route_lookup = std::time::Instant::now();
 
     if matches!(method_h, Method::GET | Method::HEAD | Method::OPTIONS)
-        && let Some(cached) = ctx.find_prebuilt(&method_h, &path) {
-            #[cfg(feature = "trace")]
-            eprintln!(
-                "[TRACE][BUILT ] prebuilt cache hit: {} {}",
-                method_h.as_str(),
-                path
-            );
-            let has_csrf_cookie = ctx.server_config.csrf.enabled && {
-                parts
-                    .headers
-                    .get_all(hyper::header::COOKIE)
-                    .iter()
-                    .filter_map(|v| v.to_str().ok())
-                    .flat_map(|s| s.split(';'))
-                    .any(|pair| {
-                        pair.trim().split_once('=').is_some_and(|(k, _)| {
-                            k.trim() == ctx.server_config.csrf.cookie_name
-                        })
-                    })
-            };
+        && let Some(cached) = ctx.find_prebuilt(&method_h, &path)
+    {
+        #[cfg(feature = "trace")]
+        eprintln!(
+            "[TRACE][BUILT ] prebuilt cache hit: {} {}",
+            method_h.as_str(),
+            path
+        );
+        let has_csrf_cookie = ctx.server_config.csrf.enabled && {
+            parts
+                .headers
+                .get_all(hyper::header::COOKIE)
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .flat_map(|s| s.split(';'))
+                .any(|pair| {
+                    pair.trim()
+                        .split_once('=')
+                        .is_some_and(|(k, _)| k.trim() == ctx.server_config.csrf.cookie_name)
+                })
+        };
 
-            let mut response = Response::new(full_body(cached.body.clone()));
-            *response.status_mut() = cached.status;
-            let h = response.headers_mut();
-            h.reserve(4 + cached.extra_headers.len());
-            h.insert(hyper::header::CONTENT_TYPE, cached.content_type.clone());
-            h.insert(hyper::header::CONTENT_LENGTH, cached.content_length.clone());
-            h.insert(hyper::header::SERVER, cached.server.clone());
-            h.insert(hyper::header::DATE, get_date_header_value());
-            for (name, value) in &cached.extra_headers {
-                h.insert(name.clone(), value.clone());
-            }
-
-            #[cfg(feature = "profiling")]
-            profiling::record_route_lookup(_pt_route_lookup.elapsed().as_nanos() as u64);
-            #[cfg(feature = "profiling")]
-            let _pt_finalize = std::time::Instant::now();
-
-            apply_request_id_header(
-                &mut response,
-                &ctx.server_config.request_id,
-                req_id.as_deref(),
-            );
-            apply_cors_headers(
-                &mut response,
-                &ctx.server_config.cors,
-                &ctx.server_config.request_id,
-                None,
-                request_origin.as_deref(),
-            );
-            apply_security_headers(&mut response, &ctx.server_config.security_headers);
-            maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
-            #[cfg(feature = "profiling")]
-            profiling::record_finalize(_pt_finalize.elapsed().as_nanos() as u64);
-            #[cfg(feature = "profiling")]
-            profiling::print_and_reset(method_h.as_str(), &path, response.status().as_u16());
-
-            return response;
+        let mut response = Response::new(full_body(cached.body.clone()));
+        *response.status_mut() = cached.status;
+        let h = response.headers_mut();
+        h.reserve(4 + cached.extra_headers.len());
+        h.insert(hyper::header::CONTENT_TYPE, cached.content_type.clone());
+        h.insert(hyper::header::CONTENT_LENGTH, cached.content_length.clone());
+        h.insert(hyper::header::SERVER, cached.server.clone());
+        h.insert(hyper::header::DATE, get_date_header_value());
+        for (name, value) in &cached.extra_headers {
+            h.insert(name.clone(), value.clone());
         }
+
+        #[cfg(feature = "profiling")]
+        profiling::record_route_lookup(_pt_route_lookup.elapsed().as_nanos() as u64);
+        #[cfg(feature = "profiling")]
+        let _pt_finalize = std::time::Instant::now();
+
+        apply_request_id_header(
+            &mut response,
+            &ctx.server_config.request_id,
+            req_id.as_deref(),
+        );
+        apply_cors_headers(
+            &mut response,
+            &ctx.server_config.cors,
+            &ctx.server_config.request_id,
+            None,
+            request_origin.as_deref(),
+        );
+        apply_security_headers(&mut response, &ctx.server_config.security_headers);
+        maybe_bootstrap_csrf_cookie(&mut response, &ctx.server_config.csrf, has_csrf_cookie);
+        #[cfg(feature = "profiling")]
+        profiling::record_finalize(_pt_finalize.elapsed().as_nanos() as u64);
+        #[cfg(feature = "profiling")]
+        profiling::print_and_reset(method_h.as_str(), &path, response.status().as_u16());
+
+        return response;
+    }
 
     let request_host = parts
         .headers
@@ -436,9 +437,9 @@ pub async fn handle_fast(
             .filter_map(|v| v.to_str().ok())
             .flat_map(|s| s.split(';'))
             .any(|pair| {
-                pair.trim().split_once('=').is_some_and(|(k, _)| {
-                    k.trim() == ctx.server_config.csrf.cookie_name
-                })
+                pair.trim()
+                    .split_once('=')
+                    .is_some_and(|(k, _)| k.trim() == ctx.server_config.csrf.cookie_name)
             })
     };
 
@@ -1250,37 +1251,34 @@ pub async fn handle_fast(
 
     {
         if let Some(rm) = matched_route.as_ref()
-            && rm.route.sse {
-                #[cfg(feature = "trace")]
-                eprintln!("[TRACE][SSE   ] {} {} → SSE route", method_h.as_str(), path);
-                let mut resp = handle_sse(
-                    ctx,
-                    event_bus,
-                    rm.route.clone(),
-                    rm.params.clone(),
-                    path,
-                    method_h,
-                    query,
-                    body_value,
-                    &parts.headers,
-                )
-                .await;
-                apply_request_id_header(
-                    &mut resp,
-                    &ctx.server_config.request_id,
-                    req_id.as_deref(),
-                );
-                apply_cors_headers(
-                    &mut resp,
-                    &ctx.server_config.cors,
-                    &ctx.server_config.request_id,
-                    Some(rm),
-                    request_origin.as_deref(),
-                );
-                apply_security_headers(&mut resp, &ctx.server_config.security_headers);
-                maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
-                return resp;
-            }
+            && rm.route.sse
+        {
+            #[cfg(feature = "trace")]
+            eprintln!("[TRACE][SSE   ] {} {} → SSE route", method_h.as_str(), path);
+            let mut resp = handle_sse(
+                ctx,
+                event_bus,
+                rm.route.clone(),
+                rm.params.clone(),
+                path,
+                method_h,
+                query,
+                body_value,
+                &parts.headers,
+            )
+            .await;
+            apply_request_id_header(&mut resp, &ctx.server_config.request_id, req_id.as_deref());
+            apply_cors_headers(
+                &mut resp,
+                &ctx.server_config.cors,
+                &ctx.server_config.request_id,
+                Some(rm),
+                request_origin.as_deref(),
+            );
+            apply_security_headers(&mut resp, &ctx.server_config.security_headers);
+            maybe_bootstrap_csrf_cookie(&mut resp, &ctx.server_config.csrf, has_csrf_cookie);
+            return resp;
+        }
     }
 
     if ctx.has_deferred_html {
