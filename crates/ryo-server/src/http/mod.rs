@@ -1371,68 +1371,6 @@ pub async fn serve(
                     }
                     let _ = ready_tx.send(Ok(()));
 
-                    // // ── Per-worker background GC tick ──────────────────────────
-                    // // Drains this worker's thread-local GEN0/GEN1 every 250ms.
-                    // // Without this, a worker handling long-lived connections (WS,
-                    // // SSE) or finishing a burst never returns to a drive site:
-                    // // `collect_if_needed` is threshold-gated (4096 allocs) and
-                    // // dispatch-end only runs for completed HTTP requests, so its
-                    // // GEN1 fills with dead `Weak`s that pin `Arc<Heap>` backing
-                    // // blocks for the life of the thread (RSS plateau symptom).
-                    // // `spawn_local` keeps the task on this worker's current-thread
-                    // // runtime, so `collect_cycles` operates on the right
-                    // // thread-local registries. The task exits when the runtime
-                    // // shuts down with the worker. 250ms is well under typical
-                    // // burst durations yet adds <0.1% CPU.
-                    // #[cfg(not(feature = "no-gc"))]
-                    // tokio::task::spawn_local(async {
-                    //     // mimalloc maintains a per-thread heap. `mi_collect(true)`
-                    //     // purges only the *calling* thread's heap (plus shared/
-                    //     // abandoned segments). Live worker threads each cache
-                    //     // ~tens of MB of freelist pages after a burst; without a
-                    //     // per-thread purge they stay resident even after our GC
-                    //     // runs and frees the Arcs. This is what produced the
-                    //     // 324 MB → 329 MB (single 5 MB drop, ~10 s in) plateau:
-                    //     // mimalloc's global purge_delay fired once for shared
-                    //     // segments, but each worker's own heap was never asked
-                    //     // to release. Calling `mi_collect(true)` *from* each
-                    //     // worker thread fixes that.
-                    //     //
-                    //     // Declared inline (no new dep) — `libmimalloc-sys` is
-                    //     // already in the binary via the `mimalloc` global
-                    //     // allocator in `src/main.rs`, so the symbol resolves at
-                    //     // link time. If the global allocator is ever swapped,
-                    //     // remove this call.
-                    //     unsafe extern "C" {
-                    //         fn mi_collect(force: bool);
-                    //     }
-
-                    //     let mut tick = tokio::time::interval(
-                    //         std::time::Duration::from_millis(250),
-                    //     );
-                    //     tick.set_missed_tick_behavior(
-                    //         tokio::time::MissedTickBehavior::Delay,
-                    //     );
-                    //     // First tick fires immediately — skip it so we don't
-                    //     // collect before any allocation has happened.
-                    //     tick.tick().await;
-                    //     // Call `mi_collect` every 4th tick (~1 s) to amortise
-                    //     // its per-thread scan cost against the burst rate.
-                    //     let mut tick_count: u32 = 0;
-                    //     loop {
-                    //         tick.tick().await;
-                    //         ryo_value::gc::collect_cycles();
-                    //         tick_count = tick_count.wrapping_add(1);
-                    //         if tick_count.is_multiple_of(4) {
-                    //             // SAFETY: `mi_collect` is provided by the
-                    //             // mimalloc C library statically linked into
-                    //             // the binary via the `mimalloc` crate's global
-                    //             // allocator. Pure FFI, no aliasing concerns.
-                    //             unsafe { mi_collect(true) };
-                    //         }
-                    //     }
-                    // });
-
                     let mut http = hyper::server::conn::http1::Builder::new();
                     let conn_lifetime_timeout = ctx.server_config.conn_lifetime_timeout();
                     let request_timeout = ctx.server_config.request_timeout();

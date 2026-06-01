@@ -450,10 +450,12 @@ pub async fn handle_fast(
         .iter()
         .filter(|_| !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS))
         .any(|method| parts.method.as_str().eq_ignore_ascii_case(method));
-    let route_csrf_enabled = matched_route
-        .as_ref()
-        .and_then(|rm| rm.route.csrf)
-        .unwrap_or(ctx.server_config.csrf.enabled);
+    // No route matched → nothing to CSRF-protect; skip the body check entirely.
+    let route_csrf_enabled = matched_route.is_some()
+        && matched_route
+            .as_ref()
+            .and_then(|rm| rm.route.csrf)
+            .unwrap_or(ctx.server_config.csrf.enabled);
     let csrf_exempt = ctx
         .server_config
         .csrf
@@ -578,7 +580,7 @@ pub async fn handle_fast(
     #[cfg(feature = "profiling")]
     let _pt_body_collect = std::time::Instant::now();
 
-    let route_uses_body = matched_route.as_ref().is_none_or(|rm| rm.route.uses_body);
+    let route_uses_body = matched_route.as_ref().is_some_and(|rm| rm.route.uses_body);
     let body_bytes = if !route_uses_body && !csrf_needs_body_check {
         drop(body);
         Bytes::new()
@@ -1281,7 +1283,7 @@ pub async fn handle_fast(
         }
     }
 
-    if ctx.has_deferred_html {
+    if ctx.has_deferred_html && matched_route.is_some() {
         #[cfg(feature = "trace")]
         eprintln!(
             "[TRACE][HTML  ] {} {} → deferred-HTML streaming",

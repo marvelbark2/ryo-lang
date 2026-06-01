@@ -1291,11 +1291,7 @@ async fn fire(
                 return Ok(Vec::new()); // Guard failed — skip handler
             }
             match handle.block_on(exec.execute_block_pub(&h_body)) {
-                Ok(_) => {
-                    let action = exec.take_ws_actions();
-                    drop(exec);
-                    Ok(action)
-                }
+                Ok(_) => Ok(exec.take_ws_actions()),
                 Err(e) => Err(e),
             }
         })

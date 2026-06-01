@@ -5,31 +5,6 @@ config database {
   url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
 }
 
-database {
-  url: "./orm_test.db"
-}
-
-config cache {
-  driver: "memory"
-  max_size: 10000
-}
-
-struct World {
-  id:    int,
-  randomnumber:  int,
-
-  model {
-    table "world"
-    id    => primary_key auto_increment
-
-    cache {
-      ttl 5m,
-      write evict
-    }
-  }
-}
-
-
 fn get_world_by_id(db, id) {
   return db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
 }
@@ -130,20 +105,6 @@ server {
 
   get "/db2" {
     return database.query_one("SELECT id, randomnumber FROM world WHERE id = 1")!
-  }
-
-  get "/db3" {
-    let id = get_random_number(state.MaxRows)
-    let world = World.find(id) catch (e) {
-      print($"Error fetching world: {e}")
-      return json({ error: "Database error" })
-    }
-
-    if world == null {
-      return json({ error: "Not found" })
-    }
-
-    return json(world)
   }
 
 
