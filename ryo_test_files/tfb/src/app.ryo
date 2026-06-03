@@ -75,6 +75,10 @@ struct World {
   id: int,
   randomnumber: int
 }
+
+struct Greeting {
+  message: string
+}
 server {
   state {
     MaxRows = 10000
@@ -96,7 +100,8 @@ server {
   }
 
   get "/json2" {
-    return { message: "Hello, World!" }
+    let greeting: Greeting = { message: "Hello, World!" }
+    return greeting
   }
 
 
