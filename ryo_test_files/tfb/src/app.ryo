@@ -76,13 +76,8 @@ struct World {
   randomnumber: int
 }
 
-struct Greeting {
+type Greeting {
   message: string
-}
-
-
-fn (self: Greeting) to_json() {
-  return json({ message: self.message })
 }
 server {
   state {
@@ -105,8 +100,8 @@ server {
   }
 
   get "/json2" {
-    let greeting: Greeting = Greeting{ message: "Hello, World!" }
-    return greeting.to_json()
+    let greeting: Greeting = { message: "Hello, World!" }
+    return greeting
   }
 
 
