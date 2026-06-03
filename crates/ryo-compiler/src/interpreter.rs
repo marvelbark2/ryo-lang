@@ -228,6 +228,21 @@ pub trait AstPass {
         Ok(())
     }
 
+    /// Fired for `let x: T = init` (and untyped `let x = init`), in addition
+    /// to the simpler `on_let_init`. Carries the optional type annotation,
+    /// which lets passes correlate a typed binding with its init expression
+    /// (e.g. struct-targeted DB query result decoders). Default no-op so
+    /// existing passes are unaffected.
+    fn on_let_init_with_type(
+        &mut self,
+        _span: Span,
+        _name: &str,
+        _type_ann: Option<&TypeAnnotation>,
+        _init: &Expr,
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     /// Fired for a bare expression statement (`Stmt::Expr`) — an expression whose
     /// value is discarded. Lets passes distinguish "result used" (let-init,
     /// return, …) from "result thrown away".
@@ -554,10 +569,15 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 mutable: _,
                 name,
                 init,
+                type_ann,
                 ..
             } => {
                 // Check if the init value violates data-only rules before walking
                 self.pass.on_let_init(*span, name, init)?;
+                // Sibling hook that carries the optional type annotation —
+                // additive, default no-op for existing passes.
+                self.pass
+                    .on_let_init_with_type(*span, name, type_ann.as_ref(), init)?;
                 // initializer expression first (so `let x = x + 1` fails if you want)
                 self.walk_expr(init)?;
                 self.pass.on_let_decl(*id, *span, name)?;

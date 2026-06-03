@@ -249,6 +249,122 @@ fn non_database_method_calls_are_ignored() {
     assert!(reg.is_empty(), "non-DB methods must never be registered");
 }
 
+// ── Phase 6.1: struct-targeted query bindings ─────────────────────────────
+
+#[test]
+fn typed_let_binds_db_call_to_struct() {
+    // `let x: T = database.query_one(literal)` registers the call site → T.
+    let src = r#"
+        struct World {
+          id: int
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world: World = database.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [1]) catch { [] }
+            return text("ok")
+          }
+        }
+    "#;
+    let reg = build_registry(src);
+    assert_eq!(reg.len(), 1, "literal SQL must register");
+    assert_eq!(reg.struct_binding_count(), 1, "the typed let must bind");
+    let (call_id, struct_name) = reg.struct_bindings().next().expect("one binding");
+    assert_eq!(struct_name, "World");
+    assert_eq!(
+        reg.struct_for_call(call_id),
+        Some("World"),
+        "round-trip via struct_for_call must work"
+    );
+}
+
+#[test]
+fn typed_let_unwraps_catch_around_db_call() {
+    // The catch-wrap is the idiomatic shape (DB calls are throwable). The
+    // pass must still see through the catch to bind the call.
+    let src = r#"
+        struct World {
+          id: int
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world: World = database.query_one("SELECT id, randomnumber FROM world WHERE id = 1", []) catch { null }
+            return text("ok")
+          }
+        }
+    "#;
+    let reg = build_registry(src);
+    assert_eq!(reg.struct_binding_count(), 1);
+    assert!(reg
+        .struct_bindings()
+        .any(|(_, name)| name == "World"));
+}
+
+#[test]
+fn untyped_let_does_not_bind() {
+    // Same call, no `: World` annotation → no struct binding. The runtime
+    // keeps producing a RyoMap as before — no regression for existing code.
+    let src = r#"
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world = database.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [1]) catch { [] }
+            return text("ok")
+          }
+        }
+    "#;
+    let reg = build_registry(src);
+    assert_eq!(reg.len(), 1, "the query still gets registered");
+    assert_eq!(
+        reg.struct_binding_count(),
+        0,
+        "no type annotation → no struct binding"
+    );
+}
+
+#[test]
+fn typed_let_with_dynamic_sql_does_not_bind() {
+    // Phase 1 doesn't register dynamic SQL — without a query_id, there's no
+    // call site to attach a struct binding to. The compile-time pass
+    // silently drops the binding rather than emitting an error; runtime
+    // produces a RyoMap, which the user can still destructure manually.
+    let src = r#"
+        struct World {
+          id: int
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let sql = "SELECT id, randomnumber FROM world WHERE id = $1"
+            let world: World = database.query_one(sql, [1]) catch { [] }
+            return text("ok")
+          }
+        }
+    "#;
+    let reg = build_registry(src);
+    assert_eq!(
+        reg.struct_binding_count(),
+        0,
+        "dynamic SQL with typed let must not bind (compiler can't infer columns)"
+    );
+}
+
 #[test]
 fn query_id_for_call_round_trips_through_registry() {
     // Spot check that the call_id → query_id map is populated and points
