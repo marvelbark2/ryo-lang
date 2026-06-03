@@ -71,7 +71,7 @@ fn update_world_worker(database, num, max_rows) {
   return world
 }
 
-struct World {
+type World {
   id: int,
   randomnumber: int
 }
@@ -113,7 +113,9 @@ server {
   }
 
   get "/db2" {
-    mut row: World =  database.query_one("SELECT id, randomnumber FROM world WHERE id = 1")!
+    let row: World =  database.query_one("SELECT id, randomnumber FROM world WHERE id = 1")!
+
+    return row
   }
 
 
