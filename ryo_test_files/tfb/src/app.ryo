@@ -79,6 +79,11 @@ struct World {
 struct Greeting {
   message: string
 }
+
+
+fn (self: Greeting) to_json() {
+  return json({ message: self.message })
+}
 server {
   state {
     MaxRows = 10000
@@ -101,7 +106,7 @@ server {
 
   get "/json2" {
     let greeting: Greeting = { message: "Hello, World!" }
-    return greeting
+    return greeting.to_json()
   }
 
 
