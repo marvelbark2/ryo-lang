@@ -665,6 +665,147 @@ fn read_column(row: &Row, idx: usize) -> Value {
     }
 }
 
+// ── typed row parser (Phase 3 of the DB plan) ───────────────────────────
+//
+// `read_column` above re-introspects `row.columns()[idx].type_()` and runs
+// the full `match` on every cell of every row. For a route that returns N
+// rows of M columns, that's N×M Type lookups and N×M dispatch decisions —
+// all redundant, since the column types of a prepared statement are
+// invariant across executions.
+//
+// `RowParser` resolves the (Type → decoder) mapping ONCE at prepare time
+// and stores the result per-column. `decode_row` walks the pre-resolved
+// table: no `row.columns()` access in the hot loop, no big Type match.
+// `ColDecoder` is `Copy` + only 9 variants, so the dispatch becomes a small
+// jump table the optimiser can lower well.
+//
+// Behaviour is byte-for-byte identical to `read_column` — same `try_get`
+// type witnesses, same null-on-err fallback, same `Value::number(_ as f64)`
+// rounding. Differing here would silently desync the generic and compiled
+// paths; the test in `tests/db_compiled_parser_tests.rs` pins the mapping.
+
+#[derive(Clone, Copy)]
+enum ColDecoder {
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Bool,
+    Text,
+    Json,
+    /// Anything not in the table above — falls back to a string round-trip,
+    /// matching `read_column`'s catch-all arm.
+    Fallback,
+}
+
+impl ColDecoder {
+    fn from_pg_type(t: &tokio_postgres::types::Type) -> Self {
+        use tokio_postgres::types::Type;
+        match *t {
+            Type::INT2 => Self::I16,
+            Type::INT4 => Self::I32,
+            Type::INT8 | Type::OID => Self::I64,
+            Type::FLOAT4 => Self::F32,
+            Type::FLOAT8 | Type::NUMERIC => Self::F64,
+            Type::BOOL => Self::Bool,
+            Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => Self::Text,
+            Type::JSON | Type::JSONB => Self::Json,
+            _ => Self::Fallback,
+        }
+    }
+
+    #[inline]
+    fn decode(&self, row: &Row, idx: usize) -> Value {
+        match self {
+            Self::I16 => match row.try_get::<_, i16>(idx) {
+                Ok(n) => Value::number(n as f64),
+                Err(_) => Value::null(),
+            },
+            Self::I32 => match row.try_get::<_, i32>(idx) {
+                Ok(n) => Value::number(n as f64),
+                Err(_) => Value::null(),
+            },
+            Self::I64 => match row.try_get::<_, i64>(idx) {
+                Ok(n) => Value::number(n as f64),
+                Err(_) => Value::null(),
+            },
+            Self::F32 => match row.try_get::<_, f32>(idx) {
+                Ok(n) => Value::number(n as f64),
+                Err(_) => Value::null(),
+            },
+            Self::F64 => match row.try_get::<_, f64>(idx) {
+                Ok(n) => Value::number(n),
+                Err(_) => Value::null(),
+            },
+            Self::Bool => match row.try_get::<_, bool>(idx) {
+                Ok(b) => Value::bool_(b),
+                Err(_) => Value::null(),
+            },
+            Self::Text | Self::Fallback => match row.try_get::<_, String>(idx) {
+                Ok(s) => Value::str(&s),
+                Err(_) => Value::null(),
+            },
+            Self::Json => match row.try_get::<_, serde_json::Value>(idx) {
+                Ok(v) => json_to_value(&v),
+                Err(_) => Value::null(),
+            },
+        }
+    }
+}
+
+/// Per-query, per-column decoder table. Built from the prepared statement's
+/// column metadata at preparation time; lives on `PreparedQuery` and is
+/// reused across every row of every execution of that query.
+///
+/// `cols` is `Arc<[ParserCol]>` rather than `Box<[ParserCol]>` so the parent
+/// `PreparedQuery` can be `Clone` with a single Arc refcount bump (no extra
+/// `Arc<RowParser>` wrapper). Each `_compiled` call clones one PreparedQuery
+/// per query; matching the pre-Phase-2 path's clone cost.
+#[derive(Clone)]
+pub struct RowParser {
+    cols: Arc<[ParserCol]>,
+}
+
+struct ParserCol {
+    /// Interned column name (Arc-cloned into the row map per cell).
+    name: RcStr,
+    decoder: ColDecoder,
+}
+
+impl RowParser {
+    fn from_columns(col_names: &[RcStr], col_types: &[tokio_postgres::types::Type]) -> Self {
+        debug_assert_eq!(col_names.len(), col_types.len());
+        let cols: Arc<[ParserCol]> = col_names
+            .iter()
+            .zip(col_types.iter())
+            .map(|(name, t)| ParserCol {
+                name: Arc::clone(name),
+                decoder: ColDecoder::from_pg_type(t),
+            })
+            .collect();
+        Self { cols }
+    }
+
+    /// Decode `row` into a `RyoMap` using the pre-resolved decoder table.
+    /// Equivalent to `row_to_map` but skips the per-cell `row.columns()`
+    /// lookup and big Type match.
+    fn decode_row(&self, row: &Row) -> RyoMap {
+        let mut map = RyoMap::with_capacity(self.cols.len());
+        for (i, col) in self.cols.iter().enumerate() {
+            let v = col.decoder.decode(row, i);
+            map.insert_new(Arc::clone(&col.name), v);
+        }
+        map
+    }
+
+    /// For tests + future Phase 4 codegen: number of columns the parser
+    /// will decode.
+    pub fn col_count(&self) -> usize {
+        self.cols.len()
+    }
+}
+
 /// Convert serde_json::Value to Ryo Value.
 fn json_to_value(v: &serde_json::Value) -> Value {
     match v {
@@ -1043,19 +1184,18 @@ async fn warm_worker_connection(svc: &ConfigService) -> Result<(), String> {
     if already_warm {
         return Ok(());
     }
+
     let client = Arc::new(build_connection(svc).await?);
     TL_PG_CLIENTS.with(|cell| {
         let mut guard = cell.borrow_mut();
         guard.0 = generation;
-        let entry = guard
-            .1
-            .entry(svc.name.clone())
-            .or_insert_with(|| WorkerEntry {
-                client: Arc::clone(&client),
+        guard.1.insert(
+            svc.name.clone(),
+            WorkerEntry {
+                client,
                 stmts: HashMap::new(),
-            });
-        entry.client = client;
-        entry.stmts.clear();
+            },
+        );
     });
     Ok(())
 }
@@ -1120,6 +1260,30 @@ pub async fn warmup_pg_worker_thread() -> Result<(), String> {
     } else {
         Err(errors.join("; "))
     }
+}
+
+/// Pre-prepare a single literal-SQL call site on the current worker thread.
+///
+/// Runs the cold path of [`get_worker_prepared_compiled`] eagerly so the
+/// first runtime call hits the warm cache (Vec index, 3 Arc clones) instead
+/// of paying ~0.5–2 ms for `client.prepare(...)` plus the cache install
+/// round-trip. Populates both `TL_PG_CLIENTS::stmts` and
+/// `TL_PG_PREPARED_QUERIES` indexed by `query_id`, so the
+/// `database.X(literal)` dispatch path lands directly on the Phase 2 cache.
+///
+/// Caller orchestrates per-(thread, query_id) iteration (typically once
+/// inside each worker thread's startup, after [`warmup_pg_worker_thread`]).
+pub async fn prepare_query_for_worker(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+) -> Result<(), String> {
+    // `get_worker_prepared_compiled` already does exactly what we want:
+    // prepare on the worker's client and store in both caches. We discard
+    // the returned `PreparedQuery` — the install side-effect is what
+    // matters; the first real call will pick it up.
+    let _ = get_worker_prepared_compiled(svc, query_id, sql).await?;
+    Ok(())
 }
 
 /// Build a Postgres connection URL from a [`ConfigService`].
@@ -1236,7 +1400,7 @@ async fn build_connection(svc: &ConfigService) -> Result<tokio_postgres::Client,
     ))
 }
 
-// ── Per-worker connection registry (1 Client per Tokio worker thread per svc) ──
+// ── Per-worker connection registry (N Clients per Tokio worker thread per svc) ──
 //
 // Tokio's current-thread workers keep one `Arc<Client>` per service name. The
 // thread-local map avoids a global pool mutex on the hot path, and the client
@@ -1245,6 +1409,14 @@ async fn build_connection(svc: &ConfigService) -> Result<tokio_postgres::Client,
 // Connection invalidation (e.g. graceful shutdown) is handled via a global
 // generation counter: bumping `PG_GENERATION` causes each thread to silently
 // discard and re-open its client on next use.
+//
+// History: a round-robin pool of N connections per worker (env-controlled via
+// `RYO_PG_CLIENTS_PER_WORKER`) was added and then removed — at 99.8% PG-bound
+// load (see `spec/db-cost-model.md`), more sockets per worker can't raise
+// throughput past PG's per-backend ceiling and the extra RefCell traffic +
+// per-call clone of a multi-element `Vec` made the warm path slower on the
+// /db techempower-style benchmark. The single-client shape below matches the
+// shape that benchmarked at ~95k RPS on this hardware.
 
 static PG_GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -1266,6 +1438,38 @@ thread_local! {
     /// Per-thread map: (generation, svc_name → WorkerEntry).
     static TL_PG_CLIENTS: RefCell<(u64, HashMap<String, WorkerEntry>)> =
         RefCell::new((0, HashMap::new()));
+
+    /// Phase 2 of the DB plan. Per-thread query_id-indexed cache for
+    /// literal-SQL `database.X(...)` call sites discovered by the compiler
+    /// (`ryo_compiler::query_registry`). One `Vec` slot per `query_id`, so
+    /// lookup is an array index — no string hashing, no method-name
+    /// matching. Population is lazy: the first call on each thread for a
+    /// given (svc, query_id, sql) populates the slot, subsequent calls hit
+    /// immediately.
+    ///
+    /// Generation tracking is shared with `TL_PG_CLIENTS` via
+    /// `PG_GENERATION`. A bump invalidates both: stale `Statement`s here
+    /// would otherwise reference an Arc'd `Client` that the client cache
+    /// already discarded.
+    static TL_PG_PREPARED_QUERIES: RefCell<(u64, Vec<Option<PreparedQuery>>)> =
+        const { RefCell::new((0, Vec::new())) };
+}
+
+/// The prepared statement plus metadata needed to bind params and decode rows.
+/// `client` is Arc-shared with `TL_PG_CLIENTS::WorkerEntry::client`.
+///
+/// `parser` (Phase 3) is the pre-resolved per-column decoder table — held
+/// inline because its internal `cols: Arc<[ParserCol]>` makes the whole
+/// struct cheap to clone (one Arc bump). The column names + types from
+/// earlier revisions are intentionally absent: `ParserCol` carries the
+/// name, `ColDecoder` carries the resolved type, and nothing outside this
+/// module reads them. Total clone cost: 3 Arc bumps (client, statement-
+/// internal-Arc, parser.cols) — matching the pre-Phase-2 path.
+#[derive(Clone)]
+pub struct PreparedQuery {
+    pub client: Arc<tokio_postgres::Client>,
+    pub statement: Statement,
+    pub parser: RowParser,
 }
 
 /// Returns the per-worker client + a cached (or freshly prepared) `Statement`
@@ -1294,16 +1498,17 @@ async fn get_worker_prepared(
             return Step::NeedConnect;
         }
         if let Some(entry) = guard.1.get(&svc.name)
-            && !entry.client.is_closed() {
-                if let Some(cached) = entry.stmts.get(sql) {
-                    return Step::Hit(
-                        Arc::clone(&entry.client),
-                        cached.stmt.clone(),
-                        Arc::clone(&cached.col_names),
-                    );
-                }
-                return Step::NeedPrepare(Arc::clone(&entry.client));
+            && !entry.client.is_closed()
+        {
+            if let Some(cached) = entry.stmts.get(sql) {
+                return Step::Hit(
+                    Arc::clone(&entry.client),
+                    cached.stmt.clone(),
+                    Arc::clone(&cached.col_names),
+                );
             }
+            return Step::NeedPrepare(Arc::clone(&entry.client));
+        }
         Step::NeedConnect
     });
 
@@ -1361,6 +1566,75 @@ async fn get_worker_prepared(
             Ok((new_client, stmt, col_names))
         }
     }
+}
+
+/// Resolve a `PreparedQuery` for `(thread, svc, query_id, sql)`. Hot path is
+/// a `Vec` index when the slot is populated; cold path delegates to
+/// `get_worker_prepared` to obtain the `Statement` and captures col types
+/// alongside, then stores the slot. Generation invalidation is shared with
+/// `TL_PG_CLIENTS` so a `PG_GENERATION` bump clears both.
+///
+/// Returns the prepared query by value (cheap: `Arc` clones + a `Statement`
+/// clone, which is itself Arc-backed in tokio_postgres). The caller then
+/// runs `client.query(&statement, ...)` directly.
+async fn get_worker_prepared_compiled(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+) -> Result<PreparedQuery, String> {
+    let generation = PG_GENERATION.load(Ordering::Relaxed);
+
+    // Fast path: slot populated for the current generation.
+    let hit = TL_PG_PREPARED_QUERIES.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.0 != generation {
+            guard.0 = generation;
+            guard.1.clear();
+            return None;
+        }
+        guard
+            .1
+            .get(query_id as usize)
+            .and_then(|s| s.clone())
+    });
+    if let Some(p) = hit {
+        return Ok(p);
+    }
+
+    // Cold path: borrow the existing `get_worker_prepared` for connection +
+    // prepare + cold-path bookkeeping; capture col types alongside the
+    // returned Statement; memoize the whole thing in the indexed slot.
+    let (client, statement, col_names) = get_worker_prepared(svc, sql).await?;
+    let parser = {
+        let col_types: Vec<tokio_postgres::types::Type> = statement
+            .columns()
+            .iter()
+            .map(|c| c.type_().clone())
+            .collect();
+        RowParser::from_columns(&col_names, &col_types)
+    };
+    let prepared = PreparedQuery {
+        client,
+        statement,
+        parser,
+    };
+
+    TL_PG_PREPARED_QUERIES.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        // Re-check generation: another await between `hit` and here may have
+        // bumped it. If so, the cold-path `get_worker_prepared` above will
+        // already have re-installed under the new generation, so just sync.
+        if guard.0 != generation {
+            guard.0 = generation;
+            guard.1.clear();
+        }
+        if guard.1.len() <= query_id as usize {
+            guard.1.resize(query_id as usize + 1, None);
+        }
+        guard.1[query_id as usize] = Some(prepared.clone());
+    });
+
+    Ok(prepared)
 }
 
 fn format_query_error(e: &tokio_postgres::Error, sql: &str) -> String {
@@ -1502,6 +1776,149 @@ pub async fn config_execute(
             e, sql, param_refs
         )
     })?;
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_pg();
+        _pt.emit();
+    }
+
+    Ok(Value::number(n as f64))
+}
+
+// ── compiled-query path (Phase 2 of the DB plan) ─────────────────────────
+//
+// These mirror `config_query` / `config_query_one` / `config_execute` byte
+// for byte at the wire level (same `client.query*`, same row decode), but
+// resolve the prepared `Statement` through `TL_PG_PREPARED_QUERIES` keyed by
+// `query_id`. The win is a `Vec` index instead of a `HashMap<String, _>`
+// hash + compare on the hot path; the bigger structural win is that
+// `PreparedQuery::parser` resolves column types once at prepare time, so
+// Phase 3's typed row parser (today still routed through `row_to_map`).
+
+/// Compiled-path equivalent of [`config_query`].
+pub async fn config_query_compiled(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_query_c");
+
+    let prepared = get_worker_prepared_compiled(svc, query_id, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let rows = prepared
+        .client
+        .query(&prepared.statement, &param_refs)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
+    let values: Vec<Value> = rows
+        .iter()
+        .map(|r| Value::map(prepared.parser.decode_row(r)))
+        .collect();
+
+    #[cfg(feature = "profiling")]
+    {
+        _pt.mark_decode();
+        _pt.emit();
+    }
+
+    Ok(Value::list(values))
+}
+
+/// Compiled-path equivalent of [`config_query_one`].
+pub async fn config_query_one_compiled(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_one_c");
+
+    let prepared = get_worker_prepared_compiled(svc, query_id, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let row = prepared
+        .client
+        .query_opt(&prepared.statement, &param_refs)
+        .await
+        .map_err(|e| format_query_error(&e, sql))?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_pg();
+
+    match row {
+        Some(r) => {
+            let val = prepared.parser.decode_row(&r);
+            #[cfg(feature = "profiling")]
+            {
+                _pt.mark_decode();
+                _pt.emit();
+            }
+            Ok(Value::map(val))
+        }
+        None => {
+            #[cfg(feature = "profiling")]
+            _pt.emit();
+            Ok(Value::null())
+        }
+    }
+}
+
+/// Compiled-path equivalent of [`config_execute`].
+pub async fn config_execute_compiled(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+    params: &[Value],
+) -> Result<Value, String> {
+    #[cfg(feature = "profiling")]
+    let mut _pt = crate::profiling::DbCallTimer::new("pg_exec_c");
+
+    let prepared = get_worker_prepared_compiled(svc, query_id, sql).await?;
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_stmt();
+
+    let pg_params = extract_params_from_slice(params)?;
+    let param_refs = params_as_refs(&pg_params);
+
+    #[cfg(feature = "profiling")]
+    _pt.mark_encode();
+
+    let n = prepared
+        .client
+        .execute(&prepared.statement, &param_refs)
+        .await
+        .map_err(|e| {
+            format!(
+                "E-DB-003: postgres execute error: {} for sql '{}' and params {:?}",
+                e, sql, param_refs
+            )
+        })?;
 
     #[cfg(feature = "profiling")]
     {
@@ -1872,5 +2289,66 @@ mod tests {
         let s = svc(&[("host", ConfigValue::Str("h".to_string()))]);
         let err = build_pg_url(&s).unwrap_err();
         assert!(err.contains("E-DB-010"), "got {err}");
+    }
+
+    // ── Phase 3: typed row parser ───────────────────────────────────────
+
+    #[test]
+    fn col_decoder_maps_every_supported_pg_type() {
+        use tokio_postgres::types::Type;
+        // Every arm from `read_column` must map to a distinct, non-Fallback
+        // `ColDecoder` variant. If a new PG type is added to `read_column`
+        // without a matching `ColDecoder` arm, the compiled path silently
+        // drops back to the string round-trip — this test pins the mapping.
+        let cases: &[(Type, ColDecoder)] = &[
+            (Type::INT2, ColDecoder::I16),
+            (Type::INT4, ColDecoder::I32),
+            (Type::INT8, ColDecoder::I64),
+            (Type::OID, ColDecoder::I64),
+            (Type::FLOAT4, ColDecoder::F32),
+            (Type::FLOAT8, ColDecoder::F64),
+            (Type::NUMERIC, ColDecoder::F64),
+            (Type::BOOL, ColDecoder::Bool),
+            (Type::TEXT, ColDecoder::Text),
+            (Type::VARCHAR, ColDecoder::Text),
+            (Type::BPCHAR, ColDecoder::Text),
+            (Type::NAME, ColDecoder::Text),
+            (Type::JSON, ColDecoder::Json),
+            (Type::JSONB, ColDecoder::Json),
+        ];
+        for (ty, expected) in cases {
+            let got = ColDecoder::from_pg_type(ty);
+            assert_eq!(
+                std::mem::discriminant(&got),
+                std::mem::discriminant(expected),
+                "Type::{ty:?} mapped to wrong ColDecoder variant"
+            );
+        }
+    }
+
+    #[test]
+    fn col_decoder_unsupported_type_falls_back() {
+        use tokio_postgres::types::Type;
+        // BYTEA isn't in the table; the compiled path must still produce
+        // *something* (the catch-all string round-trip), matching the
+        // generic `read_column` behaviour.
+        let got = ColDecoder::from_pg_type(&Type::BYTEA);
+        assert!(matches!(got, ColDecoder::Fallback));
+    }
+
+    #[test]
+    fn row_parser_columns_match_input_shape() {
+        // RowParser carries one slot per (name, type). We can't construct
+        // a tokio_postgres::Row in a unit test, but we can verify the
+        // shape of the table the parser builds from a known input.
+        let names: Vec<RcStr> = vec![Arc::from("id"), Arc::from("randomnumber")];
+        let types = vec![
+            tokio_postgres::types::Type::INT4,
+            tokio_postgres::types::Type::INT4,
+        ];
+        let parser = RowParser::from_columns(&names, &types);
+        assert_eq!(parser.col_count(), 2);
+        // Decoder variants are private; verify via the public count + the
+        // mapping test above (which proves Type::INT4 → ColDecoder::I32).
     }
 }

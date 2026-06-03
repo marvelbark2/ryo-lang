@@ -400,6 +400,7 @@ impl Parser {
             stores,
             configs,
             resources,
+            query_registry: crate::query_registry::QueryRegistry::default(),
         })
     }
 

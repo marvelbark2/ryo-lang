@@ -139,11 +139,13 @@ impl Default for ServerConfig {
             websocket: ServerWebSocketConfig {
                 // Per-connection outbound queue depth (messages).
                 // Bounded with drop-on-full (mirrors uWebSockets' maxBackpressure
-                // — slow consumers lose frames rather than stalling the
-                // broadcast fan-out). 65536 is sized to absorb high-fanout
-                // chat-style bursts (e.g. N×N broadcast at line rate) without
-                // dropping under healthy load. At ~50B/message that's ~3 MB
-                // per connection in the worst case.
+                // — slow consumers lose frames rather than stalling the sink).
+                // 65536 absorbs worst-case N×N broadcast bursts (e.g. 32 conns
+                // each sending 1600 msgs simultaneously to a shared room)
+                // without dropping under healthy load.  Drop-tolerant chat
+                // workloads can safely lower this to ~4096 to reach
+                // ~50 MB peak RSS (Bun/uWebSockets-equivalent) — the per-room
+                // broadcast ring already absorbs publisher bursts.
                 // Set to 0 in `server.config.websocket` for unbounded
                 // (lossless, memory grows with burst).
                 conn_channel_size: Some(65536),

@@ -9,6 +9,120 @@ use super::{
     CallFrame, Executor, VarRef, send_fields_to_value, simd_memchr, truthy, with_worker_runtime,
 };
 
+/// Pipeline depth for I/O-bound parallel worker bodies — read from
+/// `RYO_PIPELINE_DEPTH` once and cached. Clamped to [1, 64]. Default 8.
+/// Used by `execute_parallel_stream` to size the per-worker
+/// `FuturesUnordered` when the body contains a `database.X(...)` call.
+fn pipeline_depth_from_env() -> usize {
+    static CACHED: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| {
+        std::env::var("RYO_PIPELINE_DEPTH")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(8)
+            .clamp(1, 64)
+    })
+}
+
+/// What the AIMD controller decided after observing one task completion.
+/// The task acts on this when releasing its semaphore permit.
+#[derive(Debug, Clone, Copy)]
+enum AimdAction {
+    /// Permit drops normally (`current_permits` unchanged).
+    Idle,
+    /// Permit drops AND we add one more — net effect: pool size grows by 1.
+    Grow,
+    /// Permit is forgotten — never returns to pool. Pool size shrinks by 1.
+    Shrink,
+}
+
+/// Adaptive concurrency controller for the parallel-IO path. TCP-style
+/// AIMD on observed per-item latency:
+///
+/// - **AI (additive increase):** when current latency is within 1.2× the EMA,
+///   we have headroom. Grow `current_permits` by 1 on the next completion.
+/// - **MD (multiplicative decrease):** when current latency is over 2.0× the
+///   EMA, we are over-saturated. Cut `current_permits` in half. Half the
+///   reduction lands immediately; the rest is paid down via `shrink_debt`
+///   on subsequent completions.
+/// - **Warmup:** during the first 20 samples we only update the EMA, never
+///   AI/MD. Avoids bouncing on noisy initial measurements before the EMA
+///   has stabilised.
+///
+/// Bounded above by `cap` (the user's `limit:` if explicit, else 1024), and
+/// floored at 1. Lock contention is one short critical section per item.
+struct AimdController {
+    ema_ns: f64,
+    sample_count: usize,
+    current_permits: usize,
+    cap: usize,
+    /// Pending shrinks queued up by a recent MD. Each completed task pays
+    /// one off until back to zero.
+    shrink_debt: usize,
+}
+
+impl AimdController {
+    fn new(initial: usize, cap: usize) -> Self {
+        Self {
+            ema_ns: 0.0,
+            sample_count: 0,
+            current_permits: initial,
+            cap,
+            shrink_debt: 0,
+        }
+    }
+
+    fn record_completion(&mut self, latency: std::time::Duration) -> AimdAction {
+        // EMA smoothing factor. 0.05 ≈ effective window of ~20 samples.
+        const ALPHA: f64 = 0.05;
+        // Don't adjust until we've seen this many samples — protects against
+        // initial-call jitter from cold caches or warm-up.
+        const WARMUP: usize = 20;
+        // Below this multiplier of the EMA, we conclude there's room to grow.
+        const GROW_THRESHOLD: f64 = 1.2;
+        // Above this multiplier, we conclude we're saturated and back off.
+        const SHRINK_THRESHOLD: f64 = 2.0;
+
+        let latency_ns = latency.as_nanos() as f64;
+        if self.sample_count == 0 {
+            self.ema_ns = latency_ns;
+        } else {
+            self.ema_ns = (1.0 - ALPHA) * self.ema_ns + ALPHA * latency_ns;
+        }
+        self.sample_count += 1;
+
+        // Pay down any pending shrinks first — pending MD takes priority
+        // over any new AI decision based on this sample.
+        if self.shrink_debt > 0 && self.current_permits > 1 {
+            self.shrink_debt -= 1;
+            self.current_permits -= 1;
+            return AimdAction::Shrink;
+        }
+
+        if self.sample_count < WARMUP {
+            return AimdAction::Idle;
+        }
+
+        if latency_ns > SHRINK_THRESHOLD * self.ema_ns && self.current_permits > 1 {
+            // MD: halve, pay one off now, queue the rest.
+            let target = (self.current_permits / 2).max(1);
+            let diff = self.current_permits - target;
+            if diff >= 1 {
+                self.shrink_debt = diff - 1;
+                self.current_permits -= 1;
+                return AimdAction::Shrink;
+            }
+        }
+
+        if latency_ns < GROW_THRESHOLD * self.ema_ns && self.current_permits < self.cap {
+            self.current_permits += 1;
+            return AimdAction::Grow;
+        }
+
+        AimdAction::Idle
+    }
+}
+
 impl Executor {
     async fn execute_for_in_item(
         &mut self,
@@ -102,6 +216,11 @@ impl Executor {
         }
 
         // ── 2. Evaluate concurrency limit ──────────────────────────────────
+        // `limit_explicit` lets the adaptive path treat `limit:` as a CEILING
+        // when the user passed one, and use a large default ceiling (1024)
+        // when they didn't — so the runtime is free to find the operating
+        // point on its own.
+        let limit_explicit = limit.is_some();
         let concurrency: usize = if let Some(limit_expr) = limit {
             let lv = self.eval_expr(limit_expr).await?;
             lv.as_number()
@@ -117,6 +236,29 @@ impl Executor {
                 .unwrap_or(4)
         }
         .min(items.len());
+
+        // Early branch: I/O-bound bodies (a `database.X(...)` call appears in
+        // the body) take the new adaptive multi-thread async path. It uses
+        // `tokio::spawn` per item with a semaphore-bounded in-flight count
+        // — no `spawn_blocking`, no per-worker OS thread, no two-knob model.
+        // Detach mode keeps the existing fire-and-forget spawn_blocking path.
+        if !block_emits(body) {
+            // Falls through to existing spawn_blocking path: detach handling
+            // is identical to today.
+        } else if block_contains_db_call(body) {
+            let discard_emits = block_only_emits_literal_null(body);
+            return self
+                .execute_parallel_io_adaptive(
+                    items,
+                    concurrency,
+                    limit_explicit,
+                    keep_order,
+                    param,
+                    body,
+                    discard_emits,
+                )
+                .await;
+        }
 
         // ── 3. Prepare shared state ────────────────────────────────────────
         let n = items.len();
@@ -143,6 +285,10 @@ impl Executor {
         // without paying the compile cost. Without this, child executors
         // run pure interpreter even though the parent had JIT installed.
         let jit_cache_snapshot = self.jit_cache.clone();
+        // Phase 2: propagate the query_id resolutions to worker children so
+        // their `database.X(literal)` calls can use the compiled cache path.
+        // `Option<Arc<...>>` clone is a single refcount bump.
+        let query_resolutions_snapshot = self.query_resolutions.clone();
 
         // A stream whose body never emits has nothing to collect. The resolver
         // guarantees such a stream is always discarded (a bare statement), so it
@@ -151,6 +297,44 @@ impl Executor {
         // finishes. `block_emits` is the same predicate the resolver uses, so the
         // two stay in lock-step.
         let detach = !block_emits(body);
+
+        // Await-discard mode: the body emits, but every reachable emit is the
+        // literal `emit null`. The resolver permits this pattern as a bare
+        // statement; here we honour it by awaiting every worker (so callers
+        // see side-effects completed) while skipping per-emit pushes, the
+        // per-worker aggregation push, and the final sort/collect. Same
+        // predicate as the resolver — they must agree.
+        let discard_emits = !detach && block_only_emits_literal_null(body);
+
+        // Phase 5 of the DB plan: pipelined mode. When the body contains at
+        // least one `database.X(...)` call, the worker keeps multiple body
+        // futures in flight via `FuturesUnordered`. Each future awaits its
+        // DB call(s) independently, and tokio_postgres pipelines concurrent
+        // `client.query` futures on a single connection — so the worker's
+        // PG socket is never idle waiting for a round-trip. Pure-CPU bodies
+        // (no DB calls) stay on the one-item-at-a-time serial loop, where
+        // the existing Phase 0 hoist applies.
+        //
+        // Detach mode skips pipelining: detached workers are fire-and-
+        // forget and never collect emits, so the throughput model is
+        // already "no waiting" — adding an extra scheduler layer would
+        // only add cost.
+        let pipeline_eligible = !detach && block_contains_db_call(body);
+        // Bounded depth. Per-worker memory grows linearly with K (K live
+        // child Executors and their env clones), while wire-level pipelining
+        // saturates fast — PG processes pipelined queries on each connection
+        // serially, so past the per-connection ceiling the extra futures
+        // just queue. Default 8 keeps the connection busy for a typical
+        // 0.5 ms RTT + ~3 ms exec query without ballooning RSS.
+        //
+        // `RYO_PIPELINE_DEPTH` overrides the default; clamped to [1, 64].
+        // At 1, pipelining is effectively disabled — bodies serialize per
+        // worker, same shape as pre-Phase-5. At higher values, more wire
+        // queue depth; useful when each worker has many DB-bound items and
+        // PG is happy to process more in flight on the same connection.
+        // Orthogonal to `limit:` (which controls connection count). Total
+        // in-flight = limit × PIPELINE_DEPTH.
+        let pipeline_depth = pipeline_depth_from_env();
 
         // ── 5. Spawn a fixed blocking worker pool ──────────────────────────
         //
@@ -177,20 +361,155 @@ impl Executor {
             let body = Arc::clone(&body_arc);
             let param_name = Arc::clone(&param_owned);
             let jit_cache = jit_cache_snapshot.clone();
+            let query_resolutions = query_resolutions_snapshot.clone();
 
             let jh = tokio::task::spawn_blocking(move || {
+                if pipeline_eligible {
+                    // ── Pipelined mode (Phase 5) ────────────────────────
+                    // Block on an async driver that runs up to pipeline_depth
+                    // body futures concurrently on the worker's local Tokio
+                    // runtime. Each future owns its own child Executor (env
+                    // mutation precludes sharing one `&mut`), so memory
+                    // grows by K small Vec clones instead of one — fine for
+                    // K=8. Pipelining of the underlying `client.query`
+                    // futures happens automatically inside tokio_postgres.
+                    with_worker_runtime(|rt| {
+                        rt.block_on(async {
+                            use futures::stream::StreamExt;
+                            let mut in_flight: futures::stream::FuturesUnordered<
+                                std::pin::Pin<
+                                    Box<dyn std::future::Future<Output = (
+                                        usize,
+                                        Result<(), RuntimeControl>,
+                                        Vec<Value>,
+                                    )>>,
+                                >,
+                            > = futures::stream::FuturesUnordered::new();
+
+                            // Prime the pipeline: spawn the first up-to-K
+                            // body futures. Each future is owned by the
+                            // FuturesUnordered set and polled to completion.
+                            let pump_one = |in_flight: &mut futures::stream::FuturesUnordered<
+                                std::pin::Pin<
+                                    Box<dyn std::future::Future<Output = (
+                                        usize,
+                                        Result<(), RuntimeControl>,
+                                        Vec<Value>,
+                                    )>>,
+                                >,
+                            >| -> bool {
+                                if has_error.load(Ordering::Relaxed) {
+                                    return false;
+                                }
+                                let idx = next_index.fetch_add(1, Ordering::Relaxed);
+                                let Some(item) = items.get(idx).cloned() else {
+                                    return false;
+                                };
+                                let funcs = funcs.clone();
+                                let res = res.clone();
+                                let call_res = call_res.clone();
+                                let shared_env = Arc::clone(&shared_env);
+                                let shared_locals = Arc::clone(&shared_locals);
+                                let shared_frames = Arc::clone(&shared_frames);
+                                let body = Arc::clone(&body);
+                                let param_name = Arc::clone(&param_name);
+                                let jit_cache_for_fut = jit_cache.clone();
+                                let query_resolutions_for_fut = query_resolutions.clone();
+                                in_flight.push(Box::pin(async move {
+                                    let mut child =
+                                        Executor::new_fast(funcs, res, call_res);
+                                    if let Some(ref cache) = jit_cache_for_fut {
+                                        child.install_jit_arc(cache.clone());
+                                    }
+                                    if let Some(qr) = query_resolutions_for_fut {
+                                        child.set_query_resolutions(qr);
+                                    }
+                                    child.parallel_discard_emits = discard_emits;
+                                    child.env = (*shared_env).clone();
+                                    child.locals_slab = (*shared_locals).clone();
+                                    child.frames = (*shared_frames).clone();
+                                    child.env.define(param_name.to_string(), item);
+                                    let mut emitted: Vec<Value> = Vec::new();
+                                    let result = child
+                                        .execute_block_collecting_emits(&body, &mut emitted)
+                                        .await;
+                                    (idx, result, emitted)
+                                }));
+                                true
+                            };
+
+                            for _ in 0..pipeline_depth {
+                                if !pump_one(&mut in_flight) {
+                                    break;
+                                }
+                            }
+
+                            while let Some((idx, result, emitted)) = in_flight.next().await {
+                                match result {
+                                    Ok(())
+                                    | Err(RuntimeControl::Return(_))
+                                    | Err(RuntimeControl::Break) => {
+                                        if !discard_emits {
+                                            all_results
+                                                .lock()
+                                                .unwrap()
+                                                .push((idx, emitted));
+                                        }
+                                    }
+                                    Err(e) => {
+                                        let mut guard = first_error.lock().unwrap();
+                                        if guard.is_none() {
+                                            *guard = Some(e);
+                                        }
+                                        has_error.store(true, Ordering::Relaxed);
+                                        // Drop in-flight without awaiting:
+                                        // the worker is tearing down anyway.
+                                        break;
+                                    }
+                                }
+                                ryo_value::gc::collect_if_needed();
+                                pump_one(&mut in_flight);
+                            }
+                        });
+                    });
+                    ryo_value::gc::collect_cycles();
+                    return;
+                }
+
+                // ── Serial mode (CPU-bound bodies; pre-Phase-5 path) ────
+                // Build the child Executor ONCE per worker, not per item. Per-item
+                // we only refresh the snapshot-derived state (env/locals/frames +
+                // the loop param). What this saves is small per item (~1–2 µs of
+                // Vec/HashMap init from `new_fast` + an `Arc` clone for the JIT
+                // cache), but it compounds with item count and — more importantly —
+                // keeps `db_plan_cache` warm across items: the second through Nth
+                // item on this worker skip `build_database_plan` entirely.
+                //
+                // Locals/frames are still re-cloned per item: a body that errors
+                // mid-execution may leave the slab in a non-truncated state, and
+                // the snapshot is the only known-good baseline. The `Vec` clones
+                // are cheap (the snapshot lives behind `Arc`, so deref + memcpy)
+                // and dominate nothing in practice.
+                let mut child =
+                    Executor::new_fast(funcs, res, call_res);
+                if let Some(ref cache) = jit_cache {
+                    child.install_jit_arc(cache.clone());
+                }
+                if let Some(qr) = query_resolutions {
+                    child.set_query_resolutions(qr);
+                }
+                child.parallel_discard_emits = discard_emits;
+
                 while !has_error.load(Ordering::Relaxed) {
                     let idx = next_index.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = items.get(idx).cloned() else {
                         break;
                     };
 
-                    let mut child =
-                        Executor::new_fast(funcs.clone(), res.clone(), call_res.clone());
-                    if let Some(ref cache) = jit_cache {
-                        child.install_jit_arc(cache.clone());
-                    }
-                    // Clone from the shared snapshot (cheap: Vec clone from Arc deref).
+                    // Reset per-item state from the shared snapshot (cheap: Vec
+                    // clone from Arc deref). `db_plan_cache` is intentionally
+                    // NOT cleared — plans are keyed by call_id and stable across
+                    // items in the same body.
                     child.env = (*shared_env).clone();
                     child.locals_slab = (*shared_locals).clone();
                     child.frames = (*shared_frames).clone();
@@ -203,7 +522,9 @@ impl Executor {
 
                     match result {
                         Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
-                            all_results.lock().unwrap().push((idx, emitted));
+                            if !discard_emits {
+                                all_results.lock().unwrap().push((idx, emitted));
+                            }
                         }
                         Err(e) => {
                             let mut guard = first_error.lock().unwrap();
@@ -257,6 +578,13 @@ impl Executor {
             }
         }
 
+        // Await-discard: nothing to aggregate or sort — every emit was
+        // intentionally dropped at the worker. Return an empty list as the
+        // unit value for callers that pipe the result.
+        if discard_emits {
+            return Ok(Value::list(vec![]));
+        }
+
         // ── 8. Collect and order results ───────────────────────────────────
         let mut raw = Arc::try_unwrap(all_results)
             .unwrap_or_else(|arc| std::sync::Mutex::new(arc.lock().unwrap().drain(..).collect()))
@@ -271,6 +599,214 @@ impl Executor {
 
         // ── 9. Return collected list ───────────────────────────────────────
         Ok(Value::list(collected))
+    }
+
+    /// Adaptive I/O-bound parallel path. Step A of the "no-knob" model:
+    ///
+    /// - One `tokio::spawn` per item on the current multi-thread runtime —
+    ///   no `spawn_blocking`, no per-worker OS thread. Each task is a
+    ///   ~hundred-byte future, not 8 MB of thread stack.
+    /// - In-flight count bounded by a `tokio::sync::Semaphore`. Fixed at 8
+    ///   for Step A (with `limit:` as a hard cap when explicit); Step B will
+    ///   make the size adaptive via AIMD on observed per-item latency.
+    /// - Per-Tokio-worker PG connection (existing `TL_PG_CLIENTS`) — tasks
+    ///   work-steal across cores; whichever worker thread runs a task uses
+    ///   its local connection. Total connections ≈ Tokio worker count
+    ///   (typically `cores`).
+    /// - Items pulled by spawning order; results aggregated by `idx` and
+    ///   sorted only if `keep_order`. No `next_index` atomic — the for loop
+    ///   feeds tasks naturally.
+    ///
+    /// Detach is handled on the existing path (caller branches before us).
+    /// `discard_emits` is honoured: the per-item `emitted` Vec stays empty
+    /// because `parallel_discard_emits` short-circuits the emit push inside
+    /// `execute_block_collecting_emits`.
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_parallel_io_adaptive(
+        &mut self,
+        items: Vec<Value>,
+        concurrency: usize,
+        limit_explicit: bool,
+        keep_order: bool,
+        param: &str,
+        body: &Block,
+        discard_emits: bool,
+    ) -> Result<Value, RuntimeControl> {
+        use futures::FutureExt;
+        use futures::stream::StreamExt;
+        use tokio::sync::Semaphore;
+        use tokio::task::JoinHandle;
+
+        // Permit ceiling: user-set `limit:` becomes the hard cap (their
+        // answer to "I know my resource budget"); otherwise default 1024,
+        // well above any single-machine PG ceiling. AIMD in Step B will
+        // grow the actual semaphore size up to this ceiling.
+        let cap = if limit_explicit { concurrency } else { 1024 };
+        // Initial permit count — Step B starts at 8 (user-chosen default)
+        // and lets AIMD grow up to `cap` or shrink down to 1 based on the
+        // observed latency curve.
+        let initial = 8.min(cap);
+
+        let semaphore = Arc::new(Semaphore::new(initial));
+        let controller = Arc::new(std::sync::Mutex::new(AimdController::new(initial, cap)));
+
+        // Snapshot what every spawned task needs. All cheap Arc clones —
+        // the underlying buffers stay shared.
+        let funcs = self.funcs.clone();
+        let res = self.resolutions.clone();
+        let call_res = self.call_resolutions.clone();
+        let shared_env = Arc::new(self.env.clone());
+        let shared_locals = Arc::new(self.locals_slab.clone());
+        let shared_frames = Arc::new(self.frames.clone());
+        let body_arc = Arc::new(body.clone());
+        let param_owned: Arc<str> = Arc::from(param);
+        let jit_cache_snapshot = self.jit_cache.clone();
+        let query_resolutions_snapshot = self.query_resolutions.clone();
+
+        type TaskResult = (usize, Result<(), RuntimeControl>, Vec<Value>);
+        let mut handles: futures::stream::FuturesUnordered<JoinHandle<TaskResult>> =
+            futures::stream::FuturesUnordered::new();
+        let mut all_results: Vec<(usize, Vec<Value>)> = if discard_emits {
+            Vec::new()
+        } else {
+            Vec::with_capacity(items.len())
+        };
+        let mut first_error: Option<RuntimeControl> = None;
+
+        // Spawn one task per item. Backpressure: the semaphore's permit
+        // count caps in-flight tasks. When at the cap, `acquire_owned()`
+        // awaits — the loop yields, completed tasks finish, permits drop,
+        // a new permit becomes available. No bounded queue needed.
+        for (idx, item) in items.into_iter().enumerate() {
+            // Opportunistic drain of completed tasks without awaiting,
+            // so we can detect errors without spawning the whole list.
+            while let Some(joined) = handles.next().now_or_never().flatten() {
+                Self::handle_io_task_result(
+                    joined,
+                    discard_emits,
+                    &mut all_results,
+                    &mut first_error,
+                )?;
+                if first_error.is_some() {
+                    break;
+                }
+            }
+            if first_error.is_some() {
+                break;
+            }
+
+            let permit = match semaphore.clone().acquire_owned().await {
+                Ok(p) => p,
+                Err(_) => break,
+            };
+
+            let funcs = funcs.clone();
+            let res = res.clone();
+            let call_res = call_res.clone();
+            let shared_env = Arc::clone(&shared_env);
+            let shared_locals = Arc::clone(&shared_locals);
+            let shared_frames = Arc::clone(&shared_frames);
+            let body = Arc::clone(&body_arc);
+            let param_name = Arc::clone(&param_owned);
+            let jit_cache = jit_cache_snapshot.clone();
+            let query_resolutions = query_resolutions_snapshot.clone();
+            let controller_for_task = controller.clone();
+            let semaphore_for_task = semaphore.clone();
+
+            handles.push(tokio::spawn(async move {
+                let task_start = std::time::Instant::now();
+
+                let mut child = Executor::new_fast(funcs, res, call_res);
+                if let Some(ref cache) = jit_cache {
+                    child.install_jit_arc(cache.clone());
+                }
+                if let Some(qr) = query_resolutions {
+                    child.set_query_resolutions(qr);
+                }
+                child.parallel_discard_emits = discard_emits;
+                child.env = (*shared_env).clone();
+                child.locals_slab = (*shared_locals).clone();
+                child.frames = (*shared_frames).clone();
+                child.env.define(param_name.to_string(), item);
+
+                let mut emitted: Vec<Value> = Vec::new();
+                let result = child
+                    .execute_block_collecting_emits(&body, &mut emitted)
+                    .await;
+                ryo_value::gc::collect_if_needed();
+
+                // AIMD: hand the controller this task's latency, act on its
+                // decision before the permit drops. `Shrink` forgets the
+                // permit (pool shrinks by 1). `Grow` lets the permit drop
+                // normally AND adds one extra permit. `Idle` does nothing
+                // special — permit drops, pool size unchanged.
+                let action = controller_for_task
+                    .lock()
+                    .unwrap()
+                    .record_completion(task_start.elapsed());
+                match action {
+                    AimdAction::Shrink => permit.forget(),
+                    AimdAction::Grow => {
+                        drop(permit);
+                        semaphore_for_task.add_permits(1);
+                    }
+                    AimdAction::Idle => drop(permit),
+                }
+
+                (idx, result, emitted)
+            }));
+        }
+
+        // Drain remaining in-flight tasks. Each carries its own permit,
+        // released on task completion — the semaphore self-cleans.
+        while let Some(joined) = handles.next().await {
+            Self::handle_io_task_result(
+                joined,
+                discard_emits,
+                &mut all_results,
+                &mut first_error,
+            )?;
+        }
+
+        if let Some(e) = first_error {
+            return Err(e);
+        }
+        if discard_emits {
+            return Ok(Value::list(vec![]));
+        }
+
+        if keep_order {
+            all_results.sort_unstable_by_key(|(idx, _)| *idx);
+        }
+        let collected: Vec<Value> = all_results.into_iter().flat_map(|(_, v)| v).collect();
+        Ok(Value::list(collected))
+    }
+
+    /// Match a single completed parallel-IO task's `JoinHandle` result into
+    /// the success/error channels. Pulled into a helper to avoid duplicating
+    /// the `match` in both the spawn-time drain and the final-drain loop.
+    fn handle_io_task_result(
+        joined: Result<(usize, Result<(), RuntimeControl>, Vec<Value>), tokio::task::JoinError>,
+        discard_emits: bool,
+        all_results: &mut Vec<(usize, Vec<Value>)>,
+        first_error: &mut Option<RuntimeControl>,
+    ) -> Result<(), RuntimeControl> {
+        let (idx, result, emitted) = joined.map_err(|e| {
+            RuntimeControl::Error(format!("parallel task panicked: {}", e))
+        })?;
+        match result {
+            Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => {
+                if !discard_emits {
+                    all_results.push((idx, emitted));
+                }
+            }
+            Err(e) => {
+                if first_error.is_none() {
+                    *first_error = Some(e);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Execute `block`, collecting all `emit` values into `emitted`.
@@ -335,6 +871,14 @@ impl Executor {
         match stmt {
             // Directly emit a value — do NOT propagate as an error.
             Stmt::Emit { value, .. } => {
+                // Await-discard mode (parallel worker, `emit null`-only body):
+                // the resolver has proven every reachable emit is the literal
+                // `null`, so there is nothing to evaluate and nothing to keep.
+                // Skipping both kills the per-item Value churn and the Vec
+                // growth — the whole point of the escape hatch.
+                if self.parallel_discard_emits {
+                    return Ok(());
+                }
                 let v = match self.eval_simple(value) {
                     Some(v) => v,
                     None => self.eval_expr(value).await?,

@@ -11,6 +11,7 @@ pub mod loader;
 pub mod optimize;
 pub mod parser;
 pub mod pretty;
+pub mod query_registry;
 pub mod resolver;
 pub mod stability;
 pub mod token;

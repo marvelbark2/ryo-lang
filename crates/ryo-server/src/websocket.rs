@@ -1,5 +1,29 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+// Interned constant `Arc<str>` keys for the per-event Value maps below.
+// Every WS event used to allocate fresh `Arc<str>` for "kind"/"text"/etc.;
+// at ~50k events/sec that's ~300k unnecessary allocations.  These are now
+// shared refcounts on a single backing buffer.
+macro_rules! key {
+    ($name:ident, $s:literal) => {
+        static $name: LazyLock<Arc<str>> = LazyLock::new(|| Arc::<str>::from($s));
+    };
+}
+key!(K_SOCKET, "socket");
+key!(K_REQ, "req");
+key!(K_QUERY, "query");
+key!(K_STATE, "state");
+key!(K_ID, "id");
+key!(K_KIND, "kind");
+key!(K_TEXT, "text");
+key!(K_RAW, "raw");
+key!(K_JSON, "json");
+key!(K_LENGTH, "length");
+key!(K_CODE, "code");
+key!(K_REASON, "reason");
+key!(K_CLEAN, "clean");
+key!(K_MESSAGE, "message");
 
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
@@ -154,13 +178,43 @@ fn match_ws_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
 
 // ── Shared State ──────────────────────────────────────────────
 
-pub struct RoomMember {
-    pub cid: u64,
-    pub tx: WsOutboundTx,
+/// Capacity of the per-room broadcast ring (slots × payload).  All subscribers
+/// share a single ring instead of each holding their own queue — this is the
+/// uWebSockets-equivalent topic model.  Slow consumers `Lagged` (drop oldest)
+/// rather than growing memory linearly in receiver count.
+const ROOM_BUS_CAP: usize = 16384;
+
+/// Payload published into a room's shared ring.  Carries the originating
+/// connection id and the per-publish `publish_self` flag so each receiver's
+/// forwarder can locally decide whether to forward to its own sink.  Cheap
+/// to clone (`Utf8Bytes` is refcounted).
+#[derive(Clone)]
+pub struct BroadcastFrame {
+    pub sender_cid: u64,
+    pub publish_self: bool,
+    pub payload: tungstenite::Utf8Bytes,
+}
+
+/// A room is a single shared broadcast ring plus a member set.  Each member
+/// has a per-connection forwarder task that drains the ring into the
+/// connection's outbound mpsc.  Memory is `O(ROOM_BUS_CAP × payload)` per
+/// room, not `O(members × bound × payload)`.
+pub struct RoomBus {
+    pub bus: tokio::sync::broadcast::Sender<BroadcastFrame>,
+    /// `cid → JoinHandle` for the forwarder task draining the ring into
+    /// that connection's outbound channel.  Aborting the handle is the only
+    /// way to stop forwarding without dropping the entire room.
+    pub members: HashMap<u64, tokio::task::JoinHandle<()>>,
 }
 
 pub struct WsSharedState {
-    pub rooms: std::sync::Mutex<HashMap<String, Vec<RoomMember>>>,
+    /// RwLock: broadcasts hold a shared read lock and can run concurrently;
+    /// joins/leaves take exclusive write.  parking_lot's RwLock is ~2× faster
+    /// uncontended and avoids `std::sync::Mutex` poisoning ceremony.  The
+    /// broadcast hot path used to serialize all 32 workers on a single
+    /// `std::sync::Mutex` → this was the biggest source of per-window
+    /// throughput variance.
+    pub rooms: parking_lot::RwLock<HashMap<String, RoomBus>>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
@@ -175,7 +229,7 @@ impl WsSharedState {
     pub fn new() -> Self {
         let (tx, rx) = tokio::sync::watch::channel(false);
         Self {
-            rooms: std::sync::Mutex::new(HashMap::new()),
+            rooms: parking_lot::RwLock::new(HashMap::new()),
             shutdown_tx: tx,
             shutdown_rx: rx,
         }
@@ -761,13 +815,17 @@ async fn drive(
         .await;
     }
 
-    // Leave all rooms — remove this connection from each room's member list
+    // Leave all rooms — abort this connection's forwarder in each room and
+    // drop the room entirely when no members remain (closes the broadcast
+    // Sender, any in-flight forwarders see RecvError::Closed and exit).
     let my_rooms = rooms.lock().unwrap();
-    let mut room_map = shared.rooms.lock().unwrap();
+    let mut room_map = shared.rooms.write();
     for r in my_rooms.iter() {
-        if let Some(members) = room_map.get_mut(r) {
-            members.retain(|m| m.cid != cid);
-            if members.is_empty() {
+        if let Some(bus_entry) = room_map.get_mut(r) {
+            if let Some(handle) = bus_entry.members.remove(&cid) {
+                handle.abort();
+            }
+            if bus_entry.members.is_empty() {
                 room_map.remove(r);
             }
         }
@@ -1183,9 +1241,8 @@ async fn fire(
         let room_size_fn: Arc<dyn Fn(&str) -> usize + Send + Sync> = Arc::new(move |room: &str| {
             shared_for_cb
                 .rooms
-                .try_lock()
-                .ok()
-                .and_then(|rooms| rooms.get(room).map(|members| members.len()))
+                .try_read()
+                .and_then(|rooms| rooms.get(room).map(|bus| bus.members.len()))
                 .unwrap_or(0)
         });
 
@@ -1369,29 +1426,54 @@ async fn apply_actions(
                     .await;
             }
             WsAction::Join(room) => {
+                let mut rm = shared.rooms.write();
+                let bus_entry = rm.entry(room.clone()).or_insert_with(|| RoomBus {
+                    bus: tokio::sync::broadcast::channel(ROOM_BUS_CAP).0,
+                    members: HashMap::new(),
+                });
+                if let std::collections::hash_map::Entry::Vacant(e) =
+                    bus_entry.members.entry(cid)
                 {
-                    let mut rm = shared.rooms.lock().unwrap();
-                    let members = rm.entry(room.clone()).or_default();
-                    if !members.iter().any(|m| m.cid == cid) {
-                        members.push(RoomMember {
-                            cid,
-                            tx: conn_tx.clone(),
-                        });
-                    }
+                    // Subscribe to the room's shared ring and spawn a forwarder
+                    // that drains it into this connection's outbound channel.
+                    // Slow consumers see Lagged (drop oldest) — uWS semantics.
+                    let mut rx = bus_entry.bus.subscribe();
+                    let conn_tx_for_fwd = conn_tx.clone();
+                    let my_cid = cid;
+                    let handle = tokio::spawn(async move {
+                        use tokio::sync::broadcast::error::RecvError;
+                        loop {
+                            match rx.recv().await {
+                                Ok(frame) => {
+                                    // Honor `publish_self`: skip frames the
+                                    // current connection originated when the
+                                    // publisher didn't ask to include itself.
+                                    if !frame.publish_self && frame.sender_cid == my_cid {
+                                        continue;
+                                    }
+                                    conn_tx_for_fwd.dispatch(frame.payload);
+                                }
+                                Err(RecvError::Lagged(_)) => continue,
+                                Err(RecvError::Closed) => break,
+                            }
+                        }
+                    });
+                    e.insert(handle);
                 }
-                {
-                    let mut r = rooms.lock().unwrap();
-                    if !r.contains(&room) {
-                        r.push(room);
-                    }
+                drop(rm);
+                let mut r = rooms.lock().unwrap();
+                if !r.contains(&room) {
+                    r.push(room);
                 }
             }
             WsAction::Leave(room) => {
                 {
-                    let mut rm = shared.rooms.lock().unwrap();
-                    if let Some(members) = rm.get_mut(&room) {
-                        members.retain(|m| m.cid != cid);
-                        if members.is_empty() {
+                    let mut rm = shared.rooms.write();
+                    if let Some(bus_entry) = rm.get_mut(&room) {
+                        if let Some(handle) = bus_entry.members.remove(&cid) {
+                            handle.abort();
+                        }
+                        if bus_entry.members.is_empty() {
                             rm.remove(&room);
                         }
                     }
@@ -1399,25 +1481,23 @@ async fn apply_actions(
                 rooms.lock().unwrap().retain(|r| r != &room);
             }
             WsAction::Broadcast(room, msg, publish_self) => {
-                // Wrap the body once as `Utf8Bytes` (refcount over `Bytes`) so
-                // every per-recipient clone is a refcount bump, not a heap copy.
-                // With 32 recipients that's 31 fewer allocs per message vs. the
-                // old `String`-clone fan-out.
+                // Single send into the room's shared ring.  Every subscribed
+                // connection has its own forwarder task that picks up the
+                // frame and decides (via `publish_self` + `sender_cid`)
+                // whether to forward to its sink.  No per-recipient fan-out
+                // here, no per-recipient queue clones — that's the memory win.
                 let payload: tungstenite::Utf8Bytes = msg.into();
-                let targets: Vec<WsOutboundTx> = {
-                    let rm = shared.rooms.lock().unwrap();
-                    rm.get(&room)
-                        .map(|members| {
-                            members
-                                .iter()
-                                .filter(|member| publish_self || member.cid != cid)
-                                .map(|member| member.tx.clone())
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                };
-                for target in targets {
-                    target.dispatch(payload.clone());
+                let bus = shared
+                    .rooms
+                    .read()
+                    .get(&room)
+                    .map(|b| b.bus.clone());
+                if let Some(bus) = bus {
+                    let _ = bus.send(BroadcastFrame {
+                        sender_cid: cid,
+                        publish_self,
+                        payload,
+                    });
                 }
             }
             WsAction::Pong(d) => {
@@ -1443,18 +1523,15 @@ async fn apply_actions(
 
 fn ctx_val(cid: u64, pp: &HashMap<String, String>, qm: &HashMap<String, String>) -> Value {
     let mut m = HashMap::new();
-    m.insert(Arc::<str>::from("socket"), socket_val(cid));
+    m.insert(K_SOCKET.clone(), socket_val(cid));
     let mut req = HashMap::new();
     let mut q = HashMap::new();
     for (k, v) in qm {
         q.insert(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
     }
-    req.insert(Arc::<str>::from("query"), Value::map(q));
-    m.insert(Arc::<str>::from("req"), Value::map(req));
-    m.insert(
-        Arc::<str>::from("state"),
-        Value::map(ryo_value::value::RyoMap::new()),
-    );
+    req.insert(K_QUERY.clone(), Value::map(q));
+    m.insert(K_REQ.clone(), Value::map(req));
+    m.insert(K_STATE.clone(), Value::map(ryo_value::value::RyoMap::new()));
     for (k, v) in pp {
         m.insert(Arc::<str>::from(k.as_str()), Value::str(v.as_str()));
     }
@@ -1463,56 +1540,53 @@ fn ctx_val(cid: u64, pp: &HashMap<String, String>, qm: &HashMap<String, String>)
 
 fn socket_val(cid: u64) -> Value {
     let mut m = HashMap::new();
-    m.insert(Arc::<str>::from("id"), Value::number(cid as f64));
+    m.insert(K_ID.clone(), Value::number(cid as f64));
     Value::map(m)
 }
 
 fn msg_val(text: &str, kind: &str) -> Value {
     let mut m = HashMap::new();
-    m.insert(Arc::<str>::from("kind"), Value::str(kind));
-    m.insert(Arc::<str>::from("text"), Value::str(text));
-    m.insert(Arc::<str>::from("raw"), Value::str(text));
+    m.insert(K_KIND.clone(), Value::str(kind));
+    m.insert(K_TEXT.clone(), Value::str(text));
+    m.insert(K_RAW.clone(), Value::str(text));
     if let Ok(j) = serde_json::from_str::<serde_json::Value>(text) {
-        m.insert(Arc::<str>::from("json"), json_to_ryo(&j));
-        m.insert(Arc::<str>::from("kind"), Value::str("json"));
+        m.insert(K_JSON.clone(), json_to_ryo(&j));
+        m.insert(K_KIND.clone(), Value::str("json"));
     } else {
-        m.insert(Arc::<str>::from("json"), Value::null());
+        m.insert(K_JSON.clone(), Value::null());
     }
     Value::map(m)
 }
 
 fn bin_msg_val(len: usize) -> Value {
     let mut m = HashMap::new();
-    m.insert(Arc::<str>::from("kind"), Value::str("binary"));
-    m.insert(Arc::<str>::from("length"), Value::number(len as f64));
-    m.insert(Arc::<str>::from("text"), Value::null());
-    m.insert(Arc::<str>::from("json"), Value::null());
+    m.insert(K_KIND.clone(), Value::str("binary"));
+    m.insert(K_LENGTH.clone(), Value::number(len as f64));
+    m.insert(K_TEXT.clone(), Value::null());
+    m.insert(K_JSON.clone(), Value::null());
     Value::map(m)
 }
 
 fn close_val(f: Option<&CloseFrame>) -> Value {
     let mut m = HashMap::new();
     if let Some(f) = f {
+        m.insert(K_CODE.clone(), Value::number(u16::from(f.code) as f64));
         m.insert(
-            Arc::<str>::from("code"),
-            Value::number(u16::from(f.code) as f64),
-        );
-        m.insert(
-            Arc::<str>::from("reason"),
+            K_REASON.clone(),
             Value::str::<&str>(f.reason.as_ref()),
         );
-        m.insert(Arc::<str>::from("clean"), Value::bool_(true));
+        m.insert(K_CLEAN.clone(), Value::bool_(true));
     } else {
-        m.insert(Arc::<str>::from("code"), Value::number(1005.0));
-        m.insert(Arc::<str>::from("reason"), Value::str(""));
-        m.insert(Arc::<str>::from("clean"), Value::bool_(false));
+        m.insert(K_CODE.clone(), Value::number(1005.0));
+        m.insert(K_REASON.clone(), Value::str(""));
+        m.insert(K_CLEAN.clone(), Value::bool_(false));
     }
     Value::map(m)
 }
 
 fn err_val(message: &str) -> Value {
     let mut m = HashMap::new();
-    m.insert(Arc::<str>::from("message"), Value::str(message));
+    m.insert(K_MESSAGE.clone(), Value::str(message));
     Value::map(m)
 }
 

@@ -164,12 +164,19 @@ pub fn jit_parallel_exec(
 }
 
 /// Direct compiled-query execution — bypasses generic config dispatch chain.
+///
+/// When `registry_query_id` is `Some(qid)` and the driver is Postgres, this
+/// routes to the Phase 2/3 `_compiled` variants (query_id-indexed prepared
+/// cache + typed row parser). For sqlite/mysql, dynamic SQL, or anything
+/// not pre-registered, falls back to the generic per-call path — wire
+/// behaviour is byte-identical, so callers never have to special-case.
 pub fn jit_db_exec_compiled(
     kind: &str,
     config_name: &str,
     method: DbMethod,
     sql: &str,
     params: &[Value],
+    registry_query_id: Option<u16>,
 ) -> Result<Value, RuntimeControl> {
     let svc = ryo_value::config_registry::get(kind, config_name).ok_or_else(|| {
         RuntimeControl::Error(format!(
@@ -179,14 +186,31 @@ pub fn jit_db_exec_compiled(
     let driver = svc.driver().unwrap_or("sqlite");
     runtime_block_on(async {
         match driver {
-            "postgres" => match method {
-                DbMethod::QueryOne => ryo_db::postgres::config_query_one(&svc, sql, params)
+            "postgres" => match (method, registry_query_id) {
+                (DbMethod::QueryOne, Some(qid)) => {
+                    ryo_db::postgres::config_query_one_compiled(&svc, qid, sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                (DbMethod::Query, Some(qid)) => {
+                    ryo_db::postgres::config_query_compiled(&svc, qid, sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                (DbMethod::Execute, Some(qid)) => {
+                    ryo_db::postgres::config_execute_compiled(&svc, qid, sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                (DbMethod::QueryOne, None) => {
+                    ryo_db::postgres::config_query_one(&svc, sql, params)
+                        .await
+                        .map_err(RuntimeControl::Error)
+                }
+                (DbMethod::Query, None) => ryo_db::postgres::config_query(&svc, sql, params)
                     .await
                     .map_err(RuntimeControl::Error),
-                DbMethod::Query => ryo_db::postgres::config_query(&svc, sql, params)
-                    .await
-                    .map_err(RuntimeControl::Error),
-                DbMethod::Execute => ryo_db::postgres::config_execute(&svc, sql, params)
+                (DbMethod::Execute, None) => ryo_db::postgres::config_execute(&svc, sql, params)
                     .await
                     .map_err(RuntimeControl::Error),
             },
@@ -252,12 +276,17 @@ pub fn jit_db_exec_compiled(
 /// loop. Identical dispatch, but awaits the driver call directly instead of
 /// `block_on`-ing it — so a suspended JIT route's query runs concurrently on the
 /// worker's runtime without holding a thread.
+///
+/// `registry_query_id` behaves the same as in the sync sibling: `Some(qid)` +
+/// Postgres opts into the Phase 2/3 cache + typed parser; anything else
+/// falls back to the generic path.
 pub async fn jit_db_exec_compiled_async(
     kind: &str,
     config_name: &str,
     method: DbMethod,
     sql: &str,
     params: &[Value],
+    registry_query_id: Option<u16>,
 ) -> Result<Value, RuntimeControl> {
     let svc = ryo_value::config_registry::get(kind, config_name).ok_or_else(|| {
         RuntimeControl::Error(format!(
@@ -266,14 +295,29 @@ pub async fn jit_db_exec_compiled_async(
     })?;
     let driver = svc.driver().unwrap_or("sqlite");
     match driver {
-        "postgres" => match method {
-            DbMethod::QueryOne => ryo_db::postgres::config_query_one(&svc, sql, params)
+        "postgres" => match (method, registry_query_id) {
+            (DbMethod::QueryOne, Some(qid)) => {
+                ryo_db::postgres::config_query_one_compiled(&svc, qid, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error)
+            }
+            (DbMethod::Query, Some(qid)) => {
+                ryo_db::postgres::config_query_compiled(&svc, qid, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error)
+            }
+            (DbMethod::Execute, Some(qid)) => {
+                ryo_db::postgres::config_execute_compiled(&svc, qid, sql, params)
+                    .await
+                    .map_err(RuntimeControl::Error)
+            }
+            (DbMethod::QueryOne, None) => ryo_db::postgres::config_query_one(&svc, sql, params)
                 .await
                 .map_err(RuntimeControl::Error),
-            DbMethod::Query => ryo_db::postgres::config_query(&svc, sql, params)
+            (DbMethod::Query, None) => ryo_db::postgres::config_query(&svc, sql, params)
                 .await
                 .map_err(RuntimeControl::Error),
-            DbMethod::Execute => ryo_db::postgres::config_execute(&svc, sql, params)
+            (DbMethod::Execute, None) => ryo_db::postgres::config_execute(&svc, sql, params)
                 .await
                 .map_err(RuntimeControl::Error),
         },

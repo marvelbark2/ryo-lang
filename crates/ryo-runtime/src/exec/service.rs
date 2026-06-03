@@ -1030,6 +1030,38 @@ impl Executor {
         }
 
         let plan = self.get_database_plan(call_id, &config_name, method_enum, sql)?;
+
+        // Phase 2: if the compiler tagged this call site with a `query_id`,
+        // the PG driver can use the query_id-indexed prepared cache. Falls
+        // back transparently for sqlite/mysql, dynamic SQL, and any case
+        // where the registry wasn't attached. Param slice mirrors the layout
+        // `execute_database_plan` expects.
+        if plan.driver == DatabaseDriver::Postgres
+            && let Some(query_id) = self.query_id_for_call(call_id)
+        {
+            let params = args.get(1..).unwrap_or(&[]);
+            let result = match plan.method {
+                DatabaseMethod::Query => {
+                    ryo_db::postgres::config_query_compiled(&plan.svc, query_id, &plan.sql, params)
+                        .await
+                }
+                DatabaseMethod::QueryOne => {
+                    ryo_db::postgres::config_query_one_compiled(
+                        &plan.svc, query_id, &plan.sql, params,
+                    )
+                    .await
+                }
+                DatabaseMethod::Execute => {
+                    ryo_db::postgres::config_execute_compiled(
+                        &plan.svc, query_id, &plan.sql, params,
+                    )
+                    .await
+                }
+                _ => unreachable!("filtered above"),
+            };
+            return result.map(Some).map_err(RuntimeControl::Error);
+        }
+
         Self::execute_database_plan(&plan, args).await.map(Some)
     }
 

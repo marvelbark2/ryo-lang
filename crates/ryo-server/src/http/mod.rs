@@ -728,7 +728,12 @@ pub async fn serve(
             None
         }
     } else if use_jit {
-        match JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs) {
+        match JitCache::compile_routes(
+            &program.server.routes,
+            &program.server.ws_routes,
+            &funcs,
+            Some(&program.query_registry),
+        ) {
             Ok(cache) => {
                 let nr = cache.route_fns.len();
                 let nf = cache.fn_ptrs.len();
@@ -1369,6 +1374,37 @@ pub async fn serve(
                         let _ = ready_tx.send(Err(e));
                         return;
                     }
+
+                    // Phase 2 follow-up: pre-prepare every literal-SQL call
+                    // site discovered by the compiler, on THIS worker's
+                    // connection. Moves the ~0.5–2 ms `client.prepare(...)`
+                    // cost out of the first request's critical path and
+                    // tightens p95/p99 during the wrk warmup window.
+                    // Failures are logged but non-fatal: a prepare error
+                    // (schema drift) leaves the runtime to discover it
+                    // lazily, with the same error message as before.
+                    for q in ctx.program.query_registry.queries() {
+                        let svc = match ryo_value::config_registry::get(
+                            "database",
+                            q.config_name.as_ref(),
+                        ) {
+                            Some(s) => s,
+                            None => continue,
+                        };
+                        if svc.driver() != Some("postgres") {
+                            continue;
+                        }
+                        if let Err(e) =
+                            ryo_db::postgres::prepare_query_for_worker(&svc, q.query_id, &q.sql)
+                                .await
+                        {
+                            eprintln!(
+                                "[ryo-worker-{worker_id}] pre-prepare failed for query_id={} sql={:?}: {e}",
+                                q.query_id, q.sql
+                            );
+                        }
+                    }
+
                     let _ = ready_tx.send(Ok(()));
 
                     let mut http = hyper::server::conn::http1::Builder::new();
@@ -1968,7 +2004,12 @@ pub async fn execute_route_for_test(
     };
 
     let jit_cache: Option<JitCache> = if use_jit {
-        match JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs) {
+        match JitCache::compile_routes(
+            &program.server.routes,
+            &program.server.ws_routes,
+            &funcs,
+            Some(&program.query_registry),
+        ) {
             Ok(cache)
                 if !cache.route_fns.is_empty()
                     || !cache.fn_ptrs.is_empty()

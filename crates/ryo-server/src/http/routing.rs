@@ -78,6 +78,7 @@ async fn run_jit_route_with_resume(
                     q.method,
                     &q.sql,
                     &params,
+                    q.registry_query_id,
                 )
                 .await;
 

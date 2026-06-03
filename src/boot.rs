@@ -102,6 +102,19 @@ pub unsafe extern "C" fn ryo_boot(
 
     optimize::optimize_program(&mut program);
 
+    // Phase 2 of the DB plan: hand the dense ExprId.0 → query_id table over
+    // to the runtime once. Every `Executor` constructor reads from this
+    // global to populate its own `query_resolutions`, so the runtime
+    // dispatcher can route literal-SQL `database.X(...)` calls through the
+    // compiled PG cache. Programs without any compiled SQL still install
+    // an empty array — `query_id_for_call` returns `None` and dispatch
+    // stays on the generic path.
+    {
+        let (flat_res, _flat_call) = resolver.build_flat_arrays();
+        let query_arr = program.query_registry.build_dense_resolutions(flat_res.len());
+        ryo_runtime::exec::install_global_query_resolutions(query_arr);
+    }
+
     let jit_cache = if route_fns.is_empty() {
         None
     } else {

@@ -120,12 +120,21 @@ async fn handle_admin(_req: Request<Incoming>) -> Result<Response<AdminBody>, In
 
             // Memory: use RSS via /proc/self/status on Linux or getrusage on macOS
             let rss_kb = resident_set_kb();
-            let (gc_cols, gc_freed, gc_tracked) = ryo_value::gc::global_stats();
+            let gc = ryo_value::gc::detailed_stats();
 
             json(
                 StatusCode::OK,
                 format!(
-                    r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{pool_active},"db_pool_idle":{pool_idle},"db_pool_waits_total":{pool_waits},"db_pool_errors_total":{pool_errors},"slow_queries_total":{slow_q},"rss_kb":{rss_kb},"gc_collections_total":{gc_cols},"gc_objects_collected_total":{gc_freed},"gc_tracked_containers":{gc_tracked}}}"#,
+                    r#"{{"uptime_s":{up},"requests_total":{req},"errors_total":{err},"request_duration_us_total":{dur},"panics_total":{pan},"db_pool_active":{pool_active},"db_pool_idle":{pool_idle},"db_pool_waits_total":{pool_waits},"db_pool_errors_total":{pool_errors},"slow_queries_total":{slow_q},"rss_kb":{rss_kb},"gc_probes_total":{probes},"gc_collections_total":{cols},"gc_minor_runs_total":{minor},"gc_major_runs_total":{major},"gc_objects_collected_total":{freed},"gc_registered_total":{registered},"gc_cycle_us_total":{cycle_us},"gc_tracked_containers":{tracked},"gc_threshold":{threshold}}}"#,
+                    probes = gc.probes_total,
+                    cols = gc.collections_total,
+                    minor = gc.minor_runs_total,
+                    major = gc.major_runs_total,
+                    freed = gc.objects_collected_total,
+                    registered = gc.registered_total,
+                    cycle_us = gc.cycle_us_total,
+                    tracked = gc.tracked_containers,
+                    threshold = gc.threshold,
                 ),
             )
         }

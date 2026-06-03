@@ -71,10 +71,17 @@ pub struct CompiledQuery {
     pub config_name: String,
     pub method: DbMethod,
     pub sql: String,
+    /// Phase 4 of the DB plan: the global `query_id` assigned by
+    /// `ryo_compiler::query_registry`, if known at JIT compile time. When
+    /// `Some`, the runtime trampoline routes to the PG `_compiled` cache
+    /// path (Phase 2/3) — same wire bytes, smaller per-row decode and Vec-
+    /// indexed prepared lookup. `None` falls back to the existing generic
+    /// dispatch, so unregistered SQL and non-PG drivers keep working.
+    pub registry_query_id: Option<u16>,
 }
 
 pub type DbExecCompiledFn =
-    fn(&str, &str, DbMethod, &str, &[Value]) -> Result<Value, RuntimeControl>;
+    fn(&str, &str, DbMethod, &str, &[Value], Option<u16>) -> Result<Value, RuntimeControl>;
 
 pub type ParallelExecFn = fn(
     Arc<FunctionRegistry>,
@@ -282,6 +289,7 @@ impl JitCache {
         routes: &[RouteDecl],
         ws_routes: &[WsRouteDecl],
         funcs: &FunctionRegistry,
+        query_registry: Option<&ryo_compiler::query_registry::QueryRegistry>,
     ) -> Result<Self, JitError> {
         use cranelift_module::{Linkage, Module};
 
@@ -485,6 +493,7 @@ impl JitCache {
                     &mut compiled_queries,
                     false, // user fns keep the blocking DB path (no suspend across calls)
                     &funcs.struct_defs,
+                    query_registry,
                 )?;
             }
         }
@@ -549,6 +558,7 @@ impl JitCache {
                 &mut compiled_queries,
                 async_eligible,
                 &funcs.struct_defs,
+                query_registry,
             ) {
                 Ok(()) => {
                     route_fn_ids.insert(key, func_id);
@@ -625,6 +635,7 @@ impl JitCache {
                     &mut compiled_queries,
                     false, // WS handlers keep the blocking DB path
                     &funcs.struct_defs,
+                    query_registry,
                 ) {
                     Ok(()) => {
                         ws_handler_fn_ids.insert(key, func_id);
@@ -740,6 +751,7 @@ pub fn stub_db_exec_compiled(
     _method: DbMethod,
     _sql: &str,
     _params: &[Value],
+    _registry_query_id: Option<u16>,
 ) -> Result<Value, RuntimeControl> {
     Err(RuntimeControl::Error(
         "compiled db exec not available in this context".into(),

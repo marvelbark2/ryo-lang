@@ -240,6 +240,7 @@ pub fn compile_fn_expr(module: &mut JITModule, fn_expr: &FnExpr) -> Result<JitFn
         last_sroa_fields: None,
         parallel_groups: &mut parallel_groups_scratch,
         compiled_queries: &mut compiled_queries_scratch,
+        query_registry: None,
         config_ns_origins: HashMap::new(),
         suspend_mode: false,
         resume_blocks: Vec::new(),
@@ -735,6 +736,13 @@ struct FnCompiler<'a, 'b> {
     parallel_groups: &'a mut Vec<super::ParallelTaskGroup>,
     /// Accumulates compiled database queries during compilation for storage in JitCache.
     compiled_queries: &'a mut Vec<super::CompiledQuery>,
+    /// Phase 4 of the DB plan: optional handle to the program's compile-time
+    /// SQL registry. When set, `try_compile_db_query` resolves each literal
+    /// SQL call site to its global `query_id` and stores it on the JIT-local
+    /// `CompiledQuery`, so the runtime trampoline can route to the Phase 2/3
+    /// `_compiled` cache path. `None` means lookups return `None` and the
+    /// runtime falls back to the generic dispatch — semantically equivalent.
+    query_registry: Option<&'a ryo_compiler::query_registry::QueryRegistry>,
     /// Tracks locals known to hold config namespace resources (e.g. "db" → ("database", "default")).
     /// Propagated through inlining so `db.query_one("SQL", [...])` can bypass generic dispatch.
     config_ns_origins: HashMap<String, (String, String)>,
@@ -3824,12 +3832,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ));
         }
 
+        // Phase 4: resolve to the global registry query_id if we have one.
+        // The lookup runs once per JIT-compiled call site at compile time;
+        // the resulting `Option<u16>` is baked into the JIT context's
+        // `CompiledQuery` and used by the runtime trampoline to pick the
+        // compiled vs generic dispatch path.
+        let registry_query_id = self.query_registry.and_then(|reg| {
+            use ryo_compiler::query_registry::CompiledQueryMethod;
+            let m = match db_method {
+                super::DbMethod::Query => CompiledQueryMethod::Query,
+                super::DbMethod::QueryOne => CompiledQueryMethod::QueryOne,
+                super::DbMethod::Execute => CompiledQueryMethod::Execute,
+            };
+            reg.lookup_query_id(sql, m, &config_name)
+        });
+
         let query_id = self.compiled_queries.len();
         self.compiled_queries.push(super::CompiledQuery {
             config_kind: kind,
             config_name,
             method: db_method,
             sql: sql.to_string(),
+            registry_query_id,
         });
         let query_id_val = self.builder.ins().iconst(types::I32, query_id as i64);
         let params_ptr = self.emit_stack_array(&param_vals);
@@ -5004,6 +5028,7 @@ pub fn define_fn_body(
     compiled_queries: &mut Vec<super::CompiledQuery>,
     async_db: bool,
     struct_field_order: &HashMap<String, Vec<String>>,
+    query_registry: Option<&ryo_compiler::query_registry::QueryRegistry>,
 ) -> Result<(), JitError> {
     let pointer_type = module.target_config().pointer_type();
     let rt_ids = declare_runtime_ids(module, pointer_type)?;
@@ -5127,6 +5152,7 @@ pub fn define_fn_body(
         last_sroa_fields: None,
         parallel_groups,
         compiled_queries,
+        query_registry,
         config_ns_origins: HashMap::new(),
         suspend_mode: async_db,
         resume_blocks: Vec::new(),

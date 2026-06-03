@@ -39,7 +39,11 @@ pub struct AotOutput {
 }
 
 /// Compile route handlers to a relocatable object file.
-pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutput, JitError> {
+pub fn compile(
+    routes: &[RouteDecl],
+    funcs: &FunctionRegistry,
+    query_registry: Option<&ryo_compiler::query_registry::QueryRegistry>,
+) -> Result<AotOutput, JitError> {
     // Configure Cranelift for the host target.
     let mut flag_builder = settings::builder();
     flag_builder
@@ -112,6 +116,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
                 &mut compiled_queries,
                 false, // AOT keeps the blocking DB path (no server resume loop)
                 &funcs.struct_defs,
+                query_registry,
             ) {
                 Ok(()) => {}
                 Err(JitError::Unsupported(_)) => {
@@ -153,6 +158,7 @@ pub fn compile(routes: &[RouteDecl], funcs: &FunctionRegistry) -> Result<AotOutp
             &mut compiled_queries,
             false, // AOT keeps the blocking DB path (no server resume loop)
             &funcs.struct_defs,
+            query_registry,
         ) {
             Ok(()) => {
                 compiled.push(CompiledRoute {

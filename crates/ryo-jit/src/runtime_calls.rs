@@ -2296,6 +2296,7 @@ pub unsafe extern "C" fn rt_db_exec_compiled(
         query.method,
         &query.sql,
         &params,
+        query.registry_query_id,
     );
 
     match result {

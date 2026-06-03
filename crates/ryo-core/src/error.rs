@@ -56,4 +56,7 @@ pub enum SemanticErrorCode {
     /// A `parallel(source){…}` stream mismatches emit and assignment: it either
     /// emits but discards the result, or is assigned but never emits.
     InvalidParallelStream,
+    /// More than 65_535 unique compiled SQL queries in a single program —
+    /// the `query_id` namespace (u16) overflowed.
+    QueryRegistryOverflow,
 }

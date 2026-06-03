@@ -41,6 +41,26 @@ pub use helpers::{send_fields_to_value, send_to_value, value_to_send};
 pub use jit_support::{jit_config_dispatch, jit_db_exec_compiled, jit_db_exec_compiled_async, jit_method_fallback, jit_parallel_exec, jit_user_fn_fallback};
 pub use types::{PendingCookie, PendingEvent, SendValue};
 
+/// Phase 2 of the DB plan: a process-global dense `ExprId.0` → `query_id`
+/// table, set once at boot from the program's `query_registry`. Every
+/// `Executor` constructor reads this and stashes a clone in
+/// `query_resolutions`, so the many call sites that build child executors
+/// (parallel workers, SSE handlers, HTML chunkers, …) don't need to thread
+/// the table through manually.
+///
+/// `None` here means no registry was installed (e.g. tests, JIT trampolines,
+/// CLI subcommands) — the dispatch path falls back to the existing generic
+/// `config_query` path, which is byte-equivalent on the wire.
+static GLOBAL_QUERY_RESOLUTIONS: std::sync::OnceLock<Arc<[Option<u16>]>> =
+    std::sync::OnceLock::new();
+
+/// Install the program-wide query resolutions. Idempotent: subsequent calls
+/// are silently ignored. Hot-reload swap-in is a Phase-2-follow-up if
+/// needed; for now, dev-mode rebuilds get a fresh process.
+pub fn install_global_query_resolutions(arr: Arc<[Option<u16>]>) {
+    let _ = GLOBAL_QUERY_RESOLUTIONS.set(arr);
+}
+
 // Thread-local runtime reuse: pool threads keep a single tokio runtime alive
 // for their entire lifetime, avoiding ~30K runtime constructions/sec.
 thread_local! {
@@ -208,6 +228,22 @@ pub struct Executor {
     /// Shared request/connection cancellation flag set when the client disconnects.
     cancel_flag: Option<Arc<AtomicBool>>,
 
+    /// Set on parallel-stream workers when the body matches the await-discard
+    /// pattern (`emit null` only). Causes `execute_stmt_collecting_emits` to
+    /// skip both the value eval and the per-item Vec push, so the worker truly
+    /// allocates nothing per emit. Kept in lock-step with the resolver's
+    /// `block_only_emits_literal_null` check in `crates/ryo-compiler/src/ast.rs`.
+    pub(crate) parallel_discard_emits: bool,
+
+    /// Phase 2 of the DB plan: dense `ExprId.0` → `query_id` map produced
+    /// by `crate::ryo_compiler::query_registry`. `None` means the compiler
+    /// did not run the registry pass (test helpers, JIT trampolines) — the
+    /// dispatch path falls back to the existing generic config_query path.
+    /// `Some(arr)` with `arr[call_id] == Some(qid)` means this call site has
+    /// a literal-SQL annotation, and the dispatch can use the compiled (PG
+    /// `_compiled`) variant which goes through the query_id-indexed cache.
+    pub(crate) query_resolutions: Option<Arc<[Option<u16>]>>,
+
     /// Tree-walk call depth for tracing (zero-cost when trace feature is off).
     #[cfg(feature = "trace")]
     exec_trace_depth: usize,
@@ -297,6 +333,12 @@ impl Executor {
             jit_ctx: None,
             jit_cache: None,
             cancel_flag: None,
+            parallel_discard_emits: false,
+            // Auto-install the process-global query_id table if boot
+            // populated it. Tests / JIT trampolines / CLI subcommands that
+            // never call `install_global_query_resolutions` get `None` and
+            // the dispatch path stays on the generic config_query.
+            query_resolutions: GLOBAL_QUERY_RESOLUTIONS.get().cloned(),
             #[cfg(feature = "trace")]
             exec_trace_depth: 0,
         }
@@ -343,6 +385,12 @@ impl Executor {
             jit_ctx: None,
             jit_cache: None,
             cancel_flag: None,
+            parallel_discard_emits: false,
+            // Auto-install the process-global query_id table if boot
+            // populated it. Tests / JIT trampolines / CLI subcommands that
+            // never call `install_global_query_resolutions` get `None` and
+            // the dispatch path stays on the generic config_query.
+            query_resolutions: GLOBAL_QUERY_RESOLUTIONS.get().cloned(),
             #[cfg(feature = "trace")]
             exec_trace_depth: 0,
         }
@@ -455,6 +503,23 @@ impl Executor {
 
     pub fn set_cancel_flag(&mut self, cancel_flag: Option<Arc<AtomicBool>>) {
         self.cancel_flag = cancel_flag;
+    }
+
+    /// Attach a dense `ExprId.0` → `query_id` table built from the
+    /// program's `query_registry`. The dispatcher consults this map to
+    /// decide between compiled and generic `database.X` execution paths.
+    /// Cheap to set — `Arc` clone.
+    pub fn set_query_resolutions(&mut self, arr: Arc<[Option<u16>]>) {
+        self.query_resolutions = Some(arr);
+    }
+
+    /// Read the `query_id` (if any) associated with a call-site `ExprId.0`.
+    /// Returns `None` if the registry wasn't attached or the call site has
+    /// dynamic SQL.
+    #[inline]
+    pub(crate) fn query_id_for_call(&self, call_id: u32) -> Option<u16> {
+        let arr = self.query_resolutions.as_ref()?;
+        arr.get(call_id as usize).copied().flatten()
     }
 
     #[inline]

@@ -49,6 +49,13 @@ pub struct Program {
     pub configs: Vec<ConfigDecl>,
     /// Top-level `resource <name> { start { ... } stop(p) { ... } }` declarations.
     pub resources: Vec<ResourceDecl>,
+    /// Compile-time SQL literal registry. Empty after parse; populated at the
+    /// end of `Resolver::resolve` by walking every `database.query*` /
+    /// `database.execute` call and assigning a `query_id` to each unique
+    /// (sql, method, config_name) triple. Dynamic-SQL call sites are absent.
+    /// Phases 2–4 of the DB plan (pre-prepare, typed parsers, JIT lowering)
+    /// read this by `query_id`.
+    pub query_registry: crate::query_registry::QueryRegistry,
 }
 
 // ── Testing ───────────────────────────────────────────────────
@@ -1382,7 +1389,8 @@ pub fn block_has_defer(block: &Block) -> bool {
 /// Single-sourced: the resolver uses this to require `parallel` streams to couple
 /// emit with assignment, and the runtime uses it to decide whether a `parallel`
 /// stream collects (emits) or runs fire-and-forget/detached (no emit). The two
-/// must agree, so they share this one predicate.
+/// must agree, so they share this one predicate. See also
+/// [`block_only_emits_literal_null`] for the await-discard escape hatch.
 pub fn block_emits(block: &Block) -> bool {
     block.stmts.iter().any(stmt_emits)
 }
@@ -1397,6 +1405,153 @@ fn stmt_emits(stmt: &Stmt) -> bool {
             block_emits(body)
         }
         Stmt::Block(b) => block_emits(b),
+        _ => false,
+    }
+}
+
+/// True if `block` emits at least once and every reachable value-emit is the
+/// literal `emit null` (not `emit f()` that returns null, not `emit if ... null`).
+/// `emit from` does not qualify — it forwards a stream of arbitrary values.
+///
+/// This is the "await-discard" pattern: `parallel(src){... emit null}` as a bare
+/// statement waits for every worker but allocates no result list. The resolver
+/// uses it to permit a bare-statement parallel stream as an exception to the
+/// emit⟺assign rule; the runtime uses it to skip per-emit and per-worker
+/// collection. The two must agree, so they share this predicate.
+pub fn block_only_emits_literal_null(block: &Block) -> bool {
+    block_emits(block) && block.stmts.iter().all(stmt_only_emits_literal_null)
+}
+
+fn stmt_only_emits_literal_null(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Emit { value, .. } => matches!(value.kind, ExprKind::Null),
+        // `emit from x` forwards a runtime stream — we cannot prove its values
+        // are null at compile time, so it always disqualifies.
+        Stmt::EmitFrom { .. } => false,
+        Stmt::If { then_, else_, .. } => {
+            stmt_only_emits_literal_null_block(then_)
+                && else_
+                    .as_ref()
+                    .is_none_or(stmt_only_emits_literal_null_block)
+        }
+        Stmt::While { body, .. } | Stmt::ForIn { body, .. } | Stmt::Loop { body, .. } => {
+            stmt_only_emits_literal_null_block(body)
+        }
+        Stmt::Block(b) => stmt_only_emits_literal_null_block(b),
+        _ => true,
+    }
+}
+
+fn stmt_only_emits_literal_null_block(block: &Block) -> bool {
+    block.stmts.iter().all(stmt_only_emits_literal_null)
+}
+
+/// True if `block` contains at least one reachable `database.X(...)` /
+/// `db.X(...)` method call. Used by the parallel runtime
+/// (`crates/ryo-runtime/src/exec/iter.rs`) to flip workers into pipelined
+/// mode: I/O-bound bodies benefit from multiple in-flight queries on a
+/// single PG connection, while pure-CPU bodies keep the existing
+/// one-item-at-a-time loop. Recurses into nested control flow but NOT into
+/// nested `parallel`/`stream` (those own their own dispatch).
+pub fn block_contains_db_call(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_contains_db_call)
+}
+
+fn stmt_contains_db_call(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Let { init, .. } => expr_contains_db_call(init),
+        Stmt::Return { value, .. } => expr_contains_db_call(value),
+        Stmt::If { cond, then_, else_, .. } => {
+            expr_contains_db_call(cond)
+                || block_contains_db_call(then_)
+                || else_.as_ref().is_some_and(block_contains_db_call)
+        }
+        Stmt::While { cond, body, .. } => {
+            expr_contains_db_call(cond) || block_contains_db_call(body)
+        }
+        Stmt::ForIn { iterable, body, .. } => {
+            expr_contains_db_call(iterable) || block_contains_db_call(body)
+        }
+        Stmt::Loop { body, .. } => block_contains_db_call(body),
+        Stmt::Block(b) => block_contains_db_call(b),
+        Stmt::Expr { expr, .. } => expr_contains_db_call(expr),
+        Stmt::Emit { value, .. } | Stmt::EmitFrom { value, .. } => expr_contains_db_call(value),
+        // Assignments, defer, is, emit-event etc. — recurse where we can,
+        // conservatively ignore otherwise. A missed detection just means
+        // the worker stays on the (still correct) serial path.
+        _ => false,
+    }
+}
+
+fn expr_contains_db_call(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Call(callee, args) => {
+            if is_db_method_call(callee) {
+                return true;
+            }
+            expr_contains_db_call(callee)
+                || args.iter().any(|a| expr_contains_db_call(a.expr()))
+        }
+        ExprKind::Catch(inner, handler) => {
+            if expr_contains_db_call(inner) {
+                return true;
+            }
+            match handler {
+                CatchHandler::Arrow(_, e) => expr_contains_db_call(e),
+                CatchHandler::Block(_, b) => block_contains_db_call(b),
+            }
+        }
+        ExprKind::Member(obj, _) | ExprKind::OptMember(obj, _) => expr_contains_db_call(obj),
+        ExprKind::Index(o, i) => expr_contains_db_call(o) || expr_contains_db_call(i),
+        ExprKind::Unary(_, inner) => expr_contains_db_call(inner),
+        ExprKind::Binary(l, _, r) => expr_contains_db_call(l) || expr_contains_db_call(r),
+        ExprKind::Coalesce(l, r) => expr_contains_db_call(l) || expr_contains_db_call(r),
+        ExprKind::Pipe(l, r) => expr_contains_db_call(l) || expr_contains_db_call(r),
+        ExprKind::List(items) => items.iter().any(expr_contains_db_call),
+        ExprKind::Map(entries) => entries.iter().any(|(_, v)| expr_contains_db_call(v)),
+        ExprKind::InterpolatedStr(parts) => parts.iter().any(expr_contains_db_call),
+        ExprKind::Assign(_, v) => expr_contains_db_call(v),
+        ExprKind::FieldAssign(o, _, v) => expr_contains_db_call(o) || expr_contains_db_call(v),
+        ExprKind::IndexAssign(o, i, v) => {
+            expr_contains_db_call(o) || expr_contains_db_call(i) || expr_contains_db_call(v)
+        }
+        ExprKind::StructInit(_, fields) => fields.iter().any(|(_, v)| expr_contains_db_call(v)),
+        ExprKind::IsType(inner, _) | ExprKind::ForceThrow(inner) => expr_contains_db_call(inner),
+        ExprKind::Match { value, arms } => {
+            expr_contains_db_call(value) || arms.iter().any(|(_, e)| expr_contains_db_call(e))
+        }
+        // `parallel(...)` / `stream { ... }` own their own dispatch, so
+        // nesting them inside the body doesn't toggle the parent's mode.
+        ExprKind::ParallelStream { .. }
+        | ExprKind::Stream(_)
+        | ExprKind::Lambda(..)
+        | ExprKind::Fetch { .. }
+        | ExprKind::TraceBlock { .. }
+        | ExprKind::Html(_)
+        | ExprKind::Null
+        | ExprKind::Bool(_)
+        | ExprKind::Number(_)
+        | ExprKind::Duration(_)
+        | ExprKind::Str(_)
+        | ExprKind::Ident(_) => false,
+        // Shell/process expressions: not DB.
+        _ => false,
+    }
+}
+
+/// True if `callee` is a member access shaped like `database.X` or `db.X` —
+/// the receivers Ryo treats as the runtime DB namespace. Mirrors the
+/// resolver's `is_throwable_io_method_call` check for `db`/`database`.
+fn is_db_method_call(callee: &Expr) -> bool {
+    let ExprKind::Member(obj, _) = &callee.kind else {
+        return false;
+    };
+    match &obj.kind {
+        ExprKind::Ident(name) => name == "database" || name == "db",
+        ExprKind::Member(inner, _) => match &inner.kind {
+            ExprKind::Ident(root) => root == "database" || root == "db",
+            _ => false,
+        },
         _ => false,
     }
 }

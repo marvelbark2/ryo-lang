@@ -26,7 +26,7 @@ use std::cell::RefCell;
 #[cfg(not(feature = "no-gc"))]
 use std::sync::Arc;
 #[cfg(not(feature = "no-gc"))]
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use super::value::Heap;
 
@@ -55,6 +55,45 @@ static GC_GENERATION: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(feature = "no-gc"))]
 static GC_OBJECTS_COLLECTED_TOTAL: AtomicUsize = AtomicUsize::new(0);
 
+/// `collect_if_needed()` call count (probes, including threshold-gated skips).
+/// Compare against `GC_GENERATION` to compute skip rate / threshold tuning health.
+#[cfg(not(feature = "no-gc"))]
+static GC_PROBES_TOTAL: AtomicUsize = AtomicUsize::new(0);
+
+/// `register()` call count (every container added to GEN0). The supply rate.
+/// Pair with `GC_OBJECTS_COLLECTED_TOTAL` to learn what fraction of trackable
+/// allocations actually held cycles.
+#[cfg(not(feature = "no-gc"))]
+static GC_REGISTERED_TOTAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Non-empty minor collections (GEN0 only) since process start.
+#[cfg(not(feature = "no-gc"))]
+static GC_MINOR_RUNS_TOTAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Non-empty major collections (GEN0 + GEN1) since process start.
+#[cfg(not(feature = "no-gc"))]
+static GC_MAJOR_RUNS_TOTAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Cumulative nanoseconds spent inside `do_collect`. Latency cost of cycle
+/// detection. Reported as microseconds in `detailed_stats`.
+#[cfg(not(feature = "no-gc"))]
+static GC_CYCLE_NS_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Global live-Weak count across all threads.  Incremented on `register()`,
+/// decremented when `do_collect` discards dead Weaks or breaks cycles.  This
+/// gives `tracked_containers` a true cross-thread view — the per-thread
+/// `container_count()` was misleading because the admin endpoint reads from
+/// whichever thread happens to handle the request, not from the workers
+/// that did the allocations.
+#[cfg(not(feature = "no-gc"))]
+static GC_TRACKED_GLOBAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Drain counter for `DrainGcOnDrop`.  Every Nth drain runs a major collection;
+/// the rest run minor.  Mirrors `MAJOR_FREQ` so per-task drains use the
+/// generational split instead of every drain being a full major.
+#[cfg(not(feature = "no-gc"))]
+static DRAIN_COUNT: AtomicUsize = AtomicUsize::new(0);
+
 /// Default allocation threshold before a collection is triggered.
 #[cfg(not(feature = "no-gc"))]
 const GC_THRESHOLD: usize = 4096;
@@ -71,6 +110,8 @@ const MAJOR_FREQ: usize = 8;
 #[cfg(not(feature = "no-gc"))]
 pub(crate) fn register(weak: Weak<Heap>) {
     ALLOCS_SINCE_GC.fetch_add(1, Relaxed);
+    GC_REGISTERED_TOTAL.fetch_add(1, Relaxed);
+    GC_TRACKED_GLOBAL.fetch_add(1, Relaxed);
     GEN0.with(|g| g.borrow_mut().push(weak));
     LOCAL_ALLOCS.with(|c| *c.borrow_mut() += 1);
 }
@@ -88,6 +129,7 @@ pub(crate) fn register(_weak: Weak<Heap>) {}
 #[inline(always)]
 #[cfg(not(feature = "no-gc"))]
 pub fn collect_if_needed() -> usize {
+    GC_PROBES_TOTAL.fetch_add(1, Relaxed);
     let allocs = LOCAL_ALLOCS.with(|c| *c.borrow());
     if allocs < GC_THRESHOLD {
         return 0;
@@ -139,6 +181,7 @@ fn collect_minor() -> usize {
         return 0;
     }
     GC_GENERATION.fetch_add(1, Relaxed);
+    GC_MINOR_RUNS_TOTAL.fetch_add(1, Relaxed);
 
     let (collected, survivors) = do_collect(entries);
 
@@ -167,6 +210,7 @@ fn collect_major() -> usize {
         return 0;
     }
     GC_GENERATION.fetch_add(1, Relaxed);
+    GC_MAJOR_RUNS_TOTAL.fetch_add(1, Relaxed);
 
     let (collected, survivors) = do_collect(all);
 
@@ -223,6 +267,14 @@ thread_local! {
 /// containers that are still reachable.
 #[cfg(not(feature = "no-gc"))]
 fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
+    let start = std::time::Instant::now();
+    let result = do_collect_inner(entries);
+    GC_CYCLE_NS_TOTAL.fetch_add(start.elapsed().as_nanos() as u64, Relaxed);
+    result
+}
+
+#[cfg(not(feature = "no-gc"))]
+fn do_collect_inner(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
     GC_SCRATCH.with(|scratch| {
         let mut s = scratch.borrow_mut();
         let GcScratch {
@@ -245,9 +297,14 @@ fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
         survivors.clear();
 
         // Upgrade live Weaks, discard dead ones (no lock held).
+        let initial = entries.len();
         live.extend(entries.into_iter().filter_map(|w| w.upgrade()));
         let n = live.len();
         if n == 0 {
+            // All entries were dead Weaks — drop them from the global count.
+            if initial > 0 {
+                GC_TRACKED_GLOBAL.fetch_sub(initial, Relaxed);
+            }
             return (0, Vec::new());
         }
 
@@ -326,6 +383,14 @@ fn do_collect(entries: Vec<Weak<Heap>>) -> (usize, Vec<Weak<Heap>>) {
         );
         let out_survivors = std::mem::take(survivors);
 
+        // Update the global Weak-tracking count: we took `initial` entries from
+        // the registry, and we're putting back `out_survivors.len()` survivors.
+        // The difference is the net drop (dead Weaks + collected cycles + duplicates).
+        let dropped = initial.saturating_sub(out_survivors.len());
+        if dropped > 0 {
+            GC_TRACKED_GLOBAL.fetch_sub(dropped, Relaxed);
+        }
+
         // Drop temporary strong refs — cascading frees for broken cycles.
         live.clear();
 
@@ -363,7 +428,16 @@ pub struct DrainGcOnDrop;
 impl Drop for DrainGcOnDrop {
     #[inline]
     fn drop(&mut self) {
-        let _ = collect_cycles();
+        // Rotate minor/major like `collect_if_needed` does instead of paying
+        // for a full major on every drain.  Most task-end drains have a tiny
+        // GEN0 — a minor sweep handles them in a few hundred ns; we still
+        // catch cross-generation cycles every Nth drain via the major path.
+        let n = DRAIN_COUNT.fetch_add(1, Relaxed);
+        if n.is_multiple_of(MAJOR_FREQ) {
+            let _ = collect_major();
+        } else {
+            let _ = collect_minor();
+        }
     }
 }
 
@@ -392,6 +466,77 @@ pub fn global_stats() -> (u64, u64, usize) {
 #[inline(always)]
 pub fn global_stats() -> (u64, u64, usize) {
     (0, 0, 0)
+}
+
+/// Detailed GC statistics for the admin `/runtime` endpoint.
+///
+/// The clever set: enough fields to diagnose threshold tuning, cycle pressure,
+/// and latency cost without bloating the response.  Suggested derived metrics
+/// (computed by the consumer, not stored):
+///
+/// - **Skip rate** = `1 - (minor_runs + major_runs) / probes`.  Healthy when
+///   close to 1.0 — most probes are threshold-gated no-ops (~2ns).  Drop
+///   indicates the threshold is too low.
+/// - **Cycle pressure** = `objects_collected / registered`.  Fraction of
+///   trackable allocations that needed cycle-breaking.  Near zero means the
+///   workload has no reference cycles and trial-deletion is dormant.
+/// - **GC overhead** = `cycle_us_total / (uptime_s × 1_000_000)`.  Fraction of
+///   wall-clock spent in collection.  Production target: <1%.
+/// - **Major frequency** = `major_runs / (minor_runs + major_runs)`.  Should
+///   match the configured `MAJOR_FREQ` (~12.5% with `MAJOR_FREQ=8`).
+pub struct GcStats {
+    /// `collect_if_needed()` calls (probes, including threshold-gated skips).
+    pub probes_total: u64,
+    /// Non-empty collection runs (minor + major).  Matches `collections_total`
+    /// in the legacy tuple for backward compatibility.
+    pub collections_total: u64,
+    /// Non-empty minor collections (GEN0 only).
+    pub minor_runs_total: u64,
+    /// Non-empty major collections (GEN0 + GEN1).
+    pub major_runs_total: u64,
+    /// Cycle objects freed by trial-deletion since process start.
+    pub objects_collected_total: u64,
+    /// `register()` calls since process start (supply rate).
+    pub registered_total: u64,
+    /// Cumulative microseconds spent inside `do_collect`.
+    pub cycle_us_total: u64,
+    /// Cross-thread live tracked containers (sum of GEN0+GEN1 across all
+    /// worker and blocking threads).  Replaces the legacy per-thread view
+    /// which was misleading when read from the admin task.
+    pub tracked_containers: usize,
+    /// Allocation threshold that triggers `collect_if_needed`.
+    pub threshold: usize,
+}
+
+#[cfg(not(feature = "no-gc"))]
+pub fn detailed_stats() -> GcStats {
+    GcStats {
+        probes_total: GC_PROBES_TOTAL.load(Relaxed) as u64,
+        collections_total: GC_GENERATION.load(Relaxed) as u64,
+        minor_runs_total: GC_MINOR_RUNS_TOTAL.load(Relaxed) as u64,
+        major_runs_total: GC_MAJOR_RUNS_TOTAL.load(Relaxed) as u64,
+        objects_collected_total: GC_OBJECTS_COLLECTED_TOTAL.load(Relaxed) as u64,
+        registered_total: GC_REGISTERED_TOTAL.load(Relaxed) as u64,
+        cycle_us_total: GC_CYCLE_NS_TOTAL.load(Relaxed) / 1000,
+        tracked_containers: GC_TRACKED_GLOBAL.load(Relaxed),
+        threshold: GC_THRESHOLD,
+    }
+}
+
+#[cfg(feature = "no-gc")]
+#[inline(always)]
+pub fn detailed_stats() -> GcStats {
+    GcStats {
+        probes_total: 0,
+        collections_total: 0,
+        minor_runs_total: 0,
+        major_runs_total: 0,
+        objects_collected_total: 0,
+        registered_total: 0,
+        cycle_us_total: 0,
+        tracked_containers: 0,
+        threshold: 0,
+    }
 }
 
 /// Number of live tracked containers (for debugging / `gc_count()` builtin).

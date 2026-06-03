@@ -492,6 +492,7 @@ mod tests {
             stores: vec![],
             configs: vec![],
             resources: vec![],
+            query_registry: ryo_compiler::query_registry::QueryRegistry::default(),
         }
     }
 

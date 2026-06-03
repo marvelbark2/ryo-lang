@@ -253,7 +253,22 @@ impl Resolver {
         self.check_interface_compliance(program)?;
         self.check_uncaught_throwables(program)?;
         self.analyze_blocking_functions(program);
-        run_pass(program, self)
+        run_pass(program, self)?;
+        // Phase 1 of the DB plan: extract literal SQL into a query registry
+        // attached to the program. Pure annotation — no runtime path consumes
+        // this yet (phases 2–4 will). Errors only on `u16` query_id overflow,
+        // which is essentially never.
+        match crate::query_registry::build(program) {
+            Ok(registry) => program.query_registry = registry,
+            Err(crate::query_registry::QueryRegistryError::TooManyQueries { span, .. }) => {
+                return Err(SemanticError {
+                    span,
+                    code: SemanticErrorCode::QueryRegistryOverflow,
+                    message: "too many unique compiled SQL queries (limit: 65,535)".into(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// If `field` is a declared field of `type_name`, record its compile-time
@@ -2937,13 +2952,19 @@ impl AstPass for Resolver {
         // A `parallel(src){…}` used as a bare statement discards its result. If
         // the body `emit`s, the collected values are thrown away — almost always
         // a mistake. Assign it (`let out = parallel(...)`) or drop the emit.
+        //
+        // Exception: a body whose every emit is the literal `emit null` is the
+        // "await-discard" pattern — wait for all workers without allocating a
+        // result list. The runtime recognises the same predicate and skips
+        // per-worker collection.
         if let ExprKind::ParallelStream { body, .. } = &expr.kind
             && crate::ast::block_emits(body)
+            && !crate::ast::block_only_emits_literal_null(body)
         {
             return Err(sem_err(
                 expr.span,
                 SemanticErrorCode::InvalidParallelStream,
-                "parallel stream emits values but its result is discarded. Assign it (`let out = parallel(...)`), or remove the `emit` if you only need the side-effects.".to_string(),
+                "parallel stream emits values but its result is discarded. Assign it (`let out = parallel(...)`), remove the `emit` to run fire-and-forget, or use `emit null` (literal) to await all workers without allocating a result list.".to_string(),
             ));
         }
         Ok(())

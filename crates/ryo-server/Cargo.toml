@@ -35,6 +35,7 @@ hex = { workspace = true }
 url = { workspace = true }
 tempfile = { workspace = true }
 rustc-hash = { workspace = true }
+parking_lot = "0.12"
 
 [features]
 trace = ["ryo-runtime/trace"]

@@ -36,8 +36,13 @@ fn jit_route(src: &str) -> Option<Value> {
     let routes = &program.server.routes;
     assert!(!routes.is_empty(), "No routes in program");
 
-    let cache = JitCache::compile_routes(routes, &program.server.ws_routes, &funcs)
-        .expect("JIT compilation failed");
+    let cache = JitCache::compile_routes(
+        routes,
+        &program.server.ws_routes,
+        &funcs,
+        Some(&program.query_registry),
+    )
+    .expect("JIT compilation failed");
 
     let route = &routes[0];
     let key = (route.handler.span.start, route.handler.span.end);
@@ -973,7 +978,12 @@ fn jit_cache_compiles_multiple_routes() {
     resolver.resolve(&mut program).expect("Resolve failed");
 
     let funcs = build_registry(&program, &std::collections::HashSet::new());
-    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+    let cache = JitCache::compile_routes(
+        &program.server.routes,
+        &program.server.ws_routes,
+        &funcs,
+        Some(&program.query_registry),
+    )
         .expect("JIT compilation failed");
 
     // All 3 routes should be compiled
@@ -995,7 +1005,12 @@ fn jit_cache_skips_unsupported() {
     resolver.resolve(&mut program).expect("Resolve failed");
 
     let funcs = build_registry(&program, &std::collections::HashSet::new());
-    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+    let cache = JitCache::compile_routes(
+        &program.server.routes,
+        &program.server.ws_routes,
+        &funcs,
+        Some(&program.query_registry),
+    )
         .expect("JIT compilation failed");
 
     // Only the first route should be compiled, second has unsupported stream
@@ -1198,7 +1213,12 @@ fn parity_fallback_to_executor_seamless() {
     optimize::optimize_program(&mut program);
 
     let funcs = build_registry(&program, &std::collections::HashSet::new());
-    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+    let cache = JitCache::compile_routes(
+        &program.server.routes,
+        &program.server.ws_routes,
+        &funcs,
+        Some(&program.query_registry),
+    )
         .expect("JIT compilation failed");
 
     // Only /fast should be compiled
@@ -1237,7 +1257,12 @@ fn parity_jit_fn_callable_from_executor_context() {
 
     let (flat_res, flat_call) = resolver.build_flat_arrays();
     let funcs = build_registry(&program, &std::collections::HashSet::new());
-    let cache = JitCache::compile_routes(&program.server.routes, &program.server.ws_routes, &funcs)
+    let cache = JitCache::compile_routes(
+        &program.server.routes,
+        &program.server.ws_routes,
+        &funcs,
+        Some(&program.query_registry),
+    )
         .expect("JIT compilation failed");
 
     // Create executor and install JIT pointers

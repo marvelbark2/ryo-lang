@@ -265,6 +265,22 @@ pub trait AstPass {
         Ok(())
     }
 
+    /// Fired for every `obj.method(args...)` call, including the call's
+    /// `ExprId` and the full positional/named argument list. Default no-op.
+    /// Used by passes that need to look at args (e.g. the SQL literal
+    /// registry in `crate::query_registry`); the simpler `on_method_call`
+    /// hook above stays in place for passes that only need obj+method.
+    fn on_method_call_args(
+        &mut self,
+        _call_id: ExprId,
+        _span: Span,
+        _obj: &Expr,
+        _method: &str,
+        _args: &[Arg],
+    ) -> Result<(), Self::Err> {
+        Ok(())
+    }
+
     // ── Store callbacks ───────────────────────────────────────────
     fn on_store_decl(&mut self, _s: &StoreDecl) -> Result<(), Self::Err> {
         Ok(())
@@ -762,6 +778,10 @@ impl<'a, P: AstPass> Interpreter<'a, P> {
                 // Fire on_method_call for obj.method(...) so resolver can check state immutability.
                 if let ExprKind::Member(obj, method) = &callee.kind {
                     self.pass.on_method_call(e.span, obj, method)?;
+                    // Extended hook with the call's ExprId and args, for
+                    // passes that need to inspect arg shape (e.g. the SQL
+                    // literal registry).
+                    self.pass.on_method_call_args(e.id, e.span, obj, method, args)?;
                 }
                 self.walk_expr(callee)?;
                 for a in args {

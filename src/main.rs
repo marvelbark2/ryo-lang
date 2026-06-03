@@ -1152,7 +1152,11 @@ fn build_binary(
     let funcs = build_registry(&program, &resolver.blocking_fn_names);
 
     // AOT compile all eligible route handlers.
-    let aot_output = match aot::compile(&program.server.routes, &funcs) {
+    let aot_output = match aot::compile(
+        &program.server.routes,
+        &funcs,
+        Some(&program.query_registry),
+    ) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("error: AOT compilation failed: {e}");

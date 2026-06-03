@@ -144,6 +144,9 @@ fn hint_for_semantic_error(err: &SemanticError) -> Option<String> {
         UncaughtThrowable => Some(
             "wrap throwable calls with `catch(err) => ...` (or `catch(err) { ... }`) before returning from routes/handlers.".into(),
         ),
+        QueryRegistryOverflow => Some(
+            "the compiled-SQL registry holds at most 65,535 unique queries — review generated SQL or split the program into modules.".into(),
+        ),
     }
 }
 

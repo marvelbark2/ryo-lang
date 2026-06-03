@@ -136,6 +136,132 @@ fn parallel_stream_emit_nested_in_if_counts_as_emit() {
     .expect("emit inside an if must count");
 }
 
+#[test]
+fn parallel_stream_bare_emit_literal_null_is_allowed() {
+    // The await-discard escape hatch: a bare-statement parallel whose only
+    // emit is the literal `null` waits for all workers without allocating a
+    // result list. This is the "fan-out + await + zero-alloc" pattern.
+    resolve_result(&route(
+        "parallel(range(0, 10)) { n => sleep(1) emit null } return text(\"ok\")",
+    ))
+    .expect("bare `emit null` parallel must be allowed");
+}
+
+#[test]
+fn parallel_stream_bare_emit_null_inside_if_is_allowed() {
+    // Literal `emit null` reachable from any control-flow branch still
+    // counts — what matters is that no reachable emit carries a non-null.
+    resolve_result(&route(
+        "parallel(range(0, 10)) { n => if n > 0 { emit null } else { emit null } } return text(\"ok\")",
+    ))
+    .expect("bare `emit null` inside if must be allowed");
+}
+
+#[test]
+fn parallel_stream_bare_mixed_emit_still_errors() {
+    // Mixing `emit null` with a non-null emit disqualifies the exception —
+    // a value would be silently dropped, which is exactly what the rule
+    // exists to prevent.
+    let err = resolve_result(&route(
+        "parallel(range(0, 10)) { n => if n > 0 { emit n } else { emit null } } return text(\"ok\")",
+    ))
+    .expect_err("mixed null + value emit must error");
+    assert!(err.contains("discarded"), "got: {err}");
+}
+
+#[test]
+fn parallel_stream_per_item_env_isolated_after_executor_hoist() {
+    // Phase 0 regression: the parallel worker now builds one Executor and
+    // reuses it across items (instead of `new_fast` per item). Per-item env
+    // reset (`child.env = (*shared_env).clone()` + `define(param)`) is the
+    // only thing keeping items isolated. If a future refactor drops the
+    // reset, the loop param — and any local derived from it — would carry
+    // over to the next item.
+    //
+    // `limit: 1` forces every item onto a single worker, so the reuse path
+    // is exercised on every step. `keep_order` lets us assert by index.
+    let val = run_route_tokio(
+        r#"
+        server { get "/" {
+            let out = parallel(range(0, 200), limit: 1, keep_order: true) { n =>
+                let doubled = n * 2
+                emit doubled
+            }
+            let i = 0
+            for v in out {
+                if v != i * 2 {
+                    return text("FAIL")
+                }
+                i = i + 1
+            }
+            if i != 200 {
+                return text("LEN_FAIL")
+            }
+            return text("ok")
+        } }
+        "#,
+    )
+    .expect("route should execute");
+    let body = match val.kind() {
+        ValueKind::Response(r) => r.body.to_string(),
+        ValueKind::Str(s) => s.to_string(),
+        _ => panic!("expected Response or Str, got {:?}", val),
+    };
+    assert_eq!(
+        body, "ok",
+        "per-item state leaked across hoisted-Executor reuse"
+    );
+}
+
+#[test]
+fn parallel_stream_per_item_locals_dont_accumulate() {
+    // A second leak shape: if `locals_slab` / `frames` aren't reset between
+    // items, a fresh local on item N+1 could pick up item N's residual slot
+    // value. We define a local on each item and emit it — if reset is OK,
+    // every emit matches the item's own param, never a previous one.
+    let val = run_route_tokio(
+        r#"
+        server { get "/" {
+            let out = parallel(range(100, 300), limit: 1, keep_order: true) { n =>
+                let mine = n + 1000
+                emit mine
+            }
+            let i = 100
+            for v in out {
+                if v != i + 1000 {
+                    return text("FAIL")
+                }
+                i = i + 1
+            }
+            return text("ok")
+        } }
+        "#,
+    )
+    .expect("route should execute");
+    let body = match val.kind() {
+        ValueKind::Response(r) => r.body.to_string(),
+        ValueKind::Str(s) => s.to_string(),
+        _ => panic!("expected Response or Str, got {:?}", val),
+    };
+    assert_eq!(
+        body, "ok",
+        "per-item locals leaked across hoisted-Executor reuse"
+    );
+}
+
+#[test]
+fn parallel_stream_bare_emit_call_returning_null_errors() {
+    // The exception requires the literal `null`. An expression that might
+    // evaluate to null at runtime (a call, an if-expr) does not qualify —
+    // the resolver can only see syntax, not runtime values.
+    let err = resolve_result(
+        "fn nothing() { return null } server { get \"/\" { \
+         parallel(range(0, 10)) { n => emit nothing() } return text(\"ok\") } }",
+    )
+    .expect_err("emit of a call must error even if it returns null");
+    assert!(err.contains("discarded"), "got: {err}");
+}
+
 fn run_route_tokio(src: &str) -> Result<Value, String> {
     let tokens = lex_all(src).expect("Lex failed");
     let mut parser = Parser::new(tokens);
