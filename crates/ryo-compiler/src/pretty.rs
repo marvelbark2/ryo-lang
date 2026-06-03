@@ -105,14 +105,25 @@ impl<'a> Formatter<'a> {
                 let params = m
                     .params
                     .iter()
-                    .map(|p| p.name.as_str())
+                    .map(|p| match &p.type_ann {
+                        Some(t) => format!("{}: {}", p.name, t),
+                        None => format!("{}: any", p.name),
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
+                let ret = m
+                    .return_type
+                    .as_ref()
+                    .map(|t| t.to_string())
+                    .unwrap_or_else(|| "any".into());
                 if let Some(body) = &m.default_body {
-                    this.line(format!("Method {} ({}) (default)", m.name, params))?;
+                    this.line(format!(
+                        "Method {} ({}) -> {} (default)",
+                        m.name, params, ret
+                    ))?;
                     this.with_indent(|this| this.block(body))?;
                 } else {
-                    this.line(format!("Method {} ({})", m.name, params))?;
+                    this.line(format!("Method {} ({}) -> {}", m.name, params, ret))?;
                 }
             }
             Ok(())
@@ -207,7 +218,7 @@ impl<'a> Formatter<'a> {
             .iter()
             .map(|f| match &f.type_ann {
                 Some(t) => format!("{}: {}", f.name, t),
-                None => f.name.clone(),
+                None => format!("{}: any", f.name),
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -287,17 +298,30 @@ impl<'a> Formatter<'a> {
 
     fn method_decl(&mut self, m: &MethodDecl) -> fmt::Result {
         let params_str = fmt_params(&m.params);
+        let ret = m
+            .return_type
+            .as_ref()
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| "any".into());
         self.line(format!(
-            "MethodDecl ({}: {}) {}({})",
-            m.receiver_name, m.receiver_type, m.name, params_str
+            "MethodDecl ({}: {}) {}({}) -> {}",
+            m.receiver_name, m.receiver_type, m.name, params_str, ret
         ))?;
         self.with_indent(|this| this.block(&m.body))
     }
 
     fn fn_decl(&mut self, f: &FnDecl) -> fmt::Result {
         let params_str = fmt_params(&f.params);
+        let ret = f
+            .return_type
+            .as_ref()
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| "any".into());
         let memo_tag = if f.memo { " [memo]" } else { "" };
-        self.line(format!("FnDecl {}({}){}", f.name, params_str, memo_tag))?;
+        self.line(format!(
+            "FnDecl {}({}) -> {}{}",
+            f.name, params_str, ret, memo_tag
+        ))?;
         self.with_indent(|this| this.block(&f.body))
     }
 
@@ -334,7 +358,14 @@ impl<'a> Formatter<'a> {
         let params_str = if mw.params.is_empty() {
             String::new()
         } else {
-            let names: Vec<&str> = mw.params.iter().map(|p| p.name.as_str()).collect();
+            let names: Vec<String> = mw
+                .params
+                .iter()
+                .map(|p| match &p.type_ann {
+                    Some(t) => format!("{}: {}", p.name, t),
+                    None => format!("{}: any", p.name),
+                })
+                .collect();
             format!("({})", names.join(", "))
         };
         self.line(format!("MiddlewareDecl {}{}", mw.name, params_str))?;
@@ -657,10 +688,20 @@ impl<'a> Formatter<'a> {
             Stmt::Let {
                 mutable,
                 name,
+                type_ann,
                 init,
                 ..
             } => {
-                self.line(format!("{} {}", if *mutable { "Mut" } else { "Let" }, name))?;
+                let ty = type_ann
+                    .as_ref()
+                    .map(|t| format!(": {}", t))
+                    .unwrap_or_else(|| ": any".into());
+                self.line(format!(
+                    "{} {}{}",
+                    if *mutable { "Mut" } else { "Let" },
+                    name,
+                    ty
+                ))?;
                 self.with_indent(|this| this.expr(init))
             }
             Stmt::Return { value, .. } => {
@@ -1325,7 +1366,7 @@ fn fmt_params(params: &[Param]) -> String {
         .iter()
         .map(|p| match &p.type_ann {
             Some(t) => format!("{}: {}", p.name, t),
-            None => p.name.clone(),
+            None => format!("{}: any", p.name),
         })
         .collect::<Vec<_>>()
         .join(", ")
