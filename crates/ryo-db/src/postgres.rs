@@ -14,7 +14,7 @@ use bytes::BytesMut;
 use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
 
-use ryo_value::value::{GcCell, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
+use ryo_value::value::{GcCell, MapValueKey, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
 
 // ── Resource Handles ───────────────────────────────────────────
 
@@ -767,6 +767,91 @@ pub struct RowParser {
     cols: Arc<[ParserCol]>,
 }
 
+/// Phase 6.3b: per-(query_id, type) typed decoder. Built once at boot in
+/// `prepare_typed_query_for_worker` when the call site has a `let x: T = …`
+/// binding. Pre-builds one `MapValueKey` per `type T` field — per-row decode
+/// then just clones the key (one Arc bump) instead of going through
+/// `Value::str + MapValueKey::from_value` per cell.
+///
+/// `fields` is in **type-declaration order**, so the resulting `RyoMap::Small`
+/// has entries at positions matching the resolver's `typed_map_field_slots` —
+/// which is what the JIT (Phase 6.3c) needs to lower `x.field` to a positional
+/// read.
+#[derive(Clone)]
+pub struct TypedRowParser {
+    fields: Arc<[TypedField]>,
+}
+
+struct TypedField {
+    /// Pre-built key, cloned per row.
+    key: MapValueKey,
+    /// Index into the SQL row (and into `RowParser::cols`) for this type field.
+    col_idx: usize,
+    /// Cached decoder for the column — same value as `RowParser::cols[col_idx].decoder`.
+    decoder: ColDecoder,
+}
+
+impl TypedRowParser {
+    /// Build a typed decoder, validating + indexing each `type T` field
+    /// against the prepared statement's columns. Returns `Err(...)` if any
+    /// field is missing from the result — same diagnostic as
+    /// `prepare_typed_query_for_worker`'s validation, kept here so the
+    /// build is self-contained.
+    fn from_type_fields(
+        parser: &RowParser,
+        type_name: &str,
+        type_fields: &[&str],
+        query_id: u16,
+        sql: &str,
+    ) -> Result<Self, String> {
+        let mut fields = Vec::with_capacity(type_fields.len());
+        for field_name in type_fields {
+            let Some(col_idx) = parser
+                .cols
+                .iter()
+                .position(|c| c.name.as_ref() == *field_name)
+            else {
+                let trimmed_sql = if sql.len() > 80 {
+                    format!("{}…", &sql[..80])
+                } else {
+                    sql.to_string()
+                };
+                return Err(format!(
+                    "E-DB-007: type `{type_name}` field `{field_name}` is not in the \
+                     result of query_id={query_id}. SQL: `{trimmed_sql}`",
+                ));
+            };
+            let col = &parser.cols[col_idx];
+            fields.push(TypedField {
+                key: MapValueKey::from_str(Arc::clone(&col.name)),
+                col_idx,
+                decoder: col.decoder,
+            });
+        }
+        Ok(Self {
+            fields: Arc::from(fields),
+        })
+    }
+
+    /// Decode a row into a `RyoMap::Small` whose entries are in the
+    /// declared type-field order. Per cell:
+    /// - One `MapValueKey::clone()` (~1 Arc bump) instead of
+    ///   `Arc::clone(name) + Value::str(...) + MapValueKey::from_value(...)`
+    /// - Direct `decoder.decode(row, col_idx)` — no `row.columns()` lookup
+    fn decode_row(&self, row: &Row) -> RyoMap {
+        let mut map = RyoMap::with_capacity(self.fields.len());
+        for f in self.fields.iter() {
+            let v = f.decoder.decode(row, f.col_idx);
+            map.insert_new_key(f.key.clone(), v);
+        }
+        map
+    }
+
+    pub fn field_count(&self) -> usize {
+        self.fields.len()
+    }
+}
+
 struct ParserCol {
     /// Interned column name (Arc-cloned into the row map per cell).
     name: RcStr,
@@ -1286,6 +1371,69 @@ pub async fn prepare_query_for_worker(
     Ok(())
 }
 
+/// Pre-prepare a literal-SQL call site whose result is bound to a `type T`
+/// annotation (Phase 6.2). Runs the same warm-cache install as
+/// [`prepare_query_for_worker`], plus an extra **column-shape validation**:
+/// every field declared on `T` must appear as a column in the SQL result.
+/// Mismatches surface here at boot, not as silent missing-field reads at
+/// runtime — same value sqlx's compile-time check gives, without the
+/// build-time DB requirement.
+///
+/// Inputs:
+/// - `type_name`: the user-declared type name (only used for the error
+///   message; the runtime doesn't need the type identity yet)
+/// - `type_fields`: the field names declared on `type T { … }`, in source
+///   order. Validation is name-based; column order doesn't have to match.
+///
+/// Returns:
+/// - `Ok(())` when every type field is present in the SQL columns
+/// - `Err(...)` with a message naming the missing field, the type, and the
+///   query SQL (truncated) when validation fails
+///
+/// Phase 6.3 (the actual speedup) will use the same `(query_id, type)`
+/// pairing to swap the decode path from `RowParser::decode_row → RyoMap`
+/// to a slot-indexed typed output. For now this is correctness-only.
+pub async fn prepare_typed_query_for_worker(
+    svc: &ConfigService,
+    query_id: u16,
+    sql: &str,
+    type_name: &str,
+    type_fields: &[&str],
+) -> Result<(), String> {
+    let prepared = get_worker_prepared_compiled(svc, query_id, sql).await?;
+
+    // Validate + build the typed decoder in one step. `from_type_fields`
+    // returns the same `E-DB-007` diagnostic if any type field is missing
+    // from the result columns.
+    let typed = TypedRowParser::from_type_fields(
+        &prepared.parser,
+        type_name,
+        type_fields,
+        query_id,
+        sql,
+    )?;
+
+    // Install the typed decoder into this worker's slot. Replaces the
+    // typed: None entry that `get_worker_prepared_compiled` just put
+    // there, so future `config_query_one_compiled` calls on this thread
+    // for this query_id take the typed-decode fast path.
+    let generation = PG_GENERATION.load(Ordering::Relaxed);
+    TL_PG_PREPARED_QUERIES.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        // Re-check generation — a bump between our get-and-store would
+        // mean the prepared we just received belongs to the old gen.
+        if guard.0 != generation {
+            return;
+        }
+        if let Some(slot) = guard.1.get_mut(query_id as usize)
+            && let Some(pq) = slot.as_mut()
+        {
+            pq.typed = Some(typed);
+        }
+    });
+    Ok(())
+}
+
 /// Build a Postgres connection URL from a [`ConfigService`].
 ///
 /// Accepts either:
@@ -1470,6 +1618,13 @@ pub struct PreparedQuery {
     pub client: Arc<tokio_postgres::Client>,
     pub statement: Statement,
     pub parser: RowParser,
+    /// Phase 6.3: optional typed decoder, installed by
+    /// `prepare_typed_query_for_worker` when the call site has a `let x: T`
+    /// binding. `Some` here switches `config_query_one_compiled` to the
+    /// type-ordered decode path (skips per-cell key wrapping, emits
+    /// entries in declared field order so the JIT slot-access is
+    /// consistent).
+    pub typed: Option<TypedRowParser>,
 }
 
 /// Returns the per-worker client + a cached (or freshly prepared) `Statement`
@@ -1617,6 +1772,7 @@ async fn get_worker_prepared_compiled(
         client,
         statement,
         parser,
+        typed: None,
     };
 
     TL_PG_PREPARED_QUERIES.with(|cell| {
@@ -1828,7 +1984,13 @@ pub async fn config_query_compiled(
 
     let values: Vec<Value> = rows
         .iter()
-        .map(|r| Value::map(prepared.parser.decode_row(r)))
+        .map(|r| {
+            let m = match &prepared.typed {
+                Some(td) => td.decode_row(r),
+                None => prepared.parser.decode_row(r),
+            };
+            Value::map(m)
+        })
         .collect();
 
     #[cfg(feature = "profiling")]
@@ -1872,7 +2034,13 @@ pub async fn config_query_one_compiled(
 
     match row {
         Some(r) => {
-            let val = prepared.parser.decode_row(&r);
+            // Phase 6.3b: if a typed decoder is installed, use it. Produces
+            // the same `Value::map(...)` shape but in declared field order
+            // and with pre-built keys (skips per-cell key wrapping).
+            let val = match &prepared.typed {
+                Some(td) => td.decode_row(&r),
+                None => prepared.parser.decode_row(&r),
+            };
             #[cfg(feature = "profiling")]
             {
                 _pt.mark_decode();

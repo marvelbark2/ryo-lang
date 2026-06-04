@@ -1405,6 +1405,60 @@ pub async fn serve(
                         }
                     }
 
+                    // Phase 6.2: for every `let x: T = database.query_one(literal)`
+                    // call site, validate that the result columns include every
+                    // field declared on `type T { … }`. Catches schema drift at
+                    // boot (same value sqlx's compile-check delivers), without
+                    // the build-time DB requirement. Mismatch logs but doesn't
+                    // refuse to start — the failing query will surface its
+                    // missing-column behaviour at request time, exactly as it
+                    // would have before Phase 6.2.
+                    for (call_id, type_name) in ctx.program.query_registry.type_bindings() {
+                        let Some(query_id) =
+                            ctx.program.query_registry.query_id_for_call(call_id)
+                        else {
+                            continue;
+                        };
+                        let Some(q) = ctx.program.query_registry.get(query_id) else {
+                            continue;
+                        };
+                        let Some(td) = ctx
+                            .program
+                            .types
+                            .iter()
+                            .find(|t| t.name == type_name)
+                        else {
+                            // Unknown `type T` — resolver should already have
+                            // errored. Skip silently here.
+                            continue;
+                        };
+                        let svc = match ryo_value::config_registry::get(
+                            "database",
+                            q.config_name.as_ref(),
+                        ) {
+                            Some(s) => s,
+                            None => continue,
+                        };
+                        if svc.driver() != Some("postgres") {
+                            continue;
+                        }
+                        let field_names: Vec<&str> =
+                            td.fields.iter().map(|f| f.name.as_str()).collect();
+                        if let Err(e) = ryo_db::postgres::prepare_typed_query_for_worker(
+                            &svc,
+                            query_id,
+                            &q.sql,
+                            type_name,
+                            &field_names,
+                        )
+                        .await
+                        {
+                            eprintln!(
+                                "[ryo-worker-{worker_id}] typed-shape mismatch for query_id={query_id} type={type_name}: {e}"
+                            );
+                        }
+                    }
+
                     let _ = ready_tx.send(Ok(()));
 
                     let mut http = hyper::server::conn::http1::Builder::new();

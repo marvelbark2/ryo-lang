@@ -249,13 +249,16 @@ fn non_database_method_calls_are_ignored() {
     assert!(reg.is_empty(), "non-DB methods must never be registered");
 }
 
-// ── Phase 6.1: struct-targeted query bindings ─────────────────────────────
+// ── Phase 6.1: type-targeted query bindings ───────────────────────────────
 
 #[test]
-fn typed_let_binds_db_call_to_struct() {
+fn typed_let_binds_db_call_to_type() {
     // `let x: T = database.query_one(literal)` registers the call site → T.
+    // `type World { … }` is used, not `struct`: DB rows are map-shaped, and
+    // `type` describes a map's shape. `struct` is a sealed slot heap, not
+    // castable from a row.
     let src = r#"
-        struct World {
+        type World {
           id: int
           randomnumber: int
         }
@@ -272,13 +275,13 @@ fn typed_let_binds_db_call_to_struct() {
     "#;
     let reg = build_registry(src);
     assert_eq!(reg.len(), 1, "literal SQL must register");
-    assert_eq!(reg.struct_binding_count(), 1, "the typed let must bind");
-    let (call_id, struct_name) = reg.struct_bindings().next().expect("one binding");
-    assert_eq!(struct_name, "World");
+    assert_eq!(reg.type_binding_count(), 1, "the typed let must bind");
+    let (call_id, type_name) = reg.type_bindings().next().expect("one binding");
+    assert_eq!(type_name, "World");
     assert_eq!(
-        reg.struct_for_call(call_id),
+        reg.type_for_call(call_id),
         Some("World"),
-        "round-trip via struct_for_call must work"
+        "round-trip via type_for_call must work"
     );
 }
 
@@ -287,7 +290,7 @@ fn typed_let_unwraps_catch_around_db_call() {
     // The catch-wrap is the idiomatic shape (DB calls are throwable). The
     // pass must still see through the catch to bind the call.
     let src = r#"
-        struct World {
+        type World {
           id: int
           randomnumber: int
         }
@@ -303,15 +306,13 @@ fn typed_let_unwraps_catch_around_db_call() {
         }
     "#;
     let reg = build_registry(src);
-    assert_eq!(reg.struct_binding_count(), 1);
-    assert!(reg
-        .struct_bindings()
-        .any(|(_, name)| name == "World"));
+    assert_eq!(reg.type_binding_count(), 1);
+    assert!(reg.type_bindings().any(|(_, name)| name == "World"));
 }
 
 #[test]
 fn untyped_let_does_not_bind() {
-    // Same call, no `: World` annotation → no struct binding. The runtime
+    // Same call, no `: World` annotation → no type binding. The runtime
     // keeps producing a RyoMap as before — no regression for existing code.
     let src = r#"
         config database {
@@ -328,20 +329,20 @@ fn untyped_let_does_not_bind() {
     let reg = build_registry(src);
     assert_eq!(reg.len(), 1, "the query still gets registered");
     assert_eq!(
-        reg.struct_binding_count(),
+        reg.type_binding_count(),
         0,
-        "no type annotation → no struct binding"
+        "no type annotation → no type binding"
     );
 }
 
 #[test]
 fn typed_let_with_dynamic_sql_does_not_bind() {
     // Phase 1 doesn't register dynamic SQL — without a query_id, there's no
-    // call site to attach a struct binding to. The compile-time pass
-    // silently drops the binding rather than emitting an error; runtime
-    // produces a RyoMap, which the user can still destructure manually.
+    // call site to attach a type binding to. The compile-time pass silently
+    // drops the binding rather than emitting an error; runtime produces a
+    // RyoMap, which the user can still destructure manually.
     let src = r#"
-        struct World {
+        type World {
           id: int
           randomnumber: int
         }
@@ -359,9 +360,121 @@ fn typed_let_with_dynamic_sql_does_not_bind() {
     "#;
     let reg = build_registry(src);
     assert_eq!(
-        reg.struct_binding_count(),
+        reg.type_binding_count(),
         0,
         "dynamic SQL with typed let must not bind (compiler can't infer columns)"
+    );
+}
+
+#[test]
+fn struct_annotation_does_not_bind() {
+    // `struct W { … }` is a sealed slot heap, not castable from a row.
+    // The pass must reject (silently fall through) struct annotations so
+    // a future resolver check can produce the right error: "struct can't
+    // be initialised from a map; use `type` instead."
+    let src = r#"
+        struct WorldStruct {
+          id: int,
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world: WorldStruct = database.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [1]) catch { [] }
+            return text("ok")
+          }
+        }
+    "#;
+    let reg = build_registry(src);
+    assert_eq!(
+        reg.type_binding_count(),
+        0,
+        "struct annotations are NOT typed bindings for DB results"
+    );
+}
+
+#[test]
+fn typed_let_field_access_records_slot_position() {
+    // Phase 6.3a: once `let world: World = …` binds `world` to type
+    // `World`, every `world.id` / `world.randomnumber` access must end
+    // up in the resolver's `typed_map_field_slots`, keyed by the
+    // field-access ExprId, with the slot index = field's position in
+    // the declared type order. JIT consumes this to lower the read
+    // to a direct positional access.
+    use ryo::compiler::lexer::lex_all;
+    use ryo::compiler::parser::Parser;
+    use ryo::compiler::resolver::Resolver;
+    let src = r#"
+        type World {
+          id: int,
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world: World = database.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [1]) catch { [] }
+            let a = world.id
+            let b = world.randomnumber
+            return text("ok")
+          }
+        }
+    "#;
+    let tokens = lex_all(src).expect("lex");
+    let mut program = Parser::new(tokens).parse_program().expect("parse");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("resolve");
+    assert_eq!(
+        resolver.typed_map_field_slots.len(),
+        2,
+        "expected slot recording for `world.id` and `world.randomnumber`"
+    );
+    let slots: Vec<u32> = resolver
+        .typed_map_field_slots
+        .values()
+        .map(|(_, idx)| *idx)
+        .collect();
+    assert!(slots.contains(&0), "id should map to slot 0");
+    assert!(slots.contains(&1), "randomnumber should map to slot 1");
+}
+
+#[test]
+fn untyped_let_does_not_record_field_slots() {
+    // Same access pattern without the `: T` annotation: no slot
+    // recording happens, the runtime falls back to the existing
+    // key-scan over the map.
+    use ryo::compiler::lexer::lex_all;
+    use ryo::compiler::parser::Parser;
+    use ryo::compiler::resolver::Resolver;
+    let src = r#"
+        type World {
+          id: int,
+          randomnumber: int
+        }
+        config database {
+          driver: "sqlite"
+          path: ":memory:"
+        }
+        server {
+          get "/" {
+            let world = database.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [1]) catch { [] }
+            let a = world.id
+            return text("ok")
+          }
+        }
+    "#;
+    let tokens = lex_all(src).expect("lex");
+    let mut program = Parser::new(tokens).parse_program().expect("parse");
+    let mut resolver = Resolver::new();
+    resolver.resolve(&mut program).expect("resolve");
+    assert!(
+        resolver.typed_map_field_slots.is_empty(),
+        "untyped let must not produce typed-slot resolutions"
     );
 }
 

@@ -265,6 +265,15 @@ impl RyoMap {
     #[inline]
     pub fn insert_new_value(&mut self, key: Value, value: Value) {
         let key = MapValueKey::from_value(key);
+        self.insert_new_key(key, value);
+    }
+
+    /// Insert with a **pre-built** `MapValueKey`. Used by the typed-DB
+    /// decoder (Phase 6.3) where the key is interned once at boot and
+    /// only cloned per row — skips the `Value::str + from_value` wrap
+    /// the generic `insert_new` path goes through.
+    #[inline]
+    pub fn insert_new_key(&mut self, key: MapValueKey, value: Value) {
         match self {
             RyoMap::Small(v) => {
                 if v.len() >= SMALL_MAP_MAX {

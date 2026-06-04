@@ -63,16 +63,22 @@ pub struct QueryRegistry {
     queries: Vec<CompiledQuery>,
     by_key: HashMap<(Arc<str>, CompiledQueryMethod, Arc<str>), u16>,
     call_to_query: HashMap<u32, u16>,
-    /// Phase 6.1 of the DB plan: per-call-site struct return binding. When
-    /// a `let x: T = database.query_one(literal)` is seen, the inner call
-    /// expression's `ExprId.0` maps to the struct type name `T`. The
-    /// runtime uses this to switch the row decoder from `RyoMap` to a
-    /// slot-based struct decoder (Phase 6.2 + 6.3).
+    /// Phase 6.1 of the DB plan: per-call-site **type** return binding.
+    /// When a `let x: T = database.query_one(literal)` is seen, the inner
+    /// call expression's `ExprId.0` maps to the user-declared type name
+    /// `T`. The runtime uses this to validate column shape at boot and
+    /// produce a known-shape map (Phase 6.2/6.3).
     ///
-    /// Lives on the call site rather than the registry entry because the
-    /// same SQL may be consumed as a struct at one site and as a map at
-    /// another — each call site gets its own decode preference.
-    call_to_struct: HashMap<u32, Arc<str>>,
+    /// `type` (not `struct`) is the right annotation here: DB rows are
+    /// map-shaped — column-name keyed — and Ryo's `type T { … }` declares
+    /// exactly that shape. `struct T { … }` is a sealed slot-based heap
+    /// value, allocated from `StructInit { … }`, and cannot be cast from
+    /// a row.
+    ///
+    /// Lives on the call site (not the registry entry) because the same
+    /// SQL may be consumed as a typed shape at one site and as a generic
+    /// map at another — each call site gets its own decode preference.
+    call_to_type: HashMap<u32, Arc<str>>,
 }
 
 impl QueryRegistry {
@@ -84,33 +90,34 @@ impl QueryRegistry {
         self.call_to_query.get(&call_id.0).copied()
     }
 
-    /// Look up the user-declared struct return type for a literal-SQL
-    /// `database.query_one` call site (Phase 6.1). Returns `None` for
-    /// call sites whose result wasn't bound to a typed `let x: T = ...`.
-    pub fn struct_for_call(&self, call_id: ExprId) -> Option<&str> {
-        self.call_to_struct.get(&call_id.0).map(|s| s.as_ref())
+    /// Look up the user-declared `type T { … }` return name for a
+    /// literal-SQL `database.query_one` call site (Phase 6.1). Returns
+    /// `None` for call sites whose result wasn't bound to a typed
+    /// `let x: T = ...`.
+    pub fn type_for_call(&self, call_id: ExprId) -> Option<&str> {
+        self.call_to_type.get(&call_id.0).map(|s| s.as_ref())
     }
 
-    /// Iterate every recorded `(call_id, struct_name)` binding. Used by
+    /// Iterate every recorded `(call_id, type_name)` binding. Used by
     /// tests + by the runtime cross-crate handoff (the dense resolutions
     /// array, similar to `build_dense_resolutions` for `query_id`).
-    pub fn struct_bindings(&self) -> impl Iterator<Item = (ExprId, &str)> {
-        self.call_to_struct
+    pub fn type_bindings(&self) -> impl Iterator<Item = (ExprId, &str)> {
+        self.call_to_type
             .iter()
             .map(|(k, v)| (ExprId(*k), v.as_ref()))
     }
 
-    /// Number of distinct call sites with a struct return binding.
-    pub fn struct_binding_count(&self) -> usize {
-        self.call_to_struct.len()
+    /// Number of distinct call sites with a typed return binding.
+    pub fn type_binding_count(&self) -> usize {
+        self.call_to_type.len()
     }
 
     /// Record a `let x: T = database.query_one(literal)` binding. The
     /// resolver pass calls this once per typed let; idempotent on re-call
     /// (the second registration silently overwrites with the same value,
-    /// which is fine — same SQL + same struct type at the same call site).
-    pub(crate) fn bind_call_to_struct(&mut self, call_id: ExprId, struct_name: Arc<str>) {
-        self.call_to_struct.insert(call_id.0, struct_name);
+    /// which is fine — same SQL + same type at the same call site).
+    pub(crate) fn bind_call_to_type(&mut self, call_id: ExprId, type_name: Arc<str>) {
+        self.call_to_type.insert(call_id.0, type_name);
     }
 
     /// Look up the `query_id` for a (sql, method, config_name) triple.
@@ -278,18 +285,25 @@ impl AstPass for RegistryPass {
         Ok(())
     }
 
-    /// Phase 6.1: when the `let x: T = init` annotation says T is a struct
-    /// and `init` is (or contains, directly) a literal-SQL DB call, record
-    /// the binding so the runtime can decode into a struct shape instead of
-    /// a `RyoMap`. Only handles the most common form today:
+    /// Phase 6.1: when the `let x: T = init` annotation says T is a
+    /// user-declared `type` (NOT a `struct`) and `init` is (or contains,
+    /// directly) a literal-SQL DB call, record the binding so the runtime
+    /// can decode into the declared shape. Only handles the most common
+    /// form today:
     ///
     ///     let world: World = database.query_one("SELECT ...", [id]) catch { ... }
     ///
-    /// The `catch {…}` wrapper is unwrapped so the pattern above behaves
-    /// the same as the bare call. More complex init expressions (an `if`
-    /// branch, a function call returning a query result, …) intentionally
-    /// fall through — the runtime keeps emitting a `RyoMap` for those,
-    /// matching the existing dynamic dispatch path.
+    /// `type` is the right annotation here: DB rows are column-name keyed
+    /// maps, and `type T { … }` describes exactly that. `struct T { … }`
+    /// is a sealed slot-backed heap value — allocated by `StructInit { … }`
+    /// only — and cannot be cast from a row, so `: SomeStruct` is left
+    /// untouched (the resolver will reject the cast separately).
+    ///
+    /// `catch {…}` and `expr!` wrappers are unwrapped so the idiomatic
+    /// shape above behaves the same as the bare call. More complex init
+    /// expressions (an `if` branch, a function call returning a query
+    /// result, …) intentionally fall through — the runtime keeps emitting
+    /// a `RyoMap` for those, matching the existing dispatch path.
     fn on_let_init_with_type(
         &mut self,
         _span: Span,
@@ -297,14 +311,14 @@ impl AstPass for RegistryPass {
         type_ann: Option<&TypeAnnotation>,
         init: &Expr,
     ) -> Result<(), Self::Err> {
-        let Some(TypeAnnotation::Struct(struct_name)) = type_ann else {
+        let Some(TypeAnnotation::Type(type_name)) = type_ann else {
             return Ok(());
         };
         let Some(call) = unwrap_literal_db_call(init) else {
             return Ok(());
         };
         self.reg
-            .bind_call_to_struct(call.id, Arc::<str>::from(struct_name.as_str()));
+            .bind_call_to_type(call.id, Arc::<str>::from(type_name.as_str()));
         Ok(())
     }
 }

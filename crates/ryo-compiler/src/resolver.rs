@@ -122,8 +122,23 @@ pub struct Resolver {
     // ── Type member validation ────────────────────────────────────
     /// Type name → set of field names (from `type Foo { field: type }` declarations).
     type_fields: HashMap<String, HashSet<String>>,
+    /// Type name → ordered field list, declaration order. Mirrors
+    /// `struct_field_order` but for `type T { … }`. Drives the typed-map
+    /// slot resolution in Phase 6.3 (DB-row maps decoded in field order).
+    type_field_order: HashMap<String, Vec<String>>,
     /// Variable name → type name for typed bindings (e.g., `body` → `"CreateTodo"`).
     typed_bindings: HashMap<String, String>,
+    /// Variable name → user-declared `type T { … }` name. Populated when a
+    /// `let x: T = …` annotation names a known `type`. Phase 6.3 uses this
+    /// in `on_member_access` to record the slot index of `x.field` reads,
+    /// so the JIT can emit a positional access against the typed map.
+    typed_type_bindings: HashMap<String, String>,
+    /// OUTPUT: ExprId of `obj.field` where `obj` is a typed-map local →
+    /// `(type_name, slot_idx)`. Slot index is the field's position in the
+    /// declaration order of `type T { … }`. Consumed by the JIT to lower
+    /// the access to a direct `RyoMap::Small[idx]` read instead of a
+    /// key-scan. Empty when no typed lets are present.
+    pub typed_map_field_slots: HashMap<ExprId, (Arc<str>, u32)>,
 
     // ── Sealed structs + compile-time slots (roadmap #3, Moves 1 & 2) ──────
     /// Declared struct name → its fields in slot order (from `struct Foo { ... }`).
@@ -211,6 +226,9 @@ impl Resolver {
             current_store_name: None,
             current_store_state_vars: Vec::new(),
             type_fields: HashMap::new(),
+            type_field_order: HashMap::new(),
+            typed_type_bindings: HashMap::new(),
+            typed_map_field_slots: HashMap::new(),
             struct_field_order: HashMap::new(),
             struct_layout_ids: HashMap::new(),
             current_receiver_type: None,
@@ -2369,10 +2387,14 @@ impl AstPass for Resolver {
             self.store_names.insert(store.name.clone());
         }
 
-        // Register type fields for member validation
+        // Register type fields for member validation, in BOTH unordered
+        // (`type_fields`, for membership checks) and ordered (`type_field_order`,
+        // for slot-index resolution in Phase 6.3) forms.
         for t in &p.types {
-            let fields: HashSet<String> = t.fields.iter().map(|f| f.name.clone()).collect();
-            self.type_fields.insert(t.name.clone(), fields);
+            let ordered: Vec<String> = t.fields.iter().map(|f| f.name.clone()).collect();
+            let unordered: HashSet<String> = ordered.iter().cloned().collect();
+            self.type_fields.insert(t.name.clone(), unordered);
+            self.type_field_order.insert(t.name.clone(), ordered);
         }
 
         // Register config kind names so `mail`, `database`, etc. resolve without
@@ -2461,6 +2483,7 @@ impl AstPass for Resolver {
     fn on_fn_decl_end(&mut self, f: &mut FnDecl) -> Result<(), Self::Err> {
         f.local_count = self.next_slot;
         self.typed_bindings.clear();
+        self.typed_type_bindings.clear();
         self.end_scope();
         self.in_function = false;
         if self.current_fn_uses_state {
@@ -2549,6 +2572,7 @@ impl AstPass for Resolver {
         self.current_method_receiver = None;
         self.current_receiver_type = None;
         self.typed_bindings.clear();
+        self.typed_type_bindings.clear();
         self.end_scope();
         self.in_function = false;
         Ok(())
@@ -2948,6 +2972,32 @@ impl AstPass for Resolver {
         Ok(())
     }
 
+    /// Phase 6.3a: track `let x: T = …` where `T` is a declared `type T { … }`.
+    /// Records the binding so `on_member_access` can resolve `x.field` to a
+    /// slot index in `T`'s declared field order — the JIT then lowers the
+    /// access to a direct positional read on the typed map.
+    ///
+    /// Only `TypeAnnotation::Type(name)` registers here. `TypeAnnotation::Struct`
+    /// is a sealed slot heap and already covered by `typed_bindings` via
+    /// `register_typed_struct_params`. Other annotations (primitive types,
+    /// `List`, `Map`, `Any`, …) carry no slot layout — left alone.
+    fn on_let_init_with_type(
+        &mut self,
+        _span: Span,
+        name: &str,
+        type_ann: Option<&TypeAnnotation>,
+        _init: &Expr,
+    ) -> Result<(), Self::Err> {
+        let Some(TypeAnnotation::Type(type_name)) = type_ann else {
+            return Ok(());
+        };
+        if self.type_field_order.contains_key(type_name) {
+            self.typed_type_bindings
+                .insert(name.to_string(), type_name.clone());
+        }
+        Ok(())
+    }
+
     fn on_expr_stmt(&mut self, expr: &Expr) -> Result<(), Self::Err> {
         // A `parallel(src){…}` used as a bare statement discards its result. If
         // the body `emit`s, the collected values are thrown away — almost always
@@ -3156,6 +3206,25 @@ impl AstPass for Resolver {
             return Ok(());
         }
 
+        // Phase 6.3a: typed-map field access (`x.field` where `x` is a
+        // `let x: T = …` and `T` is a declared `type T { … }`). Records
+        // the field's position in `T`'s declared order; the JIT then
+        // lowers the access to a positional read on the `RyoMap::Small`
+        // entries that the typed decoder produces in matching order.
+        //
+        // Unlike struct slots, this never errors on an unknown field —
+        // the existing `type_fields` check at line ~3162 already enforces
+        // membership. We just record the slot when it's known.
+        if let ExprKind::Ident(name) = &obj.kind
+            && let Some(type_name) = self.typed_type_bindings.get(name).cloned()
+            && let Some(fields) = self.type_field_order.get(&type_name)
+            && let Some(slot_idx) = fields.iter().position(|f| f == field)
+        {
+            self.typed_map_field_slots
+                .insert(id, (Arc::from(type_name.as_str()), slot_idx as u32));
+            // Fall through to the type_fields membership check below.
+        }
+
         // Check if the object is a typed binding (e.g., body with body: CreateTodo)
         if let Some(root) = Self::expr_root_name(obj)
             && let Some(type_name) = self.typed_bindings.get(root)
@@ -3187,6 +3256,7 @@ impl AstPass for Resolver {
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         self.typed_bindings.clear();
+        self.typed_type_bindings.clear();
 
         // Semantic error: body injection is not valid on GET routes
         if r.body_type.is_some() && r.method == HttpMethod::Get {
@@ -3286,6 +3356,7 @@ impl AstPass for Resolver {
         self.current_route_uses_state = false;
         self.route_injected_vars.clear();
         self.typed_bindings.clear();
+        self.typed_type_bindings.clear();
         Ok(())
     }
 

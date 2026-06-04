@@ -5,8 +5,14 @@ config database {
   url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
 }
 
+type World {
+  id: int,
+  randomnumber: int
+}
+
 fn get_world_by_id(db, id) {
-  return db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
+  let world: World = db.query_one("SELECT id, randomnumber FROM world WHERE id = $1", [id])
+  return world
 }
 
 fn update_world(db, id, randomnumber) {
