@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 use super::Heap;
+use super::defs::ArenaStrRef;
 
 // ── Request-scoped arena allocator ──────────────────────────────────────────
 //
@@ -83,4 +84,53 @@ where
     ARENA_ACTIVE.with(|a| a.set(false));
     arena_reset();
     result
+}
+
+// ── Task-local arena ────────────────────────────────────────────────────────
+//
+// The per-request arena above is `thread_local!`, so it does NOT compose with
+// async task interleaving on a single tokio worker — if task A awaits while
+// holding pointers, task B may run on the same worker, blow A's arena away,
+// and resume A with dangling pointers. Use this `tokio::task_local!` variant
+// for any path where the body is async and contains awaits (e.g. spawned
+// parallel-IO tasks). Each task gets its own `bumpalo::Bump`; on task end the
+// Bump drops and frees all bytes in one shot.
+//
+// Bytes bump-allocated here back `Heap::ArenaStr`. Values built atop must not
+// outlive the task scope — by construction, the runtime only enables this
+// path on `parallel(...){}` bodies where `discard_emits=true`, so emitted
+// Values are dropped before scope end and never escape.
+
+tokio::task_local! {
+    pub static TASK_ARENA: std::cell::RefCell<bumpalo::Bump>;
+}
+
+/// Bump-allocate UTF-8 bytes into the active task arena. Returns the raw
+/// pointer + length to embed in `Heap::ArenaStr`. `None` if no task arena
+/// is currently in scope (caller must fall back to standard alloc).
+#[inline]
+pub(crate) fn try_alloc_str_in_task(s: &str) -> Option<ArenaStrRef> {
+    TASK_ARENA
+        .try_with(|cell| {
+            let bump = cell.borrow();
+            let bytes: &str = bump.alloc_str(s);
+            ArenaStrRef {
+                ptr: bytes.as_ptr(),
+                len: bytes.len() as u32,
+            }
+        })
+        .ok()
+}
+
+/// Bump-allocate a `Heap` shell into the active task arena. Returns the raw
+/// `*const Heap` to embed in a NaN-boxed Value (with `ARENA_BIT` set).
+#[inline]
+pub(crate) fn try_alloc_heap_in_task(h: Heap) -> Option<*const Heap> {
+    TASK_ARENA
+        .try_with(|cell| {
+            let bump = cell.borrow();
+            let alloc: &mut Heap = bump.alloc(h);
+            alloc as *const Heap
+        })
+        .ok()
 }

@@ -646,8 +646,11 @@ fn read_column(row: &Row, idx: usize) -> Value {
             Err(_) => Value::null(),
         },
         Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => {
-            match row.try_get::<_, String>(idx) {
-                Ok(s) => Value::str(&s),
+            // Borrow the bytes out of the row buffer (zero alloc) and let
+            // Value::str do the single owning copy. try_get::<String> would
+            // allocate twice (once here, once inside Value::str).
+            match row.try_get::<_, &str>(idx) {
+                Ok(s) => Value::str(s),
                 Err(_) => Value::null(),
             }
         }
@@ -742,7 +745,11 @@ impl ColDecoder {
                 Ok(b) => Value::bool_(b),
                 Err(_) => Value::null(),
             },
-            Self::Text | Self::Fallback => match row.try_get::<_, String>(idx) {
+            Self::Text => match row.try_get::<_, &str>(idx) {
+                Ok(s) => Value::str(s),
+                Err(_) => Value::null(),
+            },
+            Self::Fallback => match row.try_get::<_, String>(idx) {
                 Ok(s) => Value::str(&s),
                 Err(_) => Value::null(),
             },

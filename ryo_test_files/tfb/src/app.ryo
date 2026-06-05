@@ -124,6 +124,17 @@ server {
     return row
   }
 
+  get "/db3" {
+    let ranges = range(1)
+    let start = clock()
+    parallel(ranges) { x =>
+      let row: World = database.query_one("SELECT id, randomnumber FROM world LIMIT 1")!
+      emit null
+    }
+    print($"/db3: Wall time: {clock() - start} s")
+    return "ok"
+  }
+
 
   get "/query?queries" {
     headers {

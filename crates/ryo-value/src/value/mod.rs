@@ -20,7 +20,7 @@ mod map;
 mod response;
 mod typing;
 
-pub use arena::{ARENA_ACTIVE, arena_reset, with_arena};
+pub use arena::{ARENA_ACTIVE, TASK_ARENA, arena_reset, with_arena};
 pub use bytes::{ByteSource, RecycledBuffer, RyoBytes};
 pub use cell::{GcCell, GcCellGuard, GcFrozenError, GcPoisonError};
 pub use field_store::{FieldStore, FieldStoreIter};
@@ -112,7 +112,22 @@ impl Value {
 
     #[inline]
     pub fn str<S: AsRef<str>>(s: S) -> Self {
-        let heap = Heap::Str(s.as_ref().to_owned());
+        let s_ref = s.as_ref();
+        // Task arena (parallel-IO bodies with discard_emits=true): bump-alloc
+        // both the byte content AND the Heap shell into the same per-task
+        // arena. Zero global-allocator traffic per string in the hot path.
+        if let Some(refr) = arena::try_alloc_str_in_task(s_ref) {
+            let heap = Heap::ArenaStr(refr);
+            if let Some(ptr) = arena::try_alloc_heap_in_task(heap) {
+                let ptr_val = ptr as u64;
+                debug_assert_eq!(ptr_val & !PTR_MASK, 0, "arena pointer exceeds 48 bits");
+                return Value(HEAP_BITS | ARENA_BIT | ptr_val);
+            }
+            // Heap-shell alloc failed but bytes already allocated — fall
+            // through to standard alloc (the unused bytes will be freed
+            // when the task arena drops).
+        }
+        let heap = Heap::Str(s_ref.to_owned());
         if ARENA_ACTIVE.with(|a| a.get()) {
             Self::from_arena_heap(heap)
         } else {
@@ -506,6 +521,9 @@ impl Value {
         }
         match self.heap_ref() {
             Heap::Str(s) => Some(s.as_str()),
+            // SAFETY: ArenaStr is constructed only via task-arena-scoped
+            // paths; the arena outlives every read of this Value.
+            Heap::ArenaStr(a) => Some(unsafe { a.as_str() }),
             _ => None,
         }
     }
@@ -700,6 +718,8 @@ impl Value {
             TAG_FALSE => ValueKind::Bool(false),
             _ => match self.heap_ref() {
                 Heap::Str(s) => ValueKind::Str(s.as_str()),
+                // SAFETY: arena outlives reads (see `as_str_val`).
+                Heap::ArenaStr(a) => ValueKind::Str(unsafe { a.as_str() }),
                 Heap::Bytes(b) => ValueKind::Bytes(b),
                 Heap::Duration(n) => ValueKind::Duration(*n),
                 Heap::List(l) => ValueKind::List(l.lock().unwrap()),

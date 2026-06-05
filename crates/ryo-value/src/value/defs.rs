@@ -132,6 +132,43 @@ pub enum Heap {
     Store(StoreHandle),
     ShellResult(ShellResultData),
     Upload(UploadData),
+    /// Borrowed UTF-8 bytes living in a per-task bumpalo arena. The arena
+    /// owns the bytes and frees them in one shot at task end. Lifetime is
+    /// the responsibility of the producer — only emit ArenaStr through
+    /// paths where the resulting Value cannot outlive the arena scope
+    /// (e.g. parallel-IO bodies with `discard_emits=true`). Drop is a
+    /// no-op; Clone promotes to owned `Heap::Str` so escapees are safe.
+    ArenaStr(ArenaStrRef),
+}
+
+/// Send/Sync wrapper around a raw byte pointer + length. Asserts that the
+/// memory it points at is safe to share/transfer for the documented arena
+/// lifetime (see `Heap::ArenaStr`).
+#[derive(Debug, Clone, Copy)]
+pub struct ArenaStrRef {
+    pub ptr: *const u8,
+    pub len: u32,
+}
+
+// SAFETY: ArenaStr always points into a bumpalo arena that the producer
+// guarantees outlives every Value referencing it. The runtime never lets
+// such a Value escape the arena scope (Heap::clone promotes to owned Str).
+unsafe impl Send for ArenaStrRef {}
+unsafe impl Sync for ArenaStrRef {}
+
+impl ArenaStrRef {
+    /// View the borrowed bytes as `&str`. Caller asserts the arena is alive.
+    #[inline]
+    pub unsafe fn as_str(&self) -> &str {
+        // SAFETY: bytes were produced via `bumpalo::Bump::alloc_str` which
+        // copies a valid `&str`, so they remain valid UTF-8.
+        unsafe {
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                self.ptr,
+                self.len as usize,
+            ))
+        }
+    }
 }
 
 impl Clone for Heap {
@@ -153,6 +190,9 @@ impl Clone for Heap {
             Heap::Store(s) => Heap::Store(s.clone()),
             Heap::ShellResult(r) => Heap::ShellResult(r.clone()),
             Heap::Upload(u) => Heap::Upload(u.clone()),
+            // Promote arena-borrowed strings to owned `String` on clone so
+            // the cloned Heap is independent of arena lifetime.
+            Heap::ArenaStr(a) => Heap::Str(unsafe { a.as_str() }.to_owned()),
         }
     }
 }

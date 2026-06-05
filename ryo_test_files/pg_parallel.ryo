@@ -3,15 +3,55 @@ config database {
   url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
 }
 
+type World {
+  id: int,
+  randomnumber: int
+}
+
+type User {
+  id: int,
+  first_name: str,
+  last_name: str,
+  email: str,
+  dob: str
+}
+
+type UserId {
+  id: int
+}
 server {
   get "/t" {
     let ranges = range(100_000)
     let start = clock()
     parallel(ranges) { x =>
-      database.query("SELECT * FROM users_bun_bench LIMIT 100")!
+      let rows: [User] = database.query("SELECT id, first_name, last_name, email, dob  FROM users_bun_bench LIMIT 100")!
       emit null
     }
-    print($"Wall time: {clock() - start} s")
+    print($"/t1: Wall time: {clock() - start} s")
+
+
+    return "ok"
+  }
+
+  get "/t2" {
+    let ranges = range(100_000)
+    let start = clock()
+    parallel(ranges) { x =>
+      let rows: [World] = database.query("SELECT id, randomnumber FROM world LIMIT 100")!
+      emit null
+    }
+    print($"/t2: Wall time: {clock() - start} s")
+    return "ok"
+  }
+
+  get "/t3" {
+    let ranges = range(100_000)
+    let start = clock()
+    parallel(ranges) { x =>
+      let rows: [UserId] = database.query("SELECT id FROM users_bun_bench LIMIT 100")!
+      emit null
+    }
+    print($"/t3: Wall time: {clock() - start} s")
 
 
     return "ok"
