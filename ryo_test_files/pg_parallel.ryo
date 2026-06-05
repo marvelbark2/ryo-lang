@@ -3,12 +3,12 @@ config database {
   url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
 }
 
-type World {
+struct World {
   id: int,
   randomnumber: int
 }
 
-type User {
+struct User {
   id: int,
   first_name: str,
   last_name: str,
@@ -16,7 +16,7 @@ type User {
   dob: str
 }
 
-type UserId {
+struct UserId {
   id: int
 }
 server {

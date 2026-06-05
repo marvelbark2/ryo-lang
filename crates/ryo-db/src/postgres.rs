@@ -14,7 +14,10 @@ use bytes::BytesMut;
 use tokio_postgres::types::{IsNull, ToSql, Type};
 use tokio_postgres::{NoTls, Row, Statement};
 
-use ryo_value::value::{GcCell, MapValueKey, RcStr, ResourceDef, ResourceKind, RyoMap, Value};
+use ryo_value::value::{
+    FieldStore, GcCell, MapValueKey, RcStr, ResourceDef, ResourceKind, RyoMap, StructInstance,
+    StructLayout, Value,
+};
 
 // ── Resource Handles ───────────────────────────────────────────
 
@@ -787,6 +790,11 @@ pub struct RowParser {
 #[derive(Clone)]
 pub struct TypedRowParser {
     fields: Arc<[TypedField]>,
+    /// When `Some`, per-row decode produces a `Heap::StructInstance` whose
+    /// `FieldStore::Slots` matches the layout, in declared field order — one
+    /// `Box<[Value]>` allocation per row, no hashing. When `None`, falls back
+    /// to building a `RyoMap` (the existing `type T` path).
+    struct_layout: Option<(RcStr, Arc<StructLayout>)>,
 }
 
 struct TypedField {
@@ -837,7 +845,18 @@ impl TypedRowParser {
         }
         Ok(Self {
             fields: Arc::from(fields),
+            struct_layout: None,
         })
+    }
+
+    /// Install a struct layout so `decode_row_to_value` emits a sealed
+    /// slot-backed `StructInstance` per row instead of a `RyoMap`. The
+    /// layout's field order must match `self.fields` (caller's contract;
+    /// the resolver enforces this by passing the same type_name+fields to
+    /// both validation and layout lookup).
+    fn with_struct_layout(mut self, type_name: RcStr, layout: Arc<StructLayout>) -> Self {
+        self.struct_layout = Some((type_name, layout));
+        self
     }
 
     /// Decode a row into a `RyoMap::Small` whose entries are in the
@@ -852,6 +871,30 @@ impl TypedRowParser {
             map.insert_new_key(f.key.clone(), v);
         }
         map
+    }
+
+    /// Decode one row into a `Value`. When `struct_layout` is installed
+    /// (the `: SomeStruct` / `: [SomeStruct]` path), produces a
+    /// `Heap::StructInstance` backed by `FieldStore::Slots` — one
+    /// `Box<[Value]>` allocation per row, no hashing, no map recycling.
+    /// Otherwise falls back to the `RyoMap` path (the `: SomeType` / list
+    /// of types annotation).
+    #[inline]
+    pub fn decode_row_to_value(&self, row: &Row) -> Value {
+        if let Some((type_name, layout)) = &self.struct_layout {
+            let mut values: Vec<Value> = Vec::with_capacity(self.fields.len());
+            for f in self.fields.iter() {
+                values.push(f.decoder.decode(row, f.col_idx));
+            }
+            let fs = FieldStore::from_slots(layout.clone(), values.into_boxed_slice());
+            let si = StructInstance {
+                type_name: type_name.clone(),
+                fields: GcCell::new(fs),
+            };
+            Value::struct_instance(si)
+        } else {
+            Value::map(self.decode_row(row))
+        }
     }
 
     pub fn field_count(&self) -> usize {
@@ -1406,6 +1449,7 @@ pub async fn prepare_typed_query_for_worker(
     sql: &str,
     type_name: &str,
     type_fields: &[&str],
+    struct_layout: Option<Arc<StructLayout>>,
 ) -> Result<(), String> {
     let prepared = get_worker_prepared_compiled(svc, query_id, sql).await?;
 
@@ -1419,6 +1463,16 @@ pub async fn prepare_typed_query_for_worker(
         query_id,
         sql,
     )?;
+    // When the binding's type is a `struct` (not a `type`), install its
+    // shared layout so per-row decode emits a slot-backed StructInstance
+    // instead of a RyoMap. The bottleneck on `parallel { let rows: [Struct]
+    // = database.query(...) }` is the per-row map alloc + insert + drop;
+    // FieldStore::Slots replaces all of that with one Box<[Value]>.
+    let typed = if let Some(layout) = struct_layout {
+        typed.with_struct_layout(Arc::from(type_name), layout)
+    } else {
+        typed
+    };
 
     // Install the typed decoder into this worker's slot. Replaces the
     // typed: None entry that `get_worker_prepared_compiled` just put
@@ -1991,12 +2045,11 @@ pub async fn config_query_compiled(
 
     let values: Vec<Value> = rows
         .iter()
-        .map(|r| {
-            let m = match &prepared.typed {
-                Some(td) => td.decode_row(r),
-                None => prepared.parser.decode_row(r),
-            };
-            Value::map(m)
+        .map(|r| match &prepared.typed {
+            // Typed path picks RyoMap or slot-backed StructInstance based on
+            // whether the binding's type is `type T` or `struct T`.
+            Some(td) => td.decode_row_to_value(r),
+            None => Value::map(prepared.parser.decode_row(r)),
         })
         .collect();
 
@@ -2041,19 +2094,19 @@ pub async fn config_query_one_compiled(
 
     match row {
         Some(r) => {
-            // Phase 6.3b: if a typed decoder is installed, use it. Produces
-            // the same `Value::map(...)` shape but in declared field order
-            // and with pre-built keys (skips per-cell key wrapping).
-            let val = match &prepared.typed {
-                Some(td) => td.decode_row(&r),
-                None => prepared.parser.decode_row(&r),
+            // Typed decoder (when installed) picks RyoMap or slot-backed
+            // StructInstance based on whether the binding was `: T` or
+            // `: Struct`. The untyped path stays on RyoMap.
+            let v = match &prepared.typed {
+                Some(td) => td.decode_row_to_value(&r),
+                None => Value::map(prepared.parser.decode_row(&r)),
             };
             #[cfg(feature = "profiling")]
             {
                 _pt.mark_decode();
                 _pt.emit();
             }
-            Ok(Value::map(val))
+            Ok(v)
         }
         None => {
             #[cfg(feature = "profiling")]

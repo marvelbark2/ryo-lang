@@ -314,6 +314,18 @@ pub async fn serve(
     );
     let (flat_res, flat_call) = resolver.build_flat_arrays();
 
+    // Phase 2 wire-up: install the dense (ExprId → query_id) table once so
+    // every Executor::new* sees it via GLOBAL_QUERY_RESOLUTIONS.get().cloned().
+    // Without this, query_id_for_call always returns None, the compiled DB
+    // path never fires, and every database.query(literal) site falls back
+    // to row_to_map. Sized to the resolver's flat array (one slot per ExprId).
+    {
+        let query_resolutions = program
+            .query_registry
+            .build_dense_resolutions(flat_res.len());
+        ryo_runtime::exec::install_global_query_resolutions(query_resolutions);
+    }
+
     let has_state = !program.server.state.is_empty();
     let has_deferred_html = program_uses_deferred_html(&program);
 
@@ -1422,14 +1434,27 @@ pub async fn serve(
                         let Some(q) = ctx.program.query_registry.get(query_id) else {
                             continue;
                         };
-                        let Some(td) = ctx
+                        // Resolve the binding name against both user-declared
+                        // `type T { … }` and `struct T { … }` — the field list
+                        // lives in either of those two registries depending on
+                        // which keyword the user wrote. Struct also picks up
+                        // the shared slot layout below for the slot-decode path.
+                        let field_names: Vec<&str> = if let Some(td) = ctx
                             .program
                             .types
                             .iter()
                             .find(|t| t.name == type_name)
-                        else {
-                            // Unknown `type T` — resolver should already have
-                            // errored. Skip silently here.
+                        {
+                            td.fields.iter().map(|f| f.name.as_str()).collect()
+                        } else if let Some(sd) = ctx
+                            .program
+                            .structs
+                            .iter()
+                            .find(|s| s.name == type_name)
+                        {
+                            sd.fields.iter().map(|f| f.name.as_str()).collect()
+                        } else {
+                            // Unknown name — resolver should already have errored.
                             continue;
                         };
                         let svc = match ryo_value::config_registry::get(
@@ -1442,14 +1467,20 @@ pub async fn serve(
                         if svc.driver() != Some("postgres") {
                             continue;
                         }
-                        let field_names: Vec<&str> =
-                            td.fields.iter().map(|f| f.name.as_str()).collect();
+                        // When the binding's name resolves to a declared
+                        // `struct T { ... }`, hand the per-worker prepare
+                        // the shared StructLayout so per-row decode emits
+                        // a slot-backed StructInstance instead of RyoMap.
+                        // Falls through to the RyoMap path for `type T { ... }`.
+                        let struct_layout =
+                            ctx.funcs.get_struct_layout(type_name).cloned();
                         if let Err(e) = ryo_db::postgres::prepare_typed_query_for_worker(
                             &svc,
                             query_id,
                             &q.sql,
                             type_name,
                             &field_names,
+                            struct_layout,
                         )
                         .await
                         {

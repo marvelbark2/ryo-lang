@@ -311,14 +311,26 @@ impl AstPass for RegistryPass {
         type_ann: Option<&TypeAnnotation>,
         init: &Expr,
     ) -> Result<(), Self::Err> {
-        let Some(TypeAnnotation::Type(type_name)) = type_ann else {
-            return Ok(());
+        // Accept either `: T` (single row, query_one) or `: [T]` (list of
+        // rows, query) where T is either a `type` (decodes to RyoMap, with
+        // pre-built per-cell keys) or a `struct` (decodes straight into
+        // FieldStore::Slots — skips the RyoMap entirely). Per-row decode
+        // diverges by output kind; the dispatcher picks the right shape.
+        let type_name = match type_ann {
+            Some(TypeAnnotation::Type(name)) => name.as_str(),
+            Some(TypeAnnotation::Struct(name)) => name.as_str(),
+            Some(TypeAnnotation::Array(inner)) => match inner.as_ref() {
+                TypeAnnotation::Type(name) => name.as_str(),
+                TypeAnnotation::Struct(name) => name.as_str(),
+                _ => return Ok(()),
+            },
+            _ => return Ok(()),
         };
         let Some(call) = unwrap_literal_db_call(init) else {
             return Ok(());
         };
         self.reg
-            .bind_call_to_type(call.id, Arc::<str>::from(type_name.as_str()));
+            .bind_call_to_type(call.id, Arc::<str>::from(type_name));
         Ok(())
     }
 }
