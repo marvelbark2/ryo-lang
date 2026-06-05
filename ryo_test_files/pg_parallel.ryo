@@ -8,9 +8,7 @@ server {
     let ranges = range(100_000)
     let start = clock()
     parallel(ranges) { x =>
-      database.query("SELECT * FROM users_bun_bench LIMIT 100") catch {
-        print("query failed")
-      }
+      database.query("SELECT * FROM users_bun_bench LIMIT 100")!
       emit null
     }
     print($"Wall time: {clock() - start} s")

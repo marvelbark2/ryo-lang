@@ -3,7 +3,17 @@ use ryo_value::control::RuntimeControl;
 use ryo_value::env::Env;
 use ryo_value::value::{LazyOp, Value};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+// INSTRUMENTATION: aggregate per-call clone/body cost for `execute_parallel_io_adaptive`.
+// Reset after each call's eprintln dump.
+static PARALLEL_IO_CLONE_NS: AtomicU64 = AtomicU64::new(0);
+static PARALLEL_IO_BODY_NS: AtomicU64 = AtomicU64::new(0);
+static PARALLEL_IO_ITEMS: AtomicUsize = AtomicUsize::new(0);
+// Time spent inside `execute_block_collecting_emits` itself (wraps the scoped impl).
+// Includes await suspension time on inner statements.
+static COLLECT_EMITS_NS: AtomicU64 = AtomicU64::new(0);
+static COLLECT_EMITS_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 use super::{
     CallFrame, Executor, VarRef, send_fields_to_value, simd_memchr, truthy, with_worker_runtime,
@@ -724,15 +734,23 @@ impl Executor {
                     child.set_query_resolutions(qr);
                 }
                 child.parallel_discard_emits = discard_emits;
+                // INSTRUMENTATION: time the three clones.
+                let clone_start = std::time::Instant::now();
                 child.env = (*shared_env).clone();
                 child.locals_slab = (*shared_locals).clone();
                 child.frames = (*shared_frames).clone();
                 child.env.define(param_name.to_string(), item);
+                PARALLEL_IO_CLONE_NS
+                    .fetch_add(clone_start.elapsed().as_nanos() as u64, Ordering::Relaxed);
 
+                let body_start = std::time::Instant::now();
                 let mut emitted: Vec<Value> = Vec::new();
                 let result = child
                     .execute_block_collecting_emits(&body, &mut emitted)
                     .await;
+                PARALLEL_IO_BODY_NS
+                    .fetch_add(body_start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                PARALLEL_IO_ITEMS.fetch_add(1, Ordering::Relaxed);
                 ryo_value::gc::collect_if_needed();
 
                 // AIMD: hand the controller this task's latency, act on its
@@ -766,6 +784,33 @@ impl Executor {
                 &mut all_results,
                 &mut first_error,
             )?;
+        }
+
+        // INSTRUMENTATION: dump per-item timing breakdown for this call.
+        {
+            let n = PARALLEL_IO_ITEMS.swap(0, Ordering::Relaxed);
+            let clone = PARALLEL_IO_CLONE_NS.swap(0, Ordering::Relaxed);
+            let body = PARALLEL_IO_BODY_NS.swap(0, Ordering::Relaxed);
+            let ce_n = COLLECT_EMITS_CALLS.swap(0, Ordering::Relaxed);
+            let ce_ns = COLLECT_EMITS_NS.swap(0, Ordering::Relaxed);
+            if n > 0 {
+                let denom = (clone + body).max(1);
+                eprintln!(
+                    "[parallel_io] items={n} clone_avg={}ns body_avg={}ns clone_pct={:.3}%",
+                    clone / n as u64,
+                    body / n as u64,
+                    100.0 * clone as f64 / denom as f64
+                );
+                if ce_n > 0 {
+                    let wrapper_overhead =
+                        body.saturating_sub(ce_ns).checked_div(n as u64).unwrap_or(0);
+                    eprintln!(
+                        "[collect_emits] calls={ce_n} wall_avg={}ns body-collect_avg={}ns",
+                        ce_ns / ce_n as u64,
+                        wrapper_overhead
+                    );
+                }
+            }
         }
 
         if let Some(e) = first_error {
@@ -823,13 +868,18 @@ impl Executor {
         block: &Block,
         emitted: &mut Vec<Value>,
     ) -> Result<(), RuntimeControl> {
-        match self
+        // INSTRUMENTATION: total wall (including inner awaits) per call.
+        let _entry = std::time::Instant::now();
+        let out = match self
             .execute_block_collecting_emits_scoped(block, emitted)
             .await
         {
             Ok(()) | Err(RuntimeControl::Return(_)) | Err(RuntimeControl::Break) => Ok(()),
             Err(e) => Err(e),
-        }
+        };
+        COLLECT_EMITS_NS.fetch_add(_entry.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        COLLECT_EMITS_CALLS.fetch_add(1, Ordering::Relaxed);
+        out
     }
 
     async fn execute_block_collecting_emits_scoped(
