@@ -1,5 +1,5 @@
 // Smoke test for the relational `cache { }` directive (spec/trees-ryo.md).
-database { url: "rcache_smoke.db" }
+config database { driver: "sqlite", url: "rcache_smoke.db" }
 
 struct User {
   id: num,

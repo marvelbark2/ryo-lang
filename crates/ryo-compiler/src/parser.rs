@@ -228,7 +228,6 @@ impl Parser {
         let mut events = Vec::new();
         let mut interfaces = Vec::new();
         let mut clients = Vec::new();
-        let mut database: Option<DatabaseConfig> = None;
         let mut schedule: Option<ScheduleBlock> = None;
         let mut tests = Vec::new();
         let mut fixtures = Vec::new();
@@ -270,15 +269,24 @@ impl Parser {
                     functions.push(self.parse_fn_decl()?);
                     self.consume_opt_semi();
                 }
-                // Contextual `database { ... }` top-level block
                 TokenKind::KwSchedule => {
                     schedule = Some(self.parse_schedule_block()?);
                     self.consume_opt_semi();
                 }
+                // The legacy `database { url, max_connections }` directive is
+                // gone — ORM now reads its connection from `config database`.
+                // Detect the old syntax and emit a migration hint instead of
+                // a generic parse error.
                 TokenKind::Ident(s) if s == "database" => {
-                    self.next(); // consume "database"
-                    database = Some(self.parse_database_decl()?);
-                    self.consume_opt_semi();
+                    let span = self.peek().span;
+                    return Err(ParseError {
+                        span,
+                        message: "the top-level `database { url, max_connections }` directive \
+                                  has been removed. Use a `config database { driver: \"sqlite\", \
+                                  url: \"…\" }` block instead — the ORM now reads its connection \
+                                  from there (and supports postgres/mysql via the same path)."
+                            .into(),
+                    });
                 }
                 TokenKind::KwClient => {
                     clients.push(self.parse_client_decl()?);
@@ -391,7 +399,6 @@ impl Parser {
             server,
             servers,
             module_bindings: Vec::new(),
-            database,
             schedule,
             tests,
             fixtures,
@@ -1568,46 +1575,6 @@ impl Parser {
 
         self.expect(&TokenKind::RBrace, "Expected '}' to close cache block")?;
         Ok(cb)
-    }
-
-    /// Parse the top-level `database { url: expr [max_connections: expr] }` block.
-    fn parse_database_decl(&mut self) -> Result<DatabaseConfig, ParseError> {
-        let start = self.peek().span; // span of the "database" ident (already consumed by caller)
-        self.expect(&TokenKind::LBrace, "Expected '{' after 'database'")?;
-
-        let mut url_expr: Option<Expr> = None;
-        let mut max_connections_expr: Option<Expr> = None;
-
-        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            let (_, key) = self.expect_ident()?;
-            self.expect(
-                &TokenKind::Colon,
-                "Expected ':' after key in database block",
-            )?;
-            let val = self.parse_expr(0)?;
-            if key == "url" {
-                url_expr = Some(val);
-            } else if key == "max_connections" {
-                max_connections_expr = Some(val);
-            }
-            // pool and other keys are parsed but currently ignored at runtime
-            self.consume_opt_semi();
-        }
-
-        let end = self
-            .expect(&TokenKind::RBrace, "Expected '}' to close database block")?
-            .span;
-
-        let url_expr = url_expr.ok_or_else(|| ParseError {
-            span: start,
-            message: "database block is missing 'url' field".into(),
-        })?;
-
-        Ok(DatabaseConfig {
-            span: Span::join(start, end),
-            url_expr,
-            max_connections_expr,
-        })
     }
 
     // ── Generic config system ─────────────────────────────────────────────

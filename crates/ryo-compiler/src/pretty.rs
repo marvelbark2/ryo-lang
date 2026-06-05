@@ -59,9 +59,6 @@ impl<'a> Formatter<'a> {
             for (alias, fns) in &p.module_bindings {
                 this.line(format!("ModuleBinding {} {{ {} }}", alias, fns.join(", ")))?;
             }
-            if let Some(db) = &p.database {
-                this.database_config(db)?;
-            }
             if let Some(sched) = &p.schedule {
                 this.schedule_block(sched)?;
             }
@@ -169,19 +166,6 @@ impl<'a> Formatter<'a> {
                         this.with_indent(|this| this.expr(pipeline))?;
                     }
                 }
-            }
-            Ok(())
-        })
-    }
-
-    fn database_config(&mut self, db: &DatabaseConfig) -> fmt::Result {
-        self.line("DatabaseConfig")?;
-        self.with_indent(|this| {
-            this.line("URL")?;
-            this.with_indent(|this| this.expr(&db.url_expr))?;
-            if let Some(max) = &db.max_connections_expr {
-                this.line("MaxConnections")?;
-                this.with_indent(|this| this.expr(max))?;
             }
             Ok(())
         })

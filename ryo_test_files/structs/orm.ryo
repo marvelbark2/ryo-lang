@@ -1,6 +1,7 @@
 import { open } from "std/db/sqlite"
 
-database {
+config database {
+  driver: "sqlite"
   url: "counter.db"
 }
 

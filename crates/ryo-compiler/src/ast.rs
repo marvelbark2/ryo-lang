@@ -32,8 +32,6 @@ pub struct Program {
     pub servers: Vec<VirtualServerDecl>,
     /// Module-level imports: (alias, vec of fn_names exported by the module)
     pub module_bindings: Vec<(String, Vec<String>)>,
-    /// Optional top-level `database { url: "..." }` declaration.
-    pub database: Option<DatabaseConfig>,
     pub schedule: Option<ScheduleBlock>,
     /// Test declarations: `test "name" { ... }`
     pub tests: Vec<TestDecl>,
@@ -248,14 +246,6 @@ pub struct ModelBlock {
     pub relations: Vec<RelationDecl>,
     /// Optional relational-cache configuration (`cache { ... }`).
     pub cache: Option<CacheBlock>,
-}
-
-/// Top-level `database { url: "sqlite://..." }` declaration.
-#[derive(Debug, Clone)]
-pub struct DatabaseConfig {
-    pub span: Span,
-    pub url_expr: Expr,
-    pub max_connections_expr: Option<Expr>,
 }
 
 // ── Generic config system ─────────────────────────────────────────────────

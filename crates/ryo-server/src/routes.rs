@@ -483,7 +483,6 @@ mod tests {
             },
             servers: vec![],
             module_bindings: vec![],
-            database: None,
             schedule: None,
             tests: vec![],
             fixtures: vec![],

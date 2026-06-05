@@ -1,5 +1,12 @@
 // Smoke test for GraphQL-style fetch blocks (spec/trees-ryo.md §5).
-database { url: "fetch_smoke.db" max: 40 }
+// The legacy `database { url, max }` directive has been removed — the
+// ORM now reads its connection from `config database` (Stage A: sqlite
+// only; postgres/mysql land in Stage B).
+config database {
+  driver: "sqlite"
+  url: "fetch_smoke.db"
+  max_connections: 40
+}
 
 config cache {
   driver: "memory"

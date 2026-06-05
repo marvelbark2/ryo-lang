@@ -363,122 +363,172 @@ pub async fn serve(
         val
     });
 
-    // Initialize ORM: open the database connection and register all model structs.
-    if let Some(db_config) = &program.database {
-        let mut orm_exec = Executor::new_fast(funcs.clone(), flat_res.clone(), flat_call.clone());
-        orm_exec.define_module_bindings(&program.module_bindings);
-
-        let url_val = orm_exec
-            .eval_one_expr(&db_config.url_expr)
-            .await
-            .map_err(|e| format!("ORM: failed to eval database URL: {e}"))?;
-
-        let max_conns_val = if let Some(expr) = &db_config.max_connections_expr {
-            orm_exec
-                .eval_one_expr(expr)
-                .await
-                .map_err(|e| format!("ORM: failed to eval max_connections: {e}"))?
-        } else {
-            ryo_value::value::Value::number(10.0)
-        };
-
-        let db_val = ryo_builtins::call_builtin("__sqlite_open", &[url_val, max_conns_val])
-            .await
-            .ok_or("ORM: __sqlite_open returned None")?
-            .map_err(|e| format!("ORM: failed to open database: {e}"))?;
-
-        ryo_db::orm::set_connection(db_val);
-
-        // Register every struct that has a `model {}` block.
-        for s in &program.structs {
-            if let Some(model) = &s.model {
-                use ryo_compiler::ast::CacheTrack;
-                use ryo_compiler::ast::CacheWrite;
-                use ryo_compiler::ast::FieldDirective;
-                use ryo_compiler::ast::RelationKind;
-                use ryo_db::orm::{
-                    OrmCacheConfig, OrmModelMeta, OrmRelation, OrmRelationKind, OrmTrack,
-                    OrmWriteStrategy, schema_fingerprint,
-                };
-
-                let pk_field = model
-                    .field_meta
-                    .iter()
-                    .find(|(_, meta)| {
-                        meta.directives
-                            .iter()
-                            .any(|d| matches!(d, FieldDirective::PrimaryKey { .. }))
-                    })
-                    .map(|(k, _)| k.clone())
-                    .unwrap_or_else(|| "id".to_string());
-
-                let auto_incr = model
-                    .field_meta
-                    .get(&pk_field)
-                    .map(|meta| {
-                        meta.directives.iter().any(|d| {
-                            matches!(d, FieldDirective::PrimaryKey { auto_increment } if *auto_increment)
-                        })
-                    })
-                    .unwrap_or(false);
-
-                let relations: Vec<OrmRelation> = model
-                    .relations
-                    .iter()
-                    .map(|r| {
-                        let (kind, target, fk) = match &r.kind {
-                            RelationKind::HasMany { target, fk } => {
-                                (OrmRelationKind::HasMany, target.clone(), fk.clone())
-                            }
-                            RelationKind::BelongsTo { target, fk } => {
-                                (OrmRelationKind::BelongsTo, target.clone(), fk.clone())
-                            }
-                            RelationKind::HasOne { target, fk } => {
-                                (OrmRelationKind::HasOne, target.clone(), fk.clone())
-                            }
-                        };
-                        OrmRelation {
-                            field: r.field.clone(),
-                            kind,
-                            target,
-                            fk,
-                        }
-                    })
-                    .collect();
-
-                let fields_vec: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
-
-                // Detect an optimistic-version column (a field named `version`).
-                let version_field = fields_vec.iter().find(|f| f.as_str() == "version").cloned();
-
-                // Translate the `cache { }` block into runtime cache config.
-                let cache = model.cache.as_ref().map(|cb| OrmCacheConfig {
-                    ttl_ms: cb.ttl_ms,
-                    write: match cb.write {
-                        CacheWrite::Refresh => OrmWriteStrategy::Refresh,
-                        CacheWrite::Evict => OrmWriteStrategy::Evict,
-                    },
-                    schema_fp: schema_fingerprint(&fields_vec, &relations),
-                    track: match cb.track {
-                        CacheTrack::Auto => OrmTrack::Auto,
-                        CacheTrack::Hook => OrmTrack::Hook,
-                        CacheTrack::Trigger => OrmTrack::Trigger,
-                        CacheTrack::Off => OrmTrack::Off,
-                    },
-                });
-
-                ryo_db::orm::register_model(
-                    s.name.clone(),
-                    OrmModelMeta {
-                        table: model.table.clone(),
-                        primary_key: pk_field,
-                        auto_increment_pk: auto_incr,
-                        fields: fields_vec,
-                        relations,
-                        cache,
-                        version_field,
-                    },
+    // ── Register all config services into the central config registry ──
+    // Runs BEFORE ORM init so the ORM can look up its database connection
+    // from `config database`. (Previously this block lived below mail
+    // setup; moved here when the standalone `database { url, max }`
+    // directive was removed in favour of `config database { driver, url }`.)
+    ryo_value::config_registry::clear(); // reset between runs
+    for cfg in &program.configs {
+        match ryo_value::config_registry::build_from_decl(cfg) {
+            Ok(svc) => {
+                if options.verbose {
+                    eprintln!(
+                        "[config] Registered {} '{}' (test_only={})",
+                        svc.kind, svc.name, svc.test_only
+                    );
+                }
+                ryo_value::config_registry::register(svc);
+            }
+            Err(e) => {
+                eprintln!(
+                    "[config] FATAL: failed to boot config {} '{}': {}",
+                    cfg.kind,
+                    cfg.name.as_deref().unwrap_or("default"),
+                    e
                 );
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // ── Register every struct with a `model {}` block ──
+    // Unconditional: a program may declare models without a database (the
+    // first ORM call will surface a friendly runtime error). The earlier
+    // gate on `program.database` would silently skip registration.
+    for s in &program.structs {
+        if let Some(model) = &s.model {
+            use ryo_compiler::ast::CacheTrack;
+            use ryo_compiler::ast::CacheWrite;
+            use ryo_compiler::ast::FieldDirective;
+            use ryo_compiler::ast::RelationKind;
+            use ryo_db::orm::{
+                OrmCacheConfig, OrmModelMeta, OrmRelation, OrmRelationKind, OrmTrack,
+                OrmWriteStrategy, schema_fingerprint,
+            };
+
+            let pk_field = model
+                .field_meta
+                .iter()
+                .find(|(_, meta)| {
+                    meta.directives
+                        .iter()
+                        .any(|d| matches!(d, FieldDirective::PrimaryKey { .. }))
+                })
+                .map(|(k, _)| k.clone())
+                .unwrap_or_else(|| "id".to_string());
+
+            let auto_incr = model
+                .field_meta
+                .get(&pk_field)
+                .map(|meta| {
+                    meta.directives.iter().any(|d| {
+                        matches!(d, FieldDirective::PrimaryKey { auto_increment } if *auto_increment)
+                    })
+                })
+                .unwrap_or(false);
+
+            let relations: Vec<OrmRelation> = model
+                .relations
+                .iter()
+                .map(|r| {
+                    let (kind, target, fk) = match &r.kind {
+                        RelationKind::HasMany { target, fk } => {
+                            (OrmRelationKind::HasMany, target.clone(), fk.clone())
+                        }
+                        RelationKind::BelongsTo { target, fk } => {
+                            (OrmRelationKind::BelongsTo, target.clone(), fk.clone())
+                        }
+                        RelationKind::HasOne { target, fk } => {
+                            (OrmRelationKind::HasOne, target.clone(), fk.clone())
+                        }
+                    };
+                    OrmRelation {
+                        field: r.field.clone(),
+                        kind,
+                        target,
+                        fk,
+                    }
+                })
+                .collect();
+
+            let fields_vec: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
+
+            // Detect an optimistic-version column (a field named `version`).
+            let version_field = fields_vec.iter().find(|f| f.as_str() == "version").cloned();
+
+            // Translate the `cache { }` block into runtime cache config.
+            let cache = model.cache.as_ref().map(|cb| OrmCacheConfig {
+                ttl_ms: cb.ttl_ms,
+                write: match cb.write {
+                    CacheWrite::Refresh => OrmWriteStrategy::Refresh,
+                    CacheWrite::Evict => OrmWriteStrategy::Evict,
+                },
+                schema_fp: schema_fingerprint(&fields_vec, &relations),
+                track: match cb.track {
+                    CacheTrack::Auto => OrmTrack::Auto,
+                    CacheTrack::Hook => OrmTrack::Hook,
+                    CacheTrack::Trigger => OrmTrack::Trigger,
+                    CacheTrack::Off => OrmTrack::Off,
+                },
+            });
+
+            ryo_db::orm::register_model(
+                s.name.clone(),
+                OrmModelMeta {
+                    table: model.table.clone(),
+                    primary_key: pk_field,
+                    auto_increment_pk: auto_incr,
+                    fields: fields_vec,
+                    relations,
+                    cache,
+                    version_field,
+                },
+            );
+        }
+    }
+
+    // ── Open the ORM's runtime sqlite connection from `config database` ──
+    // Stage A of the multi-driver migration: ORM dispatch still goes through
+    // the sqlite path internally, so we only wire the connection when the
+    // default config database is sqlite. For postgres/mysql, the registry
+    // entry is kept (so `database.query(...)` works as before) but ORM calls
+    // will surface the "ORM only supports sqlite for now" message via the
+    // existing missing-connection error in `orm_builtins`.
+    if let Some(svc) = ryo_value::config_registry::get("database", "default") {
+        match svc.driver() {
+            Some("sqlite") => {
+                let url = svc
+                    .get_str("url")
+                    .or_else(|| svc.get_str("path"))
+                    .unwrap_or(":memory:");
+                let max_conns = svc.get_num("max_connections").unwrap_or(10.0);
+                let db_val = ryo_builtins::call_builtin(
+                    "__sqlite_open",
+                    &[
+                        ryo_value::value::Value::str(url),
+                        ryo_value::value::Value::number(max_conns),
+                    ],
+                )
+                .await
+                .ok_or("ORM: __sqlite_open returned None")?
+                .map_err(|e| format!("ORM: failed to open database: {e}"))?;
+                ryo_db::orm::set_connection(db_val);
+            }
+            Some(other) => {
+                if options.verbose {
+                    eprintln!(
+                        "[ryo] ORM: config database driver '{other}' is not yet a supported ORM \
+                         backend (Stage A is sqlite-only). `database.query(...)` still works; \
+                         ORM calls on registered models will error until Stage B."
+                    );
+                }
+            }
+            None => {
+                eprintln!(
+                    "[config] FATAL: `config database` default is missing the `driver` field"
+                );
+                std::process::exit(1);
             }
         }
     }
@@ -542,33 +592,6 @@ pub async fn serve(
                 &eval_bool,
             );
             ryo_mail::register(mail_cfg);
-        }
-    }
-
-    // ── Register all config services into the central config registry ──
-    // This evaluates config declarations at boot time, resolving env()/secret()
-    // and making config services available at runtime.
-    ryo_value::config_registry::clear(); // reset between runs
-    for cfg in &program.configs {
-        match ryo_value::config_registry::build_from_decl(cfg) {
-            Ok(svc) => {
-                if options.verbose {
-                    eprintln!(
-                        "[config] Registered {} '{}' (test_only={})",
-                        svc.kind, svc.name, svc.test_only
-                    );
-                }
-                ryo_value::config_registry::register(svc);
-            }
-            Err(e) => {
-                eprintln!(
-                    "[config] FATAL: failed to boot config {} '{}': {}",
-                    cfg.kind,
-                    cfg.name.as_deref().unwrap_or("default"),
-                    e
-                );
-                std::process::exit(1);
-            }
         }
     }
 
