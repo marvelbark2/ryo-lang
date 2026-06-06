@@ -488,13 +488,14 @@ pub async fn serve(
         }
     }
 
-    // ── Open the ORM's runtime sqlite connection from `config database` ──
-    // Stage A of the multi-driver migration: ORM dispatch still goes through
-    // the sqlite path internally, so we only wire the connection when the
-    // default config database is sqlite. For postgres/mysql, the registry
-    // entry is kept (so `database.query(...)` works as before) but ORM calls
-    // will surface the "ORM only supports sqlite for now" message via the
-    // existing missing-connection error in `orm_builtins`.
+    // ── Open the ORM's sqlite connection (other drivers go through the
+    // registry directly at dispatch time) ──
+    // For sqlite the ORM keeps using `__sqlite_open` + the per-conn
+    // `orm::get_connection()` Value so the existing fast-path stmt cache
+    // stays warm. Postgres and mysql don't need an eager open here — the
+    // ORM resolves the ConfigService from the registry per call and
+    // dispatches into `ryo_db::{postgres,mysql}::config_*`. Driver routing
+    // lives in `orm_builtins::current_orm_driver`.
     if let Some(svc) = ryo_value::config_registry::get("database", "default") {
         match svc.driver() {
             Some("sqlite") => {
@@ -515,14 +516,16 @@ pub async fn serve(
                 .map_err(|e| format!("ORM: failed to open database: {e}"))?;
                 ryo_db::orm::set_connection(db_val);
             }
+            Some("postgres" | "mysql") => {
+                // Nothing to do — ORM dispatch resolves the ConfigService
+                // on demand. `database.query(...)` shares the same path.
+            }
             Some(other) => {
-                if options.verbose {
-                    eprintln!(
-                        "[ryo] ORM: config database driver '{other}' is not yet a supported ORM \
-                         backend (Stage A is sqlite-only). `database.query(...)` still works; \
-                         ORM calls on registered models will error until Stage B."
-                    );
-                }
+                eprintln!(
+                    "[config] FATAL: `config database` driver '{other}' is not supported by the \
+                     ORM (sqlite | postgres | mysql)"
+                );
+                std::process::exit(1);
             }
             None => {
                 eprintln!(

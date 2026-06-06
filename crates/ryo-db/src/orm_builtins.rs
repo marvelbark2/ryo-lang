@@ -28,10 +28,102 @@ thread_local! {
 
 // ── Internal helpers ──────────────────────────────────────────
 
-/// Run an arbitrary SQL query that modifies data. Returns `{ changes, last_id }`.
+/// Which driver the default `config database` resolves to. Computed per
+/// dispatch so a hot-reload that swaps the registry takes effect; lookups
+/// are HashMap-cheap (config_registry::get is a single hash + clone).
+enum OrmDriver {
+    Sqlite,
+    Postgres(ryo_value::config_registry::ConfigService),
+    Mysql(ryo_value::config_registry::ConfigService),
+}
+
+fn current_orm_driver() -> Result<OrmDriver, String> {
+    let svc = ryo_value::config_registry::get("database", "default").ok_or_else(|| {
+        "ORM: no `config database` declared. Add `config database { driver: \"…\", url: \"…\" }`."
+            .to_string()
+    })?;
+    match svc.driver() {
+        Some("sqlite") => Ok(OrmDriver::Sqlite),
+        Some("postgres") => Ok(OrmDriver::Postgres(svc)),
+        Some("mysql") => Ok(OrmDriver::Mysql(svc)),
+        Some(d) => Err(format!(
+            "ORM: unsupported `config database` driver '{d}' (use sqlite/postgres/mysql)"
+        )),
+        None => Err("ORM: `config database` is missing the `driver` field".into()),
+    }
+}
+
+/// Build a `{ changes, last_id }` map matching the shape `__sqlite_run`
+/// returns natively. Used by the postgres/mysql paths so callers see one
+/// shape regardless of driver.
+fn make_run_result_map(changes: f64, last_id: Value) -> Value {
+    let mut map = RyoMap::with_capacity(2);
+    map.insert_new(Arc::<str>::from("changes"), Value::number(changes));
+    map.insert_new(Arc::<str>::from("last_id"), last_id);
+    Value::map(map)
+}
+
+/// Run an arbitrary SQL query that modifies data. Returns `{ changes,
+/// last_id }`. `last_id` is `null` on postgres/mysql unless the caller
+/// uses [`orm_run_with_returning`] for INSERT-into-autoinc; sqlite always
+/// has it (via `__sqlite_run`).
 async fn orm_run(sql_str: &str, params: &[Value]) -> Result<Value, String> {
+    match current_orm_driver()? {
+        OrmDriver::Sqlite => orm_run_sqlite(sql_str, params).await,
+        OrmDriver::Postgres(svc) => {
+            let out = crate::postgres::config_execute(&svc, sql_str, params).await?;
+            let changes = out.as_number().unwrap_or(0.0);
+            Ok(make_run_result_map(changes, Value::null()))
+        }
+        OrmDriver::Mysql(svc) => {
+            let out = crate::mysql::config_execute(&svc, sql_str, params).await?;
+            let changes = out.as_number().unwrap_or(0.0);
+            // TODO(stage-B+): SELECT LAST_INSERT_ID() on the same connection
+            // for autoinc INSERTs, like postgres uses RETURNING.
+            Ok(make_run_result_map(changes, Value::null()))
+        }
+    }
+}
+
+/// Postgres-only: INSERT with `RETURNING <pk>` so `last_id` is the just-
+/// generated autoinc PK. Falls back to the regular `orm_run` shape for
+/// other drivers (sqlite already populates last_id from `__sqlite_run`;
+/// mysql will when LAST_INSERT_ID support lands).
+async fn orm_run_with_returning(
+    sql_str: &str,
+    params: &[Value],
+    returning_col: &str,
+) -> Result<Value, String> {
+    match current_orm_driver()? {
+        OrmDriver::Sqlite => orm_run_sqlite(sql_str, params).await,
+        OrmDriver::Postgres(svc) => {
+            // Wire-level INSERT … RETURNING pk: one round trip, no
+            // separate currval/SELECT call. tokio-postgres parses the
+            // returned row through the same RowParser as a normal query.
+            let returning_sql = format!("{} RETURNING {}", sql_str, returning_col);
+            let rows = crate::postgres::config_query(&svc, &returning_sql, params).await?;
+            let last_id = rows
+                .as_list()
+                .and_then(|l| l.first().cloned())
+                .and_then(|row| {
+                    row.as_map()
+                        .and_then(|m| m.get(returning_col).cloned())
+                })
+                .unwrap_or_else(Value::null);
+            Ok(make_run_result_map(1.0, last_id))
+        }
+        OrmDriver::Mysql(svc) => {
+            let out = crate::mysql::config_execute(&svc, sql_str, params).await?;
+            let changes = out.as_number().unwrap_or(0.0);
+            Ok(make_run_result_map(changes, Value::null()))
+        }
+    }
+}
+
+async fn orm_run_sqlite(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     let db = orm::get_connection().ok_or_else(|| {
-        "ORM: database connection not set. Did you declare a `database {}` block?".to_string()
+        "ORM: sqlite connection not initialised — server startup failed to open the database"
+            .to_string()
     })?;
     let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
@@ -42,7 +134,15 @@ async fn orm_run(sql_str: &str, params: &[Value]) -> Result<Value, String> {
 
 /// Run a SELECT that returns the first row as a map, or `null`.
 async fn orm_get(sql_str: &str, params: &[Value]) -> Result<Value, String> {
-    let db = orm::get_connection().ok_or_else(|| "ORM: database connection not set".to_string())?;
+    match current_orm_driver()? {
+        OrmDriver::Sqlite => orm_get_sqlite(sql_str, params).await,
+        OrmDriver::Postgres(svc) => crate::postgres::config_query_one(&svc, sql_str, params).await,
+        OrmDriver::Mysql(svc) => crate::mysql::config_query_one(&svc, sql_str, params).await,
+    }
+}
+
+async fn orm_get_sqlite(sql_str: &str, params: &[Value]) -> Result<Value, String> {
+    let db = orm::get_connection().ok_or_else(|| "ORM: sqlite connection not initialised".to_string())?;
     let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
     sqlite_builtins::call("__sqlite_get", &[stmt, param_list])
@@ -52,7 +152,15 @@ async fn orm_get(sql_str: &str, params: &[Value]) -> Result<Value, String> {
 
 /// Run a SELECT that returns all rows as a list.
 async fn orm_all(sql_str: &str, params: &[Value]) -> Result<Value, String> {
-    let db = orm::get_connection().ok_or_else(|| "ORM: database connection not set".to_string())?;
+    match current_orm_driver()? {
+        OrmDriver::Sqlite => orm_all_sqlite(sql_str, params).await,
+        OrmDriver::Postgres(svc) => crate::postgres::config_query(&svc, sql_str, params).await,
+        OrmDriver::Mysql(svc) => crate::mysql::config_query(&svc, sql_str, params).await,
+    }
+}
+
+async fn orm_all_sqlite(sql_str: &str, params: &[Value]) -> Result<Value, String> {
+    let db = orm::get_connection().ok_or_else(|| "ORM: sqlite connection not initialised".to_string())?;
     let stmt = prepare_stmt_cached(&db, sql_str).await?;
     let param_list = make_param_list(params);
     sqlite_builtins::call("__sqlite_all", &[stmt, param_list])
@@ -364,11 +472,21 @@ async fn orm_save(args: &[Value]) -> Result<Value, String> {
             .collect();
 
         let (sql_str, params) = sql::build_insert(&meta, &field_pairs);
-        let result = orm_run(&sql_str, &params).await?;
+        // For autoinc PKs on postgres, the only way to get the just-
+        // inserted id back is `INSERT … RETURNING <pk>` (no per-connection
+        // currval like mysql). Sqlite still goes through `__sqlite_run`
+        // which fills `last_id` natively; mysql currently returns null
+        // (LAST_INSERT_ID round-trip is a Stage B+ follow-up).
+        let result = if meta.auto_increment_pk {
+            orm_run_with_returning(&sql_str, &params, &meta.primary_key).await?
+        } else {
+            orm_run(&sql_str, &params).await?
+        };
 
         if meta.auto_increment_pk
             && let Some(map) = result.as_map()
             && let Some(last_id) = map.get("last_id").cloned()
+            && !last_id.is_null()
         {
             drop(map);
             inst.fields.lock().unwrap().insert(pk_key.clone(), last_id);
