@@ -1,0 +1,53 @@
+// Postgres ORM smoke test — exercises driver-dispatched select/find/all
+// + autoinc INSERT via RETURNING. Targets the `users_bun_bench` table
+// seeded earlier (id SERIAL, first_name/last_name/email/dob TEXT).
+
+config database {
+  driver: "postgres"
+  url: "postgres://benchmarkdbuser:benchmarkdbpass@localhost:5432/hello_world"
+}
+
+struct UserB {
+  id: num,
+  first_name: str,
+  last_name: str,
+  email: str,
+  dob: str
+
+  model {
+    table "users_bun_bench"
+    id => primary_key auto_increment
+  }
+}
+
+server {
+  // SELECT all (truncated by .first()). Exercises orm_all -> config_query.
+  get "/all" {
+    let rows = UserB.query().limit(5).all() {
+      id
+      first_name
+      email
+    }
+    return json(rows)
+  }
+
+  // SELECT one by pk. Exercises orm_get -> config_query_one.
+  get "/find/{id}" {
+    let u = UserB.find(to_number(id))
+    return json(u)
+  }
+
+  // INSERT + RETURNING. Exercises orm_run_with_returning.
+  // Returns the saved struct so we can see if its `id` got back-filled.
+  get "/insert" {
+    let u = UserB {
+      id: null,
+      first_name: "stage-b",
+      last_name: "smoke",
+      email: "stageb@example.com",
+      dob: "2026-06-06"
+    }
+    u.save()!
+    return json(u)
+  }
+}
