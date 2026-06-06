@@ -63,6 +63,37 @@ fn make_run_result_map(changes: f64, last_id: Value) -> Value {
     Value::map(map)
 }
 
+/// Rewrite sqlite/mysql-style `?` placeholders into postgres `$N` form,
+/// preserving any `?` that appears inside a single-quoted literal or a
+/// double-quoted identifier. The ORM SQL builder always emits `?`
+/// (`orm/sql.rs`), so the conversion is done once at dispatch time
+/// rather than wired into every `build_*` helper.
+fn translate_placeholders_for_postgres(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len() + 8);
+    let mut counter = 1u32;
+    let mut in_string = false;
+    let mut in_ident = false;
+    for c in sql.chars() {
+        match c {
+            '\'' if !in_ident => {
+                in_string = !in_string;
+                out.push(c);
+            }
+            '"' if !in_string => {
+                in_ident = !in_ident;
+                out.push(c);
+            }
+            '?' if !in_string && !in_ident => {
+                out.push('$');
+                out.push_str(&counter.to_string());
+                counter += 1;
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Run an arbitrary SQL query that modifies data. Returns `{ changes,
 /// last_id }`. `last_id` is `null` on postgres/mysql unless the caller
 /// uses [`orm_run_with_returning`] for INSERT-into-autoinc; sqlite always
@@ -71,7 +102,8 @@ async fn orm_run(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     match current_orm_driver()? {
         OrmDriver::Sqlite => orm_run_sqlite(sql_str, params).await,
         OrmDriver::Postgres(svc) => {
-            let out = crate::postgres::config_execute(&svc, sql_str, params).await?;
+            let pg_sql = translate_placeholders_for_postgres(sql_str);
+            let out = crate::postgres::config_execute(&svc, &pg_sql, params).await?;
             let changes = out.as_number().unwrap_or(0.0);
             Ok(make_run_result_map(changes, Value::null()))
         }
@@ -100,7 +132,8 @@ async fn orm_run_with_returning(
             // Wire-level INSERT … RETURNING pk: one round trip, no
             // separate currval/SELECT call. tokio-postgres parses the
             // returned row through the same RowParser as a normal query.
-            let returning_sql = format!("{} RETURNING {}", sql_str, returning_col);
+            let pg_sql = translate_placeholders_for_postgres(sql_str);
+            let returning_sql = format!("{} RETURNING {}", pg_sql, returning_col);
             let rows = crate::postgres::config_query(&svc, &returning_sql, params).await?;
             let last_id = rows
                 .as_list()
@@ -136,7 +169,10 @@ async fn orm_run_sqlite(sql_str: &str, params: &[Value]) -> Result<Value, String
 async fn orm_get(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     match current_orm_driver()? {
         OrmDriver::Sqlite => orm_get_sqlite(sql_str, params).await,
-        OrmDriver::Postgres(svc) => crate::postgres::config_query_one(&svc, sql_str, params).await,
+        OrmDriver::Postgres(svc) => {
+            let pg_sql = translate_placeholders_for_postgres(sql_str);
+            crate::postgres::config_query_one(&svc, &pg_sql, params).await
+        }
         OrmDriver::Mysql(svc) => crate::mysql::config_query_one(&svc, sql_str, params).await,
     }
 }
@@ -154,7 +190,10 @@ async fn orm_get_sqlite(sql_str: &str, params: &[Value]) -> Result<Value, String
 async fn orm_all(sql_str: &str, params: &[Value]) -> Result<Value, String> {
     match current_orm_driver()? {
         OrmDriver::Sqlite => orm_all_sqlite(sql_str, params).await,
-        OrmDriver::Postgres(svc) => crate::postgres::config_query(&svc, sql_str, params).await,
+        OrmDriver::Postgres(svc) => {
+            let pg_sql = translate_placeholders_for_postgres(sql_str);
+            crate::postgres::config_query(&svc, &pg_sql, params).await
+        }
         OrmDriver::Mysql(svc) => crate::mysql::config_query(&svc, sql_str, params).await,
     }
 }
