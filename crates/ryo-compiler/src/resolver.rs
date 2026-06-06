@@ -1729,9 +1729,14 @@ impl Resolver {
                     ExprKind::Ident(name) => {
                         jit_blocked.contains(name) || Self::is_jit_blocked_builtin_ident(name)
                     }
-                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => Self::member_path(callee)
-                        .map(|p| Self::is_throwable_io_method_call(&p))
-                        .unwrap_or(false),
+                    ExprKind::Member(_, _) | ExprKind::OptMember(_, _) => {
+                        Self::member_path(callee)
+                            .map(|p| {
+                                Self::is_throwable_io_method_call(&p)
+                                    || Self::is_orm_method_call(&p)
+                            })
+                            .unwrap_or(false)
+                    }
                     _ => false,
                 };
                 callee_blocks_jit
@@ -1982,6 +1987,40 @@ impl Resolver {
         } else {
             None
         }
+    }
+
+    /// JIT-only check for ORM method calls. Returns true when the method
+    /// is one the runtime auto-dispatches to an ORM builtin (`__orm_*`),
+    /// regardless of the receiver: the resolver doesn't carry enough type
+    /// info to know whether an identifier names a model. The cost of a
+    /// false positive is bounded (a list's own `.find()` stays
+    /// interpreted), but the bug we prevent — JIT `block_on` deadlocking
+    /// on the async `await` inside `orm_save`/`orm_get`/etc., per
+    /// `[[project_jit_db_blockon]]` — is a hard hang.
+    ///
+    /// Kept separate from `is_throwable_io_method_call` so we don't also
+    /// demand `catch(err) => ...` on every ORM call site; throwability
+    /// for ORM is handled by the existing `Fetch` + struct dispatch.
+    fn is_orm_method_call(path: &[String]) -> bool {
+        if path.len() < 2 {
+            return false;
+        }
+        let method = path[path.len() - 1].as_str();
+        // Class methods (`Order.find`, `User.all`, `Order.query`, …) and
+        // instance methods (`u.save`, `u.reload`, `u.delete`). See
+        // `crates/ryo-runtime/src/exec/service.rs:67-119` for the dispatch.
+        matches!(
+            method,
+            "save"
+                | "save_many"
+                | "saveMany"
+                | "reload"
+                | "delete"
+                | "find"
+                | "all"
+                | "exists"
+                | "query"
+        )
     }
 
     fn is_throwable_io_method_call(path: &[String]) -> bool {
