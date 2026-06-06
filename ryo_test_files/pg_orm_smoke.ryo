@@ -39,7 +39,11 @@ server {
 
   // INSERT + RETURNING. Exercises orm_run_with_returning.
   // Returns the saved struct so we can see if its `id` got back-filled.
+  // The `print()` blocks JIT for this route — JIT+DB.block_on deadlocks
+  // per [[project_jit_db_blockon]], so any DB-touching route should stay
+  // on the interpreter until the JIT learns to dispatch async DB calls.
   get "/insert" {
+    print("[/insert] inserting…")
     let u = UserB {
       id: null,
       first_name: "stage-b",
@@ -48,6 +52,7 @@ server {
       dob: "2026-06-06"
     }
     u.save()!
+    print($"[/insert] saved id={u.id}")
     return json(u)
   }
 }
