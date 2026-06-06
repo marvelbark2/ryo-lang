@@ -4624,6 +4624,25 @@ fn is_simple_expr(e: &Expr, db_ns: &HashSet<String>) -> bool {
     }
 }
 
+/// Recognise the ORM-dispatched method names that the runtime auto-routes
+/// into `__orm_*` builtins. See
+/// `crates/ryo-runtime/src/exec/service.rs:67-119` for the dispatch.
+/// Class methods come from `Model.X`, instance methods from `inst.X`.
+fn is_orm_method_name(method: &str) -> bool {
+    matches!(
+        method,
+        "save"
+            | "save_many"
+            | "saveMany"
+            | "reload"
+            | "delete"
+            | "find"
+            | "all"
+            | "exists"
+            | "query"
+    )
+}
+
 fn is_config_call_pattern(kind: &ExprKind) -> bool {
     match kind {
         ExprKind::Member(obj, _) => match &obj.kind {
@@ -4687,6 +4706,29 @@ fn can_jit_expr(kind: &ExprKind) -> bool {
         ExprKind::Str(_) => true,
         ExprKind::InterpolatedStr(parts) => parts.iter().all(|p| can_jit_expr(&p.kind)),
         ExprKind::Call(callee, args) => {
+            // Reject ORM auto-dispatched class/instance methods
+            // (`Order.find`, `u.save`, …). The runtime routes those to
+            // async `__orm_*` builtins; the JIT trampoline can't drive
+            // them without `block_on`, which deadlocks on the
+            // current-thread runtime (see `[[project_jit_db_blockon]]`).
+            // The same method names on the runtime namespaces
+            // (`database.query`, `database.execute`, …) are handled by
+            // the existing config-call / async-DB compile paths, so we
+            // only bail when the receiver isn't one of those.
+            if let ExprKind::Member(receiver, method) | ExprKind::OptMember(receiver, method) =
+                &callee.kind
+            {
+                let on_runtime_ns = match &receiver.kind {
+                    ExprKind::Ident(ns) => is_runtime_global_namespace(ns),
+                    ExprKind::Member(inner, _) => {
+                        matches!(&inner.kind, ExprKind::Ident(ns) if is_runtime_global_namespace(ns))
+                    }
+                    _ => false,
+                };
+                if !on_runtime_ns && is_orm_method_name(method) {
+                    return false;
+                }
+            }
             let callee_ok = if is_config_call_pattern(&callee.kind) {
                 true
             } else {
