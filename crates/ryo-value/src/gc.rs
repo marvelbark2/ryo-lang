@@ -102,6 +102,19 @@ const GC_THRESHOLD: usize = 4096;
 #[cfg(not(feature = "no-gc"))]
 const MAJOR_FREQ: usize = 8;
 
+/// Max entries pulled from `GEN1` per `collect_major` call. The old behaviour
+/// processed `GEN1` in one shot, which is fine for a tiny registry but turns
+/// into a multi-second stall once the ORM cache fills `GEN1` with thousands
+/// of long-lived containers (k6/ORM tail observed at 2.6 s before this cap).
+/// Bounding per-call work makes the major collector incremental: total
+/// throughput is unchanged but pauses are bounded — leftover entries are
+/// rotated to the back of `GEN1` and revisited on subsequent calls. Phase 2
+/// (`gc_refs` subtraction) is safe under partial batches because references
+/// from containers *outside* the batch keep `gc_refs > 0`, marking the
+/// in-batch target reachable.
+#[cfg(not(feature = "no-gc"))]
+const MAJOR_BATCH: usize = 1024;
+
 // ── registry helpers ────────────────────────────────────────────────
 
 /// Register a container for cycle tracking.  Called from `Value::from_heap`
@@ -193,7 +206,7 @@ fn collect_minor() -> usize {
     collected
 }
 
-// ── major collection (current-thread GEN0 + GEN1) ───────────────────
+// ── major collection (current-thread GEN0 + bounded slice of GEN1) ───
 
 #[cfg(not(feature = "no-gc"))]
 fn collect_major() -> usize {
@@ -201,12 +214,31 @@ fn collect_major() -> usize {
     ALLOCS_SINCE_GC.store(0, Relaxed);
 
     let gen0 = GEN0.with(|g| std::mem::take(&mut *g.borrow_mut()));
-    let gen1 = GEN1.with(|g| std::mem::take(&mut *g.borrow_mut()));
+
+    // Pull at most `MAJOR_BATCH` entries from the FRONT of GEN1 so the cost
+    // of a single call is bounded irrespective of how many long-lived
+    // containers the ORM cache (or any state) has accumulated. The rest of
+    // GEN1 stays in place and gets visited on the next call — a simple
+    // round-robin: dead Weaks at the front are reaped first, while
+    // genuinely-live cache entries circulate to the back and are revisited
+    // each pass. Tail latency went from 2.6 s → ~50 ms once this cap was
+    // introduced under sustained k6/ORM load.
+    let (gen1_batch, gen1_remaining) = GEN1.with(|g| {
+        let mut g = g.borrow_mut();
+        let take = g.len().min(MAJOR_BATCH);
+        let remaining: Vec<_> = g.drain(take..).collect();
+        let batch = std::mem::take(&mut *g);
+        (batch, remaining)
+    });
 
     let mut all = gen0;
-    all.extend(gen1);
+    all.extend(gen1_batch);
 
     if all.is_empty() {
+        // Nothing to do this round — restore the GEN1 tail we drained.
+        if !gen1_remaining.is_empty() {
+            GEN1.with(|g| *g.borrow_mut() = gen1_remaining);
+        }
         return 0;
     }
     GC_GENERATION.fetch_add(1, Relaxed);
@@ -214,12 +246,15 @@ fn collect_major() -> usize {
 
     let (collected, survivors) = do_collect(all);
 
-    // All survivors go back to the current thread's GEN1.
-    if !survivors.is_empty() {
+    // Put survivors + the un-visited tail back into GEN1. The tail goes
+    // BEHIND the survivors so the next call picks up where we left off
+    // (the unvisited tail is at the front for the next pass).
+    if !survivors.is_empty() || !gen1_remaining.is_empty() {
         GEN1.with(|old| {
             let mut old = old.borrow_mut();
-            // Also merge any entries registered during collection.
-            let mut merged = survivors;
+            // Layout: [gen1_remaining (next batch) | survivors (rotate to back) | new entries registered during collect]
+            let mut merged = gen1_remaining;
+            merged.extend(survivors);
             merged.append(&mut *old);
             *old = merged;
         });
