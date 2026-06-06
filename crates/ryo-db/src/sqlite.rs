@@ -225,15 +225,26 @@ pub async fn call(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
 
 /// Run a blocking closure on Tokio's blocking threadpool when available,
 /// otherwise execute synchronously (e.g. during tests without a Tokio runtime).
+///
+/// `DrainGcOnDrop` wraps `f` so the GEN0/GEN1 `Weak`s registered by every
+/// `Value::map(row_to_map(...))` get swept on the SAME blocking thread that
+/// allocated them. Without it, the dispatch-end `collect_if_needed` on the
+/// tokio worker only sees the worker's empty registry, the blocking-pool
+/// thread's grows unbounded across requests, and RSS pins (multi-GB after a
+/// few seconds of `/users/{id}`-style ORM load with cached selects).
+/// See `ryo_value::gc::DrainGcOnDrop` doc + `[[project_gc_drive_sites]]`.
 async fn run_blocking<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce() -> Result<R, String> + Send + 'static,
     R: Send + 'static,
 {
     match tokio::runtime::Handle::try_current() {
-        Ok(_) => tokio::task::spawn_blocking(f)
-            .await
-            .map_err(|e| format!("Task join error: {}", e))?,
+        Ok(_) => tokio::task::spawn_blocking(move || {
+            let _drain = ryo_value::gc::DrainGcOnDrop;
+            f()
+        })
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?,
         Err(_) => f(),
     }
 }
