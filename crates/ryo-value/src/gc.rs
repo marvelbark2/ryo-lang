@@ -112,8 +112,34 @@ const MAJOR_FREQ: usize = 8;
 /// (`gc_refs` subtraction) is safe under partial batches because references
 /// from containers *outside* the batch keep `gc_refs > 0`, marking the
 /// in-batch target reachable.
+///
+/// Override with `RYO_GC_MAJOR_BATCH` if you want to dial pause time. Lower
+/// → tighter max latency at the cost of more frequent partial sweeps;
+/// higher → fewer sweeps but each one is more expensive.
+///
+/// Default 256 picked by sweep against fetch_smoke.ryo (50 VUs × 10 s,
+/// /users/{id} with deep ORM relations). Compared to the original 1024:
+///
+/// | batch | req/s | p95   | p99   | max    |
+/// |-------|------:|------:|------:|-------:|
+/// | 1024  | 5189  | 24.7  | 63.4  | 177.9  |
+/// | 256   | 6261  | 10.0  | 13.7  |  31.4  |
+/// |   64  | 5862  | 12.0  | 20.6  | 258.0  |
+///
+/// 256 wins on every metric — bigger batches stall, smaller batches lose
+/// to per-collect setup. Below ~64 the rotation overhead dominates.
 #[cfg(not(feature = "no-gc"))]
-const MAJOR_BATCH: usize = 1024;
+fn major_batch() -> usize {
+    use std::sync::OnceLock;
+    static CACHED: OnceLock<usize> = OnceLock::new();
+    *CACHED.get_or_init(|| {
+        std::env::var("RYO_GC_MAJOR_BATCH")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(256)
+    })
+}
 
 // ── registry helpers ────────────────────────────────────────────────
 
@@ -215,17 +241,18 @@ fn collect_major() -> usize {
 
     let gen0 = GEN0.with(|g| std::mem::take(&mut *g.borrow_mut()));
 
-    // Pull at most `MAJOR_BATCH` entries from the FRONT of GEN1 so the cost
-    // of a single call is bounded irrespective of how many long-lived
+    // Pull at most `major_batch()` entries from the FRONT of GEN1 so the
+    // cost of a single call is bounded irrespective of how many long-lived
     // containers the ORM cache (or any state) has accumulated. The rest of
     // GEN1 stays in place and gets visited on the next call — a simple
     // round-robin: dead Weaks at the front are reaped first, while
     // genuinely-live cache entries circulate to the back and are revisited
     // each pass. Tail latency went from 2.6 s → ~50 ms once this cap was
     // introduced under sustained k6/ORM load.
+    let cap = major_batch();
     let (gen1_batch, gen1_remaining) = GEN1.with(|g| {
         let mut g = g.borrow_mut();
-        let take = g.len().min(MAJOR_BATCH);
+        let take = g.len().min(cap);
         let remaining: Vec<_> = g.drain(take..).collect();
         let batch = std::mem::take(&mut *g);
         (batch, remaining)
