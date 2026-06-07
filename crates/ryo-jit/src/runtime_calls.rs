@@ -310,13 +310,29 @@ pub unsafe extern "C" fn rt_value_eq(_ctx: *mut JitContext, a: u64, b: u64) -> u
 /// stable, so this is safe.
 /// NOTE: Caching is skipped when arena is active because arena memory
 /// is freed at request end, which would leave stale pointers in the cache.
+///
+/// Refcount discipline (the previous version had a use-after-free here):
+/// the cache holds ONE strong reference (the initial `mem::forget(val)`
+/// after the first allocation keeps the count at 1). Every cache HIT
+/// must hand the caller a FRESH reference — i.e. bump the strong count
+/// — because the caller materialises the bits via `Value::from_bits`,
+/// uses the Value, and then drops it (Arc::from_raw + drop ⇒ −1). Without
+/// the bump, two cache hits would drive the count to 0, free the Heap,
+/// and leave the cache entry pointing at freed memory; subsequent hits
+/// returned arbitrary bytes (observed live in ws_chat /reset: "ok" came
+/// back as "RUNTIME_ERROR", "clients", "{"code":...", etc., depending
+/// on what mimalloc handed to the next allocation).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_make_string(_ctx: *mut JitContext, ptr: *const u8, len: u32) -> u64 {
     let arena_on = ryo_value::value::ARENA_ACTIVE.with(|a| a.get());
     if !arena_on {
         let key = (ptr as usize, len);
-        // Fast path: check cache (only for non-arena allocations)
+        // Fast path: cache hit. Bump the strong count so the caller's
+        // drop balances; the cache keeps its own +1 from the initial
+        // `forget` below.
         if let Some(bits) = STRING_CACHE.with(|c| c.borrow().get(&key).copied()) {
+            let borrowed = std::mem::ManuallyDrop::new(Value::from_bits(bits));
+            std::mem::forget((*borrowed).clone());
             return bits;
         }
         let s = if len == 0 {
@@ -325,9 +341,14 @@ pub unsafe extern "C" fn rt_make_string(_ctx: *mut JitContext, ptr: *const u8, l
             let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
             std::str::from_utf8(bytes).unwrap_or("<invalid utf8>")
         };
+        // Cold path: allocate, then split ownership — one strong ref for
+        // the cache (forget the original `val`) and one for the caller
+        // (forget a fresh clone). Same +1/−1 balance as the hit path.
         let val = Value::str(s);
         let bits = val.to_bits();
+        let caller_ref = val.clone();
         std::mem::forget(val);
+        std::mem::forget(caller_ref);
         STRING_CACHE.with(|c| c.borrow_mut().insert(key, bits));
         return bits;
     }
