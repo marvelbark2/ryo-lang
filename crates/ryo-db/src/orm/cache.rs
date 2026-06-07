@@ -88,7 +88,11 @@ pub fn current_generation(model: &str) -> f64 {
 
 /// Bump a model's generation, invalidating all its cached collections (§7.4).
 pub fn bump_generation(model: &str) {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("bump", model);
     mc::increment(&service(model), &gen_key(model), 1.0);
+    #[cfg(feature = "profiling")]
+    _pt.emit(crate::profiling::CacheStatus::Bump);
 }
 
 /// Invalidate a model's entire cache: drop every node, collection, and its
@@ -98,15 +102,28 @@ pub fn bump_generation(model: &str) {
 /// Clearing only ever drops cache entries, so it can never serve data the
 /// database has not committed (safe under rollback — §9.3).
 pub fn invalidate_model(model: &str) {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("invalidate", model);
     mc::clear(&service(model));
+    #[cfg(feature = "profiling")]
+    _pt.emit(crate::profiling::CacheStatus::Clear);
 }
 
 // ── Nodes ─────────────────────────────────────────────────────
 
 /// Read a cached node's row map, or `None` on miss/expiry.
 pub fn get_node(meta: &OrmModelMeta, model: &str, pk: &Value) -> Option<Value> {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("node_get", model);
     let v = mc::get(&service(model), &node_key(model, schema_fp(meta), pk));
-    if v.is_null() { None } else { Some(v) }
+    let out = if v.is_null() { None } else { Some(v) };
+    #[cfg(feature = "profiling")]
+    _pt.emit(if out.is_some() {
+        crate::profiling::CacheStatus::Hit
+    } else {
+        crate::profiling::CacheStatus::Miss
+    });
+    out
 }
 
 /// Version of a node row (the `version` column), if the model declares one.
@@ -120,6 +137,8 @@ fn row_version(meta: &OrmModelMeta, row: &Value) -> Option<f64> {
 /// an incoming row strictly older than the cached one is dropped, so a slow
 /// reader's populate cannot overwrite a fresher value (§7.2).
 pub fn put_node(meta: &OrmModelMeta, model: &str, pk: &Value, row: &Value) {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("node_put", model);
     let fp = schema_fp(meta);
     let key = node_key(model, fp, pk);
     let svc = service(model);
@@ -131,17 +150,27 @@ pub fn put_node(meta: &OrmModelMeta, model: &str, pk: &Value, row: &Value) {
                 (row_version(meta, row), row_version(meta, &existing))
             && incoming < current
         {
+            // Stale incoming: emit so the version-guard skip is visible in
+            // profiling traces too. Treated as Evict (a logical drop).
+            #[cfg(feature = "profiling")]
+            _pt.emit(crate::profiling::CacheStatus::Evict);
             return; // keep the newer cached version
         }
     }
 
     let ttl = meta.cache.as_ref().and_then(|c| c.ttl_ms);
     mc::set(&svc, &key, row.clone(), ttl);
+    #[cfg(feature = "profiling")]
+    _pt.emit(crate::profiling::CacheStatus::Store);
 }
 
 /// Remove a node from the cache.
 pub fn evict_node(meta: &OrmModelMeta, model: &str, pk: &Value) {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("node_evict", model);
     mc::del(&service(model), &node_key(model, schema_fp(meta), pk));
+    #[cfg(feature = "profiling")]
+    _pt.emit(crate::profiling::CacheStatus::Evict);
 }
 
 // ── Collections ───────────────────────────────────────────────
@@ -177,32 +206,43 @@ pub fn hash_query(
 /// since the entry was built. The generations are compared on read, not baked
 /// into the key, so a bump never orphans entries (§5.9, §7.4).
 pub fn get_collection(meta: &OrmModelMeta, model: &str, args_hash: u64) -> Option<Vec<Value>> {
-    let v = mc::get(&service(model), &collection_key(model, schema_fp(meta), args_hash));
-    if v.is_null() {
-        return None;
-    }
-    let map = v.as_map()?;
-    // Every struct in the recorded `gen_set` must still be at that generation.
-    let pairs: Vec<(String, f64)> = {
-        let gens = map.get("gens").and_then(|g| g.as_map())?;
-        gens.iter()
-            .map(|(m, g)| {
-                (
-                    m.as_str_val().unwrap_or_default().to_string(),
-                    g.as_number().unwrap_or(-1.0),
-                )
-            })
-            .collect()
-    };
-    let ids = map.get("ids")?;
-    let list: Vec<Value> = ids.as_list()?.iter().cloned().collect();
-    drop(map);
-    for (m, want) in pairs {
-        if current_generation(&m) != want {
-            return None; // a touched struct advanced — stale
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("col_get", model);
+    let out = (|| -> Option<Vec<Value>> {
+        let v = mc::get(&service(model), &collection_key(model, schema_fp(meta), args_hash));
+        if v.is_null() {
+            return None;
         }
-    }
-    Some(list)
+        let map = v.as_map()?;
+        // Every struct in the recorded `gen_set` must still be at that generation.
+        let pairs: Vec<(String, f64)> = {
+            let gens = map.get("gens").and_then(|g| g.as_map())?;
+            gens.iter()
+                .map(|(m, g)| {
+                    (
+                        m.as_str_val().unwrap_or_default().to_string(),
+                        g.as_number().unwrap_or(-1.0),
+                    )
+                })
+                .collect()
+        };
+        let ids = map.get("ids")?;
+        let list: Vec<Value> = ids.as_list()?.iter().cloned().collect();
+        drop(map);
+        for (m, want) in pairs {
+            if current_generation(&m) != want {
+                return None; // a touched struct advanced — stale
+            }
+        }
+        Some(list)
+    })();
+    #[cfg(feature = "profiling")]
+    _pt.emit(if out.is_some() {
+        crate::profiling::CacheStatus::Hit
+    } else {
+        crate::profiling::CacheStatus::Miss
+    });
+    out
 }
 
 /// Store a collection's ordered id-list, stamped with the current generation of
@@ -218,6 +258,8 @@ pub fn put_collection(
     touched: &[String],
     ttl_override: Option<u64>,
 ) {
+    #[cfg(feature = "profiling")]
+    let _pt = crate::profiling::CacheCallTimer::new("col_put", model);
     let mut gens: HashMap<Arc<str>, Value> = HashMap::new();
     gens.insert(Arc::from(model), Value::number(current_generation(model)));
     for t in touched {
@@ -235,6 +277,8 @@ pub fn put_collection(
         Value::map(m),
         ttl,
     );
+    #[cfg(feature = "profiling")]
+    _pt.emit(crate::profiling::CacheStatus::Store);
 }
 
 // ── Change tracking for raw / bulk writes (§9) ────────────────
