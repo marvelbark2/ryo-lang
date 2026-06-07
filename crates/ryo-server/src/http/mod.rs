@@ -1073,9 +1073,37 @@ pub async fn serve(
         Vec::new()
     };
 
-    let request_arena_enabled = std::env::var("RYO_ENABLE_REQUEST_ARENA")
+    let request_arena_requested = std::env::var("RYO_ENABLE_REQUEST_ARENA")
         .ok()
         .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
+
+    // The per-request bumpalo arena assumes Values built during a request
+    // do not outlive `arena_reset()`. The ORM relational cache breaks that
+    // contract: `cache::put_node`/`put_collection` keep the Value across
+    // requests, so the next `get_node` reads `Heap::Str(String)` whose
+    // `String` was just `drop_in_place`d and whose backing Heap shell is
+    // now bumpalo-reusable memory. That's the use-after-free observed in
+    // `escape_json_to` (s.ptr=NULL, s.len=garbage) under
+    // RYO_ENABLE_REQUEST_ARENA=1 + fetch_smoke.ryo.
+    //
+    // Until `Value::deep_clone_to_arc()` is wired into the cache write
+    // path (so arena-backed entries get promoted before they escape), the
+    // safe answer is: refuse to enable the arena when any struct has a
+    // `model {}` block. Keep the env var honoured for non-ORM programs.
+    let any_orm_model = program.structs.iter().any(|s| s.model.is_some());
+    let request_arena_enabled = if request_arena_requested && any_orm_model {
+        eprintln!(
+            "[ryo] warning: RYO_ENABLE_REQUEST_ARENA was requested but this \
+             program declares ORM `model {{}}` blocks. The per-request arena \
+             is currently incompatible with the ORM relational cache (Values \
+             stored via put_node/put_collection would outlive arena_reset, \
+             causing use-after-free in JSON serialization). Disabling the \
+             arena for safety. (Follow-up: deep_clone_to_arc at cache write.)"
+        );
+        false
+    } else {
+        request_arena_requested
+    };
 
     let ctx = Arc::new(ServerContext {
         program: program.clone(),
