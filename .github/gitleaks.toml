@@ -1,0 +1,50 @@
+# Secret scan of the gate (task T-G-05), run by `.github/scripts/gate.sh secrets`
+# from the repository root, so the paths below are relative to it.
+#
+# The scan covers the whole repository tree, legacy/ included: 0.1 still
+# receives security fixes, so a secret there leaks as much as one anywhere
+# else. The rules are gitleaks' own default set, unchanged. Every allowlist
+# entry is as narrow as the value it admits and says why it is there; a value
+# that could be a real secret is never allow-listed.
+
+title = "Ryo gate secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output, not repository content"
+paths = [
+  # Present only when a local run did not set CARGO_TARGET_DIR; it is
+  # generated, never committed (/target is in .gitignore).
+  '''^target/''',
+]
+
+[[allowlists]]
+# A saved copy of a third-party page served by a 0.1 sample. Its Cloudflare
+# Web Analytics beacon carries the site's analytics token, which Cloudflare
+# puts into every page it serves to every visitor: a public identifier, not a
+# credential. Both conditions must hold: this one file, and a line holding the
+# beacon attribute with that token's shape. `targetRules` is what makes
+# gitleaks (8.30.1) test the path per finding: a global allowlist without it
+# drops a listed path before any rule runs, whatever `condition` says, which
+# would hide every other secret in the file.
+description = "Public Cloudflare analytics beacon token in a saved third-party page"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^legacy/ryo_test_files/public/graphql_playground\.html$''']
+regexTarget = "line"
+regexes = ['''data-cf-beacon='\{"version":"[0-9.]+","token":"[0-9a-f]{32}"''']
+
+[[allowlists]]
+# The private key of the 0.1 ops sample's TLS configuration
+# (legacy/ryo_test_files/ops/ryo.runtime.yaml points at certs/cert.pem and
+# certs/key.pem). It is a self-signed pair generated for the sample alone, for
+# the made-up names ops.company.internal and api.ops.company.internal, and is
+# trusted by nothing. It replaced a key issued by a developer's local CA, which
+# stays in the history and is treated as exposed. Both conditions must hold:
+# this one file, and the private-key rule; any other secret in the file, or a
+# key anywhere else, is still reported.
+description = "Self-signed private key of the 0.1 ops sample"
+targetRules = ["private-key"]
+paths = ['''^legacy/ryo_test_files/ops/certs/key\.pem$''']

@@ -1,0 +1,63 @@
+# The frozen 0.1 workspace in legacy/ (tasks T-G-01, T-G-05).
+#
+# Runs the 0.1 suite as it is run today: `cargo test --workspace
+# --no-fail-fast` in legacy/ (plus --locked, which only asserts that
+# legacy/Cargo.lock is current; it is), through
+# .github/scripts/legacy-test.sh, which runs the same on a workstation.
+#
+# This job is RED today, honestly: the suite has known failures (the
+# integrator's post-move baseline: 27 failing tests in finished binaries, 22
+# failing targets, cargo exit status 101). They are 0.1 defects, fixed (if
+# ever) in 0.1.x; nothing here masks them. The `stream_tests` binary loops
+# forever on two tests; as in the integrator's baseline runs, the script's
+# watchdog sends it SIGTERM after 180 s (STREAM_TESTS_TIMEOUT), and cargo
+# records that binary as failed.
+#
+# Dependency policy and advisories of legacy/ run in gate.yml (deny, audit).
+# 0.1.x releases are built from legacy/ by release.yml.
+
+name: Legacy 0.1
+
+on:
+  push:
+    branches: [main, ryo-1.0]
+    paths:
+      - "legacy/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/legacy.yml"
+      - ".github/scripts/legacy-test.sh"
+      - ".github/actions/setup-rust/**"
+  pull_request:
+    paths:
+      - "legacy/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/legacy.yml"
+      - ".github/scripts/legacy-test.sh"
+      - ".github/actions/setup-rust/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: 0.1 suite (known failures; see the summary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: legacy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          workspace: legacy
+      - name: cargo test --workspace --no-fail-fast (legacy/)
+        run: ../.github/scripts/legacy-test.sh .

@@ -1,0 +1,144 @@
+# Continuous integration
+
+Task T-G-05 of the Ryo 1.0 plan. Every job that checks something runs one
+job of `.github/scripts/gate.sh`; the workflows only install tools. So the
+command below runs on a workstation exactly what the job runs:
+
+```sh
+.github/scripts/gate.sh <job>
+```
+
+`gate.sh` respects `CARGO_TARGET_DIR` when it is set (the shared local target
+directory). CI leaves it unset and caches each workspace's `target/`.
+
+| Workflow | Runs | Jobs (`gate.sh` job) |
+|---|---|---|
+| `gate.yml` | every push to `main` and `ryo-1.0`, every pull request, the merge queue | fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes (matrix `vm`, `vm-shadow`, `jit`, `built`), postgres (PostgreSQL 15 and 17), and `Gate`, which is green only if all of them are |
+| `legacy.yml` | changes under `legacy/` (and to the files it uses) | the 0.1 suite, through `.github/scripts/legacy-test.sh legacy` |
+| `release.yml` | tags `v0.1.*`; manual runs, which never publish | 0.1.x binaries, SBOM, signatures and image, built from `legacy/`; the image is pushed only after every release job succeeded, on a tag push |
+| `nightly.yml` | a daily `schedule` (see below); manually | fuzz-list and fuzz (a matrix over the targets found), long |
+| `bench.yml` | a daily `schedule` (see below); manually | bench, on the self-hosted runner `ryo-bench`, only when the variable `RYO_BENCH_RUNNER` is `true` |
+| `gate-selftest.yml` | changes to the gate, to the files its planted defects go into or rely on (the list is in the workflow), and a weekly `schedule` (see below); manually | `.github/selftest/planted.sh <repo-root>` and `.github/scripts/gate-selftest.sh <repo-root>` (see below) |
+
+**Schedules run only from the default branch.** GitHub fires `schedule`
+triggers only for the workflow files on the repository's default branch
+(`main`). Until the 1.0 tree is on `main`, `nightly.yml`, `bench.yml` and the
+weekly run of `gate-selftest.yml` run only when started by hand
+(`workflow_dispatch`); their other triggers work on `ryo-1.0` as written.
+
+## Settings the workflows read
+
+| Setting | Kind | Effect |
+|---|---|---|
+| `RYO_BENCH_RUNNER` | repository variable (Settings > Secrets and variables > Actions > Variables) | When `true`, `bench.yml` runs the benchmarks on a self-hosted runner labelled `ryo-bench`. Otherwise its job is skipped and a job on a hosted runner reports that no benchmark ran. Set it once that runner is registered (owner decision OD-2). Because the benchmarks are a workflow of their own, with their own concurrency group, an offline runner never holds back `nightly.yml`. |
+
+## Proving that the gate tests what it says
+
+Two scripts plant one defect per scenario in a scratch copy of the committed
+tree (`git archive HEAD` plus the working tree's `.github/`), run one
+`gate.sh` job there, and require the job to be red for the planted reason and
+green without it. Neither writes to the repository.
+
+| Script | Proves |
+|---|---|
+| `.github/selftest/planted.sh <repo-root>` | the clean copy passes test, layering and unsafe-audit; a planted failing test, the illegal edges `ryo-rt -> ryo-syntax` and `ryo-http -> ryo-rt`, and `unsafe` in `ryo-syntax` turn them red (and `unsafe` in the four crates of plan ch. 4.5 does not); the postgres job is red when no test connects and green when one test connects to its database, which it then drops |
+| `.github/scripts/gate-selftest.sh <repo-root>` | fmt, clippy, the mode matrix (a `case.toml` with no runner turns it red), the secret scan (a planted key is found outside `legacy/` and inside it, and the one allow-listed value hides no other secret in its file), and a postgres job whose test connects to another database (red) |
+
+With `CARGO_TARGET_DIR` set (a shared target directory), both scripts build
+the copies' workspace crates with a profile override written above the copies
+(`<work>/.cargo/config.toml`), so those units never share a hash with the
+repository's own builds, and both remove those units when they finish.
+
+`xtask` finds the workspace it checks when it runs (from the
+`CARGO_MANIFEST_DIR` that `cargo run` sets, else through
+`cargo locate-project --workspace`), never from a path compiled into it. So
+checkouts that share a target directory, and therefore a compiled `xtask`,
+each check their own tree, and `gate.sh` needs no per-checkout build of it.
+
+## What is red today, and why
+
+- **secrets** is green. `legacy/ryo_test_files/ops/certs/key.pem`, the 0.1
+  ops sample's TLS key, used to be issued by a developer's local certificate
+  authority; it was replaced by a self-signed pair made for the sample alone,
+  which gets a narrow allowlist entry (that path and the `private-key` rule
+  only). The old key stays in the history and is treated as exposed.
+- **postgres** is red until T-PG-02 adds the first test that opens a database
+  connection: the job fails when no test connected to its database. That is
+  the point of the job.
+- **deny** and **audit** report RustSec advisories against both lock files.
+  Licences, bans (path dependencies of the unpublished workspace crates are
+  allowed) and sources are clean. The advisories are resolved by updating the
+  lock files, which the integrator owns, as part of the M0 security gate.
+- **legacy.yml** is red: the 0.1 suite has known failures, and the watchdog
+  stops the `stream_tests` binary, which never ends, after 180 s.
+- **miri** needs a nightly toolchain with the `miri` component; CI installs
+  it. Without it the job fails, never passes. When no test ran under Miri the
+  job says so in plain words; it then passes only while `ryo-rt` contains no
+  `unsafe` code, and fails once it does. (The check for `unsafe` skips
+  whole-line comments and counts every other occurrence of the word, so it
+  can only err towards failing.)
+- **nightly long** runs every `#[ignore]`d test except one, skipped by name:
+  `real_specification` in `xtask/tests/spec_rules.rs` (T-G-03) needs
+  `RYO_SPEC`, the path of the specification, which is untracked (owner
+  decision OD-1), so CI cannot set it. `gate.sh long` says so in its log
+  whenever `RYO_SPEC` is unset; locally, set it to run the test.
+- Two guards are proved by local runs only, not by a self-test scenario CI
+  repeats: Miri failing when `ryo-rt` contains `unsafe` but no test ran under
+  Miri, and the release-profile job failing when the budget test ran no test.
+- **modes** reports "0 conformance cases run" for each mode: no runner exists
+  until T-CF-01. Once a `case.toml` exists while no runner is wired into
+  `gate.sh`, the job fails.
+
+## What the release-profile job costs
+
+`gate.sh release-profile` runs `cargo clippy --release -p ryo-base
+--all-targets -- -D warnings` and `cargo test --release -p ryo-base --test
+bb_render_budget` (T-G-06's bound: 10,000 diagnostics rendered in at most
+50 ms by each renderer; the test compiles only with debug assertions off, so
+neither debug clippy nor the test job sees it). It is a job of its own in
+`gate.yml`, running beside the debug builds, so it adds no time to the gate
+as long as it finishes before clippy and test do. Measured on an 8-core
+workstation: 46 s from an empty target directory (85 crates compiled in the
+release profile), 9 s with a warm one; the three medians were 13.5, 14.6 and
+10.0 ms. A hosted runner has fewer and slower cores, so expect a few minutes
+on a cache miss. The bound is a timing test on a shared machine: if it ever
+fails there while passing on a quiet one, that is noise to report to T-G-06's
+owner, not a reason to loosen the gate here.
+
+## Benchmarks: what is not implemented yet
+
+`bench.yml` runs every benchmark target and stores the results as an
+artefact. Two things that the plan asks of benchmarks are not implemented:
+
+- **Comparison against recorded baselines** (plan ch. 6.4(5): no benchmark of
+  an earlier milestone may regress by more than 5% without a recorded
+  decision). Nothing compares a run with an earlier one, so a regression is
+  not caught. The task that adds such a check is T-PF-01 ("CI fails on a
+  regression beyond a stated tolerance"), in phase 7. No task wires a
+  comparison into CI for the milestones before it, although M2 to M4 are
+  gated against the 0.1 baseline B0 that T-G-04 records.
+- **Running on every change to a measured path** (plan ch. 6.3). Benchmarks
+  run daily and by hand only. No task of the plan owns this trigger.
+
+## Contract for database tests
+
+The postgres job creates a fresh database `ryo_ci_<random>` and gives its URL
+to the tests in `RYO_TEST_DATABASE_URL` only. After the tests it reads the
+server's count of client sessions opened to that database
+(`pg_stat_database.sessions`) and fails if the count did not rise. A test that
+needs PostgreSQL reads `RYO_TEST_DATABASE_URL`; the test job runs without it.
+
+## The jobs of the 0.1 `ci.yml`, and where they went
+
+| 0.1 job | Now |
+|---|---|
+| Check & Clippy | `gate.yml` fmt and clippy for the new workspace. The 0.1 tree is frozen, so its lints are not gated |
+| Tests (SQLite) | `legacy.yml` (the 0.1 suite, unchanged) and `gate.yml` test (the new workspace) |
+| Tests (PostgreSQL) | `gate.yml` postgres, which now fails when no test connected. The 0.1 job passed without a single database test running, and 1.0 has no SQLite (owner decision OD-3) |
+| Coverage (cargo-llvm-cov, 70%) | dropped: 1.0 measures rule coverage of the conformance suite (plan ch. 6.1), which T-CF-01 starts |
+| Security Audit | `gate.yml` audit, for both workspaces |
+| cargo-deny | `gate.yml` deny, for both workspaces |
+| Fuzz targets build-smoke | `nightly.yml` fuzz, for the new workspace's targets (none yet); the 0.1 targets are frozen with `legacy/` |
+| Load-smoke | dropped: a 0.1 measurement; T-G-04 records the 0.1 baseline and T-PF-01 the 1.0 measurements |
+| Regression bench | only partly carried: `bench.yml` runs the benchmarks on the fixed runner (OD-2) and stores the results, but does not yet compare them with a baseline as the 0.1 job compared a pull request with `main` (see "Benchmarks: what is not implemented yet") |
+| Ignored Tests Report | `nightly.yml` long, which runs the `#[ignore]`d tests |

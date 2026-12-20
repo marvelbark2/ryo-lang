@@ -1,0 +1,111 @@
+# Nightly runs of the Ryo 1.0 workspace (task T-G-05; plan ch. 6.3): fuzzing
+# and long test runs. As in gate.yml, each job runs one job of
+# .github/scripts/gate.sh, which runs the same on a workstation. Benchmarks
+# are in bench.yml, so that a missing benchmark runner never holds back this
+# workflow.
+#
+# GitHub fires `schedule` only for the workflow file on the default branch
+# (main). Until the 1.0 tree is on main, this workflow runs only when started
+# by hand (workflow_dispatch).
+#
+# What exists today, stated plainly:
+# - Fuzzing: no fuzz target exists in the new workspace yet (the 0.1 targets
+#   in legacy/fuzz are frozen with it). The discovery job lists every
+#   cargo-fuzz package under fuzz/ and reports the count, zero today; the
+#   fuzz matrix runs once there is at least one target.
+# - Long runs: every test including those marked #[ignore], with property
+#   tests at LONG_PROPTEST_CASES cases.
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: "Seconds of fuzzing per target"
+        default: "1800"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz-targets:
+    name: Discover fuzz targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+      count: ${{ steps.list.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: taiki-e/install-action@v2
+        with:
+          # Pinned to the latest release on crates.io (0.13.2). install-action
+          # has no manifest of its own for cargo-fuzz, so it goes through its
+          # documented fallback, cargo-binstall, with this version; that path
+          # has not been run outside GitHub.
+          tool: cargo-fuzz@0.13.2
+      - id: list
+        run: .github/scripts/gate.sh fuzz-list
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    needs: fuzz-targets
+    # An empty matrix is an error in GitHub Actions; with no target there is
+    # nothing to run, and the discovery job has reported the count.
+    if: needs.fuzz-targets.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.fuzz-targets.outputs.targets) }}
+    env:
+      FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '1800' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: fuzz
+      - name: Install a nightly toolchain (cargo-fuzz needs it)
+        run: rustup toolchain install nightly --profile minimal --no-self-update
+      - uses: taiki-e/install-action@v2
+        with:
+          # Pinned to the latest release on crates.io (0.13.2). install-action
+          # has no manifest of its own for cargo-fuzz, so it goes through its
+          # documented fallback, cargo-binstall, with this version; that path
+          # has not been run outside GitHub.
+          tool: cargo-fuzz@0.13.2
+      - run: .github/scripts/gate.sh fuzz "${{ matrix.target }}"
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ strategy.job-index }}
+          path: fuzz/**/artifacts/
+          if-no-files-found: ignore
+
+  long:
+    name: Long test runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LONG_PROPTEST_CASES: "10000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: long
+      - run: .github/scripts/gate.sh long

@@ -1,0 +1,73 @@
+# Benchmarks of the Ryo 1.0 workspace (task T-G-05; plan ch. 6.3), on the fixed
+# benchmark machine: a self-hosted runner with the label `ryo-bench`, whose
+# choice is owner decision OD-2 (plan ch. 20, pending). The job runs
+# `.github/scripts/gate.sh bench`, which runs the same on a workstation, and
+# uploads the results as an artefact.
+#
+# The job runs only when the repository variable RYO_BENCH_RUNNER is 'true'
+# (Settings > Secrets and variables > Actions > Variables): set it once a
+# runner with the label `ryo-bench` is registered. Otherwise a job on a hosted
+# runner says that no benchmark ran, and nothing waits in the queue. This is a
+# workflow of its own, with its own concurrency group, so that a runner that
+# is offline holds back nothing but benchmarks.
+#
+# Not implemented yet (see .github/CI.md): comparing the results with recorded
+# baselines (plan ch. 6.4(5)), and running on every change to a measured path
+# (plan ch. 6.3).
+#
+# GitHub fires `schedule` only for the workflow file on the default branch
+# (main). Until the 1.0 tree is on main, this workflow runs only when started
+# by hand (workflow_dispatch).
+
+name: Benchmarks
+
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: Benchmarks (fixed runner ryo-bench)
+    if: ${{ vars.RYO_BENCH_RUNNER == 'true' }}
+    runs-on: [self-hosted, ryo-bench]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - name: Run the benchmark targets
+        env:
+          BENCH_OUT: ${{ runner.temp }}/bench-results
+        run: .github/scripts/gate.sh bench
+      - name: Store the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/bench-results
+          if-no-files-found: error
+          retention-days: 90
+
+  no-runner:
+    name: Benchmarks not run (no ryo-bench runner)
+    if: ${{ vars.RYO_BENCH_RUNNER != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say that no benchmark ran
+        run: |
+          msg="No benchmark ran: the repository variable RYO_BENCH_RUNNER is not 'true', so no self-hosted runner labelled ryo-bench is expected (owner decision OD-2). Set it once that runner is registered."
+          echo "::warning title=Benchmarks not run::$msg"
+          printf '%s\n' "$msg" >>"$GITHUB_STEP_SUMMARY"

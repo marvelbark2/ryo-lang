@@ -1,0 +1,55 @@
+name: Set up the pinned Rust toolchain
+description: >-
+  Installs the toolchain that rust-toolchain.toml names (one source of truth
+  for the version), with optional extra components and targets, and restores
+  the cargo cache of one workspace. Both workspaces build with that file: the
+  root one directly, legacy/ because rustup finds the file in a parent
+  directory.
+
+inputs:
+  workspace:
+    description: Directory of the Cargo workspace whose target/ is cached, relative to the repository root
+    default: "."
+  components:
+    description: Extra rustup components for the pinned toolchain, comma-separated (rustfmt and clippy are always installed)
+    default: ""
+  targets:
+    description: Extra rustup targets for the pinned toolchain, comma-separated
+    default: ""
+  cache:
+    description: Restore the cargo cache ("true" or "false")
+    default: "true"
+  cache-key:
+    description: Extra key that separates caches of jobs that share an id (for example matrix entries)
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install the toolchain named in rust-toolchain.toml
+      shell: bash
+      env:
+        EXTRA_COMPONENTS: ${{ inputs.components }}
+        EXTRA_TARGETS: ${{ inputs.targets }}
+      run: |
+        channel=$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/rust-toolchain.toml")
+        if [ -z "$channel" ]; then
+          echo "::error::no channel in rust-toolchain.toml"
+          exit 1
+        fi
+        components="rustfmt,clippy${EXTRA_COMPONENTS:+,$EXTRA_COMPONENTS}"
+        args=(--profile minimal --no-self-update --component "$components")
+        if [ -n "$EXTRA_TARGETS" ]; then args+=(--target "$EXTRA_TARGETS"); fi
+        rustup toolchain install "$channel" "${args[@]}"
+        cargo --version
+        rustc --version
+
+    - name: Restore the cargo cache
+      if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ${{ inputs.workspace }} -> target
+        key: ${{ inputs.cache-key }}
+        # Pull requests read the caches that pushes write, so they cannot
+        # evict each other's entries.
+        save-if: ${{ github.event_name == 'push' }}

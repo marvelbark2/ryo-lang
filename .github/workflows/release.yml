@@ -1,15 +1,20 @@
-name: Release
+name: Release 0.1.x
 
-# Builds signed binaries + a CycloneDX SBOM for every tag matching `v*.*.*`.
-# Roadmap items #68 (SBOM), #69 (signed binaries).
+# Builds signed 0.1.x binaries, a CycloneDX SBOM and the Docker image from the
+# frozen 0.1 workspace in legacy/ (task T-G-05). 0.1.x is released from there;
+# the Ryo 1.0 workspace at the root gets its own release workflow when it has
+# something to release (plan T-RL tasks).
+# Roadmap items #68 (SBOM), #69 (signed binaries), #80 to #83 (image).
 #
-# Triggers only on annotated tags so the `workflow_dispatch` escape hatch is
-# available for dry-runs without publishing.
+# Only tags v0.1.* trigger it, so a tag of the 1.0 line can never publish a
+# build of legacy/. `workflow_dispatch` never publishes: it builds (and, with
+# dry_run off, also signs and attests) without creating a GitHub Release or
+# pushing an image.
 
 on:
   push:
     tags:
-      - "v*.*.*"
+      - "v0.1.*"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -23,11 +28,18 @@ permissions:
   attestations: write # SLSA-style provenance
   packages: write     # push Docker image to GHCR — #80
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   # ─── Build release binary per target ───────────────────────
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: legacy
     strategy:
       fail-fast: false
       matrix:
@@ -43,13 +55,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
+          workspace: legacy
           targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ matrix.target }}
+          cache-key: release-${{ matrix.target }}
 
       - name: Install cross-linker (aarch64-linux)
         if: matrix.target == 'aarch64-unknown-linux-gnu'
@@ -67,11 +77,12 @@ jobs:
       - name: Build release
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          TARGET: ${{ matrix.target }}
         run: |
-          cargo build --release --locked --target ${{ matrix.target }} --bin ryo
+          cargo build --release --locked --target "$TARGET" --bin ryo
           mkdir -p dist
-          src_bin="target/${{ matrix.target }}/release/ryo"
-          out="dist/ryo-${{ matrix.target }}"
+          src_bin="target/$TARGET/release/ryo"
+          out="dist/ryo-$TARGET"
           cp "$src_bin" "$out"
           # Canonical sha256 alongside the artifact.
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -85,17 +96,22 @@ jobs:
         with:
           name: ryo-${{ matrix.target }}
           path: |
-            dist/ryo-${{ matrix.target }}
-            dist/ryo-${{ matrix.target }}.sha256
+            legacy/dist/ryo-${{ matrix.target }}
+            legacy/dist/ryo-${{ matrix.target }}.sha256
 
   # ─── CycloneDX SBOM (roadmap #68) ──────────────────────────
   sbom:
     name: CycloneDX SBOM
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: legacy
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-rust
+        with:
+          workspace: legacy
 
       - name: Install cargo-cyclonedx
         run: cargo install cargo-cyclonedx --locked
@@ -111,19 +127,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sbom
-          path: dist/ryo-sbom.cdx.*
+          path: legacy/dist/ryo-sbom.cdx.*
 
   # ─── Sign + publish (roadmap #69) ──────────────────────────
   release:
     name: Sign + publish
     needs: [build, sbom]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
     steps:
       - uses: actions/checkout@v4
+      # Only the artifacts of this job's needs: the image binaries of
+      # image-binaries are not release files.
       - uses: actions/download-artifact@v4
         with:
+          pattern: ryo-*
           path: dist-raw
+      - uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: dist-raw/sbom
 
       - name: Flatten artifacts
         run: |
@@ -187,14 +211,81 @@ jobs:
   #   ghcr.io/<owner>/ryo:<major>.<minor> # e.g. 0.1 — tracks latest patch
   #   ghcr.io/<owner>/ryo:latest          # tracks the newest stable tag only
   #
-  # `latest` is deliberately last in the list so dry-runs don't race it.
-  docker:
-    name: Docker multi-arch publish
-    needs: [build, sbom]
+  # legacy/Dockerfile compiles nothing: it copies a prebuilt binary from
+  # dist/<arch>/ryo of its build context into an Alpine image, so the binary
+  # must be static musl, built with `cross` as legacy/Makefile (`stage`) does.
+  # The 0.1 workflow staged nothing there, so its image build could not find
+  # a binary; the glibc binaries of the build job would not run on Alpine.
+  # This path has not been run (it needs GitHub runners with Docker).
+  image-binaries:
+    name: Build ${{ matrix.target }} for the image
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+    defaults:
+      run:
+        working-directory: legacy
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: amd64
+          - target: aarch64-unknown-linux-musl
+            arch: arm64
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          workspace: legacy
+          targets: ${{ matrix.target }}
+          cache-key: image-${{ matrix.target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          # Pinned: the latest release on crates.io, and the latest in
+          # install-action's manifest.
+          tool: cross@0.2.5
+      - name: cross build (as legacy/Makefile cross-build)
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cross build --release --locked --target "$TARGET"
+          mkdir -p "dist/$ARCH"
+          cp "target/$TARGET/release/ryo" "dist/$ARCH/ryo"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: legacy/dist/${{ matrix.arch }}/ryo
+
+  # The image is published only alongside a successful release: every job
+  # that builds, signs or publishes the release files must have succeeded
+  # (a job's `if` without a status function implies success() of its needs),
+  # and only a v0.1.* tag push creates the GitHub Release (the `release` job's
+  # last step). A manual run never pushes an image: it would tag it with the
+  # branch's name and move `latest` with no release behind it.
+  docker:
+    name: Docker multi-arch publish
+    needs: [build, sbom, image-binaries, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the musl binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: dist-raw
+
+      - name: Stage binaries into legacy/dist/<arch>/ryo
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p "legacy/dist/$arch"
+            install -m 0755 "dist-raw/image-$arch/ryo" "legacy/dist/$arch/ryo"
+          done
+          ls -l legacy/dist/amd64/ryo legacy/dist/arm64/ryo
 
       - name: Compute SOURCE_DATE_EPOCH
         run: |
@@ -223,7 +314,7 @@ jobs:
       - name: Build + push multi-arch image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: legacy
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: true

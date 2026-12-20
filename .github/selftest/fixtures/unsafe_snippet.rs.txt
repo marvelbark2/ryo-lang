@@ -1,0 +1,11 @@
+
+/// Planted by `.github/selftest/planted.sh`, proof 4, at the end of a crate
+/// root in a scratch copy of the repository (never in the repository itself).
+///
+/// # Safety
+///
+/// `p` must be valid for reads of one byte.
+pub unsafe fn selftest_planted_unsafe(p: *const u8) -> u8 {
+    // SAFETY: the caller guarantees that `p` is valid for reads of one byte.
+    unsafe { *p }
+}

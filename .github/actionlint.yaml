@@ -1,0 +1,5 @@
+# actionlint configuration (task T-G-05).
+self-hosted-runner:
+  # The fixed benchmark machine of bench.yml (owner decision OD-2, pending).
+  labels:
+    - ryo-bench

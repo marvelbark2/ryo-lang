@@ -1,0 +1,134 @@
+# Proof that the gate tests what it says (task T-G-05, "Done when").
+#
+# Two scripts, each of which plants one defect per scenario in a scratch copy
+# of the committed tree (with the working tree's .github/) and checks that the
+# matching gate.sh job turns red for that reason and is green without it:
+#
+#   .github/selftest/planted.sh <repo-root>
+#       the clean tree passes test, layering and unsafe-audit; a planted
+#       failing test, two illegal dependency edges (plan ch. 4.2) and `unsafe`
+#       outside the crates of ch. 4.5 turn them red; the postgres job is red
+#       when no test opens a connection and green when one test connects to
+#       the database it was given, which it then drops.
+#   .github/scripts/gate-selftest.sh <repo-root>
+#       fmt, clippy, the mode matrix (a conformance case with no runner), the
+#       secret scan (a planted key is found in legacy/ as anywhere else, and
+#       the one allow-listed value hides no other secret in its file), and a
+#       postgres job whose test connects to another database (red).
+#
+# The same commands run on a workstation. The workflow runs when the gate or
+# the checks it calls change, when a file that a planted defect is written
+# into or relies on changes (the paths below), and once a week, so that a
+# change elsewhere cannot leave the proof broken unnoticed. GitHub fires
+# `schedule` only for the workflow file on the default branch (main), so the
+# weekly run starts once the 1.0 tree is on main.
+#
+# What the paths cover:
+#   .github/ .cargo/ xtask/ deny.toml   the gate, its scripts and fixtures,
+#                                       the xtask alias and checks
+#   Cargo.toml Cargo.lock rust-toolchain.toml .gitignore
+#                                       the build of every copy (and the
+#                                       ignore rules the git-mode scan uses)
+#   crates/ryo-syntax ryo-rt ryo-http ryo-vm ryo-jit ryo-deps ryo-pg
+#   ryo-metrics                         the crates the plants go into
+#   conformance/                        the mode matrix scenarios
+#   legacy/ryo_test_files/public/graphql_playground.html
+#                                       the allow-listed file of the scan
+
+name: Gate self-test
+
+on:
+  push:
+    branches: [main, ryo-1.0]
+    paths:
+      - ".github/**"
+      - ".cargo/**"
+      - "xtask/**"
+      - "deny.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".gitignore"
+      - "crates/ryo-syntax/**"
+      - "crates/ryo-rt/**"
+      - "crates/ryo-http/**"
+      - "crates/ryo-vm/**"
+      - "crates/ryo-jit/**"
+      - "crates/ryo-deps/**"
+      - "crates/ryo-pg/**"
+      - "crates/ryo-metrics/**"
+      - "conformance/**"
+      - "legacy/ryo_test_files/public/graphql_playground.html"
+  pull_request:
+    paths:
+      - ".github/**"
+      - ".cargo/**"
+      - "xtask/**"
+      - "deny.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".gitignore"
+      - "crates/ryo-syntax/**"
+      - "crates/ryo-rt/**"
+      - "crates/ryo-http/**"
+      - "crates/ryo-vm/**"
+      - "crates/ryo-jit/**"
+      - "crates/ryo-deps/**"
+      - "crates/ryo-pg/**"
+      - "crates/ryo-metrics/**"
+      - "conformance/**"
+      - "legacy/ryo_test_files/public/graphql_playground.html"
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-selftest-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  selftest:
+    name: Planted failures turn the gate red
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ryo
+          POSTGRES_PASSWORD: ryo
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ryo -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: ryo
+      PGPASSWORD: ryo
+      # One target directory for every scratch copy, cached like a workspace's.
+      # Both scripts give the copies' workspace crates unit hashes of their own
+      # there, and remove those units when they finish.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: selftest
+      - uses: ./.github/actions/install-gitleaks
+      - name: Planted failures of the task's "Done when" (planted.sh)
+        run: .github/selftest/planted.sh "$GITHUB_WORKSPACE"
+      - name: Planted failures of the other gate jobs (gate-selftest.sh)
+        # Runs even when the step above failed, so both verdicts are visible.
+        if: ${{ !cancelled() }}
+        run: .github/scripts/gate-selftest.sh "$GITHUB_WORKSPACE"
