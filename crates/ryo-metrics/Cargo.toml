@@ -1,0 +1,13 @@
+[package]
+name = "ryo-metrics"
+description = "Process-wide metrics counters, carried from Ryo 0.1 (plan Annex B.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

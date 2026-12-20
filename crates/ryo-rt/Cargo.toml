@@ -1,0 +1,14 @@
+[package]
+name = "ryo-rt"
+description = "Values, layouts, type descriptors, regions, reference counts, tasks and signals (§6, §11; plan ch. 4.5, 4.7)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-base = { workspace = true }

@@ -1,0 +1,14 @@
+[package]
+name = "ryo-codec"
+description = "Encoders and decoders driven by type descriptors, and the HTML serialiser (§14.8, §15.4, §24)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-rt = { workspace = true }

@@ -1,0 +1,6 @@
+# The toolchain the Ryo 1.0 tree is built and checked with (task T-G-02).
+# `rust-version` in Cargo.toml declares the same minimum.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

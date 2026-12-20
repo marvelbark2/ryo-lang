@@ -1,0 +1,18 @@
+[package]
+name = "ryo-cli"
+description = "The `ryo` command-line tool: a thin caller of ryo-driver (§29.2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ryo"
+path = "src/main.rs"
+
+[dependencies]
+ryo-driver = { workspace = true }

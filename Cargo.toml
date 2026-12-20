@@ -1,0 +1,171 @@
+# Ryo 1.0 workspace (plan ch. 4.2). The 0.1 implementation lives, unchanged,
+# in its own workspace under `legacy/` (plan D1, task T-G-01).
+#
+# Every crate of ch. 4.2 and every approved third-party dependency is declared
+# here once (plan ch. 7.4). `crates/ryo-deps` depends on every third-party
+# crate so the lock file is complete before work fans out. Adding a dependency
+# later is a one-line change owned by the integrator.
+
+[workspace]
+resolver = "3"
+members = [
+  "crates/ryo-base",
+  "crates/ryo-syntax",
+  "crates/ryo-sema",
+  "crates/ryo-sql",
+  "crates/ryo-ir",
+  "crates/ryo-rt",
+  "crates/ryo-vm",
+  "crates/ryo-jit",
+  "crates/ryo-std",
+  "crates/ryo-codec",
+  "crates/ryo-http",
+  "crates/ryo-pg",
+  "crates/ryo-web",
+  "crates/ryo-data",
+  "crates/ryo-jobs",
+  "crates/ryo-out",
+  "crates/ryo-driver",
+  "crates/ryo-cli",
+  "crates/ryo-lsp",
+  "crates/ryo-conform",
+  "crates/ryo-metrics",
+  "crates/ryo-supervisor",
+  "crates/ryo-deps",
+  "xtask",
+]
+exclude = ["legacy"]
+
+[workspace.package]
+version = "0.2.0-dev"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+# Scaffolding (T-G-02) pre-declares every permitted edge of ch. 4.2 so that no
+# task has to edit a crate manifest; until the crates are filled those edges
+# are unused. Integrator item: set both back to "warn" at the close of M1.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[workspace.dependencies]
+# ── Workspace crates ────────────────────────────────────────────────────────
+ryo-base = { path = "crates/ryo-base" }
+ryo-syntax = { path = "crates/ryo-syntax" }
+ryo-sema = { path = "crates/ryo-sema" }
+ryo-sql = { path = "crates/ryo-sql" }
+ryo-ir = { path = "crates/ryo-ir" }
+ryo-rt = { path = "crates/ryo-rt" }
+ryo-vm = { path = "crates/ryo-vm" }
+ryo-jit = { path = "crates/ryo-jit" }
+ryo-std = { path = "crates/ryo-std" }
+ryo-codec = { path = "crates/ryo-codec" }
+ryo-http = { path = "crates/ryo-http" }
+ryo-pg = { path = "crates/ryo-pg" }
+ryo-web = { path = "crates/ryo-web" }
+ryo-data = { path = "crates/ryo-data" }
+ryo-jobs = { path = "crates/ryo-jobs" }
+ryo-out = { path = "crates/ryo-out" }
+ryo-driver = { path = "crates/ryo-driver" }
+ryo-conform = { path = "crates/ryo-conform" }
+ryo-metrics = { path = "crates/ryo-metrics" }
+ryo-supervisor = { path = "crates/ryo-supervisor" }
+
+# ── Approved third-party crates ─────────────────────────────────────────────
+# Core data structures and utilities
+bytes = "1"
+smallvec = { version = "1", features = ["union", "const_generics"] }
+rustc-hash = "2"
+indexmap = "2"
+memchr = "2"
+# Serialisation and configuration
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+# Command line
+clap = { version = "4", features = ["derive"] }
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+# HTTP transport (ryo-http)
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["server", "server-auto", "server-graceful", "tokio", "http1", "http2"] }
+h2 = "0.4"
+rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pemfile = "2"
+tokio-rustls = "0.26"
+tokio-tungstenite = "0.26"
+flate2 = "1"
+brotli = "7"
+zstd = "0.13"
+# PostgreSQL (ryo-pg); SP-2 decides between the client and the protocol crate
+tokio-postgres = "0.7"
+postgres-protocol = "0.6"
+postgres-types = "0.2"
+# Hashing and cryptography (§26.6, §26.10)
+sha1 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+subtle = "2"
+argon2 = { version = "0.5", features = ["std"] }
+hex = "0.4"
+base64 = "0.22"
+getrandom = "0.3"
+# Numbers, text and time (§6, §26.3 to §26.5)
+ryu = "1"
+regex = "1"
+regex-syntax = "0.8"
+jiff = "0.2"
+# Native tier (ryo-jit)
+cranelift-codegen = "0.130"
+cranelift-frontend = "0.130"
+cranelift-module = "0.130"
+cranelift-jit = "0.130"
+cranelift-native = "0.130"
+# Editor server
+lsp-server = "0.7"
+lsp-types = "0.97"
+# Process and platform (ryo-supervisor)
+rustix = { version = "1", features = ["process"] }
+chrono = "0.4"
+serde_yaml = "0.9"
+# Allocator for the shipped binary
+mimalloc = { version = "0.1", default-features = false }
+# Tests and benchmarks
+proptest = "1"
+criterion = { version = "0.5", features = ["html_reports"] }
+tempfile = "3"
+insta = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+[profile.dev]
+# Line tables keep backtraces useful while cutting link time and disk use on the
+# 8 GiB development machine; macOS defaults to unpacked debug info (no dsymutil).
+debug = "line-tables-only"
+
+[profile.profiling]
+inherits = "release"
+debug = "full"
+strip = "none"
+split-debuginfo = "off"
+lto = false

@@ -1,0 +1,13 @@
+[package]
+name = "ryo-pg"
+description = "PostgreSQL connections, pool, pipelining, transactions, statement description and notifications. Knows no Ryo type (plan ch. 4.9)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

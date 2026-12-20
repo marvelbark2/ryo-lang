@@ -1,0 +1,17 @@
+[package]
+name = "ryo-web"
+description = "The request pipeline of §12.5, contexts, responses, streams, sockets, topics, sessions and limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-rt = { workspace = true }
+ryo-codec = { workspace = true }
+ryo-http = { workspace = true }
+ryo-data = { workspace = true }

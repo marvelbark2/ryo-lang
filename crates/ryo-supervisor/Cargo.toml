@@ -1,0 +1,19 @@
+[package]
+name = "ryo-supervisor"
+description = "Process supervisor for ryo applications, carried from Ryo 0.1 (plan Annex B.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }

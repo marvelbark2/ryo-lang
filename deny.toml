@@ -1,0 +1,78 @@
+# cargo-deny policy for the Ryo 1.0 workspace (task T-G-02). legacy/ has its own copy.
+#
+# Run locally:
+#   cargo install cargo-deny --locked
+#   cargo deny check
+#
+# CI runs this on every PR; see .github/workflows/ci.yml `deny` job.
+
+[graph]
+all-features = true
+no-default-features = false
+
+# ── Security advisories (RustSec) ─────────────────────────────
+[advisories]
+version = 2
+# "deny" = any advisory fails CI. We run `cargo audit` too; keeping
+# this strict avoids drift between the two tools.
+yanked = "warn"
+ignore = [
+    # Put advisory IDs here with a TODO + expiry date when you need
+    # to temporarily accept one. Every ignore must have a reason.
+]
+
+# ── License allow-list ────────────────────────────────────────
+#
+# Policy: Ryo is shippable as a single static binary. We allow
+# permissive licenses only. If a new transitive dep is copyleft,
+# cargo-deny will fail the build and force a conscious decision.
+[licenses]
+version = 2
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",            # file-level copyleft; acceptable for a binary
+    "OpenSSL",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.9
+exceptions = [
+    # Add per-crate overrides only with justification.
+]
+
+# Clarifications for crates whose license metadata is ambiguous.
+[[licenses.clarify]]
+crate = "ring"
+expression = "MIT AND ISC AND OpenSSL"
+license-files = [
+    { path = "LICENSE", hash = 0xbd0eed23 },
+]
+
+# ── Banned / duplicate crates ─────────────────────────────────
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+# Explicit deny-list: crates we've audited out. Add to this list
+# with a comment explaining why (unmaintained, known-bad, supply-chain
+# concern, license conflict, …).
+deny = [
+    # { crate = "openssl-sys", reason = "we prefer rustls; see #11" },
+]
+skip = []
+skip-tree = []
+
+# ── Crate sources ─────────────────────────────────────────────
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

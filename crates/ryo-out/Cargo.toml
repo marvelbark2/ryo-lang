@@ -1,0 +1,15 @@
+[package]
+name = "ryo-out"
+description = "Outbound HTTP clients, mail, file and object storage, and `sh` (§23, §26.11 to §26.14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-rt = { workspace = true }
+ryo-codec = { workspace = true }

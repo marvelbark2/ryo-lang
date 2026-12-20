@@ -1,0 +1,70 @@
+[package]
+name = "ryo-deps"
+description = "Anchor crate: depends on every approved third-party crate so the lock file is complete before work fans out (plan ch. 7.4, T-G-02)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.cargo]
+# This crate exists only to pin versions; none of its dependencies is used.
+unused_dependencies = "allow"
+
+[dependencies]
+bytes = { workspace = true }
+smallvec = { workspace = true }
+rustc-hash = { workspace = true }
+indexmap = { workspace = true }
+memchr = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+http = { workspace = true }
+http-body = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+h2 = { workspace = true }
+rustls = { workspace = true }
+rustls-pemfile = { workspace = true }
+tokio-rustls = { workspace = true }
+tokio-tungstenite = { workspace = true }
+flate2 = { workspace = true }
+brotli = { workspace = true }
+zstd = { workspace = true }
+tokio-postgres = { workspace = true }
+postgres-protocol = { workspace = true }
+postgres-types = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+subtle = { workspace = true }
+argon2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+getrandom = { workspace = true }
+ryu = { workspace = true }
+regex = { workspace = true }
+regex-syntax = { workspace = true }
+jiff = { workspace = true }
+cranelift-codegen = { workspace = true }
+cranelift-frontend = { workspace = true }
+cranelift-module = { workspace = true }
+cranelift-jit = { workspace = true }
+cranelift-native = { workspace = true }
+lsp-server = { workspace = true }
+lsp-types = { workspace = true }
+rustix = { workspace = true }
+chrono = { workspace = true }
+serde_yaml = { workspace = true }
+mimalloc = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+insta = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }

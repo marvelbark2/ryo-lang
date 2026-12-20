@@ -1,0 +1,16 @@
+[package]
+name = "ryo-data"
+description = "The transaction manager, query execution, runtime tables, schema check and migrations (§17 to §21)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-rt = { workspace = true }
+ryo-codec = { workspace = true }
+ryo-pg = { workspace = true }

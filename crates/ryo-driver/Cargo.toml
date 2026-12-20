@@ -1,0 +1,21 @@
+[package]
+name = "ryo-driver"
+description = "The one front-end entry, image build and load, serving and reload (§11.1, §29.1; plan D2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-base = { workspace = true }
+ryo-syntax = { workspace = true }
+ryo-sema = { workspace = true }
+ryo-ir = { workspace = true }
+ryo-rt = { workspace = true }
+ryo-vm = { workspace = true }
+ryo-std = { workspace = true }
+ryo-codec = { workspace = true }
