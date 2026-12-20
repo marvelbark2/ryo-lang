@@ -5,7 +5,7 @@
 
 ## Purpose
 
-This document is a companion to [docs/11-language-syntax-design-review.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/11-language-syntax-design-review.md).
+This document is a companion to [docs/11-language-syntax-design-review.md](11-language-syntax-design-review.md).
 
 Document 11 explains the problems.
 

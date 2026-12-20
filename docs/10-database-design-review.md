@@ -19,13 +19,13 @@ This document evaluates the database syntax from a language design and developer
 
 This review focuses on the user-facing database interaction model as it appears in:
 
-- [std/db/sqlite.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/std/db/sqlite.ryo)
-- [ryo_test_files/tasks_app/app.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/app.ryo)
-- [ryo_test_files/tasks_app/db.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/db.ryo)
-- [ryo_test_files/sqlite_test.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/sqlite_test.ryo)
-- [docs/06-types.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/06-types.md)
-- [docs/05-errors.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/05-errors.md)
-- [docs/01-overview.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/01-overview.md)
+- [std/db/sqlite.ryo](../legacy/std/db/sqlite.ryo)
+- [ryo_test_files/tasks_app/app.ryo](../legacy/ryo_test_files/tasks_app/app.ryo)
+- [ryo_test_files/tasks_app/db.ryo](../legacy/ryo_test_files/tasks_app/db.ryo)
+- [ryo_test_files/sqlite_test.ryo](../legacy/ryo_test_files/sqlite_test.ryo)
+- [docs/06-types.md](06-types.md)
+- [docs/05-errors.md](05-errors.md)
+- [docs/01-overview.md](01-overview.md)
 
 The emphasis is on:
 
@@ -104,7 +104,7 @@ That is safer than many beginner-oriented database interfaces in other ecosystem
 
 ## 3. The standard library wrapper is architecturally clean
 
-The database layer visible to users is written in Ryo itself in [std/db/sqlite.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/std/db/sqlite.ryo), while the runtime-specific behavior is isolated behind low-level builtins. This is a strong design decision because it keeps the language model honest: users are interacting with language-level abstractions rather than directly with VM intrinsics.
+The database layer visible to users is written in Ryo itself in [std/db/sqlite.ryo](../legacy/std/db/sqlite.ryo), while the runtime-specific behavior is isolated behind low-level builtins. This is a strong design decision because it keeps the language model honest: users are interacting with language-level abstractions rather than directly with VM intrinsics.
 
 ## 4. Statement iteration integrates well with Ryo streams
 
@@ -167,7 +167,7 @@ Every query currently encodes a large amount of information in a plain string:
 
 The language cannot see any of that.
 
-For example, in [ryo_test_files/tasks_app/db.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/db.ryo), table names, column names, ordering logic, and ad hoc aliases are repeated across many unrelated SQL strings.
+For example, in [ryo_test_files/tasks_app/db.ryo](../legacy/ryo_test_files/tasks_app/db.ryo), table names, column names, ordering logic, and ad hoc aliases are repeated across many unrelated SQL strings.
 
 That creates a long-term maintenance problem:
 
@@ -223,7 +223,7 @@ The fact that these patterns appear so quickly suggests that the current API is 
 
 ## 5. The API does not guide developers strongly toward efficient query design
 
-The `task_stats` helper in [ryo_test_files/tasks_app/db.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/db.ryo) loads rows and computes counts in Ryo rather than asking the database to aggregate:
+The `task_stats` helper in [ryo_test_files/tasks_app/db.ryo](../legacy/ryo_test_files/tasks_app/db.ryo) loads rows and computes counts in Ryo rather than asking the database to aggregate:
 
 ```ryo
 let tasks = all_tasks(db)
@@ -252,7 +252,7 @@ This is acceptable as a low-level escape hatch, but it should not be the ergonom
 
 ## 7. Error handling is not yet fully aligned with the rest of the language
 
-Ryo documents an error model with `e.message` and `e.code` in [docs/05-errors.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/05-errors.md). The database layer should eventually fit cleanly into that model.
+Ryo documents an error model with `e.message` and `e.code` in [docs/05-errors.md](05-errors.md). The database layer should eventually fit cleanly into that model.
 
 If database failures surface only as raw backend error text, the developer experience becomes inconsistent. A full-stack language should present a unified error vocabulary across HTTP, validation, and persistence.
 

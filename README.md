@@ -192,7 +192,10 @@ ryo_test_files/
 
 ## Grammar
 
-The formal EBNF grammar is at [`spec/grammar/ryo.ebnf`](spec/grammar/ryo.ebnf).
+The formal EBNF grammar of Ryo 1.0 is the `ebnf` blocks of §2 and §3 of the language
+specification, which is not tracked. [`spec/README.md`](spec/README.md) says how to
+regenerate it locally from the specification. The former `spec/grammar/ryo.ebnf`
+described Ryo 0.1 and has been removed.
 
 ---
 

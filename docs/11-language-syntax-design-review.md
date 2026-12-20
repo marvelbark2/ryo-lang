@@ -21,15 +21,16 @@ This review evaluates the whole language syntax from a programming language desi
 
 This review is based on the public language docs, the grammar draft, and real example programs, including:
 
-- [docs/01-overview.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/01-overview.md)
-- [docs/02-syntax.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/02-syntax.md)
-- [docs/03-server.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/03-server.md)
-- [docs/04-html.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/04-html.md)
-- [docs/05-errors.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/05-errors.md)
-- [docs/06-types.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/06-types.md)
-- [spec/grammar/ryo.ebnf](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/spec/grammar/ryo.ebnf)
-- [ryo_test_files/tasks_app/app.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/app.ryo)
-- [ryo_test_files/full_app.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/full_app.ryo)
+- [docs/01-overview.md](01-overview.md)
+- [docs/02-syntax.md](02-syntax.md)
+- [docs/03-server.md](03-server.md)
+- [docs/04-html.md](04-html.md)
+- [docs/05-errors.md](05-errors.md)
+- [docs/06-types.md](06-types.md)
+- `spec/grammar/ryo.ebnf`, the Ryo 0.1 grammar draft, since removed; [spec/README.md](../spec/README.md)
+  says how the 1.0 grammar is regenerated locally from the untracked specification
+- [ryo_test_files/tasks_app/app.ryo](../legacy/ryo_test_files/tasks_app/app.ryo)
+- `ryo_test_files/full_app.ryo` (no longer in the repository)
 
 The goal is not to judge implementation quality. The goal is to evaluate how the language feels to a programmer who is trying to build and maintain production web applications.
 
@@ -122,7 +123,7 @@ Many of these can be referenced with the same bare identifier style.
 
 That makes small examples feel elegant, but it makes larger programs harder to reason about because the syntax does not always tell the reader what kind of thing a name is.
 
-For example, in [ryo_test_files/tasks_app/app.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/app.ryo):
+For example, in [ryo_test_files/tasks_app/app.ryo](../legacy/ryo_test_files/tasks_app/app.ryo):
 
 ```ryo
 server {
@@ -144,7 +145,7 @@ That gap between appearance and meaning is a syntax design problem.
 
 This is the clearest example of the previous issue.
 
-`state {}` appears in real programs, but it is not clearly surfaced in the high-level server docs, and it is not included in the grammar draft in [spec/grammar/ryo.ebnf](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/spec/grammar/ryo.ebnf).
+`state {}` appears in real programs, but it is not clearly surfaced in the high-level server docs, and it is not included in the grammar draft of the time, `spec/grammar/ryo.ebnf` (since removed; [spec/README.md](../spec/README.md) says how the 1.0 grammar is regenerated locally from the untracked specification).
 
 That alone is a warning sign: if a major feature exists in real applications but is missing from the language narrative, users will form the wrong mental model.
 
@@ -220,7 +221,7 @@ But in real programs and examples, you also see:
 - `str`
 - `num`
 
-For example, [docs/06-types.md](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/docs/06-types.md) uses `string` and `number`, while [ryo_test_files/tasks_app/app.ryo](/Users/younesmasaoudi/projects/labs/learn-rust/ryo-lang/ryo_test_files/tasks_app/app.ryo) uses `str` and `num` in event declarations.
+For example, [docs/06-types.md](06-types.md) uses `string` and `number`, while [ryo_test_files/tasks_app/app.ryo](../legacy/ryo_test_files/tasks_app/app.ryo) uses `str` and `num` in event declarations.
 
 That is not a small documentation defect. It creates doubt about the language itself:
 
