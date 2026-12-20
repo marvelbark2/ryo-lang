@@ -1,0 +1,3 @@
+# Build output and test artefacts of the 0.1 workspace when it is run from legacy/
+# (several 0.1 tests write to target/test-artifacts relative to the working directory).
+/target
