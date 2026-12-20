@@ -1,3 +1,12 @@
 # Build output and test artefacts of the 0.1 workspace when it is run from legacy/
 # (several 0.1 tests write to target/test-artifacts relative to the working directory).
 /target
+
+# Build output of the 0.1 editor extension and other 0.1 artefacts. These rules were
+# repository-wide; they apply to the 0.1 tree only, so that a 1.0 module named `out`
+# or a binary test fixture is not silently left out of a commit.
+out/
+dist/
+node_modules/
+*.vsix
+*.bin
