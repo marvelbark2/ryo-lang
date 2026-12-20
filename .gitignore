@@ -11,3 +11,13 @@
 **/*.tmp
 scanner.py
 **/spec/nexus
+
+# The specification stays untracked (owner decision OD-1). spec/README.md is the
+# one Markdown file under spec/ that is tracked: it says how spec/rules.json and
+# the grammar are regenerated from the untracked specification.
+!/spec/README.md
+
+# .local/ holds the specification and the files generated from it for local
+# use (the grammar, the text sidecar). It is never tracked (owner decision
+# OD-1); only spec/rules.json, which holds no specification text, is.
+/.local/
