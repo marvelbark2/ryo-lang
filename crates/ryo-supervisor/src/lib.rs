@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -169,7 +169,7 @@ pub struct PsRow {
 }
 
 fn now_iso() -> String {
-    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 fn parse_duration_simple(input: &str) -> Result<Duration, SupervisorError> {
@@ -386,9 +386,8 @@ fn terminate_pid(pid: u32) {
 
 fn format_uptime(started: Option<&String>) -> Option<String> {
     let started = started?;
-    let ts = DateTime::parse_from_rfc3339(started).ok()?;
-    let delta = Utc::now().signed_duration_since(ts.with_timezone(&Utc));
-    let secs = delta.num_seconds().max(0);
+    let ts: Timestamp = started.parse().ok()?;
+    let secs = Timestamp::now().duration_since(ts).as_secs().max(0);
     if secs < 60 {
         Some(format!("{}s", secs))
     } else if secs < 3600 {
@@ -746,11 +745,8 @@ pub fn supervise(name: &str) -> Result<(), SupervisorError> {
         backoff = std::cmp::min(backoff * 2, Duration::from_secs(30));
 
         if let Some(started) = &state.started
-            && let Ok(dt) = DateTime::parse_from_rfc3339(started)
-            && Utc::now()
-                .signed_duration_since(dt.with_timezone(&Utc))
-                .num_seconds()
-                >= 60
+            && let Ok(dt) = started.parse::<Timestamp>()
+            && Timestamp::now().duration_since(dt).as_secs() >= 60
         {
             backoff = Duration::from_millis(500);
         }
@@ -965,15 +961,18 @@ fn filter_since(lines: Vec<String>, since: Option<Duration>) -> Vec<String> {
     let Some(since) = since else {
         return lines;
     };
-    let cutoff = Utc::now()
-        - chrono::Duration::from_std(since).unwrap_or_else(|_| chrono::Duration::seconds(0));
+    // A window longer than any timestamp can express covers every line.
+    let cutoff = SignedDuration::try_from(since)
+        .ok()
+        .and_then(|since| Timestamp::now().checked_sub(since).ok())
+        .unwrap_or(Timestamp::MIN);
     lines
         .into_iter()
         .filter(|line| {
             let ts = line.split_whitespace().next().unwrap_or("");
-            DateTime::parse_from_rfc3339(ts)
+            ts.parse::<Timestamp>()
                 .ok()
-                .map(|dt| dt.with_timezone(&Utc) >= cutoff)
+                .map(|dt| dt >= cutoff)
                 .unwrap_or(true)
         })
         .collect()
@@ -1062,4 +1061,52 @@ pub fn generate_systemd(name: &str) -> Result<String, SupervisorError> {
     );
 
     Ok(unit)
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn now_iso_is_rfc3339_in_utc_to_the_second() {
+        let s = now_iso();
+        assert_eq!(s.len(), "2026-12-21T00:00:00Z".len(), "{s}");
+        assert!(s.ends_with('Z'), "{s}");
+        let ts: Timestamp = s.parse().expect("now_iso parses back");
+        assert_eq!(ts.subsec_nanosecond(), 0);
+    }
+
+    #[test]
+    fn uptime_is_formatted_from_an_rfc3339_start() {
+        let ago = |secs: i64| {
+            (Timestamp::now() - SignedDuration::from_secs(secs))
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        };
+        assert_eq!(format_uptime(Some(&ago(5))).as_deref(), Some("5s"));
+        assert_eq!(format_uptime(Some(&ago(125))).as_deref(), Some("2m"));
+        assert_eq!(
+            format_uptime(Some(&ago(3 * 3600 + 7 * 60))).as_deref(),
+            Some("3h7m")
+        );
+        // An offset other than Z is accepted, as RFC 3339 allows.
+        assert!(format_uptime(Some(&"2020-01-01T01:00:00+01:00".to_string())).is_some());
+        assert_eq!(format_uptime(Some(&"not a time".to_string())), None);
+        assert_eq!(format_uptime(None), None);
+    }
+
+    #[test]
+    fn since_keeps_recent_and_undated_lines() {
+        let recent = format!("{} recent", now_iso());
+        let lines = vec![
+            "2000-01-01T00:00:00Z old".to_string(),
+            recent.clone(),
+            "no timestamp".to_string(),
+        ];
+        let kept = filter_since(lines.clone(), Some(Duration::from_secs(3600)));
+        assert_eq!(kept, vec![recent, "no timestamp".to_string()]);
+        assert_eq!(filter_since(lines.clone(), None), lines);
+        // A window too large for a timestamp keeps everything rather than panicking.
+        assert_eq!(filter_since(lines.clone(), Some(Duration::MAX)).len(), 3);
+    }
 }

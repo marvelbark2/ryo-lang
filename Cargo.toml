@@ -106,7 +106,8 @@ hyper = { version = "1", features = ["http1", "http2", "server", "client"] }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "server-graceful", "tokio", "http1", "http2"] }
 h2 = "0.4"
 rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
-rustls-pemfile = "2"
+# PEM parsing: rustls-pki-types (`PemObject`), which rustls already depends on;
+# rustls-pemfile is unmaintained (RUSTSEC-2025-0134).
 tokio-rustls = "0.26"
 tokio-tungstenite = "0.26"
 flate2 = "1"
@@ -141,8 +142,9 @@ lsp-server = "0.7"
 lsp-types = "0.97"
 # Process and platform (ryo-supervisor)
 rustix = { version = "1", features = ["process"] }
-chrono = "0.4"
-serde_yaml = "0.9"
+# Time: jiff (above). chrono is unmaintained, and nothing in 1.0 reads YAML
+# (serde_yaml is deprecated); a task that needs YAML proposes a maintained
+# parser to the integrator.
 # Allocator for the shipped binary
 mimalloc = { version = "0.1", default-features = false }
 # Tests and benchmarks

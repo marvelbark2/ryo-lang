@@ -4,7 +4,8 @@
 #   cargo install cargo-deny --locked
 #   cargo deny check
 #
-# CI runs this on every PR; see .github/workflows/ci.yml `deny` job.
+# CI runs this on every change: the `deny` job of .github/workflows/gate.yml,
+# which calls `.github/scripts/gate.sh deny` (the same command works locally).
 
 [graph]
 all-features = true
@@ -60,6 +61,10 @@ license-files = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace crates depend on each other by path with no version. Every crate is
+# `publish = false` (root manifest), so such path dependencies can never reach a
+# registry; registry dependencies still may not use a wildcard.
+allow-wildcard-paths = true
 highlight = "all"
 # Explicit deny-list: crates we've audited out. Add to this list
 # with a comment explaining why (unmaintained, known-bad, supply-chain
