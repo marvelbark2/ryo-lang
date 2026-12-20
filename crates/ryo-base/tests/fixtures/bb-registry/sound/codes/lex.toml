@@ -1,0 +1,13 @@
+# A sound area file: every code names a rule of ../../rules.json.
+
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "invalid UTF-8 in a source file"
+
+[[code]]
+id = "LEX0002"
+rule = "R-2.1-2"
+severity = "warning"
+title = "a lone carriage return"

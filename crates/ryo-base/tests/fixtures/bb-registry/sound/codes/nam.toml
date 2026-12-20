@@ -1,0 +1,17 @@
+[[code]]
+id = "NAM0001"
+rule = "R-4.3-P1"
+severity = "error"
+title = "a name that is not visible"
+
+[[code]]
+id = "NAM0002"
+rule = "R-1.4-T1-1"
+severity = "error"
+title = "a source file that is too long"
+
+[[code]]
+id = "NAM9999"
+rule = "R-12.10-3"
+severity = "warning"
+title = "a rule of a two-digit subsection"

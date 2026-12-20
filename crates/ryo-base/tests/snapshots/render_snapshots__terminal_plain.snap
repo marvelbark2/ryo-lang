@@ -1,0 +1,48 @@
+---
+source: crates/ryo-base/tests/render_snapshots.rs
+expression: terminal(false)
+---
+error[SRC0001]: a key in a file with CRLF line ends
+     --> ryo.toml:2:1
+     |
+   2 | name = "app"
+     | ^^^^
+     |
+     = fix: rename to `title`
+
+error[SRC0001]: invalid UTF-8: the byte 0xE9 at offset 12 of the file
+     --> src/bad.ryo:1:13
+     |
+   1 | let s = "caf�"
+     |             ^
+     |
+     = hint: a source file must be UTF-8 text; the invalid bytes are shown as U+FFFD
+
+error[SRC0001]: a body over several lines
+     --> src/main.ryo:3:32
+     |
+   3 | fn total(items: [Item]) -> int {
+     |                                ^
+ ...
+   6 | }
+     | ^
+
+error[SRC0002]: tab-indented line
+     --> src/main.ryo:4:27
+     |
+   4 |     let sum = items.map(i => i.price).sum()
+     |                              ^^^^^^^
+
+error[SRC0001]: cannot add `str` to `int`
+     --> src/main.ryo:5:16
+     |
+   5 |   return sum + "tax"
+     |                ^^^^^
+     |
+     ::: src/main.ryo:4:6
+     |
+   4 |     let sum = items.map(i => i.price).sum()
+     |         ----- `sum` is an `int` from here
+     |
+     = hint: convert with `int.parse`, or remove the string
+     = suggestion: remove `+ "tax"`

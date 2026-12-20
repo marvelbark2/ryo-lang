@@ -1,0 +1,58 @@
+# Diagnostic code registry
+
+Every diagnostic code is declared here, once, with the identifier of the
+specification rule it stands for (§29.1(2), §1.3(1)). The build of `ryo-base`
+turns these files into the constants of `ryo_base::codes`, so code sites
+write `codes::SRC0001` and a misspelt code does not compile.
+
+## Format
+
+One file per area, `codes/<area>.toml`:
+
+```toml
+[[code]]
+id = "LEX0001"          # three upper-case ASCII letters, then four digits
+rule = "R-2.1-1"        # an id of spec/rules.json; mandatory
+severity = "error"      # error | warning
+title = "invalid UTF-8 in a source file"
+```
+
+- Every code of a file uses the same three letters, and no two files use the
+  same letters, so areas worked on in parallel never collide.
+- `rule` is mandatory and must be an id of `spec/rules.json` (any kind:
+  `R-<section>-<n>`, `R-<section>-T<t>-<r>`, `R-<section>-P<p>` or
+  `G-<production>`).
+- `severity` is the code's only severity: a diagnostic takes it from its code.
+- `title` is one line. It documents the code; the message a diagnostic shows
+  is written at the call site and its wording is implementation-defined (§1.3).
+- Unknown keys are rejected.
+- A file may hold no entries.
+
+## Checks
+
+- The build fails, listing every problem, when a file is not valid TOML, has
+  an unknown key, or breaks a rule above that needs no specification: a code
+  without a rule, a malformed id or rule, a duplicate id, a bad severity or
+  title, mixed or reused area letters.
+- The test `registry_check_against_spec_rules_json` (in
+  `crates/ryo-base/tests/registry_check.rs`) also requires every rule to be an
+  id of `spec/rules.json`. It fails, saying so, when that file is missing.
+
+## Areas
+
+| Letters | File | Holds |
+|---|---|---|
+| `SRC` | `base.toml` | Source text as loaded by `ryo-base`: invalid UTF-8 (§2.1(1)), a file longer than the implementation's limit (§1.4) |
+
+Letters proposed for later areas, not yet registered: `LEX` lexical
+structure, `PAR` grammar, `NAM` names and visibility, `TYP` types, `EFF`
+effects and error sets, `CFG` `ryo.toml`.
+
+A task that adds `codes/<area>.toml` does not edit this README: it names the
+area's letters and file in its report, and the integrator adds the row to the
+table above.
+
+## Limits documented by `ryo-base`
+
+A source file may hold at most 4 GiB − 1 bytes of text (§1.4 requires at
+least 4 MiB); a longer file is rejected with `SRC0002`.

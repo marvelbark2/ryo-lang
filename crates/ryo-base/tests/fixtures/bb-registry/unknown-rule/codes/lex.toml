@@ -1,0 +1,19 @@
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "sound"
+
+# Planted: well formed, but not an id of ../../rules.json.
+[[code]]
+id = "LEX0002"
+rule = "R-2.1-99"
+severity = "error"
+title = "a code whose rule does not exist"
+
+# Planted: a well-formed production id, absent from ../../rules.json.
+[[code]]
+id = "LEX0003"
+rule = "G-NoSuchProduction"
+severity = "warning"
+title = "a code whose production does not exist"

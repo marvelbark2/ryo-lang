@@ -1,0 +1,11 @@
+[[code]]
+id = "PAR0001"
+rule = "G-Program"
+severity = "error"
+title = "a program does not parse"
+
+[[code]]
+id = "PAR0002"
+rule = "R-3.9-1a"
+severity = "error"
+title = "an ambiguous brace"

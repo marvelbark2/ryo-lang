@@ -1,0 +1,13 @@
+# LEX0002 names a rule that ../rules.json does not hold.
+
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "invalid UTF-8 in a source file"
+
+[[code]]
+id = "LEX0002"
+rule = "R-2.1-9"
+severity = "error"
+title = "a planted code with an unknown rule"

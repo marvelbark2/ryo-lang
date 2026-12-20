@@ -1,0 +1,5 @@
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "declared in lex.toml"

@@ -1,0 +1,48 @@
+---
+source: crates/ryo-base/tests/render_snapshots.rs
+expression: "terminal(true).replace('\\x1b', \"<ESC>\")"
+---
+<ESC>[1;31merror[SRC0001]<ESC>[0m<ESC>[1m: a key in a file with CRLF line ends<ESC>[0m
+    <ESC>[1;36m --> <ESC>[0mryo.toml:2:1
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   2 | <ESC>[0mname = "app"
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m^^^^<ESC>[0m
+<ESC>[1;36m     |<ESC>[0m
+     <ESC>[2m= <ESC>[1;33mfix<ESC>[0m<ESC>[2m: rename to `title`<ESC>[0m
+
+<ESC>[1;31merror[SRC0001]<ESC>[0m<ESC>[1m: invalid UTF-8: the byte 0xE9 at offset 12 of the file<ESC>[0m
+    <ESC>[1;36m --> <ESC>[0msrc/bad.ryo:1:13
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   1 | <ESC>[0mlet s = "caf�"
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m            ^<ESC>[0m
+<ESC>[1;36m     |<ESC>[0m
+     <ESC>[2m= <ESC>[1;33mhint<ESC>[0m<ESC>[2m: a source file must be UTF-8 text; the invalid bytes are shown as U+FFFD<ESC>[0m
+
+<ESC>[1;31merror[SRC0001]<ESC>[0m<ESC>[1m: a body over several lines<ESC>[0m
+    <ESC>[1;36m --> <ESC>[0msrc/main.ryo:3:32
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   3 | <ESC>[0mfn total(items: [Item]) -> int {
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m                               ^<ESC>[0m
+<ESC>[1;36m ...<ESC>[0m
+<ESC>[1;36m   6 | <ESC>[0m}
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m^<ESC>[0m
+
+<ESC>[1;31merror[SRC0002]<ESC>[0m<ESC>[1m: tab-indented line<ESC>[0m
+    <ESC>[1;36m --> <ESC>[0msrc/main.ryo:4:27
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   4 | <ESC>[0m    let sum = items.map(i => i.price).sum()
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m                             ^^^^^^^<ESC>[0m
+
+<ESC>[1;31merror[SRC0001]<ESC>[0m<ESC>[1m: cannot add `str` to `int`<ESC>[0m
+    <ESC>[1;36m --> <ESC>[0msrc/main.ryo:5:16
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   5 | <ESC>[0m  return sum + "tax"
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;31m               ^^^^^<ESC>[0m
+<ESC>[1;36m     |<ESC>[0m
+    <ESC>[1;36m ::: <ESC>[0msrc/main.ryo:4:6
+<ESC>[1;36m     |<ESC>[0m
+<ESC>[1;36m   4 | <ESC>[0m    let sum = items.map(i => i.price).sum()
+<ESC>[1;36m     | <ESC>[0m<ESC>[1;36m        -----<ESC>[0m <ESC>[1;36m`sum` is an `int` from here<ESC>[0m
+<ESC>[1;36m     |<ESC>[0m
+     <ESC>[2m= <ESC>[1;33mhint<ESC>[0m<ESC>[2m: convert with `int.parse`, or remove the string<ESC>[0m
+     <ESC>[2m= <ESC>[1;33msuggestion<ESC>[0m<ESC>[2m: remove `+ "tax"`<ESC>[0m

@@ -1,0 +1,68 @@
+# Every id below but the first is planted: none is three upper-case ASCII
+# letters followed by four ASCII digits.
+
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "sound"
+
+[[code]]
+id = "lex0002"
+rule = "R-2.1-1"
+severity = "error"
+title = "lower-case letters"
+
+[[code]]
+id = "LEX003"
+rule = "R-2.1-1"
+severity = "error"
+title = "three digits"
+
+[[code]]
+id = "LEX00004"
+rule = "R-2.1-1"
+severity = "error"
+title = "five digits"
+
+[[code]]
+id = "LEXX005"
+rule = "R-2.1-1"
+severity = "error"
+title = "four letters"
+
+[[code]]
+id = "LE00006"
+rule = "R-2.1-1"
+severity = "error"
+title = "two letters"
+
+[[code]]
+id = "LEX-0007"
+rule = "R-2.1-1"
+severity = "error"
+title = "a separator"
+
+[[code]]
+id = "LEX０００８"
+rule = "R-2.1-1"
+severity = "error"
+title = "full-width digits"
+
+[[code]]
+id = "ÉLE0009"
+rule = "R-2.1-1"
+severity = "error"
+title = "a non-ASCII letter"
+
+[[code]]
+id = " LEX0010"
+rule = "R-2.1-1"
+severity = "error"
+title = "a leading space"
+
+[[code]]
+id = ""
+rule = "R-2.1-1"
+severity = "error"
+title = "empty"

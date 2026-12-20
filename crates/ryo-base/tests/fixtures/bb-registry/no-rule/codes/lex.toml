@@ -1,0 +1,18 @@
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "sound"
+
+# Planted: no `rule` at all.
+[[code]]
+id = "LEX0002"
+severity = "error"
+title = "a code without a rule"
+
+# Planted: an empty rule.
+[[code]]
+id = "LEX0003"
+rule = ""
+severity = "error"
+title = "a code with an empty rule"

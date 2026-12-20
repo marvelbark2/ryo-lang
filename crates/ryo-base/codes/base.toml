@@ -1,0 +1,17 @@
+# Area SRC: source text, as loaded by `ryo_base::SourceDb::load`.
+#
+# Only the conditions that `ryo-base` itself diagnoses live here. Every other
+# rule of §2.1 (line terminators, control characters, white space) is the
+# lexer's to diagnose, in its own area file.
+
+[[code]]
+id = "SRC0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "invalid UTF-8 in a source file"
+
+[[code]]
+id = "SRC0002"
+rule = "R-1.4-P1"
+severity = "error"
+title = "source file longer than the implementation's limit"

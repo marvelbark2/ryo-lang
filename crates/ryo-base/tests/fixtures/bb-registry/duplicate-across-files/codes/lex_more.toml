@@ -1,0 +1,6 @@
+# Planted: the id of lex.toml again, in another file.
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "declared again in lex_more.toml"

@@ -1,0 +1,7 @@
+# `rules` is a misspelling of `rule`: unknown keys are refused.
+
+[[code]]
+id = "LEX0001"
+rules = "R-2.1-1"
+severity = "error"
+title = "a planted misspelt key"

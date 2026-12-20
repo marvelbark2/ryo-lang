@@ -1,0 +1,12 @@
+# LEX0002 is planted without a rule.
+
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "invalid UTF-8 in a source file"
+
+[[code]]
+id = "LEX0002"
+severity = "error"
+title = "a planted code without a rule"

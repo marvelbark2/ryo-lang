@@ -1,0 +1,18 @@
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-1"
+severity = "error"
+title = "first declaration"
+
+[[code]]
+id = "LEX0002"
+rule = "R-2.1-2"
+severity = "error"
+title = "sound"
+
+# Planted: the same id again, otherwise sound.
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-2"
+severity = "error"
+title = "second declaration"

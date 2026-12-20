@@ -1,0 +1,5 @@
+[[code]]
+id = "PAR0001"
+rule = "G-Block"
+severity = "error"
+title = "a planted grammar error"
