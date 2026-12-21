@@ -2032,9 +2032,17 @@ dependencies = [
 name = "ryo-http"
 version = "0.2.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
+ "criterion",
+ "futures-util",
+ "h2",
+ "http",
+ "memchr",
  "proptest",
+ "sha1",
  "smallvec",
+ "tokio",
 ]
 
 [[package]]
