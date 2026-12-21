@@ -245,7 +245,9 @@ enum Repr<'r> {
 /// contiguous memory beats hashing them.
 ///
 /// HTTP/2 and HTTP/3 may split `cookie` into several fields (RFC 9113
-/// §8.2.3); a reader of cookies joins every `cookie` value with `"; "`.
+/// §8.2.3). The HTTP/2 driver joins them into one field; a reader of cookies
+/// still joins every `cookie` value with `"; "`, since other sources of a
+/// head may not.
 #[derive(Clone, Copy)]
 pub struct Headers<'r> {
     repr: Repr<'r>,

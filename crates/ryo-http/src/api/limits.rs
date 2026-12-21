@@ -20,8 +20,12 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ConnectionLimits {
-    /// Largest request head (request line or pseudo-header fields, and every
-    /// header field), in bytes. Also HTTP/2's `SETTINGS_MAX_HEADER_LIST_SIZE`.
+    /// Largest request head, in bytes: the request line and every header
+    /// field line, as HTTP/1.1 carries them. Over HTTP/2 the driver measures
+    /// the decoded head the same way (pseudo-header fields as the request
+    /// line and a `host` line, a `cookie` in crumbs as one line). HTTP/2's
+    /// `SETTINGS_MAX_HEADER_LIST_SIZE` is not this limit but a higher
+    /// ceiling derived from it and from `headers` (see [`crate::limits`]).
     pub head_bytes: u32,
     /// Most header fields in one request head.
     pub headers: u32,

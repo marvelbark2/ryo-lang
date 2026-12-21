@@ -34,9 +34,11 @@
 //! headers that cannot be believed refuse the head. Per-connection limits
 //! are [`api::ConnectionLimits`].
 //!
-//! No type of hyper, h2, rustls or tokio appears in a public signature: the
-//! only foreign type is [`bytes::Bytes`], the buffer that hyper, h2 and the
-//! QUIC stacks already hand out, so that chunks cross without a copy.
+//! No type of hyper, h2, rustls or tokio appears in a signature of the
+//! transport interface ([`api`]): its only foreign type is [`bytes::Bytes`],
+//! the buffer that hyper, h2 and the QUIC stacks already hand out, so that
+//! chunks cross without a copy; the drivers and listeners on the transport's
+//! side of the boundary take tokio byte streams.
 //!
 //! ## Who owns each buffer
 //!
@@ -99,8 +101,9 @@
 //!    it is known, and drop the body unread. This holds for the answer to a
 //!    refusal too, whenever the method token was read as `HEAD`; a driver
 //!    that read the method offers it ([`api::Refusal::with_request`]). Only
-//!    when the method was never read (a head too large or too slow) is a
-//!    refusal's body written.
+//!    when the method was never read (over HTTP/1.1, a request line that is
+//!    malformed, or that did not arrive whole within `head_bytes` and
+//!    `head_timeout`) is a refusal's body written.
 //! 5. For `None` from `serve` (not answered, §11.5(4)), write nothing: close an
 //!    HTTP/1.1 connection, reset an HTTP/2 stream (`CANCEL`) or an HTTP/3
 //!    stream (`H3_REQUEST_CANCELLED`).
