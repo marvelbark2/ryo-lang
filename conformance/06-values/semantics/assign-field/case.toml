@@ -1,0 +1,9 @@
+# Assigning a field gives the var a copy with that field replaced, also
+# through a nested field and with a compound operator; a let bound before
+# the assignment keeps the old record.
+kind = "accept"
+title = "a field assignment gives the var a new record that differs only in that field"
+rules = ["R-7.4-2", "R-6.2-2", "R-6.2-1", "R-7.1-4"]
+
+[expect]
+tests = "pass"

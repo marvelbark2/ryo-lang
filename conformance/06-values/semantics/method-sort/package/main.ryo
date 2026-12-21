@@ -1,0 +1,67 @@
+type ListChange { before: [int], after: [int] }
+
+type Agree { from_sorted: [int], from_sort: [int] }
+
+fn sort_ints() -> [int] {
+  var xs = [3, -1, 2, 3, 0]
+  xs.sort()
+  xs
+}
+
+fn sort_against_sorted() -> Agree {
+  var xs = [5, 1, 4, 1]
+  let copy = xs.sorted()
+  xs.sort()
+  Agree(from_sorted: copy, from_sort: xs)
+}
+
+fn sort_empty() -> [int] {
+  var xs: [int] = []
+  xs.sort()
+  xs
+}
+
+fn sort_single() -> [int] {
+  var xs = [42]
+  xs.sort()
+  xs
+}
+
+fn sort_already_sorted() -> [int] {
+  var xs = [1, 2, 2, 3]
+  xs.sort()
+  xs
+}
+
+fn sort_after_sharing() -> ListChange {
+  var xs = [2, 1]
+  let before = xs
+  xs.sort()
+  ListChange(before: before, after: xs)
+}
+
+test "sort orders ints ascending and keeps duplicates" {
+  expect_eq(sort_ints(), [-1, 0, 2, 3, 3])
+}
+
+test "sort gives the same list as sorted" {
+  let r = sort_against_sorted()
+  expect_eq(r.from_sort, r.from_sorted)
+  expect_eq(r.from_sort, [1, 1, 4, 5])
+}
+
+test "sort of an empty list" {
+  expect(sort_empty().is_empty())
+}
+
+test "sort of a single element" {
+  expect_eq(sort_single(), [42])
+}
+
+test "sort of a sorted list" {
+  expect_eq(sort_already_sorted(), [1, 2, 2, 3])
+}
+
+test "a let bound before the sort keeps the old order" {
+  expect_eq(sort_after_sharing(), ListChange(before: [2, 1], after: [1, 2]))
+}

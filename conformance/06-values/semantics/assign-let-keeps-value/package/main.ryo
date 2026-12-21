@@ -1,0 +1,46 @@
+type Pair { kept: [int], now: [int] }
+
+fn let_then_push() -> Pair {
+  var numbers = [1, 2]
+  let kept = numbers
+  numbers.push(3)
+  Pair(kept: kept, now: numbers)
+}
+
+fn var_then_push() -> Pair {
+  var left = [4, 5]
+  var right = left
+  right.push(6)
+  Pair(kept: left, now: right)
+}
+
+fn let_then_replace() -> Pair {
+  var numbers = [7]
+  let kept = numbers
+  numbers = [8, 9]
+  Pair(kept: kept, now: numbers)
+}
+
+fn built_two_ways() -> Pair {
+  var grown: [int] = []
+  grown.push(1)
+  grown.push(2)
+  Pair(kept: [1, 2], now: grown)
+}
+
+test "a let bound before a push keeps the old list" {
+  expect_eq(let_then_push(), Pair(kept: [1, 2], now: [1, 2, 3]))
+}
+
+test "a push through one var is not seen through another" {
+  expect_eq(var_then_push(), Pair(kept: [4, 5], now: [4, 5, 6]))
+}
+
+test "replacing a var leaves a let bound from it alone" {
+  expect_eq(let_then_replace(), Pair(kept: [7], now: [8, 9]))
+}
+
+test "lists built differently but equal in content are equal" {
+  let p = built_two_ways()
+  expect(p.kept == p.now)
+}

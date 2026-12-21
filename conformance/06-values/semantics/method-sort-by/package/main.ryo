@@ -1,0 +1,79 @@
+type Entry { name: str, score: int }
+
+type Orders { before: [str], after: [str] }
+
+type Agree { from_sorted_by: [str], from_sort_by: [str] }
+
+fn sample_entries() -> [Entry] {
+  [
+    Entry(name: "ann", score: 2),
+    Entry(name: "ben", score: 1),
+    Entry(name: "cal", score: 2),
+    Entry(name: "dee", score: 1),
+    Entry(name: "eve", score: 3),
+  ]
+}
+
+fn names_of(es: [Entry]) -> [str] {
+  var names: [str] = []
+  for e in es {
+    names.push(e.name)
+  }
+  names
+}
+
+fn by_score() -> [str] {
+  var xs = sample_entries()
+  xs.sort_by((e: Entry) => e.score, Sort.asc)
+  names_of(xs)
+}
+
+fn by_first_letter() -> [str] {
+  var words = ["bob", "amy", "bea", "al"]
+  words.sort_by((w: str) => w.take(1), Sort.asc)
+  words
+}
+
+fn sort_by_against_sorted_by() -> Agree {
+  var xs = sample_entries()
+  let copy = xs.sorted_by((e: Entry) => e.score, Sort.asc)
+  xs.sort_by((e: Entry) => e.score, Sort.asc)
+  Agree(from_sorted_by: names_of(copy), from_sort_by: names_of(xs))
+}
+
+fn sort_by_empty() -> [Entry] {
+  var xs: [Entry] = []
+  xs.sort_by((e: Entry) => e.score, Sort.asc)
+  xs
+}
+
+fn sort_by_after_sharing() -> Orders {
+  var xs = sample_entries()
+  let before = xs
+  xs.sort_by((e: Entry) => e.score, Sort.asc)
+  Orders(before: names_of(before), after: names_of(xs))
+}
+
+test "ascending by an int key, with ties in their original order" {
+  expect_eq(by_score(), ["ben", "dee", "ann", "cal", "eve"])
+}
+
+test "ascending by a text key, with ties in their original order" {
+  expect_eq(by_first_letter(), ["amy", "al", "bob", "bea"])
+}
+
+test "sort_by gives the same list as sorted_by" {
+  let r = sort_by_against_sorted_by()
+  expect_eq(r.from_sort_by, r.from_sorted_by)
+}
+
+test "sort_by of an empty list" {
+  expect(sort_by_empty().is_empty())
+}
+
+test "a let bound before sort_by keeps the old order" {
+  expect_eq(sort_by_after_sharing(), Orders(
+    before: ["ann", "ben", "cal", "dee", "eve"],
+    after: ["ben", "dee", "ann", "cal", "eve"],
+  ))
+}

@@ -1,0 +1,14 @@
+# Assigning a list element that does not exist is the fault `index`, not an
+# append: at the length, below zero, on an empty list, and deeper in a path.
+# The first test is the control: an index that exists.
+kind = "accept"
+title = "assigning a list element that does not exist is an index fault"
+rules = ["R-7.4-3", "R-9.3-T1-3"]
+
+[expect.tests]
+"an index that exists is assigned" = "pass"
+"the index equal to the length is a fault, not an append" = { fault = "index" }
+"a negative index is a fault" = { fault = "index" }
+"index 0 of an empty list is a fault" = { fault = "index" }
+"a missing element of a list inside a record is a fault" = { fault = "index" }
+"a missing inner list of a list of lists is a fault" = { fault = "index" }

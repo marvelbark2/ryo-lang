@@ -1,0 +1,10 @@
+# Annex B.1 `m.clear()` on a map (Annex B has no ids in the registry:
+# R-6.2-3 and R-26.2-P3 lead to it). The var becomes the empty map, also
+# when it already was, and entries can be added afterwards by assignment; a
+# let bound before the clear keeps the old map.
+kind = "accept"
+title = "clear gives a map var the empty map"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1", "R-7.4-3"]
+
+[expect]
+tests = "pass"

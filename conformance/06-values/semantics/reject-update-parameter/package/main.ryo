@@ -1,0 +1,4 @@
+fn appended(xs: [int]) -> [int] {
+  xs.push(0)
+  xs
+}

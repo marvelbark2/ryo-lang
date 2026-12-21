@@ -1,0 +1,28 @@
+type Folder { name: str, subs: [Folder] }
+
+fn put_inside_itself() -> Folder {
+  var f = Folder(name: "root", subs: [])
+  f.subs.push(f)
+  f
+}
+
+fn put_inside_itself_twice() -> Folder {
+  var f = Folder(name: "root", subs: [])
+  f.subs.push(f)
+  f.subs.push(f)
+  f
+}
+
+test "a value pushed into itself is its earlier value" {
+  let f = put_inside_itself()
+  expect_eq(f.subs.len(), 1)
+  expect_eq(f.subs[0], Folder(name: "root", subs: []))
+}
+
+test "pushing it again nests one level deeper and no further" {
+  let f = put_inside_itself_twice()
+  expect_eq(f.subs.len(), 2)
+  expect_eq(f.subs[0], Folder(name: "root", subs: []))
+  expect_eq(f.subs[1].subs.len(), 1)
+  expect_eq(f.subs[1].subs[0], Folder(name: "root", subs: []))
+}

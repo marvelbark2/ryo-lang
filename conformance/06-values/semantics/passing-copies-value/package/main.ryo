@@ -1,0 +1,45 @@
+type Views { mine: [str], returned: [str] }
+
+type Holder { names: [str] }
+
+// Changes a var of its own, made from its parameter, and returns it.
+fn with_suffix(names: [str]) -> [str] {
+  var local = names
+  local.push("zed")
+  local
+}
+
+fn hold(names: [str]) -> Holder {
+  Holder(names: names)
+}
+
+fn call_without_assigning() -> Views {
+  var mine = ["amy", "bo"]
+  let returned = with_suffix(mine)
+  Views(mine: mine, returned: returned)
+}
+
+fn call_and_assign() -> [str] {
+  var mine = ["amy"]
+  mine = with_suffix(mine)
+  mine
+}
+
+fn push_after_passing() -> Views {
+  var mine = ["cy"]
+  let held = hold(mine)
+  mine.push("di")
+  Views(mine: mine, returned: held.names)
+}
+
+test "the caller's var is unchanged by what the callee does with its copy" {
+  expect_eq(call_without_assigning(), Views(mine: ["amy", "bo"], returned: ["amy", "bo", "zed"]))
+}
+
+test "the caller's var changes once the caller assigns the result" {
+  expect_eq(call_and_assign(), ["amy", "zed"])
+}
+
+test "a value a callee returned is not changed by a later push to the caller's var" {
+  expect_eq(push_after_passing(), Views(mine: ["cy", "di"], returned: ["cy"]))
+}

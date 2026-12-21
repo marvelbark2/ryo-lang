@@ -1,0 +1,35 @@
+type ListChange { before: [int], after: [int] }
+
+fn clear_after_sharing() -> ListChange {
+  var xs = [1, 2]
+  let before = xs
+  xs.clear()
+  ListChange(before: before, after: xs)
+}
+
+fn clear_empty() -> [int] {
+  var xs: [int] = []
+  xs.clear()
+  xs
+}
+
+fn clear_then_push() -> [int] {
+  var xs = [1, 2]
+  xs.clear()
+  xs.push(3)
+  xs
+}
+
+test "clear empties the list and a let bound before keeps the old list" {
+  let r = clear_after_sharing()
+  expect(r.after.is_empty())
+  expect_eq(r.before, [1, 2])
+}
+
+test "clear on an empty list leaves it empty" {
+  expect(clear_empty().is_empty())
+}
+
+test "a cleared list can be pushed to" {
+  expect_eq(clear_then_push(), [3])
+}

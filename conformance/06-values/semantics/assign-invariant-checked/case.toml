@@ -1,0 +1,15 @@
+# Each field assignment on a var whose record type has an invariant
+# re-checks that invariant: an assignment that keeps it succeeds (also at its edge),
+# one that breaks it is the fault `refinement`, and a change of two fields
+# made one field at a time faults at the first step, while the same change
+# made in one expression succeeds.
+kind = "accept"
+title = "an invariant is re-checked whenever a field of a var holding the record is assigned"
+rules = ["R-7.4-5", "R-5.5-6", "R-9.3-T1-4"]
+
+[expect.tests]
+"an assignment that keeps the invariant succeeds" = "pass"
+"an assignment that meets the invariant at its edge succeeds" = "pass"
+"an assignment that breaks the invariant is a refinement fault" = { fault = "refinement" }
+"changing both fields in one expression succeeds" = "pass"
+"changing them one at a time through a broken state is a refinement fault" = { fault = "refinement" }

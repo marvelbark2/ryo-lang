@@ -1,0 +1,10 @@
+# An application function cannot change the variable it is called on.
+# Written alone as a statement, such a dot-call drops the list it returns;
+# the function neither has effects nor throws, so the statement is rejected.
+# It is never read as an update.
+kind = "reject"
+title = "an application function called like an updating method does not update, and is rejected as a discarded value"
+rules = ["R-6.2-3", "R-7.2-4"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

@@ -1,0 +1,6 @@
+fn late_change() -> int {
+  var limit = 5
+  let read_limit = () => limit
+  limit = 6
+  read_limit()
+}

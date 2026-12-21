@@ -1,0 +1,10 @@
+# Annex B.1 `xs.sort()` (Annex B has no ids in the registry: R-6.2-3 and
+# R-26.2-P3 lead to it). The var's new value is `xs.sorted()`: ascending,
+# keeping duplicates, also for empty, single and already sorted lists; a
+# let bound before the sort keeps the old order.
+kind = "accept"
+title = "sort gives the var its sorted value, as sorted() would"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-10", "R-6.3-T1-2", "R-6.2-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,52 @@
+type Note { title: str, tags: [str] }
+
+type NoteView { tags: [str], note: Note }
+
+type Rows { source: [int], rows: [[int]] }
+
+type Lookup { before: map<str, [int]>, after: map<str, [int]> }
+
+fn push_after_storing_in_record() -> NoteView {
+  var tags = ["red"]
+  let note = Note(title: "n", tags: tags)
+  tags.push("blue")
+  NoteView(tags: tags, note: note)
+}
+
+fn push_inside_record_after_storing() -> NoteView {
+  var tags = ["red"]
+  var note = Note(title: "n", tags: tags)
+  note.tags.push("green")
+  NoteView(tags: tags, note: note)
+}
+
+fn one_value_in_two_elements() -> Rows {
+  var source = [1, 2]
+  var rows = [source, source]
+  rows[0].push(3)
+  Rows(source: source, rows: rows)
+}
+
+fn map_bound_before_assignment() -> Lookup {
+  var index: map<str, [int]> = ["a": [1]]
+  let before = index
+  index["a"] = [1, 2]
+  index["b"] = [3]
+  Lookup(before: before, after: index)
+}
+
+test "a push to the var is not seen in the record it was stored in" {
+  expect_eq(push_after_storing_in_record(), NoteView(tags: ["red", "blue"], note: Note(title: "n", tags: ["red"])))
+}
+
+test "a push inside the record is not seen through the var it came from" {
+  expect_eq(push_inside_record_after_storing(), NoteView(tags: ["red"], note: Note(title: "n", tags: ["red", "green"])))
+}
+
+test "two elements made from one var change independently" {
+  expect_eq(one_value_in_two_elements(), Rows(source: [1, 2], rows: [[1, 2, 3], [1, 2]]))
+}
+
+test "a map bound before an assignment keeps its entries" {
+  expect_eq(map_bound_before_assignment(), Lookup(before: ["a": [1]], after: ["a": [1, 2], "b": [3]]))
+}

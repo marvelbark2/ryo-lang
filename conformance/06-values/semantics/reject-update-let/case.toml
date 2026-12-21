@@ -1,0 +1,8 @@
+# The receiver of an updating method must be a var, or a path inside one;
+# a let is neither.
+kind = "reject"
+title = "an updating method cannot be called on a let"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+rejected_by = ["R-6.2-3"]

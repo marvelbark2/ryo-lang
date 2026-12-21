@@ -1,0 +1,18 @@
+# Annex B.1 `xs.remove_at(i)` (Annex B has no ids in the registry: R-6.2-3
+# and R-26.2-P3 lead to it). It yields the element removed and the var loses
+# it, at either end and in the middle, down to an empty list; an index with
+# no element, including on an empty list, is the fault `index`. A let bound
+# before the call keeps the old list.
+kind = "accept"
+title = "remove_at yields the element at index i and removes it, and faults when there is none"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1", "R-9.3-T1-3"]
+
+[expect.tests]
+"removing the first element" = "pass"
+"removing a middle element" = "pass"
+"removing the last element" = "pass"
+"removing the only element leaves an empty list" = "pass"
+"a let bound before the removal keeps the old list" = "pass"
+"the index equal to the length is an index fault" = { fault = "index" }
+"a negative index is an index fault" = { fault = "index" }
+"removing from an empty list is an index fault" = { fault = "index" }

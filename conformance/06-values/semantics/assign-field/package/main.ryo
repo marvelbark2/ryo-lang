@@ -1,0 +1,52 @@
+type Point { x: int, y: int }
+
+type Segment { head: Point, tail: Point }
+
+type PointChange { before: Point, after: Point }
+
+type SegmentChange { before: Segment, after: Segment }
+
+fn set_x() -> PointChange {
+  var p = Point(x: 1, y: 2)
+  let before = p
+  p.x = 5
+  PointChange(before: before, after: p)
+}
+
+fn set_nested_field() -> SegmentChange {
+  var s = Segment(head: Point(x: 0, y: 0), tail: Point(x: 3, y: 4))
+  let before = s
+  s.tail.y = 9
+  SegmentChange(before: before, after: s)
+}
+
+fn add_to_field() -> Point {
+  var p = Point(x: 1, y: 2)
+  p.y += 10
+  p
+}
+
+fn copy_one_field_to_another() -> Point {
+  var p = Point(x: 1, y: 2)
+  p.x = p.y
+  p
+}
+
+test "the assigned field changes and the other field stays" {
+  expect_eq(set_x(), PointChange(before: Point(x: 1, y: 2), after: Point(x: 5, y: 2)))
+}
+
+test "a nested field assignment changes only that field" {
+  expect_eq(set_nested_field(), SegmentChange(
+    before: Segment(head: Point(x: 0, y: 0), tail: Point(x: 3, y: 4)),
+    after: Segment(head: Point(x: 0, y: 0), tail: Point(x: 3, y: 9)),
+  ))
+}
+
+test "a compound assignment to a field" {
+  expect_eq(add_to_field(), Point(x: 1, y: 12))
+}
+
+test "a field assigned from another field of the same var" {
+  expect_eq(copy_one_field_to_another(), Point(x: 2, y: 2))
+}

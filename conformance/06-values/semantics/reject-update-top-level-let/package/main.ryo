@@ -1,0 +1,6 @@
+let defaults = ["a", "b"]
+
+fn add_default() -> int {
+  defaults.push("c")
+  defaults.len()
+}

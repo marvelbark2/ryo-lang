@@ -1,0 +1,11 @@
+# Annex B.1 `xs.sort()` follows the order of §6.3 for each element type
+# (Annex B has no ids in the registry: R-6.2-3 and R-26.2-P3 lead to it):
+# text code point by code point with a prefix first, null before every
+# value, a plain enum by declaration, and floats numerically with NaN after
+# infinity.
+kind = "accept"
+title = "sort follows the order of each element type, including null and NaN"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-10", "R-6.3-3", "R-6.3-T1-3", "R-6.3-T1-4", "R-6.3-T1-8", "R-6.3-T1-13", "R-6.6-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,14 @@
+# The var's declaration fixes its type, and every value assigned later is
+# taken to that type: an int variable assigned to a decimal var converts,
+# null may be assigned to a nullable var, and a value assigned to a var of
+# a refined type is checked when assigned, failing with the fault
+# `refinement`.
+kind = "accept"
+title = "an assigned value is taken to the declared type of the var, and a refinement is checked when assigned"
+rules = ["R-7.4-4", "R-5.11-T1-3", "R-5.11-T1-4", "R-5.11-T1-7", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"an int assigned to a decimal var converts" = "pass"
+"null assigned to a nullable var" = "pass"
+"a value inside the refinement is assigned" = "pass"
+"a value outside the refinement is a refinement fault" = { fault = "refinement" }

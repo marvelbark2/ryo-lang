@@ -1,0 +1,49 @@
+type Entry { name: str, score: int }
+
+fn sample_entries() -> [Entry] {
+  [
+    Entry(name: "ann", score: 2),
+    Entry(name: "ben", score: 1),
+    Entry(name: "cal", score: 2),
+    Entry(name: "dee", score: 1),
+    Entry(name: "eve", score: 3),
+  ]
+}
+
+fn names_of(es: [Entry]) -> [str] {
+  var names: [str] = []
+  for e in es {
+    names.push(e.name)
+  }
+  names
+}
+
+fn by_score_descending() -> [str] {
+  var xs = sample_entries()
+  xs.sort_by((e: Entry) => e.score, Sort.desc)
+  names_of(xs)
+}
+
+fn by_first_letter_descending() -> [str] {
+  var words = ["amy", "bob", "al", "bea"]
+  words.sort_by((w: str) => w.take(1), Sort.desc)
+  words
+}
+
+fn all_keys_equal() -> [str] {
+  var xs = [Entry(name: "x", score: 5), Entry(name: "y", score: 5), Entry(name: "z", score: 5)]
+  xs.sort_by((e: Entry) => e.score, Sort.desc)
+  names_of(xs)
+}
+
+test "descending by an int key, with ties in their original order" {
+  expect_eq(by_score_descending(), ["eve", "ann", "cal", "ben", "dee"])
+}
+
+test "descending by a text key, with ties in their original order" {
+  expect_eq(by_first_letter_descending(), ["bob", "bea", "amy", "al"])
+}
+
+test "when every key is equal the order does not change" {
+  expect_eq(all_keys_equal(), ["x", "y", "z"])
+}

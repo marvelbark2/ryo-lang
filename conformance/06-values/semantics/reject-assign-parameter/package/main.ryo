@@ -1,0 +1,4 @@
+fn reset(n: int) -> int {
+  n = 0
+  n
+}

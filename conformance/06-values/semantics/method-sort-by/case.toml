@@ -1,0 +1,13 @@
+# Annex B.1 `xs.sort_by(f, dir)` in ascending order (Annex B has no ids in
+# the registry: R-6.2-3 and R-26.2-P3 lead to it). The var's new value is
+# `xs.sorted_by(f, dir)`: ordered by the key, and stable, so elements with
+# equal keys keep their order; keys may be ints or text. A let bound before
+# keeps the old order. `dir` is always given, and lambda parameters are
+# typed, so the programs do not depend on defaults or inference that Annex
+# B.1 and §5.9(3) leave open.
+kind = "accept"
+title = "sort_by in ascending order sorts by the key and keeps equal keys in their order"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-10", "R-6.2-1"]
+
+[expect]
+tests = "pass"

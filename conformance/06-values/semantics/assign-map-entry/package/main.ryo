@@ -1,0 +1,45 @@
+type MapChange { before: map<str, int>, after: map<str, int> }
+
+fn replace_entry() -> MapChange {
+  var m = ["a": 1, "b": 2]
+  let before = m
+  m["a"] = 10
+  MapChange(before: before, after: m)
+}
+
+fn add_entry() -> MapChange {
+  var m = ["a": 1, "b": 2]
+  let before = m
+  m["c"] = 3
+  MapChange(before: before, after: m)
+}
+
+fn add_to_empty() -> map<str, int> {
+  var m: map<str, int> = [:]
+  m["k"] = 1
+  m
+}
+
+fn int_keys() -> map<int, str> {
+  var m: map<int, str> = [:]
+  m[2] = "two"
+  m[1] = "one"
+  m[2] = "deux"
+  m
+}
+
+test "an entry that exists is replaced" {
+  expect_eq(replace_entry(), MapChange(before: ["a": 1, "b": 2], after: ["a": 10, "b": 2]))
+}
+
+test "an entry that is missing is added" {
+  expect_eq(add_entry(), MapChange(before: ["a": 1, "b": 2], after: ["a": 1, "b": 2, "c": 3]))
+}
+
+test "an entry is added to an empty map" {
+  expect_eq(add_to_empty(), ["k": 1])
+}
+
+test "entries with int keys are added and replaced" {
+  expect_eq(int_keys(), [1: "one", 2: "deux"])
+}

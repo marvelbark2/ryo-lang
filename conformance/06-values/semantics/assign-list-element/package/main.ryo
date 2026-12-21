@@ -1,0 +1,52 @@
+type ListChange { before: [int], after: [int] }
+
+fn set_first() -> ListChange {
+  var xs = [1, 2, 3]
+  let before = xs
+  xs[0] = 9
+  ListChange(before: before, after: xs)
+}
+
+fn set_last() -> [int] {
+  var xs = [1, 2, 3]
+  xs[2] = 9
+  xs
+}
+
+fn set_at_computed_index() -> [int] {
+  var xs = [1, 2, 3]
+  xs[xs.len() - 1] = 0
+  xs
+}
+
+fn add_to_element() -> [int] {
+  var xs = [1, 2, 3]
+  xs[1] += 5
+  xs
+}
+
+fn copy_one_element_to_another() -> [int] {
+  var xs = [1, 2, 3]
+  xs[0] = xs[2]
+  xs
+}
+
+test "the first element is replaced and a let bound before keeps the old list" {
+  expect_eq(set_first(), ListChange(before: [1, 2, 3], after: [9, 2, 3]))
+}
+
+test "the last element is replaced" {
+  expect_eq(set_last(), [1, 2, 9])
+}
+
+test "an element at a computed index is replaced" {
+  expect_eq(set_at_computed_index(), [1, 2, 0])
+}
+
+test "a compound assignment to an element" {
+  expect_eq(add_to_element(), [1, 7, 3])
+}
+
+test "an element assigned from another element of the same var" {
+  expect_eq(copy_one_element_to_another(), [3, 2, 3])
+}

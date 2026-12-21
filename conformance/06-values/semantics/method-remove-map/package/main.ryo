@@ -1,0 +1,76 @@
+type MapRemoval { removed: int?, rest: map<str, int> }
+
+type Shared { before: map<str, int>, removed: int?, after: map<str, int> }
+
+type Agree { from_without: map<str, int>, from_remove: map<str, int>, removed: int? }
+
+fn remove_present() -> MapRemoval {
+  var m = ["a": 1, "b": 2]
+  let removed = m.remove("a")
+  MapRemoval(removed: removed, rest: m)
+}
+
+fn remove_absent() -> MapRemoval {
+  var m = ["a": 1]
+  let removed = m.remove("z")
+  MapRemoval(removed: removed, rest: m)
+}
+
+fn remove_from_empty() -> MapRemoval {
+  var m: map<str, int> = [:]
+  let removed = m.remove("a")
+  MapRemoval(removed: removed, rest: m)
+}
+
+fn remove_last_entry() -> MapRemoval {
+  var m = ["only": 9]
+  let removed = m.remove("only")
+  MapRemoval(removed: removed, rest: m)
+}
+
+fn remove_against_without() -> Agree {
+  var m = ["a": 1, "b": 2, "c": 3]
+  let copy = m.without("b")
+  let removed = m.remove("b")
+  Agree(from_without: copy, from_remove: m, removed: removed)
+}
+
+fn remove_after_sharing() -> Shared {
+  var m = ["a": 1, "b": 2]
+  let before = m
+  let removed = m.remove("b")
+  Shared(before: before, removed: removed, after: m)
+}
+
+test "removing a present key yields its value and drops the entry" {
+  expect_eq(remove_present(), MapRemoval(removed: 1, rest: ["b": 2]))
+}
+
+test "removing an absent key yields null and keeps the entries" {
+  let r = remove_absent()
+  expect(r.removed == null)
+  expect_eq(r.rest, ["a": 1])
+}
+
+test "removing from an empty map yields null and leaves it empty" {
+  let r = remove_from_empty()
+  expect(r.removed == null)
+  expect(r.rest.is_empty())
+}
+
+test "removing the last entry leaves an empty map" {
+  let r = remove_last_entry()
+  expect_eq(r.removed, 9)
+  expect(r.rest.is_empty())
+}
+
+test "remove gives the same map as without" {
+  let r = remove_against_without()
+  expect_eq(r.from_remove, r.from_without)
+  expect_eq(r.from_remove, ["a": 1, "c": 3])
+  expect_eq(r.removed, 2)
+}
+
+test "a let bound before the removal keeps the old map" {
+  expect_eq(remove_after_sharing(), Shared(before: ["a": 1, "b": 2], removed: 2, after: ["a": 1]))
+}

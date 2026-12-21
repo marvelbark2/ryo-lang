@@ -1,0 +1,52 @@
+type ListChange { before: [int], after: [int] }
+
+fn inserted(at: int) -> [int] {
+  var xs = [10, 20, 30]
+  xs.insert(at, 99)
+  xs
+}
+
+fn inserted_into_empty(at: int) -> [int] {
+  var xs: [int] = []
+  xs.insert(at, 1)
+  xs
+}
+
+fn insert_after_sharing() -> ListChange {
+  var xs = [1, 3]
+  let before = xs
+  xs.insert(1, 2)
+  ListChange(before: before, after: xs)
+}
+
+test "insert at 0 puts the element first" {
+  expect_eq(inserted(0), [99, 10, 20, 30])
+}
+
+test "insert in the middle puts the element before that index" {
+  expect_eq(inserted(1), [10, 99, 20, 30])
+}
+
+test "insert at the length appends" {
+  expect_eq(inserted(3), [10, 20, 30, 99])
+}
+
+test "insert at 0 of an empty list" {
+  expect_eq(inserted_into_empty(0), [1])
+}
+
+test "a let bound before the insert keeps the old list" {
+  expect_eq(insert_after_sharing(), ListChange(before: [1, 3], after: [1, 2, 3]))
+}
+
+test "insert at the length plus one is an index fault" {
+  expect(inserted(4).is_empty(), "not reached: the insert faults")
+}
+
+test "insert at a negative index is an index fault" {
+  expect(inserted(-1).is_empty(), "not reached: the insert faults")
+}
+
+test "insert at 1 of an empty list is an index fault" {
+  expect(inserted_into_empty(1).is_empty(), "not reached: the insert faults")
+}

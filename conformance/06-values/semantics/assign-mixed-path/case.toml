@@ -1,0 +1,9 @@
+# Paths that mix fields, list indexes and map keys: each assignment changes
+# exactly the part the path names, adding a map entry where the key is
+# missing, and a let bound before the assignment keeps the old value.
+kind = "accept"
+title = "an assignment through a path of fields, list indexes and map keys changes only what it names"
+rules = ["R-7.4-2", "R-7.4-3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

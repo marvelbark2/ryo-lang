@@ -1,0 +1,44 @@
+type Window {
+  start: int
+  stop: int
+  require start <= stop else "start must not come after stop"
+}
+
+fn move_stop(to: int) -> Window {
+  var w = Window(start: 2, stop: 5)
+  w.stop = to
+  w
+}
+
+fn move_both_at_once() -> Window {
+  var w = Window(start: 2, stop: 5)
+  w = Window(start: 8, stop: 9)
+  w
+}
+
+fn move_start_first() -> Window {
+  var w = Window(start: 2, stop: 5)
+  w.start = 8
+  w.stop = 9
+  w
+}
+
+test "an assignment that keeps the invariant succeeds" {
+  expect_eq(move_stop(7), Window(start: 2, stop: 7))
+}
+
+test "an assignment that meets the invariant at its edge succeeds" {
+  expect_eq(move_stop(2), Window(start: 2, stop: 2))
+}
+
+test "an assignment that breaks the invariant is a refinement fault" {
+  expect(move_stop(1).stop == 1, "not reached: the assignment faults")
+}
+
+test "changing both fields in one expression succeeds" {
+  expect_eq(move_both_at_once(), Window(start: 8, stop: 9))
+}
+
+test "changing them one at a time through a broken state is a refinement fault" {
+  expect(move_start_first().start == 8, "not reached: the first assignment faults")
+}

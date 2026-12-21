@@ -1,0 +1,13 @@
+# Annex B.1 `xs.pop()` on a list whose elements are nullable (Annex B has no
+# ids in the registry: R-6.2-3 and R-26.2-P3 lead to it). The result type is
+# T? with T itself nullable, which is T (§5.2(2)), so a null last element and
+# an empty list both yield null; the var's new value still tells them apart.
+# This relies on the interim reading of SFI-51 (pop on such a list as
+# written).
+kind = "accept"
+title = "pop on a list of nullable elements: a null last element and an empty list both yield null"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-2"]
+issues = ["SFI-51"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+# Records nested in lists nested in records: assigning a field three levels
+# below the var gives the var a new value, while a let bound from the whole
+# value and a let bound from the inner record both keep the old one, and the
+# parts not on the path are unchanged.
+kind = "accept"
+title = "a snapshot of nested records and lists is unchanged by a deep field assignment"
+rules = ["R-6.2-1", "R-6.2-2", "R-7.4-2"]
+
+[expect]
+tests = "pass"

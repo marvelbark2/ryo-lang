@@ -1,0 +1,49 @@
+type Wrap { items: [int] }
+
+fn set_at(i: int) -> [int] {
+  var xs = [1, 2]
+  xs[i] = 0
+  xs
+}
+
+fn set_in_empty() -> [int] {
+  var xs: [int] = []
+  xs[0] = 1
+  xs
+}
+
+fn set_past_end_in_record() -> Wrap {
+  var w = Wrap(items: [1])
+  w.items[1] = 2
+  w
+}
+
+fn set_in_missing_inner_list() -> [[int]] {
+  var grid = [[1], [2]]
+  grid[2][0] = 5
+  grid
+}
+
+test "an index that exists is assigned" {
+  expect_eq(set_at(1), [1, 0])
+}
+
+test "the index equal to the length is a fault, not an append" {
+  expect(set_at(2).is_empty(), "not reached: the assignment faults")
+}
+
+test "a negative index is a fault" {
+  expect(set_at(-1).is_empty(), "not reached: the assignment faults")
+}
+
+test "index 0 of an empty list is a fault" {
+  expect(set_in_empty().is_empty(), "not reached: the assignment faults")
+}
+
+test "a missing element of a list inside a record is a fault" {
+  expect(set_past_end_in_record().items.is_empty(), "not reached: the assignment faults")
+}
+
+test "a missing inner list of a list of lists is a fault" {
+  expect(set_in_missing_inner_list().is_empty(), "not reached: the assignment faults")
+}

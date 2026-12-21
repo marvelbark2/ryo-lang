@@ -1,0 +1,9 @@
+# A name bound from a var holds a value of its own: updating or replacing
+# the var afterwards is not seen through that name, and two vars made from
+# one value change independently.
+kind = "accept"
+title = "a name bound from a var keeps its value when the var is updated or replaced"
+rules = ["R-6.2-1", "R-6.2-2", "R-7.4-2", "R-6.3-T1-10"]
+
+[expect]
+tests = "pass"

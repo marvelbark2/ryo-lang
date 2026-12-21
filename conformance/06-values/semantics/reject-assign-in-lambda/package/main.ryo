@@ -1,0 +1,8 @@
+fn count_calls() -> int {
+  var calls = 0
+  let bump = () => {
+    calls = calls + 1
+    calls
+  }
+  bump()
+}

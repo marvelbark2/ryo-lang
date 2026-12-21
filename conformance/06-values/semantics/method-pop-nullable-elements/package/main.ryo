@@ -1,0 +1,38 @@
+type Popped { value: int?, rest: [int?] }
+
+fn pop_null_last() -> Popped {
+  var xs: [int?] = [1, null]
+  let value = xs.pop()
+  Popped(value: value, rest: xs)
+}
+
+fn pop_empty_nullable() -> Popped {
+  var xs: [int?] = []
+  let value = xs.pop()
+  Popped(value: value, rest: xs)
+}
+
+fn pop_number_before_null() -> Popped {
+  var xs: [int?] = [null, 4]
+  let value = xs.pop()
+  Popped(value: value, rest: xs)
+}
+
+test "a null last element is popped: the result is null and the list is shorter" {
+  let r = pop_null_last()
+  expect(r.value == null)
+  expect_eq(r.rest, [1])
+}
+
+test "an empty list of nullable elements: the result is null and the list stays empty" {
+  let r = pop_empty_nullable()
+  expect(r.value == null)
+  expect(r.rest.is_empty())
+}
+
+test "a value that is not null is popped from before a null" {
+  let r = pop_number_before_null()
+  expect_eq(r.value, 4)
+  expect_eq(r.rest.len(), 1)
+  expect(r.rest[0] == null)
+}

@@ -1,0 +1,52 @@
+type Popped { value: int?, rest: [int] }
+
+type Drain { values: [int?], rest: [int] }
+
+type Shared { before: [int], value: int?, after: [int] }
+
+fn pop_once() -> Popped {
+  var xs = [1, 2, 3]
+  let value = xs.pop()
+  Popped(value: value, rest: xs)
+}
+
+fn pop_empty() -> Popped {
+  var xs: [int] = []
+  let value = xs.pop()
+  Popped(value: value, rest: xs)
+}
+
+fn pop_past_empty() -> Drain {
+  var xs = [1, 2]
+  let a = xs.pop()
+  let b = xs.pop()
+  let c = xs.pop()
+  Drain(values: [a, b, c], rest: xs)
+}
+
+fn pop_after_sharing() -> Shared {
+  var xs = [4, 5]
+  let before = xs
+  let value = xs.pop()
+  Shared(before: before, value: value, after: xs)
+}
+
+test "pop yields the last element and removes it" {
+  expect_eq(pop_once(), Popped(value: 3, rest: [1, 2]))
+}
+
+test "pop on an empty list yields null and leaves it empty" {
+  let r = pop_empty()
+  expect(r.value == null)
+  expect(r.rest.is_empty())
+}
+
+test "pops past the last element yield null and leave the list empty" {
+  let r = pop_past_empty()
+  expect_eq(r.values, [2, 1, null])
+  expect(r.rest.is_empty())
+}
+
+test "a let bound before the pop keeps the old list" {
+  expect_eq(pop_after_sharing(), Shared(before: [4, 5], value: 5, after: [4]))
+}

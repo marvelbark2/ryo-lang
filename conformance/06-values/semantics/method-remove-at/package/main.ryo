@@ -1,0 +1,62 @@
+type Removal { removed: int, rest: [int] }
+
+type Shared { before: [int], removed: int, after: [int] }
+
+fn removed_at(i: int) -> Removal {
+  var xs = [10, 20, 30]
+  let removed = xs.remove_at(i)
+  Removal(removed: removed, rest: xs)
+}
+
+fn remove_only_element() -> Removal {
+  var xs = [7]
+  let removed = xs.remove_at(0)
+  Removal(removed: removed, rest: xs)
+}
+
+fn remove_from_empty() -> Removal {
+  var xs: [int] = []
+  let removed = xs.remove_at(0)
+  Removal(removed: removed, rest: xs)
+}
+
+fn remove_after_sharing() -> Shared {
+  var xs = [1, 2, 3]
+  let before = xs
+  let removed = xs.remove_at(1)
+  Shared(before: before, removed: removed, after: xs)
+}
+
+test "removing the first element" {
+  expect_eq(removed_at(0), Removal(removed: 10, rest: [20, 30]))
+}
+
+test "removing a middle element" {
+  expect_eq(removed_at(1), Removal(removed: 20, rest: [10, 30]))
+}
+
+test "removing the last element" {
+  expect_eq(removed_at(2), Removal(removed: 30, rest: [10, 20]))
+}
+
+test "removing the only element leaves an empty list" {
+  let r = remove_only_element()
+  expect_eq(r.removed, 7)
+  expect(r.rest.is_empty())
+}
+
+test "a let bound before the removal keeps the old list" {
+  expect_eq(remove_after_sharing(), Shared(before: [1, 2, 3], removed: 2, after: [1, 3]))
+}
+
+test "the index equal to the length is an index fault" {
+  expect(removed_at(3).rest.is_empty(), "not reached: the removal faults")
+}
+
+test "a negative index is an index fault" {
+  expect(removed_at(-1).rest.is_empty(), "not reached: the removal faults")
+}
+
+test "removing from an empty list is an index fault" {
+  expect(remove_from_empty().rest.is_empty(), "not reached: the removal faults")
+}

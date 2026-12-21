@@ -1,0 +1,17 @@
+# Annex B.1 `xs.insert(i, x)` (Annex B has no ids in the registry: R-6.2-3
+# and R-26.2-P3 lead to it). x goes before element i, for i from 0 to the
+# length (which appends); any other i is the fault `index`, including on an
+# empty list. A let bound before the insert keeps the old list.
+kind = "accept"
+title = "insert places the element before index i, for i from 0 to the length, and faults otherwise"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1", "R-9.3-T1-3"]
+
+[expect.tests]
+"insert at 0 puts the element first" = "pass"
+"insert in the middle puts the element before that index" = "pass"
+"insert at the length appends" = "pass"
+"insert at 0 of an empty list" = "pass"
+"a let bound before the insert keeps the old list" = "pass"
+"insert at the length plus one is an index fault" = { fault = "index" }
+"insert at a negative index is an index fault" = { fault = "index" }
+"insert at 1 of an empty list is an index fault" = { fault = "index" }

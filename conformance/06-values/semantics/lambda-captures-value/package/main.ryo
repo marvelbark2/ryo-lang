@@ -1,0 +1,60 @@
+type Sizes { from_lambda: int, from_var: int }
+
+type Lists { captured: [int], changed: [int] }
+
+// The lambda captures the parameter, not the caller's var.
+fn size_of(xs: [int]) -> () -> int {
+  () => xs.len()
+}
+
+fn capture_then_push() -> Sizes {
+  var items = [1, 2]
+  let measure = size_of(items)
+  items.push(3)
+  items.push(4)
+  Sizes(from_lambda: measure(), from_var: items.len())
+}
+
+fn change_what_a_lambda_returned() -> Lists {
+  let base = [5, 6]
+  let give = () => base
+  var copy = give()
+  copy.push(7)
+  Lists(captured: give(), changed: copy)
+}
+
+fn one_lambda_per_iteration() -> [int] {
+  var makers: [() -> int] = []
+  for i, n in [3, 1, 2] {
+    makers = makers + [() => n * 10 + i]
+  }
+  var results: [int] = []
+  for make in makers {
+    results.push(make())
+  }
+  results
+}
+
+fn capture_a_let_then_push_its_source() -> Sizes {
+  var source = [1]
+  let held = source
+  let count_held = () => held.len()
+  source.push(2)
+  Sizes(from_lambda: count_held(), from_var: source.len())
+}
+
+test "a lambda keeps the value its captured parameter had when it was made" {
+  expect_eq(capture_then_push(), Sizes(from_lambda: 2, from_var: 4))
+}
+
+test "changing a value a lambda returned does not change what the lambda holds" {
+  expect_eq(change_what_a_lambda_returned(), Lists(captured: [5, 6], changed: [5, 6, 7]))
+}
+
+test "each iteration's lambda sees its own loop value" {
+  expect_eq(one_lambda_per_iteration(), [30, 11, 22])
+}
+
+test "a lambda over a let is not affected by pushes to the var the let came from" {
+  expect_eq(capture_a_let_then_push_its_source(), Sizes(from_lambda: 1, from_var: 2))
+}

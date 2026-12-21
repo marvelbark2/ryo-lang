@@ -1,0 +1,9 @@
+fn with_two(xs: [int]) -> [int] {
+  xs + [2]
+}
+
+fn grow() -> [int] {
+  var nums = [1]
+  nums.with_two()
+  nums
+}

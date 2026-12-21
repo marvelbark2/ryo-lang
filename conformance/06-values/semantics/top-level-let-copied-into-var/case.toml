@@ -1,0 +1,10 @@
+# A top-level let holds a value that every turn reads and none can change. A
+# var made from it in a function is that value, so updates of the var (to
+# the outer list and to an inner one) leave the let as it was, and every
+# call of the function starts again from the same value.
+kind = "accept"
+title = "a var made from a top-level let can be updated without changing the let"
+rules = ["R-6.2-1", "R-6.2-3", "R-6.2-5", "R-11.2-1"]
+
+[expect]
+tests = "pass"

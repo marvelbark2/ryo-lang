@@ -1,0 +1,20 @@
+# State that outlives a turn and is shared between turns lives in a declared
+# place, here an atom. A value read from the atom is a value: changing a
+# local copy of it does not change the atom, while the atom's own set is seen
+# by the next turn. The writing route has no transaction, since writing an
+# atom cannot be replayed.
+kind = "script"
+title = "shared changing state lives in an atom, and a value read from it is a copy"
+rules = ["R-6.2-5", "R-6.2-1", "R-11.7-1", "R-11.7-2"]
+
+[[step]]
+request = { target = "/shelf" }
+expect = { status = 200, body = { json = '["first"]' } }
+
+[[step]]
+request = { method = "POST", target = "/shelf" }
+expect = { status = 200, body = { json = '["first","posted"]' } }
+
+[[step]]
+request = { target = "/shelf" }
+expect = { status = 200, body = { json = '["first","posted"]' } }

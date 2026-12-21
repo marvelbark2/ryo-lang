@@ -1,0 +1,10 @@
+# Annex B.1 `xs.sort_by(f, dir)` with `Sort.desc` (Annex B has no ids in the
+# registry: R-6.2-3 and R-26.2-P3 lead to it). The sort is stable in either
+# direction: elements with equal keys keep their original order, so a
+# descending sort is not the reverse of an ascending one when keys tie.
+kind = "accept"
+title = "sort_by in descending order keeps elements with equal keys in their original order"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-10"]
+
+[expect]
+tests = "pass"

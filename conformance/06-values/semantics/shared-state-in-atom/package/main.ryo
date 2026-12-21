@@ -1,0 +1,13 @@
+let shelf = atom(["first"])
+
+// Changes a local copy of the atom's value, then answers with the atom's value.
+get "/shelf" with { public: true } {
+  var mine = shelf.get()
+  mine.push("local only")
+  shelf.get()
+}
+
+post "/shelf" with { public: true, transaction: false } {
+  shelf.set(shelf.get() + ["posted"])
+  shelf.get()
+}

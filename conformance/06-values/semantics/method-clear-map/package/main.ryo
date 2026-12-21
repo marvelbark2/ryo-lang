@@ -1,0 +1,35 @@
+type MapChange { before: map<str, int>, after: map<str, int> }
+
+fn clear_after_sharing() -> MapChange {
+  var m = ["a": 1, "b": 2]
+  let before = m
+  m.clear()
+  MapChange(before: before, after: m)
+}
+
+fn clear_empty() -> map<str, int> {
+  var m: map<str, int> = [:]
+  m.clear()
+  m
+}
+
+fn clear_then_assign() -> map<str, int> {
+  var m = ["a": 1]
+  m.clear()
+  m["b"] = 2
+  m
+}
+
+test "clear empties the map and a let bound before keeps the old map" {
+  let r = clear_after_sharing()
+  expect(r.after.is_empty())
+  expect_eq(r.before, ["a": 1, "b": 2])
+}
+
+test "clear on an empty map leaves it empty" {
+  expect(clear_empty().is_empty())
+}
+
+test "an entry can be added to a cleared map" {
+  expect_eq(clear_then_assign(), ["b": 2])
+}

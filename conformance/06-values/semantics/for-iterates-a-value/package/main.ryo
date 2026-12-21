@@ -1,0 +1,43 @@
+type Walk { visited: [int], after: [int] }
+
+fn push_while_iterating() -> Walk {
+  var xs = [1, 2, 3]
+  var visited: [int] = []
+  for x in xs {
+    xs.push(x * 10)
+    visited.push(x)
+  }
+  Walk(visited: visited, after: xs)
+}
+
+fn clear_while_iterating() -> Walk {
+  var xs = [4, 5]
+  var visited: [int] = []
+  for x in xs {
+    xs.clear()
+    visited.push(x)
+  }
+  Walk(visited: visited, after: xs)
+}
+
+fn replace_while_iterating() -> Walk {
+  var xs = [6, 7]
+  var visited: [int] = []
+  for x in xs {
+    xs = [0]
+    visited.push(x)
+  }
+  Walk(visited: visited, after: xs)
+}
+
+test "pushing to the iterated var does not lengthen the loop" {
+  expect_eq(push_while_iterating(), Walk(visited: [1, 2, 3], after: [1, 2, 3, 10, 20, 30]))
+}
+
+test "clearing the iterated var does not shorten the loop" {
+  expect_eq(clear_while_iterating(), Walk(visited: [4, 5], after: []))
+}
+
+test "replacing the iterated var does not change the loop" {
+  expect_eq(replace_while_iterating(), Walk(visited: [6, 7], after: [0]))
+}

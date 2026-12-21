@@ -1,0 +1,9 @@
+# Assigning an element that exists gives the var a copy with that element
+# replaced, at either end, at a computed index and with a compound operator;
+# a let bound before the assignment keeps the old list.
+kind = "accept"
+title = "an element assignment gives the var a new list that differs only at that index"
+rules = ["R-7.4-2", "R-7.4-3", "R-6.2-1", "R-7.1-4"]
+
+[expect]
+tests = "pass"

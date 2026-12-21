@@ -1,0 +1,68 @@
+type ListChange { before: [int], after: [int] }
+
+type Agree { from_reversed: [int], from_reverse: [int] }
+
+fn reverse_three() -> [int] {
+  var xs = [1, 2, 3]
+  xs.reverse()
+  xs
+}
+
+fn reverse_empty() -> [int] {
+  var xs: [int] = []
+  xs.reverse()
+  xs
+}
+
+fn reverse_single() -> [int] {
+  var xs = [7]
+  xs.reverse()
+  xs
+}
+
+fn reverse_twice() -> [int] {
+  var xs = [4, 5, 6, 7]
+  xs.reverse()
+  xs.reverse()
+  xs
+}
+
+fn reverse_against_reversed() -> Agree {
+  var xs = [3, 1, 2]
+  let copy = xs.reversed()
+  xs.reverse()
+  Agree(from_reversed: copy, from_reverse: xs)
+}
+
+fn reverse_after_sharing() -> ListChange {
+  var xs = [1, 2]
+  let before = xs
+  xs.reverse()
+  ListChange(before: before, after: xs)
+}
+
+test "reverse of three elements" {
+  expect_eq(reverse_three(), [3, 2, 1])
+}
+
+test "reverse of an empty list" {
+  expect(reverse_empty().is_empty())
+}
+
+test "reverse of a single element" {
+  expect_eq(reverse_single(), [7])
+}
+
+test "reversing twice restores the order" {
+  expect_eq(reverse_twice(), [4, 5, 6, 7])
+}
+
+test "reverse gives the same list as reversed" {
+  let r = reverse_against_reversed()
+  expect_eq(r.from_reverse, r.from_reversed)
+  expect_eq(r.from_reverse, [2, 1, 3])
+}
+
+test "a let bound before the reverse keeps the old order" {
+  expect_eq(reverse_after_sharing(), ListChange(before: [1, 2], after: [2, 1]))
+}

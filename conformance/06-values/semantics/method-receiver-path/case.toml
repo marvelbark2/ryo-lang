@@ -1,0 +1,17 @@
+# Updating methods whose receiver is a path inside a var rather than the
+# var itself (Annex B has no ids in the registry: R-6.2-3 and R-26.2-P3
+# lead to Annex B.1): a list inside a list inside a record, a list field,
+# and a map field. Each call gives the var a new value that differs only at
+# that path, a let bound before keeps the old value, and a path whose list
+# index does not exist is the fault `index`.
+kind = "accept"
+title = "updating methods on a path inside a var change only that path"
+rules = ["R-6.2-3", "R-26.2-P3", "R-7.4-2", "R-7.4-3", "R-7.6-4", "R-9.3-T1-3", "R-6.2-1"]
+
+[expect.tests]
+"push onto a list inside a list inside a record" = "pass"
+"reverse a list inside a list inside a record" = "pass"
+"pop from a list inside a list yields its last element" = "pass"
+"remove from a map field yields the value" = "pass"
+"clear a list field" = "pass"
+"an updating method through a missing list index is an index fault" = { fault = "index" }

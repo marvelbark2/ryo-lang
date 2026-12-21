@@ -1,0 +1,11 @@
+# A lambda holds the values its captured locals had when the lambda was
+# made. None of these programs assigns a captured var: the caller's var is
+# not captured, so it can be updated afterwards, and the lambda does not see
+# it. The names a for loop binds are fresh in every iteration, so a lambda
+# made in each iteration holds that iteration's index and element.
+kind = "accept"
+title = "a lambda keeps the values it captured, whatever happens to other names later"
+rules = ["R-6.2-1", "R-8.3-1", "R-8.3-2", "R-7.7-1", "R-7.7-6"]
+
+[expect]
+tests = "pass"

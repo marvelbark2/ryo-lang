@@ -1,0 +1,5 @@
+fn total_of(xs: [int]) -> int {
+  let total = 0
+  total = xs.len()
+  total
+}

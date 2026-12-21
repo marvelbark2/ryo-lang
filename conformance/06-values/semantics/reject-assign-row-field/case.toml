@@ -1,0 +1,9 @@
+# A row is changed through update, never by assigning a field, even when
+# the row is held by a var.
+kind = "reject"
+title = "assigning a row's field is rejected, even through a var"
+rules = ["R-7.4-6"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-7.4-6"]

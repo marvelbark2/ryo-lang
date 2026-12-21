@@ -1,0 +1,67 @@
+type Bin { label: str, counts: map<str, int> }
+
+type Depot { name: str, bins: [Bin] }
+
+type DepotChange { before: Depot, after: Depot }
+
+fn opening_depot() -> Depot {
+  Depot(name: "d", bins: [
+    Bin(label: "a", counts: ["nails": 1]),
+    Bin(label: "b", counts: [:]),
+  ])
+}
+
+fn add_count() -> DepotChange {
+  var d = opening_depot()
+  let before = d
+  d.bins[1].counts["screws"] = 4
+  DepotChange(before: before, after: d)
+}
+
+fn replace_count() -> Depot {
+  var d = opening_depot()
+  d.bins[0].counts["nails"] = 7
+  d
+}
+
+fn relabel_bin() -> Depot {
+  var d = opening_depot()
+  d.bins[0].label = "z"
+  d
+}
+
+fn replace_whole_bin() -> Depot {
+  var d = opening_depot()
+  d.bins[1] = Bin(label: "c", counts: ["bolts": 2])
+  d
+}
+
+test "a missing map entry deep in the value is added, and the let bound before keeps the old value" {
+  let r = add_count()
+  expect_eq(r.before, opening_depot())
+  expect_eq(r.after, Depot(name: "d", bins: [
+    Bin(label: "a", counts: ["nails": 1]),
+    Bin(label: "b", counts: ["screws": 4]),
+  ]))
+}
+
+test "an existing map entry deep in the value is replaced" {
+  expect_eq(replace_count(), Depot(name: "d", bins: [
+    Bin(label: "a", counts: ["nails": 7]),
+    Bin(label: "b", counts: [:]),
+  ]))
+}
+
+test "a field of a record inside a list is replaced" {
+  expect_eq(relabel_bin(), Depot(name: "d", bins: [
+    Bin(label: "z", counts: ["nails": 1]),
+    Bin(label: "b", counts: [:]),
+  ]))
+}
+
+test "a whole record inside a list is replaced" {
+  expect_eq(replace_whole_bin(), Depot(name: "d", bins: [
+    Bin(label: "a", counts: ["nails": 1]),
+    Bin(label: "c", counts: ["bolts": 2]),
+  ]))
+}

@@ -1,0 +1,9 @@
+# Assigning a map entry replaces it if the key is present and adds it if
+# not, also on an empty map and with keys that are not strings; a let bound
+# before the assignment keeps the old map.
+kind = "accept"
+title = "assigning a map entry replaces it, or adds it when the key is missing"
+rules = ["R-7.4-2", "R-7.4-3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

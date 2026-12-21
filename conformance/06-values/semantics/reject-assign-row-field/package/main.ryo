@@ -1,0 +1,9 @@
+table Card {
+  title: str
+}
+
+fn renamed(card: Card) -> str {
+  var c = card
+  c.title = "renamed"
+  c.title
+}

@@ -1,0 +1,59 @@
+type Item { label: str, stock: int }
+
+type Shelf { name: str, items: [Item] }
+
+type Store { shelves: [Shelf] }
+
+type StoreChange { snapshot: Store, current: Store, item: Item }
+
+fn opening_store() -> Store {
+  Store(shelves: [
+    Shelf(name: "top", items: [Item(label: "jar", stock: 1)]),
+    Shelf(name: "low", items: [Item(label: "box", stock: 2), Item(label: "tin", stock: 3)]),
+  ])
+}
+
+fn change_deep_field() -> StoreChange {
+  var store = opening_store()
+  let snapshot = store
+  let item = store.shelves[1].items[0]
+  store.shelves[1].items[0].stock = 20
+  StoreChange(snapshot: snapshot, current: store, item: item)
+}
+
+fn append_item_to_shelf() -> StoreChange {
+  var store = opening_store()
+  let snapshot = store
+  let item = store.shelves[0].items[0]
+  store.shelves[0].items.push(Item(label: "cup", stock: 4))
+  StoreChange(snapshot: snapshot, current: store, item: item)
+}
+
+test "the assigned field has its new value" {
+  let r = change_deep_field()
+  expect_eq(r.current.shelves[1].items[0], Item(label: "box", stock: 20))
+}
+
+test "a let bound from the whole value keeps the old field" {
+  let r = change_deep_field()
+  expect_eq(r.snapshot, opening_store())
+}
+
+test "a let bound from the inner record keeps the old field" {
+  let r = change_deep_field()
+  expect_eq(r.item, Item(label: "box", stock: 2))
+}
+
+test "the parts off the path are unchanged" {
+  let r = change_deep_field()
+  expect_eq(r.current.shelves[1].items[1], Item(label: "tin", stock: 3))
+  expect_eq(r.current.shelves[0], opening_store().shelves[0])
+  expect_eq(r.current.shelves[1].name, "low")
+}
+
+test "pushing onto a nested list leaves both snapshots alone" {
+  let r = append_item_to_shelf()
+  expect_eq(r.snapshot, opening_store())
+  expect_eq(r.item, Item(label: "jar", stock: 1))
+  expect_eq(r.current.shelves[0].items, [Item(label: "jar", stock: 1), Item(label: "cup", stock: 4)])
+}

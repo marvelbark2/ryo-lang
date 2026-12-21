@@ -1,0 +1,36 @@
+type Digit = int(0..9)
+
+fn price_from_whole_number() -> decimal {
+  var price: decimal = 1.25
+  let whole = 3
+  price = whole
+  price
+}
+
+fn nickname_cleared() -> str? {
+  var nick: str? = "ace"
+  nick = null
+  nick
+}
+
+fn digit_set(n: int) -> Digit {
+  var d: Digit = 0
+  d = n
+  d
+}
+
+test "an int assigned to a decimal var converts" {
+  expect_eq(price_from_whole_number(), 3.00)
+}
+
+test "null assigned to a nullable var" {
+  expect(nickname_cleared() == null)
+}
+
+test "a value inside the refinement is assigned" {
+  expect_eq(digit_set(7), 7)
+}
+
+test "a value outside the refinement is a refinement fault" {
+  expect(digit_set(12) == 0, "not reached: the assignment faults")
+}

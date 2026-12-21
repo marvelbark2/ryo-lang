@@ -1,0 +1,10 @@
+# Storing a value in a record, a list or a map stores the value: an update
+# of the var it came from is not seen in the container, an update inside the
+# container is not seen through the var, and two elements made from one var
+# change independently.
+kind = "accept"
+title = "a value stored in a record, a list or a map does not share later updates"
+rules = ["R-6.2-1", "R-7.4-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+# A for loop iterates the value its sequence had when the loop began:
+# pushing to, clearing or replacing that var within the loop body changes
+# the var, not the iteration.
+kind = "accept"
+title = "updating the iterated var inside a for loop does not change the iteration"
+rules = ["R-7.7-2", "R-7.7-1", "R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

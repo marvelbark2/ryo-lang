@@ -1,0 +1,12 @@
+# Annex B.1 `xs.pop()` (Annex B has no ids in the registry: R-6.2-3 and
+# R-26.2-P3 lead to it). It yields the last element and the var loses it; on
+# an empty list it yields null and the list stays empty, also after the
+# list has been emptied by pops. A let bound before the pop keeps the old
+# list. Element types are not nullable here (for those, see
+# method-pop-nullable-elements).
+kind = "accept"
+title = "pop yields and removes the last element, and yields null on an empty list"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

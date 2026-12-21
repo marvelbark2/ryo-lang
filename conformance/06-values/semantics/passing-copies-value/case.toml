@@ -1,0 +1,9 @@
+# A function receives values. What it does with its copy is not seen by the
+# caller, whose var changes only when the caller assigns the result; and a
+# value a callee returned is not changed by the caller's later updates.
+kind = "accept"
+title = "a callee works on a copy, and the caller's var changes only by the caller's own assignment"
+rules = ["R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

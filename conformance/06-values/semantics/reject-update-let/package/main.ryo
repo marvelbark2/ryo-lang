@@ -1,0 +1,5 @@
+fn grown() -> [int] {
+  let xs = [1, 2]
+  xs.push(3)
+  xs
+}

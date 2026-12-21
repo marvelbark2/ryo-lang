@@ -1,0 +1,6 @@
+let limit = 3
+
+fn raise_limit() -> int {
+  limit = 4
+  limit
+}

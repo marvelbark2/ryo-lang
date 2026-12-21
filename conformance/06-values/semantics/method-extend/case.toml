@@ -1,0 +1,11 @@
+# Annex B.1 `xs.extend(ys)` (Annex B has no ids in the registry: R-6.2-3 and
+# R-26.2-P3 lead to it). The elements of ys are appended to xs, in order:
+# with ys empty, with xs empty, and with ys being xs itself, which appends
+# the value xs had at the call. The list passed is a value: updating its var
+# later does not change xs, and a let bound before keeps the old xs.
+kind = "accept"
+title = "extend appends every element of the argument to the var's list"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

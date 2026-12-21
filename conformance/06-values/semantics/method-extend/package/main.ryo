@@ -1,0 +1,57 @@
+type ListChange { before: [int], after: [int] }
+
+type Both { source: [int], target: [int] }
+
+fn extend_with_empty() -> [int] {
+  var xs = [1, 2]
+  let none: [int] = []
+  xs.extend(none)
+  xs
+}
+
+fn extend_empty() -> [int] {
+  var xs: [int] = []
+  xs.extend([3, 4])
+  xs
+}
+
+fn extend_with_itself() -> [int] {
+  var xs = [1, 2]
+  xs.extend(xs)
+  xs
+}
+
+fn extend_then_change_source() -> Both {
+  var source = [8, 9]
+  var target = [7]
+  target.extend(source)
+  source.push(10)
+  Both(source: source, target: target)
+}
+
+fn extend_after_sharing() -> ListChange {
+  var xs = [1]
+  let before = xs
+  xs.extend([2, 3])
+  ListChange(before: before, after: xs)
+}
+
+test "extending with an empty list leaves the elements as they were" {
+  expect_eq(extend_with_empty(), [1, 2])
+}
+
+test "extending an empty list" {
+  expect_eq(extend_empty(), [3, 4])
+}
+
+test "extending a list with itself appends its value once" {
+  expect_eq(extend_with_itself(), [1, 2, 1, 2])
+}
+
+test "a later push to the source is not seen in the extended list" {
+  expect_eq(extend_then_change_source(), Both(source: [8, 9, 10], target: [7, 8, 9]))
+}
+
+test "a let bound before the extend keeps the old list" {
+  expect_eq(extend_after_sharing(), ListChange(before: [1], after: [1, 2, 3]))
+}

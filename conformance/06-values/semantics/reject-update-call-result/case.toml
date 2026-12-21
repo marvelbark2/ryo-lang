@@ -1,0 +1,8 @@
+# The result of a call is a value, not a place, so it cannot be the
+# receiver of an updating method.
+kind = "reject"
+title = "an updating method cannot be called on the result of a call"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+rejected_by = ["R-6.2-3"]

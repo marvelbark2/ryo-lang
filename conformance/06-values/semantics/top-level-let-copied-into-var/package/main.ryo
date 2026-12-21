@@ -1,0 +1,21 @@
+let base = [[1], [2]]
+
+fn grown_copy() -> [[int]] {
+  var mine = base
+  mine.push([3])
+  mine[0].push(9)
+  mine
+}
+
+test "a var made from a top-level let is updated without changing the let" {
+  expect_eq(grown_copy(), [[1, 9], [2], [3]])
+  expect_eq(base, [[1], [2]])
+}
+
+test "every call starts again from the value of the top-level let" {
+  let first = grown_copy()
+  let second = grown_copy()
+  expect_eq(second, first)
+  expect_eq(second, [[1, 9], [2], [3]])
+  expect_eq(base, [[1], [2]])
+}

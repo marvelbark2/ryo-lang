@@ -1,0 +1,9 @@
+# A let bound from a list of lists is unchanged by an update two levels below
+# the var, whether by assignment or by an updating method; an inner list
+# taken out into a var of its own changes without changing the outer one.
+kind = "accept"
+title = "a snapshot of a list of lists is unchanged by updates to an inner list"
+rules = ["R-6.2-1", "R-6.2-3", "R-7.4-2"]
+
+[expect]
+tests = "pass"

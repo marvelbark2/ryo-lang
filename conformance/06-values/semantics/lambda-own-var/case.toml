@@ -1,0 +1,8 @@
+# A lambda may declare vars of its own and update them, by assignment and
+# by updating methods; each call of the lambda starts with a fresh var.
+kind = "accept"
+title = "a lambda declares and updates vars of its own, fresh on every call"
+rules = ["R-8.3-4", "R-7.4-1", "R-6.2-2", "R-6.2-3", "R-7.1-4"]
+
+[expect]
+tests = "pass"

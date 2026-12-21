@@ -1,0 +1,45 @@
+enum Stage { draft, review, done }
+
+fn sort_text() -> [str] {
+  var xs = ["b", "B", "ab", "a", ""]
+  xs.sort()
+  xs
+}
+
+fn sort_nullable() -> [int?] {
+  var xs: [int?] = [2, null, 1, null]
+  xs.sort()
+  xs
+}
+
+fn sort_stages() -> [Stage] {
+  var xs = [Stage.done, Stage.draft, Stage.review, Stage.draft]
+  xs.sort()
+  xs
+}
+
+fn sort_floats() -> [float] {
+  let nan = float(0) / float(0)
+  let inf = float(1) / float(0)
+  var xs: [float] = [2.5, nan, -1.0, inf]
+  xs.sort()
+  xs
+}
+
+test "text sorts by scalar value, then by length" {
+  expect_eq(sort_text(), ["", "B", "a", "ab", "b"])
+}
+
+test "null sorts before every value" {
+  expect_eq(sort_nullable(), [null, null, 1, 2])
+}
+
+test "a plain enum sorts in declaration order" {
+  expect_eq(sort_stages(), [Stage.draft, Stage.draft, Stage.review, Stage.done])
+}
+
+test "floats sort numerically with NaN after infinity" {
+  let nan = float(0) / float(0)
+  let inf = float(1) / float(0)
+  expect_eq(sort_floats(), [-1.0, 2.5, inf, nan])
+}

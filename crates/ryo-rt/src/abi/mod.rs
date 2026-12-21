@@ -99,10 +99,9 @@
 //!   last step that runs with a context once the task resumes.
 //! - **A counting `Val`**: a `Copy` value that also owned a count would
 //!   let safe code give one count away twice. Counts are [`Owned`], which
-//!   is not `Copy`. Its `Drop`, which gives the count back, is T-RT-02's,
-//!   because releasing needs the region allocator; until T-RT-02 lands a
-//!   dropped `Owned` keeps its object to the end of its region, and no
-//!   consumer may rely on that ([`Owned`], "Dropping").
+//!   is not `Copy`. Its `Drop`, which gives the count back, is T-RT-02's
+//!   ([`crate::rc`]), because releasing needs the region allocator
+//!   ([`Owned`], "Dropping").
 //! - **A macro that writes each entry, or entries written by hand in the
 //!   standard library**: either puts `unsafe` in `ryo-std`, which forbids
 //!   it. A trait with a generic trampoline ([`Native`], [`entry`]) keeps
@@ -129,9 +128,9 @@ mod write;
 
 pub use native::{
     Args, CallArg, Called, Channel, Completion, Failure, Fault, FaultKind, Finish, Host,
-    MAX_PARAMS, MAX_RESULT_WORDS, Native, NativeCx, NativeEntry, NativeFuture, NativeSig, Outcome,
-    Param, Pass, PendingCall, RawStatus, ResultShape, Results, Resumed, SignalKind, Status, Value,
-    entry, run_native,
+    MAX_PARAMS, MAX_RESULT_WORDS, Moved, Native, NativeCx, NativeEntry, NativeFuture, NativeSig,
+    Outcome, Param, Pass, PendingCall, RawStatus, ResultShape, Results, Resumed, SignalKind,
+    Status, Value, entry, run_native,
 };
 pub use val::{Item, Owned, Val};
 pub use write::{NewObj, WriteError};

@@ -1,0 +1,10 @@
+# Annex B.1 `xs.push(x)` (Annex B has no ids in the registry: R-6.2-3 and
+# R-26.2-P3 lead to it). Afterwards the var's last element is x: on an empty list,
+# repeatedly, in a loop, and with an element of the list itself; a let bound
+# before the push keeps the old list.
+kind = "accept"
+title = "push appends the element to the var's list"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

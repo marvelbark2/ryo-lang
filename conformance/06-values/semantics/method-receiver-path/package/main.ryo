@@ -1,0 +1,81 @@
+type Board { title: str, lanes: [[str]], owners: map<str, int> }
+
+type BoardChange { before: Board, after: Board }
+
+type Taken { value: str?, after: Board }
+
+type Dropped { value: int?, after: Board }
+
+fn opening_board() -> Board {
+  Board(title: "plan", lanes: [["x"], ["y", "z"]], owners: ["ann": 1, "bo": 2])
+}
+
+fn push_into_lane() -> BoardChange {
+  var b = opening_board()
+  let before = b
+  b.lanes[1].push("w")
+  BoardChange(before: before, after: b)
+}
+
+fn reverse_lane() -> Board {
+  var b = opening_board()
+  b.lanes[1].reverse()
+  b
+}
+
+fn pop_from_lane() -> Taken {
+  var b = opening_board()
+  let value = b.lanes[0].pop()
+  Taken(value: value, after: b)
+}
+
+fn remove_owner() -> Dropped {
+  var b = opening_board()
+  let value = b.owners.remove("ann")
+  Dropped(value: value, after: b)
+}
+
+fn clear_lanes() -> Board {
+  var b = opening_board()
+  b.lanes.clear()
+  b
+}
+
+fn push_into_missing_lane() -> Board {
+  var b = opening_board()
+  b.lanes[5].push("q")
+  b
+}
+
+test "push onto a list inside a list inside a record" {
+  let r = push_into_lane()
+  expect_eq(r.before, opening_board())
+  expect_eq(r.after, Board(title: "plan", lanes: [["x"], ["y", "z", "w"]], owners: ["ann": 1, "bo": 2]))
+}
+
+test "reverse a list inside a list inside a record" {
+  expect_eq(reverse_lane(), Board(title: "plan", lanes: [["x"], ["z", "y"]], owners: ["ann": 1, "bo": 2]))
+}
+
+test "pop from a list inside a list yields its last element" {
+  let r = pop_from_lane()
+  expect_eq(r.value, "x")
+  expect_eq(r.after, Board(title: "plan", lanes: [[], ["y", "z"]], owners: ["ann": 1, "bo": 2]))
+}
+
+test "remove from a map field yields the value" {
+  let r = remove_owner()
+  expect_eq(r.value, 1)
+  expect_eq(r.after, Board(title: "plan", lanes: [["x"], ["y", "z"]], owners: ["bo": 2]))
+}
+
+test "clear a list field" {
+  let r = clear_lanes()
+  expect(r.lanes.is_empty())
+  expect_eq(r.title, "plan")
+  expect_eq(r.owners, ["ann": 1, "bo": 2])
+}
+
+test "an updating method through a missing list index is an index fault" {
+  expect(push_into_missing_lane().lanes.is_empty(), "not reached: the receiver's index does not exist")
+}

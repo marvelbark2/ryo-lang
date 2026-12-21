@@ -1,0 +1,11 @@
+# Annex B.1 `m.remove(k)` on a map (Annex B has no ids in the registry:
+# R-6.2-3 and R-26.2-P3 lead to it). The var's new value is `m.without(k)`
+# and the call yields the value removed; for a key that is absent it yields
+# null and the map keeps its entries, also when the map is empty. A let bound
+# before the call keeps the old map.
+kind = "accept"
+title = "remove yields the value of the key and removes the entry, and yields null for an absent key"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T2-4", "R-6.2-1"]
+
+[expect]
+tests = "pass"

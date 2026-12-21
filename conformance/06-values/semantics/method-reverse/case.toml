@@ -1,0 +1,10 @@
+# Annex B.1 `xs.reverse()` (Annex B has no ids in the registry: R-6.2-3 and
+# R-26.2-P3 lead to it). The var's new value is `xs.reversed()`, also for
+# empty and single-element lists; reversing twice restores the order; a let
+# bound before the reverse keeps the old order.
+kind = "accept"
+title = "reverse gives the var its reversed value, as reversed() would"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-11", "R-6.2-1"]
+
+[expect]
+tests = "pass"

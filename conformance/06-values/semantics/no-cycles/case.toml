@@ -1,0 +1,12 @@
+# Pushing a value into a list inside itself stores the value the var had
+# before the push, so no value ever contains itself: each push nests one
+# level more, and the innermost copy is the original, empty one. The program
+# needs a record type that contains a list of itself: the specification
+# neither allows nor forbids one in so many words, and this case assumes it
+# is accepted.
+kind = "accept"
+title = "a value pushed into a list inside itself is its earlier value, not a cycle"
+rules = ["R-6.2-4", "R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

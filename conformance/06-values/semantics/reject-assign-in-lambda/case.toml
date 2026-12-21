@@ -1,0 +1,10 @@
+# A lambda cannot assign a var of the body around it: the root of the place
+# is not declared in the lambda's own body, and the var is captured.
+# §8.3(3) states the same rule; by §1.3(1) the lower-numbered section's
+# item names it.
+kind = "reject"
+title = "a lambda cannot assign a var of the enclosing body"
+rules = ["R-7.4-1", "R-8.3-3"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

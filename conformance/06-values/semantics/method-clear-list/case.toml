@@ -1,0 +1,10 @@
+# Annex B.1 `xs.clear()` on a list (Annex B has no ids in the registry:
+# R-6.2-3 and R-26.2-P3 lead to it). The var becomes the empty list, also
+# when it already was, and can be pushed to afterwards; a let bound before
+# the clear keeps the old list.
+kind = "accept"
+title = "clear gives a list var the empty list"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

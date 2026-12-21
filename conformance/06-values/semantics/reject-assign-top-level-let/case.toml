@@ -1,0 +1,10 @@
+# A top-level let is not a variable of any function: assigning it from a
+# function body is rejected, so a program has no shared mutable state there.
+# §7.4(1) states the same rule; by §1.3(1) the lower-numbered section's item
+# names it.
+kind = "reject"
+title = "a top-level let cannot be assigned from a function"
+rules = ["R-6.2-2", "R-6.2-5"]
+
+[expect]
+rejected_by = ["R-6.2-2"]

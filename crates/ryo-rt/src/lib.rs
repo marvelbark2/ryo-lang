@@ -55,14 +55,14 @@
 //!
 //! ## Dropping an `Owned`
 //!
-//! Dropping an [`abi::Owned`] gives its count back once T-RT-02 lands:
-//! T-RT-02 adds the `Drop` that releases it. Until then a dropped `Owned`
-//! releases nothing and its object lives to the end of its region. No
-//! consumer may rely on dropping being a no-op; code that wants to keep an
+//! Dropping an [`abi::Owned`] gives its count back, and frees the object
+//! when the count reaches zero ([`rc`]; D-21). Code that wants to keep an
 //! object alive keeps its `Owned`. That is what keeps in-place update
 //! (plan ch. 4.5: `xs.push(x)` in a loop is linear because a value held
 //! once changes in place) reachable from natives, whose temporary counts
-//! would otherwise stay on the object. This contract does not release.
+//! would otherwise stay on the object. For the same reason a moved
+//! argument that a native never takes is given back when its call ends
+//! ([`abi::Args`]; D-36).
 //!
 //! ## Exhaustive enums
 //!
