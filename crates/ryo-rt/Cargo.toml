@@ -12,7 +12,12 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+regex = { workspace = true }
+regex-syntax = { workspace = true }
 rustc-hash = { workspace = true }
+ryu = { workspace = true }
 smallvec = { workspace = true }
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 jiff-tzdb = { workspace = true }
@@ -46,4 +51,10 @@ harness = false
 # (C7 bounds each at 100 ns), and the decimal conversions.
 [[bench]]
 name = "num_decimal"
+harness = false
+
+# T-RT-05: a string of 1 KiB built from 20 holes (bound: 400 ns), counting
+# and slicing, and all matches of patterns chosen to be slow on 1 MiB.
+[[bench]]
+name = "text"
 harness = false
