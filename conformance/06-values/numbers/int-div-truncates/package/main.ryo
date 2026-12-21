@@ -1,0 +1,26 @@
+fn quotient(a: int, b: int) -> int { a.div(b) }
+
+test "both positive" {
+  expect_eq(quotient(7, 2), 3)
+}
+
+test "a negative dividend" {
+  expect_eq(quotient(-7, 2), -3)
+}
+
+test "a negative divisor" {
+  expect_eq(quotient(7, -2), -3)
+}
+
+test "both negative" {
+  expect_eq(quotient(-7, -2), 3)
+}
+
+test "a dividend smaller than the divisor" {
+  expect_eq(quotient(2, 7), 0)
+  expect_eq(quotient(-2, 7), 0)
+}
+
+test "an exact quotient" {
+  expect_eq(quotient(-8, 2), -4)
+}

@@ -1,0 +1,9 @@
+# As for `int`, the magnitude of the least value has no positive counterpart.
+kind = "accept"
+title = "the least decimal times minus one is an overflow"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the greatest decimal times minus one" = "pass"
+"the least decimal times minus one" = { fault = "overflow" }
+"minus one times the least decimal" = { fault = "overflow" }

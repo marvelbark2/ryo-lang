@@ -1,0 +1,8 @@
+# The last digit is the rounded one, up or down, and for a negative quotient
+# the same in magnitude.
+kind = "accept"
+title = "a quotient that does not end is rounded to nearest at 18 places"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,16 @@
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "half a unit" {
+  expect_eq(divide(0.000000000000000001, 2), 0)
+  expect_eq(divide(-0.000000000000000001, 2), 0)
+}
+
+test "one and a half units" {
+  expect_eq(divide(0.000000000000000003, 2), 0.000000000000000002)
+  expect_eq(divide(-0.000000000000000003, 2), -0.000000000000000002)
+}
+
+test "two and a half units" {
+  expect_eq(divide(0.000000000000000005, 2), 0.000000000000000002)
+  expect_eq(divide(0.000000000000000005, -2), -0.000000000000000002)
+}

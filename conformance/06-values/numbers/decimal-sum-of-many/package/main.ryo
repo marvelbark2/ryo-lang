@@ -1,0 +1,13 @@
+fn pay(amount: decimal, times: int) -> decimal {
+  var total = 0.00
+  for turn in 1..times { total += amount }
+  total
+}
+
+test "a hundred cents" {
+  expect_eq(pay(0.01, 100), 1)
+}
+
+test "ten tenths" {
+  expect_eq(pay(0.1, 10), 1)
+}

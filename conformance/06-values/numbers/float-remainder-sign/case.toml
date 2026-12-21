@@ -1,0 +1,7 @@
+# As for `int` and `decimal`.
+kind = "accept"
+title = "the remainder of two floats takes the sign of the dividend"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

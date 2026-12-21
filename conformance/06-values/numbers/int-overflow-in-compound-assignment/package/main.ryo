@@ -1,0 +1,38 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn step_up(start: int, by: int) -> int {
+  var n = start
+  n += by
+  n
+}
+
+fn step_down(start: int, by: int) -> int {
+  var n = start
+  n -= by
+  n
+}
+
+fn scale(start: int, by: int) -> int {
+  var n = start
+  n *= by
+  n
+}
+
+test "each assignment reaches its end of the range" {
+  expect_eq(step_up(9223372036854775800, 7), greatest)
+  expect_eq(step_down(-9223372036854775800, 8), least)
+  expect_eq(scale(1317624576693539401, 7), greatest)
+}
+
+test "+= past the greatest int" {
+  expect(step_up(9223372036854775800, 8) == 0, "not reached: the assignment faults")
+}
+
+test "-= past the least int" {
+  expect(step_down(-9223372036854775800, 9) == 0, "not reached: the assignment faults")
+}
+
+test "*= past the greatest int" {
+  expect(scale(1317624576693539402, 7) == 0, "not reached: the assignment faults")
+}

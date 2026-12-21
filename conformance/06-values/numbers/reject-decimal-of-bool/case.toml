@@ -1,0 +1,7 @@
+# The call takes an int or a float.
+kind = "reject"
+title = "decimal() of a bool is a compile error"
+rules = ["R-5.13-T2-2"]
+
+[expect]
+rejected_by = ["R-5.13-T2-2"]

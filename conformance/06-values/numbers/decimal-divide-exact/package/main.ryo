@@ -1,0 +1,16 @@
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "fractions" {
+  expect_eq(divide(1, 8), 0.125)
+  expect_eq(divide(0.3, 0.1), 3)
+  expect_eq(divide(-7.5, 2.5), -3)
+}
+
+test "the smallest unit as the divisor" {
+  expect_eq(divide(0.000000000000000003, 0.000000000000000001), 3)
+  expect_eq(divide(1, 0.000000000000000001), 1000000000000000000)
+}
+
+test "zero divided" {
+  expect_eq(divide(0, -3.5), 0)
+}

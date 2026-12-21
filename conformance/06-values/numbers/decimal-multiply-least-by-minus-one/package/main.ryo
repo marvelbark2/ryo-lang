@@ -1,0 +1,16 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "the greatest decimal times minus one" {
+  expect_eq(multiply(greatest, -1), -greatest)
+}
+
+test "the least decimal times minus one" {
+  expect(multiply(least, -1) == 0, "not reached: the product faults")
+}
+
+test "minus one times the least decimal" {
+  expect(multiply(-1, least) == 0, "not reached: the product faults")
+}

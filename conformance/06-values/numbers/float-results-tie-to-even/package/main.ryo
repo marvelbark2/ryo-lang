@@ -1,0 +1,12 @@
+fn add(a: float, b: float) -> float { a + b }
+fn multiply(a: float, b: float) -> float { a * b }
+
+test "sums" {
+  expect_eq(add(9007199254740992f, 1f), 9007199254740992f)
+  expect_eq(add(9007199254740994f, 1f), 9007199254740996f)
+  expect_eq(add(9007199254740992f, 3f), 9007199254740996f)
+}
+
+test "a product" {
+  expect_eq(multiply(4503599627370497f, 3f), 13510798882111492f)
+}

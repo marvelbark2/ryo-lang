@@ -1,0 +1,14 @@
+fn wrap(start: int, size: int) -> int {
+  var n = start
+  n %= size
+  n
+}
+
+test "the remainder is assigned" {
+  expect_eq(wrap(17, 5), 2)
+  expect_eq(wrap(-17, 5), -2)
+}
+
+test "a zero divisor" {
+  expect(wrap(17, 0) == 0, "not reached: the assignment faults")
+}

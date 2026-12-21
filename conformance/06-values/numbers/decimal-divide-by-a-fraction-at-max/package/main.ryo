@@ -1,0 +1,17 @@
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "the last dividend that fits" {
+  expect_eq(divide(170.141183460469231731, 0.000000000000000001), 170141183460469231731.0)
+}
+
+test "the first that does not" {
+  expect(divide(170.141183460469231732, 0.000000000000000001) == 0, "not reached: the division faults")
+}
+
+test "the last on the negative side" {
+  expect_eq(divide(-170.141183460469231731, 0.000000000000000001), -170141183460469231731.0)
+}
+
+test "the first beyond it" {
+  expect(divide(-170.141183460469231732, 0.000000000000000001) == 0, "not reached: the division faults")
+}

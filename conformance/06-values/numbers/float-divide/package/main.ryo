@@ -1,0 +1,14 @@
+fn divide(a: float, b: float) -> float { a / b }
+
+test "one third and two thirds" {
+  expect_eq(divide(1f, 3f), 0.3333333333333333f)
+  expect_eq(divide(2f, 3f), 0.6666666666666666f)
+}
+
+test "a quotient far below the decimal range" {
+  expect_eq(divide(1f, 1e200f), 1e-200f)
+}
+
+test "an exact quotient" {
+  expect_eq(divide(-7f, 2f), -3.5f)
+}

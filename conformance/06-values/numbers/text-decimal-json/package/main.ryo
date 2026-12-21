@@ -1,0 +1,4 @@
+type Money = decimal(scale: 2)
+
+pub fn plain(text: str) -> decimal { decimal.parse(text) }
+pub fn scaled(text: str) -> Money { decimal.parse(text) }

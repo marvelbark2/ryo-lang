@@ -1,0 +1,7 @@
+# Rounded like every other number of places.
+kind = "accept"
+title = "fixed(0) writes a whole number and no point"
+rules = ["R-26.3-T1-5"]
+
+[expect]
+tests = "pass"

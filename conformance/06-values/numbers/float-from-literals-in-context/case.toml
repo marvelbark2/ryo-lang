@@ -1,0 +1,7 @@
+# Such a literal and the one written with f are the same binary64 value.
+kind = "accept"
+title = "a literal without f is a float where a float is expected"
+rules = ["R-6.6-3", "R-5.10-2", "R-2.6-3"]
+
+[expect]
+tests = "pass"

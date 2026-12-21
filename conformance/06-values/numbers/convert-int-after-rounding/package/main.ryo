@@ -1,0 +1,13 @@
+fn nearest(d: decimal) -> int { int(d.round()) }
+fn down(d: decimal) -> int { int(d.floor()) }
+fn cut(d: decimal) -> int { int(d.trunc()) }
+
+test "to nearest" {
+  expect_eq(nearest(3.7), 4)
+  expect_eq(nearest(2.5), 2)
+}
+
+test "down and toward zero" {
+  expect_eq(down(-3.2), -4)
+  expect_eq(cut(-3.2), -3)
+}

@@ -1,0 +1,11 @@
+# The only `div` whose quotient is no int. The fault is §9.3(2), row 1: the
+# result leaves the range of `int`.
+kind = "accept"
+title = "div of the least int by minus one is an overflow"
+rules = ["R-6.4-1", "R-6.4-4", "R-9.3-T1-1", "R-26.3-T1-2"]
+
+[expect.tests]
+"the least int by one" = "pass"
+"one more than the least int by minus one" = "pass"
+"the least int by two and by itself" = "pass"
+"the least int by minus one" = { fault = "overflow" }

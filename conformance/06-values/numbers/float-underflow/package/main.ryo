@@ -1,0 +1,12 @@
+fn multiply(a: float, b: float) -> float { a * b }
+fn divide(a: float, b: float) -> float { a / b }
+
+test "a subnormal result" {
+  expect_eq(divide(1e-323f, 2f), 5e-324f)
+  expect(divide(1e-323f, 2f) > 0f)
+}
+
+test "half the least value is zero" {
+  expect_eq(divide(5e-324f, 2f), 0f)
+  expect_eq(multiply(1e-200f, 1e-200f), 0f)
+}

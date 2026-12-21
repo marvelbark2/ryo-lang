@@ -1,0 +1,10 @@
+fn remainder(a: float, b: float) -> float { a % b }
+
+test "one and zero by zero" {
+  expect_eq(str(remainder(1f, 0f)), "NaN")
+  expect_eq(str(remainder(0f, 0f)), "NaN")
+}
+
+test "a divisor that is not zero" {
+  expect_eq(remainder(1f, 0.75f), 0.25f)
+}

@@ -1,0 +1,8 @@
+# The thresholds and the form of the exponent are those ECMAScript gives a
+# Number.
+kind = "accept"
+title = "the text of a float has an exponent from 1e21 and below 1e-6"
+rules = ["R-24.2-T1-4", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

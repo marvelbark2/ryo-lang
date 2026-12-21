@@ -1,0 +1,9 @@
+# No rule rejects the program: both operands are ints within range, and the
+# result is a matter for run time.
+kind = "accept"
+title = "an int overflow between literals is a fault when it runs, not a compile error"
+rules = ["R-6.4-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the program runs and the sum faults" = { fault = "overflow" }
+"a sum of literals that fits" = "pass"

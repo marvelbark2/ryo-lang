@@ -1,0 +1,7 @@
+# The one departure from IEEE 754.
+kind = "accept"
+title = "NaN equals NaN and no number"
+rules = ["R-6.6-2", "R-6.3-2", "R-6.3-T1-3", "R-6.10-T1-16"]
+
+[expect]
+tests = "pass"

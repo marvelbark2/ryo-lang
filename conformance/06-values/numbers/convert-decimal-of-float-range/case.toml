@@ -1,0 +1,11 @@
+# The last float whose shortest text is in range, and the next:
+# 170141183460469240000 is over the end.
+kind = "accept"
+title = "decimal() of a float at the end of the decimal range"
+rules = ["R-5.13-3", "R-5.13-T2-2", "R-6.5-1", "R-9.3-T1-5"]
+
+[expect.tests]
+"the last in range" = "pass"
+"the first out of range" = { fault = "conversion" }
+"the first out of range below zero" = { fault = "conversion" }
+"a huge float" = { fault = "conversion" }

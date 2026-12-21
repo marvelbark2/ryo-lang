@@ -1,0 +1,8 @@
+# Neither gives the other a type: a whole one is an int, a fractional one a
+# decimal.
+kind = "accept"
+title = "two literals are typed by themselves and then follow the operator table"
+rules = ["R-5.10-2", "R-6.10-T1-1", "R-6.10-T1-2", "R-6.10-T1-4"]
+
+[expect]
+tests = "pass"

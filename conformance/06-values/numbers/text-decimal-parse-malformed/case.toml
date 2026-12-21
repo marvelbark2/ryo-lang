@@ -1,0 +1,77 @@
+# Only forms the text of §24.2 settles are listed.
+kind = "vectors"
+title = "decimal.parse refuses what is not a decimal text"
+rules = ["R-5.13-4", "R-24.2-T1-3"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "a word"
+input = { text = "ten" }
+throws = "Invalid"
+
+[[vector]]
+name = "an exponent"
+input = { text = "1e3" }
+throws = "Invalid"
+
+[[vector]]
+name = "an exponent after a fraction"
+input = { text = "1.5E2" }
+throws = "Invalid"
+
+[[vector]]
+name = "two points"
+input = { text = "1.2.3" }
+throws = "Invalid"
+
+[[vector]]
+name = "a decimal comma"
+input = { text = "1,5" }
+throws = "Invalid"
+
+[[vector]]
+name = "separators"
+input = { text = "1_000" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space in front"
+input = { text = "  1" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "1 " }
+throws = "Invalid"
+
+[[vector]]
+name = "the suffix of a float literal"
+input = { text = "1.5f" }
+throws = "Invalid"
+
+[[vector]]
+name = "a lone sign"
+input = { text = "-" }
+throws = "Invalid"
+
+[[vector]]
+name = "two signs"
+input = { text = "--1" }
+throws = "Invalid"
+
+[[vector]]
+name = "hexadecimal"
+input = { text = "0x10" }
+throws = "Invalid"
+
+[[vector]]
+name = "a word of float"
+input = { text = "NaN" }
+throws = "Invalid"

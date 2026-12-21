@@ -1,0 +1,9 @@
+# By the reading of `round-half-up-negative`, away from zero. Were it toward
+# positive infinity, `up` would be `ceiling` under a second name.
+kind = "accept"
+title = "up rounds a negative number away from zero"
+rules = ["R-26.3-T1-3"]
+issues = ["SFI-91"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,17 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "the greatest decimal by minus one" {
+  expect_eq(divide(greatest, -1), -greatest)
+}
+
+test "the least decimal by one and by itself" {
+  expect_eq(divide(least, 1), least)
+  expect_eq(divide(least, least), 1)
+}
+
+test "the least decimal by minus one" {
+  expect(divide(least, -1) == 0, "not reached: the division faults")
+}

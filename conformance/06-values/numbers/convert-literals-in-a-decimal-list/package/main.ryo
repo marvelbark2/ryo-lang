@@ -1,0 +1,6 @@
+fn prices() -> [decimal] { [1, 2, -3] }
+
+test "the elements divide as decimals" {
+  expect_eq(prices(), [1.0, 2.0, -3.0])
+  expect_eq(prices()[0] / 8, 0.125)
+}

@@ -1,0 +1,7 @@
+# Only an int beside a decimal is adapted.
+kind = "reject"
+title = "== of a float and an int is a compile error"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

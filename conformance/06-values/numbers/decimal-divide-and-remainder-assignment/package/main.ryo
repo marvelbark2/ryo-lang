@@ -1,0 +1,25 @@
+fn share(total: decimal, parts: decimal) -> decimal {
+  var x = total
+  x /= parts
+  x
+}
+
+fn rest(total: decimal, size: decimal) -> decimal {
+  var x = total
+  x %= size
+  x
+}
+
+test "the results are assigned" {
+  expect_eq(share(10, 4), 2.5)
+  expect_eq(rest(10, 4), 2)
+  expect_eq(rest(-0.75, 0.5), -0.25)
+}
+
+test "/= by zero" {
+  expect(share(10, 0) == 0, "not reached: the assignment faults")
+}
+
+test "%= by zero" {
+  expect(rest(10, 0) == 0, "not reached: the assignment faults")
+}

@@ -1,0 +1,12 @@
+fn shown(x: float) -> str { str(x) }
+
+test "fractions" {
+  expect_eq(shown(0.1f), "0.1")
+  expect_eq(shown(0.1f + 0.2f), "0.30000000000000004")
+  expect_eq(shown(-2.50f), "-2.5")
+}
+
+test "whole numbers" {
+  expect_eq(shown(3f), "3")
+  expect_eq(shown(9007199254740993f), "9007199254740992")
+}

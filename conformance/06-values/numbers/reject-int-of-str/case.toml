@@ -1,0 +1,7 @@
+# `int.parse` reads text.
+kind = "reject"
+title = "int() of a str is a compile error"
+rules = ["R-5.13-T2-1"]
+
+[expect]
+rejected_by = ["R-5.13-T2-1"]

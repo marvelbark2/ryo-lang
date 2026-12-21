@@ -1,0 +1,10 @@
+# The quotient by one unit is the dividend times 10^18.
+kind = "accept"
+title = "dividing by the smallest unit overflows from 170.141183460469231732 on"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the last dividend that fits" = "pass"
+"the first that does not" = { fault = "overflow" }
+"the last on the negative side" = "pass"
+"the first beyond it" = { fault = "overflow" }

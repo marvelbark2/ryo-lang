@@ -1,0 +1,10 @@
+# The upper end of `-`: less the least decimal, minus one unit reaches the
+# greatest decimal and zero passes it.
+kind = "accept"
+title = "a decimal difference that reaches the greatest decimal stands, and one unit more is an overflow"
+rules = ["R-6.5-1", "R-6.5-2", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"minus one unit less the least decimal" = "pass"
+"zero less the least decimal" = { fault = "overflow" }
+"the greatest decimal less minus one unit" = { fault = "overflow" }

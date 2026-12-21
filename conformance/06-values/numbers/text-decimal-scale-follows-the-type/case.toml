@@ -1,0 +1,7 @@
+# Held as a plain `decimal`, the value is unchanged and its text is not.
+kind = "accept"
+title = "the same number without its scale prints without padding"
+rules = ["R-24.2-T1-3", "R-5.5-3", "R-5.11-T1-6"]
+
+[expect]
+tests = "pass"

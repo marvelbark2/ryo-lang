@@ -1,0 +1,1 @@
+fn same(x: float, n: int) -> bool { x == n }

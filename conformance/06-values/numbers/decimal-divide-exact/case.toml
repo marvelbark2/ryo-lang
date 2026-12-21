@@ -1,0 +1,7 @@
+# Including one whose divisor is the smallest unit.
+kind = "accept"
+title = "a quotient with at most 18 places is exact"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

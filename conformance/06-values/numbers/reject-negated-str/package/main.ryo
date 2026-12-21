@@ -1,0 +1,1 @@
+fn opposite(word: str) -> str { -word }

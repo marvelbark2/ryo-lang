@@ -1,0 +1,7 @@
+# Unlike an int and a decimal.
+kind = "reject"
+title = "branches of an int and a float have no join"
+rules = ["R-5.11-T2-8"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

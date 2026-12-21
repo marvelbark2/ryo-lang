@@ -1,0 +1,8 @@
+# Rounded first to 19 places, each of these would become a tie and then go to
+# the wrong neighbour.
+kind = "accept"
+title = "a product is rounded once, not place by place"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

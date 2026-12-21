@@ -1,0 +1,8 @@
+# As for a decimal variable: the literal does not adapt and the int does not
+# convert to float.
+kind = "reject"
+title = "a literal with f does not combine with an int variable"
+rules = ["R-6.5-5"]
+
+[expect]
+rejected_by = ["R-6.5-5"]

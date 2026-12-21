@@ -1,0 +1,3 @@
+type Price = decimal(0..100, scale: 2)
+
+pub fn parsed(text: str) -> Price { Price.parse(text) }

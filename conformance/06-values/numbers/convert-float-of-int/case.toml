@@ -1,0 +1,7 @@
+# Up to 2^53 every int has a float; beyond it the odd ones are ties.
+kind = "accept"
+title = "float() of an int is the nearest float, ties to even"
+rules = ["R-5.13-3", "R-5.13-T2-3"]
+
+[expect]
+tests = "pass"

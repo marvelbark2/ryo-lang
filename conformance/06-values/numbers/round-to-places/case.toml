@@ -1,0 +1,7 @@
+# Half to even on the last place kept.
+kind = "accept"
+title = "round with a number of places keeps that many"
+rules = ["R-26.3-T1-3", "R-6.5-7"]
+
+[expect]
+tests = "pass"

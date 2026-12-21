@@ -1,0 +1,10 @@
+# Nothing is rounded on the way into the type; the program rounds first.
+kind = "accept"
+title = "a computed decimal with too many places for its scale is a refinement fault"
+rules = ["R-5.5-T1-2", "R-5.5-T2-3", "R-9.3-T1-4", "R-6.5-7"]
+
+[expect.tests]
+"two places and fewer" = "pass"
+"three places after rounding" = "pass"
+"three places" = { fault = "refinement" }
+"one unit over two places" = { fault = "refinement" }

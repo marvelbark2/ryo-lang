@@ -1,0 +1,23 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "the greatest decimal by one" {
+  expect_eq(multiply(greatest, 1), greatest)
+}
+
+test "a product just above the end rounds down to it" {
+  expect_eq(str(multiply(141784319550391026443.072753096570088106, 1.2)), "170141183460469231731.687303715884105727")
+}
+
+test "a product just below the end rounds up to it" {
+  expect_eq(str(multiply(159010451832214235263.259162351293556754, 1.07)), "170141183460469231731.687303715884105727")
+}
+
+test "a product six tenths of a unit above the end" {
+  expect(multiply(154673803145881119756.079367014440096116, 1.1) == 0, "not reached: the product faults")
+}
+
+test "the greatest decimal by the next decimal after one" {
+  expect(multiply(greatest, 1.000000000000000001) == 0, "not reached: the product faults")
+}

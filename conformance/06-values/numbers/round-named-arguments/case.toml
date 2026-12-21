@@ -1,0 +1,7 @@
+# A mode without places uses the default of zero places.
+kind = "accept"
+title = "the arguments of round may be named"
+rules = ["R-26.3-T1-3", "R-7.6-2"]
+
+[expect]
+tests = "pass"

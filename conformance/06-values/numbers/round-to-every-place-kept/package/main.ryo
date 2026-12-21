@@ -1,0 +1,11 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn kept(x: decimal) -> [decimal] { [x.round(18), x.round(18, .up), x.round(18, .down)] }
+
+test "the smallest unit" {
+  expect_eq(kept(0.000000000000000001), [0.000000000000000001, 0.000000000000000001, 0.000000000000000001])
+}
+
+test "the greatest decimal" {
+  expect_eq(kept(greatest), [greatest, greatest, greatest])
+}

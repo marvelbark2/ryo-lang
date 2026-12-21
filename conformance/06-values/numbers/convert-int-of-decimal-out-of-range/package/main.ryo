@@ -1,0 +1,13 @@
+fn whole(d: decimal) -> int { int(d) }
+
+test "one more than the greatest int" {
+  expect(whole(9223372036854775808.0) == 0, "not reached: the conversion faults")
+}
+
+test "one less than the least int" {
+  expect(whole(-9223372036854775809.0) == 0, "not reached: the conversion faults")
+}
+
+test "the largest whole decimal" {
+  expect(whole(170141183460469231731.0) == 0, "not reached: the conversion faults")
+}

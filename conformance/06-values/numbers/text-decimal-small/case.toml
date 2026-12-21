@@ -1,0 +1,7 @@
+# Down to the smallest unit.
+kind = "accept"
+title = "a small decimal prints every place, with no exponent"
+rules = ["R-24.2-T1-3", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

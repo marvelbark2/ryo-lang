@@ -1,0 +1,9 @@
+# Prefix `-` is exact, and 2^127 units is one more than the range holds.
+kind = "accept"
+title = "negating the least decimal is an overflow"
+rules = ["R-6.5-1", "R-6.5-2", "R-6.10-T1-13", "R-9.3-T1-1"]
+
+[expect.tests]
+"the negated greatest decimal" = "pass"
+"a negated fraction, twice" = "pass"
+"the negated least decimal" = { fault = "overflow" }

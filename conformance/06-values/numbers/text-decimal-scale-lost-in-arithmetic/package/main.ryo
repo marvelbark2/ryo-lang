@@ -1,0 +1,8 @@
+type Money = decimal(scale: 2)
+
+fn total(a: Money, b: Money) -> str { "{a + b}" }
+
+test "a sum" {
+  expect_eq(total(1.20, 2.50), "3.7")
+  expect_eq(total(1.50, 2.50), "4")
+}

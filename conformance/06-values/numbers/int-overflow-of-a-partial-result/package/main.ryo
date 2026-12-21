@@ -1,0 +1,12 @@
+let greatest = 9223372036854775807
+
+fn up_then_down(n: int) -> int { n + 1 - 1 }
+fn down_then_up(n: int) -> int { n - 1 + 1 }
+
+test "down, then up, stays inside" {
+  expect_eq(down_then_up(greatest), greatest)
+}
+
+test "up, then down, leaves the range first" {
+  expect(up_then_down(greatest) == 0, "not reached: the first sum faults")
+}

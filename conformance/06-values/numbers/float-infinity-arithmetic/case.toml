@@ -1,0 +1,8 @@
+# An infinity absorbs finite operands; opposites and zero times an infinity
+# are NaN.
+kind = "accept"
+title = "sums and products with an infinity follow IEEE 754"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

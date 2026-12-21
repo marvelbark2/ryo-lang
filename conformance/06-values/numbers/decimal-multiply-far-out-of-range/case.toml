@@ -1,0 +1,11 @@
+# Ten to the 20th fits and ten to the 21st does not. The last exact product
+# has 254 bits.
+kind = "accept"
+title = "large products are an overflow however far out they are"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"ten to the 20th" = "pass"
+"ten to the 21st" = { fault = "overflow" }
+"two to the 64th by two to the 64th" = { fault = "overflow" }
+"the greatest decimal squared" = { fault = "overflow" }

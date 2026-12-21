@@ -1,0 +1,7 @@
+# On both sides of zero, one unit from a whole number, and on whole numbers.
+kind = "accept"
+title = "trunc() is a decimal without its fraction, toward zero"
+rules = ["R-26.3-T1-4"]
+
+[expect]
+tests = "pass"

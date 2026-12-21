@@ -1,0 +1,12 @@
+fn written(n: int) -> decimal { decimal(n) }
+fn back(n: int) -> int { int(decimal(n)) }
+
+test "the call" {
+  expect_eq(written(3), 3.0)
+  expect_eq(written(9223372036854775807), 9223372036854775807.0)
+}
+
+test "there and back at the ends" {
+  expect_eq(back(9223372036854775807), 9223372036854775807)
+  expect_eq(back(-9223372036854775807 - 1), -9223372036854775807 - 1)
+}

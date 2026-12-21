@@ -1,0 +1,14 @@
+fn quotient(a: int, b: int) -> int { a.div(b) }
+
+test "divisors of one and minus one" {
+  expect_eq(quotient(5, 1), 5)
+  expect_eq(quotient(5, -1), -5)
+}
+
+test "five by zero" {
+  expect(quotient(5, 0) == 0, "not reached: the division faults")
+}
+
+test "zero by zero" {
+  expect(quotient(0, 0) == 0, "not reached: the division faults")
+}

@@ -1,0 +1,9 @@
+# The float nearest to 0.1 is a little more than a tenth, so 1 holds it nine
+# times and not ten, although 1f / 0.1f rounds to 10. The other quotients have
+# hundreds of digits.
+kind = "accept"
+title = "the float remainder is computed without rounding on the way"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Every int is a multiple of -1, so the remainder is 0, an int within range.
+# Only the quotient of this pair has no value, and `%` does not yield it.
+kind = "accept"
+title = "the least int leaves no remainder by minus one, and that is no fault"
+rules = ["R-6.4-4", "R-6.10-T1-5"]
+
+[expect]
+tests = "pass"

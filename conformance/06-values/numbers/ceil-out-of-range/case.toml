@@ -1,0 +1,11 @@
+# The mirror image of `floor-out-of-range`.
+kind = "accept"
+title = "the whole number above the greatest decimal is an overflow"
+rules = ["R-26.3-T1-4", "R-6.5-1", "R-9.3-T1-1"]
+issues = ["SF-12"]
+
+[expect.tests]
+"the least decimal" = "pass"
+"the last whole number in range" = "pass"
+"one unit above it" = { fault = "overflow" }
+"the greatest decimal" = { fault = "overflow" }

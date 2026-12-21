@@ -1,0 +1,8 @@
+# The seven modes each have a case with these six numbers. With the negative
+# numbers of the cases named `-negative` they tell all seven apart.
+kind = "accept"
+title = "half_even rounds a positive number to the nearest, ties to the even neighbour"
+rules = ["R-26.3-T1-3"]
+
+[expect]
+tests = "pass"

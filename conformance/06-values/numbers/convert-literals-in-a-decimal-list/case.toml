@@ -1,0 +1,7 @@
+# The expected element type reaches the literals; no list is converted.
+kind = "accept"
+title = "whole literals in a list of decimals are decimals"
+rules = ["R-5.10-1", "R-5.10-2", "R-5.11-P2"]
+
+[expect]
+tests = "pass"

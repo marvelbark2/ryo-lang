@@ -1,0 +1,9 @@
+fn outcome(d: decimal) -> str { str(int(d)) catch { Fault(name) => name } }
+
+test "a whole number" {
+  expect_eq(outcome(12.0), "12")
+}
+
+test "a fraction" {
+  expect_eq(outcome(12.5), "conversion")
+}

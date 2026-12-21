@@ -1,0 +1,7 @@
+# It is not `Invalid`: that is what `int.parse` throws on text.
+kind = "accept"
+title = "a failed conversion is the fault conversion, which a Fault arm sees"
+rules = ["R-9.3-T1-5", "R-9.3-1", "R-9.4-3", "R-5.13-T2-1"]
+
+[expect]
+tests = "pass"

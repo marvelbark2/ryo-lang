@@ -1,0 +1,7 @@
+# And keeps the zeros before it.
+kind = "accept"
+title = "a whole decimal prints without a point"
+rules = ["R-24.2-T1-3", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

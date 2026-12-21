@@ -1,0 +1,7 @@
+# A decimal has one zero.
+kind = "accept"
+title = "a negative decimal prints with - and zero without"
+rules = ["R-24.2-T1-3", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

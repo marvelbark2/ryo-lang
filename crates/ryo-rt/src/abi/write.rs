@@ -91,6 +91,9 @@ impl std::error::Error for WriteError {}
 /// refuses an object with a required field never set, scalar or reference:
 /// a record value gives every field that is not optional (a zero that
 /// nobody wrote is a forgotten field, not a value).
+///
+/// An object dropped before it is finished gives its count back, and with
+/// it every count written into it, exactly as dropping an [`Owned`] does.
 pub struct NewObj<'r> {
     ptr: NonNull<ObjHeader>,
     descs: &'r DescTable,
@@ -110,7 +113,7 @@ impl<'r> NewObj<'r> {
     /// gives, zeroed after its header, not reachable from anywhere else,
     /// with provenance over the whole object, in a region that outlives
     /// `'r`; its descriptor belongs to `descs`; for a list, its capacity is
-    /// written.
+    /// written. The object holds one count, which the caller gives up.
     pub unsafe fn from_raw(ptr: NonNull<ObjHeader>, descs: &'r DescTable) -> NewObj<'r> {
         // SAFETY: the caller's obligation: the header is written and its
         // descriptor lives for 'r.
@@ -418,8 +421,9 @@ impl<'r> NewObj<'r> {
 
     /// Finishes the object: checks that every required field (neither
     /// optional nor nullable) has been set, reference or scalar, and
-    /// returns its one count. O(fields).
-    pub fn finish(self) -> Result<Owned<'r>, WriteError> {
+    /// returns its one count. O(fields). On an error the object is dropped,
+    /// which gives back its count and those written into it.
+    pub fn finish(mut self) -> Result<Owned<'r>, WriteError> {
         if let Some(b) = self.desc().fields_layout() {
             for (index, f) in b.fields().iter().enumerate() {
                 let missing = if f.slot.storage().is_ref() {
@@ -432,12 +436,32 @@ impl<'r> NewObj<'r> {
                 }
             }
         }
+        // The count passes to the caller, so `self` must not give it back:
+        // it is forgotten first, and then only `ptr` stands for the count.
+        // The heap form of `given` is all else a drop would free.
+        self.given = Given::Inline([0; 4]);
+        let ptr = self.ptr;
+        core::mem::forget(self);
         // SAFETY: the object is complete and well formed for its descriptor
         // (scalars are valid by construction, required references are set,
         // every reference written carried a count and has an accepted
         // type), it is live while its count is held, in a region outliving
         // 'r, and its count of 1 (from `Host::alloc`) is handed over here.
-        Ok(unsafe { Owned::from_raw(self.ptr) })
+        Ok(unsafe { Owned::from_raw(ptr) })
+    }
+}
+
+impl Drop for NewObj<'_> {
+    /// Gives back the count of an object never finished (D-38).
+    fn drop(&mut self) {
+        // SAFETY: `self` holds the object's one count (contract of
+        // `from_raw`; `finish` forgets `self` before it hands the count
+        // on), given up here. What a release reads is initialised at any
+        // point of the building: a reference slot not written yet is still
+        // the null it was zeroed to, a slot is written only with a count
+        // the object then holds, and a list's length counts only the
+        // elements pushed.
+        unsafe { crate::rc::release_raw(self.ptr) }
     }
 }
 
@@ -480,5 +504,350 @@ impl Given {
 impl fmt::Debug for NewObj<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "NewObj({:p}: {})", self.ptr, self.desc().name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::panic::{self, AssertUnwindSafe};
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::desc::{DescBuilder, DescId, FieldDecl, Ret, TyRef};
+    use crate::handle::{self, Resource};
+    use crate::region::{Region, RegionHost};
+
+    struct Ids {
+        /// `Mixed { n: int, a: str, b: str, c: str?, d?: str }`
+        mixed: DescId,
+        /// 300 required `str` fields: past the inline `Given`.
+        wide: DescId,
+        /// `[str]`
+        strs: DescId,
+        /// A closure over a `str`.
+        closure: DescId,
+        /// `stream<str>`: a handle.
+        stream: DescId,
+        /// `[stream<str>]`
+        streams: DescId,
+    }
+
+    fn table() -> (DescTable, Ids) {
+        let mut b = DescBuilder::new();
+        let record = |fields: Vec<FieldDecl>| Kind::Record {
+            fields: fields.into(),
+            row_of: None,
+        };
+        let text = || TyRef::of(DescId::STR);
+        let mixed = b.add(
+            "Mixed",
+            record(vec![
+                FieldDecl::new("n", TyRef::of(DescId::INT)),
+                FieldDecl::new("a", text()),
+                FieldDecl::new("b", text()),
+                FieldDecl::new("c", TyRef::nullable(DescId::STR)),
+                FieldDecl::optional("d", text()),
+            ]),
+        );
+        let wide = (0..300).map(|i| FieldDecl::new(format!("f{i}"), text()));
+        let wide = b.add("Wide", record(wide.collect()));
+        let strs = b.add("[str]", Kind::List { elem: text() });
+        let function = b.add(
+            "fn() -> str",
+            Kind::Function {
+                params: Vec::new().into(),
+                result: Ret::Value(text()),
+            },
+        );
+        let closure = b.add(
+            "fn",
+            Kind::Closure {
+                function,
+                captures: vec![FieldDecl::new("s", text())].into(),
+            },
+        );
+        let stream = b.add("stream<str>", Kind::Stream { item: text() });
+        let elem = TyRef::of(stream);
+        let streams = b.add("[stream<str>]", Kind::List { elem });
+        let ids = Ids {
+            mixed,
+            wide,
+            strs,
+            closure,
+            stream,
+            streams,
+        };
+        (b.build().unwrap(), ids)
+    }
+
+    fn text<'r>(cx: &mut NativeCx<'_, 'r>, s: &str) -> Owned<'r> {
+        let desc = &cx.descs()[DescId::STR];
+        NewObj::byte_string(cx, desc, s.as_bytes()).unwrap()
+    }
+
+    /// Every kind of object, dropped with nothing written and with some of
+    /// its slots written: its own count and the counts it was given go
+    /// back, each once, and an object also held elsewhere stays.
+    #[test]
+    fn an_object_dropped_unfinished_gives_back_its_counts_once() {
+        let (descs, ids) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let shared = text(&mut cx, "held");
+        let only_shared_is_left = |what: &str| {
+            assert_eq!(shared.val().count(), 1, "{what}");
+            assert_eq!(shared.val().str(), Some("held"), "{what}");
+            assert_eq!(region.stats().live(), 1, "{what}");
+        };
+
+        for (id, last) in [(ids.mixed, 2), (ids.wide, 299)] {
+            drop(NewObj::fields(&mut cx, &descs[id]).unwrap());
+            only_shared_is_left("a record with nothing written");
+            let mut o = NewObj::fields(&mut cx, &descs[id]).unwrap();
+            // One count held only by the object, and one it shares.
+            o.set(1, text(&mut cx, "its own")).unwrap();
+            o.set(last, shared.clone()).unwrap();
+            assert_eq!(shared.val().count(), 2);
+            assert_eq!(region.stats().live(), 3);
+            drop(o);
+            only_shared_is_left("a record with two of its references written");
+        }
+
+        let mut o = NewObj::fields(&mut cx, &descs[ids.mixed]).unwrap();
+        o.set_scalar(0, Scalar::Int(-1)).unwrap();
+        o.set_null(3).unwrap();
+        o.set_absent(4).unwrap();
+        drop(o);
+        only_shared_is_left("a record with a scalar, null and an absent field");
+
+        let mut o = NewObj::closure(&mut cx, &descs[ids.closure], 7).unwrap();
+        o.set(0, shared.clone()).unwrap();
+        drop(o);
+        only_shared_is_left("a closure");
+
+        for cap in [0, 8] {
+            drop(NewObj::list(&mut cx, &descs[ids.strs], cap).unwrap());
+            only_shared_is_left("a list with nothing pushed");
+        }
+        let mut l = NewObj::list(&mut cx, &descs[ids.strs], 8).unwrap();
+        l.push(shared.clone()).unwrap();
+        l.push(text(&mut cx, "its own")).unwrap();
+        l.push(shared.clone()).unwrap();
+        assert_eq!(shared.val().count(), 3);
+        drop(l);
+        only_shared_is_left("a list with three of its eight elements pushed");
+
+        drop(shared);
+        assert_eq!(region.stats().live(), 0);
+    }
+
+    /// The slots nobody wrote are null even in a block that held another
+    /// object of the same size before, so nothing that object referred to
+    /// is given back a second time.
+    #[test]
+    fn an_unfinished_object_in_a_reused_block_finds_no_old_reference() {
+        let (descs, ids) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let old = text(&mut cx, "old");
+
+        let mut o = NewObj::fields(&mut cx, &descs[ids.mixed]).unwrap();
+        let block = o.ptr;
+        for i in 1..5 {
+            o.set(i, old.clone()).unwrap();
+        }
+        drop(o);
+        assert_eq!(old.val().count(), 1);
+        let o = NewObj::fields(&mut cx, &descs[ids.mixed]).unwrap();
+        assert_eq!(o.ptr, block, "the same block again");
+        drop(o);
+        assert_eq!(old.val().count(), 1);
+
+        let mut l = NewObj::list(&mut cx, &descs[ids.strs], 4).unwrap();
+        let block = l.ptr;
+        for _ in 0..4 {
+            l.push(old.clone()).unwrap();
+        }
+        drop(l);
+        let mut l = NewObj::list(&mut cx, &descs[ids.strs], 4).unwrap();
+        assert_eq!(l.ptr, block, "the same block again");
+        l.push(old.clone()).unwrap();
+        drop(l);
+        assert_eq!(old.val().count(), 1);
+        drop(old);
+        assert_eq!(region.stats().live(), 0);
+    }
+
+    #[test]
+    fn a_finish_that_is_refused_gives_the_object_back_once() {
+        let (descs, ids) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let shared = text(&mut cx, "held");
+        for (id, index) in [(ids.mixed, 0), (ids.wide, 0)] {
+            let mut o = NewObj::fields(&mut cx, &descs[id]).unwrap();
+            o.set(1, shared.clone()).unwrap();
+            o.set(2, text(&mut cx, "its own")).unwrap();
+            assert_eq!(
+                o.finish().unwrap_err(),
+                WriteError::MissingRequired { index }
+            );
+            assert_eq!(shared.val().count(), 1);
+            assert_eq!(region.stats().live(), 1);
+        }
+    }
+
+    // 300 fields, so that `given` is in its heap form: `finish` must free it
+    // though it forgets the object. No assertion here can see that memory;
+    // the leak check of the `Miri on ryo-rt` job does.
+    #[test]
+    fn a_finished_object_keeps_its_one_count() {
+        let (descs, ids) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let shared = text(&mut cx, "held");
+        let mut o = NewObj::fields(&mut cx, &descs[ids.wide]).unwrap();
+        for i in 0..300 {
+            o.set(i, shared.clone()).unwrap();
+        }
+        let v = o.finish().unwrap();
+        assert_eq!(v.val().count(), 1);
+        assert_eq!(shared.val().count(), 301);
+        assert_eq!(region.stats().live(), 2);
+        drop(v);
+        assert_eq!(shared.val().count(), 1);
+        drop(shared);
+        assert_eq!(region.stats().live(), 0);
+    }
+
+    /// A resource that counts how often it is closed, and may panic then.
+    struct Counted {
+        closed: Rc<Cell<u32>>,
+        panics: bool,
+    }
+
+    impl Resource for Counted {
+        fn close(self: Box<Self>) {
+            self.closed.set(self.closed.get() + 1);
+            assert!(!self.panics, "closing failed");
+        }
+    }
+
+    /// A list of handles with room for more, holding one.
+    fn unfinished_streams<'r>(
+        cx: &mut NativeCx<'_, 'r>,
+        handles: &RegionHost<'r>,
+        ids: &Ids,
+        closed: &Rc<Cell<u32>>,
+        panics: bool,
+    ) -> NewObj<'r> {
+        let descs = cx.descs();
+        let closed = closed.clone();
+        let resource = Box::new(Counted { closed, panics });
+        let h = handle::new_object(handles, &descs[ids.stream], resource).unwrap();
+        let mut l = NewObj::list(cx, &descs[ids.streams], 4).unwrap();
+        l.push(h).unwrap();
+        l
+    }
+
+    fn message(p: &(dyn std::any::Any + Send)) -> &str {
+        p.downcast_ref::<&str>().copied().unwrap_or("another panic")
+    }
+
+    /// A panic between making an object and finishing it: unwinding drops
+    /// it, once.
+    #[test]
+    fn a_panic_before_finish_gives_the_object_back_once() {
+        let (descs, ids) = table();
+        let region = Region::new();
+        let handles = RegionHost::new(&region, &descs);
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let shared = text(&mut cx, "held");
+        let closed = Rc::new(Cell::new(0));
+        let p = panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut o = NewObj::fields(&mut cx, &descs[ids.mixed]).unwrap();
+            o.set(1, shared.clone()).unwrap();
+            let _l = unfinished_streams(&mut cx, &handles, &ids, &closed, false);
+            panic!("while building");
+        }))
+        .unwrap_err();
+        assert_eq!(message(&*p), "while building");
+        assert_eq!(closed.get(), 1);
+        assert_eq!(shared.val().count(), 1);
+        assert_eq!(region.stats().live(), 1);
+        assert_eq!(region.open_handles(), 0);
+    }
+
+    /// Dropping an unfinished object is the release that dropping an
+    /// [`Owned`] is: the same list of a handle whose closing panics, given
+    /// up finished and unfinished, closes it once, frees everything and
+    /// then resumes the panic.
+    #[test]
+    fn a_close_that_panics_ends_both_drops_alike() {
+        let (descs, ids) = table();
+        for finished in [true, false] {
+            let region = Region::new();
+            let handles = RegionHost::new(&region, &descs);
+            let mut host = RegionHost::new(&region, &descs);
+            let mut cx = host.cx();
+            let closed = Rc::new(Cell::new(0));
+            let l = unfinished_streams(&mut cx, &handles, &ids, &closed, true);
+            let p = panic::catch_unwind(AssertUnwindSafe(|| {
+                if finished {
+                    drop(l.finish().unwrap());
+                } else {
+                    drop(l);
+                }
+            }))
+            .unwrap_err();
+            assert_eq!(message(&*p), "closing failed", "finished: {finished}");
+            assert_eq!(closed.get(), 1, "finished: {finished}");
+            assert_eq!(region.stats().live(), 0, "finished: {finished}");
+            assert_eq!(region.open_handles(), 0, "finished: {finished}");
+        }
+    }
+
+    /// A scope that owns the region unwinds with an object in it, finished
+    /// or not: the object goes first, then the region ends. The resource is
+    /// closed once, and the panic of its `close` neither replaces the one
+    /// under way nor aborts. An object forgotten instead is reclaimed when
+    /// the region ends, which closes the resource, once.
+    #[test]
+    fn a_region_that_ends_while_unwinding_closes_what_an_object_held_once() {
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        enum Held {
+            Unfinished,
+            Finished,
+            Forgotten,
+        }
+        let (descs, ids) = table();
+        for held in [Held::Unfinished, Held::Finished, Held::Forgotten] {
+            let closed = Rc::new(Cell::new(0));
+            let p = panic::catch_unwind(AssertUnwindSafe(|| {
+                let region = Region::new();
+                let handles = RegionHost::new(&region, &descs);
+                let mut host = RegionHost::new(&region, &descs);
+                let mut cx = host.cx();
+                let l = unfinished_streams(&mut cx, &handles, &ids, &closed, true);
+                let (_new, _owned) = match held {
+                    Held::Unfinished => (Some(l), None),
+                    Held::Finished => (None, Some(l.finish().unwrap())),
+                    Held::Forgotten => {
+                        core::mem::forget(l);
+                        (None, None)
+                    }
+                };
+                panic!("the turn failed");
+            }))
+            .unwrap_err();
+            assert_eq!(message(&*p), "the turn failed", "{held:?}");
+            assert_eq!(closed.get(), 1, "{held:?}");
+        }
     }
 }

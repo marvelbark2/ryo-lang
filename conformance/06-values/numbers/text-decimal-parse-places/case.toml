@@ -1,0 +1,27 @@
+# Refused, not rounded: even when the nineteenth digit is a zero.
+kind = "vectors"
+title = "decimal.parse reads 18 digits after the point and refuses 19"
+rules = ["R-5.13-4", "R-24.2-T1-3"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "eighteen digits"
+input = { text = "0.123456789012345678" }
+returns = { json = '"0.123456789012345678"' }
+
+[[vector]]
+name = "eighteen zeros"
+input = { text = "5.000000000000000000" }
+returns = { json = '"5"' }
+
+[[vector]]
+name = "nineteen digits"
+input = { text = "0.1234567890123456789" }
+throws = "Invalid"
+
+[[vector]]
+name = "nineteen digits, the last a zero"
+input = { text = "0.1234567890123456780" }
+throws = "Invalid"

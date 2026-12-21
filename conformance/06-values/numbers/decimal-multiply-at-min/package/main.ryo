@@ -1,0 +1,20 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "the least decimal by one" {
+  expect_eq(multiply(least, 1), least)
+}
+
+test "a tie below the least decimal" {
+  expect_eq(str(multiply(-28523446003425645273.605, 5.9649589127497217)), "-170141183460469231731.687303715884105728")
+}
+
+test "the same product above zero" {
+  expect(multiply(28523446003425645273.605, 5.9649589127497217) == 0, "not reached: the product faults")
+}
+
+test "the least decimal by the next decimal after one" {
+  expect(multiply(least, 1.000000000000000001) == 0, "not reached: the product faults")
+}

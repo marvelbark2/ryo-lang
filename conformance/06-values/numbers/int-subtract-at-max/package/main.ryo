@@ -1,0 +1,20 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn subtract(a: int, b: int) -> int { a - b }
+
+test "a difference equal to the greatest int" {
+  expect_eq(subtract(9223372036854775806, -1), greatest)
+}
+
+test "minus one less the least int is the greatest" {
+  expect_eq(subtract(-1, least), greatest)
+}
+
+test "the greatest int less minus one" {
+  expect(subtract(greatest, -1) == 0, "not reached: the difference faults")
+}
+
+test "zero less the least int" {
+  expect(subtract(0, least) == 0, "not reached: the difference faults")
+}

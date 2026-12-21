@@ -1,0 +1,6 @@
+fn known(n: int) -> decimal? { n }
+
+test "the value is the converted int" {
+  expect_eq(known(5), 5.0)
+  expect(known(0) != null)
+}

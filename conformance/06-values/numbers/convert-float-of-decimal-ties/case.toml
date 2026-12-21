@@ -1,0 +1,8 @@
+# One unit above the tie decides for the upper neighbour, which a conversion
+# that rounds twice misses.
+kind = "accept"
+title = "float() of a decimal halfway between two floats goes to the even one"
+rules = ["R-5.13-3", "R-5.13-T2-3"]
+
+[expect]
+tests = "pass"

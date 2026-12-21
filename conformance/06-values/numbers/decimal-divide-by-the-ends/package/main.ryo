@@ -1,0 +1,19 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "one by either end is zero" {
+  expect_eq(divide(1, greatest), 0)
+  expect_eq(divide(-1, least), 0)
+}
+
+test "the ends by each other" {
+  expect_eq(divide(greatest, greatest), 1)
+  expect_eq(divide(least, greatest), -1)
+  expect_eq(divide(greatest, least), -1)
+}
+
+test "ten to the 20th by the greatest decimal" {
+  expect_eq(divide(100000000000000000000.0, greatest), 0.587747175411143754)
+}

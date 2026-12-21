@@ -1,0 +1,1 @@
+fn of_int(n: int) -> float { n }

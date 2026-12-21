@@ -1,0 +1,7 @@
+# The int converts for `==` and for the order, exactly.
+kind = "accept"
+title = "an int and a decimal compare as numbers"
+rules = ["R-6.3-1", "R-6.3-3", "R-6.3-T1-2", "R-5.11-T1-4", "R-6.10-T1-16", "R-6.10-T1-17"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+fn line(name: str, price: decimal) -> str { "{name}: {price}" }
+
+test "one hole of each type" {
+  expect_eq(line("tea", 2.50), "tea: 2.5")
+  expect_eq(line("water", 0.0), "water: 0")
+}
+
+test "a computed hole" {
+  expect_eq("{1 / 4}", "0.25")
+}

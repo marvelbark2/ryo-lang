@@ -1,0 +1,8 @@
+# The binary value nearest to 0.1 is 0.1000000000000000055..., whose 18 places
+# would end in 6.
+kind = "accept"
+title = "decimal() of a float takes its shortest text, not its binary value"
+rules = ["R-5.13-3", "R-5.13-T2-2"]
+
+[expect]
+tests = "pass"

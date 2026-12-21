@@ -1,0 +1,12 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn up_then_down(x: decimal, by: decimal) -> decimal { x + by - by }
+fn down_then_up(x: decimal, by: decimal) -> decimal { x - by + by }
+
+test "down, then up, stays inside" {
+  expect_eq(down_then_up(greatest, 0.5), greatest)
+}
+
+test "up, then down, leaves the range first" {
+  expect(up_then_down(greatest, 0.5) == 0, "not reached: the first sum faults")
+}

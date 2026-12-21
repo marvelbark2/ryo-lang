@@ -1,0 +1,10 @@
+# `p op= e` is `p = p op e` (§7.1(4)).
+kind = "accept"
+title = "+=, -= and *= on a decimal variable overflow as their operators do"
+rules = ["R-6.5-2", "R-6.5-3", "R-7.1-4", "R-9.3-T1-1"]
+
+[expect.tests]
+"inside the range" = "pass"
+"+= past the greatest decimal" = { fault = "overflow" }
+"-= past the least decimal" = { fault = "overflow" }
+"*= past the greatest decimal" = { fault = "overflow" }

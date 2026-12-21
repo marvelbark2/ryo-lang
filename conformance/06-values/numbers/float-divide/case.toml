@@ -1,0 +1,7 @@
+# One rounding, at 53 bits and not at 18 places.
+kind = "accept"
+title = "a float quotient is the nearest binary64 value"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

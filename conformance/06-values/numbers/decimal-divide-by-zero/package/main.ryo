@@ -1,0 +1,13 @@
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "the smallest divisor" {
+  expect_eq(divide(1.5, 0.000000000000000001), 1500000000000000000)
+}
+
+test "one and a half by zero" {
+  expect(divide(1.5, 0.0) == 0, "not reached: the division faults")
+}
+
+test "zero by zero" {
+  expect(divide(0.0, 0.0) == 0, "not reached: the division faults")
+}

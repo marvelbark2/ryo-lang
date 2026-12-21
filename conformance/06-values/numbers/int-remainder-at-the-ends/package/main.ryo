@@ -1,0 +1,18 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn remainder(a: int, b: int) -> int { a % b }
+
+test "the ends by ten" {
+  expect_eq(remainder(greatest, 10), 7)
+  expect_eq(remainder(least, 10), -8)
+}
+
+test "each end by the other" {
+  expect_eq(remainder(least, greatest), -1)
+  expect_eq(remainder(greatest, least), greatest)
+}
+
+test "a small dividend by the least int" {
+  expect_eq(remainder(-5, least), -5)
+}

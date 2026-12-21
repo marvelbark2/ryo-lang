@@ -1,0 +1,7 @@
+# It moves toward zero only.
+kind = "accept"
+title = "trunc() has a value at both ends of the decimal range"
+rules = ["R-26.3-T1-4", "R-6.5-1"]
+
+[expect]
+tests = "pass"

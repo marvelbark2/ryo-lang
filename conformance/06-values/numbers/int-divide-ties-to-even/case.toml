@@ -1,0 +1,7 @@
+# Divided by 2 x 10^18, an odd int is halfway between two neighbours.
+kind = "accept"
+title = "an int quotient halfway between two decimals goes to the even one"
+rules = ["R-6.4-3", "R-6.5-3", "R-6.10-T1-4"]
+
+[expect]
+tests = "pass"

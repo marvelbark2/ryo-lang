@@ -1,0 +1,1 @@
+fn flag(lit: bool) -> decimal { decimal(lit) }

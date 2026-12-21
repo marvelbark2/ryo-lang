@@ -1,0 +1,14 @@
+let nan = 0f / 0f
+
+fn same(a: float, b: float) -> bool { a == b }
+
+test "NaN and itself" {
+  expect(same(nan, nan))
+  expect(!(nan != nan))
+  expect_eq(nan + 1f, nan)
+}
+
+test "NaN and a number" {
+  expect(!same(nan, 0f))
+  expect(nan != 1f)
+}

@@ -1,0 +1,13 @@
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "minus the same quotient is the least decimal" {
+  expect_eq(str(divide(-68056473384187692692.674921486353642291, 0.4)), "-170141183460469231731.687303715884105728")
+}
+
+test "one unit less in the dividend stays inside" {
+  expect_eq(str(divide(68056473384187692692.67492148635364229, 0.4)), "170141183460469231731.687303715884105725")
+}
+
+test "the quotient rounds out of the range" {
+  expect(divide(68056473384187692692.674921486353642291, 0.4) == 0, "not reached: the division faults")
+}

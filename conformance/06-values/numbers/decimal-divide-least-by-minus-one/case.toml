@@ -1,0 +1,9 @@
+# The magnitude 2^127 units has no positive counterpart.
+kind = "accept"
+title = "the least decimal divided by minus one is an overflow"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the greatest decimal by minus one" = "pass"
+"the least decimal by one and by itself" = "pass"
+"the least decimal by minus one" = { fault = "overflow" }

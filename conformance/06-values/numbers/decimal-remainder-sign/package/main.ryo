@@ -1,0 +1,17 @@
+fn remainder(a: decimal, b: decimal) -> decimal { a % b }
+
+test "both positive" {
+  expect_eq(remainder(5.5, 2), 1.5)
+}
+
+test "a negative dividend" {
+  expect_eq(remainder(-5.5, 2), -1.5)
+}
+
+test "a negative divisor" {
+  expect_eq(remainder(5.5, -2), 1.5)
+}
+
+test "both negative" {
+  expect_eq(remainder(-5.5, -2), -1.5)
+}

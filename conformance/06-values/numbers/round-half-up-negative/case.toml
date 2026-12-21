@@ -1,0 +1,11 @@
+# §26.3 names the modes and does not define them. Beside `ceiling` and
+# `floor`, which are about direction, the four modes `up`, `down`, `half_up`
+# and `half_down` are read as about magnitude, as in IEEE 754 and General
+# Decimal Arithmetic: a tie goes away from zero.
+kind = "accept"
+title = "half_up rounds a negative number to the nearest, ties away from zero"
+rules = ["R-26.3-T1-3"]
+issues = ["SFI-91"]
+
+[expect]
+tests = "pass"

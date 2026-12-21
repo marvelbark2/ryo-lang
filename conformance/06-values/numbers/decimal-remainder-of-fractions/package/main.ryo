@@ -1,0 +1,19 @@
+fn remainder(a: decimal, b: decimal) -> decimal { a % b }
+
+test "three tenths by one tenth" {
+  expect_eq(remainder(0.3, 0.1), 0)
+  expect_eq(remainder(1, 0.1), 0)
+}
+
+test "one by three tenths" {
+  expect_eq(remainder(1, 0.3), 0.1)
+}
+
+test "a dividend smaller than the divisor" {
+  expect_eq(remainder(0.25, 7), 0.25)
+  expect_eq(remainder(-0.25, 7), -0.25)
+}
+
+test "the last place" {
+  expect_eq(remainder(1.000000000000000001, 1), 0.000000000000000001)
+}

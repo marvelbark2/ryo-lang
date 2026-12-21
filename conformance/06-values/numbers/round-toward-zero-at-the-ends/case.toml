@@ -1,0 +1,8 @@
+# With `down` for both ends, `floor` for the greatest and `ceiling` for the
+# least.
+kind = "accept"
+title = "rounding toward zero never leaves the range"
+rules = ["R-26.3-T1-3", "R-6.5-1"]
+
+[expect]
+tests = "pass"

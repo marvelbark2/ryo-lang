@@ -1,0 +1,7 @@
+# The call and the implicit conversion agree, and int() undoes it.
+kind = "accept"
+title = "decimal() of an int is the same number"
+rules = ["R-5.13-3", "R-5.13-T2-2"]
+
+[expect]
+tests = "pass"

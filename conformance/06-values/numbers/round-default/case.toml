@@ -1,0 +1,7 @@
+# Both parameters have defaults: no places, and the mode of §6.5(7).
+kind = "accept"
+title = "round() alone rounds to a whole number, half to even"
+rules = ["R-26.3-T1-3", "R-6.5-7"]
+
+[expect]
+tests = "pass"

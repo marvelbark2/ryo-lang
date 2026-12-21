@@ -1,0 +1,7 @@
+# `float.parse` reads text.
+kind = "reject"
+title = "float() of a str is a compile error"
+rules = ["R-5.13-T2-3"]
+
+[expect]
+rejected_by = ["R-5.13-T2-3"]

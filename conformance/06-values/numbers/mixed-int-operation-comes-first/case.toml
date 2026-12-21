@@ -1,0 +1,9 @@
+# No expected type flows into the operands of `+` (§5.10(1)), so the first sum
+# is an int sum and overflows, though a decimal could hold it.
+kind = "accept"
+title = "two ints are added as ints even when a decimal follows"
+rules = ["R-6.4-2", "R-6.10-T1-1", "R-6.10-T1-2", "R-5.10-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"the decimal first" = "pass"
+"the ints first" = { fault = "overflow" }

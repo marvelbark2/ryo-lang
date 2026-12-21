@@ -1,0 +1,8 @@
+# The rounding of `/` is real: the product is computed from the 18 places
+# kept.
+kind = "accept"
+title = "a rounded quotient does not multiply back"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+fn whole(x: float) -> int { int(x) }
+
+test "a half" {
+  expect(whole(0.5f) == 0, "not reached: the conversion faults")
+}
+
+test "minus two and a half" {
+  expect(whole(-2.5f) == 0, "not reached: the conversion faults")
+}
+
+test "the float after one" {
+  expect(whole(1.0000000000000002f) == 0, "not reached: the conversion faults")
+}

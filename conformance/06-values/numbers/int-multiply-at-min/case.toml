@@ -1,0 +1,10 @@
+# The range is not symmetric: -2^63 is a product that fits and 2^63 is not.
+kind = "accept"
+title = "an int product equal to the least int stands, and just below it is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"a product equal to the least int" = "pass"
+"the same product from the other operand" = "pass"
+"a product two below the least int" = { fault = "overflow" }
+"a product of two negatives over the greatest int" = { fault = "overflow" }

@@ -1,0 +1,8 @@
+# Both kinds, on either side and negated. With 0.1 taken as a decimal the
+# program would not check.
+kind = "accept"
+title = "a literal without f beside a float is a float"
+rules = ["R-5.10-2", "R-6.10-T1-3", "R-6.6-3"]
+
+[expect]
+tests = "pass"

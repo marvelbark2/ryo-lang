@@ -1,0 +1,13 @@
+fn multiply(a: int, b: int) -> int { a * b }
+
+test "two to the 64th" {
+  expect(multiply(4294967296, 4294967296) == 0, "not reached: the product faults")
+}
+
+test "a product that is 1 modulo two to the 64th" {
+  expect(multiply(4294967297, -4294967295) == 1, "not reached: the product faults")
+}
+
+test "two to the 62nd squared" {
+  expect(multiply(4611686018427387904, 4611686018427387904) == 0, "not reached: the product faults")
+}

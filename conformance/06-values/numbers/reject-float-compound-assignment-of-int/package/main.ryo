@@ -1,0 +1,5 @@
+fn total_of(ns: [int]) -> float {
+  var total = 0f
+  for n in ns { total += n }
+  total
+}

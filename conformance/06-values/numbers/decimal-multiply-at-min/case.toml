@@ -1,0 +1,11 @@
+# Here -2^127 is the even neighbour above the tie, so the result is in range;
+# 2^127 is not.
+kind = "accept"
+title = "a product half a unit below the least decimal rounds back to it, and the positive one is an overflow"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the least decimal by one" = "pass"
+"a tie below the least decimal" = "pass"
+"the same product above zero" = { fault = "overflow" }
+"the least decimal by the next decimal after one" = { fault = "overflow" }

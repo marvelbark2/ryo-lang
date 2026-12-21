@@ -1,0 +1,20 @@
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "half a unit" {
+  expect_eq(multiply(0.000000000000000001, 0.5), 0)
+  expect_eq(multiply(-0.000000000000000001, 0.5), 0)
+}
+
+test "one and a half units" {
+  expect_eq(multiply(0.000000000000000003, 0.5), 0.000000000000000002)
+  expect_eq(multiply(0.000000000000000003, -0.5), -0.000000000000000002)
+}
+
+test "two and a half units" {
+  expect_eq(multiply(0.000000000000000005, 0.5), 0.000000000000000002)
+  expect_eq(multiply(-0.000000000000000005, 0.5), -0.000000000000000002)
+}
+
+test "three and a half units" {
+  expect_eq(multiply(0.000000000000000007, 0.5), 0.000000000000000004)
+}

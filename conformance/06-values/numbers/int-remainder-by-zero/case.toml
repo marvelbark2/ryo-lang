@@ -1,0 +1,9 @@
+# The control has a divisor of one, whose remainder is always zero.
+kind = "accept"
+title = "% on ints with a zero divisor is a division_by_zero fault"
+rules = ["R-6.4-4", "R-6.10-T1-5", "R-9.3-T1-2"]
+
+[expect.tests]
+"a divisor of one" = "pass"
+"five by zero" = { fault = "division_by_zero" }
+"zero by zero" = { fault = "division_by_zero" }

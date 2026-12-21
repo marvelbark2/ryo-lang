@@ -1,0 +1,7 @@
+# A decimal has no more, so no mode has anything to drop.
+kind = "accept"
+title = "rounding to 18 places changes nothing"
+rules = ["R-26.3-T1-3", "R-6.5-7"]
+
+[expect]
+tests = "pass"

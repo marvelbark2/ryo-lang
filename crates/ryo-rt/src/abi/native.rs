@@ -29,7 +29,11 @@ use crate::layout::{
 ///   [`Pass::Move`]. Every reference argument lives in the context's
 ///   region or a longer-lived one.
 /// - `out`, `nout`: the result words ([`ResultShape::words`]). A reference
-///   result transfers one count to the caller.
+///   result transfers one count to the caller, but only when the call is
+///   done: a call of matching counts that fails or waits has given back any
+///   reference it had put, and its result words hold nothing for the caller
+///   to release ([`run_native`] zeroes them). After a call whose counts
+///   differ (below) they are as the caller left them, and are no result.
 ///
 /// `nargs` and `nout` are the lengths of the two buffers, and they are
 /// checked, not trusted: before reading any word, an entry compares them
@@ -999,7 +1003,9 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// value of a [`Completion::Ready`] is written through the checks of
     /// [`Results`]; a [`Completion::Finish`] runs here, with this context,
     /// and a panic in it becomes the fault `internal`. A result that does
-    /// not fit is the fault `internal`.
+    /// not fit is the fault `internal`. `out` holds a result only if the
+    /// outcome is done: one put before that failed or would wait is given
+    /// back, as [`run_native`] does.
     ///
     /// # Panics
     ///
@@ -1026,7 +1032,7 @@ impl<'c, 'r> NativeCx<'c, 'r> {
                 Completion::Failed(f) => cx.fail(f),
                 Completion::Finish(finish) => guarded(cx, |cx| finish(cx, &mut results)),
             };
-            settle(cx, status, &results)
+            settle(cx, status, &mut results)
         });
         self.channel.outcome(status)
     }
@@ -1867,6 +1873,26 @@ impl<'a, 'r> Results<'a, 'r> {
         }
     }
 
+    /// Takes back a result already put: the words are zeroed, and the count
+    /// of a reference result is returned.
+    fn take_back(&mut self) -> Option<Owned<'r>> {
+        if !self.written {
+            return None;
+        }
+        self.written = false;
+        let is_ref = self.value_slot().is_ok_and(|s| s.storage().is_ref());
+        let first = self.words.first().copied().unwrap_or(Word::ZERO);
+        self.words.fill(Word::ZERO);
+        if !is_ref {
+            return None;
+        }
+        // SAFETY: `written` was set, so for a reference slot the first word
+        // is null (`put_null`) or a count of an object of 'r that `put` was
+        // given. Only this `Results` writes the words it borrows, and
+        // `written` is cleared above, so the count is taken once.
+        unsafe { Owned::from_word(first) }
+    }
+
     /// Puts an `int` result.
     pub fn put_int(&mut self, v: i64) -> Result<(), WriteError> {
         self.put_scalar(Scalar::Int(v))
@@ -1904,9 +1930,10 @@ fn guarded<'c, 'r>(
 
 /// Checks a callee's status against its results and channel: finishing
 /// without a complete result, or finishing a `never` function, is the fault
-/// `internal`.
-fn settle(cx: &mut NativeCx<'_, '_>, status: Status, results: &Results<'_, '_>) -> Status {
-    match status {
+/// `internal`. A call that ends any other way than done yields no result,
+/// so a result put before that is given back.
+fn settle<'r>(cx: &mut NativeCx<'_, 'r>, status: Status, results: &mut Results<'_, 'r>) -> Status {
+    let status = match status {
         Status::Done if !results.is_complete() => {
             cx.channel.clear();
             cx.fault(
@@ -1936,7 +1963,29 @@ fn settle(cx: &mut NativeCx<'_, '_>, status: Status, results: &Results<'_, '_>) 
             )
         }
         s => s,
+    };
+    if status != Status::Done && results.written {
+        return give_back_result(cx, status, results);
     }
+    status
+}
+
+/// Gives back the result a call put before it ended with `status`, which is
+/// not done. Its caller reads no result, so the count would otherwise stay
+/// on the object until its region ends (D-38). A release can resume the
+/// panic of a resource's `close`, which must become the fault `internal`,
+/// as it does for a moved argument, not unwind out of the entry.
+#[cold]
+#[inline(never)]
+fn give_back_result<'r>(
+    cx: &mut NativeCx<'_, 'r>,
+    status: Status,
+    results: &mut Results<'_, 'r>,
+) -> Status {
+    guarded(cx, |_| {
+        drop(results.take_back());
+        status
+    })
 }
 
 /// A native function written without `unsafe`: its signature and its
@@ -2036,7 +2085,9 @@ unsafe extern "C" fn trampoline<'c, 'r, N: Native>(
 /// of those constructors called in it with a wrong count included), a
 /// result left unwritten, or a status that disagrees with the channel
 /// becomes the fault `internal` too. The moved arguments `body` did not
-/// take are given back when it returns or unwinds (D-36).
+/// take are given back when it returns or unwinds (D-36). A result `body`
+/// put is the caller's only if the call is done; otherwise it is given back
+/// and the result words are zeroed (D-38).
 ///
 /// ```
 /// use ryo_rt::abi::{run_native, NativeCx, NativeSig, Param, RawStatus, ResultShape, Status};
@@ -2147,5 +2198,283 @@ where
         };
         body(cx, &args, &mut results)
     });
-    settle(cx, status, &results).raw()
+    settle(cx, status, &mut results).raw()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell as StdCell;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::abi::NewObj;
+    use crate::desc::{DescBuilder, TyRef};
+    use crate::handle::{self, Resource};
+    use crate::region::{Region, RegionHost};
+
+    /// A table with `stream<str>`, a handle type, and its id.
+    fn table() -> (DescTable, DescId) {
+        let mut b = DescBuilder::new();
+        let stream = b.add(
+            "stream<str>",
+            Kind::Stream {
+                item: TyRef::of(DescId::STR),
+            },
+        );
+        (b.build().unwrap(), stream)
+    }
+
+    fn text<'r>(cx: &mut NativeCx<'_, 'r>, s: &str) -> Owned<'r> {
+        let desc = &cx.descs()[DescId::STR];
+        NewObj::byte_string(cx, desc, s.as_bytes()).unwrap()
+    }
+
+    /// How a native ends after it has put its result.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum End {
+        Fault,
+        FailedWithoutFailure,
+        Wait,
+        WaitingWithoutFuture,
+        Panic,
+        DoneWithFailure,
+        DoneWithFuture,
+    }
+
+    const ENDS: [End; 7] = [
+        End::Fault,
+        End::FailedWithoutFailure,
+        End::Wait,
+        End::WaitingWithoutFuture,
+        End::Panic,
+        End::DoneWithFailure,
+        End::DoneWithFuture,
+    ];
+
+    fn end(cx: &mut NativeCx<'_, '_>, how: End) -> Status {
+        let ready = || Box::pin(async { Completion::Ready(Value::Null) });
+        match how {
+            End::Fault => cx.fault(FaultKind::Index, "after the result"),
+            End::FailedWithoutFailure => Status::Failed,
+            End::Wait => cx.wait(ready()),
+            End::WaitingWithoutFuture => Status::Waiting,
+            End::Panic => panic!("after the result"),
+            End::DoneWithFailure => {
+                let _ = cx.fault(FaultKind::Index, "after the result");
+                Status::Done
+            }
+            End::DoneWithFuture => {
+                let _ = cx.wait(ready());
+                Status::Done
+            }
+        }
+    }
+
+    /// Checks the outcome a call that ends with `how` must have.
+    fn check(how: End, outcome: Outcome<'_>) {
+        match (how, outcome) {
+            (End::Wait, Outcome::Waiting(_)) => {}
+            (End::Fault, Outcome::Failed(Failure::Fault(f))) => {
+                assert_eq!(f.kind, FaultKind::Index, "the native's own fault");
+            }
+            (End::Fault | End::Wait, other) => panic!("{how:?} ended as {other:?}"),
+            (_, Outcome::Failed(Failure::Fault(f))) => {
+                assert_eq!(f.kind, FaultKind::Internal, "{how:?}");
+            }
+            (_, other) => panic!("{how:?} ended as {other:?}"),
+        }
+    }
+
+    static NULLABLE_REF: NativeSig<'static> =
+        NativeSig::new(&[], ResultShape::Value(Slot::new(Repr::Ref, true)));
+
+    thread_local! {
+        static HOW: StdCell<End> = const { StdCell::new(End::Fault) };
+    }
+
+    /// `fn f() -> str?`, which puts a new string and then ends as `HOW`
+    /// says.
+    unsafe extern "C" fn puts_then_ends(
+        cx: *mut NativeCx<'_, '_>,
+        args: *const Word,
+        nargs: usize,
+        out: *mut Word,
+        nout: usize,
+    ) -> RawStatus {
+        // SAFETY: the caller follows the convention of `NativeEntry`.
+        unsafe {
+            run_native(cx, args, nargs, out, nout, &NULLABLE_REF, |cx, _, out| {
+                let v = text(cx, "put");
+                out.put(v).unwrap();
+                end(cx, HOW.get())
+            })
+        }
+    }
+
+    #[test]
+    fn a_result_put_before_a_call_fails_or_waits_is_given_back() {
+        let (descs, _) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        for how in ENDS {
+            HOW.set(how);
+            let mut out = [Word::from_bits(u64::MAX)];
+            // SAFETY: the entry goes through `run_native`; it takes no
+            // argument word and yields one word, as `out` has.
+            let outcome = unsafe { cx.invoke(puts_then_ends, &[], &mut out, Some(DescId::STR)) };
+            check(how, outcome);
+            assert_eq!(region.stats().live(), 0, "{how:?}");
+            assert_eq!(out[0], Word::ZERO, "{how:?}: no result word is left");
+        }
+    }
+
+    #[test]
+    fn a_result_put_by_a_resumed_call_that_then_fails_is_given_back() {
+        let (descs, _) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        for how in ENDS {
+            let finish: Finish<'_> = Box::new(move |cx, out| {
+                let v = text(cx, "put");
+                out.put(v).unwrap();
+                end(cx, how)
+            });
+            let mut out = [Word::from_bits(u64::MAX)];
+            let outcome = cx.complete(
+                Completion::Finish(finish),
+                NULLABLE_REF.result,
+                Some(DescId::STR),
+                &mut out,
+            );
+            check(how, outcome);
+            assert_eq!(region.stats().live(), 0, "{how:?}");
+            assert_eq!(out[0], Word::ZERO, "{how:?}: no result word is left");
+        }
+    }
+
+    /// Puts `v` as a result of `shape` and settles the call as failed. The
+    /// value may be one the caller still holds, which a `Finish` cannot
+    /// borrow.
+    fn put_then_fail<'r>(cx: &mut NativeCx<'_, 'r>, shape: ResultShape, v: Value<'r>) {
+        let descs = cx.descs();
+        let mut out = [Word::from_bits(u64::MAX); MAX_RESULT_WORDS];
+        let out = &mut out[..shape.words() as usize];
+        let mut results = Results::new(out, shape).expecting(descs, DescId::STR);
+        results.put_value(v).unwrap();
+        let status = cx.fault(FaultKind::Index, "after the result");
+        assert_eq!(settle(cx, status, &mut results), Status::Failed);
+        assert!(!results.is_complete());
+        assert!(out.iter().all(|&w| w == Word::ZERO));
+        assert!(cx.channel().take_failure().is_some());
+    }
+
+    /// Only the count that was put is given back: an object held elsewhere
+    /// stays, and a null or scalar result has no count.
+    #[test]
+    fn giving_back_a_result_takes_one_count() {
+        let (descs, _) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let kept = text(&mut cx, "kept");
+        put_then_fail(
+            &mut cx,
+            ResultShape::Value(Slot::REF),
+            Value::Obj(kept.clone()),
+        );
+        assert_eq!(kept.val().count(), 1);
+        assert_eq!(kept.val().str(), Some("kept"));
+        put_then_fail(&mut cx, NULLABLE_REF.result, Value::Null);
+        let int = ResultShape::Value(Slot::scalar(ScalarKind::Int));
+        put_then_fail(&mut cx, int, Value::Scalar(Scalar::Int(-1)));
+        let decimal = ResultShape::Value(Slot::scalar(ScalarKind::Decimal));
+        put_then_fail(
+            &mut cx,
+            decimal,
+            Value::Scalar(Scalar::Decimal(Decimal::MIN)),
+        );
+        drop(kept);
+        assert_eq!(region.stats().live(), 0);
+    }
+
+    /// A result put by a call that is done stays the caller's.
+    #[test]
+    fn a_result_of_a_call_that_is_done_is_kept() {
+        let (descs, _) = table();
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &descs);
+        let mut cx = host.cx();
+        let finish: Finish<'_> = Box::new(|cx, out| {
+            let v = text(cx, "done");
+            out.put(v).unwrap();
+            Status::Done
+        });
+        let mut out = [Word::ZERO];
+        let outcome = cx.complete(
+            Completion::Finish(finish),
+            NULLABLE_REF.result,
+            Some(DescId::STR),
+            &mut out,
+        );
+        assert!(matches!(outcome, Outcome::Done));
+        // SAFETY: the call is done, so the word is one count of a live
+        // object of the region, taken here once.
+        let v = unsafe { Owned::from_word(out[0]) }.unwrap();
+        assert_eq!(v.val().str(), Some("done"));
+        assert_eq!(region.stats().live(), 1);
+        drop(v);
+        assert_eq!(region.stats().live(), 0);
+    }
+
+    /// A resource whose `close` panics, counting its calls.
+    struct Broken(Rc<StdCell<u32>>);
+
+    impl Resource for Broken {
+        fn close(self: Box<Self>) {
+            self.0.set(self.0.get() + 1);
+            panic!("closing failed");
+        }
+    }
+
+    /// Giving back a handle closes its resource. A panic of that `close` is
+    /// the fault `internal` of the call, whatever the call ended with, and
+    /// never unwinds out of the entry.
+    #[test]
+    fn a_close_that_panics_while_a_result_is_given_back_is_the_fault_internal() {
+        let (descs, stream) = table();
+        for how in ENDS {
+            let closed = Rc::new(StdCell::new(0));
+            let region = Region::new();
+            let handles = RegionHost::new(&region, &descs);
+            let mut host = RegionHost::new(&region, &descs);
+            let mut cx = host.cx();
+            let h = handle::new_object(&handles, &descs[stream], Box::new(Broken(closed.clone())))
+                .unwrap();
+            let finish: Finish<'_> = Box::new(move |cx, out| {
+                out.put(h).unwrap();
+                end(cx, how)
+            });
+            let mut out = [Word::ZERO];
+            let outcome = cx.complete(
+                Completion::Finish(finish),
+                ResultShape::Value(Slot::REF),
+                Some(stream),
+                &mut out,
+            );
+            match outcome {
+                Outcome::Failed(Failure::Fault(f)) => {
+                    assert_eq!(f.kind, FaultKind::Internal, "{how:?}");
+                    assert!(f.message.contains("closing failed"), "{how:?}: {f:?}");
+                }
+                other => panic!("{how:?} ended as {other:?}"),
+            }
+            assert_eq!(closed.get(), 1, "{how:?}: closed once");
+            assert_eq!(out[0], Word::ZERO, "{how:?}");
+            assert_eq!(region.open_handles(), 0, "{how:?}");
+            assert_eq!(region.stats().live(), 0, "{how:?}");
+            assert!(cx.channel().is_empty(), "{how:?}");
+        }
+    }
 }

@@ -1,0 +1,17 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn negate(a: decimal) -> decimal { -a }
+
+test "the negated greatest decimal" {
+  expect_eq(str(negate(greatest)), "-170141183460469231731.687303715884105727")
+}
+
+test "a negated fraction, twice" {
+  expect_eq(negate(0.05), -0.05)
+  expect_eq(negate(negate(0.05)), 0.05)
+}
+
+test "the negated least decimal" {
+  expect(negate(least) == 0, "not reached: the negation faults")
+}

@@ -1,0 +1,15 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn again(d: decimal) -> decimal { decimal.parse(str(d)) }
+
+test "ordinary numbers" {
+  for d in [0.0, 0.1, -0.1, 1234.5678, 0.000000000000000001, 99999999999999999999.0] {
+    expect_eq(again(d), d)
+  }
+}
+
+test "the ends" {
+  expect_eq(again(greatest), greatest)
+  expect_eq(again(least), least)
+}

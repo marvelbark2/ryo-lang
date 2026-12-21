@@ -1,0 +1,8 @@
+# The divisors are as wide as the type. One over either end is less than half
+# a unit.
+kind = "accept"
+title = "quotients by the greatest and the least decimal"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

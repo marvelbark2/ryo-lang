@@ -1,0 +1,7 @@
+# The neighbour below is the one farther from zero here.
+kind = "accept"
+title = "floor rounds a negative number away from zero, which is down"
+rules = ["R-26.3-T1-3"]
+
+[expect]
+tests = "pass"

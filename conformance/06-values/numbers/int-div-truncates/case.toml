@@ -1,0 +1,7 @@
+# Rounding down instead would give -4 for the two quotients that are negative.
+kind = "accept"
+title = "div rounds the quotient of two ints toward zero, for every pair of signs"
+rules = ["R-6.4-4", "R-26.3-T1-2"]
+
+[expect]
+tests = "pass"

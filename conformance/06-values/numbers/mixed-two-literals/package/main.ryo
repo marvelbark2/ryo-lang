@@ -1,0 +1,12 @@
+fn quotient() -> decimal { 1 / 3 }
+fn whole() -> int { 7 * 6 }
+fn shared() -> decimal { 1 + 0.5 }
+
+test "int by int" {
+  expect_eq(quotient(), 0.333333333333333333)
+  expect_eq(whole(), 42)
+}
+
+test "int and decimal" {
+  expect_eq(shared(), 1.5)
+}

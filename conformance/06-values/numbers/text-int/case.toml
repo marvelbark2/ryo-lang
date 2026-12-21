@@ -1,0 +1,7 @@
+# No separators, at any size.
+kind = "accept"
+title = "the text of an int is its digits, with - when negative"
+rules = ["R-24.2-T1-2", "R-5.13-T2-4", "R-7.11-1"]
+
+[expect]
+tests = "pass"

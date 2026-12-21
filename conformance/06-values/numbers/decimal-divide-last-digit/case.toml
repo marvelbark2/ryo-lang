@@ -1,0 +1,8 @@
+# Each expected value is the exact quotient rounded once, worked out in whole
+# numbers.
+kind = "accept"
+title = "the last digit of quotients of long operands"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Each end lies between two floats and nearest to the one that prints as
+# 170141183460469240000.
+kind = "accept"
+title = "float() of both ends of the decimal range"
+rules = ["R-5.13-3", "R-5.13-T2-3", "R-6.5-1"]
+
+[expect]
+tests = "pass"

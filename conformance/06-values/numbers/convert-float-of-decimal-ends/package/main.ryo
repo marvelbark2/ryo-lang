@@ -1,0 +1,9 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn near(d: decimal) -> float { float(d) }
+
+test "the greatest and the least decimal" {
+  expect_eq(near(greatest), 1.7014118346046924e20f)
+  expect_eq(near(least), -1.7014118346046924e20f)
+}

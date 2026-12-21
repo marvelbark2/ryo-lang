@@ -1,0 +1,13 @@
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "minus the same product is the least decimal" {
+  expect_eq(str(multiply(-113427455640312821154.458202477256070485, 1.5)), "-170141183460469231731.687303715884105728")
+}
+
+test "one unit less in the factor stays inside" {
+  expect_eq(str(multiply(113427455640312821154.458202477256070484, 1.5)), "170141183460469231731.687303715884105726")
+}
+
+test "the product rounds out of the range" {
+  expect(multiply(113427455640312821154.458202477256070485, 1.5) == 0, "not reached: the product faults")
+}

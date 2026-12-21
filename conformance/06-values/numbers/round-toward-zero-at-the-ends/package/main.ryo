@@ -1,0 +1,13 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+test "the greatest decimal" {
+  expect_eq(greatest.round(0, .down), 170141183460469231731.0)
+  expect_eq(greatest.round(0, .floor), 170141183460469231731.0)
+  expect_eq(greatest.round(17, .floor), 170141183460469231731.68730371588410572)
+}
+
+test "the least decimal" {
+  expect_eq(least.round(0, .down), -170141183460469231731.0)
+  expect_eq(least.round(0, .ceiling), -170141183460469231731.0)
+}

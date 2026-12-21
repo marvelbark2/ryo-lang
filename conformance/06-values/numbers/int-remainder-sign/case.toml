@@ -1,0 +1,7 @@
+# The sign of the divisor plays no part.
+kind = "accept"
+title = "the remainder of two ints takes the sign of the dividend"
+rules = ["R-6.4-4", "R-6.10-T1-5"]
+
+[expect]
+tests = "pass"

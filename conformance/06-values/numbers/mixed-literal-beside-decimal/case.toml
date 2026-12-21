@@ -1,0 +1,7 @@
+# The other operand gives the literal its type.
+kind = "accept"
+title = "a whole literal beside a decimal is a decimal, on either side and negated"
+rules = ["R-5.10-2", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

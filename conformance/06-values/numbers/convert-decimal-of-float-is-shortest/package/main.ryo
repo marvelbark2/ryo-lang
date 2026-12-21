@@ -1,0 +1,20 @@
+fn exact(x: float) -> decimal { decimal(x) }
+
+test "a tenth" {
+  expect_eq(exact(0.1f), 0.1)
+  expect_eq(exact(-0.7f), -0.7)
+}
+
+test "a sum that is not three tenths" {
+  expect_eq(exact(0.1f + 0.2f), 0.30000000000000004)
+}
+
+test "seventeen digits" {
+  expect_eq(exact(1.0000000000000002f), 1.0000000000000002)
+  expect_eq(exact(123456.78901234567f), 123456.78901234567)
+}
+
+test "a whole number" {
+  expect_eq(exact(1e20f), 100000000000000000000.0)
+  expect_eq(exact(9007199254740993f), 9007199254740992.0)
+}

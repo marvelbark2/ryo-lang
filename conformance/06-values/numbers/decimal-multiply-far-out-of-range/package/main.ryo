@@ -1,0 +1,19 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn multiply(a: decimal, b: decimal) -> decimal { a * b }
+
+test "ten to the 20th" {
+  expect_eq(multiply(10000000000, 10000000000), 100000000000000000000.0)
+}
+
+test "ten to the 21st" {
+  expect(multiply(100000000000, 10000000000) == 0, "not reached: the product faults")
+}
+
+test "two to the 64th by two to the 64th" {
+  expect(multiply(18446744073709551616.0, 18446744073709551616.0) == 0, "not reached: the product faults")
+}
+
+test "the greatest decimal squared" {
+  expect(multiply(greatest, greatest) == 0, "not reached: the product faults")
+}

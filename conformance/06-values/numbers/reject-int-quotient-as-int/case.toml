@@ -1,0 +1,8 @@
+# `/` yields a decimal (§6.4(3)), which is no int even when it is whole.
+# `n.div(2)` is an int.
+kind = "reject"
+title = "the quotient of two ints used as an int is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

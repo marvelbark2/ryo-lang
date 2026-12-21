@@ -1,0 +1,8 @@
+# In an argument, a result, a typed let and an element of a list, from a
+# variable, not a literal.
+kind = "accept"
+title = "an int is used where a decimal is expected"
+rules = ["R-5.11-T1-4", "R-5.11-P1"]
+
+[expect]
+tests = "pass"

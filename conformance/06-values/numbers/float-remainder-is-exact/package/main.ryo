@@ -1,0 +1,15 @@
+fn remainder(a: float, b: float) -> float { a % b }
+
+test "one by a tenth" {
+  expect_eq(1f / 0.1f, 10f)
+  expect_eq(remainder(1f, 0.1f), 0.09999999999999995f)
+}
+
+test "a huge dividend" {
+  expect_eq(remainder(1e300f, 7f), 1f)
+  expect_eq(remainder(-1e300f, 7f), -1f)
+}
+
+test "the least divisor" {
+  expect_eq(remainder(1f, 5e-324f), 0f)
+}

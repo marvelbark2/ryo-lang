@@ -1,0 +1,7 @@
+# Only an int by itself converts; a list's element type does not.
+kind = "reject"
+title = "a list of ints used as a list of decimals is a compile error"
+rules = ["R-5.11-P2"]
+
+[expect]
+rejected_by = ["R-5.11-P2"]

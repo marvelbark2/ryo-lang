@@ -1,0 +1,10 @@
+# Each product here is 0 or 1 modulo 2^64, which a wrapping multiplication
+# would return.
+kind = "accept"
+title = "a product whose low 64 bits look harmless is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"two to the 64th" = { fault = "overflow" }
+"a product that is 1 modulo two to the 64th" = { fault = "overflow" }
+"two to the 62nd squared" = { fault = "overflow" }

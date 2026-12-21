@@ -1,0 +1,12 @@
+fn every_mode(x: decimal) -> [decimal] {
+  [x.round(1, .half_even), x.round(1, .half_up), x.round(1, .half_down), x.round(1, .up), x.round(1, .down), x.round(1, .ceiling), x.round(1, .floor)]
+}
+
+test "a positive and a negative number" {
+  expect_eq(every_mode(2.5), [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5])
+  expect_eq(every_mode(-2.5), [-2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5])
+}
+
+test "zero" {
+  expect_eq(every_mode(0), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+}

@@ -1,0 +1,16 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+fn whole(x: float) -> int { int(x) }
+
+test "infinity" {
+  expect(whole(infinity) == 0, "not reached: the conversion faults")
+}
+
+test "minus infinity" {
+  expect(whole(-infinity) == 0, "not reached: the conversion faults")
+}
+
+test "NaN" {
+  expect(whole(nan) == 0, "not reached: the conversion faults")
+}

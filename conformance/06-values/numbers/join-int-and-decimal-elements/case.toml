@@ -1,0 +1,7 @@
+# The int element is converted: it prints and divides as a decimal.
+kind = "accept"
+title = "a list literal of ints and decimals is a list of decimals"
+rules = ["R-5.11-T2-4", "R-5.3-1"]
+
+[expect]
+tests = "pass"

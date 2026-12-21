@@ -1,0 +1,7 @@
+# From 2^53 on, binary64 holds even whole numbers only.
+kind = "accept"
+title = "a float result halfway between two values goes to the even one"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

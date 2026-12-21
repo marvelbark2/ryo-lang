@@ -1,0 +1,7 @@
+# The identity of §6.4(4), over a grid of signs and sizes and at the ends.
+kind = "accept"
+title = "div and % of one pair put the dividend together again"
+rules = ["R-6.4-4"]
+
+[expect]
+tests = "pass"

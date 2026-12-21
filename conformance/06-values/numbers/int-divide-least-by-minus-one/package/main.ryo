@@ -1,0 +1,13 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn ratio(a: int, b: int) -> decimal { a / b }
+
+test "the least int by minus one" {
+  expect_eq(ratio(least, -1), 9223372036854775808.0)
+}
+
+test "the extremes by one" {
+  expect_eq(ratio(least, 1), -9223372036854775808.0)
+  expect_eq(ratio(greatest, 1), 9223372036854775807.0)
+}

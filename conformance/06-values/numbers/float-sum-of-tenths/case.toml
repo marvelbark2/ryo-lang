@@ -1,0 +1,7 @@
+# The same loop over decimals is exact (`decimal-sum-of-many`).
+kind = "accept"
+title = "ten float tenths fall short of one"
+rules = ["R-6.6-1", "R-6.10-T1-3", "R-7.1-4"]
+
+[expect]
+tests = "pass"

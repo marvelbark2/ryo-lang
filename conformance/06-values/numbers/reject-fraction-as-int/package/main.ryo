@@ -1,0 +1,4 @@
+fn count_of() -> int {
+  let n: int = 1.5
+  n
+}

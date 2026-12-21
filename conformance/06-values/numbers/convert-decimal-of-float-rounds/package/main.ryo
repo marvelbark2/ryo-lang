@@ -1,0 +1,21 @@
+fn exact(x: float) -> decimal { decimal(x) }
+
+test "half a unit goes to zero" {
+  expect_eq(exact(5e-19f), 0)
+  expect_eq(exact(-5e-19f), 0)
+}
+
+test "one and a half and two and a half units go to two" {
+  expect_eq(exact(1.5e-18f), 0.000000000000000002)
+  expect_eq(exact(2.5e-18f), 0.000000000000000002)
+}
+
+test "either side of half a unit" {
+  expect_eq(exact(4.9e-19f), 0)
+  expect_eq(exact(5.1e-19f), 0.000000000000000001)
+}
+
+test "places past the 18th" {
+  expect_eq(exact(0.0012345678901234567f), 0.001234567890123457)
+  expect_eq(exact(5e-324f), 0)
+}

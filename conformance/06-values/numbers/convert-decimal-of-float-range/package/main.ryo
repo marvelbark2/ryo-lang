@@ -1,0 +1,18 @@
+fn exact(x: float) -> decimal { decimal(x) }
+
+test "the last in range" {
+  expect_eq(exact(1.701411834604692e20f), 170141183460469200000.0)
+  expect_eq(exact(-1.701411834604692e20f), -170141183460469200000.0)
+}
+
+test "the first out of range" {
+  expect(exact(1.7014118346046924e20f) == 0, "not reached: the conversion faults")
+}
+
+test "the first out of range below zero" {
+  expect(exact(-1.7014118346046924e20f) == 0, "not reached: the conversion faults")
+}
+
+test "a huge float" {
+  expect(exact(1e300f) == 0, "not reached: the conversion faults")
+}

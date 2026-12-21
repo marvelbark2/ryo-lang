@@ -1,0 +1,8 @@
+# The least decimal has no literal (§2.6(2) bounds the number without its
+# sign), so it is computed here and compared by its text.
+kind = "accept"
+title = "the two ends of decimal are 2^127 - 1 and -2^127 units of the 18th place"
+rules = ["R-6.5-1", "R-24.2-T1-3"]
+
+[expect]
+tests = "pass"

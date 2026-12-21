@@ -1,0 +1,14 @@
+fn whole(x: float) -> [float] { [x.floor(), x.ceil(), x.trunc()] }
+
+test "a positive number" {
+  expect_eq(whole(2.5f), [2f, 3f, 2f])
+}
+
+test "a negative number" {
+  expect_eq(whole(-2.5f), [-3f, -2f, -2f])
+}
+
+test "a whole number" {
+  expect_eq(whole(4503599627370497f), [4503599627370497f, 4503599627370497f, 4503599627370497f])
+  expect_eq(whole(1e300f), [1e300f, 1e300f, 1e300f])
+}

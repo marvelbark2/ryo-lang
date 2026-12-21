@@ -1,0 +1,22 @@
+let infinity = 1f / 0f
+
+fn add(a: float, b: float) -> float { a + b }
+fn subtract(a: float, b: float) -> float { a - b }
+fn multiply(a: float, b: float) -> float { a * b }
+fn divide(a: float, b: float) -> float { a / b }
+
+test "finite operands are absorbed" {
+  expect_eq(add(infinity, 1e308f), infinity)
+  expect_eq(subtract(1e308f, infinity), -infinity)
+  expect_eq(multiply(infinity, -2f), -infinity)
+}
+
+test "a finite number by an infinity is zero" {
+  expect_eq(divide(1f, infinity), 0f)
+}
+
+test "no value" {
+  expect_eq(str(subtract(infinity, infinity)), "NaN")
+  expect_eq(str(multiply(0f, infinity)), "NaN")
+  expect_eq(str(divide(infinity, infinity)), "NaN")
+}

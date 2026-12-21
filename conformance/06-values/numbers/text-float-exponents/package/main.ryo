@@ -1,0 +1,14 @@
+fn shown(x: float) -> str { str(x) }
+
+test "large numbers" {
+  expect_eq(shown(1e20f), "100000000000000000000")
+  expect_eq(shown(1e21f), "1e+21")
+  expect_eq(shown(1.7976931348623157e308f), "1.7976931348623157e+308")
+}
+
+test "small numbers" {
+  expect_eq(shown(0.000001f), "0.000001")
+  expect_eq(shown(0.0000001f), "1e-7")
+  expect_eq(shown(-0.00000015f), "-1.5e-7")
+  expect_eq(shown(5e-324f), "5e-324")
+}

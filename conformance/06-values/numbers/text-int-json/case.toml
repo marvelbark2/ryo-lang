@@ -1,0 +1,38 @@
+# Both ends of what a reader with binary64 numbers takes exactly. The int
+# itself is well inside its own range.
+kind = "vectors"
+title = "an int is a JSON number up to 2^53 - 1, and one past it is an encoding fault"
+rules = ["R-24.3-T1-2", "R-9.3-T1-6", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '0' }
+
+[[vector]]
+name = "a negative number"
+input = { text = "-40" }
+returns = { json = '-40' }
+
+[[vector]]
+name = "the last above zero"
+input = { text = "9007199254740991" }
+returns = { json = '9007199254740991' }
+
+[[vector]]
+name = "the first beyond it"
+input = { text = "9007199254740992" }
+faults = "encoding"
+
+[[vector]]
+name = "the last below zero"
+input = { text = "-9007199254740991" }
+returns = { json = '-9007199254740991' }
+
+[[vector]]
+name = "the first beyond that"
+input = { text = "-9007199254740992" }
+faults = "encoding"

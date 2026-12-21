@@ -1,0 +1,13 @@
+# §26.3 states no fault for `round`; §9.3(2), row 1 does, since the result
+# leaves the range of `decimal`. 170141183460469231731 is odd, so its upper
+# tie rounds out.
+kind = "accept"
+title = "rounding away from the last whole decimal in range is an overflow"
+rules = ["R-26.3-T1-3", "R-6.5-1", "R-9.3-T1-1"]
+issues = ["SF-12"]
+
+[expect.tests]
+"just under the last tie" = "pass"
+"the last tie" = { fault = "overflow" }
+"the greatest decimal" = { fault = "overflow" }
+"the least decimal" = { fault = "overflow" }

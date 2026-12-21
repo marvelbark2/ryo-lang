@@ -1,0 +1,7 @@
+# The neighbour above is the one nearer to zero here.
+kind = "accept"
+title = "ceiling rounds a negative number toward zero, which is up"
+rules = ["R-26.3-T1-3"]
+
+[expect]
+tests = "pass"

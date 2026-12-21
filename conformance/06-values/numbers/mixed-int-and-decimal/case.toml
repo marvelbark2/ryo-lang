@@ -1,0 +1,7 @@
+# The operation is then that of two decimals.
+kind = "accept"
+title = "an int beside a decimal converts, on either side of every operator"
+rules = ["R-6.5-5", "R-6.10-T1-2", "R-5.11-T1-4"]
+
+[expect]
+tests = "pass"

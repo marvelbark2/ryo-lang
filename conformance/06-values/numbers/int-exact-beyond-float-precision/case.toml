@@ -1,0 +1,7 @@
+# All of these need more than 53 bits.
+kind = "accept"
+title = "int arithmetic is exact where a binary64 number would round"
+rules = ["R-6.4-1", "R-6.10-T1-1"]
+
+[expect]
+tests = "pass"

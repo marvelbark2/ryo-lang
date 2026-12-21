@@ -1,0 +1,8 @@
+# By the reading of `round-half-up-negative`, a tie goes toward zero.
+kind = "accept"
+title = "half_down rounds a negative number to the nearest, ties toward zero"
+rules = ["R-26.3-T1-3"]
+issues = ["SFI-91"]
+
+[expect]
+tests = "pass"

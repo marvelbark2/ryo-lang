@@ -1,0 +1,15 @@
+fn shown(d: decimal) -> str { str(d) }
+
+test "zeros written" {
+  expect_eq(shown(2.50), "2.5")
+  expect_eq(shown(0.100), "0.1")
+}
+
+test "zeros computed" {
+  expect_eq(shown(1.25 + 1.25), "2.5")
+  expect_eq(shown(0.5 * 0.2), "0.1")
+}
+
+test "zeros inside a fraction stay" {
+  expect_eq(shown(1.0050), "1.005")
+}

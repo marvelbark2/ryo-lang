@@ -1,0 +1,7 @@
+# The quotient is cut toward zero before it is multiplied back.
+kind = "accept"
+title = "the remainder of two decimals takes the sign of the dividend"
+rules = ["R-6.5-4", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

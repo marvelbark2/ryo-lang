@@ -1,0 +1,19 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn rebuilt(a: int, b: int) -> int { a.div(b) * b + a % b }
+
+test "small operands of every sign" {
+  for a in -9..9 {
+    expect_eq(rebuilt(a, 4), a)
+    expect_eq(rebuilt(a, -4), a)
+    expect_eq(rebuilt(a, 1), a)
+  }
+}
+
+test "the ends of the range" {
+  expect_eq(rebuilt(least, 10), least)
+  expect_eq(rebuilt(least, 3), least)
+  expect_eq(rebuilt(greatest, -7), greatest)
+  expect_eq(rebuilt(greatest, least), greatest)
+}

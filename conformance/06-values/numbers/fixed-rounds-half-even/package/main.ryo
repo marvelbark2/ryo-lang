@@ -1,0 +1,17 @@
+fn show(x: decimal, places: int) -> str { x.fixed(places) }
+
+test "ties" {
+  expect_eq(show(0.125, 2), "0.12")
+  expect_eq(show(0.135, 2), "0.14")
+  expect_eq(show(-0.125, 2), "-0.12")
+  expect_eq(show(0.05, 1), "0.0")
+}
+
+test "one unit above a tie" {
+  expect_eq(show(0.125000000000000001, 2), "0.13")
+}
+
+test "a carry into the whole part" {
+  expect_eq(show(0.999, 2), "1.00")
+  expect_eq(show(99.95, 1), "100.0")
+}

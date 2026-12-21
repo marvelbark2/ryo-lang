@@ -1,0 +1,42 @@
+# And a range, both ends included.
+kind = "vectors"
+title = "T.parse of a scaled decimal applies the scale"
+rules = ["R-5.13-4", "R-5.5-T1-2", "R-24.2-T1-3", "R-24.3-T1-3"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "fewer places than the scale"
+input = { text = "12.5" }
+returns = { json = '"12.50"' }
+
+[[vector]]
+name = "the upper end"
+input = { text = "100" }
+returns = { json = '"100.00"' }
+
+[[vector]]
+name = "the lower end"
+input = { text = "0" }
+returns = { json = '"0.00"' }
+
+[[vector]]
+name = "a zero beyond the scale"
+input = { text = "12.500" }
+returns = { json = '"12.50"' }
+
+[[vector]]
+name = "too many places"
+input = { text = "12.505" }
+throws = "Invalid"
+
+[[vector]]
+name = "above the range"
+input = { text = "100.01" }
+throws = "Invalid"
+
+[[vector]]
+name = "below the range"
+input = { text = "-0.01" }
+throws = "Invalid"

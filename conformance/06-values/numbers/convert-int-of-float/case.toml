@@ -1,0 +1,8 @@
+# The largest float below 2^63 and -2^63 itself are in range. A negative zero
+# is the whole number 0.
+kind = "accept"
+title = "int() of a whole float is the same number"
+rules = ["R-5.13-3", "R-5.13-T2-1"]
+
+[expect]
+tests = "pass"

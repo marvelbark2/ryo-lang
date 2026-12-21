@@ -1,0 +1,9 @@
+# The int converts to the decimal 0 and the fault is the decimal one.
+kind = "accept"
+title = "a zero int divides a decimal no better than a zero decimal"
+rules = ["R-6.5-3", "R-6.5-5", "R-6.10-T1-2", "R-9.3-T1-2"]
+
+[expect.tests]
+"a divisor that is not zero" = "pass"
+"/ by an int zero" = { fault = "division_by_zero" }
+"% by an int zero" = { fault = "division_by_zero" }

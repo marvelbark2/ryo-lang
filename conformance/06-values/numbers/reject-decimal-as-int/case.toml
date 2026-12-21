@@ -1,0 +1,8 @@
+# §5.11 lists every use of one type for another, and this is not among them.
+# `int(d)` is the explicit form.
+kind = "reject"
+title = "a decimal used as an int is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

@@ -1,0 +1,7 @@
+# The quotient is an infinity or NaN, and so the remainder has no value.
+kind = "accept"
+title = "the float remainder by zero is NaN and no fault"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

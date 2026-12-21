@@ -1,0 +1,4 @@
+fn size_of(d: decimal, x: float) -> int {
+  let xs = [d, x]
+  2
+}

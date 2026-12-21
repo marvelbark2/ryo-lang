@@ -1,0 +1,8 @@
+# The product of 0.1f and 10f rounds to 1. A multiply and add done as one
+# operation would leave 2^-54.
+kind = "accept"
+title = "each float operation rounds its own result"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The literal is a decimal wherever no float is expected.
+kind = "reject"
+title = "a fractional literal for an int is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

@@ -1,0 +1,8 @@
+# An odd count of units times 0.5 is a tie: 1/2, 3/2, 5/2 and 7/2 units go to
+# 0, 2, 2 and 4, for either sign.
+kind = "accept"
+title = "a product halfway between two decimals goes to the even one"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

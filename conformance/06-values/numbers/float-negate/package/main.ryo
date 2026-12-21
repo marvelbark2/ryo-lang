@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+
+fn negate(a: float) -> float { -a }
+
+test "finite values" {
+  expect_eq(negate(2.5f), -2.5f)
+  expect_eq(negate(-1.7976931348623157e308f), 1.7976931348623157e308f)
+}
+
+test "infinities" {
+  expect_eq(negate(infinity), -infinity)
+  expect_eq(negate(-infinity), infinity)
+}

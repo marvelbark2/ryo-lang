@@ -1,0 +1,12 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn remainder(a: int, b: int) -> int { a % b }
+
+test "the least int by minus one" {
+  expect_eq(remainder(least, -1), 0)
+}
+
+test "the greatest int by minus one" {
+  expect_eq(remainder(greatest, -1), 0)
+}

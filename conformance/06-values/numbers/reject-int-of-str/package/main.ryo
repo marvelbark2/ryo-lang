@@ -1,0 +1,1 @@
+fn parsed(text: str) -> int { int(text) }

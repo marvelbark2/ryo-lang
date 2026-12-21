@@ -1,0 +1,10 @@
+fn remainder(a: float, b: float) -> float { a % b }
+
+test "five by three" {
+  expect_eq(remainder(5f, 3f), 2f)
+  expect_eq(remainder(-5f, 3f), -2f)
+}
+
+test "a fraction" {
+  expect_eq(remainder(1.5f, 2f), 1.5f)
+}

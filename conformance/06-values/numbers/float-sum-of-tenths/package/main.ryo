@@ -1,0 +1,13 @@
+fn total_of(xs: [float]) -> float {
+  var total = 0f
+  for x in xs { total += x }
+  total
+}
+
+test "ten tenths" {
+  expect_eq(total_of([0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f]), 0.9999999999999999f)
+}
+
+test "four quarters" {
+  expect_eq(total_of([0.25f, 0.25f, 0.25f, 0.25f]), 1f)
+}

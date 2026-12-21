@@ -1,0 +1,20 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn add(a: int, b: int) -> int { a + b }
+
+test "a sum equal to the least int" {
+  expect_eq(str(add(-9223372036854775807, -1)), "-9223372036854775808")
+}
+
+test "the least int plus the greatest" {
+  expect_eq(add(least, greatest), -1)
+}
+
+test "one less than the least int" {
+  expect(add(least, -1) == 0, "not reached: the sum faults")
+}
+
+test "twice the least int" {
+  expect(add(least, least) == 0, "not reached: the sum faults")
+}

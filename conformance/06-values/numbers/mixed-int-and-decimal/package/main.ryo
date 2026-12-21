@@ -1,0 +1,10 @@
+fn int_first(n: int, d: decimal) -> [decimal] { [n + d, n - d, n * d, n / d, n % d] }
+fn int_last(d: decimal, n: int) -> [decimal] { [d + n, d - n, d * n, d / n, d % n] }
+
+test "the int on the left" {
+  expect_eq(int_first(7, 2.5), [9.5, 4.5, 17.5, 2.8, 2.0])
+}
+
+test "the int on the right" {
+  expect_eq(int_last(7.5, 2), [9.5, 5.5, 15.0, 3.75, 1.5])
+}

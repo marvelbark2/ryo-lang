@@ -1,0 +1,9 @@
+# The lower end of `+`.
+kind = "accept"
+title = "a decimal sum that reaches the least decimal stands, and one unit less is an overflow"
+rules = ["R-6.5-1", "R-6.5-2", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"a sum equal to the least decimal" = "pass"
+"one unit less" = { fault = "overflow" }
+"twice the least decimal" = { fault = "overflow" }

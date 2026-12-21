@@ -1,0 +1,7 @@
+# Arithmetic yields the base type.
+kind = "accept"
+title = "a sum of scaled decimals is a plain decimal and prints as one"
+rules = ["R-24.2-T1-3", "R-5.5-5"]
+
+[expect]
+tests = "pass"

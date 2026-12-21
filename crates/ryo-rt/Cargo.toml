@@ -18,6 +18,7 @@ smallvec = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 serde_json = { workspace = true }
+num-bigint = { workspace = true }
 
 # The Bench line of T-RT-01 (a record of 8 scalar fields in at most 80 bytes
 # with its header): the target has its own `main`, which asserts the bound
@@ -36,4 +37,10 @@ harness = false
 # region of 1, 1,000 and 1,000,000 objects (criterion).
 [[bench]]
 name = "region"
+harness = false
+
+# T-RT-04: decimal multiplication and division on fixed and varied operands
+# (C7 bounds each at 100 ns), and the decimal conversions.
+[[bench]]
+name = "num_decimal"
 harness = false

@@ -1,0 +1,11 @@
+# The greatest square below 2^63 and the next one. 2^63 - 1 is a multiple of
+# 7, so the greatest int is itself a product.
+kind = "accept"
+title = "an int product just inside the greatest int stands, and just over it is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"the greatest square that fits" = "pass"
+"a product equal to the greatest int" = "pass"
+"the next square" = { fault = "overflow" }
+"two to the 62nd, doubled" = { fault = "overflow" }

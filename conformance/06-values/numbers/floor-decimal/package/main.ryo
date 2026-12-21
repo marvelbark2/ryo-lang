@@ -1,0 +1,16 @@
+fn whole(x: decimal) -> decimal { x.floor() }
+
+test "a positive number" {
+  expect_eq(whole(2.7), 2)
+  expect_eq(whole(2.000000000000000001), 2)
+}
+
+test "a negative number" {
+  expect_eq(whole(-2.1), -3)
+  expect_eq(whole(-0.000000000000000001), -1)
+}
+
+test "a whole number" {
+  expect_eq(whole(5.0), 5)
+  expect_eq(whole(-5.0), -5)
+}

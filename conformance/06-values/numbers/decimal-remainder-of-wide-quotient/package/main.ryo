@@ -1,0 +1,16 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn remainder(a: decimal, b: decimal) -> decimal { a % b }
+
+test "ten to the 20th by three units" {
+  expect_eq(remainder(100000000000000000000.0, 0.000000000000000003), 0.000000000000000001)
+}
+
+test "the same below zero" {
+  expect_eq(remainder(-100000000000000000000.0, 0.000000000000000003), -0.000000000000000001)
+}
+
+test "the least decimal by minus one" {
+  expect_eq(remainder(least, -1), -0.687303715884105728)
+}

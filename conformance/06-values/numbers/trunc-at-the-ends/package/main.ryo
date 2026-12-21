@@ -1,0 +1,9 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn whole(x: decimal) -> decimal { x.trunc() }
+
+test "both ends" {
+  expect_eq(whole(greatest), 170141183460469231731.0)
+  expect_eq(whole(least), -170141183460469231731.0)
+}

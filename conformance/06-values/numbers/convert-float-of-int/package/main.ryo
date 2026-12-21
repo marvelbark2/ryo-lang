@@ -1,0 +1,21 @@
+fn near(n: int) -> float { float(n) }
+
+test "exact" {
+  expect_eq(near(3), 3f)
+  expect_eq(near(-9007199254740992), -9007199254740992f)
+}
+
+test "ties" {
+  expect_eq(near(9007199254740993), 9007199254740992f)
+  expect_eq(near(9007199254740995), 9007199254740996f)
+  expect_eq(near(-9007199254740993), -9007199254740992f)
+}
+
+test "beside a tie" {
+  expect_eq(near(18014398509481987), 18014398509481988f)
+  expect_eq(near(18014398509481985), 18014398509481984f)
+}
+
+test "the greatest int" {
+  expect_eq(near(9223372036854775807), 9223372036854775808f)
+}

@@ -1,0 +1,21 @@
+type Money = decimal(scale: 2)
+
+fn kept(x: decimal) -> Money { x }
+fn rounded(x: decimal) -> Money { x.round(2) }
+
+test "two places and fewer" {
+  expect_eq(kept(0.12), 0.12)
+  expect_eq(kept(-7.0), -7)
+}
+
+test "three places after rounding" {
+  expect_eq(rounded(0.125), 0.12)
+}
+
+test "three places" {
+  expect_eq(kept(0.125), 0)
+}
+
+test "one unit over two places" {
+  expect_eq(kept(0.120000000000000001), 0)
+}

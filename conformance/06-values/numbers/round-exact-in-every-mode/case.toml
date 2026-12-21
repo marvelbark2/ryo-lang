@@ -1,0 +1,7 @@
+# No mode moves a number that has nothing to drop.
+kind = "accept"
+title = "a number that already fits is unchanged in every mode"
+rules = ["R-26.3-T1-3", "R-6.5-7"]
+
+[expect]
+tests = "pass"

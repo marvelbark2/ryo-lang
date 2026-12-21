@@ -1,0 +1,1 @@
+fn area() -> float { 2 * 1.5f }

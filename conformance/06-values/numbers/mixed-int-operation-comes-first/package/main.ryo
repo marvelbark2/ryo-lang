@@ -1,0 +1,12 @@
+let greatest = 9223372036854775807
+
+fn ints_first(a: int, b: int, d: decimal) -> decimal { a + b + d }
+fn decimal_first(a: int, b: int, d: decimal) -> decimal { d + a + b }
+
+test "the decimal first" {
+  expect_eq(decimal_first(greatest, 1, 0.5), 9223372036854775808.5)
+}
+
+test "the ints first" {
+  expect(ints_first(greatest, 1, 0.5) == 0, "not reached: the int sum faults")
+}

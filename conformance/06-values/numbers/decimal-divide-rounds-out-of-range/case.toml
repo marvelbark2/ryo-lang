@@ -1,0 +1,10 @@
+# The same tie as for a product: 2^127 is the even neighbour and is in range
+# below zero only.
+kind = "accept"
+title = "a quotient half a unit above the greatest decimal is an overflow, and its negation is the least decimal"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"minus the same quotient is the least decimal" = "pass"
+"one unit less in the dividend stays inside" = "pass"
+"the quotient rounds out of the range" = { fault = "overflow" }

@@ -1,0 +1,7 @@
+# The same value as the literal with the same digits.
+kind = "accept"
+title = "float() of a decimal is the nearest float"
+rules = ["R-5.13-3", "R-5.13-T2-3"]
+
+[expect]
+tests = "pass"

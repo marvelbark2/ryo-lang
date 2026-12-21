@@ -1,0 +1,10 @@
+# The first float past each end. The literal of the first test is nearest to
+# 2^63, which is one more than the greatest int.
+kind = "accept"
+title = "int() of a float beyond the ends of int is a conversion fault"
+rules = ["R-5.13-3", "R-5.13-T2-1", "R-9.3-T1-5", "R-6.4-1"]
+
+[expect.tests]
+"nine quintillion and more, as a float" = { fault = "conversion" }
+"the first float below the least int" = { fault = "conversion" }
+"a huge float" = { fault = "conversion" }

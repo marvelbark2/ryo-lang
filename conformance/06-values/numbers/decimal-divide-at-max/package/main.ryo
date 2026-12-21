@@ -1,0 +1,15 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn divide(a: decimal, b: decimal) -> decimal { a / b }
+
+test "a quotient just above the end rounds down to it" {
+  expect_eq(str(divide(119098828422328462212.181112601118874009, 0.7)), "170141183460469231731.687303715884105727")
+}
+
+test "a quotient just below the end rounds up to it" {
+  expect_eq(str(divide(51042355038140769519.506191114765231718, 0.3)), "170141183460469231731.687303715884105727")
+}
+
+test "a quotient 0.8 of a unit above the end" {
+  expect(divide(153127065114422308558.518573344295695155, 0.9) == 0, "not reached: the division faults")
+}

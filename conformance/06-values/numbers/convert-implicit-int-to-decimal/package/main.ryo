@@ -1,0 +1,27 @@
+fn doubled(d: decimal) -> decimal { d * 2 }
+fn as_result(n: int) -> decimal { n }
+
+fn as_let(n: int) -> str {
+  let d: decimal = n
+  str(d / 8)
+}
+
+fn as_elements(n: int) -> [decimal] { [n, n + 1, 0.5] }
+
+test "an argument" {
+  let n = 21
+  expect_eq(doubled(n), 42)
+}
+
+test "a result" {
+  expect_eq(as_result(-7), -7)
+  expect_eq(as_result(9223372036854775807), 9223372036854775807.0)
+}
+
+test "a typed let" {
+  expect_eq(as_let(3), "0.375")
+}
+
+test "elements of a list" {
+  expect_eq(as_elements(3), [3.0, 4.0, 0.5])
+}

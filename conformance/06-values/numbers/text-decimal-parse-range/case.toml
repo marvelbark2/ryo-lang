@@ -1,0 +1,32 @@
+# A text out of range is `Invalid`, an error, and no fault.
+kind = "vectors"
+title = "decimal.parse reads both ends of the range and refuses the next number"
+rules = ["R-5.13-4", "R-24.2-T1-3", "R-6.5-1"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the greatest decimal"
+input = { text = "170141183460469231731.687303715884105727" }
+returns = { json = '"170141183460469231731.687303715884105727"' }
+
+[[vector]]
+name = "one unit more"
+input = { text = "170141183460469231731.687303715884105728" }
+throws = "Invalid"
+
+[[vector]]
+name = "the least decimal"
+input = { text = "-170141183460469231731.687303715884105728" }
+returns = { json = '"-170141183460469231731.687303715884105728"' }
+
+[[vector]]
+name = "one unit less"
+input = { text = "-170141183460469231731.687303715884105729" }
+throws = "Invalid"
+
+[[vector]]
+name = "far out of range"
+input = { text = "1000000000000000000000000000000000000000000" }
+throws = "Invalid"

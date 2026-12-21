@@ -1,0 +1,1 @@
+fn whole(d: decimal) -> int { d }

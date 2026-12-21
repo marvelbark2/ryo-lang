@@ -1,0 +1,4 @@
+fn either(c: bool, n: int, x: float) -> bool {
+  let y = if c { n } else { x }
+  c
+}

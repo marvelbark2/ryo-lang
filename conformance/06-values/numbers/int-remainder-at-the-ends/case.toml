@@ -1,0 +1,7 @@
+# No magnitude is computed on the way that would not fit: |least| is no int.
+kind = "accept"
+title = "the remainder at both ends of the range"
+rules = ["R-6.4-1", "R-6.4-4", "R-6.10-T1-5"]
+
+[expect]
+tests = "pass"

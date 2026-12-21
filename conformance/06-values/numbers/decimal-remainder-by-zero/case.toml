@@ -1,0 +1,10 @@
+# The quotient the remainder is defined by does not exist. The control has the
+# smallest divisor, of which every decimal is a multiple.
+kind = "accept"
+title = "% on decimals with a zero divisor is a division_by_zero fault"
+rules = ["R-6.5-4", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-2"]
+
+[expect.tests]
+"the smallest divisor" = "pass"
+"one and a half by zero" = { fault = "division_by_zero" }
+"zero by zero" = { fault = "division_by_zero" }

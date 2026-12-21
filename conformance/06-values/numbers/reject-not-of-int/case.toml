@@ -1,0 +1,7 @@
+# No row of the operator table fits. There is no truthiness.
+kind = "reject"
+title = "prefix ! on an int is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

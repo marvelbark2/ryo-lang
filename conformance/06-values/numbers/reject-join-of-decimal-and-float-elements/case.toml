@@ -1,0 +1,7 @@
+# The element type of a list literal is the join of its elements (§5.3(1)).
+kind = "reject"
+title = "a list literal of a decimal and a float has no element type"
+rules = ["R-5.11-T2-8"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

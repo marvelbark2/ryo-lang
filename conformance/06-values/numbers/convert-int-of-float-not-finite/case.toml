@@ -1,0 +1,9 @@
+# None of the three is a whole number.
+kind = "accept"
+title = "int() of an infinity or NaN is a conversion fault"
+rules = ["R-5.13-3", "R-5.13-T2-1", "R-9.3-T1-5"]
+
+[expect.tests]
+"infinity" = { fault = "conversion" }
+"minus infinity" = { fault = "conversion" }
+"NaN" = { fault = "conversion" }

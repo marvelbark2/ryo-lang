@@ -1,0 +1,10 @@
+# §6.4(2) names the infix operators only; the fault of the prefix one is
+# §9.3(2), row 1: its result, 2^63, leaves the range.
+kind = "accept"
+title = "negating the least int is an overflow"
+rules = ["R-6.4-1", "R-6.10-T1-13", "R-9.3-T1-1"]
+
+[expect.tests]
+"the negated greatest int" = "pass"
+"negating twice gives the number back" = "pass"
+"the negated least int" = { fault = "overflow" }

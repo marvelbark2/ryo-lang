@@ -1,0 +1,9 @@
+fn past_the_end() -> int { 9223372036854775807 + 1 }
+
+test "the program runs and the sum faults" {
+  expect(past_the_end() == 0, "not reached: the sum faults")
+}
+
+test "a sum of literals that fits" {
+  expect_eq(9223372036854775806 + 1, 9223372036854775807)
+}

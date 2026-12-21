@@ -1,0 +1,7 @@
+# `x += n` is `x = x + n` (§7.1(4)).
+kind = "reject"
+title = "+= of an int variable to a float variable is a compile error"
+rules = ["R-6.5-5"]
+
+[expect]
+rejected_by = ["R-6.5-5"]

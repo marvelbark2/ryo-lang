@@ -1,0 +1,5 @@
+fn half(start: int) -> int {
+  var n = start
+  n /= 2
+  n
+}

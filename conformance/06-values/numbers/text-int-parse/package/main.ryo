@@ -1,0 +1,1 @@
+pub fn parsed(text: str) -> str { str(int.parse(text)) }

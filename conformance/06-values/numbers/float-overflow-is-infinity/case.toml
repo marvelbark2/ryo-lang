@@ -1,0 +1,7 @@
+# §9.3(2), row 1 does not name `float`.
+kind = "accept"
+title = "a float result beyond the greatest finite value is an infinity and no fault"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

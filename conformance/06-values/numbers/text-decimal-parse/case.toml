@@ -1,0 +1,37 @@
+# The result is encoded again, so the same number comes back in its one text.
+kind = "vectors"
+title = "decimal.parse reads the text form and forms with trailing zeros"
+rules = ["R-5.13-4", "R-24.2-T1-3"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a whole number"
+input = { text = "42" }
+returns = { json = '"42"' }
+
+[[vector]]
+name = "a fraction"
+input = { text = "0.05" }
+returns = { json = '"0.05"' }
+
+[[vector]]
+name = "a negative number"
+input = { text = "-12.75" }
+returns = { json = '"-12.75"' }
+
+[[vector]]
+name = "trailing zeros"
+input = { text = "1.500" }
+returns = { json = '"1.5"' }
+
+[[vector]]
+name = "a zero fraction"
+input = { text = "7.0" }
+returns = { json = '"7"' }
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '"0"' }

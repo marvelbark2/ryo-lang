@@ -1,0 +1,10 @@
+# One past each end, and the largest whole decimal. The fault is `conversion`,
+# not `overflow`: no arithmetic takes place.
+kind = "accept"
+title = "int() of a whole decimal beyond the ends of int is a conversion fault"
+rules = ["R-5.13-3", "R-5.13-T2-1", "R-9.3-T1-5", "R-6.4-1"]
+
+[expect.tests]
+"one more than the greatest int" = { fault = "conversion" }
+"one less than the least int" = { fault = "conversion" }
+"the largest whole decimal" = { fault = "conversion" }

@@ -1,0 +1,11 @@
+# The upper end of `-`. Subtracting the least int is the sharp case: from -1
+# it reaches the greatest int exactly, from 0 it leaves the range.
+kind = "accept"
+title = "an int difference that reaches the greatest int stands, and one more is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"a difference equal to the greatest int" = "pass"
+"minus one less the least int is the greatest" = "pass"
+"the greatest int less minus one" = { fault = "overflow" }
+"zero less the least int" = { fault = "overflow" }

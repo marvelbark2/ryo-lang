@@ -1,0 +1,7 @@
+# Including both ends of `int`.
+kind = "accept"
+title = "int() of a whole decimal is the same number"
+rules = ["R-5.13-3", "R-5.13-T2-1"]
+
+[expect]
+tests = "pass"

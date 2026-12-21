@@ -1,0 +1,9 @@
+# The last one is the float next above one.
+kind = "accept"
+title = "int() of a float with a fraction is a conversion fault"
+rules = ["R-5.13-3", "R-5.13-T2-1", "R-9.3-T1-5"]
+
+[expect.tests]
+"a half" = { fault = "conversion" }
+"minus two and a half" = { fault = "conversion" }
+"the float after one" = { fault = "conversion" }

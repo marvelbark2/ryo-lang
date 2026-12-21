@@ -1,0 +1,7 @@
+# 5e-324 is the least positive value; half of it is a tie, and zero is even.
+kind = "accept"
+title = "a float result too small for binary64 goes to a subnormal or to zero, and no fault"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

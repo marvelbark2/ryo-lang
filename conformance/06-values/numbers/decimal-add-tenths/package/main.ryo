@@ -1,0 +1,14 @@
+fn add(a: decimal, b: decimal) -> decimal { a + b }
+
+test "literals" {
+  expect(0.1 + 0.2 == 0.3)
+}
+
+test "values" {
+  expect_eq(add(0.1, 0.2), 0.3)
+  expect_eq(add(0.7, 0.1), 0.8)
+}
+
+test "the text of the sum" {
+  expect_eq("{add(0.1, 0.2)}", "0.3")
+}

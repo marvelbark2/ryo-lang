@@ -1,0 +1,10 @@
+# The one product with -1 that has no value: 2^63 is outside the range.
+kind = "accept"
+title = "the least int times minus one is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"the greatest int times minus one" = "pass"
+"the least int times one" = "pass"
+"the least int times minus one" = { fault = "overflow" }
+"minus one times the least int" = { fault = "overflow" }

@@ -1,0 +1,10 @@
+# §9.3(2), row 2 names the fault. The control divides by the smallest decimal
+# there is.
+kind = "accept"
+title = "/ on decimals with a zero divisor is a division_by_zero fault"
+rules = ["R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-2"]
+
+[expect.tests]
+"the smallest divisor" = "pass"
+"one and a half by zero" = { fault = "division_by_zero" }
+"zero by zero" = { fault = "division_by_zero" }

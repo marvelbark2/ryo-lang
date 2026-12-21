@@ -1,0 +1,8 @@
+# The expected type does not reach the operands of `/` (§5.10(1)), so the
+# quotient is a decimal.
+kind = "reject"
+title = "the quotient of two whole literals used as a float is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

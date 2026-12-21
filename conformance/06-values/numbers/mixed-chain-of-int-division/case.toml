@@ -1,0 +1,7 @@
+# Left to right: 1 / 2 is 0.5 before it is multiplied.
+kind = "accept"
+title = "a chain that divides ints goes on in decimals"
+rules = ["R-6.4-3", "R-6.10-T1-4", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

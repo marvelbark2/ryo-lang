@@ -1,0 +1,10 @@
+fn add(a: float, b: float) -> float { a + b }
+
+test "a tenth and two tenths" {
+  expect_eq(add(0.1f, 0.2f), 0.30000000000000004f)
+  expect(add(0.1f, 0.2f) != 0.3f)
+}
+
+test "an exact sum" {
+  expect_eq(add(0.5f, 0.25f), 0.75f)
+}

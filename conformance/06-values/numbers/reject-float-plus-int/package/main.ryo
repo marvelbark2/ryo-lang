@@ -1,0 +1,1 @@
+fn shifted(x: float, n: int) -> float { x + n }

@@ -1,0 +1,1 @@
+fn same(x: float, d: decimal) -> bool { d == x }

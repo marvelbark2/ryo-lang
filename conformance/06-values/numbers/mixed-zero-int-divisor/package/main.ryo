@@ -1,0 +1,15 @@
+fn share(total: decimal, parts: int) -> decimal { total / parts }
+fn rest(total: decimal, size: int) -> decimal { total % size }
+
+test "a divisor that is not zero" {
+  expect_eq(share(7.5, 3), 2.5)
+  expect_eq(rest(7.5, 3), 1.5)
+}
+
+test "/ by an int zero" {
+  expect(share(7.5, 0) == 0, "not reached: the division faults")
+}
+
+test "% by an int zero" {
+  expect(rest(7.5, 0) == 0, "not reached: the remainder faults")
+}

@@ -1,0 +1,16 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn add(a: decimal, b: decimal) -> decimal { a + b }
+
+test "a sum equal to the least decimal" {
+  expect_eq(str(add(-170141183460469231731.687303715884105727, -0.000000000000000001)), "-170141183460469231731.687303715884105728")
+}
+
+test "one unit less" {
+  expect(add(least, -0.000000000000000001) == 0, "not reached: the sum faults")
+}
+
+test "twice the least decimal" {
+  expect(add(least, least) == 0, "not reached: the sum faults")
+}

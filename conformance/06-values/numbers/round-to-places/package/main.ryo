@@ -1,0 +1,20 @@
+fn to(x: decimal, places: int) -> decimal { x.round(places) }
+
+test "two places" {
+  expect_eq(to(2.345, 2), 2.34)
+  expect_eq(to(2.355, 2), 2.36)
+  expect_eq(to(-1.005, 2), -1)
+  expect_eq(to(1.0051, 2), 1.01)
+}
+
+test "one place and none" {
+  expect_eq(to(0.25, 1), 0.2)
+  expect_eq(to(0.35, 1), 0.4)
+  expect_eq(to(9.95, 1), 10)
+  expect_eq(to(9.5, 0), 10)
+}
+
+test "seventeen places" {
+  expect_eq(to(0.000000000000000005, 17), 0)
+  expect_eq(to(0.000000000000000015, 17), 0.00000000000000002)
+}

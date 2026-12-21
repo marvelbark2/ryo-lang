@@ -1,0 +1,10 @@
+# A fault is no error: `catch _` lets it pass, a `Fault` arm takes it, and
+# the name it carries is `overflow`.
+kind = "accept"
+title = "catch with a name lets an overflow through, and a Fault arm sees its name"
+rules = ["R-9.3-1", "R-9.3-T1-1", "R-9.4-2", "R-9.4-3", "R-6.4-2"]
+
+[expect.tests]
+"without a fault both give the sum" = "pass"
+"a Fault arm sees the name of the fault" = "pass"
+"a catch that names no fault does not stop it" = { fault = "overflow" }

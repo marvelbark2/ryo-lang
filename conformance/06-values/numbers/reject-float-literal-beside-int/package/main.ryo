@@ -1,0 +1,1 @@
+fn raised(n: int) -> float { n * 2f }

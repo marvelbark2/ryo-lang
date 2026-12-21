@@ -1,0 +1,52 @@
+# float.parse reads the three words; JSON has no place for them.
+kind = "vectors"
+title = "a float is encoded in JSON as a number, and one that is not finite is an encoding fault"
+rules = ["R-24.3-T1-4", "R-24.2-T1-4", "R-9.3-T1-6", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a fraction"
+input = { text = "0.5" }
+returns = { json = '0.5' }
+
+[[vector]]
+name = "a whole number"
+input = { text = "2.0" }
+returns = { json = '2' }
+
+[[vector]]
+name = "an exponent"
+input = { text = "1E3" }
+returns = { json = '1000' }
+
+[[vector]]
+name = "a large number"
+input = { text = "1e21" }
+returns = { json = '1e+21' }
+
+[[vector]]
+name = "infinity"
+input = { text = "Infinity" }
+faults = "encoding"
+
+[[vector]]
+name = "NaN"
+input = { text = "NaN" }
+faults = "encoding"
+
+[[vector]]
+name = "a word that is none of the three"
+input = { text = "infinity" }
+throws = "Invalid"
+
+[[vector]]
+name = "the suffix of a literal"
+input = { text = "1.5f" }
+throws = "Invalid"
+
+[[vector]]
+name = "no digits after the point"
+input = { text = "1." }
+throws = "Invalid"

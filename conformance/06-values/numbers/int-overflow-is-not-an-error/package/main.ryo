@@ -1,0 +1,17 @@
+let greatest = 9223372036854775807
+
+fn caught_by_name(a: int, b: int) -> str { str(a + b) catch _ => "caught" }
+fn caught_as_fault(a: int, b: int) -> str { str(a + b) catch { Fault(name) => name } }
+
+test "without a fault both give the sum" {
+  expect_eq(caught_by_name(2, 3), "5")
+  expect_eq(caught_as_fault(2, 3), "5")
+}
+
+test "a Fault arm sees the name of the fault" {
+  expect_eq(caught_as_fault(greatest, 1), "overflow")
+}
+
+test "a catch that names no fault does not stop it" {
+  expect_eq(caught_by_name(greatest, 1), "not reached: the sum faults")
+}

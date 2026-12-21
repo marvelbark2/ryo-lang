@@ -1,0 +1,7 @@
+# The quotient of two ints is that of the decimals: rounded once, to nearest.
+kind = "accept"
+title = "an int quotient that does not end is rounded at 18 places"
+rules = ["R-6.4-3", "R-6.5-3", "R-6.10-T1-4"]
+
+[expect]
+tests = "pass"

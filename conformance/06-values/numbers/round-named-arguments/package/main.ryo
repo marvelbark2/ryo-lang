@@ -1,0 +1,10 @@
+fn up_whole(x: decimal) -> decimal { x.round(mode: .up) }
+fn cents(x: decimal) -> decimal { x.round(places: 2, mode: .half_up) }
+
+test "the mode alone" {
+  expect_eq(up_whole(2.1), 3)
+}
+
+test "both" {
+  expect_eq(cents(0.125), 0.13)
+}

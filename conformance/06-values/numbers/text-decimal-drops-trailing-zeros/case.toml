@@ -1,0 +1,7 @@
+# The same number has one text, however it was written or computed.
+kind = "accept"
+title = "the text of a decimal has no zeros after its last digit"
+rules = ["R-24.2-T1-3", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

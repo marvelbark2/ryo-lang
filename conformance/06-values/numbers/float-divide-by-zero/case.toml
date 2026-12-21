@@ -1,0 +1,8 @@
+# Texts are compared too, since they tell the infinities and NaN apart
+# (§24.2).
+kind = "accept"
+title = "a float divided by zero is an infinity or NaN, never a fault"
+rules = ["R-6.6-1", "R-6.10-T1-3", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

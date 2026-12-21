@@ -1,0 +1,7 @@
+# One unit above a tie goes up.
+kind = "accept"
+title = "fixed() rounds half to even on the last place it writes"
+rules = ["R-26.3-T1-5"]
+
+[expect]
+tests = "pass"

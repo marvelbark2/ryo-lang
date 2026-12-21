@@ -1,0 +1,8 @@
+# The nearest binary64 values to 0.1 and 0.2 add up to one that is not the
+# nearest to 0.3.
+kind = "accept"
+title = "a float sum is the binary64 sum, not the decimal one"
+rules = ["R-6.6-1", "R-6.10-T1-3"]
+
+[expect]
+tests = "pass"

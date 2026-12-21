@@ -1,0 +1,8 @@
+# The declared result is `decimal`; a quotient that is whole is the same
+# number.
+kind = "accept"
+title = "/ on two ints yields a decimal, not a truncated int"
+rules = ["R-6.4-3", "R-6.10-T1-4"]
+
+[expect]
+tests = "pass"

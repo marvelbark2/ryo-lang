@@ -1,0 +1,16 @@
+fn int_first(c: bool, n: int, d: decimal) -> decimal {
+  let x = if c { n } else { d }
+  x / 4
+}
+
+fn decimal_first(c: bool, n: int, d: decimal) -> decimal {
+  let x = if c { d } else { n }
+  x / 4
+}
+
+test "each branch of each" {
+  expect_eq(int_first(true, 3, 0.5), 0.75)
+  expect_eq(int_first(false, 3, 0.5), 0.125)
+  expect_eq(decimal_first(true, 3, 0.5), 0.125)
+  expect_eq(decimal_first(false, 3, 0.5), 0.75)
+}

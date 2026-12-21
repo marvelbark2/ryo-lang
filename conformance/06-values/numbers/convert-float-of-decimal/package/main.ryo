@@ -1,0 +1,15 @@
+fn near(d: decimal) -> float { float(d) }
+
+test "fractions" {
+  expect_eq(near(0.1), 0.1f)
+  expect_eq(near(-2.675), -2.675f)
+  expect_eq(near(0.333333333333333333), 0.3333333333333333f)
+}
+
+test "the smallest decimal" {
+  expect_eq(near(0.000000000000000001), 1e-18f)
+}
+
+test "zero" {
+  expect_eq(near(0.0), 0f)
+}

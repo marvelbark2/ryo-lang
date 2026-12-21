@@ -1,0 +1,8 @@
+# With two literals neither gives the other a type (§5.10(2)): this is an int
+# times a float, and neither operand is a variable.
+kind = "reject"
+title = "a whole literal beside a float literal is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

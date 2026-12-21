@@ -1,0 +1,17 @@
+fn multiply(a: int, b: int) -> int { a * b }
+
+test "a product equal to the least int" {
+  expect_eq(str(multiply(-4611686018427387904, 2)), "-9223372036854775808")
+}
+
+test "the same product from the other operand" {
+  expect_eq(str(multiply(2, -4611686018427387904)), "-9223372036854775808")
+}
+
+test "a product two below the least int" {
+  expect(multiply(-4611686018427387905, 2) == 0, "not reached: the product faults")
+}
+
+test "a product of two negatives over the greatest int" {
+  expect(multiply(-4611686018427387904, -2) == 0, "not reached: the product faults")
+}

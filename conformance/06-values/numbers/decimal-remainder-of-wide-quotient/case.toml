@@ -1,0 +1,8 @@
+# The first quotient is about 3 x 10^37 and the last is 2^127 units. As in
+# §6.6(1), only the remainder need be a value of the type.
+kind = "accept"
+title = "a remainder is found where the quotient itself would not fit a decimal"
+rules = ["R-6.5-4", "R-6.10-T1-2", "R-6.6-1"]
+
+[expect]
+tests = "pass"

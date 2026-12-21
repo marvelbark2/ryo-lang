@@ -1,0 +1,13 @@
+fn remainder(a: decimal, b: decimal) -> decimal { a % b }
+
+test "the smallest divisor" {
+  expect_eq(remainder(1.5, 0.000000000000000001), 0)
+}
+
+test "one and a half by zero" {
+  expect(remainder(1.5, 0.0) == 0, "not reached: the remainder faults")
+}
+
+test "zero by zero" {
+  expect(remainder(0.0, 0.0) == 0, "not reached: the remainder faults")
+}

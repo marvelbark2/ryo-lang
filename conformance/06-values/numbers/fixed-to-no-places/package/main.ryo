@@ -1,0 +1,11 @@
+fn show(x: decimal, places: int) -> str { x.fixed(places) }
+
+test "a whole number" {
+  expect_eq(show(1234, 0), "1234")
+}
+
+test "ties" {
+  expect_eq(show(2.5, 0), "2")
+  expect_eq(show(3.5, 0), "4")
+  expect_eq(show(-3.5, 0), "-4")
+}

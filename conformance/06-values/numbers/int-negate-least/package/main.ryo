@@ -1,0 +1,16 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn negate(a: int) -> int { -a }
+
+test "the negated greatest int" {
+  expect_eq(negate(greatest), -9223372036854775807)
+}
+
+test "negating twice gives the number back" {
+  expect_eq(negate(negate(-42)), -42)
+}
+
+test "the negated least int" {
+  expect(negate(least) == 0, "not reached: the negation faults")
+}

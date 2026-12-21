@@ -1,0 +1,13 @@
+fn shown(d: decimal) -> str { str(d) }
+
+test "negative numbers" {
+  expect_eq(shown(-0.5), "-0.5")
+  expect_eq(shown(-12.0), "-12")
+}
+
+test "zero, however it arises" {
+  expect_eq(shown(0.0), "0")
+  expect_eq(shown(0.5 - 0.5), "0")
+  expect_eq(shown(-1.5 * 0), "0")
+  expect_eq(shown(-0.000000000000000001 / 2), "0")
+}

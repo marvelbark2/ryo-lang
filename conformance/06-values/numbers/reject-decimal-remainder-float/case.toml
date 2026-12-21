@@ -1,0 +1,7 @@
+# The decimal on the left, and the last of the five operators.
+kind = "reject"
+title = "a decimal variable modulo a float variable is a compile error"
+rules = ["R-6.5-5"]
+
+[expect]
+rejected_by = ["R-6.5-5"]

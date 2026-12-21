@@ -1,0 +1,33 @@
+# Every digit survives a reader whose numbers are binary64.
+kind = "vectors"
+title = "a decimal is encoded in JSON as a string of its text form"
+rules = ["R-24.3-T1-3", "R-24.2-T1-3"]
+
+[vectors]
+subject = "plain"
+
+[[vector]]
+name = "a fraction"
+input = { text = "2.50" }
+returns = { json = '"2.5"' }
+
+[[vector]]
+name = "a whole number"
+input = { text = "-3.0" }
+returns = { json = '"-3"' }
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '"0"' }
+
+[[vector]]
+name = "the greatest decimal"
+input = { text = "170141183460469231731.687303715884105727" }
+returns = { json = '"170141183460469231731.687303715884105727"' }
+
+[[vector]]
+name = "a declared scale"
+call = "scaled"
+input = { text = "2.5" }
+returns = { json = '"2.50"' }

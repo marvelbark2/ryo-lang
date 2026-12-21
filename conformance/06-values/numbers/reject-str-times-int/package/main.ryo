@@ -1,0 +1,1 @@
+fn line(dash: str, n: int) -> str { dash * n }

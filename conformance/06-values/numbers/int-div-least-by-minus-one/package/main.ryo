@@ -1,0 +1,21 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn quotient(a: int, b: int) -> int { a.div(b) }
+
+test "the least int by one" {
+  expect_eq(quotient(least, 1), least)
+}
+
+test "one more than the least int by minus one" {
+  expect_eq(quotient(-9223372036854775807, -1), greatest)
+}
+
+test "the least int by two and by itself" {
+  expect_eq(quotient(least, 2), -4611686018427387904)
+  expect_eq(quotient(least, least), 1)
+}
+
+test "the least int by minus one" {
+  expect(quotient(least, -1) == 0, "not reached: the division faults")
+}

@@ -1,0 +1,16 @@
+fn ratio(a: int, b: int) -> decimal { a / b }
+
+test "a quotient with a fraction" {
+  expect_eq(ratio(7, 2), 3.5)
+  expect_eq(ratio(-7, 2), -3.5)
+  expect_eq(ratio(1, 8), 0.125)
+}
+
+test "a whole quotient" {
+  expect_eq(ratio(6, 3), 2)
+  expect_eq(ratio(0, 5), 0)
+}
+
+test "two literals divide the same way" {
+  expect(1 / 2 == 0.5)
+}

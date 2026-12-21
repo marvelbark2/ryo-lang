@@ -1,0 +1,7 @@
+# With binary fractions the first of these is not zero.
+kind = "accept"
+title = "the remainder of decimal fractions is exact"
+rules = ["R-6.5-4", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

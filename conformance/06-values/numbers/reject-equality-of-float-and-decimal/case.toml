@@ -1,0 +1,7 @@
+# Neither converts to the other.
+kind = "reject"
+title = "== of a float and a decimal is a compile error"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

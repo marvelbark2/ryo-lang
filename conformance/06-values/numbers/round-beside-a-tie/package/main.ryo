@@ -1,0 +1,11 @@
+fn whole(x: decimal) -> decimal { x.round() }
+
+test "one unit above" {
+  expect_eq(whole(2.500000000000000001), 3)
+  expect_eq(whole(-2.500000000000000001), -3)
+}
+
+test "one unit below" {
+  expect_eq(whole(3.499999999999999999), 3)
+  expect_eq(whole(-3.499999999999999999), -3)
+}

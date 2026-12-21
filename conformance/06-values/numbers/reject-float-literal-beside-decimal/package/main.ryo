@@ -1,0 +1,1 @@
+fn raised(d: decimal) -> decimal { d + 1.5f }

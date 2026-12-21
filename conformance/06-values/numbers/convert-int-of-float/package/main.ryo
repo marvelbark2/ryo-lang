@@ -1,0 +1,16 @@
+fn whole(x: float) -> int { int(x) }
+
+test "whole floats" {
+  expect_eq(whole(3f), 3)
+  expect_eq(whole(-1e15f), -1000000000000000)
+  expect_eq(whole(9007199254740994f), 9007199254740994)
+}
+
+test "the ends" {
+  expect_eq(whole(9223372036854774784f), 9223372036854774784)
+  expect_eq(str(whole(-9223372036854775808f)), "-9223372036854775808")
+}
+
+test "a negative zero" {
+  expect_eq(whole(-1f * 0f), 0)
+}

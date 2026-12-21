@@ -1,0 +1,13 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn remainder(a: decimal, b: decimal) -> decimal { a % b }
+
+test "the ends by one" {
+  expect_eq(remainder(greatest, 1), 0.687303715884105727)
+  expect_eq(remainder(least, 1), -0.687303715884105728)
+}
+
+test "the least decimal by the greatest" {
+  expect_eq(remainder(least, greatest), -0.000000000000000001)
+}

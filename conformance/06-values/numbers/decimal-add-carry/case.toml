@@ -1,0 +1,7 @@
+# 18.446744073709551615 is 2^64 - 1 units; the next unit carries.
+kind = "accept"
+title = "a carry out of the low 64 bits of the count is not lost"
+rules = ["R-6.5-2", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

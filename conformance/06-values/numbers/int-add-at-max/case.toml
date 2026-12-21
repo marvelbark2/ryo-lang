@@ -1,0 +1,11 @@
+# The upper end of `+`: 2^63 - 1 is a value, 2^63 is the fault `overflow`,
+# neither a wrapped nor a clamped number.
+kind = "accept"
+title = "an int sum that reaches the greatest int stands, and one more is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"a sum equal to the greatest int" = "pass"
+"the greatest int plus zero" = "pass"
+"one more than the greatest int" = { fault = "overflow" }
+"twice the greatest int" = { fault = "overflow" }

@@ -1,0 +1,7 @@
+# An odd count of units divided by 2 is a tie.
+kind = "accept"
+title = "a quotient halfway between two decimals goes to the even one"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Every int is a decimal; a detour through binary64 would lose the last
+# digits.
+kind = "accept"
+title = "the ends of int keep every digit beside a decimal"
+rules = ["R-6.5-5", "R-6.10-T1-2", "R-5.11-T1-4"]
+
+[expect]
+tests = "pass"

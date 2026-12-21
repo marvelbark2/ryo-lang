@@ -1,0 +1,20 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+fn ratio(a: int, b: int) -> decimal { a / b }
+
+test "a divisor of one" {
+  expect_eq(ratio(5, 1), 5)
+}
+
+test "five by zero" {
+  expect(ratio(5, 0) == 0, "not reached: the division faults")
+}
+
+test "zero by zero" {
+  expect(ratio(0, 0) == 0, "not reached: the division faults")
+}
+
+test "the least int by zero" {
+  expect(ratio(least, 0) == 0, "not reached: the division faults")
+}

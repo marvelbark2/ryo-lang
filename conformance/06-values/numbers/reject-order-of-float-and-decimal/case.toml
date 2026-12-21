@@ -1,0 +1,7 @@
+# As for `==`, by the item on order.
+kind = "reject"
+title = "< of a float and a decimal is a compile error"
+rules = ["R-6.3-3"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

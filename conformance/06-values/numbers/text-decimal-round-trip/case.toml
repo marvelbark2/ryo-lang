@@ -1,0 +1,7 @@
+# str and parse are inverses, at the ends of the range too.
+kind = "accept"
+title = "a decimal survives its text"
+rules = ["R-5.13-4", "R-24.2-T1-3", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

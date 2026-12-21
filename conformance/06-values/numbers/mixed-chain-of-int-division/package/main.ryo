@@ -1,0 +1,10 @@
+fn portion(a: int, b: int, c: int) -> decimal { a / b * c }
+
+test "a half times two is one" {
+  expect_eq(portion(1, 2, 2), 1)
+  expect_eq(portion(7, 2, 3), 10.5)
+}
+
+test "a rounded third times three" {
+  expect_eq(portion(1, 3, 3), 0.999999999999999999)
+}

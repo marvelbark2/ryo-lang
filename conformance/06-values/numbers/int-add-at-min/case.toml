@@ -1,0 +1,11 @@
+# The lower end of `+`. The least int has no literal (§2.6(1)): it is
+# computed.
+kind = "accept"
+title = "an int sum that reaches the least int stands, and one less is an overflow"
+rules = ["R-6.4-1", "R-6.4-2", "R-6.10-T1-1", "R-9.3-T1-1"]
+
+[expect.tests]
+"a sum equal to the least int" = "pass"
+"the least int plus the greatest" = "pass"
+"one less than the least int" = { fault = "overflow" }
+"twice the least int" = { fault = "overflow" }

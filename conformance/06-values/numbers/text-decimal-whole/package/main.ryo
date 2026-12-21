@@ -1,0 +1,11 @@
+fn shown(d: decimal) -> str { str(d) }
+
+test "whole numbers" {
+  expect_eq(shown(3.00), "3")
+  expect_eq(shown(100.0), "100")
+  expect_eq(shown(6 / 3), "2")
+}
+
+test "a large one, with no exponent" {
+  expect_eq(shown(100000000000000000000.0), "100000000000000000000")
+}

@@ -1,0 +1,8 @@
+# The shortest text is rounded as a decimal number, so 5e-19 is a tie although
+# no float is exactly that.
+kind = "accept"
+title = "decimal() of a float with more than 18 places rounds half to even"
+rules = ["R-5.13-3", "R-5.13-T2-2"]
+
+[expect]
+tests = "pass"

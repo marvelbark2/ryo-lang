@@ -1,0 +1,8 @@
+# §5.11 lists every use of one type for another, and this is not among them. A
+# literal 3 would do, and `float(n)`.
+kind = "reject"
+title = "an int variable used as a float is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

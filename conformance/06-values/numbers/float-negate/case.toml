@@ -1,0 +1,7 @@
+# No value of `float` lacks an opposite, so there is no fault at either end.
+kind = "accept"
+title = "prefix - on a float gives the opposite number, of the same type"
+rules = ["R-6.6-1", "R-6.10-T1-13"]
+
+[expect]
+tests = "pass"

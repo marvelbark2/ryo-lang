@@ -1,0 +1,13 @@
+fn there_and_back(a: decimal, b: decimal) -> decimal { a / b * b }
+
+test "thirds come back short" {
+  expect_eq(there_and_back(1, 3), 0.999999999999999999)
+}
+
+test "two thirds come back long" {
+  expect_eq(there_and_back(2, 3), 2.000000000000000001)
+}
+
+test "an exact quotient comes back" {
+  expect_eq(there_and_back(1, 8), 1)
+}

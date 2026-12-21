@@ -1,0 +1,7 @@
+# By operators and in a sorted list.
+kind = "accept"
+title = "NaN comes after every other float, infinity included"
+rules = ["R-6.6-2", "R-6.3-3", "R-6.3-T1-3", "R-6.10-T1-17"]
+
+[expect]
+tests = "pass"

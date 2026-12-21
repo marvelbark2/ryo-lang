@@ -1,0 +1,7 @@
+# Nothing is rounded when the exact product has a decimal of its own.
+kind = "accept"
+title = "a product with at most 18 places is exact"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

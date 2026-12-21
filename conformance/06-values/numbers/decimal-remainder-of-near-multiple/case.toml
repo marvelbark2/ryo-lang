@@ -1,0 +1,10 @@
+# The exact quotient is just under 2 and is cut to 1. Rounded to 18 places
+# first it would be 2, and the remainder would be negative. By §6.6(1) the
+# three numeric types share one remainder, and nothing is rounded on the way
+# to it.
+kind = "accept"
+title = "the remainder just below a multiple keeps the sign of the dividend"
+rules = ["R-6.5-4", "R-6.10-T1-2", "R-6.6-1"]
+
+[expect]
+tests = "pass"

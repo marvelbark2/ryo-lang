@@ -1,0 +1,11 @@
+# The fault is that of §9.3(2), row 1, as for `round-out-of-range`.
+kind = "accept"
+title = "the whole number below the least decimal is an overflow"
+rules = ["R-26.3-T1-4", "R-6.5-1", "R-9.3-T1-1"]
+issues = ["SF-12"]
+
+[expect.tests]
+"the greatest decimal" = "pass"
+"the last whole number in range" = "pass"
+"one unit below it" = { fault = "overflow" }
+"the least decimal" = { fault = "overflow" }

@@ -1,0 +1,8 @@
+# One unit of the 36th place on either side of a tie decides it, whatever the
+# parity of the neighbours.
+kind = "accept"
+title = "a product just off the halfway point goes to the nearer decimal"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

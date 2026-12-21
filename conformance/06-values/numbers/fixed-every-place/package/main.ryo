@@ -1,0 +1,14 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn show(x: decimal, places: int) -> str { x.fixed(places) }
+
+test "the smallest unit" {
+  expect_eq(show(0.000000000000000001, 18), "0.000000000000000001")
+  expect_eq(show(1, 18), "1.000000000000000000")
+}
+
+test "the ends" {
+  expect_eq(show(greatest, 18), "170141183460469231731.687303715884105727")
+  expect_eq(show(least, 18), "-170141183460469231731.687303715884105728")
+}

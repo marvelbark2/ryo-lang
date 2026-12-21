@@ -1,0 +1,15 @@
+fn add(a: int, b: int) -> int { a + b }
+fn subtract(a: int, b: int) -> int { a - b }
+fn multiply(a: int, b: int) -> int { a * b }
+
+test "one above two to the 53rd" {
+  expect_eq(add(9007199254740992, 1), 9007199254740993)
+}
+
+test "the last digit of a large difference" {
+  expect_eq(subtract(9223372036854775807, 9223372036854775806), 1)
+}
+
+test "the last digit of a large product" {
+  expect_eq(multiply(3037000499, 3037000497), 9223372024852248003)
+}

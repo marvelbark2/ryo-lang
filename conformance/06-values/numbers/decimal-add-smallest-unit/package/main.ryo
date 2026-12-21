@@ -1,0 +1,14 @@
+fn add(a: decimal, b: decimal) -> decimal { a + b }
+fn subtract(a: decimal, b: decimal) -> decimal { a - b }
+
+test "added to ten to the 20th" {
+  expect_eq(str(add(100000000000000000000.0, 0.000000000000000001)), "100000000000000000000.000000000000000001")
+}
+
+test "recovered by subtraction" {
+  expect_eq(subtract(100000000000000000000.000000000000000001, 100000000000000000000.0), 0.000000000000000001)
+}
+
+test "taken from one" {
+  expect_eq(subtract(1, 0.000000000000000001), 0.999999999999999999)
+}

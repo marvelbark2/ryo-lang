@@ -1,0 +1,7 @@
+# The static type of the hole decides.
+kind = "accept"
+title = "a decimal with a declared scale prints exactly that many places"
+rules = ["R-24.2-T1-3", "R-5.5-T1-2"]
+
+[expect]
+tests = "pass"

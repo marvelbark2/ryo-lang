@@ -1,0 +1,7 @@
+# The program says which way to round.
+kind = "accept"
+title = "rounding first makes a conversion to int succeed"
+rules = ["R-5.13-T2-1", "R-26.3-T1-3", "R-26.3-T1-4", "R-6.5-7"]
+
+[expect]
+tests = "pass"

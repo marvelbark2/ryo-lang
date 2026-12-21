@@ -1,0 +1,16 @@
+fn same(n: int, d: decimal) -> bool { n == d }
+fn below(n: int, d: decimal) -> bool { n < d }
+fn above(d: decimal, n: int) -> bool { d > n }
+
+test "equal" {
+  expect(same(3, 3.0))
+  expect(!same(3, 3.000000000000000001))
+  expect(same(9223372036854775807, 9223372036854775807.0))
+}
+
+test "ordered" {
+  expect(below(3, 3.000000000000000001))
+  expect(!below(3, 3.0))
+  expect(above(3.000000000000000001, 3))
+  expect(above(9223372036854775807.1, 9223372036854775807))
+}

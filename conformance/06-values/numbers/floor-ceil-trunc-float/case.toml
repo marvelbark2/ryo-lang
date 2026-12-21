@@ -1,0 +1,7 @@
+# From 2^52 on every float is whole already.
+kind = "accept"
+title = "floor, ceil and trunc of a float are whole floats"
+rules = ["R-26.3-T1-4"]
+
+[expect]
+tests = "pass"

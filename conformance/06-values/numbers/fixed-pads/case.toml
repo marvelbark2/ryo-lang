@@ -1,0 +1,7 @@
+# Unlike the text form of the same number.
+kind = "accept"
+title = "fixed() writes exactly the places asked for, with zeros"
+rules = ["R-26.3-T1-5"]
+
+[expect]
+tests = "pass"

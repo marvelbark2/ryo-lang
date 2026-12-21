@@ -1,0 +1,7 @@
+# The literal is a float whatever is expected.
+kind = "reject"
+title = "a literal with f for a decimal is a compile error"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

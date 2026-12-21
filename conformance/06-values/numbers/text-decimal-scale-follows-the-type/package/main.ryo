@@ -1,0 +1,11 @@
+type Money = decimal(scale: 2)
+
+fn plain(m: Money) -> decimal { m }
+fn padded(m: Money) -> str { "{m}" }
+fn bare(m: Money) -> str { "{plain(m)}" }
+
+test "both texts of one number" {
+  expect_eq(padded(7.1), "7.10")
+  expect_eq(bare(7.1), "7.1")
+  expect_eq(plain(7.1), 7.10)
+}

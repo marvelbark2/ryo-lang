@@ -1,0 +1,1 @@
+fn per(n: int, x: float) -> float { n / x }

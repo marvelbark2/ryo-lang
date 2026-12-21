@@ -1,0 +1,25 @@
+fn half() -> float { 0.5 }
+fn same(a: float, b: float) -> bool { a == b }
+
+test "a typed let" {
+  let x: float = 0.1
+  let y: float = 3
+  expect_eq(x, 0.1f)
+  expect_eq(y, 3f)
+  expect_eq(x + x + x, 0.30000000000000004f)
+}
+
+test "an argument and a result" {
+  expect(same(0.25, 0.25f))
+  expect_eq(half(), 0.5f)
+}
+
+test "elements of a list" {
+  let xs: [float] = [1, 0.5, -2]
+  expect_eq(xs, [1f, 0.5f, -2f])
+}
+
+test "more digits than binary64 holds" {
+  let x: float = 0.123456789012345678
+  expect_eq(x, 0.12345678901234568f)
+}

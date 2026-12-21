@@ -1,0 +1,11 @@
+fn with_tax(cents: int) -> decimal { cents * 1.2 }
+fn less_half(n: int) -> decimal { 0.5 - n }
+
+test "a product" {
+  expect_eq(with_tax(5), 6)
+  expect_eq(with_tax(7), 8.4)
+}
+
+test "a difference" {
+  expect_eq(less_half(2), -1.5)
+}

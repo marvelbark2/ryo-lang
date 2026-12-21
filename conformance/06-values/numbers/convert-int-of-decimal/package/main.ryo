@@ -1,0 +1,12 @@
+fn whole(d: decimal) -> int { int(d) }
+
+test "whole decimals" {
+  expect_eq(whole(3.0), 3)
+  expect_eq(whole(-3.0), -3)
+  expect_eq(whole(0.0), 0)
+}
+
+test "the ends of int" {
+  expect_eq(whole(9223372036854775807.0), 9223372036854775807)
+  expect_eq(str(whole(-9223372036854775808.0)), "-9223372036854775808")
+}

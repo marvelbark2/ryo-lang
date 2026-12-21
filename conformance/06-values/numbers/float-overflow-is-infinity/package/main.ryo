@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+
+fn add(a: float, b: float) -> float { a + b }
+fn multiply(a: float, b: float) -> float { a * b }
+
+test "the greatest finite value plus one is itself" {
+  expect_eq(add(1.7976931348623157e308f, 1f), 1.7976931348623157e308f)
+}
+
+test "twice the greatest finite value" {
+  expect_eq(multiply(1.7976931348623157e308f, 2f), infinity)
+  expect_eq(multiply(1.7976931348623157e308f, -2f), -infinity)
+}

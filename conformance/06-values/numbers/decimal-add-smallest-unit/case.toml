@@ -1,0 +1,7 @@
+# Exactness across all 38 digits.
+kind = "accept"
+title = "the 18th place survives beside the largest magnitudes"
+rules = ["R-6.5-2", "R-6.10-T1-2", "R-6.5-1"]
+
+[expect]
+tests = "pass"

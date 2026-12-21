@@ -1,0 +1,7 @@
+# The conversion composes with the step to the nullable type.
+kind = "accept"
+title = "an int is used where a nullable decimal is expected"
+rules = ["R-5.11-T1-3", "R-5.11-T1-4", "R-5.11-P2"]
+
+[expect]
+tests = "pass"

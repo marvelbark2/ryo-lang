@@ -1,0 +1,12 @@
+# The exact products of the last two tests in range lie 0.2 of a unit above
+# and 0.22 of a unit below the end; the range is checked after rounding.
+kind = "accept"
+title = "a product that rounds to the greatest decimal stands, and the next is an overflow"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"the greatest decimal by one" = "pass"
+"a product just above the end rounds down to it" = "pass"
+"a product just below the end rounds up to it" = "pass"
+"a product six tenths of a unit above the end" = { fault = "overflow" }
+"the greatest decimal by the next decimal after one" = { fault = "overflow" }

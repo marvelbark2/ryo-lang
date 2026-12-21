@@ -1,0 +1,8 @@
+# The fraction of each end, and the one unit by which the least decimal is the
+# longer.
+kind = "accept"
+title = "the remainder at both ends of the decimal range"
+rules = ["R-6.5-4", "R-6.10-T1-2", "R-6.5-1"]
+
+[expect]
+tests = "pass"

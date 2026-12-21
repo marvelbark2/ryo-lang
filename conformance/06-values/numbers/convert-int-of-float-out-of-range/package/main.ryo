@@ -1,0 +1,13 @@
+fn whole(x: float) -> int { int(x) }
+
+test "nine quintillion and more, as a float" {
+  expect(whole(9223372036854775807f) == 0, "not reached: the conversion faults")
+}
+
+test "the first float below the least int" {
+  expect(whole(-9223372036854777856f) == 0, "not reached: the conversion faults")
+}
+
+test "a huge float" {
+  expect(whole(1e300f) == 0, "not reached: the conversion faults")
+}

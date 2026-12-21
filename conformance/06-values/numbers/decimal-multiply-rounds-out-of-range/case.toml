@@ -1,0 +1,10 @@
+# The tie lies between 2^127 - 1, which is odd, and 2^127, which is even and
+# out of range. Below zero the even neighbour is -2^127, the least decimal.
+kind = "accept"
+title = "a product half a unit above the greatest decimal is an overflow, and its negation is the least decimal"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"minus the same product is the least decimal" = "pass"
+"one unit less in the factor stays inside" = "pass"
+"the product rounds out of the range" = { fault = "overflow" }

@@ -1,0 +1,7 @@
+# `p op= e` types as the operator does.
+kind = "accept"
+title = "a decimal variable takes an int in every compound assignment"
+rules = ["R-7.1-4", "R-6.5-5", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

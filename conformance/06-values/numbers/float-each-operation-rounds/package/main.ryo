@@ -1,0 +1,9 @@
+fn product_less(a: float, b: float, c: float) -> float { a * b - c }
+
+test "the product is rounded before the difference" {
+  expect_eq(product_less(0.1f, 10f, 1f), 0f)
+}
+
+test "nothing to round" {
+  expect_eq(product_less(0.5f, 3f, 1f), 0.5f)
+}

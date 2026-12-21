@@ -1,0 +1,1 @@
+fn priced(x: float, d: decimal) -> decimal { x * d }

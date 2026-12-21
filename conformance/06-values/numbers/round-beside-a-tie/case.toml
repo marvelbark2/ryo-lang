@@ -1,0 +1,7 @@
+# All 18 places count, not only the first that is dropped.
+kind = "accept"
+title = "one unit beside a tie decides the rounding"
+rules = ["R-26.3-T1-3", "R-6.5-7"]
+
+[expect]
+tests = "pass"

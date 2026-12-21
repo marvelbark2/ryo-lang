@@ -1,0 +1,13 @@
+fn remainder(a: int, b: int) -> int { a % b }
+
+test "a divisor of one" {
+  expect_eq(remainder(5, 1), 0)
+}
+
+test "five by zero" {
+  expect(remainder(5, 0) == 0, "not reached: the remainder faults")
+}
+
+test "zero by zero" {
+  expect(remainder(0, 0) == 0, "not reached: the remainder faults")
+}

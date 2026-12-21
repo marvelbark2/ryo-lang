@@ -1,0 +1,7 @@
+# The zero comes from a product, so that no reading of a literal enters.
+kind = "accept"
+title = "a float has a negative zero that equals zero and still divides as a negative"
+rules = ["R-6.6-1", "R-6.10-T1-3", "R-6.6-2", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+let greatest = 9223372036854775807
+let least = -greatest - 1
+
+test "in str and in a hole" {
+  expect_eq(str(1234567), "1234567")
+  expect_eq("{-40}", "-40")
+  expect_eq(str(7 - 7), "0")
+}
+
+test "the ends" {
+  expect_eq(str(greatest), "9223372036854775807")
+  expect_eq(str(least), "-9223372036854775808")
+}

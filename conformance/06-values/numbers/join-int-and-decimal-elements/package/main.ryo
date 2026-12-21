@@ -1,0 +1,9 @@
+fn both(n: int, d: decimal) -> [decimal] {
+  let xs = [n, d]
+  xs
+}
+
+test "the elements" {
+  expect_eq(both(3, 0.5), [3.0, 0.5])
+  expect_eq(both(1, 0.5)[0] / 3, 0.333333333333333333)
+}

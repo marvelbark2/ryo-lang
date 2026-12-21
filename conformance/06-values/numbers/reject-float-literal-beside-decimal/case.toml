@@ -1,0 +1,8 @@
+# A `FLOAT` literal is a float in every context (§5.10(2)); only the other two
+# kinds adapt.
+kind = "reject"
+title = "a literal with f beside a decimal variable is a compile error"
+rules = ["R-6.5-5"]
+
+[expect]
+rejected_by = ["R-6.5-5"]

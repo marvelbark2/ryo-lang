@@ -1,0 +1,10 @@
+# A zero dividend makes no difference. The control divides by one.
+kind = "accept"
+title = "/ on ints with a zero divisor is a division_by_zero fault"
+rules = ["R-6.4-3", "R-6.5-3", "R-6.10-T1-4", "R-9.3-T1-2"]
+
+[expect.tests]
+"a divisor of one" = "pass"
+"five by zero" = { fault = "division_by_zero" }
+"zero by zero" = { fault = "division_by_zero" }
+"the least int by zero" = { fault = "division_by_zero" }

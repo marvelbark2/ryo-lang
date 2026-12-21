@@ -1,0 +1,15 @@
+fn ratio(a: int, b: int) -> decimal { a / b }
+
+test "half a unit goes down to zero" {
+  expect_eq(ratio(1, 2000000000000000000), 0)
+  expect_eq(ratio(-1, 2000000000000000000), 0)
+}
+
+test "one and a half units go up to two" {
+  expect_eq(ratio(3, 2000000000000000000), 0.000000000000000002)
+  expect_eq(ratio(-3, 2000000000000000000), -0.000000000000000002)
+}
+
+test "two and a half units go down to two" {
+  expect_eq(ratio(5, 2000000000000000000), 0.000000000000000002)
+}

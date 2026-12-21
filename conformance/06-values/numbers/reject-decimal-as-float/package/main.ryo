@@ -1,0 +1,4 @@
+fn measured(d: decimal) -> float {
+  let x: float = d
+  x
+}

@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+
+fn divide(a: float, b: float) -> float { a / b }
+
+test "a positive and a negative dividend" {
+  expect_eq(divide(1f, 0f), infinity)
+  expect_eq(str(divide(1f, 0f)), "Infinity")
+  expect_eq(str(divide(-1f, 0f)), "-Infinity")
+}
+
+test "zero by zero" {
+  expect_eq(str(divide(0f, 0f)), "NaN")
+}

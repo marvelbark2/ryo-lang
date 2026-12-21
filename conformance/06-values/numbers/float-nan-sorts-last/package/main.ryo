@@ -1,0 +1,16 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+fn below(a: float, b: float) -> bool { a < b }
+
+test "compared" {
+  expect(below(infinity, nan))
+  expect(!below(nan, infinity))
+  expect(!below(nan, nan))
+  expect(nan > infinity)
+  expect(nan >= nan)
+}
+
+test "sorted" {
+  expect_eq([nan, 1f, infinity, -infinity, -1f].sorted(), [-infinity, -1f, 1f, infinity, nan])
+}

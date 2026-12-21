@@ -1,0 +1,12 @@
+fn all_four(start: decimal, n: int) -> decimal {
+  var x = start
+  x += n
+  x *= n
+  x -= n
+  x /= n
+  x
+}
+
+test "all four in turn" {
+  expect_eq(all_four(0.5, 4), 3.5)
+}

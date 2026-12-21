@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+
+fn multiply(a: float, b: float) -> float { a * b }
+fn divide(a: float, b: float) -> float { a / b }
+
+test "it equals zero" {
+  expect_eq(multiply(-1f, 0f), 0f)
+}
+
+test "one divided by it is the negative infinity" {
+  expect_eq(divide(1f, multiply(-1f, 0f)), -infinity)
+  expect_eq(divide(1f, multiply(1f, 0f)), infinity)
+}

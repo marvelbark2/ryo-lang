@@ -1,0 +1,7 @@
+# Not the digits of its binary value, and no point for a whole number.
+kind = "accept"
+title = "the text of a float is the shortest that reads back"
+rules = ["R-24.2-T1-4", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

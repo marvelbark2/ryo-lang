@@ -1,0 +1,7 @@
+# The quotient, 2^63, is outside `int` and well inside `decimal`.
+kind = "accept"
+title = "the least int divided by minus one is a decimal and no overflow"
+rules = ["R-6.4-3", "R-6.5-1", "R-6.10-T1-4"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# `n /= 2` is `n = n / 2`, which assigns a decimal to an int. §7.4(4) refers
+# to §5.11.
+kind = "reject"
+title = "/= cannot assign its decimal quotient to an int variable"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

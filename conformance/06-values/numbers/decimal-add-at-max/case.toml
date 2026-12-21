@@ -1,0 +1,9 @@
+# The upper end of `+`, to the last of the 18 places.
+kind = "accept"
+title = "a decimal sum that reaches the greatest decimal stands, and one unit more is an overflow"
+rules = ["R-6.5-1", "R-6.5-2", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"a sum equal to the greatest decimal" = "pass"
+"one unit more" = { fault = "overflow" }
+"twice the greatest decimal" = { fault = "overflow" }

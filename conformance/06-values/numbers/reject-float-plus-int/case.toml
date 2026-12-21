@@ -1,0 +1,8 @@
+# §6.5(5) states the whole rule; §5.10(2) shows it for an int variable and
+# §6.10 covers it among all other combinations. By §1.3(1) one item is named.
+kind = "reject"
+title = "a float variable and an int variable do not add"
+rules = ["R-6.5-5"]
+
+[expect]
+rejected_by = ["R-6.5-5"]

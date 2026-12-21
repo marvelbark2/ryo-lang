@@ -1,0 +1,7 @@
+# No row of the operator table fits.
+kind = "reject"
+title = "an int plus a bool is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

@@ -1,0 +1,14 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+test "the greatest decimal" {
+  expect_eq(str(greatest), "170141183460469231731.687303715884105727")
+}
+
+test "the least decimal" {
+  expect_eq(str(least), "-170141183460469231731.687303715884105728")
+}
+
+test "the range is one unit longer below zero" {
+  expect_eq(greatest + least, -0.000000000000000001)
+}

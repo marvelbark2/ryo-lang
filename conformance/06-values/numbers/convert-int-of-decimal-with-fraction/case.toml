@@ -1,0 +1,9 @@
+# However small the fraction, and even where rounding would be harmless.
+kind = "accept"
+title = "int() of a decimal with a fraction is a conversion fault, never a rounding"
+rules = ["R-5.13-3", "R-5.13-T2-1", "R-9.3-T1-5"]
+
+[expect.tests]
+"three and a half" = { fault = "conversion" }
+"one unit above three" = { fault = "conversion" }
+"one unit below zero" = { fault = "conversion" }

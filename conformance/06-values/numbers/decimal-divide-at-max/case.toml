@@ -1,0 +1,10 @@
+# The exact quotients lie 0.1 of a unit above, a third of a unit below, and
+# 0.8 of a unit above the end; the range is checked after rounding.
+kind = "accept"
+title = "a quotient that rounds to the greatest decimal stands, and the next is an overflow"
+rules = ["R-6.5-1", "R-6.5-3", "R-6.10-T1-2", "R-9.3-T1-1"]
+
+[expect.tests]
+"a quotient just above the end rounds down to it" = "pass"
+"a quotient just below the end rounds up to it" = "pass"
+"a quotient 0.8 of a unit above the end" = { fault = "overflow" }

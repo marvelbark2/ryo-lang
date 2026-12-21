@@ -1,0 +1,9 @@
+# The leftmost operation runs first (§3.10), and each one checks its own
+# result.
+kind = "accept"
+title = "an overflow on the way faults even when the whole expression would fit"
+rules = ["R-6.4-2", "R-7.1-1", "R-3.10-P1", "R-9.3-T1-1"]
+
+[expect.tests]
+"down, then up, stays inside" = "pass"
+"up, then down, leaves the range first" = { fault = "overflow" }

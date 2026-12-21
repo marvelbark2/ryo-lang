@@ -1,0 +1,16 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn subtract(a: decimal, b: decimal) -> decimal { a - b }
+
+test "minus one unit less the least decimal" {
+  expect_eq(subtract(-0.000000000000000001, least), greatest)
+}
+
+test "zero less the least decimal" {
+  expect(subtract(0, least) == 0, "not reached: the difference faults")
+}
+
+test "the greatest decimal less minus one unit" {
+  expect(subtract(greatest, -0.000000000000000001) == 0, "not reached: the difference faults")
+}

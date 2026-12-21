@@ -1,0 +1,63 @@
+# The results are returned as text, since JSON numbers stop at 2^53 - 1
+# (§24.3).
+kind = "vectors"
+title = "int.parse reads the ends of the range and refuses the next number and other forms"
+rules = ["R-5.13-4", "R-24.2-T1-2", "R-6.4-1"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the greatest int"
+input = { text = "9223372036854775807" }
+returns = { json = '"9223372036854775807"' }
+
+[[vector]]
+name = "one more"
+input = { text = "9223372036854775808" }
+throws = "Invalid"
+
+[[vector]]
+name = "the least int"
+input = { text = "-9223372036854775808" }
+returns = { json = '"-9223372036854775808"' }
+
+[[vector]]
+name = "one less"
+input = { text = "-9223372036854775809" }
+throws = "Invalid"
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '"0"' }
+
+[[vector]]
+name = "a leading zero"
+input = { text = "007" }
+throws = "Invalid"
+
+[[vector]]
+name = "a plus sign"
+input = { text = "+7" }
+throws = "Invalid"
+
+[[vector]]
+name = "a separator"
+input = { text = "1_000" }
+throws = "Invalid"
+
+[[vector]]
+name = "a point"
+input = { text = "7.0" }
+throws = "Invalid"
+
+[[vector]]
+name = "an exponent"
+input = { text = "1e3" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

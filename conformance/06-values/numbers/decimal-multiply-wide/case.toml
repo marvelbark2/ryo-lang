@@ -1,0 +1,8 @@
+# The exact product has up to 36 places and more than 128 bits before it is
+# rounded.
+kind = "accept"
+title = "a product of long operands keeps every place it can"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"

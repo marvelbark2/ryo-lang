@@ -1,0 +1,15 @@
+fn ratio(a: int, b: int) -> decimal { a / b }
+
+test "one third is rounded down" {
+  expect_eq(ratio(1, 3), 0.333333333333333333)
+  expect_eq(ratio(-1, 3), -0.333333333333333333)
+}
+
+test "two thirds is rounded up" {
+  expect_eq(ratio(2, 3), 0.666666666666666667)
+  expect_eq(ratio(-2, 3), -0.666666666666666667)
+}
+
+test "one seventh" {
+  expect_eq(ratio(1, 7), 0.142857142857142857)
+}

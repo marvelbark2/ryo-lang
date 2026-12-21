@@ -1,0 +1,15 @@
+let greatest = 170141183460469231731.687303715884105727
+
+fn add(a: decimal, b: decimal) -> decimal { a + b }
+
+test "a sum equal to the greatest decimal" {
+  expect_eq(str(add(170141183460469231731.687303715884105726, 0.000000000000000001)), "170141183460469231731.687303715884105727")
+}
+
+test "one unit more" {
+  expect(add(greatest, 0.000000000000000001) == 0, "not reached: the sum faults")
+}
+
+test "twice the greatest decimal" {
+  expect(add(greatest, greatest) == 0, "not reached: the sum faults")
+}

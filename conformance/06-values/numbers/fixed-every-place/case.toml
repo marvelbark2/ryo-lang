@@ -1,0 +1,7 @@
+# At the ends of the range too: nothing is rounded.
+kind = "accept"
+title = "fixed(18) writes every place of a decimal"
+rules = ["R-26.3-T1-5", "R-6.5-1"]
+
+[expect]
+tests = "pass"

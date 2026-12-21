@@ -1,0 +1,20 @@
+fn whole(x: decimal) -> decimal { x.round() }
+
+test "ties" {
+  expect_eq(whole(0.5), 0)
+  expect_eq(whole(1.5), 2)
+  expect_eq(whole(2.5), 2)
+  expect_eq(whole(3.5), 4)
+}
+
+test "negative ties" {
+  expect_eq(whole(-0.5), 0)
+  expect_eq(whole(-1.5), -2)
+  expect_eq(whole(-2.5), -2)
+}
+
+test "no ties" {
+  expect_eq(whole(2.4), 2)
+  expect_eq(whole(2.6), 3)
+  expect_eq(whole(-2.6), -3)
+}

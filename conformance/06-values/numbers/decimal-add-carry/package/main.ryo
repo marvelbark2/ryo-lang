@@ -1,0 +1,14 @@
+fn add(a: decimal, b: decimal) -> decimal { a + b }
+fn subtract(a: decimal, b: decimal) -> decimal { a - b }
+
+test "one unit more than 2^64 - 1 units" {
+  expect_eq(add(18.446744073709551615, 0.000000000000000001), 18.446744073709551616)
+}
+
+test "a borrow in the other direction" {
+  expect_eq(subtract(18.446744073709551616, 0.000000000000000001), 18.446744073709551615)
+}
+
+test "across zero" {
+  expect_eq(add(-18.446744073709551616, 18.446744073709551615), -0.000000000000000001)
+}

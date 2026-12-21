@@ -1,0 +1,21 @@
+let greatest = 170141183460469231731.687303715884105727
+let least = -greatest - 0.000000000000000001
+
+fn whole(x: decimal) -> decimal { x.round() }
+
+test "just under the last tie" {
+  expect_eq(whole(170141183460469231731.499999999999999999), 170141183460469231731.0)
+  expect_eq(whole(-170141183460469231731.499999999999999999), -170141183460469231731.0)
+}
+
+test "the last tie" {
+  expect(whole(170141183460469231731.5) == 0, "not reached: the rounding faults")
+}
+
+test "the greatest decimal" {
+  expect(whole(greatest) == 0, "not reached: the rounding faults")
+}
+
+test "the least decimal" {
+  expect(whole(least) == 0, "not reached: the rounding faults")
+}

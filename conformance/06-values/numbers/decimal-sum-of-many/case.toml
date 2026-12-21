@@ -1,0 +1,7 @@
+# One hundred additions of a cent are one, exactly.
+kind = "accept"
+title = "a long sum of cents has no drift"
+rules = ["R-6.5-2", "R-7.1-4"]
+
+[expect]
+tests = "pass"

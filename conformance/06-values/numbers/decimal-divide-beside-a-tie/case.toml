@@ -1,0 +1,8 @@
+# The remainder of the division decides, and it can be a single unit of a long
+# divisor.
+kind = "accept"
+title = "a quotient just off the halfway point goes to the nearer decimal"
+rules = ["R-6.5-3", "R-6.10-T1-2"]
+
+[expect]
+tests = "pass"
