@@ -1,0 +1,18 @@
+[package]
+name = "ryo-sig"
+description = "The signature manifest of the standard library, which the checker, the driver and the tools read (§26, §10.2; D-44, task T-SL-01)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ryo-base = { workspace = true }
+rustc-hash = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

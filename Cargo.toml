@@ -11,6 +11,7 @@ resolver = "3"
 members = [
   "crates/ryo-base",
   "crates/ryo-syntax",
+  "crates/ryo-sig",
   "crates/ryo-sema",
   "crates/ryo-sql",
   "crates/ryo-ir",
@@ -63,6 +64,7 @@ unimplemented = "deny"
 # ── Workspace crates ────────────────────────────────────────────────────────
 ryo-base = { path = "crates/ryo-base" }
 ryo-syntax = { path = "crates/ryo-syntax" }
+ryo-sig = { path = "crates/ryo-sig" }
 ryo-sema = { path = "crates/ryo-sema" }
 ryo-sql = { path = "crates/ryo-sql" }
 ryo-ir = { path = "crates/ryo-ir" }

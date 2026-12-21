@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 ryo-base = { workspace = true }
 ryo-syntax = { workspace = true }
+ryo-sig = { workspace = true }

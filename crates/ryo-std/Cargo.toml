@@ -1,6 +1,6 @@
 [package]
 name = "ryo-std"
-description = "The native functions of §26, the signature manifest and the prelude written in Ryo."
+description = "The native functions of §26 and the prelude written in Ryo."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,9 @@ workspace = true
 
 [dependencies]
 ryo-rt = { workspace = true }
+
+# For tests only, which compare the natives with the manifest; at run time this
+# crate needs no manifest. `cargo xtask layering` does not see the kind of a
+# dependency, so review keeps this one here (D-44).
+[dev-dependencies]
+ryo-sig = { workspace = true }

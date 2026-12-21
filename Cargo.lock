@@ -2042,6 +2042,7 @@ dependencies = [
  "ryo-ir",
  "ryo-rt",
  "ryo-sema",
+ "ryo-sig",
  "ryo-std",
  "ryo-syntax",
  "ryo-vm",
@@ -2139,7 +2140,17 @@ name = "ryo-sema"
 version = "0.2.0-dev"
 dependencies = [
  "ryo-base",
+ "ryo-sig",
  "ryo-syntax",
+]
+
+[[package]]
+name = "ryo-sig"
+version = "0.2.0-dev"
+dependencies = [
+ "proptest",
+ "rustc-hash",
+ "ryo-base",
 ]
 
 [[package]]
@@ -2154,6 +2165,7 @@ name = "ryo-std"
 version = "0.2.0-dev"
 dependencies = [
  "ryo-rt",
+ "ryo-sig",
 ]
 
 [[package]]

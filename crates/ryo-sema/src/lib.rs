@@ -16,6 +16,7 @@ pub mod literal;
 pub mod names;
 pub mod out;
 pub mod package;
+pub mod sig;
 pub mod summary;
 pub mod toplevel;
 pub mod ty;

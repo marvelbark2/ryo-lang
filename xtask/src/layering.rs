@@ -17,13 +17,16 @@ use crate::{Package, workspace_packages};
 pub(crate) const PERMITTED: &[(&str, &[&str])] = &[
     ("ryo-base", &[]),
     ("ryo-syntax", &["ryo-base"]),
-    ("ryo-sema", &["ryo-syntax"]),
+    ("ryo-sig", &["ryo-base"]),
+    ("ryo-sema", &["ryo-syntax", "ryo-sig"]),
     ("ryo-sql", &["ryo-sema"]),
     ("ryo-ir", &["ryo-sema", "ryo-sql"]),
     ("ryo-rt", &["ryo-base"]),
     ("ryo-vm", &["ryo-ir", "ryo-rt"]),
     ("ryo-jit", &["ryo-ir", "ryo-rt"]),
-    ("ryo-std", &["ryo-rt"]),
+    // `ryo-sig` for its tests only. The check does not see the kind of a
+    // dependency, so review keeps this one a dev-dependency (D-44).
+    ("ryo-std", &["ryo-rt", "ryo-sig"]),
     ("ryo-codec", &["ryo-rt"]),
     ("ryo-http", &[]),
     ("ryo-pg", &[]),
@@ -36,6 +39,7 @@ pub(crate) const PERMITTED: &[(&str, &[&str])] = &[
         &[
             "ryo-base",
             "ryo-syntax",
+            "ryo-sig",
             "ryo-sema",
             "ryo-sql",
             "ryo-ir",
@@ -195,6 +199,32 @@ mod tests {
         assert!(!check(&g(&[("ryo-http", &["ryo-base"])])).is_empty());
         assert!(!check(&g(&[("ryo-pg", &["ryo-rt"])])).is_empty());
         assert!(!check(&g(&[("ryo-pg", &["ryo-metrics"])])).is_empty());
+    }
+
+    #[test]
+    fn the_signature_manifest_is_a_leaf_on_ryo_base() {
+        assert!(check(&g(&[("ryo-sig", &["ryo-base"])])).is_empty());
+        assert_eq!(
+            check(&g(&[("ryo-sig", &["ryo-syntax"])])),
+            vec![Violation::IllegalEdge {
+                from: "ryo-sig".into(),
+                to: "ryo-syntax".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn the_checker_and_the_driver_read_the_manifest_and_the_runtime_does_not() {
+        for reader in ["ryo-sema", "ryo-std", "ryo-driver"] {
+            assert!(check(&g(&[(reader, &["ryo-sig"])])).is_empty(), "{reader}");
+        }
+        assert_eq!(
+            check(&g(&[("ryo-rt", &["ryo-sig"])])),
+            vec![Violation::IllegalEdge {
+                from: "ryo-rt".into(),
+                to: "ryo-sig".into()
+            }]
+        );
     }
 
     #[test]

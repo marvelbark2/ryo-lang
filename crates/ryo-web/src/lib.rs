@@ -4,6 +4,7 @@
 
 pub mod admit;
 pub mod bind;
+pub mod commit;
 pub mod context;
 pub mod deferred;
 pub mod errors;
@@ -15,5 +16,6 @@ pub mod origin;
 pub mod pipeline;
 pub mod response;
 pub mod router;
+pub mod session;
 pub mod socket;
 pub mod stream;

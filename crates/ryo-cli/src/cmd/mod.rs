@@ -5,6 +5,7 @@ pub mod check;
 pub mod client;
 pub mod db;
 pub mod dev;
+pub mod env;
 pub mod fix;
 pub mod fmt;
 pub mod jobs;
