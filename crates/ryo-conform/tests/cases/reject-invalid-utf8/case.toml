@@ -1,0 +1,8 @@
+# A reject case: the program must be rejected by exactly these rules
+# (§1.3(1)). The diagnostics' codes and wording are not compared.
+kind = "reject"
+title = "a source file that is not UTF-8 is rejected"
+rules = ["R-2.1-1"]
+
+[expect]
+rejected_by = ["R-2.1-1"]

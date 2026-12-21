@@ -1,0 +1,11 @@
+# An accept case: the program checks with no error, its surface file is
+# exactly expect/ryo.surface, and every test passes in every mode. Warnings
+# are not asserted: `warnings` would list rules that must warn, and other
+# warnings are always allowed.
+kind = "accept"
+title = "a program whose tests pass"
+rules = ["R-29.6-1", "R-29.3-2", "R-26.4-T1-8"]
+
+[expect]
+surface = "expect/ryo.surface"
+tests = "pass"

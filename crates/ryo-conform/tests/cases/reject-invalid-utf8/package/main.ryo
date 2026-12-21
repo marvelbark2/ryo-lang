@@ -1,0 +1,3 @@
+fn answer() -> int { 42 }
+
+// café: a Latin-1 byte, which is not UTF-8

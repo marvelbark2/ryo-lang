@@ -1,0 +1,39 @@
+# A script case: steps against the started program, in order. Values that
+# §1.3 leaves open are holes: {{?id}} captures the generated key, which
+# later steps use as {{id}}; {{*}} matches the request id.
+kind = "script"
+title = "creating a note: the response, the commit, the stored row, their order"
+rules = ["R-1.3-2", "R-1.3-3", "R-1.3-7", "R-12.5-11", "R-12.5-13", "R-17.8-1", "R-13.6-T2-5"]
+needs = ["database"]
+
+[setup]
+clock = 2026-03-01T09:00:00Z
+
+[[step]]
+request = { method = "POST", target = "/notes", body = { json = '{"title":"Hello, World!"}' }, label = "created" }
+expect = { status = 201, headers = [["content-type", "application/json"]], body = { json = '{"id":"{{?id}}","title":"Hello, World!","slug":"hello-world"}' } }
+
+[[step]]
+expect_commits = [{ tables = ["note"], label = "commit" }]
+
+# The commit comes first, then the response.
+[[step]]
+expect_order = ["commit", "created"]
+
+[[step]]
+expect_table = { table = "note", rows = [{ title = "Hello, World!", slug = "hello-world", created_at = "2026-03-01 09:00:00+00", archived_at = { null = true } }] }
+
+[[step]]
+request = { target = "/notes/{{id}}" }
+expect = { status = 200, body = { json = '{"id":"{{id}}","title":"Hello, World!","slug":"hello-world"}' } }
+
+[[step]]
+concurrent = [{ target = "/notes/{{id}}" }, { target = "/notes/missing" }]
+expect_any_order = [
+  { status = 404, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } },
+  { status = 200 },
+]
+
+[[step]]
+call = "count_notes"
+returns = { json = "1" }

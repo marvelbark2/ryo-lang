@@ -1,0 +1,36 @@
+# A vectors case: calls of the program's functions, each with its expected
+# outcome. A returned value is compared as the body a route returning it
+# would send (§13.1): here a `str`, encoded as a JSON string (§24.3).
+kind = "vectors"
+title = "str.slug() through a function's result"
+rules = ["R-26.4-T1-8", "R-24.3-T1-5", "R-24.3-T1-15", "R-13.6-T2-4"]
+
+[vectors]
+subject = "slug_of"
+
+[[vector]]
+name = "words"
+input = { text = "Hello, World!" }
+returns = { json = '"hello-world"' }
+
+[[vector]]
+name = "letters outside ASCII are separators"
+input = { text = "Crème brûlée" }
+returns = { json = '"cr-me-br-l-e"' }
+
+[[vector]]
+name = "no dash at either end"
+input = { text = "  --Rust 2024--  " }
+returns = { json = '"rust-2024"' }
+
+[[vector]]
+name = "agrees with the version written by hand"
+input = { text = "A  B" }
+agrees_with = "slug_by_hand"
+
+[[vector]]
+name = "nothing to keep"
+call = "required_slug"
+input = { text = "¿?" }
+throws = "BadRequest"
+error = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,"detail":"no letters or digits"}' }

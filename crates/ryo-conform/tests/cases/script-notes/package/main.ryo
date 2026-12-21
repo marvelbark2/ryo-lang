@@ -1,0 +1,18 @@
+table Note {
+  title: str(1..200)
+  slug: str
+  archived_at: time?
+  created_at: time = now()
+}
+
+post "/notes" (input: Note.{ title }) with { public: true } {
+  created(Note.insert({ title: input.title, slug: input.title.slug() }).{ id, title, slug })
+}
+
+get "/notes/{note}" (note: Note) with { public: true } {
+  note.{ id, title, slug }
+}
+
+pub fn count_notes() -> int {
+  Note.count()
+}

@@ -1,0 +1,14 @@
+pub fn slug_of(title: str) -> str {
+  title.slug()
+}
+
+// Equal to slug_of for input with no separator at either end.
+pub fn slug_by_hand(title: str) -> str {
+  title.lower().replace_all(re"[^a-z0-9]+", "-")
+}
+
+pub fn required_slug(title: str) -> str {
+  let s = title.slug()
+  if s.is_empty() { throw BadRequest("no letters or digits") }
+  s
+}

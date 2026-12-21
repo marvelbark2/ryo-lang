@@ -1,0 +1,11 @@
+pub fn slug_of(title: str) -> str {
+  title.slug()
+}
+
+test "slug_of joins words with one dash" {
+  expect_eq(slug_of("Hello, World!"), "hello-world")
+}
+
+test "slug_of treats letters outside ASCII as separators" {
+  expect_eq(slug_of("Crème brûlée"), "cr-me-br-l-e")
+}
