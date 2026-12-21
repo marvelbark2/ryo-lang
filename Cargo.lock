@@ -2082,6 +2082,12 @@ dependencies = [
 [[package]]
 name = "ryo-pg"
 version = "0.2.0-dev"
+dependencies = [
+ "bytes",
+ "postgres-protocol",
+ "tokio",
+ "tokio-postgres",
+]
 
 [[package]]
 name = "ryo-rt"

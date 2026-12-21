@@ -10,4 +10,17 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# The contract (`api`, task T-PG-01) depends on nothing in the workspace and
+# on no third-party crate: its public types are std only. The connection
+# loop of T-PG-02 adds `postgres-protocol` here (decision of spike SP-2, in
+# the crate documentation).
 [dependencies]
+
+# The spike SP-2 and the contract's live tests (`tests/sp2/`) talk to a real
+# server: `tokio-postgres` for one side of the comparison and to parse the
+# database URL, `postgres-protocol` for the other.
+[dev-dependencies]
+bytes = { workspace = true }
+postgres-protocol = { workspace = true }
+tokio = { workspace = true }
+tokio-postgres = { workspace = true }
