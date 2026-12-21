@@ -1,6 +1,7 @@
 //! The native functions of §26, the signature manifest and the prelude written in Ryo.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 pub mod bind;
 pub mod block;

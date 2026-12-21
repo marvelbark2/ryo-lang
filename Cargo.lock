@@ -2095,6 +2095,9 @@ dependencies = [
 name = "ryo-std"
 version = "0.2.0-dev"
 dependencies = [
+ "proptest",
+ "rustc-hash",
+ "ryo-base",
  "ryo-rt",
 ]
 

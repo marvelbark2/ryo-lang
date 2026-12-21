@@ -11,4 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ryo-base = { workspace = true }
 ryo-rt = { workspace = true }
+rustc-hash = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
