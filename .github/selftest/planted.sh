@@ -20,11 +20,14 @@
 #           of ch. 4.5) turns the unsafe-audit job red, naming the planted file
 #   4b      control: the same block in each of ryo-rt, ryo-vm, ryo-jit and
 #           ryo-http, where ch. 4.5 permits it, leaves unsafe-audit green
-#   5-red   on the unplanted copy, whose tests open no database connection,
-#           the postgres job is red although every test passed
-#   5-green the same copy plus one planted test that opens one connection to
-#           the ryo_ci_ database the job hands out turns the postgres job
-#           green, and the job drops that database afterwards
+#   5-red   on the unplanted copy with its database tests withheld (the
+#           `needs_database` modules renamed, so the job's filter selects
+#           none of them; withhold-database-tests.sh), the postgres job is
+#           red although no test failed, because no test opened a connection
+#   5-green the same withheld copy plus one planted database test (ignored,
+#           under `needs_database::`, decision D-33) that opens one
+#           connection to the ryo_ci_ database the job hands out turns the
+#           postgres job green, and the job drops that database afterwards
 #
 # A red counts only when the same job was green on the unplanted copy and the
 # log shows the planted defect, so a job that is red for another reason (for
@@ -71,6 +74,8 @@ set -euo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 FIXTURES="$SELF_DIR/fixtures"
+# shellcheck source=SCRIPTDIR/withhold-database-tests.sh
+. "$SELF_DIR/withhold-database-tests.sh"
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -457,6 +462,10 @@ fi
 
 RED_OK=0
 if [ "$PG_OK" = 1 ]; then
+  # The other clean-copy jobs have run: withholding changes only what the
+  # postgres job selects.
+  withhold_database_tests "$COPY" || die "could not withhold the copy's database tests"
+  say "    withheld the database tests of $WITHHELD_FILES source file(s) of the copy"
   before=$(pg_ci_dbs)
   run_job clean postgres
   check_leftovers "$LOG" "$before"
@@ -466,12 +475,13 @@ if [ "$PG_OK" = 1 ]; then
   if [ -n "$LEFTOVER" ]; then
     record FAIL 5-red "the postgres job left its database behind:$LEFTOVER (dropped now)" "$LOG"
   elif [ "$RC" -eq 0 ]; then
-    record FAIL 5-red "the postgres job is green although no test of the unplanted copy opens a connection" "$LOG"
-  elif [ "$CLEAN_TEST" != 1 ] || [ -n "$err" ] || [ "$ok" -eq 0 ] || [ "$bad" -ne 0 ]; then
+    record FAIL 5-red "the postgres job is green although the copy's database tests were withheld and no test opens a connection" "$LOG"
+  elif [ "$CLEAN_TEST" != 1 ] || [ -n "$err" ] || [ "$ok" -eq 0 ] || [ "$bad" -ne 0 ] ||
+    ! grep -q 'no test opened a connection to the CI database' "$LOG"; then
     record FAIL 5-red "the postgres job is red (exit $RC), but not for want of a connection: $(describe_red "$LOG" "$RC")" "$LOG"
   else
     RED_OK=1
-    record PASS 5-red "the postgres job is red (exit $RC) although all $(passed_total "$LOG") tests passed, as no test opened a connection; gate: $(tail -n 1 "$LOG")"
+    record PASS 5-red "the postgres job is red (exit $RC) with the database tests withheld: no test failed ($(passed_total "$LOG") ran) and none opened a connection; gate: $(tail -n 1 "$LOG")"
   fi
 else
   record FAIL 5-red "not run: PostgreSQL is not reachable through the libpq settings"
@@ -554,9 +564,11 @@ fi
 
 # ── scenario: a planted database test (proof 5-green) ───────────────────────
 
-say "scenario pg-connect: the unplanted copy plus crates/ryo-deps/tests/selftest_planted_pg_connect.rs"
+say "scenario pg-connect: the unplanted copy, its database tests withheld, plus crates/ryo-deps/tests/selftest_planted_pg_connect.rs"
 if [ "$PG_OK" = 1 ]; then
   make_copy
+  # Withheld first, so that the planted test is the only one the job selects.
+  withhold_database_tests "$COPY" || die "could not withhold the copy's database tests"
   mkdir -p "$COPY/crates/ryo-deps/tests"
   cp "$FIXTURES/selftest_planted_pg_connect.rs" "$COPY/crates/ryo-deps/tests/selftest_planted_pg_connect.rs"
   MARK="$WORK/pg-mark.txt"
@@ -566,7 +578,7 @@ if [ "$PG_OK" = 1 ]; then
   db=""
   if [ -f "$MARK" ]; then db=$(tr -cd 'A-Za-z0-9_' <"$MARK"); fi
   check_leftovers "$LOG" "$before" "$db"
-  ran=$(count '^test selftest_planted_pg_connect \.\.\. ok$' "$LOG")
+  ran=$(count '^test needs_database::selftest_planted_pg_connect \.\.\. ok$' "$LOG")
   if [ -n "$LEFTOVER" ]; then
     record FAIL 5-green "the postgres job left its database behind:$LEFTOVER (dropped now)" "$LOG"
   elif [ "$RC" -ne 0 ]; then

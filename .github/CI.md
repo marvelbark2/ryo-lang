@@ -41,8 +41,8 @@ green without it. Neither writes to the repository.
 
 | Script | Proves |
 |---|---|
-| `.github/selftest/planted.sh <repo-root>` | the clean copy passes test, layering and unsafe-audit; a planted failing test, the illegal edges `ryo-rt -> ryo-syntax` and `ryo-http -> ryo-rt`, and `unsafe` in `ryo-syntax` turn them red (and `unsafe` in the four crates of plan ch. 4.5 does not); the postgres job is red when no test connects and green when one test connects to its database, which it then drops |
-| `.github/scripts/gate-selftest.sh <repo-root>` | fmt, clippy, the mode matrix (a `case.toml` with no runner turns it red), the secret scan (a planted key is found outside `legacy/` and inside it, and the one allow-listed value hides no other secret in its file), and a postgres job whose test connects to another database (red) |
+| `.github/selftest/planted.sh <repo-root>` | the clean copy passes test, layering and unsafe-audit; a planted failing test, the illegal edges `ryo-rt -> ryo-syntax` and `ryo-http -> ryo-rt`, and `unsafe` in `ryo-syntax` turn them red (and `unsafe` in the four crates of plan ch. 4.5 does not); with the copy's database tests withheld (`withhold-database-tests.sh` renames their `needs_database` modules), the postgres job is red when no test connects and green when one planted database test connects to its database, which it then drops |
+| `.github/scripts/gate-selftest.sh <repo-root>` | fmt, clippy, the mode matrix (a `case.toml` with no runner turns it red), the secret scan (a planted key is found outside `legacy/` and inside it, and the one allow-listed value hides no other secret in its file), and a postgres job whose only selected test connects to another database (red) |
 
 With `CARGO_TARGET_DIR` set (a shared target directory), both scripts build
 the copies' workspace crates with a profile override written above the copies
@@ -62,9 +62,9 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
   authority; it was replaced by a self-signed pair made for the sample alone,
   which gets a narrow allowlist entry (that path and the `private-key` rule
   only). The old key stays in the history and is treated as exposed.
-- **postgres** is red until T-PG-02 adds the first test that opens a database
-  connection: the job fails when no test connected to its database. That is
-  the point of the job.
+- **postgres** runs the database tests of `ryo-pg` (T-PG-01, the SP-2
+  spike's live tests). It fails when no test connected to its database: that
+  is the point of the job.
 - **deny** and **audit** report RustSec advisories against both lock files.
   Licences, bans (path dependencies of the unpublished workspace crates are
   allowed) and sources are clean. The advisories are resolved by updating the
@@ -77,11 +77,13 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
   `unsafe` code, and fails once it does. (The check for `unsafe` skips
   whole-line comments and counts every other occurrence of the word, so it
   can only err towards failing.)
-- **nightly long** runs every `#[ignore]`d test except one, skipped by name:
-  `real_specification` in `xtask/tests/spec_rules.rs` (T-G-03) needs
-  `RYO_SPEC`, the path of the specification, which is untracked (owner
-  decision OD-1), so CI cannot set it. `gate.sh long` says so in its log
-  whenever `RYO_SPEC` is unset; locally, set it to run the test.
+- **nightly long** runs every `#[ignore]`d test except the database tests
+  (every `needs_database::` test, which the postgres job runs on each push)
+  and one test skipped by name: `real_specification` in
+  `xtask/tests/spec_rules.rs` (T-G-03) needs `RYO_SPEC`, the path of the
+  specification, which is untracked (owner decision OD-1), so CI cannot set
+  it. `gate.sh long` says so in its log whenever `RYO_SPEC` is unset; locally,
+  set it to run the test.
 - Two guards are proved by local runs only, not by a self-test scenario CI
   repeats: Miri failing when `ryo-rt` contains `unsafe` but no test ran under
   Miri, and the release-profile job failing when the budget test ran no test.
@@ -125,8 +127,30 @@ artefact. Two things that the plan asks of benchmarks are not implemented:
 The postgres job creates a fresh database `ryo_ci_<random>` and gives its URL
 to the tests in `RYO_TEST_DATABASE_URL` only. After the tests it reads the
 server's count of client sessions opened to that database
-(`pg_stat_database.sessions`) and fails if the count did not rise. A test that
-needs PostgreSQL reads `RYO_TEST_DATABASE_URL`; the test job runs without it.
+(`pg_stat_database.sessions`) and fails if the count did not rise.
+
+A database test (decision D-33):
+
+- is `#[ignore = "needs PostgreSQL: <why>"]`, so the test job, which has no
+  database, never runs it;
+- sits under a module named `needs_database` (for example
+  `mod needs_database { mod live; }`), so that its path contains
+  `needs_database::`. The postgres job runs exactly these tests with
+  `cargo test --workspace -- --ignored needs_database::`, and nightly long
+  skips them;
+- reads `RYO_TEST_DATABASE_URL` and fails loudly, naming the variable, when it
+  is unset, so a run that forgot the database is red, not quietly empty;
+- may create tables and enum types in the database it is given, and must not
+  rely on other tests' objects: names carry a per-process suffix, and the
+  database is dropped after the job.
+
+Locally, against the PostgreSQL of the development machine:
+
+```bash
+psql -h /tmp -d postgres -c 'CREATE DATABASE ryo_dev_tests'
+RYO_TEST_DATABASE_URL='postgresql:///ryo_dev_tests?host=/tmp' cargo test --workspace -- --ignored needs_database::
+psql -h /tmp -d postgres -c 'DROP DATABASE ryo_dev_tests WITH (FORCE)'
+```
 
 ## The jobs of the 0.1 `ci.yml`, and where they went
 

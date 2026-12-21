@@ -58,6 +58,8 @@
 # shellcheck disable=SC2016
 
 set -euo pipefail
+# shellcheck source=SCRIPTDIR/../selftest/withhold-database-tests.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../selftest/withhold-database-tests.sh"
 
 usage() {
   sed -n '2,/^#   planted-secret-legacy/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -459,19 +461,29 @@ run_scenario() {
       # job is red for want of a connection to its own database, a message it
       # prints only after every test passed. planted.sh proves the other two
       # sides: red with no connection, green with one to the job's database.
+      # The copy's own database tests are withheld first (they would connect
+      # to the job's database), and the planted test follows the convention
+      # for database tests (decision D-33), so the job selects it alone.
       copy "$s" && d=$D
+      withhold_database_tests "$d" || {
+        record "$s" postgres fail "WRONG (could not withhold the copy's database tests)"
+        return 0
+      }
       plant_rust_test "$d" ryo-pg gate_selftest_pg \
-        '#[test]
-fn gate_selftest_planted_pg_elsewhere() {
-    let db = std::env::var("RYO_CI_ADMIN_DB").unwrap_or_else(|_| "postgres".to_string());
-    let ok = std::process::Command::new("psql")
-        .args(["-X", "-At", "-c", "SELECT 1", "-d", &db])
-        .status()
-        .expect("psql runs")
-        .success();
-    assert!(ok, "psql could not connect to the administration database");
+        'mod needs_database {
+    #[test]
+    #[ignore = "needs PostgreSQL: planted by the gate self-test"]
+    fn gate_selftest_planted_pg_elsewhere() {
+        let db = std::env::var("RYO_CI_ADMIN_DB").unwrap_or_else(|_| "postgres".to_string());
+        let ok = std::process::Command::new("psql")
+            .args(["-X", "-At", "-c", "SELECT 1", "-d", &db])
+            .status()
+            .expect("psql runs")
+            .success();
+        assert!(ok, "psql could not connect to the administration database");
+    }
 }'
-      check "$s" "$d" postgres fail '^test gate_selftest_planted_pg_elsewhere \.\.\. ok$' \
+      check "$s" "$d" postgres fail '^test needs_database::gate_selftest_planted_pg_elsewhere \.\.\. ok$' \
         'no test opened a connection to the CI database'
       record_test_units "$d"
       ;;

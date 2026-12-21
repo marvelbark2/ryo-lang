@@ -503,7 +503,11 @@ job_postgres() {
   # never appears in the log.
   export "$DB_URL_VAR=$url"
   say "$DB_URL_VAR=$shown"
-  if cargo_test_reported "postgres tests" cargo test --workspace --locked --no-fail-fast; then
+  # The database tests are the #[ignore]d tests under a `needs_database::`
+  # module (decision D-33, .github/CI.md); the test job, which has no
+  # database, runs everything else.
+  if cargo_test_reported "postgres tests (the #[ignore]d needs_database:: tests)" \
+    cargo test --workspace --locked --no-fail-fast -- --ignored needs_database::; then
     status=0
   else
     status=$?
@@ -529,7 +533,7 @@ job_postgres() {
     die "the test suite failed against PostgreSQL (cargo exit status $status)"
   fi
   if [ "$opened" -le 0 ]; then
-    die "no test opened a connection to the CI database (read from \$$DB_URL_VAR), so this job proved nothing about PostgreSQL. Expected until T-PG-02 adds the first database test."
+    die "no test opened a connection to the CI database (read from \$$DB_URL_VAR), so this job proved nothing about PostgreSQL. A database test is #[ignore]d, lives under a needs_database:: module and reads \$$DB_URL_VAR (.github/CI.md)."
   fi
 }
 
@@ -593,9 +597,15 @@ job_long() {
     note "long: skipping xtask's real_specification: RYO_SPEC is unset (the specification is not in the repository, OD-1)"
     skip=(--skip real_specification)
   fi
+  # Database tests are #[ignore]d and live under a `needs_database::` module
+  # (decision D-33, .github/CI.md). They need the database that only the
+  # postgres job hands out, and run there on every push; here they would fail
+  # for want of RYO_TEST_DATABASE_URL.
+  note "long: skipping the needs_database:: tests: the postgres job runs them against its own database"
+  skip+=(--skip needs_database::)
   PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000} \
     cargo_test_reported "long (PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000}, including #[ignore]d tests)" \
-    cargo test --workspace --locked --no-fail-fast -- --include-ignored ${skip[@]+"${skip[@]}"}
+    cargo test --workspace --locked --no-fail-fast -- --include-ignored "${skip[@]}"
 }
 
 job_bench() {
