@@ -25,6 +25,9 @@
 #   modes [MODE...]  the mode matrix over vm, vm-shadow, jit, built
 #   postgres         the test suite against a fresh PostgreSQL database; red
 #                    unless a test opened a connection to that database
+#   h2spec           ryo-http's HTTP/2 conformance test against the h2spec
+#                    binary named by H2SPEC (gate.yml builds it from a pinned
+#                    commit); red unless that test ran and passed
 #   all              fmt clippy test release-profile layering unsafe-audit deny
 #                    audit secrets modes, one after another (not miri, not
 #                    postgres)
@@ -49,6 +52,8 @@
 #                        (default: postgres); never the database tests use
 #   FUZZ_SECONDS         per-target fuzzing time (default: 600)
 #   LONG_PROPTEST_CASES  PROPTEST_CASES for the long job (default: 10000)
+#   H2SPEC               the h2spec binary for the h2spec job (required there;
+#                        when unset, the long job skips that one test)
 #   BENCH_OUT            directory for benchmark results (default: a new
 #                        temporary directory, printed at the end)
 #   GITHUB_STEP_SUMMARY  when set (in CI), each job appends its result there
@@ -556,6 +561,19 @@ fuzz_targets() {
   done
 }
 
+# ryo-http's HTTP/2 conformance test (T-HT-03; decision D-37(6)). The test is
+# #[ignore]d and needs the h2spec binary named by H2SPEC; gate.yml builds that
+# binary from a pinned commit, checked by the Go checksum database. A run in
+# which the test did not run checked nothing, so that is a failure.
+job_h2spec() {
+  [ -n "${H2SPEC:-}" ] || die "H2SPEC must name the h2spec binary (the h2spec job of gate.yml builds it from a pinned commit). The job did not run; this is a failure, never a pass."
+  [ -x "$H2SPEC" ] || die "H2SPEC=$H2SPEC is not an executable file"
+  cargo_test_reported "h2spec (ryo-http)" \
+    cargo test -p ryo-http --locked --test h2spec -- --ignored --nocapture
+  [ "$TEST_PASSED" -gt 0 ] || die "h2spec: no test ran, so nothing was checked"
+  note "h2spec: ryo-http's HTTP/2 drivers pass h2spec"
+}
+
 job_fuzz_list() {
   local list count json
   list=$(fuzz_targets)
@@ -603,6 +621,12 @@ job_long() {
   # for want of RYO_TEST_DATABASE_URL.
   note "long: skipping the needs_database:: tests: the postgres job runs them against its own database"
   skip+=(--skip needs_database::)
+  if [ -z "${H2SPEC:-}" ]; then
+    # ryo-http's h2spec test needs the h2spec binary, which only the h2spec
+    # job of gate.yml builds (decision D-37(6)); it fails loudly without it.
+    note "long: skipping ryo-http's h2spec_passes: H2SPEC is unset (the h2spec job of gate.yml runs it on every push)"
+    skip+=(--skip h2spec_passes)
+  fi
   PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000} \
     cargo_test_reported "long (PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000}, including #[ignore]d tests)" \
     cargo test --workspace --locked --no-fail-fast -- --include-ignored "${skip[@]}"
@@ -664,6 +688,7 @@ run_job() {
     miri) job_miri "$@" ;;
     modes) job_modes "$@" ;;
     postgres) job_postgres "$@" ;;
+    h2spec) job_h2spec "$@" ;;
     fuzz-list) job_fuzz_list "$@" ;;
     fuzz) job_fuzz "$@" ;;
     long) job_long "$@" ;;

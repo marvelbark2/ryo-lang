@@ -216,12 +216,37 @@ jobs:
           cache-key: pg${{ matrix.postgres }}
       - run: .github/scripts/gate.sh postgres
 
+  h2spec:
+    # ryo-http's HTTP/2 drivers against h2spec (T-HT-03, decision D-37(6)).
+    # h2spec is built here from a pinned commit of its source (tag v2.6.0);
+    # `go install` checks the module against the Go checksum database. The
+    # binary is never committed, and the gate fails if the test did not run.
+    name: HTTP/2 conformance (h2spec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      H2SPEC_COMMIT: 70ac2294010887f48b18e2d64f5cccd48421fad1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: h2spec
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Build h2spec at the pinned commit
+        run: |
+          GOBIN="$RUNNER_TEMP/h2spec-bin" go install "github.com/summerwind/h2spec/cmd/h2spec@$H2SPEC_COMMIT"
+          echo "H2SPEC=$RUNNER_TEMP/h2spec-bin/h2spec" >> "$GITHUB_ENV"
+      - run: .github/scripts/gate.sh h2spec
+
   gate:
     # One check to require in branch protection: green only if every job above
     # is green.
     name: Gate
     if: always()
-    needs: [fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes, postgres]
+    needs: [fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes, postgres, h2spec]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

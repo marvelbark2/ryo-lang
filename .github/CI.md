@@ -13,7 +13,7 @@ directory). CI leaves it unset and caches each workspace's `target/`.
 
 | Workflow | Runs | Jobs (`gate.sh` job) |
 |---|---|---|
-| `gate.yml` | every push to `main` and `ryo-1.0`, every pull request, the merge queue | fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes (matrix `vm`, `vm-shadow`, `jit`, `built`), postgres (PostgreSQL 15 and 17), and `Gate`, which is green only if all of them are |
+| `gate.yml` | every push to `main` and `ryo-1.0`, every pull request, the merge queue | fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes (matrix `vm`, `vm-shadow`, `jit`, `built`), postgres (PostgreSQL 15 and 17), h2spec, and `Gate`, which is green only if all of them are |
 | `legacy.yml` | changes under `legacy/` (and to the files it uses) | the 0.1 suite, through `.github/scripts/legacy-test.sh legacy` |
 | `release.yml` | tags `v0.1.*`; manual runs, which never publish | 0.1.x binaries, SBOM, signatures and image, built from `legacy/`; the image is pushed only after every release job succeeded, on a tag push |
 | `nightly.yml` | a daily `schedule` (see below); manually | fuzz-list and fuzz (a matrix over the targets found), long |
@@ -150,6 +150,21 @@ Locally, against the PostgreSQL of the development machine:
 psql -h /tmp -d postgres -c 'CREATE DATABASE ryo_dev_tests'
 RYO_TEST_DATABASE_URL='postgresql:///ryo_dev_tests?host=/tmp' cargo test --workspace -- --ignored needs_database::
 psql -h /tmp -d postgres -c 'DROP DATABASE ryo_dev_tests WITH (FORCE)'
+```
+
+## The h2spec job
+
+`ryo-http`'s HTTP/2 drivers must pass h2spec (task T-HT-03). The test
+`crates/ryo-http/tests/h2spec.rs` is `#[ignore]`d and reads the binary's path
+from `H2SPEC`; without it, it fails loudly rather than pass having checked
+nothing. The h2spec job builds h2spec from a pinned commit of its source
+(`go install`, checked against the Go checksum database), sets `H2SPEC` and
+runs `gate.sh h2spec`, which fails if the test did not run. Nightly long
+skips the test when `H2SPEC` is unset (decision D-37(6): the binary is built
+only in CI). To run it locally, build h2spec yourself and:
+
+```bash
+H2SPEC=/path/to/h2spec .github/scripts/gate.sh h2spec
 ```
 
 ## The jobs of the 0.1 `ci.yml`, and where they went
