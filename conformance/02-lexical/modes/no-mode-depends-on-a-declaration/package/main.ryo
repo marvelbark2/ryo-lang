@@ -1,0 +1,18 @@
+fn re(n: int) -> int { n + 1 }
+fn cron(n: int) -> int { n + 2 }
+fn sql(n: int) -> int { n + 3 }
+fn sh(n: int) -> int { n + 4 }
+fn em(n: int) -> int { n + 5 }
+
+test "a call is a call" {
+  expect_eq([re(0), cron(0), sql(0), sh(0), em(0)], [1, 2, 3, 4, 5])
+}
+
+test "a tag directly before a quote is a tag" {
+  expect("2024".matches(re"[0-9]{4}"))
+}
+
+test "an element is an element" {
+  let small = 1
+  expect_eq(render(<small>{small}<em>{em(1)}</em></small>), "<small>1<em>6</em></small>")
+}

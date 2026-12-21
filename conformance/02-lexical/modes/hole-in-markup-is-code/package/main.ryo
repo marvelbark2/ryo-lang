@@ -1,0 +1,9 @@
+fn open() -> bool { true }
+
+pub fn record() -> html { <p>{ { n: 7 }.n }!</p> }
+
+pub fn branches() -> html { <p>{if open() { <b>{"}"}</b> } else { <i>shut</i> }}!</p> }
+
+pub fn loop() -> html { <ul>{for n in [1, 2] { <li>{n}</li> }}</ul> }
+
+pub fn attribute() -> html { <p title={ { n: "a}b" }.n } id="p">x</p> }

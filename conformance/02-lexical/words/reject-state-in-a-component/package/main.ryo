@@ -1,0 +1,4 @@
+fn Counter() -> html {
+  state count = 0
+  <p>none</p>
+}

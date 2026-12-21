@@ -1,0 +1,17 @@
+fn zeros(xs: [str]) -> [int] { xs.map(_ => 0) }
+fn size(xs: [str]) -> int { xs.fold(0) { n, _ => n + 1 } }
+fn amount(n: int) -> str { match n { 0 => "none", _ => "some" } }
+
+fn small(n: int) -> int {
+  if n > 2 { throw NotFound("a small number") }
+  n
+}
+
+fn small_or_zero(n: int) -> int { small(n) catch _ => 0 }
+
+test "it stands for a value that is not used" {
+  expect_eq(zeros(["a", "b"]), [0, 0])
+  expect_eq(size(["a", "b"]), 2)
+  expect_eq(amount(0) + amount(9), "nonesome")
+  expect_eq(small_or_zero(2) + small_or_zero(3), 2)
+}

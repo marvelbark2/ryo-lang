@@ -1,0 +1,5 @@
+get "/v1.0/~team/a-b_c" with { public: true } { 1 }
+
+get "/café/menu" with { public: true } { 2 }
+
+get "/a=1;b,c/$x/@me/let" with { public: true } { 3 }

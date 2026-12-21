@@ -1,0 +1,8 @@
+fn resized(name: str, sizes: [str]) -> Sh { sh"convert {name} {sizes} \"out.png\" --as=\{x\}" }
+
+fn over_lines(name: str) -> Sh {
+  sh"
+    convert {name}.png
+      -resize {"{10 * 2}x{10}"}
+  "
+}

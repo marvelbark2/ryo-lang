@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "inside a string, words, operators, comments and markup are characters"
+rules = ["R-2.2-T1-2", "R-2.2-T1-1"]
+
+[[vector]]
+name = "content is text"
+call = "code_in_a_string"
+returns = { json = "\"let x = 1; // <b>y</b> 'z' 5sec camelCase $\"" }
+
+[[vector]]
+name = "code goes on right after the closing quote"
+call = "tokens_beside_strings"
+returns = { json = '"abc"' }

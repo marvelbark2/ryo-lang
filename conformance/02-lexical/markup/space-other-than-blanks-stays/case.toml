@@ -1,0 +1,9 @@
+# U+00A0 stands before and after `one`, and U+3000 before `two`.
+kind = "vectors"
+title = "only spaces and tabs are trimmed"
+rules = ["R-2.10-5"]
+
+[[vector]]
+name = "U+00A0 and U+3000"
+call = "wide"
+returns = { html = "<p>\u00A0one\u00A0 \u3000two</p>" }

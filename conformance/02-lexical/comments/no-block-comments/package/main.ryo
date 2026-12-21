@@ -1,0 +1,10 @@
+// /* in a language with block comments, one would begin here
+fn answer() -> int { 42 }
+// */ and end here
+
+fn kept() -> str { "/* kept */" }
+
+test "the declaration between the marks exists" {
+  expect_eq(answer(), 42)
+  expect_eq(kept().len(), 10)
+}

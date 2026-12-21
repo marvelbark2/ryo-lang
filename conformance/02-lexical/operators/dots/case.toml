@@ -1,0 +1,6 @@
+kind = "accept"
+title = "one, two and three dots, and two dots with a less-than sign"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

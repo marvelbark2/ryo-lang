@@ -1,0 +1,16 @@
+pub fn spread() -> html {
+  <input
+    type="text"	name="a"
+
+    id="b"   required
+    class="c"
+  >
+}
+
+pub fn before_the_end() -> html { <p id="a" >x</p > }
+
+pub fn self_closing() -> html {
+  <p
+    id="a"
+  />
+}

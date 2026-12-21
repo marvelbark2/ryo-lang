@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "a hole in text or in an attribute ends at the brace that matches its own"
+rules = ["R-2.2-P2", "R-2.10-T1-4", "R-2.10-3"]
+
+[[vector]]
+name = "a record literal"
+call = "record"
+returns = { html = '<p>7!</p>' }
+
+[[vector]]
+name = "blocks that hold markup"
+call = "branches"
+returns = { html = '<p><b>}</b>!</p>' }
+
+[[vector]]
+name = "a loop"
+call = "loop"
+returns = { html = '<ul><li>1</li><li>2</li></ul>' }
+
+[[vector]]
+name = "in an attribute"
+call = "attribute"
+returns = { html = '<p title="a}b" id="p">x</p>' }

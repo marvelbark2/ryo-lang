@@ -1,0 +1,25 @@
+# The lines of tabs() begin with a tab, and so does the first of
+# tab_against_spaces().
+kind = "vectors"
+title = "the longest run of blanks common to all lines that are not blank is removed"
+rules = ["R-2.7-5", "R-2.7-6"]
+
+[[vector]]
+name = "the least indented line decides"
+call = "least"
+returns = { json = '"  a\nb\n    c"' }
+
+[[vector]]
+name = "a tab and spaces"
+call = "tabs"
+returns = { json = '" a\nb"' }
+
+[[vector]]
+name = "a tab is not eight spaces"
+call = "tab_against_spaces"
+returns = { json = '"\ta\n        b"' }
+
+[[vector]]
+name = "the line of the closing quote"
+call = "closing_line_does_not_count"
+returns = { json = '"a"' }

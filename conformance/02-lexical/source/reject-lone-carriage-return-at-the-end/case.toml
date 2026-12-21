@@ -1,0 +1,7 @@
+# The last byte of main.ryo is 0D.
+kind = "reject"
+title = "a carriage return that ends the file is alone"
+rules = ["R-2.1-2"]
+
+[expect]
+rejected_by = ["R-2.1-2"]

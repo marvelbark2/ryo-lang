@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an element begins in text wherever a letter follows a less-than sign"
+rules = ["R-2.10-T1-1", "R-2.10-T1-2", "R-2.10-P3"]
+
+[[vector]]
+name = "elements and a component"
+call = "nested"
+returns = { html = '<p>a<b>b<i>c</i></b><u>!</u>d<br>e</p>' }

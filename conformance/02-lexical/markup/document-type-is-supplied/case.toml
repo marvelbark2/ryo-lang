@@ -1,0 +1,11 @@
+kind = "script"
+title = "the runtime writes the document type before an html element"
+rules = ["R-2.10-P9"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { html = "<!doctype html>\n<html lang=\"en\"><head><title>Home</title></head><body><p>Hello</p></body></html>" } }
+
+[[step]]
+request = { target = "/part" }
+expect = { status = 200, body = { html = '<p>Hello</p>' } }

@@ -1,0 +1,30 @@
+# In text_on_the_first() the first line has no indentation, so none is common
+# to all lines.
+kind = "vectors"
+title = "a first line and a last line of white space alone are removed, and no others"
+rules = ["R-2.7-3", "R-2.7-4"]
+
+[[vector]]
+name = "blanks after the opening quote"
+call = "both"
+returns = { json = '"a\nb"' }
+
+[[vector]]
+name = "text after the opening quote"
+call = "text_on_the_first"
+returns = { json = '"a\n    b"' }
+
+[[vector]]
+name = "text before the closing quote"
+call = "text_on_the_last"
+returns = { json = '"a\nb"' }
+
+[[vector]]
+name = "only one blank line at each end"
+call = "more_blank_lines"
+returns = { json = '"\na\n"' }
+
+[[vector]]
+name = "no line left"
+call = "nothing_left"
+returns = { json = '""' }

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the reserved word if cannot name a var"
+rules = ["R-2.5-1"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

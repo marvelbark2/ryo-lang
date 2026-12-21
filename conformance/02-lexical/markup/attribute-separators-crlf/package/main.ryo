@@ -1,0 +1,6 @@
+pub fn field() -> html {
+  <input
+    type="text"
+    name="a"
+  >
+}

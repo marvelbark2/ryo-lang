@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "text of any script is written in strings and markup"
+rules = ["R-2.4-4", "R-2.10-T1-8", "R-2.7-T1-7"]
+
+[[vector]]
+name = "in text, an attribute and a string"
+call = "greeting"
+returns = { html = '<p title="título: 你好">Grüße, مرحبا, привет 🌍</p>' }

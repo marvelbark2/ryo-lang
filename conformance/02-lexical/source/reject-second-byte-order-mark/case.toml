@@ -1,0 +1,10 @@
+# main.ryo begins with the bytes EF BB BF twice. The second U+FEFF is source
+# text, is not white space, and begins no token of code mode, whose row in
+# §2.2 is therefore the rule named.
+kind = "reject"
+title = "only one byte order mark is ignored: a second one is no token"
+rules = ["R-2.1-1", "R-2.2-T1-1"]
+issues = ["SFI-7", "SFI-116"]
+
+[expect]
+rejected_by = ["R-2.2-T1-1"]

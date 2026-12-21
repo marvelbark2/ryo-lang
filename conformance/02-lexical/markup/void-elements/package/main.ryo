@@ -1,0 +1,5 @@
+pub fn plain() -> html { <><area><base><br><col><embed><hr><img><input><link><meta><source><track><wbr></> }
+
+pub fn slashed() -> html { <><area/><base /><br/><col /><embed/><hr /><img/><input /><link/><meta /><source/><track /><wbr/></> }
+
+pub fn between_text() -> html { <p>a<br>b<br/>c<img alt="d" width={1 + 1}>e</p> }

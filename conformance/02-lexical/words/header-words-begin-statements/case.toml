@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a header word that begins a statement of a body is an ordinary name"
+rules = ["R-2.5-2"]
+
+[expect]
+tests = "pass"

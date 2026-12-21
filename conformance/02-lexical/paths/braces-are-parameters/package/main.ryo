@@ -1,0 +1,9 @@
+get "/" with { public: true } { "root" }
+
+get "/hello/{name}" (name: str) with { public: true } { name }
+
+get "/files/{path...}" (path: str) with { public: true } { path }
+
+group "/v1/items" with { public: true } {
+  get "/{item}/parts/{part}" (item: int, part: int) { item + part }
+}

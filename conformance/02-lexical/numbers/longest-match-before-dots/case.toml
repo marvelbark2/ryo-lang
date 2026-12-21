@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a point belongs to a number only when a digit follows it"
+rules = ["R-2.6-7", "R-2.8-1"]
+
+[expect]
+tests = "pass"

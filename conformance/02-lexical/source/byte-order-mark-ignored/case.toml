@@ -1,0 +1,8 @@
+# main.ryo begins with the bytes EF BB BF, directly before the first
+# declaration.
+kind = "accept"
+title = "a file may begin with a byte order mark, which is not part of the program"
+rules = ["R-2.1-1"]
+
+[expect]
+tests = "pass"

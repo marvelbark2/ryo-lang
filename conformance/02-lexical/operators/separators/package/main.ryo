@@ -1,0 +1,10 @@
+fn kind(n:int)->str{match n{0|1=>"small",2|3|4=>"middle",_=>"large"}}
+fn sum(a:int,b:int=1)->int{let c=a;let d=b;c+d}
+
+test "each is read by itself" {
+  expect_eq(kind(1), "small");expect_eq(kind(4), "middle");expect_eq(kind(5), "large")
+  expect_eq(sum(a:1,b:2), 3)
+  expect_eq(sum(4), 5)
+  let sizes=["a":1,"b":2]
+  expect_eq(sizes["b"], 2)
+}

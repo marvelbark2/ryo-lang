@@ -1,0 +1,3 @@
+pub fn address() -> str { "https://ryo.test//a" }
+
+pub fn raw_address() -> str { 'https://ryo.test/// a' }

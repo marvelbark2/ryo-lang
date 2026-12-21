@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "inside pre and textarea a run is kept exactly, in nested elements and beside holes too"
+rules = ["R-2.10-P6", "R-2.10-P5"]
+
+[[vector]]
+name = "pre"
+call = "code"
+returns = { html = "<pre>\n  a\n    b <b>\n  c </b>\n\n  1\n</pre>" }
+
+[[vector]]
+name = "textarea"
+call = "area"
+returns = { html = "<textarea name=\"t\">\n a\n\n  b </textarea>" }
+
+[[vector]]
+name = "the rule holds again after the end tag"
+call = "afterwards"
+returns = { html = "<div><pre> a\n b </pre>c d</div>" }

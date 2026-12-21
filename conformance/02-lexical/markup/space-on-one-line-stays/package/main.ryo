@@ -1,0 +1,3 @@
+pub fn spaces() -> html { <p>  a   b <b> c </b>  <i>d</i> </p> }
+
+pub fn only_spaces() -> html { <p>   </p> }

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a backslash is no character of a path, so a path has no escapes"
+rules = ["R-2.7-P7"]
+
+[expect]
+rejected_by = ["R-2.7-P7"]

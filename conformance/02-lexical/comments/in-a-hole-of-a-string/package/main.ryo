@@ -1,0 +1,4 @@
+pub fn commented() -> str {
+  "a{1 + // not the end: } "
+    2}b"
+}

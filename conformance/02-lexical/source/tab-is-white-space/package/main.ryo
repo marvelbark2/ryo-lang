@@ -1,0 +1,8 @@
+fn	total(a:	int,	b: int)	->	int	{
+	let	sum	=	a	+	b
+	 	sum
+}
+
+test "tabs between tokens" {
+	expect_eq(total(20,	22),	42)
+}

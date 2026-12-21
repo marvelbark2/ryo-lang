@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a backslash at the end of a line continues nothing"
+rules = ["R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

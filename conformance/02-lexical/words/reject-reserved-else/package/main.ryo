@@ -1,0 +1,4 @@
+fn answer() -> int {
+  let else = 1
+  42
+}

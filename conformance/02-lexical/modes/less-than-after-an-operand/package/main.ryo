@@ -1,0 +1,14 @@
+fn below(a: int, p: int) -> bool { a <p }
+fn between(a: int, b: int, i: int) -> bool { a <b&&b <i }
+fn shorter(xs: [int], b: int) -> bool { xs.len() <b }
+fn first_below(xs: [int], b: int) -> bool { xs[0] <b }
+fn sum_below(a: int, b: int) -> bool { (a + 1) <b }
+
+test "each is a comparison" {
+  expect(below(1, 2))
+  expect(!below(2, 2))
+  expect(between(1, 2, 3))
+  expect(shorter([7], 2))
+  expect(!first_below([7], 2))
+  expect(!sum_below(1, 2))
+}

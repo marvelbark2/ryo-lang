@@ -1,0 +1,6 @@
+let name = "Ann <3"
+let none: str? = null
+
+pub fn values() -> html { <p>{name}{1}{ 2.50 }{none}{<b>x</b>}{["a", "b"]}</p> }
+
+pub fn beside_text() -> html { <p>a {1} b{2}c</p> }

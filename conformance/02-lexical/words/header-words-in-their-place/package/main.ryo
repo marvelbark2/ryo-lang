@@ -1,0 +1,34 @@
+use shared.{ Tag }
+
+pub type Point { x: int, y: int }
+private type Hidden { note: str }
+enum Level { low, high }
+error Missing(what: str) -> 404
+table Note { body: str }
+type NoteAdded { note: id<Note> }
+
+context tone: str { "plain" }
+
+job tidy() with { retries: 1 } { log.info("tidy") }
+
+on NoteAdded (e) { log.info("added {e.note}") }
+
+client rates with { base: "https://rates.example", timeout: 5s } {
+  fn latest(code: str) -> str = get "/latest/{code}"
+  fn store(input: Point) = put "/points"
+}
+
+fn tagged(hidden: Hidden) -> Tag { Tag(label: hidden.note) }
+
+group "/notes" with { public: true } {
+  get "/" { Note.{ id, body } }
+  post "/" (input: Note.{ body }) { created(Note.insert(input).{ id }) }
+  put "/{note}" (note: Note, input: Note.{ body }) { note.update(input).{ id, body } }
+  patch "/{note}" (note: Note, input: Note.{ body? }) { note.update(input).{ id, body } }
+  delete "/{note}" (note: Note) { note.delete() }
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}
+
+test "a declaration of the last kind" {
+  expect_eq(Level.low, Level.low)
+}

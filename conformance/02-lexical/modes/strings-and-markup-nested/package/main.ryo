@@ -1,0 +1,5 @@
+fn shown(h: html) -> int { render(h).len() }
+
+pub fn nested() -> html {
+  <p title="t{shown(<b class="c{1 + 1}">{"x{2 + 3}y"}</b>)}u">a{"b{shown(<i>{"}"}</i>)}c"}d // e</p>
+}

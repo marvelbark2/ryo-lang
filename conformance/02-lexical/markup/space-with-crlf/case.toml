@@ -1,0 +1,9 @@
+# Every line of main.ryo ends with U+000D U+000A.
+kind = "vectors"
+title = "a carriage return and a line feed end a line of text"
+rules = ["R-2.10-4", "R-2.1-2"]
+
+[[vector]]
+name = "two lines"
+call = "joined"
+returns = { html = '<p>one two</p>' }

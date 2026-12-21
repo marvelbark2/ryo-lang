@@ -1,0 +1,8 @@
+# The raw text ends before </script; the end tag read there is called scripts.
+kind = "reject"
+title = "raw text ends at the letters of its end tag even when the name goes on"
+rules = ["R-2.10-P7", "R-3.7-2"]
+issues = ["SFI-103"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

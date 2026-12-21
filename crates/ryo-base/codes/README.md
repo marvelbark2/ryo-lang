@@ -44,10 +44,10 @@ title = "invalid UTF-8 in a source file"
 |---|---|---|
 | `SRC` | `base.toml` | Source text as loaded by `ryo-base`: invalid UTF-8 (§2.1(1)), a file longer than the implementation's limit (§1.4) |
 | `CFG` | `cfg.toml` | `ryo.toml` as read by `ryo_driver::config` (§25.2, §25.5): the file as a whole, invalid and missing values by row of §25.2's table, readings of open points (T-TL-02; startup failures of §25.3 in T-TL-06) |
+| `LEX` | `lex.toml` | Lexical structure as read by `ryo_syntax::lex` (§2.1 to §2.8, §2.10): what the characters alone decide (T-FE-02) |
 
-Letters proposed for later areas, not yet registered: `LEX` lexical
-structure, `PAR` grammar, `NAM` names and visibility, `TYP` types, `EFF`
-effects and error sets.
+Letters proposed for later areas, not yet registered: `PAR` grammar, `NAM`
+names and visibility, `TYP` types, `EFF` effects and error sets.
 
 A task that adds `codes/<area>.toml` does not edit this README: it names the
 area's letters and file in its report, and the integrator adds the row to the

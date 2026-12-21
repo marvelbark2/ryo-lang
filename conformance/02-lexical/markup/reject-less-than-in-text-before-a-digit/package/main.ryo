@@ -1,0 +1,1 @@
+fn page() -> html { <p>I <3 it</p> }

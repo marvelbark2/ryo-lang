@@ -1,0 +1,3 @@
+pub fn plain() -> str { 'a\n{b} "c" \u{41} // d \' }
+
+pub fn empty() -> str { '' }

@@ -1,0 +1,10 @@
+fn negated(xs:[int])->[int]{xs.map(x=>-x)}
+fn kept(xs:[int], test:(int)->bool)->[int]{xs.filter(test)}
+
+test "an arrow is not a comparison" {
+  expect_eq(negated([1, -2]), [-1, 2])
+  expect_eq(kept([1, 2, 3], x=>x>=2), [2, 3])
+  expect_eq(kept([1, 2, 3], x=>x<=2), [1, 2])
+  expect_eq(kept([1, 2, 3], x=>x==2), [2])
+  expect_eq(kept([1, 2, 3], (x)=>!(x==2)), [1, 3])
+}

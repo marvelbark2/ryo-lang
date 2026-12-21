@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a closing brace outside a hole is a character"
+rules = ["R-2.7-T1-6"]
+
+[[vector]]
+name = "alone"
+call = "alone"
+returns = { json = '"a } b"' }
+
+[[vector]]
+name = "after a hole"
+call = "after_a_hole"
+returns = { json = '"1} }}"' }

@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "the body of a style element is written out as it stands"
+rules = ["R-2.10-P7"]
+
+[[vector]]
+name = "between text and a hole"
+call = "rules"
+returns = { html = '<p>a<style>p > b { color: red } /* <i> & "x" */</style>1</p>' }

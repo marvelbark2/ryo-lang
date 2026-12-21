@@ -1,0 +1,6 @@
+kind = "reject"
+title = "cached cannot stand after pub either"
+rules = ["R-2.5-P2"]
+
+[expect]
+rejected_by = ["R-2.5-P2"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the three units of a SIZE, which is an int"
+rules = ["R-2.6-5", "G-SIZE"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,42 @@
+type Point {
+  /// across
+  x: int
+  /// up
+  y: int
+}
+
+enum Side {
+  /// the near one
+  left,
+  /// the far one
+  right
+}
+
+fn total(xs: [int]) -> int {
+  /// the running sum
+  var sum = 0
+  for x in xs {
+    sum += x /// one more
+    /// and on
+  }
+  sum
+  /// the result
+}
+
+group "/points" with { public: true } {
+  /// a member of a group is no declaration of the file
+  get "/count" { 2 }
+}
+
+test "the comments change nothing" {
+  let xs = [
+    1, /// the first
+    /// the second
+    2
+  ]
+  expect_eq(total(xs), 3)
+  expect_eq(Point(x: 1, y: 2).y, 2)
+  expect_eq(Side.cases().len(), 2)
+}
+
+/// the end of the file

@@ -1,0 +1,7 @@
+# The byte 0D stands between `=` and `42`.
+kind = "reject"
+title = "a carriage return that no line feed follows is an error between tokens"
+rules = ["R-2.1-2"]
+
+[expect]
+rejected_by = ["R-2.1-2"]

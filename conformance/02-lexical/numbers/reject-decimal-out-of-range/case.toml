@@ -1,0 +1,7 @@
+# The largest decimal ends in 727 (§6.5(1)).
+kind = "reject"
+title = "a DECIMAL just above the largest decimal is an error"
+rules = ["R-2.6-2"]
+
+[expect]
+rejected_by = ["R-2.6-2"]

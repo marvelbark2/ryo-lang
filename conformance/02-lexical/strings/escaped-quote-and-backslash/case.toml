@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "an escaped quote does not end the string, and an escaped backslash escapes nothing"
+rules = ["R-2.7-T1-3"]
+
+[[vector]]
+name = "quotes"
+call = "quotes"
+returns = { json = '"say \"hi\""' }
+
+[[vector]]
+name = "backslashes"
+call = "backslashes"
+returns = { json = '"\\n \\\\ \\"' }
+
+[[vector]]
+name = "a backslash, a quote, a backslash"
+call = "both"
+returns = { json = '"\\\"\\"' }
+
+[[vector]]
+name = "a backslash and then a hole"
+call = "before_a_hole"
+returns = { json = '"\\1"' }

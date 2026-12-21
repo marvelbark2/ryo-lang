@@ -1,0 +1,16 @@
+pub fn gaps() -> html {
+  <p>
+
+    one
+
+    	
+    two
+
+  </p>
+}
+
+pub fn nothing() -> html {
+  <p>
+
+  </p>
+}

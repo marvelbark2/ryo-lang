@@ -1,0 +1,6 @@
+fn marked() -> str { "a﻿b" }
+
+test "the character is kept" {
+  expect_eq(marked().len(), 3)
+  expect_eq(marked().bytes().hex(), "61efbbbf62")
+}

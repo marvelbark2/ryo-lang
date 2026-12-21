@@ -1,0 +1,9 @@
+# The raw text ends before </SCRIPT, because the comparison disregards case;
+# the end tag then has another name than the start tag.
+kind = "reject"
+title = "raw text ends at an end tag in any case, whose name must still be the one of the start tag"
+rules = ["R-2.10-P7", "R-3.7-2"]
+issues = ["SFI-108"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

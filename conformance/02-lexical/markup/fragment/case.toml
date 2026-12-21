@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a less-than and a greater-than sign begin a fragment where an operand is expected and in text"
+rules = ["R-2.10-P1", "R-2.10-T1-1"]
+
+[[vector]]
+name = "as an operand"
+call = "outer"
+returns = { html = 'a<b>c</b>d' }
+
+[[vector]]
+name = "in text"
+call = "inner"
+returns = { html = '<p>ab<i>c</i>d</p>' }
+
+[[vector]]
+name = "with nothing in it"
+call = "empty"
+returns = { html = '' }

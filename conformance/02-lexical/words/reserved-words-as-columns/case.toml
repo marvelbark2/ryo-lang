@@ -1,0 +1,4 @@
+kind = "accept"
+title = "reserved words name columns of a table"
+rules = ["R-2.5-1"]
+needs = ["database"]

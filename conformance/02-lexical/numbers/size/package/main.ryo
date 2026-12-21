@@ -1,0 +1,10 @@
+fn twice(n: int) -> int { n * 2 }
+
+test "each unit is a power of 1024" {
+  expect_eq(1kb, 1024)
+  expect_eq(3mb, 3145728)
+  expect_eq(1gb, 1073741824)
+  expect_eq(1_0kb, 10240)
+  expect_eq(twice(1kb), 2kb)
+  expect_eq(1mb.max(1gb), 1024 * 1024 * 1024)
+}

@@ -1,0 +1,1 @@
+get "/part-{code}" (code: str) with { public: true } { code }

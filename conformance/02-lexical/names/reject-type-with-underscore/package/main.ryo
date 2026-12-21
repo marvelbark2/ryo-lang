@@ -1,0 +1,1 @@
+type Http_Log { status: int }

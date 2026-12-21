@@ -1,0 +1,28 @@
+pub fn both() -> str {
+  "  	
+    a
+    b
+  "
+}
+
+pub fn text_on_the_first() -> str { "a
+    b
+  " }
+
+pub fn text_on_the_last() -> str {
+  "
+  a
+  b" }
+
+pub fn more_blank_lines() -> str {
+  "
+
+  a
+
+  "
+}
+
+pub fn nothing_left() -> str {
+  "
+  "
+}

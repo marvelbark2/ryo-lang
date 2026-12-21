@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the dot of the short form of a case, directly after other punctuation"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

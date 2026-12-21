@@ -1,0 +1,11 @@
+kind = "script"
+title = "a parameter may name a unique field of a row"
+rules = ["G-segment", "R-2.7-P7"]
+needs = ["database"]
+
+[[step]]
+call = "seed"
+
+[[step]]
+request = { target = "/articles/first" }
+expect = { status = 200, body = { json = '{"title":"The first"}' } }

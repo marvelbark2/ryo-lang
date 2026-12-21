@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a STRING is what stands between two double quotes"
+rules = ["R-2.7-P1"]
+
+[[vector]]
+name = "nothing"
+call = "empty"
+returns = { json = '""' }
+
+[[vector]]
+name = "a letter"
+call = "one"
+returns = { json = '"a"' }
+
+[[vector]]
+name = "three strings"
+call = "two"
+returns = { json = '"ab"' }

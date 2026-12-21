@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an escaped brace is a brace and opens no hole"
+rules = ["R-2.7-T1-2"]
+
+[[vector]]
+name = "literal braces, one pair around a hole"
+call = "braces"
+returns = { json = '"{1} }{ {2}"' }

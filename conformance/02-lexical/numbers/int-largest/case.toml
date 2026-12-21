@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the largest INT is 2^63 - 1"
+rules = ["R-2.6-1"]
+
+[expect]
+tests = "pass"

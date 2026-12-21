@@ -1,0 +1,6 @@
+kind = "accept"
+title = "binary digits with single underscores between them"
+rules = ["R-2.6-1", "G-INT", "G-bindigit"]
+
+[expect]
+tests = "pass"

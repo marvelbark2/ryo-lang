@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the operators for values that may be null, without white space"
+rules = ["R-2.8-1", "R-2.8-2"]
+
+[expect]
+tests = "pass"

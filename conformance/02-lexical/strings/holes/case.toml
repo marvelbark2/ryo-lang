@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a hole stands for the value of its expression, as text"
+rules = ["R-2.7-T1-1", "R-2.2-T1-2"]
+
+[[vector]]
+name = "values of several types"
+call = "kinds"
+returns = { json = '"1 2.5 1.5 true x low 16"' }
+
+[[vector]]
+name = "at the start, side by side and at the end"
+call = "places"
+returns = { json = '"12a3"' }
+
+[[vector]]
+name = "operators, calls and white space"
+call = "expressions"
+returns = { json = '"7|2|4"' }

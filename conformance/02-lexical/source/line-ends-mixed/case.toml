@@ -1,0 +1,7 @@
+# Some lines end with U+000A alone and some with U+000D U+000A.
+kind = "accept"
+title = "both line ends may be used in one file"
+rules = ["R-2.1-2"]
+
+[expect]
+tests = "pass"

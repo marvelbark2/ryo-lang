@@ -1,0 +1,7 @@
+# The raw string ends with the byte 07.
+kind = "reject"
+title = "a control character is an error in a raw string"
+rules = ["R-2.1-3"]
+
+[expect]
+rejected_by = ["R-2.1-3"]

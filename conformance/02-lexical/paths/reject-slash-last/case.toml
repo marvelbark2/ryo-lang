@@ -1,0 +1,8 @@
+# The production PATH excludes it as well; the rule named is the paragraph
+# that states it.
+kind = "reject"
+title = "a slash after the last segment is an error"
+rules = ["R-2.7-P7"]
+
+[expect]
+rejected_by = ["R-2.7-P7"]

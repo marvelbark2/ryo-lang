@@ -1,0 +1,1 @@
+pub fn entities() -> html { <p title="&lt;">&amp; &lt;b&gt; &#65; &nbsp;</p> }

@@ -1,0 +1,7 @@
+# The byte 0D stands between the two words of the comment.
+kind = "reject"
+title = "a lone carriage return is an error in a comment"
+rules = ["R-2.1-2"]
+
+[expect]
+rejected_by = ["R-2.1-2"]

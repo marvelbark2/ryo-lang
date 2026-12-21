@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "lines and indentation are settled before escapes: an escape is no blank and ends no line"
+rules = ["R-2.7-P3", "R-2.7-5"]
+
+[[vector]]
+name = "a tab and a space written as escapes stay"
+call = "escaped_blanks"
+returns = { json = '"\ta\n  b\n c"' }
+
+[[vector]]
+name = "a content of one line is not adjusted"
+call = "escaped_line_ends"
+returns = { json = '"  a\n    b\n  "' }
+
+[[vector]]
+name = "an escape inside a line"
+call = "escaped_line_end_in_a_line"
+returns = { json = '"a\n    b\nc"' }

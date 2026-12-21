@@ -1,0 +1,5 @@
+fn all(a: bool, b: bool) -> [bool] { [a&&b, a||b, !a, !!a, a&&!b, a||!b, a==!b, a!=!b, !a==b, !a!=b] }
+
+test "each is read by itself" {
+  expect_eq(all(true, false), [false, true, false, true, true, true, true, false, true, false])
+}

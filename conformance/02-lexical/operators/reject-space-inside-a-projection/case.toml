@@ -1,0 +1,6 @@
+kind = "reject"
+title = "white space may not separate the dot and the brace after a value either"
+rules = ["R-2.8-2"]
+
+[expect]
+rejected_by = ["R-2.8-2"]

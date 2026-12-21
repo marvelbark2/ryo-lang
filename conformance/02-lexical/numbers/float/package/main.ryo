@@ -1,0 +1,10 @@
+test "every form" {
+  expect_eq(1f, 1.0f)
+  expect_eq(1e3f, 1000f)
+  expect_eq(1E3f, 1000f)
+  expect_eq(1e+3f, 1000f)
+  expect_eq(25e-1f, 2.5f)
+  expect_eq(2.5e1_0f, 25000000000f)
+  expect_eq(1_0.2_5f, 10.25f)
+  expect_eq(1.5E-1f, 0.15f)
+}

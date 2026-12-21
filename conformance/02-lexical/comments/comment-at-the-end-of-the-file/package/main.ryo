@@ -1,0 +1,6 @@
+fn answer() -> int { 42 }
+
+test "the last line is a comment with no line end" {
+  expect_eq(answer(), 42)
+}
+// the end

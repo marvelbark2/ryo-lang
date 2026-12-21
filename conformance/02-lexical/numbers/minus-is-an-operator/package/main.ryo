@@ -1,0 +1,11 @@
+test "negation and subtraction" {
+  let five = 5
+  expect_eq(-5, 0 - five)
+  expect_eq(- 5, -five)
+  expect_eq(3-5, -2)
+  expect_eq(3 -5, -2)
+  expect_eq(3- -5, 8)
+  expect_eq(-0x10, -16)
+  expect_eq(-1.5, 0.5 - 2)
+  expect_eq(-90s, 0s - 90s)
+}

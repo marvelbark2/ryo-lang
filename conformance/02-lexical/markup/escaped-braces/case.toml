@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a backslash before a brace writes the brace"
+rules = ["R-2.10-T1-5"]
+
+[[vector]]
+name = "one pair around a hole"
+call = "braces"
+returns = { html = '<p>{a} {1}</p>' }

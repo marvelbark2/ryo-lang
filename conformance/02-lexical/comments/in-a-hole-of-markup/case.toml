@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a comment may stand in a hole of text and of an attribute"
+rules = ["R-2.3-1", "R-2.2-P2"]
+
+[[vector]]
+name = "both comments are skipped"
+call = "commented"
+returns = { html = '<p title="t">2</p>' }

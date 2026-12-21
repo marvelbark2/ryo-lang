@@ -1,0 +1,21 @@
+# There is no value called name, path, item or part outside the parameter
+# lists that follow the paths.
+kind = "script"
+title = "the braces of a path name parameters and are not holes"
+rules = ["R-2.7-P6", "R-2.7-P7", "G-PATH", "G-segment"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { json = '"root"' } }
+
+[[step]]
+request = { target = "/hello/ann" }
+expect = { status = 200, body = { json = '"ann"' } }
+
+[[step]]
+request = { target = "/files/a/b.txt" }
+expect = { status = 200, body = { json = '"a/b.txt"' } }
+
+[[step]]
+request = { target = "/v1/items/40/parts/2" }
+expect = { status = 200, body = { json = '42' } }

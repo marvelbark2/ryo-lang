@@ -1,0 +1,6 @@
+kind = "accept"
+title = "all 22 reserved words name fields, are argument labels, and follow a dot"
+rules = ["R-2.5-1", "R-2.5-P1"]
+
+[expect]
+tests = "pass"

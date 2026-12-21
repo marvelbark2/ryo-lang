@@ -1,0 +1,4 @@
+fn answer() -> int {
+  var catch = 1
+  42
+}

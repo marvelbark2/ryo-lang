@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name may begin with any word: the longest run of name characters counts"
+rules = ["R-2.5-1", "G-LOWER"]
+
+[expect]
+tests = "pass"

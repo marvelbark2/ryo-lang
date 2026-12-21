@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a nineteenth digit after the point is an error"
+rules = ["R-2.6-2"]
+
+[expect]
+rejected_by = ["R-2.6-2"]

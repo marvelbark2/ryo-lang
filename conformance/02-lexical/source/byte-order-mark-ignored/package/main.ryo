@@ -1,0 +1,5 @@
+﻿fn answer() -> int { 42 }
+
+test "a declaration directly after the mark" {
+  expect_eq(answer(), 42)
+}

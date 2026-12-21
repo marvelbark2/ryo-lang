@@ -1,0 +1,10 @@
+# Between the two letters stand an empty line, one of two spaces and a tab,
+# and one of eleven spaces.
+kind = "vectors"
+title = "a blank line does not count for the indentation and becomes empty"
+rules = ["R-2.7-6", "R-2.7-5"]
+
+[[vector]]
+name = "three blank lines"
+call = "shorter_and_longer"
+returns = { json = '"a\n\n\n\nb"' }

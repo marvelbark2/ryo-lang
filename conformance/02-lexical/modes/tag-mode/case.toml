@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "inside a tag, words of the language are attribute names"
+rules = ["R-2.2-T1-3", "G-ATTR_NAME"]
+
+[[vector]]
+name = "for and class"
+call = "label"
+returns = { html = '<label for="email" class="wide">Email</label>' }
+
+[[vector]]
+name = "type, a flag and a name with a dash"
+call = "box"
+returns = { html = '<input type="checkbox" name="in" checked data-if="else">' }

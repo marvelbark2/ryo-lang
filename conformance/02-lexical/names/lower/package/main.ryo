@@ -1,0 +1,11 @@
+fn a() -> int { 1 }
+fn _b() -> int { 2 }
+fn __() -> int { 3 }
+fn _9() -> int { 4 }
+fn a_1b__c_() -> int { 5 }
+fn x09() -> int { 6 }
+fn abcdefghijklmnopqrstuvwxyz_0123456789() -> int { 7 }
+
+test "each is a name of its own" {
+  expect_eq([a(), _b(), __(), _9(), a_1b__c_(), x09(), abcdefghijklmnopqrstuvwxyz_0123456789()], [1, 2, 3, 4, 5, 6, 7])
+}

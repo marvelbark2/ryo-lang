@@ -1,0 +1,9 @@
+test "2^53 + 1 lies between two values and goes to the even one" {
+  expect_eq(9007199254740993f, 9007199254740992f)
+  expect(9007199254740993f != 9007199254740994f)
+}
+
+test "a tenth is not exact" {
+  expect(0.1f + 0.2f != 0.3f)
+  expect_eq("{0.1f}", "0.1")
+}

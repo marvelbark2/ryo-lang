@@ -1,0 +1,22 @@
+pub fn hole_first() -> str {
+  "
+      a
+    {" b"}
+      c
+  "
+}
+
+pub fn hole_over_lines() -> str {
+  "
+    a {
+  1
+} b
+      c
+  "
+}
+
+pub fn hole_alone_on_the_last() -> str {
+  "
+    a
+  {""}"
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the two arrows, before and after other operators"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

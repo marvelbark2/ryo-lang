@@ -1,0 +1,1 @@
+pub fn greeting() -> html { <p title="título: 你好">Grüße, مرحبا, {"привет"} 🌍</p> }

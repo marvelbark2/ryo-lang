@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a comment produces nothing, whatever it holds"
+rules = ["R-2.10-T1-3"]
+
+[[vector]]
+name = "between two letters"
+call = "one"
+returns = { html = '<p>ac</p>' }
+
+[[vector]]
+name = "with markup, braces, quotes and a line end"
+call = "odd"
+returns = { html = '<p>ac</p>' }
+
+[[vector]]
+name = "side by side and empty"
+call = "several"
+returns = { html = '<p>a</p>' }

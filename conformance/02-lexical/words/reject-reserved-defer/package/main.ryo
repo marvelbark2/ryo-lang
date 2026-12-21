@@ -1,0 +1,4 @@
+fn answer() -> int {
+  let defer = 1
+  42
+}

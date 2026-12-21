@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a closing brace in text is a brace"
+rules = ["R-2.10-T1-6"]
+
+[[vector]]
+name = "alone and after a hole"
+call = "braces"
+returns = { html = '<p>a } b 1}</p>' }

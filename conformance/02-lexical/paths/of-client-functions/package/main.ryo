@@ -1,0 +1,5 @@
+client parts with { base: "https://parts.example", headers: ["x-from": "r{1}"] } {
+  fn all() -> [str] = get "/"
+  fn one(code: str) -> str = get "/parts/{code}"
+  fn remove(code: str) = delete "/parts/{code}" with { headers: ["x-why": "{"cleanup"}"] }
+}

@@ -1,0 +1,9 @@
+# No table of §2 lists the character. The rule named is the row of §2.2 that
+# says what code mode reads.
+kind = "reject"
+title = "a dollar sign is no token of code"
+rules = ["R-2.2-T1-1", "R-2.8-1"]
+issues = ["SFI-116"]
+
+[expect]
+rejected_by = ["R-2.2-T1-1"]

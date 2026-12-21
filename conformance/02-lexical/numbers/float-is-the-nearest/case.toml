@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a number that binary64 cannot hold is rounded to the closest value it can"
+rules = ["R-2.6-3"]
+
+[expect]
+tests = "pass"

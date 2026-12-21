@@ -1,0 +1,9 @@
+# By the longest match a question mark, a dot and a brace with nothing between
+# them are the tokens ?. and {, so the type is written with a space.
+kind = "accept"
+title = "an optional field of a type projection may have a projection of its own"
+rules = ["R-2.8-1", "R-2.8-2"]
+issues = ["SFI-38"]
+
+[expect]
+tests = "pass"

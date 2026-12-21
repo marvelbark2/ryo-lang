@@ -1,0 +1,7 @@
+# The line ends with the bytes 0D 0D 0A.
+kind = "reject"
+title = "of two carriage returns before a line feed, the first is alone"
+rules = ["R-2.1-2"]
+
+[expect]
+rejected_by = ["R-2.1-2"]

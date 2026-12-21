@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a lower-case letter first and a capital later is no name"
+rules = ["R-2.4-2"]
+
+[expect]
+rejected_by = ["R-2.4-2"]

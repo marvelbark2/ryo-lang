@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a FLOAT is any decimal number, with or without fraction and exponent, that ends in f"
+rules = ["R-2.6-3", "G-FLOAT", "G-dec"]
+
+[expect]
+tests = "pass"

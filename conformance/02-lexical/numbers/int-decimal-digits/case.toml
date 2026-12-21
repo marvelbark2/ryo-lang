@@ -1,0 +1,6 @@
+kind = "accept"
+title = "decimal digits, with single underscores between them and with leading zeros"
+rules = ["R-2.6-1", "G-INT", "G-dec"]
+
+[expect]
+tests = "pass"

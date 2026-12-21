@@ -1,0 +1,7 @@
+# The comment holds the byte E9 alone.
+kind = "reject"
+title = "a byte that is not UTF-8 is an error even in a comment"
+rules = ["R-2.1-1"]
+
+[expect]
+rejected_by = ["R-2.1-1"]

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "capitals joined by an underscore are no name"
+rules = ["R-2.4-2"]
+
+[expect]
+rejected_by = ["R-2.4-2"]

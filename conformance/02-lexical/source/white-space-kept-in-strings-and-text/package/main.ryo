@@ -1,0 +1,3 @@
+pub fn spaces() -> str { "  a  b	 " }
+
+pub fn paragraph() -> str { render(<p>  a  b	 </p>) }

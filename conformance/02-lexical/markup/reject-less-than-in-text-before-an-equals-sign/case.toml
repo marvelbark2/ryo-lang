@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a less-than sign before an equals sign is an error in text"
+rules = ["R-2.10-T1-7"]
+
+[expect]
+rejected_by = ["R-2.10-T1-7"]

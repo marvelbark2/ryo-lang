@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a raw string is every character up to the next single quote"
+rules = ["R-2.7-P2"]
+
+[[vector]]
+name = "backslashes, braces and quotes"
+call = "plain"
+returns = { json = '"a\\n{b} \"c\" \\u{41} // d \\"' }
+
+[[vector]]
+name = "nothing"
+call = "empty"
+returns = { json = '""' }

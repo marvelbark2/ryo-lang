@@ -1,0 +1,7 @@
+kind = "reject"
+title = "an accented letter is no part of a name"
+rules = ["R-2.4-4"]
+issues = ["SFI-47"]
+
+[expect]
+rejected_by = ["R-2.4-4"]

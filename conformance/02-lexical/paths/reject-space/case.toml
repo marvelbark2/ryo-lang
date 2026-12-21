@@ -1,0 +1,6 @@
+kind = "reject"
+title = "white space is no character of a path"
+rules = ["R-2.7-P7"]
+
+[expect]
+rejected_by = ["R-2.7-P7"]

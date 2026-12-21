@@ -1,0 +1,10 @@
+enum Level { low, middle, high }
+
+fn next(level:Level=.low)->Level{match level{.low=>.middle,.middle|.high=>.high}}
+
+test "each dot begins a case" {
+  let start:Level=.low
+  expect_eq(next(), Level.middle)
+  expect_eq(next(level:.middle), Level.high)
+  expect_eq(next(start), Level.middle)
+}

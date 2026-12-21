@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the assignments that compute are one token each, and a sign after one belongs to the value"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

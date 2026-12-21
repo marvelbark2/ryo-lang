@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "between tags, words, numbers, operators and quotes are text"
+rules = ["R-2.2-T1-4", "R-2.10-T1-8"]
+
+[[vector]]
+name = "nothing is a token"
+call = "prose"
+returns = { html = "<p>let x = 5sec; if (a &amp;&amp; b) =&gt; \"q\" 'r' + MAX_SIZE // $ # @ ~ ` ^</p>" }

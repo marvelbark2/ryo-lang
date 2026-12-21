@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a brace in text opens a hole"
+rules = ["R-2.10-T1-4", "R-2.2-P2"]
+
+[[vector]]
+name = "values of several types"
+call = "values"
+returns = { html = '<p>Ann &lt;312.5<b>x</b>ab</p>' }
+
+[[vector]]
+name = "the spaces around a hole stay"
+call = "beside_text"
+returns = { html = '<p>a 1 b2c</p>' }

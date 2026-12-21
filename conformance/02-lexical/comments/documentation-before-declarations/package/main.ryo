@@ -1,0 +1,34 @@
+/// Adds one.
+fn next(n: int) -> int { n + 1 }
+
+/// Two lines
+/// of documentation, with "quotes" and { braces.
+pub type Pair { left: int, right: int }
+
+/// A level.
+private enum Level { low, high }
+
+/// Thrown when nothing is left.
+error SoldOut(sku: str) -> 409
+
+///
+let start = 41
+
+/// The tone of a page.
+context tone: str { "plain" }
+
+/// A page.
+get "/" with { public: true } { start }
+
+/// Several pages.
+group "/docs" with { public: true } {
+  get "/start" { start }
+}
+
+/// Checks them.
+test "the declarations are what they would be without the comments" {
+  let p = Pair(left: next(start), right: 0)
+  expect_eq(p.left, 42)
+  expect_eq(Level.cases().len(), 2)
+  expect_eq(SoldOut("A-1").sku, "A-1")
+}

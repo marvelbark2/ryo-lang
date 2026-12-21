@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a path begins with a slash"
+rules = ["G-PATH"]
+
+[expect]
+rejected_by = ["G-PATH"]

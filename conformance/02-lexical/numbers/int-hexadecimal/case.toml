@@ -1,0 +1,6 @@
+kind = "accept"
+title = "hexadecimal digits of either case, whose letters are never a suffix"
+rules = ["R-2.6-1", "G-INT", "G-hexdigit"]
+
+[expect]
+tests = "pass"

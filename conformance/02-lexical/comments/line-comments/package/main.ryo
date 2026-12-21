@@ -1,0 +1,14 @@
+// "an open quote, { an open brace, <b> and a word: let
+fn total(a: int) -> int { // after a brace
+  let b = a // +
+  // between two statements
+  let c = b + // after an operator the statement goes on
+    // and a comment line does not end it
+    1
+  //
+  c//no space is needed
+}
+
+test "comments change nothing" {
+  expect_eq(total(41), 42)
+}

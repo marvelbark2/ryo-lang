@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a type, a greater-than sign joins no character after it"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

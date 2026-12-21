@@ -1,0 +1,4 @@
+fn answer() -> int {
+  var require = 1
+  42
+}

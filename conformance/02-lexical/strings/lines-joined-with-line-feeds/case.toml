@@ -1,0 +1,14 @@
+# Every line of main.ryo ends with U+000D U+000A.
+kind = "vectors"
+title = "the lines are joined with U+000A, whichever way they end in the file"
+rules = ["R-2.7-7", "R-2.1-2"]
+
+[[vector]]
+name = "double-quoted"
+call = "lines"
+returns = { json = '"a\nb"' }
+
+[[vector]]
+name = "raw"
+call = "raw_lines"
+returns = { json = '"a\nb"' }

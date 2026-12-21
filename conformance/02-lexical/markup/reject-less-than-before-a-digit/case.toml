@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a less-than sign before a digit begins nothing where an operand is expected"
+rules = ["R-2.10-P1"]
+
+[expect]
+rejected_by = ["R-2.10-P1"]

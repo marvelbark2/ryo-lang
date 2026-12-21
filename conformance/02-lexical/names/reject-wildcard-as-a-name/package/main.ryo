@@ -1,0 +1,4 @@
+fn answer() -> int {
+  let _ = 1
+  42
+}

@@ -1,0 +1,5 @@
+fn answer() -> int { 42 }
+
+test "the program is main.ryo alone" {
+  expect_eq(answer(), 42)
+}

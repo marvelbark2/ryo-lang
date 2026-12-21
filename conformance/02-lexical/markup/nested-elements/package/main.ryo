@@ -1,0 +1,3 @@
+pub fn nested() -> html { <p>a<b>b<i>c</i></b><B2 />d<br>e</p> }
+
+fn B2() -> html { <u>!</u> }

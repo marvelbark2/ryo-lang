@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "a less-than sign and a slash end the element, whatever stands before them"
+rules = ["R-2.10-T1-2"]
+
+[[vector]]
+name = "after a slash"
+call = "tight"
+returns = { html = '<p>a/</p>' }
+
+[[vector]]
+name = "after a space"
+call = "spaced"
+returns = { html = '<p>a </p>' }
+
+[[vector]]
+name = "at once"
+call = "empty"
+returns = { html = '<p></p>' }
+
+[[vector]]
+name = "a slash and a greater-than sign are text"
+call = "slashes"
+returns = { html = '<p>a / b &gt; c /&gt;</p>' }

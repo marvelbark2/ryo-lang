@@ -1,0 +1,7 @@
+pub fn tight() -> html { <p>a/</p> }
+
+pub fn spaced() -> html { <p>a </p> }
+
+pub fn empty() -> html { <p></p> }
+
+pub fn slashes() -> html { <p>a / b > c /></p> }

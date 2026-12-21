@@ -1,0 +1,7 @@
+fn all(a: int, b: int) -> [int] { [a+b, a-b, a*b, a%b, a--b, a---b, a+-b, a*-b, a%-b, -a-b] }
+
+test "each is read by itself" {
+  expect_eq(all(7, 3), [10, 4, 21, 1, 10, 4, 4, -21, 1, -10])
+  expect_eq(7/2, 3.5)
+  expect_eq(7/-2, -3.5)
+}

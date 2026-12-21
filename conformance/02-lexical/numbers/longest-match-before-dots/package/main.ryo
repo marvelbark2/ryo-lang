@@ -1,0 +1,27 @@
+fn sum_to(n: int) -> int {
+  var sum = 0
+  for i in 1..n { sum += i }
+  sum
+}
+
+fn sum_below_five() -> int {
+  var sum = 0
+  for i in 1..<5 { sum += i }
+  sum
+}
+
+test "a range is not a decimal" {
+  expect_eq(sum_to(5), 15)
+  expect_eq(sum_below_five(), 10)
+  expect(3 in 1..5)
+  expect(!(5 in 1..<5))
+  expect_eq([10, 20, 30][0..1], [10, 20])
+}
+
+test "a member of a number" {
+  expect_eq(1.max(2), 2)
+  expect_eq(0x1f.max(2), 31)
+  expect_eq(2.5.round(), 2)
+  expect_eq(4f.sqrt(), 2f)
+  expect_eq(1kb.min(7), 7)
+}

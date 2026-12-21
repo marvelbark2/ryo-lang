@@ -1,0 +1,19 @@
+fn echo(word: str) -> str { sql"select {word}::text".scalar(str) ?? "none" }
+
+fn escapes() -> str { sql"select '\{\"a\"\}\t\\'::text".scalar(str) ?? "none" }
+
+fn lines(a: int, b: int) -> int {
+  sql"
+    select {a}::bigint
+      + {b}::bigint
+  ".scalar(int) ?? 0
+}
+
+test "a hole is never text of the statement" {
+  expect_eq(echo("x' or '1'='1"), "x' or '1'='1")
+}
+
+test "escapes and lines" {
+  expect_eq(escapes(), "\{\"a\"\}\t\\")
+  expect_eq(lines(40, 2), 42)
+}

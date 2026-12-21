@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a hole is code: a comment in it hides the rest of the line, a brace or a quote included"
+rules = ["R-2.3-1", "R-2.7-2", "R-2.2-P2"]
+
+[[vector]]
+name = "the comment is skipped"
+call = "commented"
+returns = { json = '"a3b"' }

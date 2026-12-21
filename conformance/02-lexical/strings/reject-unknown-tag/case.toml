@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a name that is no tag cannot stand directly before a quote"
+rules = ["R-2.7-P4"]
+
+[expect]
+rejected_by = ["R-2.7-P4"]

@@ -1,0 +1,7 @@
+# The string holds ED A0 80, the encoding U+D800 would have.
+kind = "reject"
+title = "an encoded surrogate is not UTF-8"
+rules = ["R-2.1-1"]
+
+[expect]
+rejected_by = ["R-2.1-1"]

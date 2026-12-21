@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a parameter is named by a LOWER"
+rules = ["G-segment"]
+
+[expect]
+rejected_by = ["G-segment"]

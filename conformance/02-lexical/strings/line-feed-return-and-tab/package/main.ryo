@@ -1,0 +1,3 @@
+pub fn controls() -> str { "a\nb\rc\td" }
+
+pub fn encoded() -> str { "\n\r\t".bytes().hex() }

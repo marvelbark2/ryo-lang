@@ -1,0 +1,6 @@
+kind = "accept"
+title = "every form of a LOWER: letters, digits and underscores, begun by a letter or an underscore"
+rules = ["G-LOWER", "G-lower", "G-digit", "R-2.4-1"]
+
+[expect]
+tests = "pass"

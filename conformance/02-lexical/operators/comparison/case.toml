@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a comparison of two characters is one token, and a sign after one is not part of it"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

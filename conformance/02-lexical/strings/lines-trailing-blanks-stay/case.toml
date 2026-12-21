@@ -1,0 +1,9 @@
+# The first line ends with two spaces and the second with a tab.
+kind = "vectors"
+title = "blanks at the end of a line that is not blank are kept"
+rules = ["R-2.7-6"]
+
+[[vector]]
+name = "spaces and a tab"
+call = "trailing"
+returns = { json = '"a  \nb\t"' }

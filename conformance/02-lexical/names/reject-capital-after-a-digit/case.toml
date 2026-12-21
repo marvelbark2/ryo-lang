@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a capital after a digit is no part of a LOWER"
+rules = ["R-2.4-2"]
+
+[expect]
+rejected_by = ["R-2.4-2"]

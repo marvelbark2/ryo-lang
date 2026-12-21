@@ -1,0 +1,11 @@
+type Flag { is: int, null: int }
+
+fn first(f: Flag?) -> int { f?.is ?? 0 }
+fn second(f: Flag?) -> int { (f?.null) ?? 0 }
+
+test "the word is a field name" {
+  let f = Flag(is: 1, null: 2)
+  expect_eq(first(f), 1)
+  expect_eq(second(f), 2)
+  expect_eq(first(null), 0)
+}

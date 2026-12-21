@@ -1,0 +1,8 @@
+# The table of §2.10 refuses this less-than sign as any other; the rule named
+# is the paragraph on the document type.
+kind = "reject"
+title = "the document type is not written in the source"
+rules = ["R-2.10-P9"]
+
+[expect]
+rejected_by = ["R-2.10-P9"]

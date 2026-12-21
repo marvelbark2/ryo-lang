@@ -1,0 +1,15 @@
+type Point { x: int, y: int }
+
+fn double(n: int) -> int { n * 2 }
+
+test "with and without white space" {
+  let xs = [10, 20, 30]
+  let p = Point(x: 1, y: 2)
+  expect_eq(1+2*3, 1 + 2 * 3)
+  expect_eq(1 +2 *3, 7)
+  expect_eq(double (4), double(4))
+  expect_eq(xs [1], xs[1])
+  expect_eq(p . x, p.x)
+  expect_eq(p .y, 2)
+  expect_eq(( 1+2 )*3, 9)
+}

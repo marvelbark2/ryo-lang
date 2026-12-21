@@ -1,0 +1,5 @@
+pub fn heading() -> html { <h1>x</h1> }
+
+pub fn custom() -> html { <my-list-2><x-item- /></my-list-2> }
+
+pub fn drawing() -> html { <svg viewBox="0 0 9 9"><linearGradient id="g" /><foreignObject>x</foreignObject></svg> }

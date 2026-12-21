@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "the name of an element is a lower-case letter and then letters, digits and dashes"
+rules = ["R-2.10-1", "R-2.10-P2", "G-HTML_NAME"]
+
+[[vector]]
+name = "with a digit"
+call = "heading"
+returns = { html = '<h1>x</h1>' }
+
+[[vector]]
+name = "with dashes"
+call = "custom"
+returns = { html = '<my-list-2><x-item-></x-item-></my-list-2>' }
+
+[[vector]]
+name = "with capitals"
+call = "drawing"
+returns = { html = '<svg viewBox="0 0 9 9"><linearGradient id="g"></linearGradient><foreignObject>x</foreignObject></svg>' }

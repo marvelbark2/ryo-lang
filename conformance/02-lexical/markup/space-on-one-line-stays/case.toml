@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "text on a single line keeps all its spaces"
+rules = ["R-2.10-P5"]
+
+[[vector]]
+name = "around and between elements"
+call = "spaces"
+returns = { html = '<p>  a   b <b> c </b>  <i>d</i> </p>' }
+
+[[vector]]
+name = "nothing else"
+call = "only_spaces"
+returns = { html = '<p>   </p>' }

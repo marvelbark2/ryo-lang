@@ -1,0 +1,13 @@
+type Shelf { books: map<str, map<str, int>>=[:], last: map<str, int>?=null }
+
+fn count(m: map<str, map<str, int>>) -> int { m.len() }
+fn empty(m: map<str, int>=[:]) -> bool { m.is_empty() }
+
+test "two of them close two lists, and one before = is no comparison" {
+  let nested: map<str, map<str, int>>=["a": ["b": 1]]
+  let none: map<str, int>=[:]
+  expect_eq(count(nested), 1)
+  expect(empty(none))
+  expect(empty())
+  expect_eq(count(Shelf().books), 0)
+}

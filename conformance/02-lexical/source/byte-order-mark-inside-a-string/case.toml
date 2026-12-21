@@ -1,0 +1,8 @@
+# The string literal of marked() holds the bytes EF BB BF between its two
+# letters.
+kind = "accept"
+title = "U+FEFF after the start of a file is an ordinary character of a string"
+rules = ["R-2.1-1", "R-2.7-T1-7"]
+
+[expect]
+tests = "pass"

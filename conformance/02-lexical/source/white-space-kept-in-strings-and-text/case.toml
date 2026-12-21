@@ -1,0 +1,14 @@
+# Each literal holds one tab, before its last space.
+kind = "vectors"
+title = "spaces and tabs inside a string literal and a line of markup text are content"
+rules = ["R-2.1-4"]
+
+[[vector]]
+name = "in a string"
+call = "spaces"
+returns = { json = '"  a  b\t "' }
+
+[[vector]]
+name = "in markup text"
+call = "paragraph"
+returns = { json = '"<p>  a  b\t </p>"' }

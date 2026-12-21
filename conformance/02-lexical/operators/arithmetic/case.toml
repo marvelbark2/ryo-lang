@@ -1,0 +1,7 @@
+# There is no operator of two minus signs: a--b is a - (-b).
+kind = "accept"
+title = "the arithmetic operators need no white space and never join with one another"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

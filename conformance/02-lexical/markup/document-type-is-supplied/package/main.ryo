@@ -1,0 +1,7 @@
+get "/" with { public: true } {
+  <html lang="en"><head><title>Home</title></head><body>
+    <p>Hello</p>
+  </body></html>
+}
+
+get "/part" with { public: true } { <p>Hello</p> }

@@ -1,0 +1,10 @@
+pub fn code() -> html {
+  <script>
+    // it's "code" & <b>not</b> markup
+    if (a < 1 && b > 2) { f(`${a}`, "\u{41}\{", '</p>'); }
+  </script>
+}
+
+pub fn empty() -> html { <script></script> }
+
+pub fn closed_at_once() -> html { <script type="module" /> }

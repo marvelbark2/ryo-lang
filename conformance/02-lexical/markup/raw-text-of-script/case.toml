@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "the body of a script is written out as it stands"
+rules = ["R-2.10-P7", "R-2.2-T1-5"]
+
+[[vector]]
+name = "braces, tags, quotes, slashes and lines"
+call = "code"
+returns = { html = "<script>\n    // it's \"code\" & <b>not</b> markup\n    if (a < 1 && b > 2) { f(`${a}`, \"\\u{41}\\{\", '</p>'); }\n  </script>" }
+
+[[vector]]
+name = "nothing"
+call = "empty"
+returns = { html = '<script></script>' }
+
+[[vector]]
+name = "an element closed at once has no raw text"
+call = "closed_at_once"
+returns = { html = '<script type="module"></script>' }

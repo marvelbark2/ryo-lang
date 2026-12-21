@@ -1,0 +1,1 @@
+pub fn closed() -> html { <p>a<b/>c<i class="d" /></p> }

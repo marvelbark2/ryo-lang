@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "lines that are empty once trimmed are removed"
+rules = ["R-2.10-6"]
+
+[[vector]]
+name = "between, before and after"
+call = "gaps"
+returns = { html = '<p>one two</p>' }
+
+[[vector]]
+name = "nothing but blank lines"
+call = "nothing"
+returns = { html = '<p></p>' }

@@ -1,0 +1,3 @@
+pub fn three_deep() -> str { "a{"b{"c{1}"}"}d" }
+
+pub fn quotes_and_braces() -> str { "{"\"}\{"}{ '"}' }" }

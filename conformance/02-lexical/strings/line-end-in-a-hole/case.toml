@@ -1,0 +1,11 @@
+# The content of the string has one line, since both its line terminators are
+# inside the hole, so no indentation is removed. Inside the hole `+` at the
+# start of a line continues the expression.
+kind = "vectors"
+title = "a line terminator in a hole is white space and no line of the content"
+rules = ["R-2.7-2", "R-2.7-3", "R-2.7-P3"]
+
+[[vector]]
+name = "the blanks around the hole stay"
+call = "sum"
+returns = { json = '"  3  "' }

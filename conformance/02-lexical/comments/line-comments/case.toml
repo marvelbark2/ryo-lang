@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a comment runs to the end of its line, whatever it holds, and leaves the line as if it ended there"
+rules = ["R-2.3-1"]
+
+[expect]
+tests = "pass"

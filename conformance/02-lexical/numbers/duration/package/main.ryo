@@ -1,0 +1,14 @@
+test "each unit in terms of another" {
+  expect_eq(1_000ms, 1s)
+  expect_eq(1m, 60s)
+  expect_eq(1h, 3_600s)
+  expect_eq(1d, 24h)
+  expect_eq(90s, 1m + 30s)
+}
+
+test "ms is not m, and a duration has members" {
+  expect_eq(5ms * 200, 1s)
+  expect_eq(1500ms.seconds(), 1.5)
+  expect_eq(5m.seconds(), 300)
+  expect_eq(1d.hours(), 24)
+}

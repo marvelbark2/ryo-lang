@@ -1,0 +1,7 @@
+# The string begins with the byte 1B; the escape \u{1b} would be legal.
+kind = "reject"
+title = "a control character is an error in a string"
+rules = ["R-2.1-3"]
+
+[expect]
+rejected_by = ["R-2.1-3"]

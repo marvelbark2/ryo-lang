@@ -1,0 +1,6 @@
+kind = "reject"
+title = "g is no hexadecimal digit"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

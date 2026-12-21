@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the string of an attribute has the escapes of any string and no others"
+rules = ["R-2.10-3", "R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

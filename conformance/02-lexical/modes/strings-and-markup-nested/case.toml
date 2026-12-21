@@ -1,0 +1,10 @@
+# The inner element of the attribute serialises as <b class="c2">x5y</b>, 21
+# characters, and the one of the text as <i>}</i>, 8 characters.
+kind = "vectors"
+title = "strings in holes in markup in holes in strings, each back in its own mode afterwards"
+rules = ["R-2.2-P1", "R-2.2-P2", "R-2.2-T1-2", "R-2.2-T1-4"]
+
+[[vector]]
+name = "five levels and back"
+call = "nested"
+returns = { html = '<p title="t21u">ab8cd // e</p>' }

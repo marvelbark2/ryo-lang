@@ -1,0 +1,9 @@
+pub fn lines() -> str {
+  "
+    a
+    b
+  "
+}
+
+pub fn raw_lines() -> str { 'a
+b' }

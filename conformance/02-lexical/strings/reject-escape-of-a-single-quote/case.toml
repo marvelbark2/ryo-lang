@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a single quote has no escape"
+rules = ["R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

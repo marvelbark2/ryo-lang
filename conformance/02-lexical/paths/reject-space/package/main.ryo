@@ -1,0 +1,1 @@
+get "/all parts" with { public: true } { 1 }

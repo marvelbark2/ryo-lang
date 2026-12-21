@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the braces of a path hold a name and no expression"
+rules = ["G-segment"]
+
+[expect]
+rejected_by = ["G-segment"]

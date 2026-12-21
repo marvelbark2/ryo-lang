@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "the lines and the indentation of an attribute value are settled as those of any string"
+rules = ["R-2.10-3", "R-2.7-P3"]
+
+[[vector]]
+name = "two lines"
+call = "described"
+returns = { html = "<p title=\"one\n  two\">x</p>" }

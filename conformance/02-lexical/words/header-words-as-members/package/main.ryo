@@ -1,0 +1,18 @@
+enum Word {
+  use, pub, private, cached, type, enum, error, table, group, with, context,
+  job, on, client, test, get, post, put, patch, delete, ws
+}
+
+type Entry { type: str, table: int, with: bool, cached: int }
+
+fn made(type: str, on: int, get: int = 1) -> str { "{type}{on}{get}" }
+
+test "each is a name in its place" {
+  expect_eq(Word.cases().len(), 21)
+  expect_eq("{Word.use} {Word.cached} {Word.ws}", "use cached ws")
+  let e = Entry(type: "a", table: 1, with: true, cached: 2)
+  expect_eq(e.type, "a")
+  expect_eq(e.table + e.cached, 3)
+  expect(e.with)
+  expect_eq(made(type: "b", get: 2, on: 1), "b12")
+}

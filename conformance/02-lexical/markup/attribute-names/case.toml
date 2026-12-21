@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "the characters of an attribute name"
+rules = ["G-ATTR_NAME", "R-2.10-P2"]
+
+[[vector]]
+name = "letters, digits and marks"
+call = "names"
+returns = { html = '<b _a="1" :b="2" @c.d-e:f="3" G="4" h9="5" data-i.j_k="6" onclick="l()">x</b>' }

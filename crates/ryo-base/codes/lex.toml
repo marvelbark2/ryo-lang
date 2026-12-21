@@ -1,0 +1,181 @@
+# Area LEX: lexical structure (§2), as read by `ryo_syntax::lex` (task
+# T-FE-02).
+#
+# Numbering: LEX000n are source text and names, LEX001n numbers, LEX002n and
+# LEX003n string literals of every kind, LEX004n markup. A leading byte order
+# mark and invalid UTF-8 are not here: `ryo_base::SourceDb::load` reports them
+# (area SRC). The range limits of §2.6(1) and (2) are the checker's.
+#
+# A code names the rule that rejects: LEX0021 to LEX0023 are all of §2.7(1),
+# not of the rows that say what the well-formed text means. Of the mistakes in
+# a path, those that the paragraph after its grammar rules out in words
+# (LEX0033 to LEX0035) name that paragraph; the others name the production
+# they break.
+
+[[code]]
+id = "LEX0001"
+rule = "R-2.1-2"
+severity = "error"
+title = "a carriage return that no line feed follows"
+
+[[code]]
+id = "LEX0002"
+rule = "R-2.1-3"
+severity = "error"
+title = "a control character in a source file"
+
+[[code]]
+id = "LEX0003"
+rule = "R-2.2-T1-1"
+severity = "error"
+title = "a character that begins no token of code"
+
+[[code]]
+id = "LEX0004"
+rule = "R-2.4-2"
+severity = "error"
+title = "a word that is not a name"
+
+[[code]]
+id = "LEX0005"
+rule = "R-2.4-4"
+severity = "error"
+title = "a name with a character outside ASCII"
+
+[[code]]
+id = "LEX0010"
+rule = "R-2.6-6"
+severity = "error"
+title = "a malformed numeric literal"
+
+[[code]]
+id = "LEX0020"
+rule = "R-2.7-P1"
+severity = "error"
+title = "a double-quoted, sql or sh literal that is not closed"
+
+[[code]]
+id = "LEX0021"
+rule = "R-2.7-1"
+severity = "error"
+title = "an unknown escape in a string literal"
+
+[[code]]
+id = "LEX0022"
+rule = "R-2.7-1"
+severity = "error"
+title = "a Unicode escape that names no scalar value"
+
+[[code]]
+id = "LEX0023"
+rule = "R-2.7-1"
+severity = "error"
+title = "a hole with no expression in a string literal"
+
+[[code]]
+id = "LEX0024"
+rule = "R-2.7-P2"
+severity = "error"
+title = "a raw string literal that is not closed"
+
+[[code]]
+id = "LEX0025"
+rule = "R-2.7-T2-3"
+severity = "error"
+title = "a re literal that is not closed"
+
+[[code]]
+id = "LEX0026"
+rule = "R-2.7-T2-4"
+severity = "error"
+title = "a cron literal that is not closed"
+
+[[code]]
+id = "LEX0027"
+rule = "R-2.7-P4"
+severity = "error"
+title = "a name that touches a quote and is no literal's tag"
+
+[[code]]
+id = "LEX0028"
+rule = "R-2.7-P5"
+severity = "error"
+title = "the t tag, reserved for a later release"
+
+[[code]]
+id = "LEX0030"
+rule = "R-2.7-P6"
+severity = "error"
+title = "a path string that is not closed on its line"
+
+[[code]]
+id = "LEX0031"
+rule = "G-PATH"
+severity = "error"
+title = "a path that does not begin with a slash, or has an empty segment"
+
+[[code]]
+id = "LEX0032"
+rule = "G-segment"
+severity = "error"
+title = "a malformed parameter in a path"
+
+[[code]]
+id = "LEX0033"
+rule = "R-2.7-P7"
+severity = "error"
+title = "a character that a path segment cannot hold"
+
+[[code]]
+id = "LEX0034"
+rule = "R-2.7-P7"
+severity = "error"
+title = "a path that ends with a slash"
+
+[[code]]
+id = "LEX0035"
+rule = "R-2.7-P7"
+severity = "error"
+title = "a path parameter that shares its segment with other characters"
+
+[[code]]
+id = "LEX0040"
+rule = "R-2.10-T1-7"
+severity = "error"
+title = "a less-than sign in markup text that begins nothing"
+
+[[code]]
+id = "LEX0041"
+rule = "R-2.10-P9"
+severity = "error"
+title = "a document type written in markup"
+
+[[code]]
+id = "LEX0042"
+rule = "R-2.10-T1-3"
+severity = "error"
+title = "a markup comment that is not closed"
+
+[[code]]
+id = "LEX0043"
+rule = "R-2.10-1"
+severity = "error"
+title = "a malformed tag name"
+
+[[code]]
+id = "LEX0044"
+rule = "G-ATTR_NAME"
+severity = "error"
+title = "a malformed attribute name"
+
+[[code]]
+id = "LEX0045"
+rule = "R-2.10-2"
+severity = "error"
+title = "an attribute that no white space separates from what is before it"
+
+[[code]]
+id = "LEX0046"
+rule = "R-2.2-T1-3"
+severity = "error"
+title = "a character that begins no token of a tag"

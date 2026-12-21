@@ -1,0 +1,9 @@
+fn total(a: int, b: int) -> int {
+  let first = a
+  let second = b
+  first + second
+}
+
+test "each line end ends its statement" {
+  expect_eq(total(20, 22), 42)
+}

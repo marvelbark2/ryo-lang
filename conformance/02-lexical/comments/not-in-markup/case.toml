@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "two slashes in markup text and in an attribute value are text"
+rules = ["R-2.3-1", "R-2.10-T1-8"]
+
+[[vector]]
+name = "in text"
+call = "text"
+returns = { html = '<p>see // here</p>' }
+
+[[vector]]
+name = "in an attribute value"
+call = "attribute"
+returns = { html = '<p title="a // b">x</p>' }

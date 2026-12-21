@@ -1,0 +1,8 @@
+fn all(a: int, b: int) -> [bool] { [a==b, a!=b, a<b, a<=b, a>b, a>=b] }
+fn signs(a: int, b: int) -> [bool] { [a==-b, a!=-b, a<-b, a<=-b, a>-b, a>=-b] }
+
+test "each is one token" {
+  expect_eq(all(1, 2), [false, true, true, true, false, false])
+  expect_eq(all(2, 2), [true, false, false, true, false, true])
+  expect_eq(signs(-2, 2), [true, false, false, true, false, true])
+}

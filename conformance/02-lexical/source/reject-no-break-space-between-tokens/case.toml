@@ -1,0 +1,9 @@
+# U+00A0 stands between `=` and `42`. It separates nothing and begins no token
+# of code mode; the rule named is the one that refuses any such character.
+kind = "reject"
+title = "a no-break space is not white space"
+rules = ["R-2.1-4", "R-2.2-T1-1"]
+issues = ["SFI-116"]
+
+[expect]
+rejected_by = ["R-2.2-T1-1"]

@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a component is named in a tag by its UPPER, alone or after the path of its module"
+rules = ["R-2.10-1"]
+
+[[vector]]
+name = "an UPPER"
+call = "plain"
+returns = { html = '<h1>a</h1>' }
+
+[[vector]]
+name = "a path"
+call = "qualified"
+returns = { html = '<section title="a">b</section>' }
+
+[[vector]]
+name = "an element of the same letters"
+call = "both"
+returns = { html = '<title>10</title>' }

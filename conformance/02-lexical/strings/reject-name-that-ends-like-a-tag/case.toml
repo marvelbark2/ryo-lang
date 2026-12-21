@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a name that only ends like a tag is no tag"
+rules = ["R-2.7-P4"]
+
+[expect]
+rejected_by = ["R-2.7-P4"]

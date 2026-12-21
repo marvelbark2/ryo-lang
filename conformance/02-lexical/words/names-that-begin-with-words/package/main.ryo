@@ -1,0 +1,14 @@
+fn letter(iffy: int, format: int, nullable: int) -> int { iffy + format + nullable }
+
+test "none of these is a reserved word" {
+  let true_north = 1
+  let in_stock = 2
+  let item = 3
+  let is_open = 4
+  let return_ = 5
+  let _let = 6
+  let fn2 = 7
+  let elsewhere = 8
+  expect_eq(letter(true_north, in_stock, item), 6)
+  expect_eq(is_open + return_ + _let + fn2 + elsewhere, 30)
+}

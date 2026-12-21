@@ -1,0 +1,9 @@
+pub fn shorter_and_longer() -> str {
+  "
+    a
+
+  	
+           
+    b
+  "
+}

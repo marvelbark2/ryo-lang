@@ -1,0 +1,23 @@
+type Entry { cached: bool, state: str }
+enum Phase { cached, state }
+
+fn Badge(state: str) -> html {
+  let cached = state
+  <b title={state}>{state}{cached}</b>
+}
+
+fn next(state: int) -> int {
+  var cached = 0
+  cached = state + 1
+  state + cached
+}
+
+test "each is a name in its place" {
+  let e = { cached: true, state: "on" }
+  expect(e.cached)
+  expect_eq(Entry(cached: true, state: "on").state, "on")
+  expect_eq(e.{ state }.state, "on")
+  expect_eq(Phase.cases().len(), 2)
+  expect_eq(next(state: 1), 3)
+  expect_eq(render(<Badge state="on" />), "<b title=\"on\">onon</b>")
+}

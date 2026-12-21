@@ -1,0 +1,6 @@
+kind = "accept"
+title = "t is reserved as a tag only: elsewhere it is an ordinary name"
+rules = ["R-2.7-P5"]
+
+[expect]
+tests = "pass"

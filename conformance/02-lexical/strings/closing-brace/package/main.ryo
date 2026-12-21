@@ -1,0 +1,3 @@
+pub fn alone() -> str { "a } b" }
+
+pub fn after_a_hole() -> str { "{1}} }}" }

@@ -1,0 +1,21 @@
+table Author {
+  name: str(1..40) unique as "full_name"
+  listed: bool = true
+  books: [Book] via author
+  tags: [Tag] via AuthorTag
+
+  policy read = it.listed
+}
+
+table Book as "library_book" {
+  isbn: str(10..13) key
+  title: str
+  author: Author cascade
+  shelf: int = 0
+
+  unique(author, title)
+  index(shelf, title)
+}
+
+table Tag { label: str unique }
+table AuthorTag { author: Author cascade, tag: Tag cascade, unique(author, tag) }

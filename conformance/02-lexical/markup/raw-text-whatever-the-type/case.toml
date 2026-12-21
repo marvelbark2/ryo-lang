@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "the attributes of a script do not decide how its body is read"
+rules = ["R-2.10-P7"]
+
+[[vector]]
+name = "a literal type"
+call = "template"
+returns = { html = '<script type="text/html"><p>{a}</p></script>' }
+
+[[vector]]
+name = "a type from a hole"
+call = "from_a_hole"
+returns = { html = '<script type="text/template" id="t"><p>{a}</p></script>' }

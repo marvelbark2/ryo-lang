@@ -1,0 +1,7 @@
+test "it has its value in every base" {
+  let greatest = 9223372036854775807
+  expect_eq("{greatest}", "9223372036854775807")
+  expect_eq(0x7fffffffffffffff, greatest)
+  expect_eq(0b111111111111111111111111111111111111111111111111111111111111111, greatest)
+  expect_eq("{-9223372036854775807 - 1}", "-9223372036854775808")
+}

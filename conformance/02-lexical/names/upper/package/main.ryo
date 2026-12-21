@@ -1,0 +1,16 @@
+type A { n: int }
+type HTTPLog { n: int }
+type OAuth2Token { n: int }
+type X9 { n: int }
+type ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 { n: int }
+
+test "each is a name of its own" {
+  let all = [
+    A(n: 1).n,
+    HTTPLog(n: 2).n,
+    OAuth2Token(n: 3).n,
+    X9(n: 4).n,
+    ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789(n: 5).n,
+  ]
+  expect_eq(all, [1, 2, 3, 4, 5])
+}

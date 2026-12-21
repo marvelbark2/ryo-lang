@@ -1,0 +1,6 @@
+kind = "accept"
+title = "every form of an UPPER: letters and digits, begun by a capital"
+rules = ["G-UPPER", "G-upper", "G-lower", "G-digit"]
+
+[expect]
+tests = "pass"

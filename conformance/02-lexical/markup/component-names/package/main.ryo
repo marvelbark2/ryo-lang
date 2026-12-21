@@ -1,0 +1,9 @@
+use ui
+
+fn Title(text: str) -> html { <h1>{text}</h1> }
+
+pub fn plain() -> html { <Title text="a" /> }
+
+pub fn qualified() -> html { <ui.Card title="a">b</ui.Card> }
+
+pub fn both() -> html { <title>{render(<Title text="a" />).len()}</title> }

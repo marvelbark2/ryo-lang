@@ -1,0 +1,1 @@
+pub fn braces() -> html { <p>\{a\} \{{1}\}</p> }

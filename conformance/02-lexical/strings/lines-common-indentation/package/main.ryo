@@ -1,0 +1,27 @@
+pub fn least() -> str {
+  "
+      a
+    b
+        c
+  "
+}
+
+pub fn tabs() -> str {
+  "
+	  a
+	 b
+  "
+}
+
+pub fn tab_against_spaces() -> str {
+  "
+	a
+        b
+  "
+}
+
+pub fn closing_line_does_not_count() -> str {
+  "
+        a
+ "
+}

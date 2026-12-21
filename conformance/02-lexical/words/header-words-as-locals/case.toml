@@ -1,0 +1,6 @@
+kind = "accept"
+title = "all 21 header words are ordinary names in a body"
+rules = ["R-2.5-2", "R-2.5-P2"]
+
+[expect]
+tests = "pass"

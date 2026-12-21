@@ -1,0 +1,1 @@
+get "/parts/{1 + 1}" with { public: true } { 1 }

@@ -1,0 +1,15 @@
+let size = 2
+
+test "a raw string" {
+  expect_eq('{size}'.len(), 6)
+}
+
+test "a pattern" {
+  expect("aa".matches(re"a{2}"))
+  expect(!"a2".matches(re"a{2}"))
+}
+
+test "a script and a style" {
+  expect_eq(render(<script>{size}</script>), "<script>\{size\}</script>")
+  expect_eq(render(<style>{size}</style>), "<style>\{size\}</style>")
+}

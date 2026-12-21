@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a DECIMAL is exact, with digits on both sides of the point and at most 18 after it"
+rules = ["R-2.6-2", "G-DECIMAL", "G-dec"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a comment may end with the file instead of a line"
+rules = ["R-2.3-1"]
+
+[expect]
+tests = "pass"

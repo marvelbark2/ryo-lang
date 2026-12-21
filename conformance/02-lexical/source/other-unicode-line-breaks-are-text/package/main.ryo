@@ -1,0 +1,7 @@
+// one let let let: still the same commentfn fn
+fn separated() -> str { "a   b " }
+
+test "the string is kept as it is, with no indentation removed" {
+  expect_eq(separated().len(), 7)
+  expect_eq(separated().bytes().hex(), "61c285e280a8202062e280a9")
+}

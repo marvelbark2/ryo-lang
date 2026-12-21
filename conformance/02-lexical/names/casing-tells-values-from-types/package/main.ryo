@@ -1,0 +1,15 @@
+type Point { x: int, y: int }
+fn point(x: int) -> Point { Point(x: x, y: 0) }
+
+enum Shade { light, dark }
+let shade = Shade.dark
+
+fn Label(caption: str) -> html { <b>{caption}</b> }
+fn label(caption: str) -> str { caption }
+
+test "both can be named side by side" {
+  expect_eq(point(3), Point(x: 3, y: 0))
+  expect_eq(shade, Shade.dark)
+  expect_eq(render(<Label caption="a" />), "<b>a</b>")
+  expect_eq(label("a"), "a")
+}

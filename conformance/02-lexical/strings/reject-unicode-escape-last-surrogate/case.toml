@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the last surrogate is no scalar value"
+rules = ["R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

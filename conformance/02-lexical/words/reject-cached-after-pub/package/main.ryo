@@ -1,0 +1,1 @@
+pub cached fn answer() -> int { 42 }

@@ -1,0 +1,3 @@
+type Person { name: str, age: int }
+
+fn named(p: Person) -> { name: str } { p. { name } }

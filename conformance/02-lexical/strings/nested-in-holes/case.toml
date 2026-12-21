@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a string may stand in the hole of a string, with quotes, braces and escapes of its own"
+rules = ["R-2.7-2", "R-2.7-T1-1"]
+
+[[vector]]
+name = "three strings"
+call = "three_deep"
+returns = { json = '"abc1d"' }
+
+[[vector]]
+name = "quotes and braces in the inner strings"
+call = "quotes_and_braces"
+returns = { json = '"\"}{\"}"' }

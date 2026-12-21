@@ -1,0 +1,30 @@
+type Place { index: int, key: str, via: str, as: int }
+
+fn all() -> [int] {
+  let index = 1
+  let unique = 2
+  let key = 3
+  let cascade = 4
+  let via = 5
+  let policy = 6
+  let state = 7
+  let as = 8
+  [index, unique, key, cascade, via, policy, state, as]
+}
+
+fn stepped(key: int, as: int) -> int {
+  var state = key
+  var index = 0
+  state = state + as
+  index += state
+  policy(index)
+}
+
+fn policy(unique: int) -> int { unique * 2 }
+
+test "each is a name in its place" {
+  expect_eq(all(), [1, 2, 3, 4, 5, 6, 7, 8])
+  expect_eq(stepped(key: 1, as: 2), 6)
+  let p = Place(index: 1, key: "k", via: "v", as: 2)
+  expect_eq("{p.index}{p.key}{p.via}{p.as}", "1kv2")
+}

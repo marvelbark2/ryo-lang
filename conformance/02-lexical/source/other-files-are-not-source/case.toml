@@ -1,0 +1,7 @@
+# notes.txt is not UTF-8, and draft.ryo.bak would be rejected as source.
+kind = "accept"
+title = "a file whose name does not end in .ryo is no part of the program"
+rules = ["R-2.1-1"]
+
+[expect]
+tests = "pass"

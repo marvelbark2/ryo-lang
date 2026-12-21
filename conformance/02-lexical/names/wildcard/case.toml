@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an underscore alone is the wildcard of patterns, handlers and lambdas"
+rules = ["R-2.4-1"]
+
+[expect]
+tests = "pass"

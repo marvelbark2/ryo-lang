@@ -1,0 +1,24 @@
+# The results are the UTF-8 encodings, in hexadecimal.
+kind = "vectors"
+title = "one to six hexadecimal digits of either case name a scalar value"
+rules = ["R-2.7-T1-5"]
+
+[[vector]]
+name = "one and two digits"
+call = "short"
+returns = { json = '"0941c3a9c3a9"' }
+
+[[vector]]
+name = "leading zeros, four and five digits"
+call = "long"
+returns = { json = '"41e282acf09f9880"' }
+
+[[vector]]
+name = "the ends of the scalar values"
+call = "ends"
+returns = { json = '"007fed9fbfee8080f48fbfbf"' }
+
+[[vector]]
+name = "the same string as the letters"
+call = "written_out"
+returns = { json = 'true' }

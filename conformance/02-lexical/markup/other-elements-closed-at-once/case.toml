@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a slash closes an element that is not void, which is written with an end tag"
+rules = ["R-2.10-P8", "R-2.10-T1-1"]
+
+[[vector]]
+name = "two elements"
+call = "closed"
+returns = { html = '<p>a<b></b>c<i class="d"></i></p>' }

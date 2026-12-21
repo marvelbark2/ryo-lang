@@ -1,0 +1,8 @@
+# The file ends inside the string, on the line on which it begins and with no
+# line end, so nothing else is wrong whichever way the string is taken to end.
+kind = "reject"
+title = "a string must be closed"
+rules = ["R-2.7-P1"]
+
+[expect]
+rejected_by = ["R-2.7-P1"]

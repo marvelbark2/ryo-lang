@@ -1,0 +1,4 @@
+# The strings of the options are ordinary ones, with holes.
+kind = "accept"
+title = "the string after the verb of a client function is a path too"
+rules = ["R-2.7-P6", "G-PATH"]

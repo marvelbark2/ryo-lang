@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "the escapes of U+000A, U+000D and U+0009"
+rules = ["R-2.7-T1-4"]
+
+[[vector]]
+name = "in JSON"
+call = "controls"
+returns = { json = '"a\nb\rc\td"' }
+
+[[vector]]
+name = "as bytes"
+call = "encoded"
+returns = { json = '"0a0d09"' }

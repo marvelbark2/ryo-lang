@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the units of a SIZE are written in lower case"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

@@ -1,0 +1,11 @@
+pub fn record() -> str { "a{ { n: 1, m: 2 }.m }b" }
+
+pub fn branches() -> str { "x{if size() > 1 { "y}" } else { "{size()}" }}w" }
+
+pub fn lambda() -> str { "{[1, 2, 3].map(n => { n * 2 }).len()}" }
+
+pub fn arms() -> str { "{match size() { 2 => "two", _ => "}" }}" }
+
+pub fn raw() -> str { "{ '}' }{ '"' }" }
+
+fn size() -> int { 2 }

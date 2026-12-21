@@ -1,0 +1,6 @@
+kind = "accept"
+title = "header words name enum cases, fields, parameters and argument labels, and follow a dot"
+rules = ["R-2.5-2", "R-2.5-P2"]
+
+[expect]
+tests = "pass"

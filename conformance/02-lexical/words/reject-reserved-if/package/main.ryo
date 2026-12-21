@@ -1,0 +1,4 @@
+fn answer() -> int {
+  var if = 1
+  42
+}

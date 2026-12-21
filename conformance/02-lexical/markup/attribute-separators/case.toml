@@ -1,0 +1,19 @@
+# A tab stands between the first two attributes.
+kind = "vectors"
+title = "spaces, tabs and line terminators separate attributes"
+rules = ["R-2.10-2", "R-2.1-4"]
+
+[[vector]]
+name = "over several lines"
+call = "spread"
+returns = { html = '<input type="text" name="a" id="b" required class="c">' }
+
+[[vector]]
+name = "before the closing sign"
+call = "before_the_end"
+returns = { html = '<p id="a">x</p>' }
+
+[[vector]]
+name = "before a slash"
+call = "self_closing"
+returns = { html = '<p id="a"></p>' }

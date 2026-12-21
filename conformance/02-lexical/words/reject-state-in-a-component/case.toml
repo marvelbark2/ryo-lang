@@ -1,0 +1,6 @@
+kind = "reject"
+title = "state has no meaning yet: a statement of a component cannot begin with it"
+rules = ["R-2.5-P2"]
+
+[expect]
+rejected_by = ["R-2.5-P2"]

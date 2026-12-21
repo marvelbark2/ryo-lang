@@ -1,0 +1,19 @@
+# The string of tab() holds the byte 09.
+kind = "vectors"
+title = "every other character is itself"
+rules = ["R-2.7-T1-7"]
+
+[[vector]]
+name = "marks and letters"
+call = "marks"
+returns = { json = "\"it's $5 #1 @me 50% `x` ~ ^ & | ? <> [] () 😀 é\"" }
+
+[[vector]]
+name = "a line terminator"
+call = "over_lines"
+returns = { json = '"a\nb"' }
+
+[[vector]]
+name = "a tab"
+call = "tab"
+returns = { json = '"a\tb"' }

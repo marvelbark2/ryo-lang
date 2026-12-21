@@ -1,0 +1,11 @@
+pub fn joined() -> html {
+  <p>
+    one  two	
+      three
+	four
+  </p>
+}
+
+pub fn first_and_last() -> html { <p>  one  
+    two
+    three  </p> }

@@ -1,0 +1,3 @@
+pub fn label() -> html { <label for="email" class="wide">Email</label> }
+
+pub fn box() -> html { <input type="checkbox" name="in" checked data-if="else"> }

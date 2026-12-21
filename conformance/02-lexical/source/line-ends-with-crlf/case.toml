@@ -1,0 +1,6 @@
+kind = "accept"
+title = "U+000D U+000A ends a line: statements, comments and declarations end there"
+rules = ["R-2.1-2", "R-2.3-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+table Rule {
+  match: str
+  in: str
+  is: bool = true
+  return: int = 0
+  let: str?
+}
+
+fn strict() -> int { Rule.where(is: true).count() }

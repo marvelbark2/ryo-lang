@@ -1,0 +1,9 @@
+let n = 2
+
+pub fn string() -> html { <p title="a{n}\"b\"\u{e9}\{c\} 'd'">x</p> }
+
+pub fn raw_string() -> html { <p title='a{n}"b"\n'>x</p> }
+
+pub fn hole() -> html { <p title={"a" + "{n}"} tabindex={n + 1} hidden={n > 5} class={["a", "b"]}>x</p> }
+
+pub fn escaped() -> html { <p title="a < b & c > d">x</p> }

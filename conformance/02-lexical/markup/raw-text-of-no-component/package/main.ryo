@@ -1,0 +1,4 @@
+fn Script(children: html) -> html { <code>{children}</code> }
+fn Style(children: html) -> html { <kbd>{children}</kbd> }
+
+pub fn both() -> html { <p><Script>a{1 + 1}<b>c</b></Script><Style>{3}</Style></p> }

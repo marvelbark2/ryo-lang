@@ -1,0 +1,6 @@
+kind = "accept"
+title = "reserved words are field names in record literals, projections, bindings and patterns"
+rules = ["R-2.5-1"]
+
+[expect]
+tests = "pass"

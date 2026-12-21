@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "two slashes in a string are text"
+rules = ["R-2.3-1", "R-2.2-T1-2"]
+
+[[vector]]
+name = "in a double-quoted string"
+call = "address"
+returns = { json = '"https://ryo.test//a"' }
+
+[[vector]]
+name = "in a raw string"
+call = "raw_address"
+returns = { json = '"https://ryo.test/// a"' }

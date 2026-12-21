@@ -1,0 +1,2 @@
+type Person { name: str, age: int }
+type Named = Person. { name }

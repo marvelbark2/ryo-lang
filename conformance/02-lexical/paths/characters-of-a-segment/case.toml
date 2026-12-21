@@ -1,0 +1,15 @@
+kind = "script"
+title = "a literal segment holds any characters but those a path keeps for itself"
+rules = ["R-2.7-P7", "G-literal_seg"]
+
+[[step]]
+request = { target = "/v1.0/~team/a-b_c" }
+expect = { status = 200, body = { json = '1' } }
+
+[[step]]
+request = { target = "/caf%C3%A9/menu" }
+expect = { status = 200, body = { json = '2' } }
+
+[[step]]
+request = { target = "/a=1;b,c/$x/@me/let" }
+expect = { status = 200, body = { json = '3' } }

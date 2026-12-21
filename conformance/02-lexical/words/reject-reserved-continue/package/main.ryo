@@ -1,0 +1,1 @@
+fn answer(continue: int) -> int { 1 }

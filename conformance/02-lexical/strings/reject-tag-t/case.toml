@@ -1,0 +1,8 @@
+# R-2.7-P4 also refuses every name but the four tags; the rule named is the
+# one that speaks of this tag.
+kind = "reject"
+title = "the tag t is reserved for a later release"
+rules = ["R-2.7-P5"]
+
+[expect]
+rejected_by = ["R-2.7-P5"]

@@ -1,0 +1,7 @@
+# The string holds C0 AF, an encoding of U+002F in more bytes than it needs.
+kind = "reject"
+title = "an overlong encoding is not UTF-8"
+rules = ["R-2.1-1"]
+
+[expect]
+rejected_by = ["R-2.1-1"]

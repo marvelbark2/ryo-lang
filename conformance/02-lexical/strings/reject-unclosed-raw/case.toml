@@ -1,0 +1,8 @@
+# The file ends inside the raw string, on the line on which it begins and with
+# no line end.
+kind = "reject"
+title = "a raw string must be closed"
+rules = ["R-2.7-P2"]
+
+[expect]
+rejected_by = ["R-2.7-P2"]

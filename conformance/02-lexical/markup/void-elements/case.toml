@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "the fourteen void elements, written with and without a slash"
+rules = ["R-2.10-P8"]
+
+[[vector]]
+name = "written without a slash"
+call = "plain"
+returns = { html = '<area><base><br><col><embed><hr><img><input><link><meta><source><track><wbr>' }
+
+[[vector]]
+name = "written with one"
+call = "slashed"
+returns = { html = '<area><base><br><col><embed><hr><img><input><link><meta><source><track><wbr>' }
+
+[[vector]]
+name = "text goes on after them"
+call = "between_text"
+returns = { html = '<p>a<br>b<br>c<img alt="d" width="2">e</p>' }

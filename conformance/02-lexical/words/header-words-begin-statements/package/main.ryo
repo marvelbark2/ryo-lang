@@ -1,0 +1,24 @@
+fn post(n: int) -> int { n + 1 }
+fn group(n: int) -> int { n * 2 }
+fn test(n: int) -> int { post(n) + group(n) }
+
+fn counted(n: int) -> int {
+  var get = n
+  var table = 0
+  get = get + 1
+  table += get
+  while table < 10 {
+    table *= 2
+  }
+  type(table)
+}
+
+fn type(on: int) -> int {
+  on - 1
+}
+
+test "statements that begin with header words" {
+  expect_eq(test(3), 10)
+  expect_eq(counted(2), 11)
+  expect_eq(post(1).max(group(5)), 10)
+}

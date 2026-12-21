@@ -1,0 +1,29 @@
+type Part { body: html }
+
+fn Box(side: html = <i />, children: html) -> html { <div>{side}{children}</div> }
+fn chosen(on: bool) -> html { if on { <b>on</b> } else { <i>off</i> } }
+fn given(h: html?) -> html { h ?? <s>none</s> }
+fn early(on: bool) -> html {
+  if on { return <b>early</b> }
+  <i>late</i>
+}
+fn by_case(n: int) -> html { match n { 0 => <i>0</i>, _ => <b>n</b> } }
+
+test "after every token that an operand may follow" {
+  let bound = <p>1</p>
+  let listed = [<p>1</p>, <p>2</p>]
+  let mapped = [1, 2].map(n => <li>{n}</li>)
+  let part = Part(body: <p>1</p>)
+  let record = { body: <p>1</p> }
+  expect(bound == <p>1</p>)
+  expect(bound != (<p>2</p>))
+  expect_eq(listed[0], bound)
+  expect_eq(render(<ul>{mapped}</ul>), "<ul><li>1</li><li>2</li></ul>")
+  expect_eq(part.body, record.body)
+  expect_eq(render(chosen(true)) + render(chosen(false)), "<b>on</b><i>off</i>")
+  expect_eq(render(given(null)), "<s>none</s>")
+  expect_eq(render(early(true)) + render(early(false)), "<b>early</b><i>late</i>")
+  expect_eq(render(by_case(0)) + render(by_case(1)), "<i>0</i><b>n</b>")
+  expect_eq(render(<Box>x</Box>), "<div><i></i>x</div>")
+  expect_eq(render(<Box side={<u>y</u>}>x</Box>), "<div><u>y</u>x</div>")
+}

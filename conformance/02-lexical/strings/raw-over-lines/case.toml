@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "the lines of a raw string lose their common indentation too"
+rules = ["R-2.7-P3", "R-2.7-P2", "R-2.7-6"]
+
+[[vector]]
+name = "two lines"
+call = "pattern"
+returns = { json = '"{a}\n  \\n \"b\""' }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the words of tagged literals and of elements may be declared without changing how they are read"
+rules = ["R-2.2-P1", "R-2.7-P4"]
+
+[expect]
+tests = "pass"

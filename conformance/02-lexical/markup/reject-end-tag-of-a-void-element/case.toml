@@ -1,0 +1,8 @@
+# §3.7(1) says the same; by §1.3(1) the rule named is the one in the lower-
+# numbered section.
+kind = "reject"
+title = "a void element has no end tag"
+rules = ["R-2.10-P8"]
+
+[expect]
+rejected_by = ["R-2.10-P8"]

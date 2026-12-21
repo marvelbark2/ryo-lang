@@ -1,0 +1,6 @@
+kind = "reject"
+title = "0b needs a 0 or a 1 directly after it"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

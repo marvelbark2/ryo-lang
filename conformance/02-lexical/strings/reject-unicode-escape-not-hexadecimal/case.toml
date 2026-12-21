@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the number of a Unicode escape is hexadecimal"
+rules = ["R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

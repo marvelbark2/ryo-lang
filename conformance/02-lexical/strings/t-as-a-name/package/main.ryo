@@ -1,0 +1,6 @@
+fn t(key: str) -> str { "<{key}>" }
+
+test "a call with a string" {
+  expect_eq(t("Hello"), "<Hello>")
+  expect_eq(t ("Hello").len(), 7)
+}

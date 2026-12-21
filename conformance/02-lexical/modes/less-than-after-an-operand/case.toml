@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a less-than sign after an operand compares, even directly before a letter"
+rules = ["R-2.2-P1", "R-2.10-P1", "R-2.8-1"]
+
+[expect]
+tests = "pass"

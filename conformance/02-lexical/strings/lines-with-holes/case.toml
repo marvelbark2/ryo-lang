@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "for the indentation a hole is no blank, and it belongs to the line where its opening brace stands"
+rules = ["R-2.7-3", "R-2.7-5", "R-2.7-T1-1"]
+
+[[vector]]
+name = "a hole at the start of the least indented line"
+call = "hole_first"
+returns = { json = '"  a\n b\n  c"' }
+
+[[vector]]
+name = "lines inside a hole"
+call = "hole_over_lines"
+returns = { json = '"a 1 b\n  c"' }
+
+[[vector]]
+name = "a last line that holds a hole is not blank"
+call = "hole_alone_on_the_last"
+returns = { json = '"  a\n"' }

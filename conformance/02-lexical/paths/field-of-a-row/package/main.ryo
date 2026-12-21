@@ -1,0 +1,7 @@
+table Article { slug: str unique, title: str }
+
+pub fn seed() -> void {
+  Article.insert({ slug: "first", title: "The first" })
+}
+
+get "/articles/{article.slug}" (article: Article) with { public: true } { article.{ title } }

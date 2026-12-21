@@ -1,0 +1,7 @@
+# The string ends with E2 82, the first two of the three bytes of U+20AC.
+kind = "reject"
+title = "a truncated UTF-8 sequence in a string is an error"
+rules = ["R-2.1-1"]
+
+[expect]
+rejected_by = ["R-2.1-1"]

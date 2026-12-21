@@ -1,0 +1,12 @@
+type Person { name: str, age: int, city: str }
+type Named = Person.{ name }
+
+fn greeted(p: Person.{ name, city }) -> str { "{p.name} of {p.city}" }
+
+test "each is a projection" {
+  let ann = Person(name: "Ann", age: 41, city: "Rome")
+  let named: Named = ann.{ name }
+  expect_eq(named.name, "Ann")
+  expect_eq(greeted(ann.{name,city}), "Ann of Rome")
+  expect_eq([ann].{ years: it.age }[0].years, 41)
+}

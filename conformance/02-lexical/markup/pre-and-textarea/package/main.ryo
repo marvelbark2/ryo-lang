@@ -1,0 +1,25 @@
+let n = 1
+
+pub fn code() -> html {
+  <pre>
+  a
+    b <b>
+  c </b>
+
+  {n}
+</pre>
+}
+
+pub fn area() -> html { <textarea name="t">
+ a
+
+  b </textarea> }
+
+pub fn afterwards() -> html {
+  <div>
+    <pre> a
+ b </pre>
+    c
+    d
+  </div>
+}

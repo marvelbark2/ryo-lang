@@ -1,0 +1,17 @@
+let digits = re"\d+"
+
+test "backslashes belong to the pattern" {
+  expect("2024".matches(digits))
+  expect("a.b".matches(re"a\.b"))
+  expect(!"axb".matches(re"a\.b"))
+}
+
+test "an escaped quote is a quote" {
+  expect("say \"hi\"".matches(re"say \"\w+\""))
+}
+
+test "braces open no hole, and slashes begin no comment" {
+  expect("2024-05".matches(re"\d{4}-\d{2}"))
+  expect("a//b".matches(re"a//b"))
+  expect("it's".matches(re"it's"))
+}

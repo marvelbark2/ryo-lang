@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the logical operators and the exclamation mark, side by side"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

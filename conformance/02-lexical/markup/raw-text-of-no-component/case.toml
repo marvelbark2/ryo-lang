@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "components called Script and Style have ordinary content"
+rules = ["R-2.10-P7", "R-2.10-1"]
+
+[[vector]]
+name = "holes and elements"
+call = "both"
+returns = { html = '<p><code>a2<b>c</b></code><kbd>3</kbd></p>' }

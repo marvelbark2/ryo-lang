@@ -1,0 +1,1 @@
+get "/parts#top" with { public: true } { 1 }

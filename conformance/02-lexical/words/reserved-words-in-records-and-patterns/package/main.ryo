@@ -1,0 +1,17 @@
+fn sorted_out(r: { if: int, else: int }) -> int {
+  match r {
+    { if: 0, else: other } => other,
+    { if: first } => first,
+    _ => -1
+  }
+}
+
+test "the word is a field name wherever a field is named" {
+  let r = { if: 1, else: 2, while: 3 }
+  expect_eq(r.if, 1)
+  let { while: third, else: second } = r
+  expect_eq(second + third, 5)
+  expect_eq(r.{ for: it.while }.for, 3)
+  expect_eq(sorted_out({ if: 0, else: 7 }), 7)
+  expect_eq(sorted_out({ if: 4, else: 7 }), 4)
+}

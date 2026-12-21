@@ -1,0 +1,29 @@
+fn all() -> [int] {
+  let use = 1
+  let pub = 2
+  let private = 3
+  let cached = 4
+  let type = 5
+  let enum = 6
+  let error = 7
+  let table = 8
+  let group = 9
+  let with = 10
+  let context = 11
+  let job = 12
+  let on = 13
+  let client = 14
+  let test = 15
+  let get = 16
+  let post = 17
+  let put = 18
+  let patch = 19
+  let delete = 20
+  let ws = 21
+  [use, pub, private, cached, type, enum, error, table, group, with, context,
+    job, on, client, test, get, post, put, patch, delete, ws]
+}
+
+test "each names its own value" {
+  expect_eq(all(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21])
+}

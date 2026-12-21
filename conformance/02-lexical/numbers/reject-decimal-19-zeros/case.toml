@@ -1,0 +1,7 @@
+# One digit, the point and nineteen zeros.
+kind = "reject"
+title = "the digits after the point are counted even when they are zeros"
+rules = ["R-2.6-2"]
+
+[expect]
+rejected_by = ["R-2.6-2"]

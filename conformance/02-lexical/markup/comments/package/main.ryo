@@ -1,0 +1,8 @@
+pub fn one() -> html { <p>a<!-- b -->c</p> }
+
+pub fn odd() -> html {
+  <p>a<!-- <b> {1 + </p> "open - -- 'quotes' \q
+    // } -->c</p>
+}
+
+pub fn several() -> html { <p><!-- 1 --><!--2-->a<!----></p> }

@@ -1,0 +1,6 @@
+# Each column takes the word that would otherwise begin a constraint, a policy
+# or a modifier; the last two lines use two of the words both ways.
+kind = "accept"
+title = "a body word followed by a colon in a table names a column"
+rules = ["R-2.5-3", "R-2.5-P2"]
+needs = ["database"]

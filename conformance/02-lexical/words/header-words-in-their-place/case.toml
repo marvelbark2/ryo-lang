@@ -1,0 +1,4 @@
+kind = "accept"
+title = "each header word but cached begins the declaration or the options it is made for"
+rules = ["R-2.5-2", "R-2.5-P1"]
+needs = ["database"]

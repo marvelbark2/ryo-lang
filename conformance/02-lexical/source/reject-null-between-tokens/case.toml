@@ -1,0 +1,7 @@
+# The byte 00 stands before `42`.
+kind = "reject"
+title = "U+0000 is an error in code"
+rules = ["R-2.1-3"]
+
+[expect]
+rejected_by = ["R-2.1-3"]

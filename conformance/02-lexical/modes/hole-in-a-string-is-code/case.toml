@@ -1,0 +1,28 @@
+kind = "vectors"
+title = "a hole ends at the brace that matches its own, past braces of records, blocks, arms and strings"
+rules = ["R-2.2-P2", "R-2.7-T1-1", "R-2.7-2"]
+
+[[vector]]
+name = "a record literal"
+call = "record"
+returns = { json = '"a2b"' }
+
+[[vector]]
+name = "blocks and a string that holds a brace"
+call = "branches"
+returns = { json = '"xy}w"' }
+
+[[vector]]
+name = "a lambda with a block"
+call = "lambda"
+returns = { json = '"3"' }
+
+[[vector]]
+name = "the arms of a match"
+call = "arms"
+returns = { json = '"two"' }
+
+[[vector]]
+name = "raw strings that hold a brace and a quote"
+call = "raw"
+returns = { json = '"}\""' }

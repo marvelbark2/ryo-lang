@@ -1,0 +1,7 @@
+enum Level { low, high }
+
+pub fn kinds() -> str { "{1} {2.50} {1.5f} {true} {"x"} {Level.low} {0x10}" }
+
+pub fn places() -> str { "{1}{2}a{3}" }
+
+pub fn expressions() -> str { "{1 + 2 * 3}|{[1, 2].len()}|{ 4 }" }

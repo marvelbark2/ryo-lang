@@ -1,0 +1,6 @@
+kind = "accept"
+title = "raw strings, patterns and the bodies of script and style have no holes"
+rules = ["R-2.2-T1-5", "R-2.7-P2", "R-2.7-T2-3", "R-2.10-P7"]
+
+[expect]
+tests = "pass"

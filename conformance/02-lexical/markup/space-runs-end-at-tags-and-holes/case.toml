@@ -1,0 +1,15 @@
+# The line terminator before <i> is the end of a run, so no space remains
+# there.
+kind = "vectors"
+title = "each run between two boundaries is settled by itself"
+rules = ["R-2.10-P5", "R-2.10-5"]
+
+[[vector]]
+name = "white space between two elements"
+call = "between_tags"
+returns = { html = '<ul><li>a</li><li>b</li></ul>' }
+
+[[vector]]
+name = "text beside elements and holes"
+call = "beside_tags"
+returns = { html = '<p>one <b>two</b> three<i>four</i>five 1 six1</p>' }

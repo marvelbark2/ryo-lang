@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "the three kinds of attribute value: quoted, raw and computed"
+rules = ["R-2.10-3", "R-2.7-T1-1", "R-2.7-T1-3", "R-2.7-P2"]
+
+[[vector]]
+name = "a string with a hole and escapes"
+call = "string"
+returns = { html = "<p title=\"a2&quot;b&quot;é{c} 'd'\">x</p>" }
+
+[[vector]]
+name = "a raw string"
+call = "raw_string"
+returns = { html = '<p title="a{n}&quot;b&quot;\n">x</p>' }
+
+[[vector]]
+name = "holes"
+call = "hole"
+returns = { html = '<p title="a2" tabindex="3" class="a b">x</p>' }
+
+[[vector]]
+name = "characters of markup"
+call = "escaped"
+returns = { html = '<p title="a &lt; b &amp; c &gt; d">x</p>' }

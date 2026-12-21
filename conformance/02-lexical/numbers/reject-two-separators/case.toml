@@ -1,0 +1,6 @@
+kind = "reject"
+title = "two underscores together are an error"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

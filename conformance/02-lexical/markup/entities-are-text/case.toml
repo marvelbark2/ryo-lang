@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an entity of HTML is the characters it is written with"
+rules = ["R-2.10-P4", "R-2.10-T1-8"]
+
+[[vector]]
+name = "in text and in an attribute"
+call = "entities"
+returns = { html = '<p title="&amp;lt;">&amp;amp; &amp;lt;b&amp;gt; &amp;#65; &amp;nbsp;</p>' }

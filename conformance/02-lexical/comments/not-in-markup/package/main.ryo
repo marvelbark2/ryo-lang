@@ -1,0 +1,5 @@
+pub fn text() -> html {
+  <p>see // here</p>
+}
+
+pub fn attribute() -> html { <p title="a // b">x</p> }

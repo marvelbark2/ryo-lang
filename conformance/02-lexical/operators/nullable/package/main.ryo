@@ -1,0 +1,13 @@
+type Box { size?: int, lid?: str }
+
+fn size_of(b: Box?) -> int { b?.size??-1 }
+fn lid_of(b: Box?, other: str?) -> str { b?.lid??other??"none" }
+
+test "each is one token" {
+  expect_eq(size_of(Box(size: 4)), 4)
+  expect_eq(size_of(Box()), -1)
+  expect_eq(size_of(null), -1)
+  expect_eq(lid_of(Box(lid: "red"), null), "red")
+  expect_eq(lid_of(null, "blue"), "blue")
+  expect_eq(lid_of(null, null), "none")
+}

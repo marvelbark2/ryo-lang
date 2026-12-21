@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the body words of a table: modifiers, constraints, a policy and a stored name"
+rules = ["R-2.5-3", "R-2.5-P1"]
+needs = ["database"]

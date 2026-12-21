@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a dot and a brace are one token, after a value and after a type"
+rules = ["R-2.8-2"]
+
+[expect]
+tests = "pass"

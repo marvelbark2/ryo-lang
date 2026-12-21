@@ -1,0 +1,6 @@
+kind = "accept"
+title = "all 8 body words are ordinary names outside a table"
+rules = ["R-2.5-3", "R-2.5-P2"]
+
+[expect]
+tests = "pass"

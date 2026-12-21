@@ -1,0 +1,15 @@
+test "each denotes its number" {
+  expect_eq(0x0, 0)
+  expect_eq(0xff, 255)
+  expect_eq(0xFf, 255)
+  expect_eq(0xDead_Beef, 3735928559)
+  expect_eq(0x00_01, 1)
+  expect_eq(0x7fff_ffff_ffff_ffff, 9223372036854775807)
+}
+
+test "f, d and b are digits here" {
+  expect_eq(0x1f, 31)
+  expect_eq(0x5d, 93)
+  expect_eq(0x2b, 43)
+  expect_eq(0x1e5, 485)
+}

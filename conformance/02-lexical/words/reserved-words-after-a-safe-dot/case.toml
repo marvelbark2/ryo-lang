@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a reserved word may follow the safe member operator"
+rules = ["R-2.5-1", "R-2.8-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the letter of an element follows the less-than sign directly"
+rules = ["R-2.10-P1"]
+
+[expect]
+rejected_by = ["R-2.10-P1"]

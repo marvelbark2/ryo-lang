@@ -1,0 +1,15 @@
+# The line of `one two` ends with a tab and the line of `four` begins with
+# one. In first_and_last() the first line ends with two spaces.
+kind = "vectors"
+title = "the lines of a run are trimmed and joined with one space"
+rules = ["R-2.10-4", "R-2.10-5", "R-2.10-7"]
+
+[[vector]]
+name = "three lines"
+call = "joined"
+returns = { html = '<p>one  two three four</p>' }
+
+[[vector]]
+name = "blanks before the first line and after the last stay"
+call = "first_and_last"
+returns = { html = '<p>  one two three  </p>' }

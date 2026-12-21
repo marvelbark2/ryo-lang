@@ -1,0 +1,17 @@
+let n = 1
+
+pub fn between_tags() -> html {
+  <ul>
+    <li>a</li>
+    <li>b</li>
+  </ul>
+}
+
+pub fn beside_tags() -> html {
+  <p>
+    one <b>two</b> three
+    <i>four</i>
+    five {n} six
+    {n}
+  </p>
+}

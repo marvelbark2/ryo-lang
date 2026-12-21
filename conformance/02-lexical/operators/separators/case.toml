@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the comma, the colon, the semicolon and the bar"
+rules = ["R-2.8-1"]
+
+[expect]
+tests = "pass"

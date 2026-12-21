@@ -1,0 +1,7 @@
+pub fn joined() -> html {
+  <p>
+    one
+
+    two
+  </p>
+}

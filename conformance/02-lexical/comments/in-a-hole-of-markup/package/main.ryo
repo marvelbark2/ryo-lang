@@ -1,0 +1,7 @@
+pub fn commented() -> html {
+  <p title={ // the title }
+    "t"
+  }>{ // the text } </p>
+    1 + 1
+  }</p>
+}

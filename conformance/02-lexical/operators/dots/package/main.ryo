@@ -1,0 +1,31 @@
+type Point { x: int, y: int }
+
+fn count(from: int, to: int) -> int {
+  var n = 0
+  for _i in from..to { n+=1 }
+  n
+}
+
+fn count_below(from: int, to: int) -> int {
+  var n = 0
+  for _i in from..<to { n+=1 }
+  n
+}
+
+fn rest(xs: [int]) -> [int] {
+  let [_first, ...others] = xs
+  others
+}
+
+test "each is one token" {
+  let p = Point(x: 1, y: 2)
+  let moved = {...p, x: 5}
+  expect_eq(count(1, 4), 4)
+  expect_eq(count_below(1, 4), 3)
+  expect_eq(count(-1, 1), 3)
+  expect_eq(count_below(-2, -1), 1)
+  expect_eq(moved.x+moved.y, 7)
+  expect_eq(rest([1, 2, 3]), [2, 3])
+  expect(p.x in p.x..p.y)
+  expect(!(p.y in p.x..<p.y))
+}

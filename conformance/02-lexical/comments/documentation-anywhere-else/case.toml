@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a documentation comment that precedes no declaration is only a comment"
+rules = ["R-2.3-2", "R-2.3-1"]
+
+[expect]
+tests = "pass"

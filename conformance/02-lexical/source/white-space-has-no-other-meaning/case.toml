@@ -1,0 +1,6 @@
+kind = "accept"
+title = "white space around operators, calls, members and indexes changes nothing"
+rules = ["R-2.1-4"]
+
+[expect]
+tests = "pass"

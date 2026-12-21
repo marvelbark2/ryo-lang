@@ -1,0 +1,16 @@
+pub fn escaped_blanks() -> str {
+  "
+    \ta
+      b
+    \u{20}c
+  "
+}
+
+pub fn escaped_line_ends() -> str { "  a\n    b\n  " }
+
+pub fn escaped_line_end_in_a_line() -> str {
+  "
+    a\n    b
+    c
+  "
+}

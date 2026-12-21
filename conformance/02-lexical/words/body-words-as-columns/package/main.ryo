@@ -1,0 +1,13 @@
+table Entry {
+  index: int
+  unique: bool
+  key: str unique
+  cascade: bool = false
+  via: str as "via_name"
+  policy: str
+  state: str
+  as: str
+
+  index(index, key)
+  unique(state, policy)
+}

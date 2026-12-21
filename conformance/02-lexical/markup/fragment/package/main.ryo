@@ -1,0 +1,5 @@
+pub fn outer() -> html { <>a<b>c</b>d</> }
+
+pub fn inner() -> html { <p>a<>b<i>c</i></>d</p> }
+
+pub fn empty() -> html { <></> }

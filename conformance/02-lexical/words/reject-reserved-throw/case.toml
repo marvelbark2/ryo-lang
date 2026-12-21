@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the reserved word throw cannot name a top-level let"
+rules = ["R-2.5-1"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

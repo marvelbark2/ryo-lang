@@ -1,0 +1,11 @@
+// Every line of this file ends with a carriage return and a line feed.
+fn total(a: int, b: int) -> int {
+  let first = a // the comment ends with its line
+  let second = b
+  first + second
+}
+
+test "statements end at the line ends" {
+  let sum = total(20, 22)
+  expect_eq(sum, 42)
+}

@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "quotes, ampersands, slashes, backslashes and characters of any script are text"
+rules = ["R-2.10-T1-8", "R-2.10-P3"]
+
+[[vector]]
+name = "marks"
+call = "marks"
+returns = { html = "<p>\"a\" 'b' &amp; c // d \\ e \\n &gt; `f` $1 #2 @3 50% ~ ^ | = _ ; : ? !</p>" }
+
+[[vector]]
+name = "letters"
+call = "scripts"
+returns = { html = '<p>é 你好 مرحبا 🌍</p>' }

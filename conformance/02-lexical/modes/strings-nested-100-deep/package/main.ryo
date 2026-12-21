@@ -1,0 +1,3 @@
+pub fn deep() -> str {
+  "a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"a{"x"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"}b"
+}

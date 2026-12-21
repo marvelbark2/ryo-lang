@@ -1,0 +1,7 @@
+# The byte 0C stands between `=` and `42`.
+kind = "reject"
+title = "a form feed is a control character and not white space"
+rules = ["R-2.1-3"]
+
+[expect]
+rejected_by = ["R-2.1-3"]

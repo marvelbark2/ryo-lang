@@ -1,0 +1,8 @@
+# The name is U+0430.
+kind = "reject"
+title = "a Cyrillic letter that looks like a Latin one is no name"
+rules = ["R-2.4-4"]
+issues = ["SFI-47"]
+
+[expect]
+rejected_by = ["R-2.4-4"]

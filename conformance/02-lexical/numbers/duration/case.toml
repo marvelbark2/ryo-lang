@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the five units of a DURATION"
+rules = ["R-2.6-4", "G-DURATION"]
+
+[expect]
+tests = "pass"

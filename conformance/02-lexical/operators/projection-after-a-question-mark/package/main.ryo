@@ -1,0 +1,10 @@
+type Buyer { name: str, age: int }
+type Sale { sum: int, buyer: Buyer }
+type Draft = Sale.{ sum, buyer? .{ name } }
+
+fn buyer_name(d: Draft) -> str { d.buyer?.name ?? "nobody" }
+
+test "the field may be left out" {
+  expect_eq(buyer_name({ sum: 1, buyer: { name: "Ann" } }), "Ann")
+  expect_eq(buyer_name({ sum: 1 }), "nobody")
+}

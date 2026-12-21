@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a DURATION is a whole number of its unit"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

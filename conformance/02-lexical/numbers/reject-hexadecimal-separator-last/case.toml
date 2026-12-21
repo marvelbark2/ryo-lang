@@ -1,0 +1,6 @@
+kind = "reject"
+title = "an underscore at the end of hexadecimal digits is an error"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

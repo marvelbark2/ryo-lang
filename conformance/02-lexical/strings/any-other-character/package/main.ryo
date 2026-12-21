@@ -1,0 +1,6 @@
+pub fn marks() -> str { "it's $5 #1 @me 50% `x` ~ ^ & | ? <> [] () 😀 é" }
+
+pub fn over_lines() -> str { "a
+b" }
+
+pub fn tab() -> str { "a	b" }

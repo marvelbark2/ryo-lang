@@ -1,0 +1,6 @@
+kind = "accept"
+title = "cached and state are ordinary names wherever they do not begin what they are reserved for"
+rules = ["R-2.5-P2"]
+
+[expect]
+tests = "pass"

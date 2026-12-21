@@ -1,0 +1,9 @@
+test "each denotes its number" {
+  expect_eq(0, 1 - 1)
+  expect_eq(007, 7)
+  expect_eq(00, 0)
+  expect_eq(1_000_000, 1000000)
+  expect_eq(1_2_3, 123)
+  expect_eq(0_1, 1)
+  expect_eq("{1_000}", "1000")
+}

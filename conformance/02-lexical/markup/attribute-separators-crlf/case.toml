@@ -1,0 +1,9 @@
+# Every line of main.ryo ends with U+000D U+000A.
+kind = "vectors"
+title = "a carriage return and a line feed separate attributes too"
+rules = ["R-2.10-2", "R-2.1-2"]
+
+[[vector]]
+name = "one attribute on each line"
+call = "field"
+returns = { html = '<input type="text" name="a">' }

@@ -1,0 +1,4 @@
+fn answer() -> int {
+  let while = 1
+  42
+}

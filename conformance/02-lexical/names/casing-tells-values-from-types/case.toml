@@ -1,0 +1,6 @@
+kind = "accept"
+title = "names that differ only in the case of their first letter are a value and a type"
+rules = ["R-2.4-3"]
+
+[expect]
+tests = "pass"

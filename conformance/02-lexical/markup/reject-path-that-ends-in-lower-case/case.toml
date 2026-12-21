@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a path in a tag that does not end in an UPPER names nothing"
+rules = ["R-2.10-1"]
+
+[expect]
+rejected_by = ["R-2.10-1"]

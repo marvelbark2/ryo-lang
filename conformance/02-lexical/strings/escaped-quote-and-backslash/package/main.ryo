@@ -1,0 +1,7 @@
+pub fn quotes() -> str { "say \"hi\"" }
+
+pub fn backslashes() -> str { "\\n \\\\ \\" }
+
+pub fn both() -> str { "\\\"\\" }
+
+pub fn before_a_hole() -> str { "\\{1}" }

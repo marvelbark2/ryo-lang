@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "strings nest 100 deep in the holes of strings, inside the depth that every implementation supports"
+rules = ["R-1.4-T1-2", "R-2.7-2", "R-2.2-P2"]
+
+[[vector]]
+name = "100 strings"
+call = "deep"
+returns = { json = '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaxbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' }

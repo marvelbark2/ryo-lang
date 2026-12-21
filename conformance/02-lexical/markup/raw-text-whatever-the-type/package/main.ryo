@@ -1,0 +1,5 @@
+let kind = "text/template"
+
+pub fn template() -> html { <script type="text/html"><p>{a}</p></script> }
+
+pub fn from_a_hole() -> html { <script type={kind} id="t"><p>{a}</p></script> }

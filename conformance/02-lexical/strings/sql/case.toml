@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the text of sql is read as a double-quoted string, and its hole is a parameter"
+rules = ["R-2.7-T2-1", "R-2.7-P4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

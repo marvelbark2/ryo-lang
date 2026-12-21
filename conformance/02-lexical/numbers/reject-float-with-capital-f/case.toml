@@ -1,0 +1,6 @@
+kind = "reject"
+title = "the suffix of a FLOAT is f and not F"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

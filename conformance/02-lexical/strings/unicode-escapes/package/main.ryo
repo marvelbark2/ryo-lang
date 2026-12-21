@@ -1,0 +1,7 @@
+pub fn short() -> str { "\u{9}\u{41}\u{e9}\u{E9}".bytes().hex() }
+
+pub fn long() -> str { "\u{000041}\u{0020ac}\u{1F600}".bytes().hex() }
+
+pub fn ends() -> str { "\u{0}\u{7f}\u{D7FF}\u{e000}\u{10ffff}".bytes().hex() }
+
+pub fn written_out() -> bool { "\u{48}\u{69}" == "Hi" }
