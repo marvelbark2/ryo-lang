@@ -1,0 +1,13 @@
+type Slot { at: time, day: date, wait: duration, until: time? }
+
+pub fn slot() -> Slot {
+  Slot(at: make_date(2026, 3, 1).at(9), day: make_date(2026, 3, 1), wait: -90s, until: null)
+}
+
+pub fn waits() -> [duration] {
+  [0s, 1500ms, 1d]
+}
+
+pub fn visits() -> map<date, int> {
+  [make_date(2026, 3, 1): 7, make_date(2025, 12, 31): 5]
+}

@@ -1,0 +1,7 @@
+# A duration is multiplied by an int only.
+kind = "reject"
+title = "a duration times a decimal"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

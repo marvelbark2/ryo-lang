@@ -1,0 +1,8 @@
+# The order of durations is numeric: a negative duration comes before zero,
+# however long it is.
+kind = "accept"
+title = "durations are ordered by length, with sign"
+rules = ["R-6.3-T1-6", "R-6.3-3", "R-6.10-T1-17"]
+
+[expect]
+tests = "pass"

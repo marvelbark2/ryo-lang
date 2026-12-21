@@ -1,0 +1,8 @@
+# A date is a day and a time an instant. Neither converts to the other;
+# t.date() and d.at() say which zone is meant.
+kind = "reject"
+title = "a date compared with a time"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

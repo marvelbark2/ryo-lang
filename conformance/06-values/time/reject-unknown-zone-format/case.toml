@@ -1,0 +1,8 @@
+# A zone name written as a literal is checked with the program, so a
+# misspelt one never reaches a running program.
+kind = "reject"
+title = "an unknown zone in a literal argument of t.format"
+rules = ["R-26.5-P1", "R-26.5-T1-11"]
+
+[expect]
+rejected_by = ["R-26.5-P1"]

@@ -1,0 +1,8 @@
+# The prefix minus gives the duration of the opposite sign; zero has only
+# one form.
+kind = "accept"
+title = "the prefix minus of a duration"
+rules = ["R-6.10-T1-13", "R-6.8-3"]
+
+[expect]
+tests = "pass"

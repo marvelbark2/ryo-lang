@@ -1,0 +1,27 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+fn paris(t: time) -> str {
+  let c = t.civil("Europe/Paris")
+  "{c.hour}:{c.minute}:{c.second}.{c.micro} {c.offset}"
+}
+
+test "spring" {
+  let jump = time.parse("2024-03-31T01:00:00Z")
+  expect_eq(paris(jump - tick()), "1:59:59.999999 PT1H")
+  expect_eq(paris(jump), "3:0:0.0 PT2H")
+}
+
+test "autumn" {
+  let back = time.parse("2024-10-27T01:00:00Z")
+  expect_eq(paris(back - tick()), "2:59:59.999999 PT2H")
+  expect_eq(paris(back), "2:0:0.0 PT1H")
+}
+
+test "the same wall clock an hour apart" {
+  let first = time.parse("2024-10-27T00:30:00Z")
+  expect_eq(paris(first), "2:30:0.0 PT2H")
+  expect_eq(paris(first + 1h), "2:30:0.0 PT1H")
+}

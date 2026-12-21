@@ -1,0 +1,30 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+// 2^63 - 1 microseconds, the longest duration.
+fn longest() -> duration {
+  9_223_372_036_854_775ms + 807 * tick()
+}
+
+// -2^63 microseconds, the most negative duration.
+fn most_negative() -> duration {
+  -longest() - tick()
+}
+
+test "one microsecond less than the most negative" {
+  expect_eq(most_negative() - tick(), most_negative())
+}
+
+test "the longest minus a negative duration" {
+  expect_eq(longest() - -tick(), longest())
+}
+
+test "zero minus the most negative" {
+  expect_eq(0s - most_negative(), longest())
+}
+
+test "minus one microsecond minus the most negative" {
+  expect_eq(-tick() - most_negative(), longest())
+}

@@ -1,0 +1,25 @@
+test "whole seconds have six zeros" {
+  let t = time.parse("2026-03-01T09:00:00Z")
+  expect_eq("at {t}", "at 2026-03-01T09:00:00.000000Z")
+  expect_eq(str(t), "2026-03-01T09:00:00.000000Z")
+}
+
+test "a fraction has six digits" {
+  expect_eq("{time.parse("2026-03-01T09:00:00.5Z")}", "2026-03-01T09:00:00.500000Z")
+  expect_eq("{time.parse("2026-03-01T09:00:00.000001Z")}", "2026-03-01T09:00:00.000001Z")
+}
+
+test "the offset read is not kept" {
+  expect_eq("{time.parse("2026-03-01T00:30:00+02:00")}", "2026-02-28T22:30:00.000000Z")
+}
+
+test "the ends of the range" {
+  expect_eq("{make_date(1, 1, 1).at()}", "0001-01-01T00:00:00.000000Z")
+  let last = time.parse("9999-12-31T23:59:59.999999Z")
+  expect_eq("{last}", "9999-12-31T23:59:59.999999Z")
+}
+
+test "a time before 1970" {
+  let t = time.parse("1970-01-01T00:00:00Z") - 1ms
+  expect_eq("{t}", "1969-12-31T23:59:59.999000Z")
+}

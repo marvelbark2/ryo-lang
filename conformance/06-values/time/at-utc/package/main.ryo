@@ -1,0 +1,19 @@
+test "defaults" {
+  let d = make_date(2026, 3, 1)
+  expect_eq(d.at(), time.parse("2026-03-01T00:00:00Z"))
+  expect_eq(d.at(9), time.parse("2026-03-01T09:00:00Z"))
+  expect_eq(d.at(9, 8), time.parse("2026-03-01T09:08:00Z"))
+  expect_eq(d.at(9, 8, 7), time.parse("2026-03-01T09:08:07Z"))
+}
+
+test "named arguments" {
+  let d = make_date(2026, 3, 1)
+  expect_eq(d.at(minute: 5), time.parse("2026-03-01T00:05:00Z"))
+  expect_eq(d.at(second: 5, hour: 23), time.parse("2026-03-01T23:00:05Z"))
+  expect_eq(d.at(9, zone: "UTC"), d.at(9))
+}
+
+test "the ends of the range" {
+  expect_eq(make_date(1, 1, 1).at(), time.parse("0001-01-01T00:00:00Z"))
+  expect_eq(make_date(9999, 12, 31).at(23, 59, 59), time.parse("9999-12-31T23:59:59Z"))
+}

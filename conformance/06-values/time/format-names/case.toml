@@ -1,0 +1,8 @@
+# The first three letters of each month and weekday in English, with a
+# capital, whatever the zone or the machine's language.
+kind = "accept"
+title = "the English names of months and weekdays"
+rules = ["R-26.5-T1-11"]
+
+[expect]
+tests = "pass"

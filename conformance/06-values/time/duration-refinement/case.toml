@@ -1,0 +1,13 @@
+# A refined duration has duration literals as its bounds, both included. A
+# computed value outside them is the fault refinement; text outside them
+# makes parse throw.
+kind = "accept"
+title = "a range on a duration"
+rules = ["R-5.5-T1-1", "R-5.5-T2-3", "R-5.5-7", "R-5.13-T1-2", "R-9.3-T1-4"]
+
+[expect.tests]
+"both bounds are included" = "pass"
+"text within the range parses" = "pass"
+"a computed value over the upper bound" = { fault = "refinement" }
+"a computed value under the lower bound" = { fault = "refinement" }
+"text outside the range" = { throws = "Invalid" }

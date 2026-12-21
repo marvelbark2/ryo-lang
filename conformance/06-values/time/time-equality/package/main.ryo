@@ -1,0 +1,17 @@
+test "the same instant with different offsets" {
+  let utc = time.parse("2026-03-01T09:00:00Z")
+  expect_eq(time.parse("2026-03-01T10:00:00+01:00"), utc)
+  expect_eq(time.parse("2026-02-28T23:00:00-10:00"), utc)
+}
+
+test "the same wall clock with different offsets" {
+  let a = time.parse("2026-03-01T09:00:00+01:00")
+  let b = time.parse("2026-03-01T09:00:00Z")
+  expect(a != b)
+}
+
+test "one microsecond apart" {
+  let a = time.parse("2026-03-01T09:00:00.000001Z")
+  let b = time.parse("2026-03-01T09:00:00Z")
+  expect(a != b)
+}

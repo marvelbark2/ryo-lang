@@ -1,0 +1,24 @@
+test "divisible by 4" {
+  expect_eq(make_date(2024, 2, 29).add_days(1), make_date(2024, 3, 1))
+}
+
+test "divisible by 400" {
+  expect_eq(make_date(2000, 2, 29).add_days(1), make_date(2000, 3, 1))
+}
+
+test "long before the calendar was adopted" {
+  expect_eq(make_date(4, 2, 29).add_days(1), make_date(4, 3, 1))
+  expect_eq(make_date(1200, 2, 29).add_days(1), make_date(1200, 3, 1))
+}
+
+test "not divisible by 4" {
+  expect_eq(make_date(2023, 2, 29).month, 2)
+}
+
+test "divisible by 100 and not by 400" {
+  expect_eq(make_date(1900, 2, 29).month, 2)
+}
+
+test "1500 follows the same rule" {
+  expect_eq(make_date(1500, 2, 29).month, 2)
+}

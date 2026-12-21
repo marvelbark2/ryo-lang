@@ -1,0 +1,80 @@
+# The written form, and before the time parts a count of days, each of 24
+# hours. The value is written back without days. That a day count may stand
+# alone, with no T after it, is the interim reading of SFI-94.
+kind = "vectors"
+title = "reading a duration"
+rules = ["R-24.2-T1-9", "R-5.13-4", "R-24.3-T1-7"]
+issues = ["SFI-94"]
+
+[vectors]
+subject = "read_duration"
+
+[[vector]]
+name = "zero"
+input = { text = "PT0S" }
+returns = { json = '"PT0S"' }
+
+[[vector]]
+name = "hours"
+input = { text = "PT36H" }
+returns = { json = '"PT36H"' }
+
+[[vector]]
+name = "minutes"
+input = { text = "PT5M" }
+returns = { json = '"PT5M"' }
+
+[[vector]]
+name = "all three parts"
+input = { text = "PT1H2M3S" }
+returns = { json = '"PT1H2M3S"' }
+
+[[vector]]
+name = "no minutes"
+input = { text = "PT1H30S" }
+returns = { json = '"PT1H30S"' }
+
+[[vector]]
+name = "a fraction"
+input = { text = "PT1.5S" }
+returns = { json = '"PT1.5S"' }
+
+[[vector]]
+name = "one microsecond"
+input = { text = "PT0.000001S" }
+returns = { json = '"PT0.000001S"' }
+
+[[vector]]
+name = "a negative duration"
+input = { text = "-PT1H30M" }
+returns = { json = '"-PT1H30M"' }
+
+[[vector]]
+name = "days and time parts"
+input = { text = "P1DT2H30M" }
+returns = { json = '"PT26H30M"' }
+
+[[vector]]
+name = "days alone"
+input = { text = "P7D" }
+returns = { json = '"PT168H"' }
+
+[[vector]]
+name = "negative days"
+input = { text = "-P1DT1H" }
+returns = { json = '"-PT25H"' }
+
+[[vector]]
+name = "the longest"
+input = { text = "PT2562047788H54.775807S" }
+returns = { json = '"PT2562047788H54.775807S"' }
+
+[[vector]]
+name = "the longest, with days"
+input = { text = "P106751991DT4H54.775807S" }
+returns = { json = '"PT2562047788H54.775807S"' }
+
+[[vector]]
+name = "the most negative"
+input = { text = "-PT2562047788H54.775808S" }
+returns = { json = '"-PT2562047788H54.775808S"' }

@@ -1,0 +1,10 @@
+# The T of an ISO form is a letter and no token. By the interim reading of
+# SF-10 a literal pattern that holds one outside brackets is a compile
+# error.
+kind = "reject"
+title = "a letter that is no token, in a literal pattern for a time"
+rules = ["R-26.5-T1-11"]
+issues = ["SF-10"]
+
+[expect]
+rejected_by = ["R-26.5-T1-11"]

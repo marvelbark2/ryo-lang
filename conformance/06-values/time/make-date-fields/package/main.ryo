@@ -1,0 +1,15 @@
+test "the three fields" {
+  let d = make_date(2026, 3, 9)
+  expect_eq(d.year, 2026)
+  expect_eq(d.month, 3)
+  expect_eq(d.day, 9)
+}
+
+test "named arguments" {
+  expect_eq(make_date(day: 9, month: 3, year: 2026), make_date(2026, 3, 9))
+}
+
+test "the fields of a computed date" {
+  let d = make_date(2025, 12, 31).add_days(1)
+  expect_eq([d.year, d.month, d.day], [2026, 1, 1])
+}

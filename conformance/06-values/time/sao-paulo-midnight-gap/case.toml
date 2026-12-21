@@ -1,0 +1,9 @@
+# On 4 November 2018 the clocks of Sao Paulo went from 00:00 to 01:00 at
+# 03:00 UTC. at() with no hour means midnight, which that day lacks, so it
+# gives the first instant of the day.
+kind = "accept"
+title = "a day that does not begin at midnight"
+rules = ["R-26.5-T1-6", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

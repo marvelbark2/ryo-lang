@@ -1,0 +1,11 @@
+test "the start of the day" {
+  let start = make_date(2018, 11, 4).at(zone: "America/Sao_Paulo")
+  expect_eq(start, time.parse("2018-11-04T03:00:00Z"))
+  expect_eq(start.civil("America/Sao_Paulo").hour, 1)
+  expect_eq(start.date("America/Sao_Paulo"), make_date(2018, 11, 4))
+}
+
+test "the last second of the day before" {
+  let last = make_date(2018, 11, 3).at(23, 59, 59, "America/Sao_Paulo")
+  expect_eq(last, time.parse("2018-11-04T02:59:59Z"))
+}

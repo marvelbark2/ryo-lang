@@ -1,0 +1,15 @@
+test "durations add" {
+  expect_eq(1h + 30m, 90m)
+  expect_eq(1d + 1ms, 86_400_001ms)
+}
+
+test "durations subtract" {
+  expect_eq(1h - 15m, 45m)
+  expect_eq(1h - 1h, 0s)
+}
+
+test "a longer duration taken from a shorter one is negative" {
+  let left = 15m - 1h
+  expect_eq(left, -45m)
+  expect(left < 0s)
+}

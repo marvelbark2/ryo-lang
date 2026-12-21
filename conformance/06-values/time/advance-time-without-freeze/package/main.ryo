@@ -1,0 +1,6 @@
+test "two hours later" {
+  let before = now()
+  expect_eq(before, time.parse("2026-03-01T10:30:00Z"))
+  advance_time(2h)
+  expect_eq(now(), before + 2h)
+}

@@ -1,0 +1,8 @@
+# One instant falls on three different days: UTC is the default, Tokyo is
+# nine hours ahead and Los Angeles eight behind in winter.
+kind = "accept"
+title = "the calendar day of a time depends on the zone"
+rules = ["R-26.5-T1-4", "R-26.5-P1", "R-6.8-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,19 @@
+fn paris(hour: int, minute: int = 0, second: int = 0) -> time {
+  make_date(2024, 3, 31).at(hour, minute, second, "Europe/Paris")
+}
+
+test "inside the gap" {
+  let jump = time.parse("2024-03-31T01:00:00Z")
+  expect_eq(paris(2), jump)
+  expect_eq(paris(2, 30), jump)
+  expect_eq(paris(2, 59, 59), jump)
+}
+
+test "just before the gap" {
+  expect_eq(paris(1, 59, 59), time.parse("2024-03-31T00:59:59Z"))
+}
+
+test "just after the gap" {
+  expect_eq(paris(3), time.parse("2024-03-31T01:00:00Z"))
+  expect_eq(paris(3, 30), time.parse("2024-03-31T01:30:00Z"))
+}

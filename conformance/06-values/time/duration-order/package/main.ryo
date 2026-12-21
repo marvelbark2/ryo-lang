@@ -1,0 +1,15 @@
+test "a longer duration is greater" {
+  expect(59s < 1m)
+  expect(1h > 59m)
+  expect(60s <= 1m)
+  expect(60s >= 1m)
+}
+
+test "a negative duration is less than zero" {
+  expect(-1d < 0s)
+  expect(-1d < -1h)
+}
+
+test "sorting" {
+  expect_eq([1h, -1d, 1ms, 0s, -1ms].sorted(), [-1d, -1ms, 0s, 1ms, 1h])
+}

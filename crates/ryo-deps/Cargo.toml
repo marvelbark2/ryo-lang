@@ -50,6 +50,7 @@ ryu = { workspace = true }
 regex = { workspace = true }
 regex-syntax = { workspace = true }
 jiff = { workspace = true }
+jiff-tzdb = { workspace = true }
 cranelift-codegen = { workspace = true }
 cranelift-frontend = { workspace = true }
 cranelift-module = { workspace = true }

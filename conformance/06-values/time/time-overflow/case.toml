@@ -1,0 +1,13 @@
+# One microsecond past either end, by addition or subtraction, is the fault
+# overflow, as is a step that no 64-bit count could hold.
+kind = "accept"
+title = "a time outside the years 1 to 9999 is a fault"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-6.10-T1-8"]
+
+[expect.tests]
+"one microsecond after the last time" = { fault = "overflow" }
+"the last time minus a negative duration" = { fault = "overflow" }
+"one microsecond before the first time" = { fault = "overflow" }
+"the first time plus a negative duration" = { fault = "overflow" }
+"the longest duration after 2026" = { fault = "overflow" }
+"the longest duration before 2026" = { fault = "overflow" }

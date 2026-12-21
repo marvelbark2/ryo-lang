@@ -1,0 +1,8 @@
+# The range of time runs from the first microsecond of the year 1 to the
+# last of the year 9999, and arithmetic may land on either.
+kind = "accept"
+title = "the first and the last time"
+rules = ["R-6.8-1", "R-6.10-T1-8"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# What stands between brackets goes into the result as it is, without the
+# brackets, even where it looks like a token.
+kind = "accept"
+title = "text in brackets is copied"
+rules = ["R-26.5-T1-11"]
+
+[expect]
+tests = "pass"

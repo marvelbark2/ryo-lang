@@ -1,0 +1,9 @@
+# Seven microseconds halved are three, not four, and minus seven halved are
+# minus three, not minus four: the quotient is rounded toward zero whatever
+# the signs.
+kind = "accept"
+title = "a duration divided by an int is rounded toward zero"
+rules = ["R-6.10-T1-11"]
+
+[expect]
+tests = "pass"

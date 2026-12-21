@@ -1,0 +1,6 @@
+pub fn day_or_utc(zone: str) -> str {
+  let day = now().date(zone) catch {
+    Invalid => now().date()
+  }
+  "{day}"
+}

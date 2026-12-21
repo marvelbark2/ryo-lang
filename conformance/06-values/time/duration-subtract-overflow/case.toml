@@ -1,0 +1,12 @@
+# Subtraction leaves the range at both ends. Zero minus the most negative
+# duration is one microsecond too long; minus one microsecond minus it is
+# exactly the longest.
+kind = "accept"
+title = "subtracting durations past either end of their range"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-6.10-T1-7"]
+
+[expect.tests]
+"one microsecond less than the most negative" = { fault = "overflow" }
+"the longest minus a negative duration" = { fault = "overflow" }
+"zero minus the most negative" = { fault = "overflow" }
+"minus one microsecond minus the most negative" = "pass"

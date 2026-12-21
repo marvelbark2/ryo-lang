@@ -1,0 +1,16 @@
+test "now" {
+  expect_eq(now(), time.parse("2026-03-01T10:30:00Z"))
+}
+
+test "today is the day in UTC by default" {
+  expect_eq(today(), make_date(2026, 3, 1))
+  expect_eq(today("UTC"), make_date(2026, 3, 1))
+}
+
+test "today in a zone ahead of UTC" {
+  expect_eq(today("Pacific/Kiritimati"), make_date(2026, 3, 2))
+}
+
+test "today in a zone behind UTC" {
+  expect_eq(today("Pacific/Pago_Pago"), make_date(2026, 2, 28))
+}

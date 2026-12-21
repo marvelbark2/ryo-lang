@@ -1,0 +1,3 @@
+fn result(a: time, b: time) {
+  a + b
+}

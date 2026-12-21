@@ -1,0 +1,23 @@
+fn worked() -> duration {
+  var d = 1h
+  d += 30m
+  d -= 10m
+  d *= 3
+  d /= 2
+  d
+}
+
+fn moved(start: time) -> time {
+  var t = start
+  t += 2h
+  t -= 30m
+  t
+}
+
+test "a var duration" {
+  expect_eq(worked(), 2h)
+}
+
+test "a var time" {
+  expect_eq(moved(time.parse("2026-03-01T09:00:00Z")), time.parse("2026-03-01T10:30:00Z"))
+}

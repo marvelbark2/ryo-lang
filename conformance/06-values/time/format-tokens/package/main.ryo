@@ -1,0 +1,35 @@
+test "each number" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("YYYY"), "2026")
+  expect_eq(t.format("MM"), "03")
+  expect_eq(t.format("DD"), "04")
+  expect_eq(t.format("HH"), "05")
+  expect_eq(t.format("mm"), "06")
+  expect_eq(t.format("ss"), "07")
+}
+
+test "the names" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("MMM"), "Mar")
+  expect_eq(t.format("ddd"), "Wed")
+}
+
+test "numbers of full width" {
+  let t = time.parse("2025-12-31T23:59:58Z")
+  expect_eq(t.format("DD"), "31")
+  expect_eq(t.format("MM"), "12")
+  expect_eq(t.format("HH"), "23")
+  expect_eq(t.format("mm"), "59")
+}
+
+test "midnight is 00" {
+  expect_eq(make_date(2026, 3, 4).at().format("HH"), "00")
+}
+
+test "an early year is padded" {
+  expect_eq(make_date(7, 1, 1).at().format("YYYY"), "0007")
+}
+
+test "a fraction of a second is not rounded up" {
+  expect_eq(time.parse("2026-03-04T05:06:59.999999Z").format("mmss"), "0659")
+}

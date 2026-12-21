@@ -1,0 +1,15 @@
+test "numbers in a row" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("YYYYMMDDHHmmss"), "20260304050607")
+  expect_eq(t.format("DDMMYYYY"), "04032026")
+}
+
+test "names in a row" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("dddDDMMMYYYY"), "Wed04Mar2026")
+}
+
+test "a token twice" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("DDDD"), "0404")
+}

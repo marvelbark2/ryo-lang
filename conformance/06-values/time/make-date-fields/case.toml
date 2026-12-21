@@ -1,0 +1,9 @@
+# A date is built from a year, a month and a day, counted from 1, and gives
+# the same three back.
+kind = "accept"
+title = "make_date and the fields of a date"
+rules = ["R-26.5-T1-7", "R-26.5-T1-8", "R-6.8-2"]
+issues = ["SFI-102"]
+
+[expect]
+tests = "pass"

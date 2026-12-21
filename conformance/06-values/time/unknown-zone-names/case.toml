@@ -1,0 +1,66 @@
+# Only a name that the database has is a zone. The empty text, part of a
+# name, a name with something around it, an offset and a path are none.
+kind = "vectors"
+title = "texts that are not the name of a zone"
+rules = ["R-26.5-P1", "R-26.5-T1-4"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[vectors]
+subject = "day_in"
+
+[[vector]]
+name = "UTC"
+input = { text = "UTC" }
+returns = { json = '"2026-03-01"' }
+
+[[vector]]
+name = "a name with three parts"
+input = { text = "America/Argentina/Buenos_Aires" }
+returns = { json = '"2026-03-01"' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "a region alone"
+input = { text = "Europe" }
+throws = "Invalid"
+
+[[vector]]
+name = "a region and a slash"
+input = { text = "Europe/" }
+throws = "Invalid"
+
+[[vector]]
+name = "a misspelt city"
+input = { text = "Europe/Pariss" }
+throws = "Invalid"
+
+[[vector]]
+name = "a city alone"
+input = { text = "Paris" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space before"
+input = { text = " Europe/Paris" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space after"
+input = { text = "Europe/Paris " }
+throws = "Invalid"
+
+[[vector]]
+name = "an offset"
+input = { text = "+01:00" }
+throws = "Invalid"
+
+[[vector]]
+name = "a path to a zone"
+input = { text = "../zoneinfo/UTC" }
+throws = "Invalid"

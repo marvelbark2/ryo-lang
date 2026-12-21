@@ -1,0 +1,14 @@
+test "every field" {
+  let c = time.parse("2026-03-01T09:08:07.654321Z").civil()
+  expect_eq([c.year, c.month, c.day], [2026, 3, 1])
+  expect_eq([c.hour, c.minute, c.second, c.micro], [9, 8, 7, 654_321])
+  expect_eq(c.weekday, Weekday.sunday)
+  expect_eq(c.offset, 0s)
+}
+
+test "the last microsecond of a day" {
+  let c = time.parse("2024-02-29T23:59:59.999999Z").civil("UTC")
+  expect_eq([c.year, c.month, c.day], [2024, 2, 29])
+  expect_eq([c.hour, c.minute, c.second, c.micro], [23, 59, 59, 999_999])
+  expect_eq(c.weekday, Weekday.thursday)
+}

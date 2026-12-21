@@ -1,0 +1,18 @@
+test "every wall clock of the missing day" {
+  let day = make_date(2011, 12, 30)
+  let jump = time.parse("2011-12-30T10:00:00Z")
+  expect_eq(day.at(zone: "Pacific/Apia"), jump)
+  expect_eq(day.at(12, zone: "Pacific/Apia"), jump)
+  expect_eq(day.at(23, 59, 59, "Pacific/Apia"), jump)
+}
+
+test "the day after starts at the same instant" {
+  let next = make_date(2011, 12, 31)
+  expect_eq(next.at(zone: "Pacific/Apia"), time.parse("2011-12-30T10:00:00Z"))
+}
+
+test "no instant falls on the missing day" {
+  let jump = time.parse("2011-12-30T10:00:00Z")
+  expect_eq((jump - 1ms).date("Pacific/Apia"), make_date(2011, 12, 29))
+  expect_eq(jump.date("Pacific/Apia"), make_date(2011, 12, 31))
+}

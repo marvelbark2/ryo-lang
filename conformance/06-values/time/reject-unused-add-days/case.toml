@@ -1,0 +1,8 @@
+# add_days changes nothing: it yields another date. A call that has no
+# effect, cannot throw and whose value nobody uses is a compile error.
+kind = "reject"
+title = "the result of add_days left unused"
+rules = ["R-7.2-4", "R-26.5-T1-9", "R-6.2-1"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

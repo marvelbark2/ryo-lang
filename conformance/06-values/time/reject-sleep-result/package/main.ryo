@@ -1,0 +1,3 @@
+fn pause() {
+  let slept = sleep(1s)
+}

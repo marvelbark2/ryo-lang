@@ -1,0 +1,21 @@
+test "dates" {
+  let first = make_date(2026, 1, 1)
+  let last = make_date(2026, 3, 31)
+  expect(last in first..last)
+  expect(!(last in first..<last))
+  expect(!(make_date(2025, 12, 31) in first..last))
+}
+
+test "times" {
+  let open = make_date(2026, 3, 1).at(9)
+  let close = make_date(2026, 3, 1).at(17)
+  expect(open in open..<close)
+  expect(!(close in open..<close))
+  expect(close in open..close)
+}
+
+test "durations" {
+  let wait = 90s
+  expect(wait in 1m..2m)
+  expect(!(wait in 1m..<90s))
+}

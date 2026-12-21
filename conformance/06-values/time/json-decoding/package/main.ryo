@@ -1,0 +1,5 @@
+type Slot { at: time, day: date, wait: duration }
+
+post "/slots" (input: Slot) with { public: true } {
+  input
+}

@@ -1,0 +1,11 @@
+test "a time" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("YYYY-MM-DD HH:mm"), "2026-03-04 05:06")
+  expect_eq(t.format("HH:mm:ss, DD/MM/YYYY"), "05:06:07, 04/03/2026")
+}
+
+test "a date" {
+  let d = make_date(2026, 3, 4)
+  expect_eq(d.format("ddd, DD MMM YYYY"), "Wed, 04 Mar 2026")
+  expect_eq(d.format("DD.MM.YYYY"), "04.03.2026")
+}

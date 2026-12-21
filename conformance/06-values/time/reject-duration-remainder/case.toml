@@ -1,0 +1,7 @@
+# The remainder is defined for numbers, not for durations.
+kind = "reject"
+title = "the remainder of two durations"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

@@ -1,0 +1,8 @@
+# The sign stands once, before the P, and the parts are those of the
+# opposite duration.
+kind = "accept"
+title = "the text form of a negative duration"
+rules = ["R-24.2-T1-9", "R-7.11-1"]
+
+[expect]
+tests = "pass"

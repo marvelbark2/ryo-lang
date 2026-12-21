@@ -1,0 +1,24 @@
+table Ping {
+  at: time
+}
+
+job ping() {
+  Ping.insert({ at: now() })
+}
+
+test "a run stored for later" {
+  let start = time.parse("2026-03-01T09:00:00Z")
+  let due = start + 90m
+  freeze_time(start)
+  ping.enqueue_in(90m)
+  jobs.run_all()
+  expect_eq(Ping.count(), 0)
+  advance_time(89m)
+  jobs.run_all()
+  expect_eq(Ping.count(), 0)
+  expect_eq(jobs.waiting(ping), 1)
+  advance_time(1m)
+  jobs.run_all()
+  expect_eq(jobs.waiting(ping), 0)
+  expect_eq(Ping.where(p => p.at == due).count(), 1)
+}

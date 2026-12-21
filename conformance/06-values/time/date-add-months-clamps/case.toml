@@ -1,0 +1,8 @@
+# Where the month reached is too short for the day, the result is its last
+# day, in either direction and by the leap rule of the year reached.
+kind = "accept"
+title = "add_months stops at the end of a shorter month"
+rules = ["R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# The difference is signed, exact to the microsecond, and fits a duration
+# even between the two ends of the range of time.
+kind = "accept"
+title = "the difference of two times is a duration"
+rules = ["R-6.10-T1-9", "R-6.8-3"]
+
+[expect]
+tests = "pass"

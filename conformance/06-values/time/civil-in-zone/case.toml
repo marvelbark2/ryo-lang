@@ -1,0 +1,9 @@
+# Paris is one hour ahead of UTC in winter and two in summer; New York is
+# five hours behind in winter and four in summer, which is a negative
+# offset. The weekday is that of the zone's own day.
+kind = "accept"
+title = "civil() in a zone with daylight saving time"
+rules = ["R-26.5-T1-5", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

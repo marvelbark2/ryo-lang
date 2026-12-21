@@ -1,0 +1,8 @@
+# The zone is UTC unless one is given, and it decides the day and the names
+# as well as the hour, on both sides of a transition.
+kind = "accept"
+title = "format() writes the wall clock of a zone"
+rules = ["R-26.5-T1-11", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

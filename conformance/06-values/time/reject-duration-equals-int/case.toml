@@ -1,0 +1,8 @@
+# The two sides of == have one type, and an int does not convert to a
+# duration.
+kind = "reject"
+title = "a duration compared with an int"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

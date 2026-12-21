@@ -1,0 +1,8 @@
+# What the library shows with a dot may be written as a call whose first
+# argument is the value.
+kind = "accept"
+title = "the functions of a time, a date and a duration are ordinary functions"
+rules = ["R-4.6-P1", "R-26.5-T1-6", "R-26.5-T1-9", "R-26.5-T1-10", "R-26.5-T1-11"]
+
+[expect]
+tests = "pass"

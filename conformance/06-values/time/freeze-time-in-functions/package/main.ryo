@@ -1,0 +1,25 @@
+fn deadline(after: duration, from: time = now()) -> time {
+  from + after
+}
+
+fn is_over(limit: time) -> bool {
+  now() >= limit
+}
+
+test "a function reads the frozen clock" {
+  let start = time.parse("2026-03-01T09:00:00Z")
+  freeze_time(start)
+  let limit = deadline(1h)
+  expect_eq(limit, start + 1h)
+  expect(!is_over(limit))
+  advance_time(1h)
+  expect(is_over(limit))
+}
+
+test "a lambda reads the clock when it is called" {
+  let start = time.parse("2026-03-01T09:00:00Z")
+  freeze_time(start)
+  let elapsed = () => now() - start
+  advance_time(5m)
+  expect_eq(elapsed(), 5m)
+}

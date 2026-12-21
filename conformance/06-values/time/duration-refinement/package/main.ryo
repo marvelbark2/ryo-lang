@@ -1,0 +1,26 @@
+type Wait = duration(1m..2h)
+
+fn as_wait(d: duration) -> Wait {
+  d
+}
+
+test "both bounds are included" {
+  expect_eq(as_wait(60s), 1m)
+  expect_eq(as_wait(120m), 2h)
+}
+
+test "text within the range parses" {
+  expect_eq(Wait.parse("PT1H30M"), 90m)
+}
+
+test "a computed value over the upper bound" {
+  expect_eq(as_wait(2h + 1ms), 2h)
+}
+
+test "a computed value under the lower bound" {
+  expect_eq(as_wait(1m - 1ms), 1m)
+}
+
+test "text outside the range" {
+  expect_eq(Wait.parse("PT3H"), 3h)
+}

@@ -1,0 +1,8 @@
+# A map with dates as its keys iterates in chronological order, and finds an
+# entry by any date equal to its key.
+kind = "accept"
+title = "a date as the key of a map"
+rules = ["R-5.3-2", "R-7.7-T1-2", "R-6.3-T1-6"]
+
+[expect]
+tests = "pass"

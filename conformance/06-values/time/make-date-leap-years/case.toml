@@ -1,0 +1,15 @@
+# The Gregorian rule holds for every year of the range, before 1582 too: a
+# year divisible by 4 is a leap year, unless it is divisible by 100 and not
+# by 400.
+kind = "accept"
+title = "which years have a 29 February"
+rules = ["R-6.8-2", "R-26.5-T1-7", "R-9.3-T1-5"]
+issues = ["SFI-102"]
+
+[expect.tests]
+"divisible by 4" = "pass"
+"divisible by 400" = "pass"
+"long before the calendar was adopted" = "pass"
+"not divisible by 4" = { fault = "conversion" }
+"divisible by 100 and not by 400" = { fault = "conversion" }
+"1500 follows the same rule" = { fault = "conversion" }

@@ -1,0 +1,36 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+test "one part" {
+  expect_eq("{1h}", "PT1H")
+  expect_eq("{5m}", "PT5M")
+  expect_eq("{30s}", "PT30S")
+}
+
+test "several parts" {
+  expect_eq("{90s}", "PT1M30S")
+  expect_eq("{1h + 1m + 1s}", "PT1H1M1S")
+  expect_eq("{1h + 5s}", "PT1H5S")
+  expect_eq("{26h + 30m}", "PT26H30M")
+}
+
+test "a day is 24 hours" {
+  expect_eq("{1d}", "PT24H")
+  expect_eq("{365d}", "PT8760H")
+}
+
+test "a fraction of a second" {
+  expect_eq("{1500ms}", "PT1.5S")
+  expect_eq("{10ms}", "PT0.01S")
+  expect_eq("{1h + tick()}", "PT1H0.000001S")
+}
+
+test "zero" {
+  expect_eq("{0h}", "PT0S")
+}
+
+test "through str" {
+  expect_eq(str(90m), "PT1H30M")
+}

@@ -1,0 +1,22 @@
+test "a second is a thousand milliseconds" {
+  expect_eq(1000ms, 1s)
+}
+
+test "a minute is sixty seconds" {
+  expect_eq(60s, 1m)
+}
+
+test "an hour is 3600 seconds" {
+  expect_eq(3600s, 1h)
+  expect_eq(60m, 1h)
+}
+
+test "a day is 86400 seconds" {
+  expect_eq(86_400s, 1d)
+  expect_eq(24h, 1d)
+}
+
+test "different lengths differ" {
+  expect(1ms != 1s)
+  expect(1m != 1h)
+}

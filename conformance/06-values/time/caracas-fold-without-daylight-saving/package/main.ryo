@@ -1,0 +1,13 @@
+fn caracas(hour: int, minute: int) -> time {
+  make_date(2007, 12, 9).at(hour, minute, zone: "America/Caracas")
+}
+
+test "the repeated half hour" {
+  expect_eq(caracas(2, 30), time.parse("2007-12-09T06:30:00Z"))
+  expect_eq(caracas(2, 59), time.parse("2007-12-09T06:59:00Z"))
+}
+
+test "around it" {
+  expect_eq(caracas(2, 29), time.parse("2007-12-09T06:29:00Z"))
+  expect_eq(caracas(3, 0), time.parse("2007-12-09T07:30:00Z"))
+}

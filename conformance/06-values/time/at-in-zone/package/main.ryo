@@ -1,0 +1,18 @@
+test "in winter" {
+  let d = make_date(2024, 1, 15)
+  expect_eq(d.at(9, zone: "Europe/Paris"), time.parse("2024-01-15T08:00:00Z"))
+  expect_eq(d.at(9, zone: "America/New_York"), time.parse("2024-01-15T14:00:00Z"))
+  expect_eq(d.at(8, zone: "Asia/Tokyo"), time.parse("2024-01-14T23:00:00Z"))
+}
+
+test "in summer" {
+  let d = make_date(2024, 7, 15)
+  expect_eq(d.at(9, zone: "Europe/Paris"), time.parse("2024-07-15T07:00:00Z"))
+  expect_eq(d.at(9, zone: "America/New_York"), time.parse("2024-07-15T13:00:00Z"))
+}
+
+test "the start of a day in a zone" {
+  let t = time.parse("2024-07-15T22:30:00Z")
+  let start = t.date("Europe/Paris").at(zone: "Europe/Paris")
+  expect_eq(start, time.parse("2024-07-15T22:00:00Z"))
+}

@@ -1,0 +1,33 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+fn part(whole: duration, parts: int) -> duration {
+  whole / parts
+}
+
+test "an exact quotient" {
+  expect_eq(part(1h, 4), 15m)
+  expect_eq(part(-1h, 4), -15m)
+  expect_eq(part(1h, 1), 1h)
+}
+
+test "a positive quotient is rounded down" {
+  expect_eq(part(7 * tick(), 2), 3 * tick())
+  expect_eq(part(1s, 3), 333_333 * tick())
+}
+
+test "a negative dividend rounds up, toward zero" {
+  expect_eq(part(-7 * tick(), 2), -3 * tick())
+}
+
+test "a negative divisor rounds toward zero too" {
+  expect_eq(part(7 * tick(), -2), -3 * tick())
+  expect_eq(part(-7 * tick(), -2), 3 * tick())
+}
+
+test "a quotient under one microsecond is zero" {
+  expect_eq(part(tick(), 2), 0s)
+  expect_eq(part(-tick(), 2), 0s)
+}

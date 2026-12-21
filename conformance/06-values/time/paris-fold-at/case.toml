@@ -1,0 +1,8 @@
+# On 27 October 2024 the clocks of Paris went from 03:00 back to 02:00 at
+# 01:00 UTC. A wall clock that occurs twice means its first occurrence.
+kind = "accept"
+title = "at() in the hour Paris repeats in autumn"
+rules = ["R-26.5-T1-6", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

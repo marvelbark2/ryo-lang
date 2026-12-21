@@ -1,0 +1,4 @@
+type Booking {
+  at: time
+  require at > now() else "a booking lies in the future"
+}

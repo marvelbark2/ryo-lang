@@ -1,0 +1,19 @@
+pub fn day_in(zone: str) -> date {
+  now().date(zone)
+}
+
+pub fn hour_in(zone: str) -> int {
+  now().civil(zone).hour
+}
+
+pub fn nine_in(zone: str) -> time {
+  make_date(2026, 3, 1).at(9, zone: zone)
+}
+
+pub fn clock_in(zone: str) -> str {
+  now().format("HHmm", zone)
+}
+
+pub fn today_in(zone: str) -> date {
+  today(zone)
+}

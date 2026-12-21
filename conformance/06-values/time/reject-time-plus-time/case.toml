@@ -1,0 +1,7 @@
+# Two instants have a difference and no sum.
+kind = "reject"
+title = "a time plus a time"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

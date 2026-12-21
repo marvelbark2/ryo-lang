@@ -1,0 +1,8 @@
+# Hour, minute and second default to zero and the zone to UTC. The first and
+# the last second of the range of date are times.
+kind = "accept"
+title = "at() gives the time of a wall clock on a date"
+rules = ["R-26.5-T1-6", "R-7.6-1"]
+
+[expect]
+tests = "pass"

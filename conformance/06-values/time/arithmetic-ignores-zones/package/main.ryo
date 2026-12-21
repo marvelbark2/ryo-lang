@@ -1,0 +1,11 @@
+test "a day of 24 hours shifts the wall clock" {
+  let t = make_date(2024, 3, 30).at(9, zone: "Europe/Paris")
+  let later = (t + 1d).civil("Europe/Paris")
+  expect_eq([later.day, later.hour], [31, 10])
+}
+
+test "the next date keeps the wall clock" {
+  let day = make_date(2024, 3, 30).add_days(1)
+  let later = day.at(9, zone: "Europe/Paris").civil("Europe/Paris")
+  expect_eq([later.day, later.hour], [31, 9])
+}

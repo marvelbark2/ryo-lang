@@ -1,0 +1,9 @@
+# Only lengths whose number of minutes or hours has an exact decimal are
+# used, so no rounding rule takes part. The results are decimals, not whole
+# numbers.
+kind = "accept"
+title = "minutes() and hours() give a duration as a decimal of that unit"
+rules = ["R-26.5-T1-10", "R-24.2-T1-3"]
+
+[expect]
+tests = "pass"

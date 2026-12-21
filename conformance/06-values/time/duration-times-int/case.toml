@@ -1,0 +1,8 @@
+# The product of a duration and an int is a duration, whichever comes first;
+# the int may be zero or negative.
+kind = "accept"
+title = "a duration times an int, in either order"
+rules = ["R-6.10-T1-10"]
+
+[expect]
+tests = "pass"

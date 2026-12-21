@@ -1,0 +1,3 @@
+fn label(d: date) {
+  d.format("DD of MMM")
+}

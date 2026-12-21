@@ -1,0 +1,9 @@
+# The clock belongs to the test: no other declaration may call advance_time,
+# not even a function that only tests use.
+kind = "reject"
+title = "advance_time outside a test"
+rules = ["R-26.15-P1", "R-29.6-5"]
+issues = ["SFI-5"]
+
+[expect]
+rejected_by = ["R-26.15-P1"]

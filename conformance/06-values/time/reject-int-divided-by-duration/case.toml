@@ -1,0 +1,7 @@
+# An int may stand on the left of a duration in a product only.
+kind = "reject"
+title = "an int divided by a duration"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

@@ -1,0 +1,8 @@
+# A duration is added to a time, with the time on the left. Only the product
+# of a duration and an int is listed in both orders.
+kind = "reject"
+title = "a duration plus a time"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

@@ -131,6 +131,7 @@ ryu = "1"
 regex = "1"
 regex-syntax = "0.8"
 jiff = "0.2"
+jiff-tzdb = "0.1" # the zone data jiff bundles; named for its version
 # Native tier (ryo-jit)
 cranelift-codegen = "0.130"
 cranelift-frontend = "0.130"

@@ -1,0 +1,3 @@
+fn result(a: date, b: date) {
+  b - a
+}

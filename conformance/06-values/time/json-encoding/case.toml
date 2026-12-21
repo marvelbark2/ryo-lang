@@ -1,0 +1,20 @@
+# Each is a string that holds its text form, in a record, in a list, as the
+# key of a map, and beside null.
+kind = "vectors"
+title = "times, dates and durations as JSON"
+rules = ["R-24.3-T1-7", "R-24.3-T1-9", "R-24.3-T1-10", "R-24.3-T1-11", "R-24.3-T1-13"]
+
+[[vector]]
+name = "a record"
+call = "slot"
+returns = { json = '{"at":"2026-03-01T09:00:00.000000Z","day":"2026-03-01","wait":"-PT1M30S","until":null}' }
+
+[[vector]]
+name = "a list"
+call = "waits"
+returns = { json = '["PT0S","PT1.5S","PT24H"]' }
+
+[[vector]]
+name = "the keys of a map, in order"
+call = "visits"
+returns = { json = '{"2025-12-31":5,"2026-03-01":7}' }

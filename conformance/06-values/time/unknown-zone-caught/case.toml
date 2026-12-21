@@ -1,0 +1,21 @@
+# Invalid is an error and not a fault, so a handler can fall back to another
+# zone.
+kind = "vectors"
+title = "a program may catch the error of an unknown zone"
+rules = ["R-26.5-P1", "R-9.4-2", "R-9.1-T1-1"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[vectors]
+subject = "day_or_utc"
+
+[[vector]]
+name = "a known zone"
+input = { text = "Pacific/Kiritimati" }
+returns = { json = '"2026-03-02"' }
+
+[[vector]]
+name = "an unknown zone"
+input = { text = "Pacific/Atlantis" }
+returns = { json = '"2026-03-01"' }

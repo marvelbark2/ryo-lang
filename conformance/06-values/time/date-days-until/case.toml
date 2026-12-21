@@ -1,0 +1,8 @@
+# The count is an int, positive when the argument is the later date,
+# negative when it is the earlier, and the inverse of add_days.
+kind = "accept"
+title = "days_until counts the days from one date to another"
+rules = ["R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,18 @@
+fn length(day: date, zone: str) -> duration {
+  day.add_days(1).at(zone: zone) - day.at(zone: zone)
+}
+
+test "in UTC" {
+  expect_eq(length(make_date(2024, 3, 31), "UTC"), 24h)
+}
+
+test "in Paris" {
+  expect_eq(length(make_date(2024, 3, 30), "Europe/Paris"), 24h)
+  expect_eq(length(make_date(2024, 3, 31), "Europe/Paris"), 23h)
+  expect_eq(length(make_date(2024, 10, 27), "Europe/Paris"), 25h)
+}
+
+test "on Lord Howe Island" {
+  expect_eq(length(make_date(2024, 10, 6), "Australia/Lord_Howe"), 23h + 30m)
+  expect_eq(length(make_date(2024, 4, 7), "Australia/Lord_Howe"), 24h + 30m)
+}

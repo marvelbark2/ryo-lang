@@ -1,0 +1,9 @@
+# The word of is made of letters that are no tokens. By the interim reading
+# of SF-10 a literal pattern has to put it in brackets.
+kind = "reject"
+title = "a word outside brackets, in a literal pattern for a date"
+rules = ["R-26.5-T1-11"]
+issues = ["SF-10"]
+
+[expect]
+rejected_by = ["R-26.5-T1-11"]

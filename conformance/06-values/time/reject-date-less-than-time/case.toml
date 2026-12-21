@@ -1,0 +1,8 @@
+# The operands of < have one ordered type, and a date does not convert to a
+# time.
+kind = "reject"
+title = "a date ordered against a time"
+rules = ["R-6.3-3"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

@@ -1,0 +1,9 @@
+# The Chatham Islands skip from 02:45 to 03:45 on 29 September 2024 and go
+# back from 03:45 to 02:45 on 7 April 2024, both at 14:00 UTC the day
+# before.
+kind = "accept"
+title = "at() in the gap and the fold of a zone at +12:45"
+rules = ["R-26.5-T1-6", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

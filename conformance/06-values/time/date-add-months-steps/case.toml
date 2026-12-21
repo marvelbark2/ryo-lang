@@ -1,0 +1,8 @@
+# A date remembers no day but its own: two months added at once keep the
+# 31st, and added one at a time go through the 28th.
+kind = "accept"
+title = "months added in two steps may clamp twice"
+rules = ["R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

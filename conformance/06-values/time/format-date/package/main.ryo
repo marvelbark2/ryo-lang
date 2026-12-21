@@ -1,0 +1,10 @@
+test "numbers and names" {
+  let d = make_date(2026, 3, 4)
+  expect_eq(d.format("YYYYMMDD"), "20260304")
+  expect_eq(d.format("ddd[, ]DD[ ]MMM[ ]YYYY"), "Wed, 04 Mar 2026")
+}
+
+test "the ends of the range" {
+  expect_eq(make_date(1, 1, 1).format("dddYYYY"), "Mon0001")
+  expect_eq(make_date(9999, 12, 31).format("dddYYYY"), "Fri9999")
+}

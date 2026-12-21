@@ -1,0 +1,20 @@
+test "the cases" {
+  expect_eq(Weekday.cases(), [
+    Weekday.monday, Weekday.tuesday, Weekday.wednesday, Weekday.thursday,
+    Weekday.friday, Weekday.saturday, Weekday.sunday,
+  ])
+}
+
+test "the order" {
+  expect(Weekday.monday < Weekday.tuesday)
+  expect(Weekday.saturday < Weekday.sunday)
+}
+
+test "the text" {
+  expect_eq("{make_date(2026, 3, 4).weekday()}", "wednesday")
+  expect_eq(Weekday.parse("friday"), Weekday.friday)
+}
+
+test "a name in another case is refused" {
+  expect_eq(Weekday.parse("Friday"), Weekday.friday)
+}

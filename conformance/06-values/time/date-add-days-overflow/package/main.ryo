@@ -1,0 +1,29 @@
+fn first_day() -> date {
+  make_date(1, 1, 1)
+}
+
+fn last_day() -> date {
+  make_date(9999, 12, 31)
+}
+
+test "the ends are reached" {
+  expect_eq(make_date(9999, 12, 30).add_days(1), last_day())
+  expect_eq(make_date(1, 1, 2).add_days(-1), first_day())
+  expect_eq(first_day().add_days(3_652_058), last_day())
+}
+
+test "one day after the last" {
+  expect_eq(last_day().add_days(1), last_day())
+}
+
+test "one day before the first" {
+  expect_eq(first_day().add_days(-1), first_day())
+}
+
+test "the largest int" {
+  expect_eq(first_day().add_days(9_223_372_036_854_775_807), last_day())
+}
+
+test "the largest int, negated" {
+  expect_eq(last_day().add_days(-9_223_372_036_854_775_807), first_day())
+}

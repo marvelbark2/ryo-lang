@@ -1,0 +1,3 @@
+fn is_over(day: date, t: time) {
+  day < t
+}

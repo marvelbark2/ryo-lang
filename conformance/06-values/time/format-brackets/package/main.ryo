@@ -1,0 +1,19 @@
+test "separators" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("YYYY[-]MM[-]DD[T]HH[:]mm[:]ss[Z]"), "2026-03-04T05:06:07Z")
+}
+
+test "words" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("[day ]DD[ of the month]"), "day 04 of the month")
+}
+
+test "tokens in brackets are text" {
+  let t = time.parse("2026-03-04T05:06:07Z")
+  expect_eq(t.format("[YYYY MM DD]"), "YYYY MM DD")
+  expect_eq(t.format("[mm]mm"), "mm06")
+}
+
+test "text outside ASCII" {
+  expect_eq(make_date(2026, 3, 4).format("YYYY[年]MM[月]DD[日]"), "2026年03月04日")
+}

@@ -1,0 +1,7 @@
+# An int has no unit, so it is not a length of time.
+kind = "reject"
+title = "a time plus an int"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

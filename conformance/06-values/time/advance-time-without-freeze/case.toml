@@ -1,0 +1,12 @@
+# The runner's clock moves only when it is told to, so now() after the call
+# is exactly the duration later, whether advancing also freezes the clock or
+# not.
+kind = "accept"
+title = "advance_time moves the clock of a test that has not frozen it"
+rules = ["R-29.6-T1-5", "R-26.5-T1-1"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[expect]
+tests = "pass"

@@ -1,0 +1,32 @@
+fn start() -> time {
+  time.parse("2026-03-01T22:30:00Z")
+}
+
+test "once" {
+  freeze_time(start())
+  advance_time(90m)
+  expect_eq(now(), start() + 90m)
+  expect_eq(now(), start() + 90m)
+}
+
+test "the moves add up" {
+  freeze_time(start())
+  advance_time(1h)
+  advance_time(1ms)
+  advance_time(1d)
+  expect_eq(now(), start() + 1d + 1h + 1ms)
+}
+
+test "past midnight" {
+  freeze_time(start())
+  expect_eq(today(), make_date(2026, 3, 1))
+  advance_time(2h)
+  expect_eq(today(), make_date(2026, 3, 2))
+}
+
+test "a freeze after a move starts afresh" {
+  freeze_time(start())
+  advance_time(5h)
+  freeze_time(start())
+  expect_eq(now(), start())
+}

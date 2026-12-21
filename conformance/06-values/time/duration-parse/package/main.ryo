@@ -1,0 +1,3 @@
+pub fn read_duration(text: str) -> duration {
+  duration.parse(text)
+}

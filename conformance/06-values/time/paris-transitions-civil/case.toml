@@ -1,0 +1,9 @@
+# The last microsecond before a transition has the old offset and the first
+# one after it the new. In autumn the same wall clock is read twice, with
+# different offsets.
+kind = "accept"
+title = "civil() on either side of the transitions of Paris"
+rules = ["R-26.5-T1-5", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

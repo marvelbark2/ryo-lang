@@ -1,0 +1,9 @@
+# A day added to a time is 24 hours, so the wall clock of a zone shifts
+# across a transition. To keep the wall clock, the date is moved and the
+# time taken from it again.
+kind = "accept"
+title = "adding a duration to a time knows no zone"
+rules = ["R-6.8-1", "R-6.10-T1-8", "R-2.6-4", "R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

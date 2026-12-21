@@ -1,0 +1,16 @@
+fn new_york(hour: int, minute: int = 0, second: int = 0) -> time {
+  make_date(2024, 3, 10).at(hour, minute, second, "America/New_York")
+}
+
+test "inside the gap" {
+  let jump = time.parse("2024-03-10T07:00:00Z")
+  expect_eq(new_york(2), jump)
+  expect_eq(new_york(2, 15), jump)
+  expect_eq(new_york(2, 59, 59), jump)
+}
+
+test "around the gap" {
+  expect_eq(new_york(1, 59, 59), time.parse("2024-03-10T06:59:59Z"))
+  expect_eq(new_york(3), time.parse("2024-03-10T07:00:00Z"))
+  expect_eq(new_york(3, 15), time.parse("2024-03-10T07:15:00Z"))
+}

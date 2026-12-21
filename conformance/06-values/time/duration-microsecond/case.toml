@@ -1,0 +1,9 @@
+# A thousandth of a millisecond is one microsecond, the unit a duration
+# counts. A thousand of them make the millisecond again, and there is
+# nothing shorter: half of one is zero.
+kind = "accept"
+title = "a duration counts whole microseconds"
+rules = ["R-6.8-3", "R-6.10-T1-11", "R-24.2-T1-9"]
+
+[expect]
+tests = "pass"

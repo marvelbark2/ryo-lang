@@ -1,0 +1,8 @@
+# Until 7 January 1972 Liberia was 44 minutes and 30 seconds behind UTC. The
+# offset is a duration, so it holds that exactly.
+kind = "accept"
+title = "an offset may have seconds"
+rules = ["R-26.5-T1-5", "R-26.5-T1-6"]
+
+[expect]
+tests = "pass"

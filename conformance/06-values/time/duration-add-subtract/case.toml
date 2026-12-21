@@ -1,0 +1,8 @@
+# The sum and difference of two durations are durations; a difference may be
+# negative.
+kind = "accept"
+title = "adding and subtracting durations"
+rules = ["R-6.10-T1-7", "R-6.8-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# A duration may be taken from a time and not the other way round.
+kind = "reject"
+title = "a duration minus a time"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

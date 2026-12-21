@@ -1,0 +1,113 @@
+# Texts that RFC 3339 does not allow, days and hours that do not exist, and
+# a seventh digit of fraction: parse throws Invalid.
+kind = "vectors"
+title = "texts that are not a time"
+rules = ["R-24.2-T1-8", "R-5.13-4"]
+
+[vectors]
+subject = "read_time"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "a date alone"
+input = { text = "2026-03-01" }
+throws = "Invalid"
+
+[[vector]]
+name = "no offset"
+input = { text = "2026-03-01T09:00:00" }
+throws = "Invalid"
+
+[[vector]]
+name = "no seconds"
+input = { text = "2026-03-01T09:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "seven digits of fraction"
+input = { text = "2026-03-01T09:00:00.1234567Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "a point and no fraction"
+input = { text = "2026-03-01T09:00:00.Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "a comma before the fraction"
+input = { text = "2026-03-01T09:00:00,5Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "a day that does not exist"
+input = { text = "2026-02-30T09:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "month 13"
+input = { text = "2026-13-01T09:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "hour 24"
+input = { text = "2026-03-01T24:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "minute 60"
+input = { text = "2026-03-01T09:60:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "second 61"
+input = { text = "2026-03-01T09:00:61Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "an offset without a colon"
+input = { text = "2026-03-01T09:00:00+0100" }
+throws = "Invalid"
+
+[[vector]]
+name = "an offset of hours alone"
+input = { text = "2026-03-01T09:00:00+01" }
+throws = "Invalid"
+
+[[vector]]
+name = "an offset of 24 hours"
+input = { text = "2026-03-01T09:00:00+24:00" }
+throws = "Invalid"
+
+[[vector]]
+name = "one digit for the month"
+input = { text = "2026-3-01T09:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "the basic form"
+input = { text = "20260301T090000Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "five digits of year"
+input = { text = "10000-01-01T00:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space before"
+input = { text = " 2026-03-01T09:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space after"
+input = { text = "2026-03-01T09:00:00Z " }
+throws = "Invalid"
+
+[[vector]]
+name = "a number of seconds"
+input = { text = "1772355600" }
+throws = "Invalid"

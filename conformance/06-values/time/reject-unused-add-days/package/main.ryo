@@ -1,0 +1,4 @@
+fn postponed(day: date) -> date {
+  day.add_days(1)
+  day
+}

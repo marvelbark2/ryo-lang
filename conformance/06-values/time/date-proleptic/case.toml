@@ -1,0 +1,8 @@
+# The calendar is the Gregorian one throughout, so the ten days that were
+# dropped in October 1582 exist and are counted.
+kind = "accept"
+title = "the Gregorian calendar runs back without a break"
+rules = ["R-6.8-2", "R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,11 @@
+let started = now()
+
+test "the value is the clock's at startup" {
+  expect_eq(started, time.parse("2026-03-01T10:30:00Z"))
+}
+
+test "a frozen clock does not change it" {
+  freeze_time(time.parse("2030-01-01T00:00:00Z"))
+  expect_eq(started, time.parse("2026-03-01T10:30:00Z"))
+  expect_eq(now() - started, 1402d - 10h - 30m)
+}

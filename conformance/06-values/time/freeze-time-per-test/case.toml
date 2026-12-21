@@ -1,0 +1,12 @@
+# Nothing orders the tests of a program. Each of three tests freezes the
+# clock at another moment and reads its own; the fourth does not freeze it
+# and reads the runner's.
+kind = "accept"
+title = "a test freezes its own clock only"
+rules = ["R-29.6-T1-5", "R-29.6-1"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[expect]
+tests = "pass"

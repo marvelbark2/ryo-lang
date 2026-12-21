@@ -1,0 +1,3 @@
+fn result(day: date) {
+  day + 1d
+}

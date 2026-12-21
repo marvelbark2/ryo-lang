@@ -1,0 +1,7 @@
+# A date is moved by add_days and add_months; no operator takes one.
+kind = "reject"
+title = "a date plus a duration"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

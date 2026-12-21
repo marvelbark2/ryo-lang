@@ -1,0 +1,8 @@
+# After freeze_time every reading of the clock gives that moment, to the
+# microsecond, and today() is its day.
+kind = "accept"
+title = "freeze_time fixes now()"
+rules = ["R-29.6-T1-5", "R-26.5-T1-1", "R-26.5-T1-2"]
+
+[expect]
+tests = "pass"

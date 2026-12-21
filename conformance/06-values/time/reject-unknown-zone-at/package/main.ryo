@@ -1,0 +1,3 @@
+fn opening(day: date) {
+  day.at(9, zone: "Europe/Pariss")
+}

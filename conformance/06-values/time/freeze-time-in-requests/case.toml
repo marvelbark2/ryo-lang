@@ -1,0 +1,8 @@
+# A route that answers with now() answers with the frozen moment, and with
+# the moved one after advance_time.
+kind = "accept"
+title = "a simulated request sees the frozen clock"
+rules = ["R-29.6-T1-5", "R-29.6-T2-4", "R-24.3-T1-7"]
+
+[expect]
+tests = "pass"

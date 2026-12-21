@@ -1,0 +1,8 @@
+# The last freeze_time holds, whether its moment is later or earlier than
+# the one before.
+kind = "accept"
+title = "freezing the clock again replaces the moment"
+rules = ["R-29.6-T1-5"]
+
+[expect]
+tests = "pass"

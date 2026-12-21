@@ -1,0 +1,8 @@
+# A duration in seconds always has an exact decimal, down to the
+# microsecond, and keeps its sign.
+kind = "accept"
+title = "seconds() gives a duration as an exact decimal of seconds"
+rules = ["R-26.5-T1-10"]
+
+[expect]
+tests = "pass"

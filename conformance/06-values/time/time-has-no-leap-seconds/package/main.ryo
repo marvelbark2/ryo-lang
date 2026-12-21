@@ -1,0 +1,16 @@
+test "one second across the end of 2016" {
+  let last = time.parse("2016-12-31T23:59:59Z")
+  expect_eq(last + 1s, time.parse("2017-01-01T00:00:00Z"))
+}
+
+test "the day of the leap second is 24 hours long" {
+  let start = time.parse("2016-12-31T00:00:00Z")
+  let end = time.parse("2017-01-01T00:00:00Z")
+  expect_eq(end - start, 1d)
+}
+
+test "seconds since 1970" {
+  let epoch = time.parse("1970-01-01T00:00:00Z")
+  expect_eq(epoch + 1_000_000_000s, time.parse("2001-09-09T01:46:40Z"))
+  expect_eq(epoch - 1_000_000_000s, time.parse("1938-04-24T22:13:20Z"))
+}

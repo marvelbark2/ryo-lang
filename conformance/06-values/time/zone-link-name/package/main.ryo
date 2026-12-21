@@ -1,0 +1,7 @@
+test "the link and its target agree" {
+  let t = time.parse("2024-01-15T00:00:00Z")
+  expect_eq(t.civil("Asia/Calcutta"), t.civil("Asia/Kolkata"))
+  expect_eq(t.civil("Asia/Calcutta").offset, 5h + 30m)
+  let day = make_date(2024, 1, 15)
+  expect_eq(day.at(9, zone: "Asia/Calcutta"), day.at(9, zone: "Asia/Kolkata"))
+}

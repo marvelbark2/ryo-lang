@@ -1,0 +1,29 @@
+# The wall clock written lies in the years 1 to 9999 and the instant it
+# names does not, so there is no such time; the last vector of each pair
+# shows the offset that still fits.
+kind = "vectors"
+title = "a text whose offset takes it out of the range of time"
+rules = ["R-6.8-1", "R-24.2-T1-8", "R-5.13-4"]
+
+[vectors]
+subject = "read_time"
+
+[[vector]]
+name = "before the first time"
+input = { text = "0001-01-01T00:59:59+01:00" }
+throws = "Invalid"
+
+[[vector]]
+name = "exactly the first time"
+input = { text = "0001-01-01T01:00:00+01:00" }
+returns = { json = '"0001-01-01T00:00:00.000000Z"' }
+
+[[vector]]
+name = "after the last time"
+input = { text = "9999-12-31T23:00:00-01:00" }
+throws = "Invalid"
+
+[[vector]]
+name = "exactly the last time"
+input = { text = "9999-12-31T22:59:59.999999-01:00" }
+returns = { json = '"9999-12-31T23:59:59.999999Z"' }

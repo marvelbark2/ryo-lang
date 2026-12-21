@@ -1,0 +1,6 @@
+# A call of sleep is a statement. The case is a check only: how long a task
+# sleeps by a controlled clock is not something the specification says, so
+# nothing is asserted about running it.
+kind = "accept"
+title = "sleep takes a duration and yields nothing"
+rules = ["R-26.5-T1-3", "R-7.2-3", "R-5.1-P3"]

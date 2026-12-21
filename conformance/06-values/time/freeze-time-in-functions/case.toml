@@ -1,0 +1,8 @@
+# The clock is frozen for the code under test: a named function, a lambda
+# and a default argument read the same moment as the test itself.
+kind = "accept"
+title = "the functions a test calls see the frozen clock"
+rules = ["R-29.6-T1-5", "R-26.5-T1-1"]
+
+[expect]
+tests = "pass"

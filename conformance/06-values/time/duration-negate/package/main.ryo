@@ -1,0 +1,16 @@
+fn opposite(d: duration) -> duration {
+  -d
+}
+
+test "minus a duration" {
+  expect_eq(opposite(90m), 0s - 90m)
+  expect_eq(opposite(90m) + 90m, 0s)
+}
+
+test "minus twice" {
+  expect_eq(opposite(opposite(90m)), 90m)
+}
+
+test "minus zero is zero" {
+  expect_eq(opposite(0s), 0s)
+}

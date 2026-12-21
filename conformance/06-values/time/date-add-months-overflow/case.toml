@@ -1,0 +1,11 @@
+# The first and the last month of the range can be reached and not passed.
+kind = "accept"
+title = "add_months outside the range of date is a fault"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-26.5-T1-9"]
+
+[expect.tests]
+"the ends are reached" = "pass"
+"one month after the last" = { fault = "overflow" }
+"one month before the first" = { fault = "overflow" }
+"the largest int" = { fault = "overflow" }
+"the largest int, negated" = { fault = "overflow" }

@@ -1,0 +1,18 @@
+test "an exact ratio" {
+  expect_eq(3h / 2h, 1.5)
+  expect_eq(1d / 1s, 86400.0)
+  expect_eq(1ms / 1s, 0.001)
+}
+
+test "a negative ratio" {
+  expect_eq(-45m / 1h, -0.75)
+}
+
+test "a ratio with no exact decimal" {
+  expect_eq(1s / 3s, 0.333333333333333333)
+  expect_eq(2s / 3s, 0.666666666666666667)
+}
+
+test "a zero dividend" {
+  expect_eq(0s / 1h, 0.0)
+}

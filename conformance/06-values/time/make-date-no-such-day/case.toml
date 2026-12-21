@@ -1,0 +1,15 @@
+# A day or month that the calendar lacks is the fault conversion. It is not
+# carried into the next month or year.
+kind = "accept"
+title = "make_date of a day that does not exist is a fault"
+rules = ["R-26.5-T1-7", "R-9.3-T1-5"]
+issues = ["SFI-102"]
+
+[expect.tests]
+"30 February" = { fault = "conversion" }
+"31 April" = { fault = "conversion" }
+"month 13" = { fault = "conversion" }
+"month 0" = { fault = "conversion" }
+"day 0" = { fault = "conversion" }
+"day 32" = { fault = "conversion" }
+"a negative month" = { fault = "conversion" }

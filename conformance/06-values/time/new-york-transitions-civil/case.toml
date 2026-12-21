@@ -1,0 +1,8 @@
+# The offset changes from -5 to -4 hours in spring and back in autumn, at
+# the microsecond of the transition; the day does not change with it.
+kind = "accept"
+title = "civil() on either side of the transitions of New York"
+rules = ["R-26.5-T1-5", "R-26.5-T1-4", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

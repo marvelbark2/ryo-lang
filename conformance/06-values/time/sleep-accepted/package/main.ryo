@@ -1,0 +1,6 @@
+fn pause(times: int) {
+  for i in 1..times {
+    sleep(500ms)
+  }
+  sleep(times * 1s)
+}

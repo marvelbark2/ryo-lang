@@ -1,0 +1,19 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+test "whole and fractional seconds" {
+  expect_eq(90s.seconds(), 90.0)
+  expect_eq(1500ms.seconds(), 1.5)
+  expect_eq(1d.seconds(), 86400.0)
+}
+
+test "one microsecond" {
+  expect_eq(tick().seconds(), 0.000001)
+}
+
+test "zero and negative" {
+  expect_eq(0s.seconds(), 0.0)
+  expect_eq((-250ms).seconds(), -0.25)
+}

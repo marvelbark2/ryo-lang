@@ -1,0 +1,31 @@
+fn first_day() -> date {
+  make_date(1, 1, 1)
+}
+
+fn last_day() -> date {
+  make_date(9999, 12, 31)
+}
+
+test "to a later date" {
+  expect_eq(make_date(2026, 3, 1).days_until(make_date(2026, 3, 31)), 30)
+  expect_eq(make_date(2024, 1, 1).days_until(make_date(2025, 1, 1)), 366)
+  expect_eq(make_date(2025, 1, 1).days_until(make_date(2026, 1, 1)), 365)
+}
+
+test "to an earlier date" {
+  expect_eq(make_date(2026, 3, 31).days_until(make_date(2026, 3, 1)), -30)
+}
+
+test "to itself" {
+  expect_eq(make_date(2026, 3, 1).days_until(make_date(2026, 3, 1)), 0)
+}
+
+test "over the whole range" {
+  expect_eq(first_day().days_until(last_day()), 3_652_058)
+}
+
+test "the inverse of add_days" {
+  let a = make_date(1999, 12, 31)
+  let b = make_date(2026, 3, 1)
+  expect_eq(a.add_days(a.days_until(b)), b)
+}

@@ -1,0 +1,7 @@
+# Two lengths of time have a ratio and no product.
+kind = "reject"
+title = "a duration times a duration"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

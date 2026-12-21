@@ -1,0 +1,8 @@
+# Each token by itself: numbers padded with zeros, the hour from 00 to 23,
+# MM for the month and mm for the minute. Seconds are cut off, not rounded.
+kind = "accept"
+title = "the tokens of a format pattern"
+rules = ["R-26.5-T1-11"]
+
+[expect]
+tests = "pass"

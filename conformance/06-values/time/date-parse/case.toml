@@ -1,0 +1,108 @@
+# A date is read in the one form it is written in; anything else, and a day
+# that does not exist, makes parse throw Invalid.
+kind = "vectors"
+title = "reading a date"
+rules = ["R-24.2-T1-7", "R-5.13-4", "R-6.8-2"]
+
+[vectors]
+subject = "read_date"
+
+[[vector]]
+name = "a date"
+input = { text = "2026-03-01" }
+returns = { json = '"2026-03-01"' }
+
+[[vector]]
+name = "a leap day"
+input = { text = "2024-02-29" }
+returns = { json = '"2024-02-29"' }
+
+[[vector]]
+name = "the first date"
+input = { text = "0001-01-01" }
+returns = { json = '"0001-01-01"' }
+
+[[vector]]
+name = "the last date"
+input = { text = "9999-12-31" }
+returns = { json = '"9999-12-31"' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "a leap day of a common year"
+input = { text = "2026-02-29" }
+throws = "Invalid"
+
+[[vector]]
+name = "31 April"
+input = { text = "2026-04-31" }
+throws = "Invalid"
+
+[[vector]]
+name = "month 0"
+input = { text = "2026-00-10" }
+throws = "Invalid"
+
+[[vector]]
+name = "day 0"
+input = { text = "2026-01-00" }
+throws = "Invalid"
+
+[[vector]]
+name = "the year 0"
+input = { text = "0000-12-31" }
+throws = "Invalid"
+
+[[vector]]
+name = "five digits of year"
+input = { text = "10000-01-01" }
+throws = "Invalid"
+
+[[vector]]
+name = "two digits of year"
+input = { text = "26-03-01" }
+throws = "Invalid"
+
+[[vector]]
+name = "no leading zeros"
+input = { text = "2026-3-1" }
+throws = "Invalid"
+
+[[vector]]
+name = "no dashes"
+input = { text = "20260301" }
+throws = "Invalid"
+
+[[vector]]
+name = "slashes"
+input = { text = "2026/03/01" }
+throws = "Invalid"
+
+[[vector]]
+name = "a sign"
+input = { text = "+2026-03-01" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space before"
+input = { text = " 2026-03-01" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space after"
+input = { text = "2026-03-01 " }
+throws = "Invalid"
+
+[[vector]]
+name = "a time"
+input = { text = "2026-03-01T00:00:00Z" }
+throws = "Invalid"
+
+[[vector]]
+name = "digits outside ASCII"
+input = { text = "２０２６-03-01" }
+throws = "Invalid"

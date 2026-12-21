@@ -1,0 +1,8 @@
+# Known days, among them both ends of the range, and seven days in a row
+# that name the whole week.
+kind = "accept"
+title = "the weekday of a date"
+rules = ["R-26.5-T1-8", "R-6.8-2"]
+
+[expect]
+tests = "pass"

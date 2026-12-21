@@ -1,0 +1,26 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+fn earliest() -> time {
+  time.parse("0001-01-01T00:00:00Z")
+}
+
+fn latest() -> time {
+  time.parse("9999-12-31T23:59:59.999999Z")
+}
+
+test "the last microsecond is reached by adding" {
+  expect_eq(time.parse("9999-12-31T00:00:00Z") + (1d - tick()), latest())
+  expect_eq((latest() - 1d) + 1d, latest())
+}
+
+test "the first microsecond is reached by subtracting" {
+  expect_eq(time.parse("0001-01-02T00:00:00Z") - 1d, earliest())
+  expect_eq((earliest() + 1d) - 1d, earliest())
+}
+
+test "from one end to the other" {
+  expect_eq(earliest() + (latest() - earliest()), latest())
+}

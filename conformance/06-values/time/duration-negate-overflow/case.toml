@@ -1,0 +1,10 @@
+# The range has one more value below zero than above it, so both the prefix
+# minus and a division by minus one leave the range there.
+kind = "accept"
+title = "the most negative duration has no opposite"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-6.10-T1-13", "R-6.10-T1-11"]
+
+[expect.tests]
+"minus the most negative" = { fault = "overflow" }
+"the most negative divided by minus one" = { fault = "overflow" }
+"the next one up has an opposite" = "pass"

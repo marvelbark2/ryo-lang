@@ -1,0 +1,7 @@
+# The nine fields of a Civil in UTC, the default zone.
+kind = "accept"
+title = "civil() takes a time apart"
+rules = ["R-26.5-T1-5"]
+
+[expect]
+tests = "pass"

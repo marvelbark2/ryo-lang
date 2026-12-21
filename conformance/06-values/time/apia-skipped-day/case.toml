@@ -1,0 +1,9 @@
+# Samoa crossed the date line at the end of 29 December 2011: 30 December
+# did not happen there. The date exists all the same, and every wall clock
+# on it gives the first instant of the 31st.
+kind = "accept"
+title = "a day that a zone skipped altogether"
+rules = ["R-26.5-T1-6", "R-26.5-T1-4", "R-26.5-P1"]
+
+[expect]
+tests = "pass"

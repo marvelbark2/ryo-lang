@@ -1,0 +1,8 @@
+# The range is that of an int, counted in microseconds. Arithmetic that ends
+# exactly on either end of that range is no fault.
+kind = "accept"
+title = "the longest and the most negative duration"
+rules = ["R-6.8-3", "R-6.10-T1-7"]
+
+[expect]
+tests = "pass"

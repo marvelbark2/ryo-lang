@@ -1,0 +1,7 @@
+# An int multiplies or divides a duration. It is not added to one.
+kind = "reject"
+title = "a duration plus an int"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

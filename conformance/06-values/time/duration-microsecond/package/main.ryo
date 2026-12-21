@@ -1,0 +1,17 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+test "a thousandth of a millisecond is one microsecond" {
+  expect_eq("{tick()}", "PT0.000001S")
+  expect(tick() > 0ms)
+}
+
+test "a thousand microseconds are a millisecond" {
+  expect_eq(1000 * tick(), 1ms)
+}
+
+test "half a microsecond is nothing" {
+  expect_eq(tick() / 2, 0ms)
+}

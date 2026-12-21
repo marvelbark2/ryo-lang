@@ -1,0 +1,8 @@
+# Within a year, across years, backward and by zero, on days that every
+# month has.
+kind = "accept"
+title = "add_months keeps the day of the month"
+rules = ["R-26.5-T1-9"]
+
+[expect]
+tests = "pass"

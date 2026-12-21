@@ -1,0 +1,12 @@
+# The runner's clock stands at 10:30 UTC on 1 March 2026. At that moment it
+# is already 2 March on Kiritimati (UTC+14) and still 28 February in Pago
+# Pago (UTC-11).
+kind = "accept"
+title = "now() and today() read the clock"
+rules = ["R-26.5-T1-1", "R-26.5-T1-2"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[expect]
+tests = "pass"

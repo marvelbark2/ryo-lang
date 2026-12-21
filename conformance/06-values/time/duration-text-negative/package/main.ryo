@@ -1,0 +1,5 @@
+test "negative durations" {
+  expect_eq("{-90m}", "-PT1H30M")
+  expect_eq("{-500ms}", "-PT0.5S")
+  expect_eq("{1m - 1h}", "-PT59M")
+}

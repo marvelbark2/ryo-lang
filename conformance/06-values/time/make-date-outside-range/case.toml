@@ -1,0 +1,11 @@
+# No date lies in the year 0 or the year 10000, so there is no such day, and
+# each call is the fault conversion.
+kind = "accept"
+title = "make_date outside the years 1 to 9999 is a fault"
+rules = ["R-6.8-2", "R-26.5-T1-7", "R-9.3-T1-5"]
+issues = ["SFI-102"]
+
+[expect.tests]
+"the last year and the first" = "pass"
+"the year 10000" = { fault = "conversion" }
+"the year 0" = { fault = "conversion" }

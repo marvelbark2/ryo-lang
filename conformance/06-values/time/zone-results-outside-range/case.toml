@@ -1,0 +1,15 @@
+# In New York the first instant of the range falls on a day before the first
+# date, and in Tokyo the last one on a day after the last. The evening of
+# the last date in New York is after the last time. By the interim reading of
+# SFI-101 each is the fault overflow. The program reads the day of a date
+# without a call (SFI-102).
+kind = "accept"
+title = "no zone takes a date or a time out of its range"
+rules = ["R-6.8-1", "R-6.8-2", "R-9.3-T1-1", "R-26.5-T1-4", "R-26.5-T1-6"]
+issues = ["SFI-101", "SFI-102"]
+
+[expect.tests]
+"a day before the first date" = { fault = "overflow" }
+"a day after the last date" = { fault = "overflow" }
+"a time after the last time" = { fault = "overflow" }
+"inside the range on both sides" = "pass"

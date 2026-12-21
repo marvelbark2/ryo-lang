@@ -1,0 +1,4 @@
+type Birthday {
+  day: date
+  require day <= today() else "a birthday lies in the past"
+}

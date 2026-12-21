@@ -1,0 +1,22 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+test "UTC by default" {
+  let t = time.parse("2025-12-31T22:15:00Z")
+  expect_eq(t.format("YYYYMMDDHHmm"), "202512312215")
+  expect_eq(t.format("YYYYMMDDHHmm", "UTC"), "202512312215")
+}
+
+test "another day, month and year" {
+  let t = time.parse("2025-12-31T22:15:00Z")
+  expect_eq(t.format("dddDDMMMYYYYHHmm", "Asia/Kathmandu"), "Thu01Jan20260400")
+  expect_eq(t.format("dddDDMMMYYYYHHmm", zone: "America/New_York"), "Wed31Dec20251715")
+}
+
+test "around a transition" {
+  let jump = time.parse("2024-03-31T01:00:00Z")
+  expect_eq((jump - tick()).format("HHmmss", "Europe/Paris"), "015959")
+  expect_eq(jump.format("HHmmss", "Europe/Paris"), "030000")
+}

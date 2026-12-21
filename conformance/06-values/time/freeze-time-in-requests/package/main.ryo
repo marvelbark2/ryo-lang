@@ -1,0 +1,13 @@
+get "/now" with { public: true } {
+  now()
+}
+
+test "a route reads the frozen clock" {
+  freeze_time(time.parse("2026-03-01T09:00:00Z"))
+  let before = request.get("/now")
+  expect_eq(before.status, 200)
+  expect_eq(before.text(), '"2026-03-01T09:00:00.000000Z"')
+  advance_time(1500ms)
+  let after = request.get("/now")
+  expect_eq(after.text(), '"2026-03-01T09:00:01.500000Z"')
+}

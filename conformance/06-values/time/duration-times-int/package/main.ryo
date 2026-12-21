@@ -1,0 +1,21 @@
+fn repeated(wait: duration, times: int) -> duration {
+  wait * times
+}
+
+test "the int on the right" {
+  expect_eq(repeated(90s, 4), 6m)
+  expect_eq(1h * 24, 1d)
+}
+
+test "the int on the left" {
+  expect_eq(3 * 20m, 1h)
+}
+
+test "times zero" {
+  expect_eq(repeated(5m, 0), 0s)
+}
+
+test "times a negative int" {
+  expect_eq(repeated(5m, -2), -10m)
+  expect_eq(-2 * -5m, 10m)
+}

@@ -1,0 +1,9 @@
+test "at once and in two steps" {
+  let d = make_date(2026, 1, 31)
+  expect_eq(d.add_months(2), make_date(2026, 3, 31))
+  expect_eq(d.add_months(1).add_months(1), make_date(2026, 3, 28))
+}
+
+test "there and back" {
+  expect_eq(make_date(2026, 3, 31).add_months(1).add_months(-1), make_date(2026, 3, 30))
+}

@@ -1,0 +1,11 @@
+# A top-level let may be set from now(). It is evaluated at startup, so
+# freezing the clock in a test does not change the value.
+kind = "accept"
+title = "a top-level let may read the clock, once"
+rules = ["R-11.2-1", "R-10.4-T1-4", "R-26.5-T1-1", "R-29.6-T1-5"]
+
+[setup]
+clock = 2026-03-01T10:30:00Z
+
+[expect]
+tests = "pass"

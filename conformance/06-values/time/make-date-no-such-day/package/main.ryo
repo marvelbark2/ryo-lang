@@ -1,0 +1,27 @@
+test "30 February" {
+  expect_eq(make_date(2026, 2, 30).month, 3)
+}
+
+test "31 April" {
+  expect_eq(make_date(2026, 4, 31).month, 5)
+}
+
+test "month 13" {
+  expect_eq(make_date(2026, 13, 1).year, 2027)
+}
+
+test "month 0" {
+  expect_eq(make_date(2026, 0, 1).year, 2025)
+}
+
+test "day 0" {
+  expect_eq(make_date(2026, 1, 0).day, 31)
+}
+
+test "day 32" {
+  expect_eq(make_date(2026, 1, 32).day, 1)
+}
+
+test "a negative month" {
+  expect_eq(make_date(2026, -1, 1).year, 2025)
+}

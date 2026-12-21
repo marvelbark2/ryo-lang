@@ -1,0 +1,7 @@
+# sleep yields nothing, and nothing cannot be bound.
+kind = "reject"
+title = "binding the result of sleep"
+rules = ["R-5.1-P3", "R-26.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

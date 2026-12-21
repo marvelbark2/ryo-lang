@@ -1,0 +1,16 @@
+test "add_days and days_until" {
+  let d = make_date(2026, 3, 1)
+  expect_eq(add_days(d, 30), d.add_days(30))
+  expect_eq(add_days(d, 30), make_date(2026, 3, 31))
+  expect_eq(days_until(d, make_date(2026, 3, 31)), 30)
+}
+
+test "at and format" {
+  let t = at(make_date(2026, 3, 1), 9, 30)
+  expect_eq(t, time.parse("2026-03-01T09:30:00Z"))
+  expect_eq(format(t, "HHmm"), "0930")
+}
+
+test "seconds" {
+  expect_eq(seconds(90s), 90.0)
+}

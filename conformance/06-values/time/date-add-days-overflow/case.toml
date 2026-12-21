@@ -1,0 +1,12 @@
+# The two ends can be reached and not passed, by one day or by a number of
+# days close to the ends of int.
+kind = "accept"
+title = "add_days outside the range of date is a fault"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-26.5-T1-9", "R-6.8-2"]
+
+[expect.tests]
+"the ends are reached" = "pass"
+"one day after the last" = { fault = "overflow" }
+"one day before the first" = { fault = "overflow" }
+"the largest int" = { fault = "overflow" }
+"the largest int, negated" = { fault = "overflow" }

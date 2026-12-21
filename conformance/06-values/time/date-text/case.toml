@@ -1,0 +1,7 @@
+# Four digits of year, two of month and two of day, whatever the date.
+kind = "accept"
+title = "the text form of a date"
+rules = ["R-24.2-T1-7", "R-7.11-1", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

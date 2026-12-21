@@ -1,0 +1,141 @@
+# The form of a duration literal is not a text form. Years, months and weeks
+# have no place, only seconds have a fraction, the parts keep their order,
+# and a length outside the range is no duration. That a P or a T needs
+# something after it is the interim reading of SFI-94.
+kind = "vectors"
+title = "texts that are not a duration"
+rules = ["R-24.2-T1-9", "R-5.13-4", "R-6.8-3"]
+issues = ["SFI-94"]
+
+[vectors]
+subject = "read_duration"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "the form of a literal"
+input = { text = "90s" }
+throws = "Invalid"
+
+[[vector]]
+name = "a number alone"
+input = { text = "90" }
+throws = "Invalid"
+
+[[vector]]
+name = "no parts"
+input = { text = "P" }
+throws = "Invalid"
+
+[[vector]]
+name = "a T and no parts"
+input = { text = "PT" }
+throws = "Invalid"
+
+[[vector]]
+name = "days, a T and no parts"
+input = { text = "P1DT" }
+throws = "Invalid"
+
+[[vector]]
+name = "no T"
+input = { text = "P1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "no P"
+input = { text = "T1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "years"
+input = { text = "P1Y" }
+throws = "Invalid"
+
+[[vector]]
+name = "months"
+input = { text = "P1M" }
+throws = "Invalid"
+
+[[vector]]
+name = "weeks"
+input = { text = "P1W" }
+throws = "Invalid"
+
+[[vector]]
+name = "a fraction of an hour"
+input = { text = "PT1.5H" }
+throws = "Invalid"
+
+[[vector]]
+name = "a fraction of a minute"
+input = { text = "PT1.5M" }
+throws = "Invalid"
+
+[[vector]]
+name = "seven digits of fraction"
+input = { text = "PT0.0000001S" }
+throws = "Invalid"
+
+[[vector]]
+name = "a point and no fraction"
+input = { text = "PT1.S" }
+throws = "Invalid"
+
+[[vector]]
+name = "parts out of order"
+input = { text = "PT5M1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "a part twice"
+input = { text = "PT1H1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "a sign inside"
+input = { text = "PT-1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "two signs"
+input = { text = "--PT1H" }
+throws = "Invalid"
+
+[[vector]]
+name = "lower case"
+input = { text = "pt1h" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space inside"
+input = { text = "PT1H 30M" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space after"
+input = { text = "PT1H " }
+throws = "Invalid"
+
+[[vector]]
+name = "one microsecond too long"
+input = { text = "PT2562047788H54.775808S" }
+throws = "Invalid"
+
+[[vector]]
+name = "one microsecond too negative"
+input = { text = "-PT2562047788H54.775809S" }
+throws = "Invalid"
+
+[[vector]]
+name = "one day too many"
+input = { text = "P106751992D" }
+throws = "Invalid"
+
+[[vector]]
+name = "more digits than an int has"
+input = { text = "PT99999999999999999999H" }
+throws = "Invalid"

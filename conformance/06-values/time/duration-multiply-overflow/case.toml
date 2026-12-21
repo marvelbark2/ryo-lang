@@ -1,0 +1,12 @@
+# A product outside the range is the fault overflow in either order of the
+# operands; a product just inside it is not.
+kind = "accept"
+title = "multiplying a duration past either end of its range"
+rules = ["R-6.8-4", "R-9.3-T1-1", "R-6.10-T1-10"]
+
+[expect.tests]
+"the longest times two" = { fault = "overflow" }
+"two times the longest" = { fault = "overflow" }
+"the most negative times minus one" = { fault = "overflow" }
+"a millisecond times the largest int" = { fault = "overflow" }
+"a microsecond times the largest int fits" = "pass"

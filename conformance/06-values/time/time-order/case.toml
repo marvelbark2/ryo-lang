@@ -1,0 +1,8 @@
+# The order is that of the instants, before and after 1970 alike, and not
+# that of the text they were written as.
+kind = "accept"
+title = "times are ordered chronologically"
+rules = ["R-6.3-T1-6", "R-6.3-3", "R-6.10-T1-17"]
+
+[expect]
+tests = "pass"

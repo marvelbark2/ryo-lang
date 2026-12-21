@@ -1,0 +1,10 @@
+# The functions of a date and of a time other than those that read the clock
+# have no effects, so an invariant may call them. A record that breaks it is
+# the fault refinement.
+kind = "accept"
+title = "an invariant may compute with dates and times"
+rules = ["R-5.4-6", "R-26.5-T1-9", "R-26.5-T1-4", "R-9.3-T1-4"]
+
+[expect.tests]
+"one night" = "pass"
+"no night" = { fault = "refinement" }

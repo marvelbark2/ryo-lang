@@ -1,0 +1,15 @@
+test "minutes" {
+  expect_eq(90s.minutes(), 1.5)
+  expect_eq(1d.minutes(), 1440.0)
+  expect_eq((-15s).minutes(), -0.25)
+}
+
+test "hours" {
+  expect_eq(45m.hours(), 0.75)
+  expect_eq(1d.hours(), 24.0)
+  expect_eq((-90m).hours(), -1.5)
+}
+
+test "their text" {
+  expect_eq("{90m.hours()} h, {2h.minutes()} min", "1.5 h, 120 min")
+}

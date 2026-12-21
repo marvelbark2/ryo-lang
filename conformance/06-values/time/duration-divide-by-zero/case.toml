@@ -1,0 +1,12 @@
+# Neither a duration divided by the int zero nor one divided by the zero
+# duration has a quotient. The table of faults names division by zero for
+# int and decimal only; by the interim reading of SFI-98 it is the same fault
+# for a duration.
+kind = "accept"
+title = "a duration has no quotient by zero"
+rules = ["R-6.10-T1-11", "R-6.10-T1-12", "R-9.3-T1-2"]
+issues = ["SFI-98"]
+
+[expect.tests]
+"by the int zero" = { fault = "division_by_zero" }
+"by the zero duration" = { fault = "division_by_zero" }

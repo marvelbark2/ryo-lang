@@ -1,0 +1,18 @@
+test "an earlier time is less" {
+  expect(time.parse("1969-12-31T23:59:59Z") < time.parse("1970-01-01T00:00:00Z"))
+  expect(time.parse("0001-01-01T00:00:00Z") < time.parse("1969-01-01T00:00:00Z"))
+}
+
+test "the offset is taken into account" {
+  let morning = time.parse("2026-03-01T08:00:00-05:00")
+  let noon = time.parse("2026-03-01T12:00:00Z")
+  expect(morning > noon)
+  expect(morning >= noon)
+}
+
+test "sorting" {
+  let a = time.parse("1950-06-01T00:00:00Z")
+  let b = time.parse("2026-03-01T09:00:00Z")
+  let c = time.parse("2026-03-01T09:00:00.000001Z")
+  expect_eq([c, a, b].sorted(), [a, b, c])
+}

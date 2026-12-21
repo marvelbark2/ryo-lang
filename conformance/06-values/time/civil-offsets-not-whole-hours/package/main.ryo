@@ -1,0 +1,31 @@
+test "Kolkata" {
+  let t = time.parse("2024-01-15T00:00:00Z")
+  let c = t.civil("Asia/Kolkata")
+  expect_eq([c.hour, c.minute], [5, 30])
+  expect_eq(c.offset, 5h + 30m)
+  expect_eq(make_date(2024, 1, 15).at(5, 30, zone: "Asia/Kolkata"), t)
+}
+
+test "Kathmandu" {
+  let t = time.parse("2024-01-15T18:15:00Z")
+  let c = t.civil("Asia/Kathmandu")
+  expect_eq([c.day, c.hour, c.minute], [16, 0, 0])
+  expect_eq(c.offset, 5h + 45m)
+  expect_eq(make_date(2024, 1, 16).at(zone: "Asia/Kathmandu"), t)
+}
+
+test "St. John's" {
+  let t = time.parse("2024-01-15T00:00:00Z")
+  let c = t.civil("America/St_Johns")
+  expect_eq([c.day, c.hour, c.minute], [14, 20, 30])
+  expect_eq(c.offset, -(3h + 30m))
+  expect_eq(make_date(2024, 1, 14).at(20, 30, zone: "America/St_Johns"), t)
+}
+
+test "Chatham" {
+  let t = time.parse("2024-01-15T12:00:00Z")
+  let c = t.civil("Pacific/Chatham")
+  expect_eq([c.day, c.hour, c.minute], [16, 1, 45])
+  expect_eq(c.offset, 13h + 45m)
+  expect_eq(make_date(2024, 1, 16).at(1, 45, zone: "Pacific/Chatham"), t)
+}

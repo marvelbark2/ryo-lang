@@ -1,0 +1,18 @@
+type Stay {
+  arrival: time
+  leaving: date
+  require arrival.date().days_until(leaving) >= 1 else "a stay has at least one night"
+}
+
+fn stay(nights: int) -> Stay {
+  let arrival = time.parse("2026-02-28T15:00:00Z")
+  Stay(arrival: arrival, leaving: arrival.date().add_days(nights))
+}
+
+test "one night" {
+  expect_eq(stay(1).leaving, make_date(2026, 3, 1))
+}
+
+test "no night" {
+  expect_eq(stay(0).leaving, make_date(2026, 2, 28))
+}

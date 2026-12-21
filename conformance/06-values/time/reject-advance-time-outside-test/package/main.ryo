@@ -1,0 +1,3 @@
+fn set_up() {
+  advance_time(1h)
+}

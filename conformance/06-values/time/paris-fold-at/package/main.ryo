@@ -1,0 +1,17 @@
+fn paris(hour: int, minute: int = 0, second: int = 0) -> time {
+  make_date(2024, 10, 27).at(hour, minute, second, "Europe/Paris")
+}
+
+test "inside the fold" {
+  expect_eq(paris(2), time.parse("2024-10-27T00:00:00Z"))
+  expect_eq(paris(2, 30), time.parse("2024-10-27T00:30:00Z"))
+  expect_eq(paris(2, 59, 59), time.parse("2024-10-27T00:59:59Z"))
+}
+
+test "just before the fold" {
+  expect_eq(paris(1, 59, 59), time.parse("2024-10-26T23:59:59Z"))
+}
+
+test "just after the fold" {
+  expect_eq(paris(3), time.parse("2024-10-27T02:00:00Z"))
+}

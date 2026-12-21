@@ -1,0 +1,18 @@
+test "now stays at the moment given" {
+  let t = time.parse("2031-05-06T07:08:09.123456Z")
+  freeze_time(t)
+  expect_eq(now(), t)
+  expect_eq(now(), now())
+  expect_eq("{now()}", "2031-05-06T07:08:09.123456Z")
+}
+
+test "today follows" {
+  freeze_time(time.parse("2031-12-31T23:30:00Z"))
+  expect_eq(today(), make_date(2031, 12, 31))
+  expect_eq(today("Europe/Paris"), make_date(2032, 1, 1))
+}
+
+test "a moment in the past" {
+  freeze_time(time.parse("1969-07-20T20:17:40Z"))
+  expect_eq(now(), time.parse("1969-07-20T20:17:40Z"))
+}

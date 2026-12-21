@@ -1,0 +1,8 @@
+# One microsecond before 1970 is the last of 1969, not a negative field of
+# 1970; the first microsecond of the year 1 is a Monday.
+kind = "accept"
+title = "the fields of a time before 1970 are never negative"
+rules = ["R-26.5-T1-5", "R-6.8-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,17 @@
+fn kathmandu(hour: int, minute: int) -> time {
+  make_date(1986, 1, 1).at(hour, minute, zone: "Asia/Kathmandu")
+}
+
+test "the missing quarter of an hour" {
+  let jump = time.parse("1985-12-31T18:30:00Z")
+  expect_eq(kathmandu(0, 0), jump)
+  expect_eq(kathmandu(0, 14), jump)
+  expect_eq(kathmandu(0, 15), jump)
+  expect_eq(kathmandu(0, 16), jump + 1m)
+}
+
+test "the offsets" {
+  let jump = time.parse("1985-12-31T18:30:00Z")
+  expect_eq((jump - 1ms).civil("Asia/Kathmandu").offset, 5h + 30m)
+  expect_eq(jump.civil("Asia/Kathmandu").offset, 5h + 45m)
+}

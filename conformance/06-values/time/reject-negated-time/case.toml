@@ -1,0 +1,7 @@
+# A duration has an opposite and an instant has none.
+kind = "reject"
+title = "the prefix minus of a time"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

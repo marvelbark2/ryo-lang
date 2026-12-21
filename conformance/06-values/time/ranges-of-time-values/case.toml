@@ -1,0 +1,8 @@
+# A range of any ordered type may follow in. Both ends belong to a..b; the
+# upper end does not belong to a..<b.
+kind = "accept"
+title = "a range of dates, times or durations tests membership"
+rules = ["R-6.10-T1-18", "R-6.3-T1-6"]
+
+[expect]
+tests = "pass"

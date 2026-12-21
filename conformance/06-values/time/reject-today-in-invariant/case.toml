@@ -1,0 +1,8 @@
+# today() has the effect time like now(), and the condition of an invariant
+# has no effects.
+kind = "reject"
+title = "an invariant that reads the current date"
+rules = ["R-5.4-6", "R-26.5-T1-2", "R-10.2-T1-10"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

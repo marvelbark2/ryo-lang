@@ -1,0 +1,24 @@
+# The interim reading of SF-10 copies such a letter where the pattern is
+# computed at run time, since the text defines no error for it.
+kind = "vectors"
+title = "a letter that is no token, in a pattern that is not a literal"
+rules = ["R-26.5-T1-11"]
+issues = ["SF-10"]
+
+[vectors]
+subject = "stamp"
+
+[[vector]]
+name = "no letter outside the tokens"
+input = { text = "YYYY-MM-DD" }
+returns = { json = '"2026-03-04"' }
+
+[[vector]]
+name = "a T between the date and the hour"
+input = { text = "YYYY-MM-DDTHH" }
+returns = { json = '"2026-03-04T05"' }
+
+[[vector]]
+name = "a letter after a token"
+input = { text = "HHh" }
+returns = { json = '"05h"' }

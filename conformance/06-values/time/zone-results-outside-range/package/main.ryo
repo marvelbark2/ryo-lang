@@ -1,0 +1,19 @@
+test "a day before the first date" {
+  let t = time.parse("0001-01-01T00:00:00Z")
+  expect_eq(t.date("America/New_York").day, 31)
+}
+
+test "a day after the last date" {
+  let t = time.parse("9999-12-31T23:00:00Z")
+  expect_eq(t.date("Asia/Tokyo").day, 1)
+}
+
+test "a time after the last time" {
+  let t = make_date(9999, 12, 31).at(23, zone: "America/New_York")
+  expect_eq(t, t)
+}
+
+test "inside the range on both sides" {
+  expect_eq(time.parse("0001-01-02T12:00:00Z").date("America/New_York"), make_date(1, 1, 2))
+  expect_eq(time.parse("9999-12-31T12:00:00Z").date("Asia/Tokyo"), make_date(9999, 12, 31))
+}

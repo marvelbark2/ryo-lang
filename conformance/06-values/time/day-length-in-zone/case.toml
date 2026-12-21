@@ -1,0 +1,9 @@
+# The length of a day is the difference between two starts of day. It is 23
+# or 25 hours at the transitions of Paris and half an hour off 24 at those
+# of Lord Howe Island.
+kind = "accept"
+title = "a day in a zone is not always 24 hours long"
+rules = ["R-26.5-T1-6", "R-26.5-T1-9", "R-6.10-T1-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# A date takes the tokens of the day and no zone.
+kind = "accept"
+title = "format() of a date"
+rules = ["R-26.5-T1-11"]
+
+[expect]
+tests = "pass"

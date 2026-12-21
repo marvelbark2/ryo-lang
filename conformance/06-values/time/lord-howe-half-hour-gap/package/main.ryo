@@ -1,0 +1,24 @@
+fn lord_howe(hour: int, minute: int, second: int = 0) -> time {
+  make_date(2024, 10, 6).at(hour, minute, second, "Australia/Lord_Howe")
+}
+
+test "inside the gap" {
+  let jump = time.parse("2024-10-05T15:30:00Z")
+  expect_eq(lord_howe(2, 0), jump)
+  expect_eq(lord_howe(2, 15), jump)
+  expect_eq(lord_howe(2, 29, 59), jump)
+}
+
+test "around the gap" {
+  expect_eq(lord_howe(1, 59, 59), time.parse("2024-10-05T15:29:59Z"))
+  expect_eq(lord_howe(2, 30), time.parse("2024-10-05T15:30:00Z"))
+  expect_eq(lord_howe(2, 45), time.parse("2024-10-05T15:45:00Z"))
+}
+
+test "the offsets" {
+  let jump = time.parse("2024-10-05T15:30:00Z")
+  let before = (jump - 1ms).civil("Australia/Lord_Howe")
+  let after = jump.civil("Australia/Lord_Howe")
+  expect_eq([before.offset, after.offset], [10h + 30m, 11h])
+  expect_eq([after.day, after.hour, after.minute], [6, 2, 30])
+}

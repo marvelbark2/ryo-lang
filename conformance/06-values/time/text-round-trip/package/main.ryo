@@ -1,0 +1,35 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+// 2^63 - 1 microseconds, the longest duration.
+fn longest() -> duration {
+  9_223_372_036_854_775ms + 807 * tick()
+}
+
+// -2^63 microseconds, the most negative duration.
+fn most_negative() -> duration {
+  -longest() - tick()
+}
+
+test "dates" {
+  for d in [make_date(1, 1, 1), make_date(1969, 12, 31), make_date(2024, 2, 29), make_date(9999, 12, 31)] {
+    expect_eq(date.parse("{d}"), d)
+  }
+}
+
+test "times" {
+  let first = make_date(1, 1, 1).at()
+  let last = make_date(9999, 12, 31).at(23, 59, 59) + (1s - tick())
+  let epoch = make_date(1970, 1, 1).at()
+  for t in [first, first + tick(), epoch - tick(), epoch, epoch + 1ms, last] {
+    expect_eq(time.parse("{t}"), t)
+  }
+}
+
+test "durations" {
+  for d in [0s, tick(), -tick(), 1ms, 59s, 1h, -90m, 1d + 1h + 1m + 1s + 1ms, longest(), most_negative()] {
+    expect_eq(duration.parse("{d}"), d)
+  }
+}

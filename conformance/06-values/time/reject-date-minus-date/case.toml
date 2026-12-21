@@ -1,0 +1,8 @@
+# The number of days between two dates is days_until; no operator takes a
+# date.
+kind = "reject"
+title = "a date minus a date"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

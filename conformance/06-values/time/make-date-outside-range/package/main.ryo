@@ -1,0 +1,12 @@
+test "the last year and the first" {
+  expect_eq(make_date(9999, 12, 31).year, 9999)
+  expect_eq(make_date(1, 1, 1).year, 1)
+}
+
+test "the year 10000" {
+  expect_eq(make_date(10000, 1, 1).month, 1)
+}
+
+test "the year 0" {
+  expect_eq(make_date(0, 12, 31).month, 12)
+}

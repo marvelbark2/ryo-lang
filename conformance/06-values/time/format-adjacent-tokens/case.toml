@@ -1,0 +1,10 @@
+# Tokens need no separator: a pattern made of tokens alone gives their texts
+# in a row, in the order written. A run of one letter is read as the longest
+# tokens from the left, by the interim reading of SFI-97.
+kind = "accept"
+title = "tokens with nothing between them"
+rules = ["R-26.5-T1-11"]
+issues = ["SFI-97"]
+
+[expect]
+tests = "pass"

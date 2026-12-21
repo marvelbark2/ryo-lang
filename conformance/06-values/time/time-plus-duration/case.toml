@@ -1,0 +1,8 @@
+# Adding moves an instant by exactly that length, across days, months, leap
+# days and years, and to the microsecond.
+kind = "accept"
+title = "a time plus or minus a duration is a time"
+rules = ["R-6.10-T1-8", "R-6.8-1"]
+
+[expect]
+tests = "pass"

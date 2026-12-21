@@ -1,0 +1,8 @@
+# Each compound assignment stands for the operator it names, so a var
+# duration takes +=, -=, *= and /=, and a var time takes += and -=.
+kind = "accept"
+title = "compound assignment on durations and times"
+rules = ["R-7.1-4", "R-6.10-T1-7", "R-6.10-T1-8", "R-6.10-T1-10", "R-6.10-T1-11"]
+
+[expect]
+tests = "pass"

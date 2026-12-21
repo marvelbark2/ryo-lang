@@ -1,0 +1,20 @@
+test "forward" {
+  expect_eq(make_date(2026, 3, 15).add_months(1), make_date(2026, 4, 15))
+  expect_eq(make_date(2026, 3, 15).add_months(10), make_date(2027, 1, 15))
+  expect_eq(make_date(2026, 3, 15).add_months(24), make_date(2028, 3, 15))
+}
+
+test "backward" {
+  expect_eq(make_date(2026, 3, 15).add_months(-3), make_date(2025, 12, 15))
+  expect_eq(make_date(2026, 3, 15).add_months(-27), make_date(2023, 12, 15))
+}
+
+test "to and from December" {
+  expect_eq(make_date(2026, 11, 28).add_months(1), make_date(2026, 12, 28))
+  expect_eq(make_date(2026, 12, 28).add_months(1), make_date(2027, 1, 28))
+  expect_eq(make_date(2026, 12, 28).add_months(12), make_date(2027, 12, 28))
+}
+
+test "zero" {
+  expect_eq(make_date(2026, 1, 31).add_months(0), make_date(2026, 1, 31))
+}

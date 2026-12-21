@@ -1,0 +1,3 @@
+pub fn read_date(text: str) -> date {
+  date.parse(text)
+}

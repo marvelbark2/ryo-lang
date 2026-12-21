@@ -1,0 +1,8 @@
+# For dates, times and durations of every shape, the ends of the ranges
+# included, the text form names the value it was written from.
+kind = "accept"
+title = "parse reads back every text a hole writes"
+rules = ["R-24.2-P1", "R-24.2-T1-7", "R-24.2-T1-8", "R-24.2-T1-9", "R-5.13-4"]
+
+[expect]
+tests = "pass"

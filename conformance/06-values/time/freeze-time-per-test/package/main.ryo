@@ -1,0 +1,24 @@
+test "in 1999" {
+  let t = time.parse("1999-12-31T23:59:30Z")
+  freeze_time(t)
+  advance_time(1m)
+  expect_eq(now(), t + 1m)
+}
+
+test "in 2026" {
+  let t = time.parse("2026-06-01T00:00:00Z")
+  freeze_time(t)
+  advance_time(1m)
+  expect_eq(now(), t + 1m)
+}
+
+test "in 2099" {
+  let t = time.parse("2099-01-01T00:00:00Z")
+  freeze_time(t)
+  advance_time(1m)
+  expect_eq(now(), t + 1m)
+}
+
+test "not frozen" {
+  expect_eq(now(), time.parse("2026-03-01T10:30:00Z"))
+}

@@ -1,0 +1,8 @@
+# Each call moves now() by exactly the duration given, and the clock stands
+# still again in between.
+kind = "accept"
+title = "advance_time moves a frozen clock"
+rules = ["R-29.6-T1-5", "R-26.5-T1-2"]
+
+[expect]
+tests = "pass"

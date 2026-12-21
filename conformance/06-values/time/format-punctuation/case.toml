@@ -1,0 +1,10 @@
+# The specification lists the tokens and does not say what becomes of the
+# characters between them. By the interim reading of SF-10, punctuation and
+# white space are copied.
+kind = "accept"
+title = "punctuation and spaces outside brackets are copied"
+rules = ["R-26.5-T1-11"]
+issues = ["SF-10"]
+
+[expect]
+tests = "pass"

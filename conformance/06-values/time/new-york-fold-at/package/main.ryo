@@ -1,0 +1,14 @@
+fn new_york(hour: int, minute: int = 0, second: int = 0) -> time {
+  make_date(2024, 11, 3).at(hour, minute, second, "America/New_York")
+}
+
+test "inside the fold" {
+  expect_eq(new_york(1), time.parse("2024-11-03T05:00:00Z"))
+  expect_eq(new_york(1, 15), time.parse("2024-11-03T05:15:00Z"))
+  expect_eq(new_york(1, 59, 59), time.parse("2024-11-03T05:59:59Z"))
+}
+
+test "around the fold" {
+  expect_eq(new_york(0, 59, 59), time.parse("2024-11-03T04:59:59Z"))
+  expect_eq(new_york(2), time.parse("2024-11-03T07:00:00Z"))
+}

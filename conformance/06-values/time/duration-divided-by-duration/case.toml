@@ -1,0 +1,8 @@
+# Dividing a duration by a duration gives a decimal: exact where it can be,
+# and otherwise rounded to 18 places like any decimal quotient.
+kind = "accept"
+title = "the ratio of two durations is a decimal"
+rules = ["R-6.10-T1-12", "R-6.5-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+# ISO 8601 with hours, minutes and seconds only: parts that are zero are
+# left out, days are written as hours, the fraction has no trailing zeros
+# and zero is PT0S.
+kind = "accept"
+title = "the text form of a duration"
+rules = ["R-24.2-T1-9", "R-7.11-1", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

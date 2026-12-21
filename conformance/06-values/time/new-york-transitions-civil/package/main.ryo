@@ -1,0 +1,21 @@
+// One microsecond. The shortest literal is a millisecond.
+fn tick() -> duration {
+  1ms / 1000
+}
+
+fn new_york(t: time) -> str {
+  let c = t.civil("America/New_York")
+  "{t.date("America/New_York")} {c.hour}:{c.minute}:{c.second} {c.offset}"
+}
+
+test "spring" {
+  let jump = time.parse("2024-03-10T07:00:00Z")
+  expect_eq(new_york(jump - tick()), "2024-03-10 1:59:59 -PT5H")
+  expect_eq(new_york(jump), "2024-03-10 3:0:0 -PT4H")
+}
+
+test "autumn" {
+  let back = time.parse("2024-11-03T06:00:00Z")
+  expect_eq(new_york(back - tick()), "2024-11-03 1:59:59 -PT4H")
+  expect_eq(new_york(back), "2024-11-03 1:0:0 -PT5H")
+}

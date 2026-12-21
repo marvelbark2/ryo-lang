@@ -1,0 +1,3 @@
+fn result(wait: duration) {
+  60 / wait
+}

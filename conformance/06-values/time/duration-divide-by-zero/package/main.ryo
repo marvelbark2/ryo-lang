@@ -1,0 +1,15 @@
+fn part(whole: duration, parts: int) -> duration {
+  whole / parts
+}
+
+fn ratio(a: duration, b: duration) -> decimal {
+  a / b
+}
+
+test "by the int zero" {
+  expect_eq(part(1h, 0), part(1h, 0))
+}
+
+test "by the zero duration" {
+  expect_eq(ratio(1h, 0s), ratio(1h, 0s))
+}

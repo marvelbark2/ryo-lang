@@ -1,0 +1,22 @@
+fn lord_howe(hour: int, minute: int, second: int = 0) -> time {
+  make_date(2024, 4, 7).at(hour, minute, second, "Australia/Lord_Howe")
+}
+
+test "inside the fold" {
+  expect_eq(lord_howe(1, 30), time.parse("2024-04-06T14:30:00Z"))
+  expect_eq(lord_howe(1, 45), time.parse("2024-04-06T14:45:00Z"))
+  expect_eq(lord_howe(1, 59, 59), time.parse("2024-04-06T14:59:59Z"))
+}
+
+test "around the fold" {
+  expect_eq(lord_howe(1, 29, 59), time.parse("2024-04-06T14:29:59Z"))
+  expect_eq(lord_howe(2, 0), time.parse("2024-04-06T15:30:00Z"))
+}
+
+test "the offsets" {
+  let back = time.parse("2024-04-06T15:00:00Z")
+  let before = (back - 1ms).civil("Australia/Lord_Howe")
+  let after = back.civil("Australia/Lord_Howe")
+  expect_eq([before.offset, after.offset], [11h, 10h + 30m])
+  expect_eq([after.day, after.hour, after.minute], [7, 1, 30])
+}

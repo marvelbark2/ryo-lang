@@ -1,0 +1,13 @@
+test "Monrovia in 1971" {
+  let t = time.parse("1971-06-01T12:00:00Z")
+  let c = t.civil("Africa/Monrovia")
+  expect_eq([c.hour, c.minute, c.second], [11, 15, 30])
+  expect_eq(c.offset, -(44m + 30s))
+  expect_eq(make_date(1971, 6, 1).at(11, 15, 30, "Africa/Monrovia"), t)
+}
+
+test "Monrovia since 1972" {
+  let c = time.parse("1972-06-01T12:00:00Z").civil("Africa/Monrovia")
+  expect_eq([c.hour, c.minute, c.second], [12, 0, 0])
+  expect_eq(c.offset, 0s)
+}

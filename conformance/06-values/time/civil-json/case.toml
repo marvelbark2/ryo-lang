@@ -1,0 +1,23 @@
+# A Civil is a declared record: its members come in the order of its
+# declaration, the weekday as its name and the offset as a duration.
+kind = "vectors"
+title = "a Civil as JSON"
+rules = ["R-26.5-T1-5", "R-24.3-T1-9", "R-24.3-P2", "R-24.3-T1-7"]
+
+[vectors]
+subject = "taken_apart"
+
+[[vector]]
+name = "UTC"
+input = { text = "UTC" }
+returns = { json = '{"year":2024,"month":7,"day":14,"hour":22,"minute":5,"second":9,"micro":250,"weekday":"sunday","offset":"PT0S"}' }
+
+[[vector]]
+name = "Paris"
+input = { text = "Europe/Paris" }
+returns = { json = '{"year":2024,"month":7,"day":15,"hour":0,"minute":5,"second":9,"micro":250,"weekday":"monday","offset":"PT2H"}' }
+
+[[vector]]
+name = "New York"
+input = { text = "America/New_York" }
+returns = { json = '{"year":2024,"month":7,"day":14,"hour":18,"minute":5,"second":9,"micro":250,"weekday":"sunday","offset":"-PT4H"}' }

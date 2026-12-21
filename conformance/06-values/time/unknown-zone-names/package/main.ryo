@@ -1,0 +1,3 @@
+pub fn day_in(zone: str) -> date {
+  now().date(zone)
+}

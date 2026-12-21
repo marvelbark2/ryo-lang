@@ -1,0 +1,3 @@
+fn local(t: time) {
+  t.format("HH", "Europe/Pariss")
+}
