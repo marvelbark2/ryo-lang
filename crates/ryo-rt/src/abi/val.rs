@@ -118,8 +118,8 @@ use crate::layout::{
 /// count takes or returns one: a result ([`super::Results::put`]), a field
 /// being set ([`super::NewObj::set`]), a thrown error
 /// ([`super::Failure::Error`]). Dropping an `Owned` gives its count back
-/// once T-RT-02 lands (see [`Owned`]); giving one count away twice is
-/// impossible without `unsafe`.
+/// (see [`Owned`]); giving one count away twice is impossible without
+/// `unsafe`.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Val<'r> {
@@ -509,16 +509,13 @@ const _: () = assert!(Storage::Ptr.size() as usize == size_of::<*mut ObjHeader>(
 ///
 /// # Dropping
 ///
-/// Dropping an `Owned` gives its count back once T-RT-02 lands: T-RT-02
-/// adds the `Drop` that releases it (and frees the object when the count
-/// reaches zero). Until then a dropped `Owned` releases nothing and its
-/// object lives to the end of its region, which is safe. Consumers must
-/// never rely on dropping being a no-op: code that wants to keep an object
-/// alive keeps its `Owned` (or stores it, returns it, or gives it to a
-/// result). This keeps in-place update reachable from natives: an
+/// Dropping an `Owned` gives its count back (D-21), and frees the object
+/// when the count reaches zero ([`crate::rc`]). Code that wants to keep an
+/// object alive keeps its `Owned` (or stores it, returns it, or gives it
+/// to a result). This keeps in-place update reachable from natives: an
 /// updating method changes a value in place only while its count is one
 /// (plan ch. 4.5, `xs.push(x)` in a loop), so a temporary count a native
-/// took and dropped must not stay on the object.
+/// took and dropped does not stay on the object.
 ///
 /// An object refers only to objects of its own region or of a longer-lived
 /// one, so a field or element of an `Owned<'r>` may be owned for `'r` too
@@ -547,7 +544,7 @@ const _: () = assert!(Storage::Ptr.size() as usize == size_of::<*mut ObjHeader>(
 /// ```
 #[repr(transparent)]
 #[must_use = "an `Owned` is a count of its object: keep it, store it, return it or give \
-              it to a result; dropping it gives the count back once T-RT-02 lands"]
+              it to a result; dropping it gives the count back"]
 pub struct Owned<'r> {
     ptr: NonNull<ObjHeader>,
     _region: PhantomData<&'r ObjHeader>,
@@ -606,14 +603,16 @@ impl<'r> Owned<'r> {
     /// owns the count.
     #[inline]
     pub fn into_raw(self) -> NonNull<ObjHeader> {
-        self.ptr
+        let ptr = self.ptr;
+        core::mem::forget(self);
+        ptr
     }
 
     /// Gives up the count as a reference word, as results and fields hold
     /// it.
     #[inline]
     pub fn into_word(self) -> Word {
-        Word::from_ptr(self.ptr.as_ptr())
+        Word::from_ptr(self.into_raw().as_ptr())
     }
 
     /// Takes a count of the object held by field `index`; `None` if the
@@ -640,6 +639,15 @@ impl Clone for Owned<'_> {
         self.val().header().retain();
         // SAFETY: the count just taken is the clone's.
         unsafe { Owned::from_raw(self.ptr) }
+    }
+}
+
+impl Drop for Owned<'_> {
+    /// Gives the count back (D-21).
+    fn drop(&mut self) {
+        // SAFETY: `self` holds one count of a live object (contract of
+        // `from_raw`), given up here and never used again.
+        unsafe { crate::rc::release_raw(self.ptr) }
     }
 }
 

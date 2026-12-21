@@ -12,8 +12,11 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 serde_json = { workspace = true }
 
 # The Bench line of T-RT-01 (a record of 8 scalar fields in at most 80 bytes
@@ -27,4 +30,10 @@ harness = false
 # 12 ns line is T-VM-03's): its own `main` reports, and asserts no time.
 [[bench]]
 name = "convention"
+harness = false
+
+# T-RT-02: allocating and releasing a 64-byte object, and releasing a
+# region of 1, 1,000 and 1,000,000 objects (criterion).
+[[bench]]
+name = "region"
 harness = false

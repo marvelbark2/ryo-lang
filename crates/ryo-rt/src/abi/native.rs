@@ -61,7 +61,7 @@ use crate::layout::{
 ///   `r.kids`). A caller that has only a borrowed view of the object
 ///   retains it first and moves the count it took.
 /// - **A borrowed argument does not live through a moved one alone.** The
-///   callee may give up a moved count (once T-RT-02 releases counts) while
+///   callee may give up a moved count while
 ///   it still reads a borrowed argument, so the caller keeps every
 ///   borrowed argument live for the call by something other than a moved
 ///   argument: a count it holds, the region, or a frozen value.
@@ -713,7 +713,7 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         args: &[CallArg<'_, 'r>],
     ) -> Result<Called<'r>, WriteError> {
         let descs = self.descs();
-        let Item::Obj(fv) = f.item else {
+        let Item::Obj(fv) = f.item()? else {
             return Err(WriteError::WrongKind);
         };
         // The closure's descriptor names its function type by an id of its
@@ -735,8 +735,9 @@ impl<'c, 'r> NativeCx<'c, 'r> {
             });
         }
         for (p, a) in params.iter().zip(args) {
-            check_arg(a.item, descs[p.desc].slot(p.nullable))?;
-            if let Item::Obj(v) = a.item
+            let item = a.item()?;
+            check_arg(item, descs[p.desc].slot(p.nullable))?;
+            if let Item::Obj(v) = item
                 && !descs.accepts(p.desc, v.desc())
             {
                 return Err(WriteError::WrongType);
@@ -753,7 +754,7 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         for (p, a) in params.iter().zip(args) {
             let slot = descs[p.desc].slot(p.nullable);
             let n = slot.words() as usize;
-            write_arg(&mut words[at..at + n], a.item, slot);
+            write_arg(&mut words[at..at + n], a.item()?, slot);
             at += n;
         }
         let (shape, ty) = result_of(descs, function);
@@ -786,11 +787,15 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// accessors follow the object's own descriptor. A moved parameter
     /// ([`Pass::Move`]) is given a count retained for the call, so the
     /// callee never holds the only count of an object its caller still
-    /// sees. `result_type` is as for [`NativeCx::invoke`]. A failure or
+    /// sees; a [`CallArg::moved`] gives it the count its [`Moved`] holds
+    /// instead, so an updating native is reached with a count of one and
+    /// changes its receiver in place. A `Moved` given to a borrowed
+    /// parameter keeps its count. `result_type` is as for [`NativeCx::invoke`]. A failure or
     /// future is returned as by [`NativeCx::call_fn`].
     ///
     /// An error is returned, and nothing is called, if the arguments do not
-    /// fit the parameters.
+    /// fit the parameters, or a [`Moved`] is empty or passed twice
+    /// ([`WriteError::AlreadySet`]).
     ///
     /// # Panics
     ///
@@ -813,7 +818,18 @@ impl<'c, 'r> NativeCx<'c, 'r> {
             });
         }
         for (p, a) in sig.params.iter().zip(args) {
-            check_arg(a.item, p.slot)?;
+            check_arg(a.item()?, p.slot)?;
+        }
+        // A moved argument's count is given away once: the same `Moved`
+        // twice in one call is refused, before anything is taken.
+        for (i, a) in args.iter().enumerate() {
+            if let Some(m) = a.moved
+                && args[..i]
+                    .iter()
+                    .any(|b| b.moved.is_some_and(|n| core::ptr::eq(m, n)))
+            {
+                return Err(WriteError::AlreadySet);
+            }
         }
         let mut inline = [Word::ZERO; INLINE_WORDS];
         let mut heap = Vec::new();
@@ -823,13 +839,17 @@ impl<'c, 'r> NativeCx<'c, 'r> {
             let n = p.slot.words() as usize;
             let w = &mut words[at..at + n];
             at += n;
-            match a.item {
-                Item::Obj(v) if p.pass == Pass::Move => {
+            match (a.item()?, a.moved) {
+                (Item::Obj(_), Some(m)) if p.pass == Pass::Move => {
+                    // Checked above: present, and not passed twice.
+                    w[0] = m.take().ok_or(WriteError::AlreadySet)?.into_word();
+                }
+                (Item::Obj(v), None) if p.pass == Pass::Move => {
                     // SAFETY: an object of a `CallArg` lives in this region
                     // or a longer-lived one.
                     w[0] = unsafe { Owned::retain(v) }.into_word();
                 }
-                item => write_arg(w, item, p.slot),
+                (item, _) => write_arg(w, item, p.slot),
             }
         }
         let call = CallInfo {
@@ -1200,10 +1220,13 @@ impl fmt::Debug for NativeCx<'_, '_> {
 
 /// An argument of [`NativeCx::call_fn`]: `null`, a scalar, or an object
 /// known to live in the caller's region or a longer-lived one (an
-/// [`Owned`] of it, or an argument of the running call).
+/// [`Owned`] of it, an argument of the running call, or a [`Moved`]).
 #[derive(Clone, Copy, Debug)]
 pub struct CallArg<'x, 'r> {
     item: Item<'x>,
+    /// For [`CallArg::moved`]: the cell whose count a moved parameter of
+    /// [`NativeCx::call_native`] takes. `item` is then unused.
+    moved: Option<&'x Moved<'r>>,
     _region: PhantomData<&'r ObjHeader>,
 }
 
@@ -1212,6 +1235,7 @@ impl<'x, 'r> CallArg<'x, 'r> {
     pub fn null() -> CallArg<'x, 'r> {
         CallArg {
             item: Item::Null,
+            moved: None,
             _region: PhantomData,
         }
     }
@@ -1220,6 +1244,7 @@ impl<'x, 'r> CallArg<'x, 'r> {
     pub fn scalar(s: Scalar) -> CallArg<'x, 'r> {
         CallArg {
             item: Item::Scalar(s),
+            moved: None,
             _region: PhantomData,
         }
     }
@@ -1228,7 +1253,89 @@ impl<'x, 'r> CallArg<'x, 'r> {
     pub fn owned(v: &'x Owned<'r>) -> CallArg<'x, 'r> {
         CallArg {
             item: Item::Obj(v.val()),
+            moved: None,
             _region: PhantomData,
+        }
+    }
+
+    /// The object of `m`, whose count a moved parameter of
+    /// [`NativeCx::call_native`] takes (and a borrowed one borrows). An
+    /// empty `m` is refused when the call is made.
+    pub fn moved(m: &'x Moved<'r>) -> CallArg<'x, 'r> {
+        CallArg {
+            item: Item::Null,
+            moved: Some(m),
+            _region: PhantomData,
+        }
+    }
+
+    /// The argument's item: for a [`Moved`], its object while it holds
+    /// one ([`WriteError::AlreadySet`] once its count is given away). The
+    /// view is valid until the count is taken, which only
+    /// [`NativeCx::call_native`] does, after its last read.
+    fn item(&self) -> Result<Item<'x>, WriteError> {
+        match self.moved {
+            None => Ok(self.item),
+            Some(m) => m.peek().map(Item::Obj).ok_or(WriteError::AlreadySet),
+        }
+    }
+}
+
+/// A count to move into a call: the argument of [`CallArg::moved`], so
+/// that code without `unsafe` (the standard library's tests) gives an
+/// updating native the only count of its receiver, as the interpreter
+/// does, and reaches the in-place path. A [`CallArg`] stays `Copy`, so the
+/// count lives here, and the call that takes it leaves this cell empty.
+pub struct Moved<'r> {
+    ptr: Cell<Option<NonNull<ObjHeader>>>,
+    _region: PhantomData<&'r ObjHeader>,
+}
+
+impl<'r> Moved<'r> {
+    /// A cell holding the count `v`.
+    pub fn new(v: Owned<'r>) -> Moved<'r> {
+        Moved {
+            ptr: Cell::new(Some(v.into_raw())),
+            _region: PhantomData,
+        }
+    }
+
+    /// Whether the count was given to a call.
+    pub fn is_taken(&self) -> bool {
+        self.ptr.get().is_none()
+    }
+
+    /// The count, if no call took it.
+    pub fn into_inner(self) -> Option<Owned<'r>> {
+        self.take()
+    }
+
+    /// The object, while the cell holds its count.
+    fn peek(&self) -> Option<Val<'_>> {
+        // SAFETY: the count the cell holds keeps the object live; callers
+        // use the view only until the count is taken.
+        self.ptr.get().map(|p| unsafe { Val::from_raw(p) })
+    }
+
+    fn take(&self) -> Option<Owned<'r>> {
+        // SAFETY: the cell held this count; taking it empties the cell, so
+        // it is handed out once.
+        self.ptr.take().map(|p| unsafe { Owned::from_raw(p) })
+    }
+}
+
+impl Drop for Moved<'_> {
+    /// Gives back the count if no call took it.
+    fn drop(&mut self) {
+        drop(self.take());
+    }
+}
+
+impl fmt::Debug for Moved<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.peek() {
+            Some(v) => write!(f, "Moved({v:?})"),
+            None => f.write_str("Moved(taken)"),
         }
     }
 }
@@ -1493,6 +1600,7 @@ impl<'a, 'r> Args<'a, 'r> {
     pub fn pass(&self, i: usize) -> CallArg<'a, 'r> {
         CallArg {
             item: self.item(i),
+            moved: None,
             _region: PhantomData,
         }
     }
