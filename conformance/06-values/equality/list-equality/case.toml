@@ -1,0 +1,8 @@
+# Length, elements and their order all count, and how a list was made does
+# not.
+kind = "accept"
+title = "lists are equal when they have equal elements in the same order"
+rules = ["R-6.3-2", "R-6.3-T1-10"]
+
+[expect]
+tests = "pass"

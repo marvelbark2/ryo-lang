@@ -1,0 +1,14 @@
+test "bytes keys" {
+  var m: map<bytes, str> = [:]
+  m[from_hex("80")] = "high"
+  m[from_hex("7fff")] = "long"
+  m[from_hex("7f")] = "low"
+  expect_eq(m.values(), ["low", "long", "high"])
+  expect_eq(m[from_hex("7f") + from_hex("ff")], "long")
+}
+
+test "duration keys" {
+  let m = [1m: "minute", -1s: "past", 1h: "hour", 0s: "now"]
+  expect_eq(m.values(), ["past", "now", "minute", "hour"])
+  expect_eq(m[60s], "minute")
+}

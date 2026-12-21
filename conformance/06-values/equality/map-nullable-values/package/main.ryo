@@ -1,0 +1,8 @@
+fn same(a: map<str, int?>, b: map<str, int?>) -> bool { a == b }
+
+test "null as a value" {
+  expect(same(["a": null], ["a": null]))
+  expect(!same(["a": null], [:]))
+  expect(!same(["a": null], ["b": null]))
+  expect(!same(["a": null], ["a": 0]))
+}

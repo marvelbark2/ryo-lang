@@ -1,0 +1,8 @@
+# A nullable type cannot stand beside <, but a list of nullable elements is
+# not nullable, and its elements have an order with null first.
+kind = "accept"
+title = "in the order of lists a null element comes before every value"
+rules = ["R-6.3-T1-10", "R-6.3-T1-13", "R-6.3-3"]
+
+[expect]
+tests = "pass"

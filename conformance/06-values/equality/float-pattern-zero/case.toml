@@ -1,0 +1,8 @@
+# A literal in a pattern matches the values equal to it, so the pattern for
+# zero matches negative zero.
+kind = "accept"
+title = "the pattern 0f matches negative zero"
+rules = ["R-7.9-T1-3", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

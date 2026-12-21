@@ -1,0 +1,11 @@
+test "bool keys" {
+  let m = [true: "yes", false: "no"]
+  expect_eq(m.keys(), [false, true])
+  expect_eq(m[false], "no")
+}
+
+test "int keys" {
+  let m = [10: "a", -1: "b", 9: "c", 0: "d", -10: "e"]
+  expect_eq(m.keys(), [-10, -1, 0, 9, 10])
+  expect_eq(m.values(), ["e", "b", "d", "c", "a"])
+}

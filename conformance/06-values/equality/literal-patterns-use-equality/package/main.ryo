@@ -1,0 +1,27 @@
+fn price_name(price: decimal) -> str {
+  match price {
+    1.50 => "one and a half"
+    2    => "two"
+    _    => "other"
+  }
+}
+
+fn letter_name(text: str) -> str {
+  match text {
+    "\u{e9}" => "composed"
+    "e"      => "plain"
+    _        => "other"
+  }
+}
+
+test "decimals" {
+  expect_eq(price_name(1.5), "one and a half")
+  expect_eq(price_name(2.000), "two")
+  expect_eq(price_name(1.500000000000000001), "other")
+}
+
+test "text" {
+  expect_eq(letter_name("\u{e9}"), "composed")
+  expect_eq(letter_name("e\u{301}"), "other")
+  expect_eq(letter_name("e"), "plain")
+}

@@ -1,0 +1,23 @@
+let nan = 0f / 0f
+
+test "lists that hold NaN" {
+  expect([1f, nan] == [1f, nan])
+  expect([nan] == [-nan])
+  expect([1f, nan] != [nan, 1f])
+  expect([nan] != [0f])
+  expect([[nan], [2f]] == [[nan], [2f]])
+}
+
+test "searching for NaN" {
+  let xs = [1f, nan, 2f]
+  expect(xs.contains(nan))
+  expect(nan in xs)
+  expect_eq(xs.index_of(nan), 1)
+  expect(!(nan in [1f, 2f]))
+}
+
+test "lists that hold NaN are ordered" {
+  expect([1f / 0f] < [nan])
+  expect([nan] < [nan, 0f])
+  expect(!([nan, 1f] < [nan, 1f]))
+}

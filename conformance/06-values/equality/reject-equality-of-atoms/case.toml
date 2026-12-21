@@ -1,0 +1,8 @@
+# An atom is a place and not the value in it. The values are compared by
+# reading both.
+kind = "reject"
+title = "== of two atoms is a compile error"
+rules = ["R-6.1-2", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

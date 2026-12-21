@@ -1,0 +1,8 @@
+# Sorting is defined for nullable elements although < is not, with null
+# before every value, also before the least one.
+kind = "accept"
+title = "sorting puts null first for text, enums, bools and lists"
+rules = ["R-6.3-3", "R-6.3-T1-13", "R-26.2-T1-10"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,20 @@
+type Point { x: int, y: int }
+
+fn points() -> [Point] {
+  [Point(x: 1, y: 2), Point(x: 3, y: 4), Point(x: 1, y: 2)]
+}
+
+test "contains and in" {
+  expect(points().contains(Point(x: 3, y: 4)))
+  expect(Point(x: 1, y: 2) in points())
+  expect(!points().contains(Point(x: 4, y: 3)))
+}
+
+test "index_of finds the first" {
+  expect_eq(points().index_of(Point(x: 1, y: 2)), 0)
+  expect(points().index_of(Point(x: 9, y: 9)) == null)
+}
+
+test "unique" {
+  expect_eq(points().unique(), [Point(x: 1, y: 2), Point(x: 3, y: 4)])
+}

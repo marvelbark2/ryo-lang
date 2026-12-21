@@ -1,0 +1,1 @@
+fn same(n: int, xs: [int]) -> bool { n == xs }

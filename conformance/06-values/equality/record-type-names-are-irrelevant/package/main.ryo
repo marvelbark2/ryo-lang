@@ -1,0 +1,13 @@
+type Celsius { degrees: decimal, place: str }
+
+type Fahrenheit { degrees: decimal, place: str = "Paris" }
+
+fn same(a: Celsius, b: Fahrenheit) -> bool { a == b }
+
+test "the same content" {
+  expect(same(Celsius(degrees: 20.5, place: "Paris"), Fahrenheit(degrees: 20.5)))
+}
+
+test "different content" {
+  expect(!same(Celsius(degrees: 20.5, place: "Rome"), Fahrenheit(degrees: 20.5)))
+}

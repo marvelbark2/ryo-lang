@@ -1,0 +1,8 @@
+# The two zeros are equal and the sort is stable, so they stay in the order
+# they had, whichever comes first. Division tells them apart.
+kind = "accept"
+title = "sorting leaves the two zeros in the order they had"
+rules = ["R-6.3-T1-3", "R-26.2-T1-10", "R-6.6-2"]
+
+[expect]
+tests = "pass"

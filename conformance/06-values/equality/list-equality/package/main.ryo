@@ -1,0 +1,31 @@
+fn same(a: [int], b: [int]) -> bool { a == b }
+
+fn counted(n: int) -> [int] {
+  var xs: [int] = []
+  for i in 1..n { xs.push(i) }
+  xs
+}
+
+test "equal elements" {
+  expect(same([1, 2, 3], [1, 2, 3]))
+  expect(same([], []))
+}
+
+test "however the list was made" {
+  expect(same(counted(3), [1] + [2, 3]))
+  expect(same(counted(5)[1..3], [2, 3, 4]))
+  expect(same(counted(3).reversed(), [3, 2, 1]))
+}
+
+test "order, length and elements count" {
+  expect(!same([1, 2], [2, 1]))
+  expect(!same([1, 2], [1, 2, 3]))
+  expect(!same([1, 2, 3], [1, 2]))
+  expect(!same([], [0]))
+  expect(!same([1, 2, 3], [1, 2, 4]))
+}
+
+test "lists of text" {
+  expect(["a", "bc"] == ["a", "b" + "c"])
+  expect(["a", "bc"] != ["ab", "c"])
+}

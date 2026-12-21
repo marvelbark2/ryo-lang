@@ -1,0 +1,44 @@
+type Item { level: float, note: str?, sizes: [decimal], marks: map<str, int> }
+
+let samples = [
+  Item(level: 0f / 0f, note: null, sizes: [], marks: [:]),
+  Item(level: 0f * (1f / 0f), note: null, sizes: [], marks: [:]),
+  Item(level: 0f, note: "a", sizes: [1.5], marks: ["x": 1, "y": 2]),
+  Item(level: -1f * 0f, note: "a", sizes: [1.50], marks: ["y": 2, "x": 1]),
+  Item(level: 0f, note: "a", sizes: [1.500, 2.0], marks: ["x": 1, "y": 2]),
+  Item(level: 0f, note: "a", sizes: [1.5, 2.0], marks: ["x": 1, "y": 2]),
+  Item(level: 0f, note: "", sizes: [1.5], marks: ["x": 1, "y": 2]),
+]
+
+test "how many pairs are equal" {
+  var equal_pairs = 0
+  for a in samples {
+    for b in samples {
+      if a == b { equal_pairs += 1 }
+    }
+  }
+  expect_eq(equal_pairs, 13)
+}
+
+test "reflexive" {
+  for a in samples { expect(a == a) }
+}
+
+test "symmetric, and != is the opposite of ==" {
+  for a in samples {
+    for b in samples {
+      expect_eq(a == b, b == a)
+      expect_eq(a != b, !(a == b))
+    }
+  }
+}
+
+test "transitive" {
+  for a in samples {
+    for b in samples {
+      for c in samples {
+        if a == b && b == c { expect(a == c) }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Reading the field gives null either way, but a record that lacks it is not
+# the one that holds null in it: they do not have the same fields present.
+kind = "accept"
+title = "an absent optional field is not equal to one that holds null"
+rules = ["R-6.3-T1-12", "R-5.4-3"]
+
+[expect]
+tests = "pass"

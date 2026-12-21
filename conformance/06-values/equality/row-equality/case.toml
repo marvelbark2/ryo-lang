@@ -1,0 +1,10 @@
+# A row read twice is two values with the same content. After a change of a
+# stored field the rows differ, although their ids are the same; after the
+# field is changed back they are equal again.
+kind = "accept"
+title = "two readings of a row are equal until one of its stored fields changes"
+rules = ["R-6.3-5", "R-6.3-T1-12", "R-17.6-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

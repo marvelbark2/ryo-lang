@@ -1,0 +1,10 @@
+# Two modules declare an error with the same name and status. Held as Error
+# their common fields are the same, but by the interim reading of SFI-16 the
+# declared type comes first and the name does not stand for it.
+kind = "accept"
+title = "errors of the same name from two modules differ when held as Error"
+rules = ["R-6.3-T1-12", "R-6.3-2", "R-5.7-1", "R-5.7-4"]
+issues = ["SFI-16"]
+
+[expect]
+tests = "pass"

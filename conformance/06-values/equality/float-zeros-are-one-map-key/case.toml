@@ -1,0 +1,7 @@
+# Either zero finds, replaces and removes the entry made with the other.
+kind = "accept"
+title = "the two zeros name one entry of a map"
+rules = ["R-6.3-T1-3", "R-6.3-6", "R-7.4-3", "R-7.6-5", "R-26.2-T2-4"]
+
+[expect]
+tests = "pass"

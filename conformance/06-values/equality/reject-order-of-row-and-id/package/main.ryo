@@ -1,0 +1,3 @@
+table Note { title: str }
+
+fn older(note: Note, other: id<Note>) -> bool { note < other }

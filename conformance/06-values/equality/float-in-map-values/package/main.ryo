@@ -1,0 +1,12 @@
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+test "NaN as a value" {
+  expect(["a": nan, "b": 1f] == ["a": nan, "b": 1f])
+  expect(["a": nan] != ["a": 1f])
+  expect(["a": nan] != ["b": nan])
+}
+
+test "zeros as values" {
+  expect(["a": 0f] == ["a": negative_zero])
+}

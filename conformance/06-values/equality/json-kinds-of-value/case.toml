@@ -1,0 +1,8 @@
+# Values of different kinds are never equal, and a string is its characters
+# and not the escapes it was written with.
+kind = "accept"
+title = "json values of different kinds differ, and strings are compared by content"
+rules = ["R-6.3-T1-14", "R-6.9-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn same(count: int?, amount: decimal?) -> bool { count == amount }

@@ -1,0 +1,8 @@
+# A secret does not become text to be compared; the text is wrapped, or the
+# secret revealed, in so many words.
+kind = "reject"
+title = "== of a secret and a str is a compile error"
+rules = ["R-6.3-1", "R-6.9-3"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

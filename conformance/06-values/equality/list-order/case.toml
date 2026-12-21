@@ -1,0 +1,8 @@
+# The first different element decides; without one, the shorter list comes
+# first.
+kind = "accept"
+title = "lists are ordered element by element, then by length"
+rules = ["R-6.3-T1-10", "R-6.3-3"]
+
+[expect]
+tests = "pass"

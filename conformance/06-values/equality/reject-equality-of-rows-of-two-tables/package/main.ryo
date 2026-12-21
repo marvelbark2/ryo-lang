@@ -1,0 +1,5 @@
+table Cat { name: str }
+
+table Dog { name: str }
+
+fn same(cat: Cat, dog: Dog) -> bool { cat == dog }

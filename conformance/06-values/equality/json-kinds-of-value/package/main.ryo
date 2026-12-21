@@ -1,0 +1,14 @@
+let texts = ["null", "true", "false", "0", '""', "[]", "\{\}", '"null"', "[null]"]
+
+test "each value equals itself only" {
+  for i, a in texts {
+    for j, b in texts {
+      expect_eq(parse_json(a) == parse_json(b), i == j)
+    }
+  }
+}
+
+test "escapes in strings" {
+  expect(parse_json('"\u0061\/b"') == parse_json('"a/b"'))
+  expect(parse_json('"\u00e9"') != parse_json('"e\u0301"'))
+}

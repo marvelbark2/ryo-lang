@@ -1,0 +1,26 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+fn below(a: float, b: float) -> bool { a < b }
+fn at_most(a: float, b: float) -> bool { a <= b }
+
+test "numbers and infinities" {
+  expect(below(-infinity, -1.5f))
+  expect(below(-1.5f, 0.25f))
+  expect(below(1.7976931348623157e308f, infinity))
+}
+
+test "NaN is above everything else" {
+  expect(below(infinity, nan))
+  expect(below(0f, nan))
+  expect(below(-infinity, nan))
+  expect(!below(nan, infinity))
+  expect(!at_most(nan, 0f))
+}
+
+test "NaN beside NaN" {
+  expect(!below(nan, nan))
+  expect(at_most(nan, nan))
+  expect(nan >= nan)
+  expect(!(nan > nan))
+}

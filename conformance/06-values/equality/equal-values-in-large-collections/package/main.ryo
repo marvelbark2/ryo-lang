@@ -1,0 +1,18 @@
+// The numbers 1 to 100 in a scattered order.
+fn scattered() -> [int] {
+  var xs: [int] = []
+  for i in 1..100 { xs.push(i * 37 % 101) }
+  xs
+}
+
+test "unique keeps first occurrences in place" {
+  let xs = scattered()
+  expect_eq((xs + xs.sorted()).unique(), xs)
+}
+
+test "group_by keeps each group in the order of the list" {
+  let groups = scattered().group_by((n: int) => n % 3 == 0)
+  let expected_multiples = scattered().filter((n: int) => n % 3 == 0)
+  expect_eq(groups.len(), 2)
+  expect_eq(groups[true], expected_multiples)
+}

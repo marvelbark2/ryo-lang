@@ -1,0 +1,8 @@
+# One case with a payload takes the order away from the whole enum. The
+# item on enums says so first, and by §1.3(1) it is the rule cited.
+kind = "reject"
+title = "< of an enum with a payload is a compile error"
+rules = ["R-5.6-3", "R-6.3-T1-9"]
+
+[expect]
+rejected_by = ["R-5.6-3"]

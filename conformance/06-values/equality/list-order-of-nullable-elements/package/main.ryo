@@ -1,0 +1,13 @@
+fn below(a: [int?], b: [int?]) -> bool { a < b }
+
+test "null before every value" {
+  expect(below([null], [-5]))
+  expect(below([null, 9], [-5, 0]))
+  expect(!below([-5], [null]))
+}
+
+test "null is an element" {
+  expect(below([], [null]))
+  expect(below([null], [null, null]))
+  expect(!below([null], [null]))
+}

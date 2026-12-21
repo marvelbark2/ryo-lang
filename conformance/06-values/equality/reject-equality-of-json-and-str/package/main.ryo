@@ -1,0 +1,1 @@
+fn is_ready(status: json) -> bool { status == "ready" }

@@ -1,0 +1,8 @@
+# A stored hash equals itself wherever the value has been. Nothing is said
+# here about two hashes of one password.
+kind = "accept"
+title = "a password hash is equal to itself, also inside other data"
+rules = ["R-6.3-2", "R-6.3-T1-16", "R-26.10-1"]
+
+[expect]
+tests = "pass"

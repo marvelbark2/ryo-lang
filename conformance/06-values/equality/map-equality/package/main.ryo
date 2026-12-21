@@ -1,0 +1,18 @@
+fn same(a: map<str, int>, b: map<str, int>) -> bool { a == b }
+
+test "the order of insertion does not count" {
+  expect(same(["a": 1, "b": 2, "c": 3], ["c": 3, "a": 1, "b": 2]))
+  expect(same([:], [:]))
+}
+
+test "keys count" {
+  expect(!same(["a": 1], ["b": 1]))
+  expect(!same(["a": 1, "b": 2], ["a": 1]))
+  expect(!same(["a": 1], ["a": 1, "b": 2]))
+  expect(!same([:], ["a": 0]))
+}
+
+test "values count" {
+  expect(!same(["a": 1, "b": 2], ["a": 1, "b": 3]))
+  expect(!same(["a": 1, "b": 2], ["a": 2, "b": 1]))
+}

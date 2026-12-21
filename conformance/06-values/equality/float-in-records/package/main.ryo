@@ -1,0 +1,31 @@
+type Reading { sensor: int, value: float, valid: bool }
+
+type Pair { first: Reading, second: Reading }
+
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+fn reading(value: float) -> Reading { Reading(sensor: 7, value: value, valid: true) }
+
+test "NaN in a field" {
+  expect(reading(nan) == reading(nan))
+  expect(reading(nan) == reading(-nan))
+  expect(reading(nan) != reading(1f))
+}
+
+test "zeros in a field" {
+  expect(reading(0f) == reading(negative_zero))
+  expect(!(reading(0f) != reading(negative_zero)))
+}
+
+test "another field still counts" {
+  expect(reading(nan) != Reading(sensor: 8, value: nan, valid: true))
+  expect(reading(0f) != Reading(sensor: 7, value: negative_zero, valid: false))
+}
+
+test "records inside a record" {
+  let a = Pair(first: reading(nan), second: reading(0f))
+  let b = Pair(first: reading(nan), second: reading(negative_zero))
+  expect(a == b)
+  expect(a != Pair(first: reading(0f), second: reading(nan)))
+}

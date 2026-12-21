@@ -1,0 +1,3 @@
+enum Size { small, large, custom(width: int) }
+
+fn below(a: Size, b: Size) -> bool { a < b }

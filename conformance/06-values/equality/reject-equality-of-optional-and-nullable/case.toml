@@ -1,0 +1,8 @@
+# An optional field and a nullable one both read as a nullable value, but
+# the record types that hold them are different.
+kind = "reject"
+title = "== of a record with an optional field and one with a nullable field is a compile error"
+rules = ["R-6.3-1", "R-5.4-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

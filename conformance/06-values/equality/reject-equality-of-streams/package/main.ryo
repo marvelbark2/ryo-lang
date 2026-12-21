@@ -1,0 +1,1 @@
+fn same(a: stream<int>, b: stream<int>) -> bool { a == b }

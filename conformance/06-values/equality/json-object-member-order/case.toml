@@ -1,0 +1,8 @@
+# The order of an object's members is not part of the value, at any depth;
+# the order of an array's elements is.
+kind = "accept"
+title = "json objects are equal whatever the order of their members"
+rules = ["R-6.3-2", "R-6.3-T1-14"]
+
+[expect]
+tests = "pass"

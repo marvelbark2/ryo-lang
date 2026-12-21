@@ -1,0 +1,27 @@
+enum Contact { mail(address: str), phone(digits: [int]), none }
+
+type Person { name: str, contact: Contact, boss: str? }
+
+type Team { people: [Person], rooms: map<str, [int]> }
+
+fn team(last_digit: int, last_room: int, boss: str?) -> Team {
+  Team(
+    people: [
+      Person(name: "Ada", contact: .mail(address: "ada@example.test"), boss: null),
+      Person(name: "Ben", contact: .phone(digits: [1, 2, last_digit]), boss: boss),
+    ],
+    rooms: ["east": [1, 2], "west": [3, last_room]],
+  )
+}
+
+test "equal at every level" {
+  expect(team(3, 4, "Ada") == team(3, 4, "Ada"))
+}
+
+test "one difference, deep inside" {
+  let base = team(3, 4, "Ada")
+  expect(base != team(9, 4, "Ada"))
+  expect(base != team(3, 9, "Ada"))
+  expect(base != team(3, 4, "Eve"))
+  expect(base != team(3, 4, null))
+}

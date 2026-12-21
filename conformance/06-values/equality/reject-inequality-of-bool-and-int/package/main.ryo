@@ -1,0 +1,1 @@
+fn differ(flag: bool, n: int) -> bool { flag != n }

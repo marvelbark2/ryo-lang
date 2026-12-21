@@ -1,0 +1,28 @@
+fn below(a: [int], b: [int]) -> bool { a < b }
+
+test "the first difference decides, not the length" {
+  expect(below([1, 9, 9], [2]))
+  expect(below([1, 2, 3], [1, 3]))
+  expect(!below([2], [1, 9, 9]))
+  expect(below([-1], [0]))
+}
+
+test "a prefix comes first" {
+  expect(below([1], [1, -5]))
+  expect(below([], [0]))
+  expect(!below([], []))
+  expect(!below([1, 2], [1, 2]))
+}
+
+test "the other operators" {
+  let short = [1, 2]
+  let long = [1, 2, 0]
+  expect(short <= short)
+  expect(long > short)
+  expect(long >= short)
+}
+
+test "sorting lists" {
+  let xs = [[2], [1, 5], [1], [1, 2, 9]]
+  expect_eq(xs.sorted(), [[1], [1, 2, 9], [1, 5], [2]])
+}

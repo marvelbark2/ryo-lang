@@ -1,0 +1,8 @@
+# contains, index_of, in and unique ask whether elements are equal, so a
+# record built on the spot is found.
+kind = "accept"
+title = "searching a list compares elements by content"
+rules = ["R-6.3-2", "R-6.3-T1-12", "R-26.2-T1-3", "R-26.2-T1-11", "R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

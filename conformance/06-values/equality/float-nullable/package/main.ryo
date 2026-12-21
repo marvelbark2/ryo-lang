@@ -1,0 +1,18 @@
+let nan = 0f / 0f
+let infinity = 1f / 0f
+
+fn same(a: float?, b: float?) -> bool { a == b }
+
+test "equality" {
+  expect(same(nan, nan))
+  expect(same(null, null))
+  expect(!same(nan, null))
+  expect(!same(null, 0f))
+  expect(same(0f, -1f * 0f))
+}
+
+test "null sorts first and NaN last" {
+  let xs: [float?] = [nan, 1f, null, infinity, -infinity, null]
+  let sorted_xs: [float?] = [null, null, -infinity, 1f, infinity, nan]
+  expect_eq(xs.sorted(), sorted_xs)
+}

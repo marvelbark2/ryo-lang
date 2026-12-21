@@ -1,0 +1,8 @@
+# IEEE 754 makes NaN unequal to everything; here it equals itself, however
+# it arose, and still equals no number.
+kind = "accept"
+title = "NaN equals NaN and nothing else"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-6.3-2"]
+
+[expect]
+tests = "pass"

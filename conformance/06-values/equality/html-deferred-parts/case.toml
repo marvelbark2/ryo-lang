@@ -1,0 +1,9 @@
+# A deferred part is compared by the name of its component and its
+# arguments, without rendering it: two components with the same output
+# differ, and a part differs from the markup it would become.
+kind = "accept"
+title = "deferred parts are equal when the component and its arguments are"
+rules = ["R-14.8-9", "R-6.3-T1-15", "R-14.7-2"]
+
+[expect]
+tests = "pass"

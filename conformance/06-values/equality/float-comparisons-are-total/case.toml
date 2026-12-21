@@ -1,0 +1,9 @@
+# For every two values exactly one of less, equal and greater holds, and the
+# other three operators agree with those. The list holds both zeros, both
+# infinities and NaN.
+kind = "accept"
+title = "exactly one of <, == and > holds for any two floats"
+rules = ["R-6.3-2", "R-6.3-T1-3", "R-6.3-3", "R-6.6-2"]
+
+[expect]
+tests = "pass"

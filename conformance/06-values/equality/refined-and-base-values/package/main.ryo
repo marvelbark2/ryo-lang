@@ -1,0 +1,15 @@
+type Digit = int(0..9)
+
+fn same(d: Digit, n: int) -> bool { d == n }
+fn below(d: Digit, n: int) -> bool { d < n }
+
+test "equality" {
+  expect(same(7, 7))
+  expect(!same(7, 8))
+}
+
+test "order, also beside numbers outside the refinement" {
+  expect(below(7, 12))
+  expect(!below(7, -3))
+  expect(!below(7, 7))
+}

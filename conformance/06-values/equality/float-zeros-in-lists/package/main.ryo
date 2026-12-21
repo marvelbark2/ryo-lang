@@ -1,0 +1,19 @@
+let negative_zero = -1f * 0f
+
+test "equality" {
+  expect([0f, 1f] == [negative_zero, 1f])
+  expect([[negative_zero]] == [[0f]])
+  expect([0f] != [5e-324f])
+}
+
+test "neither list is less" {
+  expect(!([negative_zero] < [0f]))
+  expect(!([0f] < [negative_zero]))
+  expect([negative_zero, 1f] < [0f, 2f])
+}
+
+test "searching" {
+  expect([1f, 0f].contains(negative_zero))
+  expect(0f in [negative_zero])
+  expect_eq([1f, negative_zero].index_of(0f), 1)
+}

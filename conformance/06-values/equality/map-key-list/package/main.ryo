@@ -1,0 +1,12 @@
+fn moves() -> map<[int], str> {
+  [[2]: "c", [1, 5]: "b", [1]: "a", []: "start"]
+}
+
+test "lookup" {
+  expect_eq(moves()[[1] + [5]], "b")
+  expect(!moves().has([5, 1]))
+}
+
+test "iteration" {
+  expect_eq(moves().values(), ["start", "a", "b", "c"])
+}

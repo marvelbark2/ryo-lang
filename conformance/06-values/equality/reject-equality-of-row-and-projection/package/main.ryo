@@ -1,0 +1,5 @@
+table Cat { name: str, age: int }
+
+type CatName = Cat.{ id, name }
+
+fn same(cat: Cat, part: CatName) -> bool { cat == part }

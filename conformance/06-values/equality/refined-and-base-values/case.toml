@@ -1,0 +1,10 @@
+# A refined value beside a value of its base type. For the order the refined
+# side is taken as its base, so a number outside the refinement is compared
+# and not refused. For == only numbers inside the refinement are used here,
+# because §6.3(1) allows the adaptation in either direction.
+kind = "accept"
+title = "a refined int is compared with a plain int as a number"
+rules = ["R-6.3-1", "R-6.3-3", "R-5.11-T1-6"]
+
+[expect]
+tests = "pass"

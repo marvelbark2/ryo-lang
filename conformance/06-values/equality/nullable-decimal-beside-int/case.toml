@@ -1,0 +1,8 @@
+# An int converts to a decimal, and a value may stand where a nullable one
+# is expected; the two adaptations work together.
+kind = "accept"
+title = "an int is compared with a nullable decimal as a number"
+rules = ["R-6.3-1", "R-6.3-T1-13", "R-5.11-T1-3", "R-5.11-T1-4", "R-5.11-P2"]
+
+[expect]
+tests = "pass"

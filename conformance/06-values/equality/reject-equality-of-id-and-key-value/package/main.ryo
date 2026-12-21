@@ -1,0 +1,3 @@
+table Shelf { number: int key }
+
+fn same(shelf: id<Shelf>, number: int) -> bool { shelf == number }

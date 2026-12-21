@@ -1,0 +1,7 @@
+# Two enums are two types, also when their cases have the same names.
+kind = "reject"
+title = "== of two enums with the same cases is a compile error"
+rules = ["R-6.3-1", "R-5.6-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

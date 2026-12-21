@@ -1,0 +1,27 @@
+fn same(a: decimal, b: decimal) -> bool { a == b }
+fn below(a: decimal, b: decimal) -> bool { a < b }
+
+test "trailing zeros do not matter" {
+  expect(same(1.5, 1.500))
+  expect(same(2.0, 2.000000000000000000))
+}
+
+test "one zero" {
+  expect(same(0.0, -0.0))
+  expect(!below(-0.0, 0.0))
+}
+
+test "the last of the 18 places counts" {
+  expect(!same(0.1, 0.100000000000000001))
+  expect(below(0.1, 0.100000000000000001))
+}
+
+test "a computed value" {
+  expect(same(0.1 + 0.2, 0.3))
+}
+
+test "ordered as numbers and not as text" {
+  expect(below(9.5, 10.25))
+  expect(below(-10.25, -9.5))
+  expect(below(-0.000000000000000001, 0.0))
+}

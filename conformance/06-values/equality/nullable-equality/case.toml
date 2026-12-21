@@ -1,0 +1,8 @@
+# null equals null and no value, not even an empty or zero one. A value that
+# is not nullable may stand on either side.
+kind = "accept"
+title = "null equals null only, and a value may be compared with a nullable one"
+rules = ["R-6.3-2", "R-6.3-T1-13", "R-6.3-1", "R-5.11-T1-3"]
+
+[expect]
+tests = "pass"

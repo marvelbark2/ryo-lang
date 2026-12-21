@@ -1,0 +1,8 @@
+# Two maps with the same entries are equal whatever was added, replaced and
+# removed on the way.
+kind = "accept"
+title = "the history of a map does not take part in its equality"
+rules = ["R-6.3-T1-11", "R-6.3-4"]
+
+[expect]
+tests = "pass"

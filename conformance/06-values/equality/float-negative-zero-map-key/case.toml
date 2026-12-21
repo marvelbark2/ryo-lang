@@ -1,0 +1,8 @@
+# The two zeros divide differently, which shows which of them a map holds:
+# whichever way the entry is made, the key read back is positive zero.
+kind = "accept"
+title = "a negative zero used as a map key is stored as zero"
+rules = ["R-6.3-6", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

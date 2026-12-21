@@ -1,0 +1,8 @@
+# A generic function is checked for the types of each use: the use with ints
+# passes, and the use with functions compares two functions.
+kind = "reject"
+title = "== in a generic function used with functions is a compile error"
+rules = ["R-6.1-2", "R-5.9-4"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

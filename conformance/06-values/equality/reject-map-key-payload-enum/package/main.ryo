@@ -1,0 +1,3 @@
+enum Size { small, large, custom(width: int) }
+
+fn size(prices: map<Size, decimal>) -> int { prices.len() }

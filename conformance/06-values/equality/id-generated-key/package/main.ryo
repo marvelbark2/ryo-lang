@@ -1,0 +1,22 @@
+table Note { title: str }
+
+fn low() -> id<Note> { Note.id("note_01hw000000e00bzzzzzzzzzzzz") }
+fn middle() -> id<Note> { Note.id("note_01hw000000e00r000000000000") }
+fn upper() -> id<Note> { Note.id("note_01hw000000e00r000000000001") }
+fn high() -> id<Note> { Note.id("note_7zhw000000e008000000000000") }
+
+test "equality" {
+  expect(middle() == middle())
+  expect(middle() != upper())
+}
+
+test "order" {
+  expect(low() < middle())
+  expect(middle() < upper())
+  expect(upper() < high())
+  expect(low() < high())
+}
+
+test "sorting" {
+  expect_eq([high(), middle(), low(), upper()].sorted(), [low(), middle(), upper(), high()])
+}

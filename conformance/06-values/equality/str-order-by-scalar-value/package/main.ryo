@@ -1,0 +1,27 @@
+fn below(a: str, b: str) -> bool { a < b }
+
+test "the first difference decides, not the length" {
+  expect(below("abz", "b"))
+  expect(below("10", "9"))
+}
+
+test "a prefix comes first" {
+  expect(below("", "a"))
+  expect(below("ab", "abc"))
+  expect(below("a", "a\u{0}"))
+}
+
+test "no alphabet and no locale" {
+  expect(below("Z", "a"))
+  expect(below("z", "\u{e9}"))
+  expect(below("e\u{301}", "\u{e9}"))
+}
+
+test "scalar values beyond U+FFFF come after those below" {
+  expect(below("\u{ff5e}", "\u{1f600}"))
+  expect(!below("\u{1f600}", "\u{ff5e}"))
+}
+
+test "sorting" {
+  expect_eq(["b", "\u{1f600}", "ab", "", "B", "\u{ff5e}", "a"].sorted(), ["", "B", "a", "ab", "b", "\u{ff5e}", "\u{1f600}"])
+}

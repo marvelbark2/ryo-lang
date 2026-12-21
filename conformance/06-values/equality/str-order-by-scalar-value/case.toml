@@ -1,0 +1,9 @@
+# The scalar values decide from the left, and a text comes before its own
+# extensions. The pair U+FF5E and U+1F600 is one that an order by UTF-16
+# units would reverse.
+kind = "accept"
+title = "texts are ordered by scalar value, then by length"
+rules = ["R-6.3-T1-4", "R-6.3-3", "R-6.7-2"]
+
+[expect]
+tests = "pass"

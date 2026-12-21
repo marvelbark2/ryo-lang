@@ -1,0 +1,8 @@
+# Declarations whose fields agree name one type, whatever they are called
+# and whatever their defaults; so their values are compared, and by content.
+kind = "accept"
+title = "records of two declarations whose fields agree are compared by content"
+rules = ["R-6.3-1", "R-6.3-T1-12", "R-5.4-1"]
+
+[expect]
+tests = "pass"

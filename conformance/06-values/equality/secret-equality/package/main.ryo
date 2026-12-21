@@ -1,0 +1,20 @@
+fn same(a: str, b: str) -> bool { secret(a) == secret(b) }
+
+test "the same text" {
+  expect(same("correct horse", "correct horse"))
+  expect(same("correct horse", "correct" + " horse"))
+  expect(same("", ""))
+}
+
+test "a difference at either end or in the length" {
+  expect(!same("correct horse", "Correct horse"))
+  expect(!same("correct horse", "correct horsf"))
+  expect(!same("correct horse", "correct horse "))
+  expect(!same("correct horse", "correct"))
+  expect(!same("correct horse", ""))
+}
+
+test "not equal" {
+  expect(secret("a") != secret("b"))
+  expect(!(secret("a") != secret("a")))
+}

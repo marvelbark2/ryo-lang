@@ -1,0 +1,19 @@
+enum Payment { card(last4: str, year: int), invoice(net_days: int = 30), free }
+
+test "the same case and payload" {
+  expect(Payment.card(last4: "4242", year: 2030) == Payment.card(year: 2030, last4: "42" + "42"))
+  expect(Payment.invoice() == Payment.invoice(net_days: 30))
+  expect(Payment.free == Payment.free)
+}
+
+test "another payload" {
+  expect(Payment.card(last4: "4242", year: 2030) != Payment.card(last4: "4242", year: 2031))
+  expect(Payment.card(last4: "4242", year: 2030) != Payment.card(last4: "4243", year: 2030))
+  expect(Payment.invoice(net_days: 10) != Payment.invoice())
+}
+
+test "a short case beside a value of the enum" {
+  let payment = Payment.card(last4: "4242", year: 2030)
+  expect(payment == .card(last4: "4242", year: 2030))
+  expect(payment != .free)
+}

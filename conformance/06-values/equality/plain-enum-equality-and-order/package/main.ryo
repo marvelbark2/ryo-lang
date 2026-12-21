@@ -1,0 +1,27 @@
+enum Role { viewer, engineer, admin }
+
+fn same(a: Role, b: Role) -> bool { a == b }
+fn below(a: Role, b: Role) -> bool { a < b }
+
+test "equality" {
+  expect(same(Role.admin, Role.admin))
+  expect(!same(Role.admin, Role.viewer))
+}
+
+test "order" {
+  expect(below(Role.viewer, Role.engineer))
+  expect(below(Role.engineer, Role.admin))
+  expect(below(Role.viewer, Role.admin))
+  expect(!below(Role.admin, Role.viewer))
+  expect(!below(Role.admin, Role.admin))
+}
+
+test "a short case beside a value of the enum" {
+  let role = Role.engineer
+  expect(role >= .engineer)
+  expect(role != .admin)
+}
+
+test "sorting" {
+  expect_eq([Role.admin, Role.viewer, Role.engineer].sorted(), Role.cases())
+}

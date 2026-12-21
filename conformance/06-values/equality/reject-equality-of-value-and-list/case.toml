@@ -1,0 +1,7 @@
+# One value is not a list of one value.
+kind = "reject"
+title = "== of an int and a list of int is a compile error"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

@@ -1,0 +1,5 @@
+error Missing(what: str) -> 404
+
+error Gone(what: str) -> 410
+
+fn same(missing: Missing, gone: Gone) -> bool { missing == gone }

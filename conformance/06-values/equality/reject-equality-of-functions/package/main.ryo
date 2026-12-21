@@ -1,0 +1,5 @@
+fn double(n: int) -> int { n * 2 }
+
+fn twice(n: int) -> int { n + n }
+
+fn same() -> bool { double == twice }

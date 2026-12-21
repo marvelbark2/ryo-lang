@@ -1,0 +1,20 @@
+type Change { note?: str? }
+
+test "both read as null" {
+  let absent = Change()
+  let empty = Change(note: null)
+  expect(absent.note == null)
+  expect(empty.note == null)
+  expect(absent.note == empty.note)
+}
+
+test "the records differ" {
+  expect(Change() != Change(note: null))
+  expect(Change(note: null) != Change())
+}
+
+test "each equals its like" {
+  expect(Change() == Change())
+  expect(Change(note: null) == Change(note: null))
+  expect(Change(note: null) != Change(note: "a"))
+}

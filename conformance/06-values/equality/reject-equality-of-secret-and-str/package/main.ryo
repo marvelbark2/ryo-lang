@@ -1,0 +1,1 @@
+fn opens(key: secret, guess: str) -> bool { key == guess }

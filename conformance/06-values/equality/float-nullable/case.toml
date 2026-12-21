@@ -1,0 +1,8 @@
+# null is not NaN, and the values that are not null follow the rules of
+# float.
+kind = "accept"
+title = "nullable floats: null equals null only, and NaN equals NaN"
+rules = ["R-6.6-2", "R-6.3-T1-13", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+# Two records built separately are equal when every field is, and one
+# different field, at any position, makes them different. A record without
+# fields equals itself.
+kind = "accept"
+title = "records are equal when all their fields are"
+rules = ["R-6.3-2", "R-6.3-T1-12", "R-6.1-T1-1"]
+
+[expect]
+tests = "pass"

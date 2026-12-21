@@ -1,0 +1,8 @@
+# Reading a missing key and a key that holds null both give null, but the
+# maps differ: one of them has the key.
+kind = "accept"
+title = "a key that holds null is not a missing key"
+rules = ["R-6.3-T1-11", "R-6.3-T1-13"]
+
+[expect]
+tests = "pass"

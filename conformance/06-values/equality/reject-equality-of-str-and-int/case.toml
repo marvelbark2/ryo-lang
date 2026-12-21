@@ -1,0 +1,7 @@
+# No conversion joins a text and a number.
+kind = "reject"
+title = "== of a str and an int is a compile error"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

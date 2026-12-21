@@ -1,0 +1,13 @@
+fn Newest(count: int) -> html { <p>{count} posts</p> }
+
+fn part(count: int, fallback: html) -> html {
+  <Deferred of={Newest} count={count} fallback={fallback} />
+}
+
+test "two fallbacks" {
+  let sorry = <p>Sorry</p>
+  let later = <p>Later</p>
+  expect(sorry != later)
+  expect(part(3, sorry) == part(3, later))
+  expect(part(3, sorry) != part(4, sorry))
+}

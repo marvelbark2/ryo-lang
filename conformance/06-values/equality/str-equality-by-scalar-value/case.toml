@@ -1,0 +1,9 @@
+# Nothing is normalised or folded: a letter with an accent written as one
+# scalar value differs from the same letter followed by a combining accent,
+# and case, spaces and U+0000 count.
+kind = "accept"
+title = "two texts are equal when they hold the same scalar values"
+rules = ["R-6.3-2", "R-6.3-T1-4", "R-6.7-2"]
+
+[expect]
+tests = "pass"

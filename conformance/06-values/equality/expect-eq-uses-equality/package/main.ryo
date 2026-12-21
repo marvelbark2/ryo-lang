@@ -1,0 +1,19 @@
+test "NaN is equal to NaN" {
+  expect_eq(0f / 0f, float.parse("NaN"))
+}
+
+test "the two zeros are equal" {
+  expect_eq(-1f * 0f, 0f)
+}
+
+test "maps built in different orders are equal" {
+  expect_eq(["a": 1, "b": 2], ["b": 2, "a": 1])
+}
+
+test "a list and its prefix are not equal" {
+  expect_eq([1, 2, 3], [1, 2])
+}
+
+test "composed and decomposed letters are not equal" {
+  expect_eq("\u{e9}", "e\u{301}")
+}

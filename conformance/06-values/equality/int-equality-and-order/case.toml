@@ -1,0 +1,8 @@
+# The ends of the range are included, and a negative int is less than every
+# int that is not: the order is that of signed numbers.
+kind = "accept"
+title = "ints are equal and ordered as numbers, over the whole range"
+rules = ["R-6.3-2", "R-6.3-T1-2", "R-6.3-3"]
+
+[expect]
+tests = "pass"

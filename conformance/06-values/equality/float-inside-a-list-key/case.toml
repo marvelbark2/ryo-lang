@@ -1,0 +1,9 @@
+# A list of floats is an ordered type, so it can be a key, and equal lists
+# are one key. Only finding and counting entries is asserted: whether the
+# zero inside such a key is stored with its sign is open (SFI-122).
+kind = "accept"
+title = "lists of floats that are equal name one entry of a map"
+rules = ["R-6.3-T1-10", "R-6.3-T1-3", "R-6.6-2", "R-5.3-2"]
+
+[expect]
+tests = "pass"

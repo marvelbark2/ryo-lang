@@ -1,0 +1,20 @@
+error OutOfStock(sku: str, left: int = 0) -> 409
+
+error Closed -> 410
+
+test "declared errors" {
+  expect(OutOfStock(sku: "a1") == OutOfStock("a1"))
+  expect(OutOfStock(sku: "a1") == OutOfStock(left: 0, sku: "a1"))
+  expect(OutOfStock(sku: "a1") != OutOfStock(sku: "a2"))
+  expect(OutOfStock(sku: "a1") != OutOfStock(sku: "a1", left: 1))
+}
+
+test "an error without fields of its own" {
+  expect(Closed() == Closed())
+}
+
+test "standard errors" {
+  expect(NotFound("user") == NotFound(what: "user"))
+  expect(NotFound("user") != NotFound("team"))
+  expect(Conflict(field: "email") != Conflict())
+}

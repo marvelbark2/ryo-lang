@@ -1,0 +1,18 @@
+fn describe(x: float) -> str {
+  match x {
+    0f => "zero"
+    1f => "one"
+    _  => "other"
+  }
+}
+
+test "both zeros" {
+  expect_eq(describe(0f), "zero")
+  expect_eq(describe(-1f * 0f), "zero")
+}
+
+test "other values" {
+  expect_eq(describe(1f), "one")
+  expect_eq(describe(5e-324f), "other")
+  expect_eq(describe(0f / 0f), "other")
+}

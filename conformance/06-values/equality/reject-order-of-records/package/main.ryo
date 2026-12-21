@@ -1,0 +1,3 @@
+type Version { major: int, minor: int }
+
+fn older(a: Version, b: Version) -> bool { a < b }

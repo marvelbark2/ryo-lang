@@ -1,0 +1,3 @@
+fn same_name(a: Upload, b: Upload) -> bool { a.filename == b.filename }
+
+fn same(a: Upload, b: Upload) -> bool { a == b }

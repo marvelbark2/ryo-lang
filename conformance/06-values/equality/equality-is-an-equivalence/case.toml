@@ -1,0 +1,9 @@
+# Reflexive, symmetric and transitive over records that hold floats, null,
+# lists and maps, with several equal pairs among them that were built
+# differently.
+kind = "accept"
+title = "equality of records is reflexive, symmetric and transitive"
+rules = ["R-6.3-2", "R-6.3-T1-12"]
+
+[expect]
+tests = "pass"

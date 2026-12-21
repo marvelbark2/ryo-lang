@@ -1,0 +1,34 @@
+test "the same source" {
+  let a = <p class="lead">Hello</p>
+  let b = <p class="lead">Hello</p>
+  expect(a == b)
+}
+
+test "holes and literal text" {
+  let name = "Ada"
+  let from_holes = <p class={"lead"}>Hello, {name}{"!"}</p>
+  let literal = <p class="lead">Hello, Ada!</p>
+  expect(from_holes == literal)
+}
+
+test "empty elements" {
+  let closed = <div />
+  let open = <div></div>
+  expect(closed == open)
+  let short = <p>a<br>b</p>
+  let slashed = <p>a<br />b</p>
+  expect(short == slashed)
+}
+
+test "comments and fragments leave nothing" {
+  let noted = <p>a<!-- a note --><><b>b</b></></p>
+  let bare = <p>a<b>b</b></p>
+  expect(noted == bare)
+}
+
+test "attributes that are left out" {
+  let no_title: str? = null
+  let with_holes = <input name="q" title={no_title} disabled={false}>
+  let without = <input name="q">
+  expect(with_holes == without)
+}

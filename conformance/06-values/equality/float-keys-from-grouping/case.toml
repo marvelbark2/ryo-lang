@@ -1,0 +1,8 @@
+# The keys that group_by and index_by make follow the same rules as those of
+# an assignment: one NaN, and one zero, which is the positive one.
+kind = "accept"
+title = "grouping by a float puts equal floats in one group"
+rules = ["R-6.3-6", "R-6.3-T1-3", "R-6.6-2", "R-26.2-T1-13"]
+
+[expect]
+tests = "pass"

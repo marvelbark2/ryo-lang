@@ -1,0 +1,8 @@
+# An id is data with an order, so it can be a key of a map.
+kind = "accept"
+title = "ids are found and ordered as map keys"
+rules = ["R-6.3-T1-7", "R-5.3-2", "R-6.3-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

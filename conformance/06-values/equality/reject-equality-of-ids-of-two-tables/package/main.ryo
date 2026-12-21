@@ -1,0 +1,5 @@
+table Shelf { number: int key }
+
+table Drawer { number: int key }
+
+fn same(shelf: id<Shelf>, drawer: id<Drawer>) -> bool { shelf == drawer }

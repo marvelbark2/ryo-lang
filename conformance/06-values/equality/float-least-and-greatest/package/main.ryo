@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+test "max" {
+  expect_eq([1f, nan, infinity].max(), nan)
+  expect_eq([1f, infinity, -2f].max(), infinity)
+}
+
+test "min" {
+  expect_eq([nan, 1f, -2f].min(), -2f)
+  expect_eq([nan, infinity].min(), infinity)
+  expect_eq([nan].min(), nan)
+}

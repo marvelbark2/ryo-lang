@@ -1,0 +1,8 @@
+# A type that holds a secret cannot be encoded, but it is still data and is
+# compared, the secret like any other part.
+kind = "accept"
+title = "lists, records and nullable values that hold secrets are compared"
+rules = ["R-6.3-T1-16", "R-6.3-T1-10", "R-6.3-T1-12", "R-6.3-T1-13", "R-6.1-1"]
+
+[expect]
+tests = "pass"

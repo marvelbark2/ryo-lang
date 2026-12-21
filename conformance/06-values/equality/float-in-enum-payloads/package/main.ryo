@@ -1,0 +1,18 @@
+enum Shape { circle(radius: float), square(side: float), empty }
+
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+test "NaN in a payload" {
+  expect(Shape.circle(radius: nan) == Shape.circle(radius: nan))
+  expect(Shape.circle(radius: nan) != Shape.circle(radius: 1f))
+}
+
+test "zeros in a payload" {
+  expect(Shape.square(side: 0f) == Shape.square(side: negative_zero))
+}
+
+test "the case still counts" {
+  expect(Shape.circle(radius: nan) != Shape.square(side: nan))
+  expect(Shape.circle(radius: 0f) != Shape.empty)
+}

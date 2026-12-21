@@ -1,0 +1,30 @@
+let nan = 0f / 0f
+let infinity = 1f / 0f
+
+fn names() -> map<float, str> {
+  var m: map<float, str> = [:]
+  m[nan] = "first"
+  m[1f] = "one"
+  m[infinity] = "infinity"
+  m[infinity - infinity] = "second"
+  m
+}
+
+test "a second NaN replaces the entry of the first" {
+  expect_eq(names().len(), 3)
+  expect_eq(names()[nan], "second")
+}
+
+test "NaN is found" {
+  expect(names().has(nan))
+  expect(-nan in names())
+  expect(!names().without(nan).has(nan))
+}
+
+test "NaN is iterated last" {
+  expect_eq(names().keys(), [1f, infinity, nan])
+}
+
+test "maps with a NaN key are equal by content" {
+  expect(names() == [infinity: "infinity", nan: "second", 1f: "one"])
+}

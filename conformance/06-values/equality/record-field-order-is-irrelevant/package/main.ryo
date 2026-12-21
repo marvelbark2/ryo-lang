@@ -1,0 +1,23 @@
+type Size { width: int, height: int }
+
+type Extent { height: int, width: int }
+
+fn same(a: Size, b: Extent) -> bool { a == b }
+
+test "two declarations" {
+  expect(same(Size(width: 2, height: 3), Extent(height: 3, width: 2)))
+  expect(!same(Size(width: 2, height: 3), Extent(height: 2, width: 3)))
+}
+
+test "two literals" {
+  let a = { width: 2, height: 3 }
+  let b = { height: 3, width: 2 }
+  expect(a == b)
+  expect(a == Size(width: 2, height: 3))
+}
+
+test "inside a list" {
+  let sizes = [Size(width: 2, height: 3)]
+  let extents = [Extent(height: 3, width: 2)]
+  expect(sizes == extents)
+}

@@ -1,0 +1,29 @@
+let negative_zero = -1f * 0f
+
+fn zero_then_negative() -> map<float, str> {
+  var m: map<float, str> = [:]
+  m[0f] = "zero"
+  m[negative_zero] = "negative"
+  m
+}
+
+test "the second assignment replaces the entry" {
+  expect_eq(zero_then_negative().len(), 1)
+  expect_eq(zero_then_negative()[0f], "negative")
+}
+
+test "either zero finds the entry" {
+  let m = [0f: "zero", 1f: "one"]
+  expect_eq(m[negative_zero], "zero")
+  expect(m.has(negative_zero))
+  expect(negative_zero in m)
+  expect_eq(m.get(negative_zero, "none"), "zero")
+}
+
+test "either zero removes the entry" {
+  expect_eq([0f: "zero", 1f: "one"].without(negative_zero), [1f: "one"])
+}
+
+test "maps made with different zeros are equal" {
+  expect([negative_zero: 1] == [0f: 1])
+}

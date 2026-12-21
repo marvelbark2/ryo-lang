@@ -1,0 +1,8 @@
+# Every error can be assigned to Error, but that is not among the
+# adaptations made for a comparison.
+kind = "reject"
+title = "== of an Error and a declared error is a compile error"
+rules = ["R-6.3-1", "R-5.11-T1-9"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

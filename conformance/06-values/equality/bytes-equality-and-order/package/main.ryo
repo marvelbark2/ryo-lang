@@ -1,0 +1,29 @@
+fn same(a: str, b: str) -> bool { from_hex(a) == from_hex(b) }
+fn below(a: str, b: str) -> bool { from_hex(a) < from_hex(b) }
+
+test "equality" {
+  expect(same("00ff10", "00ff10"))
+  expect(!same("00ff10", "00ff11"))
+  expect(!same("00ff", "00ff00"))
+  expect(same("", ""))
+  expect("abc".bytes() == from_hex("616263"))
+}
+
+test "a byte has no sign" {
+  expect(below("7f", "80"))
+  expect(below("01", "ff"))
+  expect(!below("ff", "00"))
+}
+
+test "the first difference decides, then the length" {
+  expect(below("0101ff", "0102"))
+  expect(below("01", "0100"))
+  expect(below("", "00"))
+}
+
+test "sorting" {
+  expect_eq(
+    [from_hex("80"), from_hex("7fff"), from_hex(""), from_hex("7f")].sorted(),
+    [from_hex(""), from_hex("7f"), from_hex("7fff"), from_hex("80")],
+  )
+}

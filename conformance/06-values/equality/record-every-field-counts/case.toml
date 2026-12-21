@@ -1,0 +1,8 @@
+# A record of eight scalar fields of several sizes: a difference in any one
+# of them is seen, and equal values are equal however the record was made.
+kind = "accept"
+title = "a difference in any one of eight scalar fields makes two records unequal"
+rules = ["R-6.3-2", "R-6.3-T1-12"]
+
+[expect]
+tests = "pass"

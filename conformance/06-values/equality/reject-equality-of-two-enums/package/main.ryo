@@ -1,0 +1,5 @@
+enum Lamp { off, on }
+
+enum Pump { off, on }
+
+fn same(lamp: Lamp, pump: Pump) -> bool { lamp == pump }

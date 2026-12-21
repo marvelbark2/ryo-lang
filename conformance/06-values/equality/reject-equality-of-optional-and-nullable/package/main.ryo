@@ -1,0 +1,5 @@
+type Loose { size?: int }
+
+type Firm { size: int? }
+
+fn same(loose: Loose, firm: Firm) -> bool { loose == firm }

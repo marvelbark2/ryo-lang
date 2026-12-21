@@ -1,0 +1,22 @@
+enum Level { low, mid, high, top }
+
+fn within(x: Level) -> bool { x in Level.mid..Level.high }
+
+test "text" {
+  expect("bz" in "b".."c")
+  expect("c" in "b".."c")
+  expect(!("c" in "b"..<"c"))
+  expect(!("ca" in "b".."c"))
+}
+
+test "plain enums" {
+  expect(!within(Level.low))
+  expect(within(Level.mid))
+  expect(within(Level.high))
+  expect(!within(Level.top))
+}
+
+test "decimals" {
+  expect(1.50 in 1.5..2.5)
+  expect(!(2.500000000000000001 in 1.5..2.5))
+}

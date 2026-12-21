@@ -1,0 +1,1 @@
+fn same(counts: map<str, int>, amounts: map<str, decimal>) -> bool { counts == amounts }

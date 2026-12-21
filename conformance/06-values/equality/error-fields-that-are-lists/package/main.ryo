@@ -1,0 +1,16 @@
+fn problem(field: str) -> FieldError {
+  FieldError(field: field, code: "custom", message: "not here")
+}
+
+test "built by hand and by invalid" {
+  expect(invalid("not here", "name") == invalid("not here", "name"))
+  expect(invalid("not here", "name") == Invalid(errors: [problem("name")]))
+  expect(invalid("not here", "name") != invalid("not there", "name"))
+}
+
+test "the order of the list counts" {
+  let forward = Invalid(errors: [problem("a"), problem("b")])
+  let backward = Invalid(errors: [problem("b"), problem("a")])
+  expect(forward != backward)
+  expect(forward != Invalid(errors: [problem("a")]))
+}

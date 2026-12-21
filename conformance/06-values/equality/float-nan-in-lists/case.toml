@@ -1,0 +1,8 @@
+# A list of floats compares its elements by the equality of float, and so do
+# the functions that search a list.
+kind = "accept"
+title = "NaN inside a list is equal to NaN, and can be found"
+rules = ["R-6.6-2", "R-6.3-T1-10", "R-6.3-T1-3", "R-26.2-T1-3", "R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

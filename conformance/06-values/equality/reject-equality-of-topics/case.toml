@@ -1,0 +1,8 @@
+# A topic is a handle, also when it carries the same messages under the same
+# type of key as another.
+kind = "reject"
+title = "== of two topics is a compile error"
+rules = ["R-6.1-2", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

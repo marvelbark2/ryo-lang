@@ -1,0 +1,8 @@
+# An error value is data with the fields its declaration gives, built by
+# name or by position.
+kind = "accept"
+title = "errors of one type are equal when their fields are"
+rules = ["R-6.3-2", "R-6.3-T1-12", "R-5.7-1", "R-5.7-5"]
+
+[expect]
+tests = "pass"

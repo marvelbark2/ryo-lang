@@ -1,0 +1,14 @@
+fn words() -> map<str, int> {
+  ["b": 1, "\u{1f600}": 2, "\u{e9}": 3, "B": 4, "ab": 5, "": 6, "e\u{301}": 7, "\u{ff5e}": 8]
+}
+
+test "iteration" {
+  expect_eq(words().keys(), ["", "B", "ab", "b", "e\u{301}", "\u{e9}", "\u{ff5e}", "\u{1f600}"])
+}
+
+test "lookups" {
+  expect_eq(words()["\u{e9}"], 3)
+  expect_eq(words()["e\u{301}"], 7)
+  expect_eq(words()["a" + "b"], 5)
+  expect(!("AB" in words()))
+}

@@ -1,0 +1,11 @@
+enum Move { left(steps: int), right(steps: int), stay, wait }
+
+test "equal payloads" {
+  expect(Move.left(steps: 1) != Move.right(steps: 1))
+  expect(Move.left(steps: 0) != Move.stay)
+}
+
+test "no payloads" {
+  expect(Move.stay != Move.wait)
+  expect(Move.stay == Move.stay)
+}

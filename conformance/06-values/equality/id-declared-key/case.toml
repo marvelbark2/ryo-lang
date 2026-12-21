@@ -1,0 +1,9 @@
+# With a declared key an id holds that key's value, and ids are equal and
+# ordered as those values are: an int key as a number, a text key as text.
+kind = "accept"
+title = "ids of declared keys are equal and ordered as the keys"
+rules = ["R-6.3-T1-7", "R-6.3-3", "R-17.4-3", "R-17.4-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

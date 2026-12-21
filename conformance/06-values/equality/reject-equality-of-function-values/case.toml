@@ -1,0 +1,8 @@
+# Two parameters of a function type are functions like named ones, and !=
+# asks for data as == does.
+kind = "reject"
+title = "!= of two values of function type is a compile error"
+rules = ["R-6.1-2", "R-6.1-T1-2"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

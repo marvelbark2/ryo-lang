@@ -1,0 +1,8 @@
+# Bytes are compared as numbers from 0 to 255, so 80 follows 7f, and a
+# sequence comes before its own extensions.
+kind = "accept"
+title = "bytes are equal by content and ordered byte by byte, then by length"
+rules = ["R-6.3-2", "R-6.3-T1-5", "R-6.3-3"]
+
+[expect]
+tests = "pass"

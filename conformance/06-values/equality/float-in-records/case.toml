@@ -1,0 +1,8 @@
+# The float rules hold for a field, beside other fields and in a record
+# inside a record.
+kind = "accept"
+title = "records compare their float fields with NaN equal to NaN and the zeros equal"
+rules = ["R-6.6-2", "R-6.3-T1-12", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

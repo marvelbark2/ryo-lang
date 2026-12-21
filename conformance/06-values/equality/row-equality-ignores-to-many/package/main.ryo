@@ -1,0 +1,12 @@
+table Post { title: str, comments: [Comment] }
+
+table Comment { post: Post, body: str }
+
+test "a comment is added" {
+  let before = Post.insert({ title: "a" })
+  expect_eq(before.comments.count(), 0)
+  Comment.insert({ post: before, body: "hi" })
+  let after = Post.get(before.id)
+  expect_eq(after.comments.count(), 1)
+  expect(after == before)
+}

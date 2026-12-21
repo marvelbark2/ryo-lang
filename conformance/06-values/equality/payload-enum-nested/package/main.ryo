@@ -1,0 +1,21 @@
+type Point { x: int, y: int }
+
+enum Style { plain, dashed(gaps: [int]) }
+
+enum Figure { path(points: [Point], style: Style), legend(entries: map<str, int>) }
+
+fn path(y: int, gap: int) -> Figure {
+  Figure.path(points: [Point(x: 0, y: 0), Point(x: 1, y: y)], style: .dashed(gaps: [2, gap]))
+}
+
+test "equal content" {
+  expect(path(5, 1) == path(5, 1))
+  expect(Figure.legend(entries: ["a": 1, "b": 2]) == Figure.legend(entries: ["b": 2, "a": 1]))
+}
+
+test "a difference inside the payload" {
+  expect(path(5, 1) != path(6, 1))
+  expect(path(5, 1) != path(5, 2))
+  expect(path(5, 1) != Figure.path(points: [Point(x: 0, y: 0), Point(x: 1, y: 5)], style: .plain))
+  expect(Figure.legend(entries: ["a": 1]) != Figure.legend(entries: ["a": 2]))
+}

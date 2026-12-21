@@ -1,0 +1,5 @@
+type Point { x: int, y: int }
+
+type Pixel { x: int, y: int, colour: str }
+
+fn same(point: Point, pixel: Pixel) -> bool { point == pixel }

@@ -1,0 +1,7 @@
+# Adding `?` to a function type does not make it data.
+kind = "reject"
+title = "== of two nullable functions is a compile error"
+rules = ["R-6.1-1", "R-6.1-2"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

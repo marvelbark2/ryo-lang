@@ -1,0 +1,7 @@
+# NaN equals itself, so it is one key like any other, and it is the last.
+kind = "accept"
+title = "NaN is one key of a map, found again and iterated last"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-6.3-3", "R-5.3-2", "R-7.6-5"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,29 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+fn same(a: float, b: float) -> bool { a == b }
+fn differ(a: float, b: float) -> bool { a != b }
+
+test "the value is NaN" {
+  expect(nan.is_nan())
+}
+
+test "NaN equals itself" {
+  expect(same(nan, nan))
+  expect(!differ(nan, nan))
+}
+
+test "NaNs that arose in different ways are equal" {
+  expect(same(nan, infinity - infinity))
+  expect(same(nan, 0f * infinity))
+  expect(same(nan, -nan))
+  expect(same(nan + 1f, float.parse("NaN")))
+}
+
+test "NaN equals no number and no infinity" {
+  expect(!same(nan, 0f))
+  expect(!same(1f, nan))
+  expect(!same(nan, infinity))
+  expect(!same(-infinity, nan))
+  expect(differ(nan, 0f))
+}

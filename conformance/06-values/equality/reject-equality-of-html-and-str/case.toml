@@ -1,0 +1,7 @@
+# Markup is not its text.
+kind = "reject"
+title = "== of markup and a str is a compile error"
+rules = ["R-6.3-1"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

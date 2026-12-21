@@ -14,6 +14,7 @@ workspace = true
 ryo-base = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
+subtle = { workspace = true }
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 jiff-tzdb = { workspace = true }
 
@@ -46,4 +47,10 @@ harness = false
 # (C7 bounds each at 100 ns), and the decimal conversions.
 [[bench]]
 name = "num_decimal"
+harness = false
+
+# The Bench line of T-RT-03, with criterion: equality, order and hash
+# around a record of eight scalars.
+[[bench]]
+name = "cmp_record8"
 harness = false

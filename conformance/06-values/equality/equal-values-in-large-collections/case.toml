@@ -1,0 +1,9 @@
+# A hundred numbers followed by the same hundred in another order: which
+# elements are kept or grouped, and where they stand, is decided by equality
+# and the order of the list alone.
+kind = "accept"
+title = "results over many values do not depend on how an implementation finds equal ones"
+rules = ["R-6.3-4", "R-26.2-T1-11", "R-26.2-T1-13"]
+
+[expect]
+tests = "pass"

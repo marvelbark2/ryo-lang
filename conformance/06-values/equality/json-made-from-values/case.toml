@@ -1,0 +1,7 @@
+# The json form of a value is a json value like one that was parsed.
+kind = "accept"
+title = "json made by to_json equals the same json parsed from text"
+rules = ["R-6.3-T1-14", "R-26.7-T1-2"]
+
+[expect]
+tests = "pass"

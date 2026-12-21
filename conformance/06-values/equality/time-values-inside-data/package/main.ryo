@@ -1,0 +1,25 @@
+type Slot { day: date, start: time, length: duration, pause: duration? }
+
+fn slot(start: str, length: duration, pause: duration?) -> Slot {
+  Slot(day: make_date(2026, 3, 1), start: time.parse(start), length: length, pause: pause)
+}
+
+test "records of time values" {
+  let a = slot("2026-03-01T09:00:00Z", 90s, 1m)
+  expect(a == slot("2026-03-01T10:00:00+01:00", 90000ms, 60s))
+  expect(a != slot("2026-03-01T09:00:00.000001Z", 90s, 1m))
+  expect(a != slot("2026-03-01T09:00:00Z", 91s, 1m))
+  expect(a != slot("2026-03-01T09:00:00Z", 90s, null))
+}
+
+test "lists of time values" {
+  expect([1h, 2h] == [60m, 120m])
+  expect([1h, 2h] != [2h, 1h])
+  expect([make_date(2026, 3, 1)] == [date.parse("2026-03-01")])
+}
+
+test "lists of time values are ordered" {
+  expect([1s, 5s] < [2s, 1s])
+  expect([make_date(2025, 12, 31)] < [make_date(2026, 1, 1)])
+  expect([-1s] < [0s])
+}

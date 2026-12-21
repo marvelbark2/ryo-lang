@@ -1,0 +1,8 @@
+# Every comparison with NaN has the answer its place in the order gives,
+# where IEEE 754 would answer false to all of them.
+kind = "accept"
+title = "NaN is greater than every number and both infinities"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-6.3-3"]
+
+[expect]
+tests = "pass"

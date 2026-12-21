@@ -1,0 +1,19 @@
+type Login { name: str, key: secret, spare: secret? }
+
+fn login(key: str, spare: secret?) -> Login { Login(name: "ada", key: secret(key), spare: spare) }
+
+test "records" {
+  expect(login("k1", null) == login("k1", null))
+  expect(login("k1", null) != login("k2", null))
+  expect(login("k1", secret("s")) == login("k1", secret("s")))
+  expect(login("k1", secret("s")) != login("k1", null))
+}
+
+test "lists" {
+  let keys = [secret("k1"), secret("k2")]
+  expect(keys == [secret("k1"), secret("k2")])
+  expect(keys != [secret("k2"), secret("k1")])
+  expect(secret("k2") in keys)
+  expect(!(secret("k3") in keys))
+  expect((keys + keys).unique() == keys)
+}

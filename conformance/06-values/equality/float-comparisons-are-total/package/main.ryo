@@ -1,0 +1,38 @@
+let samples = [0f, -1f * 0f, 1f, -1f, 0.1f, 5e-324f, 1e308f, 1f / 0f, -1f / 0f, 0f / 0f]
+
+fn holding(a: float, b: float) -> int {
+  var n = 0
+  if a < b { n += 1 }
+  if a == b { n += 1 }
+  if a > b { n += 1 }
+  n
+}
+
+test "one of the three" {
+  for a in samples {
+    for b in samples {
+      expect_eq(holding(a, b), 1)
+    }
+  }
+}
+
+test "the other three operators" {
+  for a in samples {
+    for b in samples {
+      expect_eq(a <= b, !(a > b))
+      expect_eq(a >= b, !(a < b))
+      expect_eq(a != b, !(a == b))
+    }
+  }
+}
+
+test "the order is transitive" {
+  for a in samples {
+    for b in samples {
+      for c in samples {
+        if a <= b && b <= c { expect(a <= c) }
+        if a == b && b == c { expect(a == c) }
+      }
+    }
+  }
+}

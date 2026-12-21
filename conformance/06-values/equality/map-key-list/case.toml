@@ -1,0 +1,8 @@
+# A list of an ordered type has an order, so it can be a key; it is found by
+# content.
+kind = "accept"
+title = "lists can be map keys, found by content and iterated in the order of lists"
+rules = ["R-6.3-T1-10", "R-5.3-2", "R-6.3-3"]
+
+[expect]
+tests = "pass"

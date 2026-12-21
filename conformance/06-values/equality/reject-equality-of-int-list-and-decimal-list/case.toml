@@ -1,0 +1,7 @@
+# An int converts to a decimal beside one, but not inside a list.
+kind = "reject"
+title = "== of a list of int and a list of decimal is a compile error"
+rules = ["R-6.3-1", "R-5.11-P2"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

@@ -1,0 +1,8 @@
+# unique keeps the first of equal elements: one NaN, and the zero that came
+# first, with its sign.
+kind = "accept"
+title = "unique keeps one NaN and the first of the two zeros"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-6.3-4", "R-26.2-T1-11"]
+
+[expect]
+tests = "pass"

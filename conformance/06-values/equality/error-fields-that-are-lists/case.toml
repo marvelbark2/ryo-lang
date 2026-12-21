@@ -1,0 +1,8 @@
+# The fields of an error are compared like those of a record, here a list
+# of records in the order it was made.
+kind = "accept"
+title = "Invalid errors are equal when they list equal field errors in the same order"
+rules = ["R-6.3-T1-12", "R-6.3-T1-10", "R-9.2-5"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,16 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+test "one NaN" {
+  expect_eq([nan, 1f, nan, -nan, 1f].unique(), [nan, 1f])
+}
+
+test "one zero, the first" {
+  let from_negative = [negative_zero, 0f, negative_zero].unique()
+  expect_eq(from_negative.len(), 1)
+  expect_eq(1f / from_negative[0], -infinity)
+  let from_positive = [0f, negative_zero].unique()
+  expect_eq(from_positive.len(), 1)
+  expect_eq(1f / from_positive[0], infinity)
+}

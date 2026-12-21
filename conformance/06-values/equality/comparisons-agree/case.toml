@@ -1,0 +1,9 @@
+# For any two values of an ordered type exactly one of less, equal and
+# greater holds; checked over every pair of a set of texts and of a set of
+# lists.
+kind = "accept"
+title = "the six comparison operators agree with one order"
+rules = ["R-6.3-2", "R-6.3-3", "R-6.3-T1-4", "R-6.3-T1-10", "R-6.10-T1-16", "R-6.10-T1-17"]
+
+[expect]
+tests = "pass"

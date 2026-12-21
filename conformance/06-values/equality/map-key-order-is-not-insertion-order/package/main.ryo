@@ -1,0 +1,22 @@
+fn scattered() -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 1..100 { m[i * 37 % 101] = i }
+  m
+}
+
+test "int keys" {
+  var last = 0
+  for key, value in scattered() {
+    expect_eq(key, last + 1)
+    expect_eq(value * 37 % 101, key)
+    last = key
+  }
+  expect_eq(last, 100)
+}
+
+test "text keys" {
+  var m: map<str, int> = [:]
+  for key, value in scattered() { m["{value}"] = key }
+  expect_eq(m.keys(), m.keys().sorted())
+  expect_eq(m.keys().take(4), ["1", "10", "100", "11"])
+}

@@ -1,0 +1,16 @@
+type Point { x: int, y: int }
+
+test "lists as values" {
+  expect(["a": [1, 2]] == ["a": [1, 2]])
+  expect(["a": [1, 2]] != ["a": [2, 1]])
+}
+
+test "maps as values" {
+  expect(["a": [1: "x", 2: "y"]] == ["a": [2: "y", 1: "x"]])
+  expect(["a": [1: "x"]] != ["a": [1: "y"]])
+}
+
+test "records as values" {
+  expect(["a": Point(x: 1, y: 2)] == ["a": Point(x: 1, y: 2)])
+  expect(["a": Point(x: 1, y: 2)] != ["a": Point(x: 2, y: 1)])
+}

@@ -1,0 +1,25 @@
+table Note { title: str, stars: int = 0, tags: [str] = [], due: date? }
+
+fn restar(note: Note, stars: int) -> Note { note.update({ stars: stars }) }
+
+test "a row read again" {
+  let made = Note.insert({ title: "a", tags: ["x", "y"] })
+  expect(Note.get(made.id) == made)
+  expect(Note.get(made.id) == Note.get(made.id))
+  expect(Note.find(made.id) == made)
+}
+
+test "a stored field changed, and changed back" {
+  let made = Note.insert({ title: "a" })
+  let rated = restar(made, 5)
+  expect(rated != made)
+  expect(rated.id == made.id)
+  expect(restar(rated, 0) == made)
+}
+
+test "two rows with the same fields are different rows" {
+  let a = Note.insert({ title: "a" })
+  let b = Note.insert({ title: "a" })
+  expect(a != b)
+  expect_eq([a, b, Note.get(a.id)].unique(), [a, b])
+}

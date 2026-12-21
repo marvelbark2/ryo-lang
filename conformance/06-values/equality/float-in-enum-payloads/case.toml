@@ -1,0 +1,7 @@
+# A payload is compared by the equality of its fields' types.
+kind = "accept"
+title = "payloads compare their floats with NaN equal to NaN and the zeros equal"
+rules = ["R-6.6-2", "R-6.3-T1-9", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

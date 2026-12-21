@@ -1,0 +1,18 @@
+type Digit = int(0..9)
+
+type Tight { digit: Digit, code: str(1..3) }
+
+type Loose { digit: int, code: str }
+
+fn same_list(a: [Digit], b: [int]) -> bool { a == b }
+fn same_record(a: Tight, b: Loose) -> bool { a == b }
+
+test "lists" {
+  expect(same_list([1, 2], [1, 2]))
+  expect(!same_list([1, 2], [2, 1]))
+}
+
+test "records" {
+  expect(same_record(Tight(digit: 4, code: "ab"), Loose(digit: 4, code: "ab")))
+  expect(!same_record(Tight(digit: 4, code: "ab"), Loose(digit: 5, code: "ab")))
+}

@@ -1,0 +1,8 @@
+# The fallback of a deferred part is not one of its component's arguments,
+# so it takes no part in the comparison.
+kind = "accept"
+title = "deferred parts that differ only in their fallback are equal"
+rules = ["R-14.8-9", "R-14.7-1"]
+
+[expect]
+tests = "pass"

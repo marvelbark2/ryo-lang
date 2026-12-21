@@ -1,0 +1,8 @@
+# null has a place in the order of a nullable type, before every value, so
+# it can be a key.
+kind = "accept"
+title = "null can be a map key and comes first"
+rules = ["R-6.3-3", "R-6.3-T1-13", "R-5.3-2"]
+
+[expect]
+tests = "pass"

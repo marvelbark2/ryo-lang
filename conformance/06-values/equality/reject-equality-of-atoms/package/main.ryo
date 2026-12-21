@@ -1,0 +1,7 @@
+let left = atom(1)
+
+let right = atom(1)
+
+fn values_agree() -> bool { left.get() == right.get() }
+
+fn same() -> bool { left == right }

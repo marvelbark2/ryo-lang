@@ -1,0 +1,8 @@
+# Several NaNs among infinities and numbers: all of them go to the end, and
+# nothing is lost.
+kind = "accept"
+title = "sorting floats puts every NaN after infinity"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-6.3-3", "R-26.2-T1-10"]
+
+[expect]
+tests = "pass"

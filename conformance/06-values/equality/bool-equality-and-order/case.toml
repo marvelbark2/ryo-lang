@@ -1,0 +1,8 @@
+# Each of the two values equals itself and not the other, and false comes
+# first, in the four comparisons and in a sort.
+kind = "accept"
+title = "false and true are equal to themselves only, and false comes before true"
+rules = ["R-6.3-2", "R-6.3-T1-1", "R-6.3-3"]
+
+[expect]
+tests = "pass"

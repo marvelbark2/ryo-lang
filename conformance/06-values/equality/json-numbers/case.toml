@@ -1,0 +1,8 @@
+# Numbers are compared as decimals: the way they are written does not count,
+# and nothing is lost to binary floating point.
+kind = "accept"
+title = "json numbers are equal when they are the same decimal number"
+rules = ["R-6.3-T1-14", "R-6.9-2"]
+
+[expect]
+tests = "pass"

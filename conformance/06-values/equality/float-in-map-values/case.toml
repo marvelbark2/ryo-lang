@@ -1,0 +1,7 @@
+# The values of two maps are compared by the equality of float.
+kind = "accept"
+title = "maps compare their float values with NaN equal to NaN and the zeros equal"
+rules = ["R-6.6-2", "R-6.3-T1-11", "R-6.3-T1-3"]
+
+[expect]
+tests = "pass"

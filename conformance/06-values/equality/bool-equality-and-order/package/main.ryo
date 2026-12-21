@@ -1,0 +1,22 @@
+fn same(a: bool, b: bool) -> bool { a == b }
+fn below(a: bool, b: bool) -> bool { a < b }
+fn at_most(a: bool, b: bool) -> bool { a <= b }
+
+test "equality" {
+  expect(same(true, true))
+  expect(same(false, false))
+  expect(!same(true, false))
+  expect(!same(false, true))
+}
+
+test "false is less than true" {
+  expect(below(false, true))
+  expect(!below(true, false))
+  expect(!below(true, true))
+  expect(at_most(false, false))
+  expect(!at_most(true, false))
+}
+
+test "sorting puts false first" {
+  expect_eq([true, false, true, false].sorted(), [false, false, true, true])
+}

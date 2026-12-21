@@ -1,0 +1,21 @@
+type Patch { title?: str, stars?: int }
+
+test "both absent, or both present and equal" {
+  expect(Patch() == Patch())
+  expect(Patch(title: "a") == Patch(title: "a"))
+}
+
+test "present in one only" {
+  expect(Patch(title: "a") != Patch())
+  expect(Patch() != Patch(stars: 0))
+  expect(Patch() != Patch(title: ""))
+  expect(Patch(title: "a") != Patch(title: "a", stars: 0))
+}
+
+test "present in both and different" {
+  expect(Patch(title: "a") != Patch(title: "b"))
+}
+
+test "different fields present" {
+  expect(Patch(title: "a") != Patch(stars: 1))
+}

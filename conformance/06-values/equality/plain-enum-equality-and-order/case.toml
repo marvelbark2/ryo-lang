@@ -1,0 +1,8 @@
+# The declaration order of these cases is neither alphabetical nor the order
+# of their lengths, so only the order of the declaration passes.
+kind = "accept"
+title = "a plain enum is ordered as its cases are declared"
+rules = ["R-6.3-2", "R-6.3-T1-8", "R-6.3-3", "R-5.6-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# A list is ordered when its elements are, whatever ordered type they have:
+# text, plain enums, decimals and lists.
+kind = "accept"
+title = "the order of a list follows the order of its element type"
+rules = ["R-6.3-T1-10", "R-6.3-T1-8", "R-6.3-T1-4", "R-6.3-3"]
+
+[expect]
+tests = "pass"

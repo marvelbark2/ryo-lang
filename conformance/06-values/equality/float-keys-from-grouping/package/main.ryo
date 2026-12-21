@@ -1,0 +1,42 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+type Sample { at: int, level: float }
+
+fn samples() -> [Sample] {
+  [
+    Sample(at: 1, level: nan),
+    Sample(at: 2, level: negative_zero),
+    Sample(at: 3, level: 0f),
+    Sample(at: 4, level: -nan),
+    Sample(at: 5, level: 2f),
+  ]
+}
+
+fn times(part: [Sample]?) -> [int] {
+  var found: [int] = []
+  if part != null {
+    for s in part { found.push(s.at) }
+  }
+  found
+}
+
+test "group_by" {
+  let groups = samples().group_by((s: Sample) => s.level)
+  expect_eq(groups.keys(), [0f, 2f, nan])
+  expect_eq(times(groups[0f]), [2, 3])
+  expect_eq(times(groups[nan]), [1, 4])
+}
+
+test "index_by keeps the later element" {
+  let last = samples().index_by((s: Sample) => s.level)
+  expect_eq(last.len(), 3)
+  expect_eq(last[negative_zero]?.at, 3)
+  expect_eq(last[nan]?.at, 4)
+}
+
+test "the zero key is positive" {
+  let groups = samples().take(2).group_by((s: Sample) => s.level)
+  expect_eq(1f / groups.keys()[0], infinity)
+}

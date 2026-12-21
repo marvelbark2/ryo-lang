@@ -1,0 +1,9 @@
+# Secrets can be compared without being revealed. That the time taken does
+# not depend on the content is not something a program can assert; the
+# answers are.
+kind = "accept"
+title = "secrets are equal when they hold the same text"
+rules = ["R-6.3-2", "R-6.3-T1-16"]
+
+[expect]
+tests = "pass"

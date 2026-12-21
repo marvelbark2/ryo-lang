@@ -1,0 +1,23 @@
+table User { name: str }
+
+table Card { title: str, owner: User, reviewer: User? }
+
+fn rename(user: User, name: str) -> User { user.update({ name: name }) }
+
+test "a required relation" {
+  let ada = User.insert({ name: "Ada" })
+  let ben = User.insert({ name: "Ben" })
+  let card = Card.insert({ title: "a", owner: ada })
+  expect(card.owner == ada)
+  expect(ada == card.owner)
+  expect(card.owner != ben)
+  expect(card.owner == rename(ada, "Ada L."))
+}
+
+test "a nullable relation" {
+  let ada = User.insert({ name: "Ada" })
+  let open = Card.insert({ title: "a", owner: ada })
+  let reviewed = Card.insert({ title: "b", owner: ada, reviewer: ada })
+  expect(open.reviewer != ada)
+  expect(reviewed.reviewer == ada)
+}

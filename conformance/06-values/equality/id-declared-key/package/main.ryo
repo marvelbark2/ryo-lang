@@ -1,0 +1,21 @@
+table Shelf { number: int key, label: str }
+
+table Country { code: str key, name: str }
+
+test "equality" {
+  expect(Shelf.id(7) == Shelf.id(3 + 4))
+  expect(Shelf.id(7) != Shelf.id(-7))
+  expect(Country.id("fr") == Country.id("f" + "r"))
+  expect(Country.id("fr") != Country.id("FR"))
+}
+
+test "an int key is ordered as a number" {
+  expect(Shelf.id(9) < Shelf.id(10))
+  expect(Shelf.id(-1) < Shelf.id(0))
+  expect_eq([Shelf.id(10), Shelf.id(-2), Shelf.id(9)].sorted(), [Shelf.id(-2), Shelf.id(9), Shelf.id(10)])
+}
+
+test "a text key is ordered as text" {
+  expect(Country.id("10") < Country.id("9"))
+  expect(Country.id("Z") < Country.id("a"))
+}

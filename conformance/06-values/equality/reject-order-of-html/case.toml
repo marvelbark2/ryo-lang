@@ -1,0 +1,7 @@
+# Markup has no order, although its serialised form is text.
+kind = "reject"
+title = "< of two html values is a compile error"
+rules = ["R-6.3-3", "R-6.3-T1-15"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

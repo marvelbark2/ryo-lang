@@ -1,0 +1,8 @@
+# Dropping a refinement inside a list or a record changes no value, so a
+# list or record with refined parts is compared with one without.
+kind = "accept"
+title = "lists and records with refined parts are compared with ones without"
+rules = ["R-6.3-1", "R-6.3-T1-10", "R-6.3-T1-12", "R-5.11-P2"]
+
+[expect]
+tests = "pass"

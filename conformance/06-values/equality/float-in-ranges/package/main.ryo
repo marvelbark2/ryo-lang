@@ -1,0 +1,20 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+test "NaN and a range of numbers" {
+  expect(!(nan in 0f..1f))
+  expect(!(nan in -infinity..infinity))
+}
+
+test "a range that ends at NaN" {
+  expect(nan in 0f..nan)
+  expect(infinity in 0f..<nan)
+  expect(!(nan in 0f..<nan))
+}
+
+test "zeros at the ends" {
+  expect(negative_zero in 0f..1f)
+  expect(0f in -1f..negative_zero)
+  expect(!(0f in -1f..<negative_zero))
+}

@@ -1,0 +1,7 @@
+# The two zeros are equal as elements too, although their bits differ.
+kind = "accept"
+title = "lists that differ only in the sign of a zero are equal"
+rules = ["R-6.6-2", "R-6.3-T1-10", "R-6.3-T1-3", "R-26.2-T1-3", "R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

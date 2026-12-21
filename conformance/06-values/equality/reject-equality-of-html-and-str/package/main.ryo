@@ -1,0 +1,1 @@
+fn same(page: html, text: str) -> bool { page == text }

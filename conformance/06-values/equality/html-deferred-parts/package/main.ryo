@@ -1,0 +1,23 @@
+fn Newest(count: int) -> html { <p>{count} posts</p> }
+fn Oldest(count: int) -> html { <p>{count} posts</p> }
+
+fn newest_part(count: int) -> html { <div><Deferred of={Newest} count={count} /></div> }
+fn oldest_part(count: int) -> html { <div><Deferred of={Oldest} count={count} /></div> }
+
+test "the same component and arguments" {
+  expect(newest_part(3) == newest_part(1 + 2))
+}
+
+test "other arguments" {
+  expect(newest_part(3) != newest_part(4))
+}
+
+test "another component with the same output" {
+  expect(Newest(count: 3) == Oldest(count: 3))
+  expect(newest_part(3) != oldest_part(3))
+}
+
+test "a part and its markup" {
+  let rendered = <div>{Newest(count: 3)}</div>
+  expect(newest_part(3) != rendered)
+}

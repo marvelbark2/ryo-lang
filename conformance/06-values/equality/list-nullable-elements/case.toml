@@ -1,0 +1,8 @@
+# A null element is a value of the list: it is not zero, not false and not
+# a missing element. The longer lists differ only in which place is null.
+kind = "accept"
+title = "null elements count in the equality of lists"
+rules = ["R-6.3-T1-10", "R-6.3-T1-13"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+fn same<T>(a: T, b: T) -> bool { a == b }
+
+fn double(n: int) -> int { n * 2 }
+
+fn twice(n: int) -> int { n + n }
+
+fn numbers_agree() -> bool { same(double(2), twice(2)) }
+
+fn functions_agree() -> bool { same(double, twice) }

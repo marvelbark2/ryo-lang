@@ -1,0 +1,16 @@
+let infinity = 1f / 0f
+let negative_zero = -1f * 0f
+
+fn reciprocals(xs: [float]) -> [float] {
+  var out: [float] = []
+  for x in xs { out.push(1f / x) }
+  out
+}
+
+test "negative zero first" {
+  expect_eq(reciprocals([1f, negative_zero, 0f, -1f].sorted()), [-1f, -infinity, infinity, 1f])
+}
+
+test "zero first" {
+  expect_eq(reciprocals([1f, 0f, negative_zero, -1f].sorted()), [-1f, infinity, -infinity, 1f])
+}

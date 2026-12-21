@@ -1,0 +1,9 @@
+# Equality is that of the bytes written, after escaping: trusted text equals
+# markup that would be written the same, and text that looks like markup
+# does not equal it.
+kind = "accept"
+title = "escaped text, trusted text and elements are compared as they are written"
+rules = ["R-6.3-T1-15", "R-14.8-10", "R-14.3-4"]
+
+[expect]
+tests = "pass"

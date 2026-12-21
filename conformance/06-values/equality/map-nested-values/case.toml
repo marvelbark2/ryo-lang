@@ -1,0 +1,7 @@
+# Values that are lists, maps and records are compared by their content.
+kind = "accept"
+title = "maps compare values that are themselves lists, maps and records"
+rules = ["R-6.3-T1-11", "R-6.3-T1-10", "R-6.3-T1-12"]
+
+[expect]
+tests = "pass"

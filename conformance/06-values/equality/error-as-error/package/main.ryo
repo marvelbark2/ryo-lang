@@ -1,0 +1,26 @@
+error OutOfStock(sku: str) -> 409
+
+error Refused(message: str) -> 403
+
+fn same(a: Error, b: Error) -> bool { a == b }
+
+fn reserve(sku: str) -> bool { throw OutOfStock(sku) }
+
+test "the same error" {
+  expect(same(OutOfStock("a1"), OutOfStock("a1")))
+  expect(same(NotFound("user"), NotFound("user")))
+}
+
+test "errors of two types" {
+  expect(!same(OutOfStock("a1"), Refused("a1")))
+  expect(!same(NotFound(), Forbidden()))
+}
+
+test "the common field message" {
+  expect(!same(Refused("no key"), Refused("no lock")))
+}
+
+test "an error that was caught" {
+  expect(reserve("a1") catch e => same(e, OutOfStock("a1")))
+  expect(!(reserve("a1") catch e => same(e, Refused("a1"))))
+}

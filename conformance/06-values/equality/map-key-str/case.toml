@@ -1,0 +1,8 @@
+# Keys are compared by scalar value, without normalisation, in lookups and
+# in the order of iteration.
+kind = "accept"
+title = "text keys are found and ordered by scalar value"
+rules = ["R-6.3-T1-4", "R-5.3-2", "R-6.3-3", "R-6.7-2"]
+
+[expect]
+tests = "pass"

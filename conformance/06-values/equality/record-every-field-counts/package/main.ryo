@@ -1,0 +1,45 @@
+enum Tone { low, high }
+
+type Line {
+  on: bool
+  tone: Tone
+  day: date
+  count: int
+  price: decimal
+  ratio: float
+  start: time
+  wait: duration
+}
+
+fn line() -> Line {
+  Line(
+    on: true,
+    tone: .low,
+    day: make_date(2026, 3, 1),
+    count: 3,
+    price: 1.25,
+    ratio: 0.5f,
+    start: time.parse("2026-03-01T09:00:00Z"),
+    wait: 5s,
+  )
+}
+
+test "equal in every field" {
+  expect(line() == line())
+  var rebuilt = line()
+  rebuilt.count = 4
+  rebuilt.count -= 1
+  expect(rebuilt == line())
+}
+
+test "one field differs" {
+  let a = line()
+  expect(a != { ...a, on: false })
+  expect(a != { ...a, tone: Tone.high })
+  expect(a != { ...a, day: make_date(2026, 3, 2) })
+  expect(a != { ...a, count: -3 })
+  expect(a != { ...a, price: 1.250000000000000001 })
+  expect(a != { ...a, ratio: -0.5f })
+  expect(a != { ...a, start: time.parse("2026-03-01T09:00:00.000001Z") })
+  expect(a != { ...a, wait: -5s })
+}

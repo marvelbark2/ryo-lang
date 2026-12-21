@@ -1,0 +1,25 @@
+let greatest = 9223372036854775807
+let least = -9223372036854775807 - 1
+
+fn same(a: int, b: int) -> bool { a == b }
+fn below(a: int, b: int) -> bool { a < b }
+
+test "equality" {
+  expect(same(greatest, 9223372036854775807))
+  expect(!same(greatest, 9223372036854775806))
+  expect(!same(least, greatest))
+  expect(!same(1, -1))
+  expect(same(0, -0))
+}
+
+test "ordered with the sign" {
+  expect(below(least, greatest))
+  expect(below(-1, 0))
+  expect(below(-2, -1))
+  expect(!below(1, -1))
+  expect(!below(least, least))
+}
+
+test "sorting" {
+  expect_eq([10, 9, -10, greatest, 0, least].sorted(), [least, -10, 0, 9, 10, greatest])
+}

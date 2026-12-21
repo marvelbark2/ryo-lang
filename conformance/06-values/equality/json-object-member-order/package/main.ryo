@@ -1,0 +1,19 @@
+fn same(a: str, b: str) -> bool { parse_json(a) == parse_json(b) }
+
+test "members in another order" {
+  expect(same('{"a":1,"b":2,"c":3}', '{"c":3,"a":1,"b":2}'))
+  expect(same('[{"a":{"x":1,"y":2},"b":0}]', '[{"b":0,"a":{"y":2,"x":1}}]'))
+}
+
+test "members count" {
+  expect(!same('{"a":1}', '{"a":2}'))
+  expect(!same('{"a":1}', '{"b":1}'))
+  expect(!same('{"a":1}', '{"a":1,"b":1}'))
+  expect(!same('{"a":null}', '{}'))
+}
+
+test "elements in another order" {
+  expect(same('[1,2]', '[1, 2]'))
+  expect(!same('[1,2]', '[2,1]'))
+  expect(!same('[1,2]', '[1,2,3]'))
+}

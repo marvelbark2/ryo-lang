@@ -1,0 +1,7 @@
+# A payload may hold any data, which is compared by its own rule.
+kind = "accept"
+title = "payloads that hold lists, maps, records and enums are compared by content"
+rules = ["R-6.3-T1-9", "R-6.3-T1-10", "R-6.3-T1-11", "R-6.3-T1-12"]
+
+[expect]
+tests = "pass"

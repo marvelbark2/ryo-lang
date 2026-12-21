@@ -1,0 +1,5 @@
+let news = topic(str, key: int)
+
+let sport = topic(str, key: int)
+
+fn same() -> bool { news == sport }

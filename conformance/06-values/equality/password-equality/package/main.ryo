@@ -1,0 +1,11 @@
+type Account { name: str, password: Password }
+
+test "a hash and copies of it" {
+  let hash = Password.hash(secret("correct horse"))
+  let kept = [hash, hash]
+  expect(kept[0] == hash)
+  expect(!(kept[1] != hash))
+  expect_eq(kept.unique().len(), 1)
+  expect(Account(name: "ada", password: hash) == Account(name: "ada", password: kept[1]))
+  expect(Account(name: "ada", password: hash) != Account(name: "eve", password: hash))
+}

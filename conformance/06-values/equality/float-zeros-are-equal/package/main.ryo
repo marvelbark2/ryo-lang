@@ -1,0 +1,30 @@
+let infinity = 1f / 0f
+let negative_zero = -1f * 0f
+
+fn same(a: float, b: float) -> bool { a == b }
+fn below(a: float, b: float) -> bool { a < b }
+fn at_most(a: float, b: float) -> bool { a <= b }
+
+test "the two zeros divide differently" {
+  expect_eq(1f / negative_zero, -infinity)
+  expect_eq(1f / 0f, infinity)
+}
+
+test "the two zeros are equal" {
+  expect(same(negative_zero, 0f))
+  expect(same(0f, negative_zero))
+  expect(!(negative_zero != 0f))
+}
+
+test "neither zero is less" {
+  expect(!below(negative_zero, 0f))
+  expect(!below(0f, negative_zero))
+  expect(at_most(0f, negative_zero))
+  expect(at_most(negative_zero, 0f))
+}
+
+test "the smallest numbers beside zero are not zero" {
+  expect(!same(5e-324f, 0f))
+  expect(below(-5e-324f, negative_zero))
+  expect(below(negative_zero, 5e-324f))
+}

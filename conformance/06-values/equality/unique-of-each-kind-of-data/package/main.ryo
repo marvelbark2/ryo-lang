@@ -1,0 +1,17 @@
+enum Tag { named(text: str), numbered(n: int), none }
+
+test "maps" {
+  let xs = [["a": 1, "b": 2], ["a": 1], ["b": 2, "a": 1]]
+  expect_eq(xs.unique(), [["a": 1, "b": 2], ["a": 1]])
+}
+
+test "enums with payloads" {
+  let xs = [Tag.none, Tag.named(text: "a"), Tag.numbered(n: 1), Tag.named(text: "a"), Tag.none]
+  expect_eq(xs.unique(), [Tag.none, Tag.named(text: "a"), Tag.numbered(n: 1)])
+}
+
+test "nullable values" {
+  let xs: [int?] = [null, 0, null, 0, 1]
+  let kept: [int?] = [null, 0, 1]
+  expect_eq(xs.unique(), kept)
+}

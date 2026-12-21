@@ -1,0 +1,7 @@
+# For == a value may stand beside a nullable one; for the order it may not.
+kind = "reject"
+title = "> of an int and a nullable int is a compile error"
+rules = ["R-6.3-3", "R-5.11-T1-3"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

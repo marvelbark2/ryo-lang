@@ -1,0 +1,8 @@
+# The keys of a map are in the order of their type: false first, and
+# negative numbers before the others.
+kind = "accept"
+title = "bool and int keys are ordered as values"
+rules = ["R-5.3-2", "R-6.3-3", "R-6.3-T1-1", "R-6.3-T1-2"]
+
+[expect]
+tests = "pass"

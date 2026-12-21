@@ -1,0 +1,13 @@
+let infinity = 1f / 0f
+let nan = 0f / 0f
+
+test "sorted" {
+  expect_eq(
+    [nan, 2f, -infinity, nan, infinity, -3.5f, nan, 1e-300f].sorted(),
+    [-infinity, -3.5f, 1e-300f, 2f, infinity, nan, nan, nan],
+  )
+}
+
+test "a list of NaN only" {
+  expect_eq([nan, nan].sorted(), [nan, nan])
+}

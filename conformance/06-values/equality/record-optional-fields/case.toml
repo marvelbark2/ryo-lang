@@ -1,0 +1,7 @@
+# Whether an optional field is present is part of a record's content.
+kind = "accept"
+title = "a record with an optional field differs from one without it"
+rules = ["R-6.3-T1-12", "R-5.4-3"]
+
+[expect]
+tests = "pass"

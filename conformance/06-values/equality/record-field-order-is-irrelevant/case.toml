@@ -1,0 +1,8 @@
+# The order in which fields are declared, or written in a literal, makes
+# neither a different type nor a different value.
+kind = "accept"
+title = "records with the same fields in another order are compared by name"
+rules = ["R-6.3-T1-12", "R-6.3-1", "R-5.4-1"]
+
+[expect]
+tests = "pass"

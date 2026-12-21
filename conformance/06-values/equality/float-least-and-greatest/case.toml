@@ -1,0 +1,8 @@
+# min and max of a list are its ends in the order of §6.3, in which NaN is
+# the greatest value.
+kind = "accept"
+title = "NaN is the greatest element of a list and never the least of several"
+rules = ["R-6.6-2", "R-6.3-T1-3", "R-26.2-T1-8"]
+
+[expect]
+tests = "pass"

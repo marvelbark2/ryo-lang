@@ -1,0 +1,12 @@
+# expect_eq fails a test exactly when == would be false, so the float rules
+# hold in it as well.
+kind = "accept"
+title = "expect_eq compares by the equality of the language"
+rules = ["R-29.6-T2-2", "R-6.3-2", "R-6.6-2"]
+
+[expect.tests]
+"NaN is equal to NaN" = "pass"
+"the two zeros are equal" = "pass"
+"maps built in different orders are equal" = "pass"
+"a list and its prefix are not equal" = "expectation"
+"composed and decomposed letters are not equal" = "expectation"

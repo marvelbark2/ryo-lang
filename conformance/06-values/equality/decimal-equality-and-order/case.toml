@@ -1,0 +1,8 @@
+# A decimal is a number: how many digits it was written with is not part of
+# it, and there is one zero.
+kind = "accept"
+title = "decimals are equal and ordered as numbers"
+rules = ["R-6.3-2", "R-6.3-T1-2", "R-6.3-3", "R-6.5-6"]
+
+[expect]
+tests = "pass"

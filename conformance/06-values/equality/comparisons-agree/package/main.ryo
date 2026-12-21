@@ -1,0 +1,22 @@
+let texts = ["", "a", "a\u{0}", "aa", "b", "B", "\u{ff5e}", "\u{1f600}"]
+let lists = [[1], [1, 0], [0, 9], [2], [1, 0, 0], [-1]]
+
+fn agree<T>(a: T, b: T) -> bool {
+  let less = a < b
+  let equal = a == b
+  let greater = a > b
+  let one_of_three = (less && !equal && !greater) || (!less && equal && !greater) || (!less && !equal && greater)
+  one_of_three && (a <= b) == !greater && (a >= b) == !less && (a != b) == !equal
+}
+
+test "texts" {
+  for a in texts {
+    for b in texts { expect(agree(a, b)) }
+  }
+}
+
+test "lists" {
+  for a in lists {
+    for b in lists { expect(agree(a, b)) }
+  }
+}

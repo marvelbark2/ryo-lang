@@ -1,0 +1,7 @@
+# Pieces of markup written differently that serialise to the same bytes.
+kind = "accept"
+title = "markup is equal when it serialises to the same text"
+rules = ["R-6.3-2", "R-6.3-T1-15", "R-14.8-2", "R-14.8-6"]
+
+[expect]
+tests = "pass"

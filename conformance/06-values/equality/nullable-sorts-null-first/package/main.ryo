@@ -1,0 +1,25 @@
+enum Rank { low, high }
+
+test "text, with the empty text after null" {
+  let xs: [str?] = ["a", "", null, "B"]
+  let in_order: [str?] = [null, "", "B", "a"]
+  expect_eq(xs.sorted(), in_order)
+}
+
+test "plain enums" {
+  let xs: [Rank?] = [Rank.high, null, Rank.low]
+  let in_order: [Rank?] = [null, Rank.low, Rank.high]
+  expect_eq(xs.sorted(), in_order)
+}
+
+test "bools" {
+  let xs: [bool?] = [true, false, null]
+  let in_order: [bool?] = [null, false, true]
+  expect_eq(xs.sorted(), in_order)
+}
+
+test "lists" {
+  let xs: [[int]?] = [[1], [], null]
+  let in_order: [[int]?] = [null, [], [1]]
+  expect_eq(xs.sorted(), in_order)
+}

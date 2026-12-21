@@ -1,0 +1,20 @@
+fn seats() -> map<int?, str> {
+  [4: "four", null: "nowhere", -4: "minus four"]
+}
+
+test "iteration" {
+  expect_eq(seats().values(), ["nowhere", "minus four", "four"])
+}
+
+test "lookup" {
+  let nobody: int? = null
+  let four: int? = 4
+  expect_eq(seats()[nobody], "nowhere")
+  expect_eq(seats()[four], "four")
+}
+
+test "a second null replaces the entry" {
+  let nobody: int? = null
+  expect_eq(seats().with(nobody, "changed").len(), 3)
+  expect_eq(seats().with(nobody, "changed")[nobody], "changed")
+}

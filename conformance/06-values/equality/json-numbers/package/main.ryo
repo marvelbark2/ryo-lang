@@ -1,0 +1,18 @@
+fn same(a: str, b: str) -> bool { parse_json(a) == parse_json(b) }
+
+test "one number written in several ways" {
+  expect(same("1", "1.0"))
+  expect(same("1.50", "1.5"))
+  expect(same("1e2", "100"))
+  expect(same("25e-1", "2.5"))
+  expect(same('{"n":[1.0]}', '{"n":[1]}'))
+}
+
+test "numbers that binary floating point would confuse" {
+  expect(!same("9007199254740993", "9007199254740992"))
+  expect(!same("0.1", "0.100000000000000001"))
+}
+
+test "a number and its text differ" {
+  expect(!same("1", '"1"'))
+}

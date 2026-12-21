@@ -1,0 +1,26 @@
+fn same(a: int?, b: int?) -> bool { a == b }
+fn same_text(a: str?, b: str?) -> bool { a == b }
+fn same_list(a: [int]?, b: [int]?) -> bool { a == b }
+fn value_first(a: int, b: int?) -> bool { a == b }
+fn value_last(a: int?, b: int) -> bool { a == b }
+
+test "two nullable values" {
+  expect(same(null, null))
+  expect(same(3, 3))
+  expect(!same(3, 4))
+  expect(!same(null, 0))
+  expect(!same(0, null))
+}
+
+test "empty is not null" {
+  expect(!same_text("", null))
+  expect(!same_list([], null))
+  expect(same_list([], []))
+}
+
+test "a value beside a nullable one" {
+  expect(value_first(3, 3))
+  expect(!value_first(0, null))
+  expect(value_last(3, 3))
+  expect(!value_last(null, 0))
+}

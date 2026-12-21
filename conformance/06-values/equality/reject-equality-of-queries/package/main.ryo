@@ -1,0 +1,3 @@
+table Note { title: str }
+
+fn same(a: query<Note>, b: query<Note>) -> bool { a == b }

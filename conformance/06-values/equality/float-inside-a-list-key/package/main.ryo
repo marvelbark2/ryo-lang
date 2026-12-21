@@ -1,0 +1,22 @@
+let nan = 0f / 0f
+let negative_zero = -1f * 0f
+
+fn places() -> map<[float], str> {
+  var m: map<[float], str> = [:]
+  m[[0f, 1f]] = "a"
+  m[[nan]] = "b"
+  m[[negative_zero, 1f]] = "c"
+  m[[-nan]] = "d"
+  m
+}
+
+test "equal lists are one key" {
+  expect_eq(places().len(), 2)
+}
+
+test "an equal list finds the entry" {
+  expect_eq(places()[[0f, 1f]], "c")
+  expect_eq(places()[[negative_zero, 1f]], "c")
+  expect_eq(places()[[nan]], "d")
+  expect(!places().has([1f, 0f]))
+}

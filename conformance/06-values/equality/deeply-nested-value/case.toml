@@ -1,0 +1,11 @@
+# A chain of twenty thousand records, one inside the other. Comparing two of
+# them reaches the innermost one and is not a call of the program, so it
+# does not meet the call depth limit. That a record type may refer to itself
+# is the interim reading of SFI-58.
+kind = "accept"
+title = "values nested twenty thousand deep are compared to the innermost one"
+rules = ["R-6.3-2", "R-6.3-T1-12", "R-6.3-T1-13"]
+issues = ["SFI-58"]
+
+[expect]
+tests = "pass"

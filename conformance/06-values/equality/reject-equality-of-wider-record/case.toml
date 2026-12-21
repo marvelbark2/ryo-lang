@@ -1,0 +1,8 @@
+# A record with more fields can be assigned to a type with fewer, but it is
+# not narrowed for a comparison.
+kind = "reject"
+title = "== of records with different fields is a compile error"
+rules = ["R-6.3-1", "R-5.11-T1-8"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

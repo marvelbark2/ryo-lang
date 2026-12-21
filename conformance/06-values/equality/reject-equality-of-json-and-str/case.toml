@@ -1,0 +1,7 @@
+# A json value is decoded before it is used as text.
+kind = "reject"
+title = "== of a json value and a str is a compile error"
+rules = ["R-6.3-1", "R-6.9-2"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

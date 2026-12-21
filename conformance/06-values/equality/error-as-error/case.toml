@@ -1,0 +1,11 @@
+# Two values held as the standard type Error. These pairs come out the same
+# whether only the three common fields are compared or the whole value:
+# either everything is equal or one of the common fields differs. The pairs
+# that tell the readings apart are in error-as-error-own-fields and
+# error-as-error-same-name.
+kind = "accept"
+title = "values held as Error are equal to their like and differ from errors with another name or message"
+rules = ["R-6.3-2", "R-6.3-T1-12", "R-5.7-4", "R-5.11-T1-9"]
+
+[expect]
+tests = "pass"

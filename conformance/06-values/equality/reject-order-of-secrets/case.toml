@@ -1,0 +1,7 @@
+# An order of secrets would tell something about their text.
+kind = "reject"
+title = ">= of two secrets is a compile error"
+rules = ["R-6.3-3", "R-6.3-T1-16"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

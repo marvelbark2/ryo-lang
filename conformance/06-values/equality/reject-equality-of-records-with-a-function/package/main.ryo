@@ -1,0 +1,3 @@
+type Button { label: str, width: int, press: () -> int }
+
+fn same(a: Button, b: Button) -> bool { a == b }

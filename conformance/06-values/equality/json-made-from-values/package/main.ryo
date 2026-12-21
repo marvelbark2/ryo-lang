@@ -1,0 +1,12 @@
+type Point { x: int, y: int }
+
+test "a record and a list" {
+  expect(Point(x: 1, y: 2).to_json() == parse_json('{"y":2,"x":1}'))
+  expect([1, 2].to_json() == parse_json("[1,2]"))
+}
+
+test "a decimal is written as a string" {
+  let price = 1.5
+  expect(price.to_json() == parse_json('"1.5"'))
+  expect(price.to_json() != parse_json("1.5"))
+}

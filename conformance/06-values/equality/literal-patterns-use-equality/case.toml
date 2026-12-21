@@ -1,0 +1,8 @@
+# A literal in a pattern matches what is equal to it: a decimal by number
+# and a text by its scalar values.
+kind = "accept"
+title = "a literal pattern matches the values equal to it"
+rules = ["R-7.9-T1-3", "R-6.3-T1-2", "R-6.3-T1-4"]
+
+[expect]
+tests = "pass"

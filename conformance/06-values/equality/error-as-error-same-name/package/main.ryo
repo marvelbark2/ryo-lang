@@ -1,0 +1,18 @@
+fn as_error(e: Error) -> Error { e }
+
+test "the common fields are the same" {
+  let a = as_error(north.Missing())
+  let b = as_error(south.Missing())
+  expect_eq(a.name, b.name)
+  expect_eq(a.status, b.status)
+  expect_eq(a.message, b.message)
+}
+
+test "the values differ" {
+  expect(as_error(north.Missing()) != as_error(south.Missing()))
+}
+
+test "each equals its like" {
+  expect(as_error(north.Missing()) == as_error(north.Missing()))
+  expect(as_error(south.Missing()) == as_error(south.Missing()))
+}

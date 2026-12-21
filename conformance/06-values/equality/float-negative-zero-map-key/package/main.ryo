@@ -1,0 +1,43 @@
+let infinity = 1f / 0f
+let negative_zero = -1f * 0f
+
+fn only_key(m: map<float, str>) -> float {
+  let [key] = m.keys()
+  key
+}
+
+fn assigned() -> map<float, str> {
+  var m: map<float, str> = [:]
+  m[negative_zero] = "zero"
+  m
+}
+
+test "the key given is negative zero" {
+  expect_eq(1f / negative_zero, -infinity)
+}
+
+test "an entry made by assignment" {
+  expect_eq(1f / only_key(assigned()), infinity)
+}
+
+test "an entry of a map literal" {
+  expect_eq(1f / only_key([negative_zero: "zero"]), infinity)
+}
+
+test "an entry made by with" {
+  let none: map<float, str> = [:]
+  expect_eq(1f / only_key(none.with(negative_zero, "zero")), infinity)
+}
+
+test "a key seen by a loop" {
+  for key, name in assigned() {
+    expect_eq(1f / key, infinity)
+    expect_eq(name, "zero")
+  }
+}
+
+test "a value is not a key and keeps its sign" {
+  let m = ["zero": negative_zero]
+  let [value] = m.values()
+  expect_eq(1f / value, -infinity)
+}

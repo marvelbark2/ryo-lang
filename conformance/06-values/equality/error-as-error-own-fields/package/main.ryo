@@ -1,0 +1,19 @@
+error OutOfStock(sku: str) -> 409
+
+fn as_error(e: Error) -> Error { e }
+
+test "the common fields are the same" {
+  let a = as_error(OutOfStock("a1"))
+  let b = as_error(OutOfStock("a2"))
+  expect_eq(a.name, b.name)
+  expect_eq(a.status, b.status)
+  expect_eq(a.message, b.message)
+}
+
+test "the values differ" {
+  expect(as_error(OutOfStock("a1")) != as_error(OutOfStock("a2")))
+}
+
+test "unique keeps both" {
+  expect_eq([as_error(OutOfStock("a1")), as_error(OutOfStock("a2"))].unique().len(), 2)
+}

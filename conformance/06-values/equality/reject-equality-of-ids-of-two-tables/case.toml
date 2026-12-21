@@ -1,0 +1,8 @@
+# The ids of two tables are two types, even when the keys are both ints.
+kind = "reject"
+title = "== of ids of two tables is a compile error"
+rules = ["R-6.3-1", "R-17.4-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

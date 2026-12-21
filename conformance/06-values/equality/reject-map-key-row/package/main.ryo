@@ -1,0 +1,3 @@
+table Note { title: str }
+
+fn size(stars: map<Note, int>) -> int { stars.len() }

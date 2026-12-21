@@ -1,0 +1,15 @@
+type Chain { label: int, next: Chain? }
+
+fn chain(length: int, innermost: int) -> Chain {
+  var c = Chain(label: innermost, next: null)
+  for i in 2..length { c = Chain(label: i, next: c) }
+  c
+}
+
+test "equal to the innermost record" {
+  expect(chain(20000, 1) == chain(20000, 1))
+}
+
+test "different in the innermost record only" {
+  expect(chain(20000, 1) != chain(20000, 2))
+}

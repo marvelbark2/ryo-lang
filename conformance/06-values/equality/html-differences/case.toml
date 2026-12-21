@@ -1,0 +1,8 @@
+# Text, element names and attributes all show in the serialised form, and so
+# does the order of the attributes.
+kind = "accept"
+title = "markup that serialises differently is not equal"
+rules = ["R-6.3-T1-15", "R-14.8-3"]
+
+[expect]
+tests = "pass"

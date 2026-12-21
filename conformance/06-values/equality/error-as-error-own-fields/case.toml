@@ -1,0 +1,10 @@
+# Two errors of one type, held as Error, that differ only in a field of
+# their own. Name, status and message are the same, so this case rests on
+# the interim reading of SFI-16, by which the whole value is compared.
+kind = "accept"
+title = "values held as Error differ when only a field of their own type does"
+rules = ["R-6.3-T1-12", "R-6.3-2", "R-5.7-4"]
+issues = ["SFI-16"]
+
+[expect]
+tests = "pass"

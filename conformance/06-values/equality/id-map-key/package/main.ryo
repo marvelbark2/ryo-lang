@@ -1,0 +1,18 @@
+table Shelf { number: int key, label: str }
+
+fn counts() -> map<id<Shelf>, int> {
+  var m: map<id<Shelf>, int> = [:]
+  m[Shelf.id(10)] = 1
+  m[Shelf.id(9)] = 2
+  m[Shelf.id(10)] = 3
+  m
+}
+
+test "lookup" {
+  expect_eq(counts().len(), 2)
+  expect_eq(counts()[Shelf.id(10)], 3)
+}
+
+test "iteration" {
+  expect_eq(counts().keys(), [Shelf.id(9), Shelf.id(10)])
+}

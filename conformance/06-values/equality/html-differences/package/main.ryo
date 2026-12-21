@@ -1,0 +1,21 @@
+fn link(label: str) -> html { <b id="x" title="y">{label}</b> }
+
+test "text" {
+  expect(link("a") == link("a"))
+  expect(link("a") != link("A"))
+  expect(link("a") != link("a "))
+}
+
+test "element and attributes" {
+  let other_element = <i id="x" title="y">a</i>
+  let other_value = <b id="x" title="z">a</b>
+  let fewer = <b id="x">a</b>
+  expect(link("a") != other_element)
+  expect(link("a") != other_value)
+  expect(link("a") != fewer)
+}
+
+test "the order of the attributes" {
+  let turned = <b title="y" id="x">a</b>
+  expect(link("a") != turned)
+}

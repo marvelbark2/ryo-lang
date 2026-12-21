@@ -1,0 +1,10 @@
+# Four version 7 keys written out by hand. The second and third differ in
+# the last byte; the first is below the second although its second half is
+# the greater; the fourth begins with the byte ff, which has no sign.
+kind = "accept"
+title = "generated ids are equal and ordered by their sixteen bytes"
+rules = ["R-6.3-T1-7", "R-6.3-3", "R-17.4-2", "R-17.4-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

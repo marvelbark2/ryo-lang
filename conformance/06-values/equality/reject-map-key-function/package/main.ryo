@@ -1,0 +1,1 @@
+fn size(names: map<(int) -> int, str>) -> int { names.len() }

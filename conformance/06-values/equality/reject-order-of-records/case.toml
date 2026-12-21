@@ -1,0 +1,8 @@
+# Records can be compared for equality only, also when every field has an
+# order.
+kind = "reject"
+title = "< of two records is a compile error"
+rules = ["R-6.3-3", "R-6.3-T1-12"]
+
+[expect]
+rejected_by = ["R-6.3-3"]

@@ -1,0 +1,8 @@
+# An int converts where a nullable decimal is expected, but a nullable int
+# is not an int, and nothing makes it a decimal or a nullable one.
+kind = "reject"
+title = "== of a nullable int and a nullable decimal is a compile error"
+rules = ["R-6.3-1", "R-5.11-P2"]
+
+[expect]
+rejected_by = ["R-6.3-1"]

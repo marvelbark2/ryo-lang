@@ -1,0 +1,1 @@
+fn above(n: int, limit: int?) -> bool { n > limit }

@@ -1,0 +1,17 @@
+test "text in a hole and in the source" {
+  let from_hole = <p>{"Fish & Chips"}</p>
+  let from_source = <p>Fish & Chips</p>
+  expect(from_hole == from_source)
+}
+
+test "trusted text" {
+  let trusted = <p>{raw("Fish &amp; <b>Chips</b>")}</p>
+  let written = <p>Fish & <b>Chips</b></p>
+  expect(trusted == written)
+}
+
+test "text that looks like markup" {
+  let text = <p>{"<b>Chips</b>"}</p>
+  let element = <p><b>Chips</b></p>
+  expect(text != element)
+}

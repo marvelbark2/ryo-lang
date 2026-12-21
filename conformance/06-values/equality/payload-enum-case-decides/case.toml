@@ -1,0 +1,7 @@
+# Cases whose payloads have the same fields and values are different values.
+kind = "accept"
+title = "two cases with equal payloads are not equal"
+rules = ["R-6.3-T1-9"]
+
+[expect]
+tests = "pass"

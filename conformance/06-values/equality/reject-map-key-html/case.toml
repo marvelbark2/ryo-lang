@@ -1,0 +1,7 @@
+# Markup has an equality and no order, so it cannot be a key.
+kind = "reject"
+title = "a map with markup as keys is a compile error"
+rules = ["R-5.3-2", "R-6.3-T1-15"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

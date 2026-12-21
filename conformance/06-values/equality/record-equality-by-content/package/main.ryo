@@ -1,0 +1,20 @@
+type Book { title: str, pages: int, tags: [str] }
+
+type Unit {}
+
+fn book(title: str, pages: int) -> Book { Book(title: title, pages: pages, tags: ["new"]) }
+
+test "equal content" {
+  expect(book("Dune", 412) == book("Dune", 400 + 12))
+  expect(!(book("Dune", 412) != book("Dune", 412)))
+}
+
+test "one different field" {
+  expect(book("Dune", 412) != book("Emma", 412))
+  expect(book("Dune", 412) != book("Dune", 413))
+  expect(book("Dune", 412) != Book(title: "Dune", pages: 412, tags: []))
+}
+
+test "no fields" {
+  expect(Unit() == Unit())
+}

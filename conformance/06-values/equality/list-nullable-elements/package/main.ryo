@@ -1,0 +1,29 @@
+fn same(a: [int?], b: [int?]) -> bool { a == b }
+
+fn with_null_at(place: int) -> [int?] {
+  var xs: [int?] = []
+  for i in 0..99 {
+    if i == place { xs.push(null) } else { xs.push(0) }
+  }
+  xs
+}
+
+test "null is not zero and not nothing" {
+  expect(same([null], [null]))
+  expect(!same([null], [0]))
+  expect(!same([null], []))
+  expect(!same([1, null], [null, 1]))
+  expect(!same([1, null], [1]))
+}
+
+test "bools" {
+  let unknown: [bool?] = [null]
+  let no: [bool?] = [false]
+  expect(unknown != no)
+}
+
+test "one null among a hundred elements" {
+  expect(same(with_null_at(70), with_null_at(70)))
+  expect(!same(with_null_at(70), with_null_at(71)))
+  expect(!same(with_null_at(99), with_null_at(100)))
+}

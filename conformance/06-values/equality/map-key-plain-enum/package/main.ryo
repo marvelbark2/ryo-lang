@@ -1,0 +1,7 @@
+enum Stage { todo, doing, done }
+
+test "iteration and lookup" {
+  let m = [Stage.done: 3, Stage.todo: 1, Stage.doing: 2]
+  expect_eq(m.keys(), [Stage.todo, Stage.doing, Stage.done])
+  expect_eq(m[Stage.doing], 2)
+}

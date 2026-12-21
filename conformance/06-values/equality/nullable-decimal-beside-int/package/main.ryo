@@ -1,0 +1,7 @@
+fn same(n: int, d: decimal?) -> bool { n == d }
+
+test "an int beside a nullable decimal" {
+  expect(same(2, 2.0))
+  expect(!same(2, 2.5))
+  expect(!same(0, null))
+}

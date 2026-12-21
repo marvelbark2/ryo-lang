@@ -1,0 +1,1 @@
+fn size(names: map<secret, str>) -> int { names.len() }

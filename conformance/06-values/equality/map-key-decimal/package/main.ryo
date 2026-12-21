@@ -1,0 +1,21 @@
+fn prices() -> map<decimal, str> {
+  var m: map<decimal, str> = [:]
+  m[1.5] = "first"
+  m[10.0] = "ten"
+  m[1.500] = "second"
+  m[-0.5] = "refund"
+  m
+}
+
+test "one entry for one number" {
+  expect_eq(prices().len(), 3)
+  expect_eq(prices()[1.50], "second")
+}
+
+test "in numeric order" {
+  expect_eq(prices().keys(), [-0.5, 1.5, 10.0])
+}
+
+test "one unit in the last place is another key" {
+  expect(!prices().has(1.500000000000000001))
+}
