@@ -220,6 +220,17 @@ fn a_descriptor_that_is_no_match_is_refused_26_4() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "takes gigabytes there")]
+fn a_value_past_the_limit_is_refused_1_4() {
+    with(|cx, _, _| {
+        // One byte too long: zeros that are never read cost little.
+        let long = vec![0; 1 << 31];
+        let made = bytes::value::new_bytes(cx, &long);
+        assert_eq!(made.err().map(|f| f.kind), Some(FaultKind::Overflow));
+    });
+}
+
+#[test]
 fn a_wrong_type_is_internal_and_leaves_nothing_9_3() {
     with(|cx, descs, ids| {
         let kind = |r: Result<Owned<'_>, ryo_rt::abi::Fault>| r.err().map(|f| f.kind);

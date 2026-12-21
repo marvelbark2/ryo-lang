@@ -110,6 +110,20 @@ fn a_fault_says_what_was_asked_9_3() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "takes gigabytes there")]
+fn a_result_past_the_limit_is_refused_1_4() {
+    // Each result would be one byte too long. Memory that is zero from the
+    // start costs little until it is read, and a refusal reads none.
+    let half = vec![0; 1 << 30];
+    let fault = Some(BytesFault::TooLong);
+    assert_eq!(bytes::concat(&half, &half).err(), fault);
+    assert_eq!(bytes::hex(&half).err(), fault);
+    let most = vec![0; (1 << 29) * 3 - 2];
+    assert_eq!(bytes::base64(&most, false).err(), fault);
+    assert_eq!(bytes::base64(&most, true).err(), fault);
+}
+
+#[test]
 fn text_reads_utf8_only_26_6() {
     assert_eq!(bytes::text("aé€😀".as_bytes()), Ok("aé€😀"));
     assert_eq!(bytes::text(b""), Ok(""));
@@ -193,6 +207,12 @@ fn from_base64_reads_the_standard_form_only_26_6() {
     assert_eq!(bytes::from_base64("Zm9v YmFy"), at(4));
     assert_eq!(bytes::from_base64("Zm9v\nYmFy"), at(4));
     assert_eq!(bytes::from_base64("Zmé="), at(2));
+    // The first of them, also where the last is wrong, and counted in
+    // characters.
+    assert_eq!(bytes::from_base64("-m9v*"), at(0));
+    assert_eq!(bytes::from_base64("Zm9é"), at(3));
+    assert_eq!(bytes::from_base64("éééé*"), at(0));
+    assert_eq!(bytes::from_base64("Zm9vZ é"), at(5));
     // Bits that belong to no byte: `Zg==` is the one text of `f`.
     assert_eq!(bytes::from_base64("Zh=="), at(1));
     for s in ["Z", "=", "====", "Zg==Zg==", "Zg===", "Z===", "Zm9v="] {

@@ -54,24 +54,29 @@ impl Pattern {
     /// Compiles a pattern, or says why it is not valid.
     ///
     /// This is for the time an image loads, once for each pattern: it takes
-    /// from tens of microseconds to, at the limits, about a second. A
+    /// from tens of microseconds to, at the limits, a second or two. A
     /// pattern that nests deeply is compiled on a thread of its own, with
-    /// the stack it needs: any stack will do here.
+    /// the stack it needs: any stack will do here. If that thread cannot be
+    /// started, the error is [`PatternErrorKind::NoThread`].
     pub fn new(text: &str) -> Result<Pattern, PatternError> {
         let syntax = re2::check(text)?;
         if syntax.depth <= SHALLOW {
             return Pattern::compile(text, &syntax);
         }
+        Pattern::compile_apart(text, &syntax, LEVEL_STACK * syntax.depth as usize)
+    }
+
+    /// Compiles on a thread with a stack of `stack` bytes.
+    fn compile_apart(text: &str, syntax: &Syntax, stack: usize) -> Result<Pattern, PatternError> {
         std::thread::scope(|scope| {
             let thread = std::thread::Builder::new()
-                .stack_size(LEVEL_STACK * syntax.depth as usize)
-                .spawn_scoped(scope, || Pattern::compile(text, &syntax));
+                .stack_size(stack)
+                .spawn_scoped(scope, || Pattern::compile(text, syntax));
             match thread {
                 Ok(thread) => thread
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                // No thread, no stack to compile it on.
-                Err(_) => Err(PatternError::about(PatternErrorKind::TooDeep, text)),
+                Err(_) => Err(PatternError::about(PatternErrorKind::NoThread, text)),
             }
         })
     }
@@ -390,5 +395,57 @@ mod tests {
         assert_eq!(replace("abba", "xx", 3), Err(TextFault::TooLong));
         assert_eq!(replace("abba", "xx", 4).unwrap(), "axxa");
         assert_eq!(replace("abba", "", 2).unwrap(), "aa");
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "the interpreter gives a thread any stack")]
+    fn a_thread_that_cannot_start_is_not_the_patterns_fault() {
+        let syntax = re2::check("a(b)").unwrap();
+        let apart = |stack| Pattern::compile_apart("a(b)", &syntax, stack);
+        assert_eq!(apart(1 << 20).unwrap().groups(), 1);
+        let e = apart(usize::MAX / 4).unwrap_err();
+        assert_eq!(e.kind, PatternErrorKind::NoThread);
+        assert_eq!((e.start, e.end), (0, 4));
+    }
+
+    /// The matches with their groups, where the sweep takes over after
+    /// `searches` of them.
+    fn switched<'t>(p: &Pattern, text: &'t str, searches: usize) -> Vec<Match<'t>> {
+        let mut matches = p.find_all(text);
+        let mut found: Vec<_> = matches.by_ref().take(searches).collect();
+        matches.walk.budget = 0;
+        found.extend(matches);
+        found
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "compiling a pattern takes seconds there")]
+    fn the_sweep_takes_over_anywhere() {
+        for pattern in [
+            "a*",
+            "(a)|b*?",
+            "(a|b)+|",
+            r"\b",
+            r"\B|(b)",
+            "(?m)^|$",
+            "(?m)^(.*)$",
+            "x*",
+            "",
+            "é|(?:)",
+            r"(\w)(\w)?",
+            r"\Aa|\z",
+        ] {
+            let p = Pattern::new(pattern).unwrap();
+            for text in ["", "a", "aab ba", "éa\n\nbé", "baé日ab\n", "bbaa"] {
+                let expected = switched(&p, text, usize::MAX);
+                for searches in 0..=expected.len() {
+                    assert_eq!(
+                        switched(&p, text, searches),
+                        expected,
+                        "{pattern:?} on {text:?} after {searches}"
+                    );
+                }
+            }
+        }
     }
 }

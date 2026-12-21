@@ -56,12 +56,21 @@
 //! can match half of a scalar value, and a `str` has no such part (§6.7(1)).
 //! And a pattern is refused when it passes the limits below.
 //!
+//! One more comes from RE2's C++ library, not from its syntax. Of a greedy
+//! repeat and a lazy one directly around something that can be empty, it
+//! may take another match when a group is added that changes nothing: from
+//! `aa`, `(?:(?:|a)*)+?` takes all, but `((?:|a)*)+?` the empty text. The
+//! order of preference gives the empty text for both, as Go's port of RE2
+//! does, and so does this module.
+//!
 //! # Limits
 //!
 //! - [`MAX_REPEAT`]: a count, or the product of nested counts, as in RE2.
 //! - [`MAX_NESTING`]: groups and repetitions inside one another.
 //! - [`MAX_WEIGHT`]: the size of the pattern once its counted repetitions
 //!   are written out. RE2 has such a limit as well, on its memory.
+//! - [`MAX_FOLDED`]: the characters of all the ranges and named classes
+//!   that `(?i)` applies to. They may be all of Unicode ninety times.
 //!
 //! # Alternatives rejected
 //!
@@ -96,6 +105,12 @@ pub const MAX_NESTING: u32 = 256;
 /// repetition multiplies what it repeats. `\p{L}{1,100}` is about two
 /// thirds of it.
 pub const MAX_WEIGHT: u32 = 100_000;
+
+/// The most characters whose case is folded for `(?i)`: those of each range
+/// and named class, each time it is written. This is ninety times all the
+/// characters there are, and a second or two of work in a pattern of a few
+/// megabytes.
+pub const MAX_FOLDED: usize = MAX_WEIGHT as usize * 1024;
 
 /// Why a pattern is not valid.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -132,8 +147,11 @@ pub enum PatternErrorKind {
     UnknownClass,
     /// Nesting beyond [`MAX_NESTING`].
     TooDeep,
-    /// A size beyond [`MAX_WEIGHT`].
+    /// A size beyond [`MAX_WEIGHT`] or [`MAX_FOLDED`].
     TooLarge,
+    /// The system had no thread to compile the pattern on. The check never
+    /// gives this one: the pattern is valid, and may compile another time.
+    NoThread,
 }
 
 impl PatternErrorKind {
@@ -155,6 +173,7 @@ impl PatternErrorKind {
             PatternErrorKind::UnknownClass => "unknown character class",
             PatternErrorKind::TooDeep => "the pattern nests too deeply",
             PatternErrorKind::TooLarge => "the pattern is too large",
+            PatternErrorKind::NoThread => "no thread could be started to compile the pattern",
         }
     }
 }
@@ -275,8 +294,8 @@ pub struct Syntax {
 
 /// Checks a pattern.
 ///
-/// The work is linear in the pattern's length and its weight, both of which
-/// [`MAX_WEIGHT`] bounds.
+/// The work is linear in the pattern's length, its weight and the characters
+/// it folds, which [`MAX_WEIGHT`] and [`MAX_FOLDED`] bound.
 pub fn check(pattern: &str) -> Result<Syntax, PatternError> {
     Parser::new(pattern).run()
 }
@@ -424,6 +443,8 @@ struct Parser<'p> {
     /// The weight of every item read so far, before repetition: an early
     /// stop for patterns whose size alone is beyond the limit.
     read: u32,
+    /// How many characters were folded so far: see [`MAX_FOLDED`].
+    folded: usize,
     /// Whether a `:]` may still follow: once none does, none is looked for
     /// again, which keeps `[[:[:[:…` linear.
     posix_ends: bool,
@@ -442,6 +463,7 @@ impl<'p> Parser<'p> {
             branches: Vec::new(),
             items: Vec::new(),
             read: 0,
+            folded: 0,
             posix_ends: true,
         }
     }
@@ -609,11 +631,11 @@ impl<'p> Parser<'p> {
 
     /// Adds every character that differs from one of the class only in
     /// case. The work grows with the characters of the class, not with its
-    /// ranges, so they count toward the pattern's size as they are read.
+    /// ranges, so they have a limit of their own.
     fn fold(&mut self, class: &mut ClassUnicode, start: usize) -> Parsed<()> {
         let chars: usize = class.iter().map(ClassUnicodeRange::len).sum();
-        self.read = self.read.saturating_add((chars / 1024) as u32);
-        if self.read > MAX_WEIGHT || class.try_case_fold_simple().is_err() {
+        self.folded = self.folded.saturating_add(chars);
+        if self.folded > MAX_FOLDED || class.try_case_fold_simple().is_err() {
             return self.err(PatternErrorKind::TooLarge, start);
         }
         Ok(())

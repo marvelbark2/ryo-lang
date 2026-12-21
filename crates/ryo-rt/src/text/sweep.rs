@@ -25,11 +25,24 @@
 //! character once the states exist, and O(m) for each new one. Its states
 //! are kept up to a size ([`CACHE_BYTES`]) and forgotten when they pass it.
 //! Noting a state for every position of a large text would take four times
-//! its size, so the text is cut into blocks: the first backward pass keeps
-//! only the state at each block's end, and each block is read again when
-//! the forward pass comes to it. In all a character is read backwards at
-//! most four times and forwards once: O(m · n) time, and memory of a few
-//! blocks, plus m bits for each block.
+//! its size, so the text is cut into blocks, of about half as many bytes as
+//! states are kept, or fewer. The first backward pass only marks the text:
+//! it keeps the state at no more places than there are states kept, or than
+//! [`MIN_MARKS`] if that is more. When the forward pass comes to a stretch
+//! between two marks, that is marked in the same way, until what is left
+//! before the nearest mark is one block, whose states are noted.
+//!
+//! One round of marks is enough for most patterns and texts, and five are
+//! for any pattern and a text of 2³¹ bytes: each leaves, before the nearest
+//! mark, one part in [`MIN_MARKS`] of the stretch and a few bytes at most.
+//! In all a character is read backwards at most six times, the last to note
+//! its state, and forwards once: O(m · n) time.
+//!
+//! The memory is O(m), whatever the text. A state is m bits and a number for
+//! each class of characters, of which there are O(m); all of them take a few
+//! times [`CACHE_BYTES`], or are fewer than twice [`MIN_STATES`]. A mark is
+//! m bits, and there are at most five rounds of them. The notes are a number
+//! for each byte of a block.
 //!
 //! # Alternatives rejected
 //!
@@ -57,6 +70,14 @@ const MIN_STATES: usize = 8;
 
 /// The most bytes of text whose states are noted at a time.
 const MAX_BLOCK: usize = 1 << 16;
+
+/// The most marks set in one pass over a stretch of text, unless more
+/// states than that are kept.
+const MIN_MARKS: usize = 64;
+
+/// What a block may be longer than its size: the last character read can
+/// begin before its end.
+const OVER: usize = char::MAX_LEN_UTF8 - 1;
 
 /// One step of a compiled pattern.
 #[derive(Clone, Copy, Debug)]
@@ -561,7 +582,7 @@ impl Seen {
     }
 }
 
-/// A state of the backward pass kept while the text before it is read.
+/// A state of the backward pass, kept until the forward pass has gone by.
 struct Mark {
     at: usize,
     kind: Kind,
@@ -577,7 +598,8 @@ pub(super) struct Sweep<'p, 't> {
     /// Where the last match ended: an empty one may not follow it there.
     last_end: Option<usize>,
     states: States,
-    /// The ends of the blocks not finished yet, the nearest last.
+    /// The marks not passed yet, the nearest last. The first is the end of
+    /// the text, and is never taken away.
     marks: Vec<Mark>,
     /// The state at each byte of the block, from its end back: the first
     /// `held` are filled.
@@ -616,8 +638,7 @@ impl<'p, 't> Sweep<'p, 't> {
             kind: program.edge(),
             bits: vec![0; states.words].into(),
         };
-        // Two blocks of new states fit, so reading a block again after the
-        // states were forgotten never forgets them once more.
+        // So that a block adds at most half as many states again, and `OVER`.
         let block = (states.capacity / 2).min(MAX_BLOCK);
         Sweep {
             program,
@@ -626,8 +647,7 @@ impl<'p, 't> Sweep<'p, 't> {
             last_end,
             states,
             marks: vec![end],
-            // The last character of a block can take it past its size.
-            noted: vec![NONE; block.min(text.len()) + 5],
+            noted: vec![NONE; block.min(text.len()) + OVER + 1],
             held: 0,
             block,
             ways: Vec::new(),
@@ -644,39 +664,39 @@ impl<'p, 't> Sweep<'p, 't> {
         }
     }
 
+    /// The nearest mark, with its state among the states kept.
+    fn nearest(&mut self) -> (usize, u32) {
+        if self.states.is_full() {
+            self.states.clear();
+        }
+        // There is always one: see `marks`.
+        let (at, kind, bits) = match self.marks.last() {
+            Some(m) => (m.at, m.kind, m.bits.clone()),
+            None => (self.text.len(), self.program.edge(), Box::default()),
+        };
+        (at, self.states.state(self.program, kind, bits))
+    }
+
     /// Notes the states of the block that begins at `at`.
     #[cold]
     fn fill(&mut self, at: usize) -> u32 {
         while self.marks.len() > 1 && self.marks.last().is_some_and(|m| m.at < at) {
             self.marks.pop();
         }
-        if self.states.is_full() {
-            self.states.clear();
+        while self
+            .marks
+            .last()
+            .is_some_and(|m| m.at - at > self.block + OVER)
+        {
+            self.mark(at);
         }
-        let (mut pos, kind, bits) = match self.marks.last() {
-            Some(m) => (m.at, m.kind, m.bits.clone()),
-            None => (self.text.len(), self.program.edge(), Box::default()),
-        };
-        let mut end = pos;
-        let mut state = self.states.state(self.program, kind, bits);
+        let text = self.text;
+        let (end, mut state) = self.nearest();
         self.noted[0] = state;
-        let mut chars = self.text[at..pos].chars();
-        while let Some(c) = chars.next_back() {
-            if end - pos >= self.block || self.states.is_full() {
-                let kind = self.states.kinds[state as usize];
-                let bits: Box<[u64]> = self.states.bits(state).into();
-                if self.states.is_full() {
-                    self.states.clear();
-                    state = self.states.state(self.program, kind, bits.clone());
-                }
-                self.marks.push(Mark {
-                    at: pos,
-                    kind,
-                    bits,
-                });
-                self.noted[0] = state;
-                end = pos;
-            }
+        let mut pos = end;
+        // The notes name the states, so none is forgotten on the way: there
+        // may be as many too many as a block has characters.
+        for c in text[at..end].chars().rev() {
             state = self
                 .states
                 .step(self.program, state, self.program.classes.of(c));
@@ -684,8 +704,42 @@ impl<'p, 't> Sweep<'p, 't> {
             // Only the entry of a character's first byte is ever read.
             self.noted[end - pos] = state;
         }
-        self.held = end - pos + 1;
+        self.held = end - at + 1;
         state
+    }
+
+    /// Sets marks between `at` and the nearest one, no closer to each other
+    /// than a block. The stretch must be longer than a block and `OVER`, so
+    /// that there is room for one.
+    fn mark(&mut self, at: usize) {
+        let text = self.text;
+        let (mut end, mut state) = self.nearest();
+        let most = self.states.capacity.max(MIN_MARKS);
+        let gap = (end - at).div_ceil(most).max(self.block);
+        let mut pos = end;
+        for c in text[at..end].chars().rev() {
+            let far = end - pos >= gap;
+            if far || self.states.is_full() {
+                let kind = self.states.kinds[state as usize];
+                let bits: Box<[u64]> = self.states.bits(state).into();
+                if self.states.is_full() {
+                    self.states.clear();
+                    state = self.states.state(self.program, kind, bits.clone());
+                }
+                if far {
+                    self.marks.push(Mark {
+                        at: pos,
+                        kind,
+                        bits,
+                    });
+                    end = pos;
+                }
+            }
+            state = self
+                .states
+                .step(self.program, state, self.program.classes.of(c));
+            pos -= c.len_utf8();
+        }
     }
 
     /// The first way from instruction `from` that succeeds, in the order of
@@ -911,6 +965,48 @@ mod tests {
             ] {
                 agree(pattern, text);
             }
+        }
+    }
+
+    /// With no room for states a block is four bytes, so this text needs
+    /// three rounds of marks: 64² blocks are fewer than it has.
+    #[test]
+    #[cfg_attr(miri, ignore = "compiling a pattern takes seconds there")]
+    fn a_long_text_keeps_few_marks() {
+        let mut seed = 1u32;
+        let text: String = (0..30_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                ['a', 'a', 'a', 'b', 'é', '日', '😀', '\n'][(seed >> 16) as usize % 8]
+            })
+            .collect();
+        for pattern in [
+            "a|ab",
+            "(?s).*b|(a)",
+            "(?s).{700}|é",
+            "[^b]*(b?)",
+            r"\b|(?m:$)",
+            "x|",
+            "x",
+        ] {
+            let syntax = re2::check(pattern).unwrap();
+            let expected = search(&syntax, &text);
+            let program = Program::new(&syntax);
+            let mut sweep = Sweep::limited(&program, &text, Some(0), None, 0);
+            assert_eq!(sweep.block, 4);
+            let mut slots = vec![None; 2 * (syntax.groups as usize + 1)];
+            let (mut found, mut most) = (0, 0);
+            while sweep.next(&mut slots) {
+                let spans: Vec<_> = slots.chunks(2).map(|s| s[0].zip(s[1])).collect();
+                assert_eq!(expected.get(found), Some(&spans), "{pattern:?}");
+                found += 1;
+                most = most.max(sweep.marks.len());
+            }
+            assert_eq!(found, expected.len(), "{pattern:?}");
+            assert!(most <= 3 * MIN_MARKS + 1, "{pattern:?} kept {most} marks");
+            // The room a list once had tells of states forgotten since.
+            let room = sweep.states.kinds.capacity();
+            assert!(room <= 2 * MIN_STATES, "{pattern:?} kept {room} states");
         }
     }
 

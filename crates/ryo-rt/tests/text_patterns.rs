@@ -229,18 +229,26 @@ fn one_pattern_serves_every_worker_6_7_4() {
 /// quadratic one would. A busy machine gets a few tries.
 fn linear(name: &str, text: impl Fn(usize) -> String, run: impl Fn(&str)) {
     let (small, large) = (text(1 << 18), text(1 << 20));
-    let time = |s: &str| {
+    let time = |s: &str, times: u32| {
         let start = Instant::now();
-        run(s);
+        for _ in 0..times {
+            run(s);
+        }
         start.elapsed()
     };
+    // A busy system stops a thread every few milliseconds for as long or
+    // longer. A run that ends before the first stop would look quick beside
+    // one that does not, so quick ones are repeated until both have some.
+    let least = Duration::from_millis(15).as_nanos();
     let mut seen = Vec::new();
     for _ in 0..5 {
-        let (a, b) = (time(&small).max(Duration::from_millis(1)), time(&large));
+        let once = time(&small, 1).as_nanos().max(1);
+        let times = 1 + (least / once).min(10_000) as u32;
+        let (a, b) = (time(&small, times), time(&large, times));
         if b < a * 8 {
             return;
         }
-        seen.push((a, b));
+        seen.push((times, a, b));
     }
     panic!("{name}: {seen:?}");
 }
@@ -291,6 +299,22 @@ fn many_matches_are_linear_6_7_4() {
         linear(p, text, |s| {
             assert!(matches!(compiled.replace_all(s, to), Ok(Cow::Owned(_))));
         });
+    }
+}
+
+#[test]
+fn checking_a_pattern_is_linear_6_7_4() {
+    // Each is read to its end. The first two begin over and over what only
+    // a `:]` ends, and there is none.
+    for unit in ["[[:", "[^[:a", "[a-z", "(", "(?i)"] {
+        linear(
+            unit,
+            |n| unit.repeat(n / unit.len()),
+            |s| {
+                let e = re2::check(s).err();
+                assert!(e.is_none_or(|e| e.end == s.len()), "{e:?}");
+            },
+        );
     }
 }
 

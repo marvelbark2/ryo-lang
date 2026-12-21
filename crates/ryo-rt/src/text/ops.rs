@@ -283,6 +283,10 @@ pub fn to_bytes(s: &str) -> &[u8] {
 
 /// `a + b` (§6.7(3)).
 pub fn concat<'s>(a: &'s str, b: &'s str) -> Result<Cow<'s, str>, TextFault> {
+    concat_within(a, b, MAX_LEN as usize)
+}
+
+fn concat_within<'s>(a: &'s str, b: &'s str, limit: usize) -> Result<Cow<'s, str>, TextFault> {
     if a.is_empty() {
         return Ok(Cow::Borrowed(b));
     }
@@ -290,7 +294,7 @@ pub fn concat<'s>(a: &'s str, b: &'s str) -> Result<Cow<'s, str>, TextFault> {
         return Ok(Cow::Borrowed(a));
     }
     // Two texts have at most 2³² bytes: no overflow.
-    if a.len() + b.len() > MAX_LEN as usize {
+    if a.len() + b.len() > limit {
         return Err(TextFault::TooLong);
     }
     Ok(Cow::Owned([a, b].concat()))
@@ -336,5 +340,11 @@ mod tests {
         assert_eq!(replace_within("a-a-a", "-", "", 3).unwrap(), "aaa");
         // Text that does not change is not measured.
         assert_eq!(replace_within("aaaa", "-", "", 3).unwrap(), "aaaa");
+    }
+
+    #[test]
+    fn two_texts_past_the_limit_are_refused() {
+        assert_eq!(concat_within("aé", "b", 4).unwrap(), "aéb");
+        assert_eq!(concat_within("aé", "b", 3), Err(TextFault::TooLong));
     }
 }

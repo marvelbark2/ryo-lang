@@ -103,6 +103,12 @@ impl TextBuilder {
     /// type, 0 to 18 (§5.5), and the value has no more digits than that;
     /// one that had would be rounded, as [`Decimal::fixed`] does.
     pub fn decimal_scaled(&mut self, d: Decimal, scale: u32) -> &mut TextBuilder {
+        // `Fixed` writes any number of digits, one by one: too many are
+        // refused before the first.
+        if scale as usize > self.limit - self.out.len() {
+            self.full = true;
+            return self;
+        }
         // The builder keeps the only error there is, a text too long.
         let _ = write!(Append(self), "{}", d.fixed(scale));
         self
@@ -291,5 +297,13 @@ mod tests {
         let mut b = limited(100);
         b.decimal_scaled(Decimal::ONE, u32::MAX);
         assert_eq!(b.finish(), Err(TextFault::TooLong));
+        // Refused before it was written, not when the room ran out.
+        assert_eq!(b.out.capacity(), 0);
+        // One that does not fit with its whole digits stops on the way.
+        let mut b = limited(5);
+        b.str("12").decimal_scaled(Decimal::ONE, 3).str("x");
+        assert_eq!(b.finish(), Err(TextFault::TooLong));
+        b.clear();
+        assert_eq!(b.decimal_scaled(Decimal::ONE, 3).finish(), Ok("1.000"));
     }
 }

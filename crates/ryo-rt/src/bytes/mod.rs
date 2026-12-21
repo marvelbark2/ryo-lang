@@ -261,8 +261,17 @@ pub fn from_hex(s: &str) -> Result<Vec<u8>, DecodeError> {
 /// `from_base64(s)`.
 pub fn from_base64(s: &str) -> Result<Vec<u8>, DecodeError> {
     use ::base64::DecodeError as E;
-    STANDARD.decode(s).map_err(|e| match e {
-        E::InvalidByte(at, _) | E::InvalidLastSymbol(at, _) => DecodeError::Base64 { at },
-        E::InvalidLength(_) | E::InvalidPadding => DecodeError::Base64Length,
+    STANDARD.decode(s).map_err(|e| {
+        // The decoder looks at the last byte before the others, but the
+        // first character that is not base 64 is the one to report. All
+        // before it are ASCII, so its byte is its position.
+        let known = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+        if let Some(at) = s.bytes().position(|b| !known(b)) {
+            return DecodeError::Base64 { at };
+        }
+        match e {
+            E::InvalidByte(at, _) | E::InvalidLastSymbol(at, _) => DecodeError::Base64 { at },
+            E::InvalidLength(_) | E::InvalidPadding => DecodeError::Base64Length,
+        }
     })
 }

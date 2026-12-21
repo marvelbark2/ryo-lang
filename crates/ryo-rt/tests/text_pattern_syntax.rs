@@ -12,7 +12,7 @@
 
 use ryo_rt::text::Pattern;
 use ryo_rt::text::re2::{
-    self, CharSet, Look, MAX_NESTING, MAX_REPEAT, MAX_WEIGHT, Node, PatternError,
+    self, CharSet, Look, MAX_FOLDED, MAX_NESTING, MAX_REPEAT, MAX_WEIGHT, Node, PatternError,
     PatternErrorKind as Kind, Syntax,
 };
 
@@ -467,6 +467,10 @@ fn a_brace_that_is_no_count_is_itself_6_7_4() {
         let text = p.replace("a|{", "{").replace("({)", "{").replace('^', "");
         matches(p, &[&text], &["aa"]);
     }
+    // RE2 reads no number of ten digits.
+    for p in ["a{1000000000}", "a{1000000000,}", "a{2,4294967298}"] {
+        matches(p, &[p], &["aa"]);
+    }
     // One of them can be repeated like any character.
     matches("a{,2}{2}", &["a{,2}}"], &["a{,2}"]);
     matches("a{+", &["a{", "a{{"], &["a"]);
@@ -550,6 +554,8 @@ fn counts_stop_at_1000_6_7_4() {
             "a{3,2}",
             "a{2,0}",
             "a{99999}",
+            "a{999999999}",
+            "a{2,999999999}",
             "(a{100}){11}",
             "((a{10}){10}){11}",
             "(a{501}){2}",
@@ -894,6 +900,17 @@ fn a_code_point_in_hexadecimal_6_7_4() {
     matches(r"a|\x{D800}", &["a"], &[""]);
     matches(r"[\x{D7FF}-\x{E000}]", &["\u{D7FF}", "\u{E000}"], &["a"]);
     matches(r"[\x{D800}-\x{DFFF}a]", &["a"], &["\u{E000}"]);
+    // A range that begins or ends with one keeps all its other characters.
+    matches(
+        r"[\x{D7FE}-\x{DABC}]",
+        &["\u{D7FE}", "\u{D7FF}"],
+        &["\u{E000}"],
+    );
+    matches(
+        r"[\x{DABC}-\x{E001}]",
+        &["\u{E000}", "\u{E001}"],
+        &["\u{D7FF}"],
+    );
 }
 
 #[test]
@@ -1051,6 +1068,29 @@ fn the_size_of_a_pattern_is_limited_1_4() {
     assert_eq!(check(&repeated(95)).weight, MAX_WEIGHT);
     refused(Kind::TooLarge, &[&repeated(96)]);
     refused(Kind::TooLarge, &[r"\pL{1000}", r"(?:\pL{10}){20}"]);
+    // The classes named within one count as well, though it may end small.
+    let named = |n| format!("[{}]", r"\pL".repeat(n));
+    assert!(check(&named(100)).weight < 1000);
+    refused(Kind::TooLarge, &[&named(1000)]);
+}
+
+#[test]
+fn the_folded_characters_of_a_pattern_are_limited_1_4() {
+    // No character of these ranges has another case, so each is counted
+    // and passed over, whether the ranges are few and long or many.
+    let long = r"[\x{3400}-\x{9FFF}]";
+    let fits = MAX_FOLDED / (0xA000 - 0x3400);
+    assert!(re2::check(&format!("(?i){}", long.repeat(fits))).is_ok());
+    assert!(re2::check(&long.repeat(fits + 1)).is_ok());
+    refused(Kind::TooLarge, &[&format!("(?i){}", long.repeat(fits + 1))]);
+    // The ranges of one class count as those of many.
+    let short = r"\x{3400}-\x{35FF}";
+    let fits = MAX_FOLDED / 0x200;
+    assert!(re2::check(&format!("(?i)[{}]", short.repeat(fits))).is_ok());
+    refused(
+        Kind::TooLarge,
+        &[&format!("(?i)[{}]", short.repeat(fits + 1))],
+    );
 }
 
 #[test]
