@@ -12,3 +12,14 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+
+# The generator of `src/kinds/generated.rs` and `src/ast/generated.rs` is test
+# code (`tests/codegen`), and reads `spec/rules.json` with serde_json.
+[dev-dependencies]
+criterion = { workspace = true }
+serde_json = { workspace = true }
+
+# Building trees: time, and memory against the budget of 3 times the source.
+[[bench]]
+name = "tree"
+harness = false

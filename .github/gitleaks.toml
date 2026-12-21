@@ -48,3 +48,20 @@ regexes = ['''data-cf-beacon='\{"version":"[0-9.]+","token":"[0-9a-f]{32}"''']
 description = "Self-signed private key of the 0.1 ops sample"
 targetRules = ["private-key"]
 paths = ['''^legacy/ryo_test_files/ops/certs/key\.pem$''']
+
+[[allowlists]]
+# The production fingerprints of the syntax kinds description: each `prod`
+# line ends in `sha=` and the SHA-256 of that production's text in the rule
+# registry (spec/rules.json), which the generator checks so that a changed
+# production is noticed. Lines of lexical productions read `... token
+# sha=<64 hex>`, which the generic rule takes for a token assignment. A digest
+# of public registry content, not a credential. All three conditions must
+# hold: this one file, the generic rule, and a `prod ... token sha=` line of
+# that shape (gitleaks matches the pattern within the line, so it is not
+# anchored); any other match in the file is still reported.
+description = "Production fingerprints in the syntax kinds description"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^crates/ryo-syntax/src/kinds/syntax\.desc$''']
+regexTarget = "line"
+regexes = ['''prod [A-Z_]+ G-[A-Z_]+ [0-9]+(\.[0-9]+)* token sha=[0-9a-f]{64}''']

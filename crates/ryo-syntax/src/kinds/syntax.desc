@@ -1,0 +1,1201 @@
+# The syntax kinds of Ryo and the children of every node (task T-FE-01).
+#
+# This file is the one description from which `kinds/generated.rs` (the
+# `SyntaxKind` enumeration and its tables) and `ast/generated.rs` (the typed
+# accessors) are generated. Both generated files are checked in. After editing
+# this file, run
+#
+#     UPDATE_GENERATED=1 cargo test -p ryo-syntax --test generated
+#
+# and commit the regenerated files with it. `tests/generated.rs` fails when a
+# checked-in file differs from what this description generates, and when the
+# productions listed here differ from the `G-*` productions of
+# `spec/rules.json` (by identifier or by text hash) on either side.
+#
+# The description holds no grammar text: each production is named by its rule
+# identifier, and its children are described in this file's own notation.
+#
+# ── Notation ────────────────────────────────────────────────────────────────
+#
+#   token NAME "text" [markup] [-- doc]   a token with fixed text
+#   token NAME class [-- doc]             a token whose text varies
+#   word NAME text reserved|header|body   a word of §2.5 (fixed text)
+#   extra token NAME [-- doc]             a token kind the grammar does not name
+#   extra node NAME RustName [-- doc]     a node kind the grammar does not name
+#   prod NAME ID SECTION REALISATION [KIND] [category] [exempt] sha=HEX
+#
+# Lines indented under a `prod` or `extra node` line:
+#
+#   doc TEXT          documentation, in this file's own words
+#   stand SYMBOL...   the symbols that stand in place of a choice or wrap
+#                     production (see below)
+#   texts WORD...     for a choice over LOWER: the texts that qualify
+#   anchors SET...    the tokens that divide a node's children into regions,
+#                     in their order of appearance; a SET is KIND or KIND|KIND
+#   field NAME: TYPE[*] [@start | @after(SET)] [@nth(N)]
+#                     an accessor. TYPE is a production, a token KIND or
+#                     KIND|KIND, or an extra node. `*` returns every match.
+#                     `@start` searches the region before the first anchor,
+#                     `@after(SET)` the region after that anchor, and no
+#                     region the whole node. `@nth(N)` takes the N-th match
+#                     (from 0) instead of the first.
+#   manual NAME       an accessor written by hand in `ast/mod.rs`
+#
+# Realisations (how a production appears in a tree):
+#
+#   node     always a node of the production's kind.
+#   wrap     a node of the production's kind, except that when the node's
+#            only child element would be one of its `stand` symbols, that
+#            element stands in its place and no node is made. The expression
+#            levels, nullable types, qualified names and labelled arguments
+#            work this way, so `a`, `int` and `User` cost one token, not a
+#            chain of nodes. A level written with an operator repetition is
+#            built as left-nested nodes, one for each operator (§3.10).
+#   choice   never a node: one of its `stand` symbols stands in its place.
+#   inline   never a node: its tokens and nodes are children of the node
+#            that contains it.
+#   token    a production of §2 that is one token kind (KIND is the kind).
+#   fragment a production of §2 that is part of a token's text, never a
+#            token by itself. KIND names its (abstract) kind.
+#
+# `category` marks a choice or wrap production whose enumeration is kept as
+# one variant inside the enumerations that reach it (`Statement::Expr`);
+# other choice and wrap productions are flattened into them. `exempt` marks a
+# production that has no accessor type, with the reason given in its doc.
+
+# ── Tokens: operators and punctuation (§2.8) ────────────────────────────────
+
+token PLUS "+"
+token MINUS "-"
+token STAR "*"
+token SLASH "/"
+token PERCENT "%"
+token EQ_EQ "=="
+token BANG_EQ "!="
+token LT "<" -- a comparison, or the opening bracket of type arguments or type parameters
+token LT_EQ "<="
+token GT ">" -- a comparison, or the closing bracket of type arguments or type parameters
+token GT_EQ ">="
+token AMP_AMP "&&"
+token PIPE_PIPE "||"
+token BANG "!"
+token QUESTION_QUESTION "??"
+token QUESTION_DOT "?."
+token QUESTION "?"
+token DOT "."
+token DOT_DOT ".."
+token DOT_DOT_LT "..<"
+token DOT_DOT_DOT "..."
+token DOT_L_BRACE ".{"
+token EQ "="
+token PLUS_EQ "+="
+token MINUS_EQ "-="
+token STAR_EQ "*="
+token SLASH_EQ "/="
+token PERCENT_EQ "%="
+token FAT_ARROW "=>"
+token THIN_ARROW "->"
+token COLON ":"
+token COMMA ","
+token SEMICOLON ";"
+token PIPE "|"
+token L_PAREN "("
+token R_PAREN ")"
+token L_BRACK "["
+token R_BRACK "]"
+token L_BRACE "{"
+token R_BRACE "}"
+token UNDERSCORE "_" -- the wildcard token (§2.4(1))
+
+# ── Tokens: markup delimiters (§2.10, §3.7) ─────────────────────────────────
+# The grammar writes these as "<", ">", "/>", "</", "<>" and "</>". They are
+# kinds of their own, apart from the comparison operators, because the lexer
+# reads them in tag mode and §2.9 does not take the `>` ending a tag for a
+# comparison.
+
+token TAG_START "<" markup -- the `<` that opens a start tag
+token TAG_END ">" markup -- the `>` that closes a start tag or an end tag
+token TAG_SELF_CLOSE "/>" markup -- the `/>` that closes an element with no content
+token END_TAG_START "</" markup -- the `</` that opens an end tag
+token FRAGMENT_START "<>" markup -- the `<>` that opens a fragment
+token FRAGMENT_END "</>" markup -- the `</>` that closes a fragment
+
+# ── Tokens: the token classes of §3.1 ───────────────────────────────────────
+
+token NEWLINE class -- a line terminator that ends a statement (§2.9); its text is the one terminator
+token LOWER class -- a name that begins with a lower-case letter or `_` (§2.4)
+token UPPER class -- a name that begins with an upper-case letter (§2.4)
+token INT class -- an integer literal (§2.6)
+token DECIMAL class -- a decimal literal (§2.6)
+token FLOAT class -- a float literal (§2.6)
+token DURATION class -- a duration literal (§2.6)
+token SIZE class -- a size literal (§2.6)
+token STRING class -- a double-quoted string literal that has no hole (§2.7); one with holes is a TEMPLATE node
+token RAW_STRING class -- a single-quoted raw string literal (§2.7)
+token SQL class -- an `sql"…"` literal that has no hole (§2.7); one with holes is a TEMPLATE node
+token SH class -- an `sh"…"` literal that has no hole (§2.7); one with holes is a TEMPLATE node
+token REGEX class -- an `re"…"` literal (§2.7)
+token CRON class -- a `cron"…"` literal (§2.7)
+token PATH class -- the path string of a route, a client function or a group (§2.7)
+token DOC class -- a `///` documentation comment directly before an item (§2.3(2)), without its line terminator
+token HTML_NAME class -- the name of an HTML element in a tag (§2.10)
+token ATTR_NAME class -- the name of an attribute in a tag (§2.10)
+token TEXT class -- a run of markup text (§2.10)
+token RAW_TEXT class -- the unparsed body of the elements §2.10 names (`script`, `style`)
+token COMMENT class -- a markup comment `<!-- … -->` (§2.10)
+
+# ── Tokens: words (§2.5) ────────────────────────────────────────────────────
+# The lexer produces reserved words as these kinds everywhere. It produces
+# header and body words as LOWER; the parser gives a word its kind when it
+# reads the word in the position where the word has its meaning.
+
+word LET_KW let reserved
+word VAR_KW var reserved
+word FN_KW fn reserved
+word RETURN_KW return reserved
+word IF_KW if reserved
+word ELSE_KW else reserved
+word FOR_KW for reserved
+word IN_KW in reserved
+word WHILE_KW while reserved
+word BREAK_KW break reserved
+word CONTINUE_KW continue reserved
+word MATCH_KW match reserved
+word IS_KW is reserved
+word TRUE_KW true reserved
+word FALSE_KW false reserved
+word NULL_KW null reserved
+word THROW_KW throw reserved
+word CATCH_KW catch reserved
+word REQUIRE_KW require reserved
+word DEFER_KW defer reserved
+word PARALLEL_KW parallel reserved
+word IT_KW it reserved
+word USE_KW use header
+word PUB_KW pub header
+word PRIVATE_KW private header
+word CACHED_KW cached header
+word TYPE_KW type header
+word ENUM_KW enum header
+word ERROR_KW error header
+word TABLE_KW table header
+word GROUP_KW group header
+word WITH_KW with header
+word CONTEXT_KW context header
+word JOB_KW job header
+word ON_KW on header
+word CLIENT_KW client header
+word TEST_KW test header
+word GET_KW get header
+word POST_KW post header
+word PUT_KW put header
+word PATCH_KW patch header
+word DELETE_KW delete header
+word WS_KW ws header
+word INDEX_KW index body
+word UNIQUE_KW unique body
+word KEY_KW key body
+word CASCADE_KW cascade body
+word VIA_KW via body
+word POLICY_KW policy body
+word STATE_KW state body
+word AS_KW as body
+
+# ── Kinds the grammar does not name ─────────────────────────────────────────
+
+extra token STRING_START -- the `"` that opens a string literal with holes
+extra token SQL_START -- the `sql"` that opens an `sql` literal with holes
+extra token SH_START -- the `sh"` that opens an `sh` literal with holes
+extra token STRING_PART -- a run of characters and escapes between the holes of a literal
+extra token STRING_END -- the `"` that closes a literal with holes
+extra token ERROR_TOKEN -- bytes the lexer could not read as any token; its diagnostic was reported when it was read
+extra token EOF -- the end of the file: empty text; its leading trivia is the trivia after the last token
+
+extra node TEMPLATE Template -- a string, `sql` or `sh` literal with holes (§2.7, §7.11)
+  field start: STRING_START|SQL_START|SH_START
+  manual parts
+  field end: STRING_END
+
+extra node TEMPLATE_HOLE TemplateHole -- a hole `{ … }` inside a literal (§2.7)
+  field l_brace: L_BRACE
+  field expr: expr
+  field r_brace: R_BRACE
+
+extra node ERROR ErrorNode -- tokens and nodes the parser could not fit to the grammar
+
+# ── §2: lexical productions ─────────────────────────────────────────────────
+
+prod LOWER G-LOWER 2.4 token sha=de931a96fbb0b8dadbe109fd091c87157a3bf5085df44da2f9adcd7dae0e7d94
+prod UPPER G-UPPER 2.4 token sha=49ff8e6eba939a57c3c12aa9bd3cae03e6d1a5de83d23e58bc1d6f75aca31a13
+prod lower G-lower 2.4 fragment LOWER_LETTER sha=337eed88151189bbcc6a359761ce0e5ff523a4d1a724ae5907139a1d24a114ac
+  doc A lower-case ASCII letter, inside a name.
+prod upper G-upper 2.4 fragment UPPER_LETTER sha=267a2bf9d2b220968298c2407809b1b7bea3217612ba9019952069be8fee5304
+  doc An upper-case ASCII letter, inside a name.
+prod digit G-digit 2.4 fragment DIGIT sha=3d4c79b0252076bc73663ec11f33da6d1384bd816a05daaa9f02e838f238ad5d
+  doc A decimal digit, inside a name or a number.
+prod INT G-INT 2.6 token sha=a767872421a5bdebc9ee826d04844863be80444dc23ddb497d44f11075986d49
+prod DECIMAL G-DECIMAL 2.6 token sha=c7bcecbab10cf0169d2c0e1c5d6a32e4b944373cef11f3665741bd3b99538660
+prod FLOAT G-FLOAT 2.6 token sha=940967cfcdc79a0b196cb8d5d6c40c8a335cae91d8254a27b619f5f285c5f5a9
+prod DURATION G-DURATION 2.6 token sha=57b3ef560aa793d8c1e81e940a3a6eb3060eca55dd5a2f66886d13669b85b75c
+prod SIZE G-SIZE 2.6 token sha=8f32e167621a11326bcf6e9eac50d016aeddd7284735e142283289326035e0b7
+prod dec G-dec 2.6 fragment DEC_DIGITS sha=45b78005c2d16d24d68ec166fb9b0d2966da83fd7bf974d63f628026ae84305a
+  doc A run of decimal digits with optional underscores, inside a number.
+prod hexdigit G-hexdigit 2.6 fragment HEX_DIGIT sha=2a24e276b3c04d678fd9121d6e6a01585d0626390798422a9c7fa87446a17725
+  doc A hexadecimal digit, inside an integer.
+prod bindigit G-bindigit 2.6 fragment BIN_DIGIT sha=ed2c1c99a8d1dfe0e7e1a664930a5aff035eaa9285297b988109eb9dda9d091f
+  doc A binary digit, inside an integer.
+prod PATH G-PATH 2.7 token sha=730032d4dd5243285581c0325c03dc0e1b012126f5c1491ffdf27f7a0c2fa543
+prod segment G-segment 2.7 fragment PATH_SEGMENT sha=0e00625c010cd6b45b67e4c97fb733517fe9fde3bcef3d93a850eefa4617c8a4
+  doc A segment of a path, inside a PATH token.
+prod literal_seg G-literal_seg 2.7 fragment PATH_LITERAL_SEGMENT sha=3a4615119095184ed98866c4bf3cd310212b4b03bb5f5430f30ba4795df9b0f2
+  doc A literal segment of a path, inside a PATH token.
+prod HTML_NAME G-HTML_NAME 2.10 token sha=db394c02d0805f2c223274e1d922214d80fa26abb550a386565e65a1bf5d337a
+prod ATTR_NAME G-ATTR_NAME 2.10 token sha=60ff279bb23946ba4a6a671350f6207a3624510943d2e22e696267ff81c2ca5d
+
+# ── §3.2 Programs ───────────────────────────────────────────────────────────
+
+prod program G-program 3.2 node sha=9460316b0abad7d6e14df3e894f306c3b6915d448b9c16e3d9ea6767e517a898
+  doc A source file: its items with the separators between them, then EOF.
+  field items: item*
+  field separators: sep*
+  field eof: EOF
+
+prod seps G-seps 3.2 inline exempt sha=15fb5b81d39edcb99d1dc640a8e52fac45f1c7221274c07d16be441f6fb88f39
+  doc One or more separators. Inline: its tokens are children of the node that holds them, read as `Sep` tokens through that node's `separators` field.
+
+prod sep G-sep 3.2 choice sha=81dba6b2efb3158cc08a7441366d4d9ab12722474ee5eda04a8f3fc7b1303a6e
+  doc A NEWLINE or `;` between statements or items: a child token of the enclosing node, read through its `separators` field.
+  stand NEWLINE SEMICOLON
+
+prod item G-item 3.2 node sha=b12d196159ced700d1391ca463682d9e7db25c30f8d216705ea0cff61fa31ea0
+  doc One declaration with its documentation comments and its visibility word.
+  field docs: DOC*
+  field visibility: PUB_KW|PRIVATE_KW
+  field declaration: declaration
+
+prod declaration G-declaration 3.2 choice category sha=f9fc6c20c71bde6005544de6ab4ce7155d27cda9b8765132afee032f5b569547
+  doc One of the fourteen kinds of declaration.
+  stand use_decl let_decl fn_decl type_decl enum_decl error_decl table_decl route_decl group_decl context_decl job_decl on_decl client_decl test_decl
+
+# ── §3.3 Declarations ───────────────────────────────────────────────────────
+
+prod use_decl G-use_decl 3.3 node sha=24ed2032a27e498b13a6e2f72e21af6702783b1098333462a8f4b554db656805
+  doc A `use` declaration: a module path and an optional list of names.
+  anchors DOT_L_BRACE
+  field use_kw: USE_KW
+  field path: module_path
+  field dot_l_brace: DOT_L_BRACE
+  field names: use_name* @after(DOT_L_BRACE)
+  field r_brace: R_BRACE
+
+prod module_path G-module_path 3.3 node sha=1b292f21338bac40bb122dbc9006b9b825843f3bc7f193f51aa71589387e6cbc
+  doc A module path: lower-case names joined by dots.
+  field segments: LOWER*
+
+prod use_name G-use_name 3.3 choice sha=148f64a2d4e853194c11d1dfe99fbb9904d5175f943063d242280e9d68595261
+  doc A name imported by a `use` declaration.
+  stand LOWER UPPER
+
+prod let_decl G-let_decl 3.3 node sha=fd1ad74cb5817bae62edca8249ad0d5829e5cfe826825007af0fef9e2ef242da
+  doc A module-level `let`: a name, an optional type and a value.
+  anchors COLON EQ
+  field let_kw: LET_KW
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field value: expr @after(EQ)
+
+prod fn_decl G-fn_decl 3.3 node sha=6d7f2e10ae8b6a87889eba73748fc335ebb9458e92cbd1d40569695ab718be62
+  doc A named function, or a component when its name is an UPPER.
+  anchors L_PAREN THIN_ARROW
+  field fn_kw: FN_KW
+  field name: LOWER|UPPER @start
+  field type_params: type_params
+  field l_paren: L_PAREN
+  field params: params
+  field r_paren: R_PAREN
+  field arrow: THIN_ARROW
+  field ret: type @after(THIN_ARROW)
+  field body: block
+
+prod type_params G-type_params 3.3 node sha=08b8097d5dd2fe25c9cde38912a0878080a308bb884d0a277907721b9acdc92e
+  doc The type parameters of a declaration, in angle brackets.
+  field l_angle: LT
+  field params: UPPER*
+  field r_angle: GT
+
+prod params G-params 3.3 node sha=565a432e1aab390a9d15a8dde65b37b30e50cf237dbcd0d0be33a075cce5d91f
+  doc A list of parameters separated by commas.
+  field params: param*
+
+prod param G-param 3.3 node sha=b9cac658bf9a1ee7ee223a2c4295b966218485041cb662f7eb5f47ee4d373191
+  doc A parameter: a name, a type and an optional default.
+  anchors COLON EQ
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field default: expr @after(EQ)
+
+prod type_decl G-type_decl 3.3 node sha=27566ab841cb91450525b281397acf3e3d5c4233565e50d1e292d5ff75b0b61a
+  doc A `type` declaration: a record body or an alias.
+  anchors EQ
+  field type_kw: TYPE_KW
+  field name: UPPER @start
+  field type_params: type_params
+  field body: record_body
+  field eq: EQ
+  field aliased: type @after(EQ)
+
+prod record_body G-record_body 3.3 node sha=5bd3f9c00436b84e4c805ebf93376bb43fc0589dcf59ff672bef3929a0f35c12
+  doc The braced members of a record type declaration.
+  field l_brace: L_BRACE
+  field members: type_member*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod isep G-isep 3.3 choice sha=647d1574f6913195c91dbf179d3b52fb8957e6c3c618d4b2cab606d6bf15de2c
+  doc A comma or NEWLINE between the members of a braced list: a child token of the enclosing node, read through its `separators` field.
+  stand COMMA NEWLINE
+
+prod type_member G-type_member 3.3 choice sha=40b31542f3105ba3a1ca3c8c056bc3d376124c5e93024e80791f7ae908480f00
+  doc A member of a record type: a field, a spread or an invariant.
+  stand field spread invariant
+
+prod field G-field 3.3 node sha=1371728a2e5bc853e12f463535293a6a6df06ba834bfe8611ebe089aea5acfe7
+  doc A field: a label, an optional `?`, a type and an optional default.
+  anchors COLON EQ
+  field label: label @start
+  field question: QUESTION
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field default: expr @after(EQ)
+
+prod spread G-spread 3.3 node sha=2c87ebb009ce78bf2bd07e52c485a2fd532726513b01ccc5e6a1fd4e05fbd974
+  doc A spread of another type's fields into a record type.
+  field dots: DOT_DOT_DOT
+  field ty: type
+
+prod invariant G-invariant 3.3 node sha=edb5069c62479ccf4e1a9ec40f072bb83aedb78026bf521fbf5cac8f096fd0a0
+  doc A `require` invariant with its message.
+  anchors ELSE_KW
+  field require_kw: REQUIRE_KW
+  field condition: expr @start
+  field else_kw: ELSE_KW
+  field message: STRING @after(ELSE_KW)
+
+prod enum_decl G-enum_decl 3.3 node sha=2ceb1e673f6503e677658c8f0963a24809672ab3cb7a503b505b7da1f7afda4a
+  doc An `enum` declaration with its cases.
+  field enum_kw: ENUM_KW
+  field name: UPPER
+  field type_params: type_params
+  field l_brace: L_BRACE
+  field cases: case*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod case G-case 3.3 node sha=b87171345ed0c175ea6636f460f579d191f7427d3ac9a1c852d2f844acad07dd
+  doc A case of an enum, with optional parameters.
+  field name: LOWER
+  field l_paren: L_PAREN
+  field params: params
+  field r_paren: R_PAREN
+
+prod error_decl G-error_decl 3.3 node sha=c75c55167dd274cda22dd31bd0cfccdc545fdd9254e638a2909c7cdd997b29d1
+  doc An `error` declaration: a name, optional parameters and an HTTP status.
+  field error_kw: ERROR_KW
+  field name: UPPER
+  field l_paren: L_PAREN
+  field params: params
+  field r_paren: R_PAREN
+  field arrow: THIN_ARROW
+  field status: INT
+
+prod table_decl G-table_decl 3.3 node sha=798445233800423542dfffb1e7e8a6942e2a973d6db28f625e9e0b41977d958f
+  doc A `table` declaration: a name, an optional stored name and its members.
+  field table_kw: TABLE_KW
+  field name: UPPER
+  field as_kw: AS_KW
+  field stored_name: STRING
+  field l_brace: L_BRACE
+  field members: table_member*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod table_member G-table_member 3.3 choice sha=6158b01fa91f3f38a8a616c485af495612c16697f0c12228c6a1ddadfa28a98a
+  doc A member of a table: a column, an index, a uniqueness constraint, a policy or an invariant.
+  stand column index_decl unique_decl policy_decl invariant
+
+prod column G-column 3.3 node sha=2ed82601066d7bd1933dc17babe6855d7896cd7e39589ac38071c08036926010
+  doc A column: a label, a type, an optional default and modifiers.
+  anchors COLON EQ
+  field label: label @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field default: expr @after(EQ)
+  field mods: column_mod*
+
+prod column_mod G-column_mod 3.3 wrap sha=e28efca732b175c7bef1a81d8edf7ce7385afa83bbb72eb94362f0c4b7470e8b
+  doc A column modifier. `key`, `unique` and `cascade` stand alone; `as` and `via` are nodes with their operand.
+  stand KEY_KW UNIQUE_KW CASCADE_KW
+  field as_kw: AS_KW
+  field stored_name: STRING
+  field via_kw: VIA_KW
+  field target: UPPER|LOWER
+
+prod index_decl G-index_decl 3.3 node sha=64de1426c7a4dbd7f7bebe4f93d6f75e65fd3fd0bb85388e932c5e3bd51fe754
+  doc An `index` over columns of a table.
+  field index_kw: INDEX_KW
+  field l_paren: L_PAREN
+  field columns: LOWER*
+  field r_paren: R_PAREN
+
+prod unique_decl G-unique_decl 3.3 node sha=63867adc3f7e88493b64056c8e1a4b1bbb3ebc4b42726dbda721d12c7c3997bc
+  doc A `unique` constraint over columns of a table.
+  field unique_kw: UNIQUE_KW
+  field l_paren: L_PAREN
+  field columns: LOWER*
+  field r_paren: R_PAREN
+
+prod policy_decl G-policy_decl 3.3 node sha=e619105f7c6826ef2a0bda7ee058fa62115d05df09148e0a3c15f73cab1a446a
+  doc A `policy` of a table: its action (`read`, `write` or `create`, a LOWER with one of those texts, as they are not words of §2.5) and its condition.
+  anchors EQ
+  field policy_kw: POLICY_KW
+  manual action
+  field eq: EQ
+  field condition: expr @after(EQ)
+
+prod route_decl G-route_decl 3.3 node sha=e65f73aaed1c3ea921d39a4933da406f06a5a75b4873af80f01e1f8d064cd6d1
+  doc A route: a verb, a path, optional parameters and options, and a body or a handler.
+  field verb: verb
+  field path: PATH
+  field l_paren: L_PAREN
+  field params: route_params
+  field r_paren: R_PAREN
+  field options: options
+  field body: block
+  field fat_arrow: FAT_ARROW
+  field handler: qual_lower
+
+prod verb G-verb 3.3 choice sha=b9817bc66a7836d91d6eeb1d54ba343165d8f51074f98679b7c5adb81a6dd3ed
+  doc The verb of a route: an HTTP verb or `ws`.
+  stand http_verb WS_KW
+
+prod http_verb G-http_verb 3.3 choice sha=a922f12b15fde713f864adcc33ad572d7eef8601ede0face20780506d1e7f24b
+  doc An HTTP verb word.
+  stand GET_KW POST_KW PUT_KW PATCH_KW DELETE_KW
+
+prod route_params G-route_params 3.3 node sha=22846a424f2cb522111c646a4cf36dfc6cd5b6fdf7675973c68e3f502935c654
+  doc The parameters of a route, separated by commas.
+  field params: route_param*
+
+prod route_param G-route_param 3.3 node sha=5aee1eae7abc0f695aab53db7d0a1da560270dbb89ee6053c3d7a7db7058ef07
+  doc A route parameter: a name, a type, an optional source and an optional default.
+  anchors COLON IN_KW EQ
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field in_kw: IN_KW
+  field source: expr @after(IN_KW)
+  field eq: EQ
+  field default: expr @after(EQ)
+
+prod options G-options 3.3 node sha=5cddc8677e8da0cad562f1514e33540ff2ac4e23f6c5b8a208ca9066593f33d7
+  doc The `with` options of a declaration: a record literal.
+  field with_kw: WITH_KW
+  field record: record_lit
+
+prod group_decl G-group_decl 3.3 node sha=5920caec72270b2ec533328c148343d8ec00a3912e8fd276a28a95a9232dfac6
+  doc A `group` of routes with an optional path and options.
+  field group_kw: GROUP_KW
+  field path: PATH
+  field options: options
+  field l_brace: L_BRACE
+  field members: group_member*
+  field separators: sep*
+  field r_brace: R_BRACE
+
+prod group_member G-group_member 3.3 choice sha=efeb6b2bcef5fe018d042847dce09b948c5d5e9adca4a9a8be58bb8ad5fa4bda
+  doc A member of a group: a route, a nested group or a `require` statement.
+  stand route_decl group_decl require_stmt
+
+prod context_decl G-context_decl 3.3 node sha=5f37f0fcefd54858639fb54ef90ed99a940769a4ea34044019896fd40b6731ae
+  doc A `context` declaration: a name, a type and a body.
+  anchors COLON
+  field context_kw: CONTEXT_KW
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field body: block
+
+prod job_decl G-job_decl 3.3 node sha=1e894c4641d0fafbec082bbe1710d648c6e8b71bc6ccdabaa90f7f87c17c50fd
+  doc A `job` declaration: a name, parameters, options and a body.
+  field job_kw: JOB_KW
+  field name: LOWER
+  field l_paren: L_PAREN
+  field params: params
+  field r_paren: R_PAREN
+  field options: options
+  field body: block
+
+prod on_decl G-on_decl 3.3 node sha=7d29e53fb78515e04cc3d3a9fb0c9d9c411de41a2e671856cb7ece3eabd9012c
+  doc An `on` declaration: an event type and a handler, written as a block or as a reference.
+  anchors L_PAREN
+  field on_kw: ON_KW
+  field event: qual_upper @start
+  field l_paren: L_PAREN
+  field binding: LOWER @after(L_PAREN)
+  field r_paren: R_PAREN
+  field options: options
+  field body: block
+  field fat_arrow: FAT_ARROW
+  field handler: qual_lower
+
+prod client_decl G-client_decl 3.3 node sha=30c8c8c43d24af6936a83c14dcf9265c8b484593abfe6fd430d5673516c9924c
+  doc A `client` declaration: a name, options and its functions.
+  field client_kw: CLIENT_KW
+  field name: LOWER
+  field options: options
+  field l_brace: L_BRACE
+  field fns: client_fn*
+  field separators: sep*
+  field r_brace: R_BRACE
+
+prod client_fn G-client_fn 3.3 node sha=ba6be910ac622e52250758ea98646b18c33005cc8affcfa0693f800637b42bb7
+  doc A function of a client: a signature bound to a verb and a path.
+  anchors THIN_ARROW EQ
+  field fn_kw: FN_KW
+  field name: LOWER @start
+  field l_paren: L_PAREN
+  field params: params
+  field r_paren: R_PAREN
+  field arrow: THIN_ARROW
+  field ret: type @after(THIN_ARROW)
+  field eq: EQ
+  field verb: http_verb @after(EQ)
+  field path: PATH
+  field options: options
+
+prod test_decl G-test_decl 3.3 node sha=153bce4cfbc6c62617d9b700cd2bbc663d25441778dea30b87826db31057477a
+  doc A `test` declaration: a name and a body.
+  field test_kw: TEST_KW
+  field name: STRING
+  field body: block
+
+prod qual_lower G-qual_lower 3.3 node sha=417731205e15ff6ec7712bd409cbeea8c073c4affaa47125e8ac7f99d906cdc5
+  doc A lower-case name, possibly qualified by module names.
+  field segments: LOWER*
+
+prod qual_upper G-qual_upper 3.3 wrap sha=1d28e3c8b7e046f7f91153a737dee54b5dc39e5ab35b75ec9d2299e5d3423f24
+  doc An upper-case name, possibly qualified by module names. A bare UPPER stands alone.
+  stand UPPER
+  field qualifiers: LOWER*
+  field name: UPPER
+
+prod label G-label 3.3 choice sha=bfdafa4a79ad2cab2fa71bd7c22b3e541f5ed8e824b4089233c153652a5ccdfb
+  doc A field name, argument label or member name: a LOWER or a reserved word.
+  stand LOWER word
+
+prod word G-word 3.3 choice sha=35ad3e72bbad567ba39107b911c3eeae3c4f66b0f7fc5c65c02afbf26423ef2a
+  doc One of the reserved words, used as a label.
+  stand LET_KW VAR_KW FN_KW RETURN_KW IF_KW ELSE_KW FOR_KW IN_KW WHILE_KW BREAK_KW CONTINUE_KW MATCH_KW IS_KW TRUE_KW FALSE_KW NULL_KW THROW_KW CATCH_KW REQUIRE_KW DEFER_KW PARALLEL_KW IT_KW
+
+# ── §3.4 Types ──────────────────────────────────────────────────────────────
+
+prod type G-type 3.4 wrap category sha=16ed437d51435b872c8c9d3dce21e02f948dfb57361f62f3a3b37d488901c0a1
+  doc A type. The node is made only for a nullable type, whose children are the inner type and `?`. A LOWER that is not a built-in type word cannot be cast to a type, so the parser puts one found where a type is expected inside an ERROR node.
+  stand type_atom
+  field inner: type
+  field question: QUESTION
+
+prod type_atom G-type_atom 3.4 wrap sha=014b83694dad7928e9779f705ad98ef9f7118de117708a3d08936862254f6b9a
+  doc A type without `?`. The node is made only for a parenthesised type.
+  stand named_type list_type record_type fn_type
+  field l_paren: L_PAREN
+  field inner: type
+  field r_paren: R_PAREN
+
+prod named_type G-named_type 3.4 wrap sha=52bfd813390f471692cc5fc226292e2b6f1bdf4ae0df8c0623bb36c4e68fb678
+  doc A named type. The node is made only when it has type arguments, a refinement or a projection.
+  stand type_name
+  field name: type_name
+  field args: type_args
+  field refinement: refinement
+  field projection: type_proj
+
+prod type_name G-type_name 3.4 choice sha=9738dce5fc13a826fba2713abeff5149e8d75ac02d781797cbf842ef40cb363e
+  doc The name of a type: a qualified UPPER or a built-in type word.
+  stand qual_upper builtin
+
+prod builtin G-builtin 3.4 choice sha=95cf8ee1427d832697d8f7d3085748428090da277e3008e3b9d3d5f01eefaa7b
+  doc A built-in type word: a LOWER token with one of these texts, read as a type only where a type is expected.
+  stand LOWER
+  texts bool int decimal float str bytes time date duration id json html secret map stream query void
+
+prod type_args G-type_args 3.4 node sha=70f9023a36d88b130bbd2503f0b9320c5c4a49f2f20af761d8a436ce010038b5
+  doc Type arguments in angle brackets.
+  field l_angle: LT
+  field args: type*
+  field r_angle: GT
+
+prod refinement G-refinement 3.4 node sha=6ee715a614545659e55e3efdddf77b5d0d3a5dade2fa4b12980eeb27d32a46f0
+  doc A refinement: parenthesised arguments after a type.
+  field l_paren: L_PAREN
+  field args: refine_arg*
+  field r_paren: R_PAREN
+
+prod refine_arg G-refine_arg 3.4 wrap sha=6dcc94f26a7b116b3596094634215b9ccca6ee46d07cde9e51d61ad7df613b5f
+  doc An argument of a refinement. The node is made for a named argument.
+  stand range_spec REGEX
+  anchors COLON
+  field name: LOWER @start
+  field colon: COLON
+  field value: expr @after(COLON)
+
+prod range_spec G-range_spec 3.4 node sha=cf6fba59c6a08e86b791277b654f9393a81466cdf5945e0412ff56e885cf9ac7
+  doc A range of allowed values in a refinement.
+  anchors DOT_DOT|DOT_DOT_LT
+  field lo: bound @start
+  field op: DOT_DOT|DOT_DOT_LT
+  field hi: bound @after(DOT_DOT|DOT_DOT_LT)
+
+prod bound G-bound 3.4 wrap sha=e9405069d7b8b81955a4eb363293d87c28f007206454973725c099d4be7b395e
+  doc A bound of a range: a number, with an optional minus sign. The node is made only with the sign.
+  stand number
+  field minus: MINUS
+  field number: number
+
+prod number G-number 3.4 choice sha=b378f7616948e76844db257c32999b3b84cdb394ae711c674e62a36fbf6a9e13
+  doc A numeric literal of any kind.
+  stand INT DECIMAL FLOAT DURATION SIZE
+
+prod list_type G-list_type 3.4 node sha=7c2134928cf00ac53549e24440fd00cf1c5a9494e44d318ec371ba7208d44b52
+  doc A list type with an optional refinement.
+  field l_brack: L_BRACK
+  field element: type
+  field r_brack: R_BRACK
+  field refinement: refinement
+
+prod record_type G-record_type 3.4 node sha=8155fdd44b234447dd209da3ba6888a7444f3f897c5b51e5e53618a78ec7c32c
+  doc An anonymous record type.
+  field l_brace: L_BRACE
+  field fields: field*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod fn_type G-fn_type 3.4 node sha=0d3a7f690ed65d3d62b82d9f699a4ecc1e11117f31d53abdb777c9fc4cbb7ae6
+  doc A function type: parameter types and a result type.
+  anchors THIN_ARROW
+  field l_paren: L_PAREN
+  field params: type* @start
+  field r_paren: R_PAREN
+  field arrow: THIN_ARROW
+  field ret: type @after(THIN_ARROW)
+
+prod type_proj G-type_proj 3.4 node sha=6e35d36480aa04466735f0ce0eb515ecb4bf2b71b62dce766d66b6311a76208f
+  doc A type projection: the fields to keep, in `.{ … }`.
+  field dot_l_brace: DOT_L_BRACE
+  field entries: tproj*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod tproj G-tproj 3.4 wrap sha=e8ff24684530e9bfe0bd082ec3e51b4727743c653f77877ba1ec3f17cdb10539
+  doc An entry of a type projection. A bare label stands alone.
+  stand label
+  anchors DOT_DOT_DOT
+  field label: label @start
+  field question: QUESTION
+  field projection: type_proj
+  field dots: DOT_DOT_DOT
+  field spread: type @after(DOT_DOT_DOT)
+
+# ── §3.5 Statements ─────────────────────────────────────────────────────────
+
+prod block G-block 3.5 node sha=0c33098ad8195f8110666535c8a84eee985943f2c1518e5b50da6bbfa1c43315
+  doc A block: statements in braces.
+  field l_brace: L_BRACE
+  field statements: statement*
+  field separators: sep*
+  field r_brace: R_BRACE
+
+prod statement G-statement 3.5 choice category sha=d60ba737045b7af3380198e7d4cdd249f605a67fdd9c21ac4155e18dfc3afa56
+  doc A statement.
+  stand let_stmt var_stmt assign_stmt for_stmt while_stmt return_stmt BREAK_KW CONTINUE_KW require_stmt defer_stmt parallel_stmt expr
+
+prod let_stmt G-let_stmt 3.5 node sha=b3418afe9a2aa32839fce5169c346131e0e38b29a406f06fb1e14a95dce2485c
+  doc A `let` statement.
+  anchors COLON EQ
+  field let_kw: LET_KW
+  field binding: binding @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field value: expr @after(EQ)
+
+prod var_stmt G-var_stmt 3.5 node sha=352ae4c64de7ab2a90c64e0f1cbc484de7a6f0a71d138918f704a2478f3d7f62
+  doc A `var` statement.
+  anchors COLON EQ
+  field var_kw: VAR_KW
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+  field eq: EQ
+  field value: expr @after(EQ)
+
+prod binding G-binding 3.5 wrap sha=7c07cd691928824a1461ed4f19a512deb6e25a95537101ba1d30a01421775bec
+  doc What a `let` binds. A bare name stands alone; record and list destructuring are nodes.
+  stand LOWER
+  anchors DOT_DOT_DOT
+  field l_brace: L_BRACE
+  field fields: bind_field*
+  field r_brace: R_BRACE
+  field l_brack: L_BRACK
+  field names: LOWER* @start
+  field dots: DOT_DOT_DOT
+  field rest: LOWER @after(DOT_DOT_DOT)
+  field r_brack: R_BRACK
+
+prod bind_field G-bind_field 3.5 node sha=f7c99348764f053b4e3520358ec14964247fbe72888bcbc8c7ebec486f4b0b8e
+  doc A field of a record destructuring, with an optional new name.
+  anchors COLON
+  field label: label @start
+  field colon: COLON
+  field binding: LOWER @after(COLON)
+
+prod assign_stmt G-assign_stmt 3.5 node sha=1930f66ae1b125b4427fd6bb45bc1692636420adcac8b5b2ca6429435533375a
+  doc An assignment.
+  anchors assign_op
+  field place: place @start
+  field op: assign_op
+  field value: expr @after(assign_op)
+
+prod place G-place 3.5 wrap sha=cda713875b5f852a7dd73ac7fae7892047c26d4002e63dda41022bf0ce4a61e3
+  doc The target of an assignment. A bare name stands alone; a path of fields and indexes is a node.
+  stand LOWER
+  manual root
+  manual segments
+
+prod assign_op G-assign_op 3.5 choice sha=d00c5addb1f4ab91dfadf3d0d1c1e7f75ead60865a88f270850d373994ddb475
+  doc An assignment operator.
+  stand EQ PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ
+
+prod for_stmt G-for_stmt 3.5 node sha=eef30e12457920f166bc365f96fa4e3ed7728a3ab7dd42f82c91f68c79150edb
+  doc A `for` loop over one or two names.
+  anchors COMMA IN_KW
+  field for_kw: FOR_KW
+  field first: LOWER @start
+  field comma: COMMA
+  field second: LOWER @after(COMMA)
+  field in_kw: IN_KW
+  field iterable: head_expr
+  field body: block
+
+prod while_stmt G-while_stmt 3.5 node sha=d32443e063342693eebc4b90c2d2a15e95abff4c71e2eab1e79a5594377a4519
+  doc A `while` loop.
+  field while_kw: WHILE_KW
+  field condition: head_expr
+  field body: block
+
+prod return_stmt G-return_stmt 3.5 node sha=fb869b2bdcaac17ad127b35aa80f3458609253bdb9ed8e086c3da4acce49d457
+  doc A `return` with an optional value.
+  field return_kw: RETURN_KW
+  field value: expr
+
+prod require_stmt G-require_stmt 3.5 node sha=567cdd3cf6fe4e304b7566f1829e66825996290cfdbdbc3c45535b92d75944ad
+  doc A `require` statement with an optional `else` value.
+  anchors ELSE_KW
+  field require_kw: REQUIRE_KW
+  field condition: expr @start
+  field else_kw: ELSE_KW
+  field otherwise: expr @after(ELSE_KW)
+
+prod defer_stmt G-defer_stmt 3.5 node sha=8253606223ddbff70e9b1fed6caee36966e7bb0192b8be7f718f5c2650d99e2b
+  doc A `defer` statement.
+  field defer_kw: DEFER_KW
+  field expr: expr
+
+prod parallel_stmt G-parallel_stmt 3.5 node sha=73cae2c232ec76ae1cd093607e3e16028263abef33f691cc565d49b1418ab3ee
+  doc A `parallel` block.
+  field parallel_kw: PARALLEL_KW
+  field body: block
+
+# ── §3.6 Expressions ────────────────────────────────────────────────────────
+
+prod expr G-expr 3.6 choice category sha=23ef86198bab0044e853e79b4bbc9323f754a00019d3cfda74e35898c5751103
+  doc An expression.
+  stand lambda catch_expr
+
+prod lambda G-lambda 3.6 node sha=feab0e1d79a1f45643cad7cf951c106df87c57367b4ae5256556793747019a9a
+  doc A lambda: a head, `=>` and a body.
+  anchors FAT_ARROW
+  field head: lambda_head @start
+  field fat_arrow: FAT_ARROW
+  field body: expr @after(FAT_ARROW)
+
+prod lambda_head G-lambda_head 3.6 wrap sha=6d2b6c78692e1487a71e3c4dc8bac8f5488806e412de63d2736ac0b467b0c696
+  doc The parameters of a lambda. A bare name or `_` stands alone; a parenthesised list is a node.
+  stand LOWER UNDERSCORE
+  field l_paren: L_PAREN
+  field params: lambda_param*
+  field r_paren: R_PAREN
+
+prod lambda_param G-lambda_param 3.6 wrap sha=d0b3456b8f0472732a50cf0769718ba03c2d8c4a247a277996d3b36a5aed49f7
+  doc A parameter of a lambda. A bare name stands alone; one with a type is a node.
+  stand LOWER
+  anchors COLON
+  field name: LOWER @start
+  field colon: COLON
+  field ty: type @after(COLON)
+
+prod catch_expr G-catch_expr 3.6 wrap sha=2ae8f2a5e5bddc855faf6366f113d3acc9a49f864f6f1e537319dfbff611b931
+  doc An expression with a `catch` handler. The node is made only with the handler.
+  stand coalesce
+  field operand: expr
+  field catch_kw: CATCH_KW
+  field handler: handler
+
+prod handler G-handler 3.6 node sha=195d1640fdccbdb2ea0bcd373696e8c307c002dfe614c128b6daacbcb62f3aad
+  doc The handler of a `catch`: a binding and a body, or arms in braces.
+  anchors FAT_ARROW
+  field binding: LOWER|UNDERSCORE @start
+  field fat_arrow: FAT_ARROW
+  field body: expr @after(FAT_ARROW)
+  field l_brace: L_BRACE
+  field arms: arm*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod coalesce G-coalesce 3.6 wrap sha=2a67fe6b2aaacbb61b4a5eb93b15c468f96a024ad8c924f0a66febebc8d64482
+  doc A `??` expression; it associates to the right. The node is made only with the operator.
+  stand or_expr
+  anchors QUESTION_QUESTION
+  field lhs: expr @start
+  field op: QUESTION_QUESTION
+  field rhs: expr @after(QUESTION_QUESTION)
+
+prod or_expr G-or_expr 3.6 wrap sha=ec2663fe003b4869e03d54186cba886ae2fc79dc5d13c1048e39adec55b89e00
+  doc A `||` expression, one node for each operator, nested to the left.
+  stand and_expr
+  anchors PIPE_PIPE
+  field lhs: expr @start
+  field op: PIPE_PIPE
+  field rhs: expr @after(PIPE_PIPE)
+
+prod and_expr G-and_expr 3.6 wrap sha=cdf87d9e781a990aab6cf7eb3b94e89078e0bf0a7cbf5c3355d6e4dfbbe491a4
+  doc A `&&` expression, one node for each operator, nested to the left.
+  stand compare
+  anchors AMP_AMP
+  field lhs: expr @start
+  field op: AMP_AMP
+  field rhs: expr @after(AMP_AMP)
+
+prod compare G-compare 3.6 wrap sha=db183c40a3f7426fa4b9be4a631cd4831ff88f2119ac1747210631bc79df0c6c
+  doc A comparison, `in` or `is` expression. The node is made only with the operator.
+  stand range
+  anchors compare_op|IN_KW|IS_KW
+  field lhs: expr @start
+  field op: compare_op|IN_KW|IS_KW
+  field rhs: expr @after(compare_op|IN_KW|IS_KW)
+  field pattern: pattern
+
+prod compare_op G-compare_op 3.6 choice sha=1715d3d46a64d6545debeaf2cdc91815dc912754795f7fa193ded1c5cea96237
+  doc A comparison operator.
+  stand EQ_EQ BANG_EQ LT LT_EQ GT GT_EQ
+
+prod range G-range 3.6 wrap sha=e9bdbef25e2a75d4fa282335b09b709a793dfc69c22bb8ca3de5096788ed6ec2
+  doc A range expression. The node is made only with the operator.
+  stand additive
+  anchors DOT_DOT|DOT_DOT_LT
+  field lhs: expr @start
+  field op: DOT_DOT|DOT_DOT_LT
+  field rhs: expr @after(DOT_DOT|DOT_DOT_LT)
+
+prod additive G-additive 3.6 wrap sha=a78f1494182bc5cf24f10be7fc307bf7b6794d48d9c674fcee1b463563540e7e
+  doc A `+` or `-` expression, one node for each operator, nested to the left.
+  stand term
+  anchors PLUS|MINUS
+  field lhs: expr @start
+  field op: PLUS|MINUS
+  field rhs: expr @after(PLUS|MINUS)
+
+prod term G-term 3.6 wrap sha=132d194584e620424d170f22cdd16d1584f133f0884c13d5a279a72ae09a961b
+  doc A `*`, `/` or `%` expression, one node for each operator, nested to the left.
+  stand unary
+  anchors STAR|SLASH|PERCENT
+  field lhs: expr @start
+  field op: STAR|SLASH|PERCENT
+  field rhs: expr @after(STAR|SLASH|PERCENT)
+
+prod unary G-unary 3.6 wrap sha=08fb01f5171259ecc9e667018a03bf0d0bb77fff94f0b219fa2dbe4047ffbfc6
+  doc A prefix expression. The node is made only with the operator.
+  stand postfix
+  anchors MINUS|BANG|THROW_KW
+  field op: MINUS|BANG|THROW_KW
+  field operand: expr @after(MINUS|BANG|THROW_KW)
+
+prod postfix G-postfix 3.6 wrap sha=0a000ae930162bfed5707f3b49aa9e102ac1358380994c57ddb82c0023a9a5e3
+  doc An operand with one suffix, nested to the left: `a.b(c)` is a call whose operand is `a.b`. The suffix's tokens and nodes are children of this node.
+  stand primary
+  anchors DOT|QUESTION_DOT L_BRACK
+  field operand: expr @start
+  field dot: DOT
+  field safe_dot: QUESTION_DOT
+  field member: member @after(DOT|QUESTION_DOT)
+  field call_args: call_args
+  field trailing_block: trailing_block
+  field l_brack: L_BRACK
+  field index: expr @after(L_BRACK)
+  field r_brack: R_BRACK
+  field projection: projection
+  manual suffix
+
+prod suffix G-suffix 3.6 inline exempt sha=63d66717f2eb9a2a2e10865b11aca0121c349e01f0d508d1ebb5583ab44cffc8
+  doc A suffix. Its tokens and nodes are children of the postfix node it applies in, or of a projection entry; read it with `PostfixNode::suffix` or `ProjEntryNode::suffixes`.
+
+prod member G-member 3.6 choice sha=0ebdd1910a10283e28824eec1238e2b5ca2a30d7e61fdb9718457caad86740fa
+  doc The member named after `.` or `?.`.
+  stand label UPPER
+
+prod call_args G-call_args 3.6 node sha=7b1a63703a07bab9cb42d0466cd77eebe829e3fae6c81e35a58ad7ee8f3fc509
+  doc The arguments of a call, in parentheses.
+  field l_paren: L_PAREN
+  field args: arg*
+  field r_paren: R_PAREN
+
+prod arg G-arg 3.6 wrap sha=3a5e99380fc7d4a3ccc7c52ea674b9514e23a80fc129552a1792eb1539da6551
+  doc An argument. A positional argument is its expression; a labelled one is a node.
+  stand expr
+  anchors COLON
+  field label: label @start
+  field colon: COLON
+  field value: expr @after(COLON)
+
+prod trailing_block G-trailing_block 3.6 node sha=db02f354f4422732baf286b5929af7ac73e3aee7db18875dd940174425138323
+  doc A trailing block: optional parameters and statements in braces.
+  field l_brace: L_BRACE
+  field params: block_params
+  field fat_arrow: FAT_ARROW
+  field statements: statement*
+  field separators: sep*
+  field r_brace: R_BRACE
+
+prod block_params G-block_params 3.6 node sha=1e0f57c5858a43f68caf5548b4d597098497f3751b83fc37cdac73ef40059d05
+  doc The parameters of a trailing block.
+  field params: LOWER|UNDERSCORE*
+
+prod projection G-projection 3.6 node sha=91e8f1764fada8c2beb41e21ffbba2977bb4e3c5509854cc2b055154cb318025
+  doc A projection of a value: the entries to keep, in `.{ … }`.
+  field dot_l_brace: DOT_L_BRACE
+  field entries: proj_entry*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod proj_entry G-proj_entry 3.6 wrap sha=ebe23e9a7975249b03a81708af50cf1d203438869d6062c3b20d14d7c774aac0
+  doc An entry of a projection. A bare label stands alone.
+  stand label
+  anchors COLON DOT_DOT_DOT
+  field label: label @start
+  field colon: COLON
+  field value: expr @after(COLON)
+  field dots: DOT_DOT_DOT
+  field spread: type_name @after(DOT_DOT_DOT)
+  manual suffixes
+
+prod primary G-primary 3.6 wrap sha=70dafa314d2c53f078b0ea60f42d06505b22191b3751f43bed54380f8024c0ff
+  doc A primary expression. The node is made only for a parenthesised expression and for a case written without its enum, as `.name`.
+  stand literal LOWER UPPER IT_KW list_lit map_lit record_lit block if_expr match_expr markup
+  anchors DOT L_PAREN
+  field dot: DOT
+  field case_name: LOWER @after(DOT)
+  field l_paren: L_PAREN
+  field inner: expr @after(L_PAREN)
+  field r_paren: R_PAREN
+
+prod literal G-literal 3.6 choice category sha=898c87d771c2f9793fa666fbcc5442ec1d4afb46429003c2cbb5a6ee0284cfe8
+  doc A literal. A string, `sql` or `sh` literal with holes is a TEMPLATE node.
+  stand number STRING RAW_STRING SQL SH REGEX CRON TRUE_KW FALSE_KW NULL_KW TEMPLATE
+
+prod list_lit G-list_lit 3.6 node sha=eaca66602ad2fc1d9b53631dcd39b6569a982dea72dea407adefa98aead00781
+  doc A list literal.
+  field l_brack: L_BRACK
+  field elements: expr*
+  field r_brack: R_BRACK
+
+prod map_lit G-map_lit 3.6 node sha=1eed848e1ea1d8bbb875557025c38da40a322dd234d9073a1762a20b22ee01b8
+  doc A map literal, or the empty map `[:]`.
+  field l_brack: L_BRACK
+  field colon: COLON
+  field entries: map_entry*
+  field r_brack: R_BRACK
+
+prod map_entry G-map_entry 3.6 node sha=ee9650709d2f39a23d7808e3bbe95d04ac1f897b7f9b4a4d5232442902dd8822
+  doc An entry of a map literal.
+  anchors COLON
+  field key: expr @start
+  field colon: COLON
+  field value: expr @after(COLON)
+
+prod record_lit G-record_lit 3.6 node sha=bd5657a0bc1cba4747865f998bd77109c2bcc4cc75d3807d483884d3cea76229
+  doc A record literal.
+  field l_brace: L_BRACE
+  field entries: rec_entry*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod rec_entry G-rec_entry 3.6 wrap sha=13d66abcfbedd3398ebc4cf70f3703273a4df43f638feba99081ae65f068acb2
+  doc An entry of a record literal. A bare name stands alone.
+  stand LOWER
+  anchors COLON DOT_DOT_DOT
+  field label: label @start
+  field colon: COLON
+  field value: expr @after(COLON)
+  field dots: DOT_DOT_DOT
+  field spread: expr @after(DOT_DOT_DOT)
+
+prod if_expr G-if_expr 3.6 node sha=f6bcf91f58ba00291bb337460d8a80e9c8c2fef248b0c071350b83d6603683ea
+  doc An `if` expression with its `else if` branches and `else` block.
+  field if_kw: IF_KW
+  field conditions: head_expr*
+  field blocks: block*
+  manual else_block
+
+prod match_expr G-match_expr 3.6 node sha=9c874e8bf98b7925e19dee8cbf9d4197837542d1a297e27772ddbeea5e6b60e8
+  doc A `match` expression.
+  field match_kw: MATCH_KW
+  field scrutinee: head_expr
+  field l_brace: L_BRACE
+  field arms: arm*
+  field separators: isep*
+  field r_brace: R_BRACE
+
+prod arm G-arm 3.6 node sha=267aeb702b5d435010af38c24628ca6b3e9b685be9452c4d1665c7363074a869
+  doc An arm of a `match` or a `catch`: a pattern, an optional guard and a body.
+  anchors IF_KW FAT_ARROW
+  field pattern: pattern @start
+  field if_kw: IF_KW
+  field guard: expr @after(IF_KW)
+  field fat_arrow: FAT_ARROW
+  field body: expr @after(FAT_ARROW)
+
+prod head_expr G-head_expr 3.6 node sha=e8e74c3e6902b025f7561a36221d5b78a8fc292c267c062957175a2f18c17b7d
+  doc The head of an `if`, `for`, `while` or `match`: an expression in which, by §3.9(3), a `{` belongs to the body that follows. Always a node, so a head and its body are never confused.
+  field expr: expr
+
+# ── §3.7 Markup ─────────────────────────────────────────────────────────────
+
+prod markup G-markup 3.7 choice category sha=c9d712b206beabac5951c9ad8e38544244471f9df2dc10a73cda0ad6e956d5b0
+  doc An element or a fragment.
+  stand element fragment
+
+prod fragment G-fragment 3.7 node sha=8f4cccd823c783e1c62cf5330946d5f5682687bd667388dd031f381954029971
+  doc A fragment: children between `<>` and `</>`.
+  field open: FRAGMENT_START
+  field children: child*
+  field close: FRAGMENT_END
+
+prod element G-element 3.7 node sha=7690993de610447afcfb1f2efd16daf95c9858c3708d1b53f7063dc8c85e2036
+  doc An element: a start tag, its content and its end tag. The content's tokens and nodes are children of this node.
+  anchors TAG_END|TAG_SELF_CLOSE END_TAG_START
+  field tag_start: TAG_START
+  field name: tag_name @start
+  field attributes: attribute* @start
+  field self_close: TAG_SELF_CLOSE
+  field tag_end: TAG_END @after(TAG_END|TAG_SELF_CLOSE)
+  field children: child* @after(TAG_END|TAG_SELF_CLOSE)
+  field raw_text: RAW_TEXT
+  field end_tag_start: END_TAG_START
+  field end_name: tag_name @after(END_TAG_START)
+  field end_tag_end: TAG_END @after(END_TAG_START)
+
+prod tag_name G-tag_name 3.7 wrap sha=a3a0e78b47d73b855d5337dd6ac7318f2242f393ae295a5fd43eed9178ea3fa8
+  doc The name in a tag. An HTML_NAME or a bare UPPER stands alone; a qualified component name is a node.
+  stand HTML_NAME UPPER
+  field qualifiers: LOWER*
+  field name: UPPER
+
+prod attribute G-attribute 3.7 wrap sha=961d8da400f056a7b985ba02a5d47442f4db25cec67887a813a159e40dd1e06d
+  doc An attribute. A bare name stands alone; one with a value is a node.
+  stand ATTR_NAME
+  field name: ATTR_NAME
+  field eq: EQ
+  field string: STRING
+  field template: TEMPLATE
+  field raw_string: RAW_STRING
+  field hole: hole
+
+prod content G-content 3.7 inline exempt sha=ed335b223e8f0526758b579a1844e77d661d6f72e9255efbd74413c3e72a9eac
+  doc The content of an element. Its tokens and nodes are children of the element; read them with `Element::children` and `Element::raw_text`.
+
+prod child G-child 3.7 choice sha=05cfb085772589414ab4ec744c174014aaa6481aa780f4c908a462b02a772fc0
+  doc A child of an element or fragment.
+  stand TEXT hole markup COMMENT
+
+prod hole G-hole 3.7 node sha=b9656606a36de6e43230a06f540a1649315cd6a53feb2d3bcc3f2da50b913519
+  doc A hole in markup: an expression or a `for` loop in braces.
+  field l_brace: L_BRACE
+  field expr: expr
+  field for_stmt: for_stmt
+  field r_brace: R_BRACE
+
+# ── §3.8 Patterns ───────────────────────────────────────────────────────────
+
+prod pattern G-pattern 3.8 node sha=94d3d0518a282d8bbc9f4e96c5e775e35fdb6fdea7e0f4f7c82c408cc73de16d
+  doc A pattern: one or more alternatives separated by `|`.
+  field alts: alt*
+
+prod alt G-alt 3.8 wrap sha=a9061b40de2305b192b51d5c2b96f14ac2c9042bb995852f06f039a61c70f0aa
+  doc An alternative of a pattern. `_`, a name, a literal and a range stand alone; the other forms are nodes.
+  stand UNDERSCORE LOWER pat_literal pat_range
+  anchors DOT L_BRACE
+  field dot: DOT
+  field case_name: LOWER @after(DOT)
+  field constructor: qual_upper
+  field fields: pat_fields
+  field l_brace: L_BRACE
+  field record_fields: field_pat* @after(L_BRACE)
+  field r_brace: R_BRACE
+  field l_brack: L_BRACK
+  field list: list_pats
+  field r_brack: R_BRACK
+
+prod pat_fields G-pat_fields 3.8 node sha=6ba0583740f88c78a1049b302bd6a3942d15e298618d10f91e7e53d370448df5
+  doc The parenthesised fields of a constructor or case pattern.
+  field l_paren: L_PAREN
+  field fields: field_pat*
+  field r_paren: R_PAREN
+
+prod field_pat G-field_pat 3.8 wrap sha=f0d0d781e5dcbda1e3e411cb09e7adef308f33dbfea5c1fbd873d6ff76808c73
+  doc A field of a pattern. A bare label stands alone.
+  stand label
+  anchors COLON
+  field label: label @start
+  field colon: COLON
+  field pattern: pattern @after(COLON)
+
+prod list_pats G-list_pats 3.8 node sha=8b74d03b8249dbaa921e6374734975b46c29c881aab4f6615903687f75793e7f
+  doc The elements of a list pattern, with an optional rest.
+  field patterns: pattern*
+  field rest: rest
+
+prod rest G-rest 3.8 node sha=5bcab110479e71ce5599993ba73f1ff0e74984e311bfeffaedda74f5f9070fad
+  doc The rest of a list pattern, with an optional name.
+  field dots: DOT_DOT_DOT
+  field name: LOWER
+
+prod pat_literal G-pat_literal 3.8 wrap sha=3cca000d923e9df5cda0b8660d941b80a5acced363392be8781b585a17d680ee
+  doc A literal pattern. The node is made only for a number with a minus sign.
+  stand number STRING RAW_STRING TRUE_KW FALSE_KW NULL_KW
+  field minus: MINUS
+  field number: number
+
+prod pat_range G-pat_range 3.8 node sha=afd9d7efa7cd75a426b8fb639a2d4924fc3e0fd073d8544bb05e64ecc065d2f0
+  doc A range pattern.
+  anchors DOT_DOT|DOT_DOT_LT
+  field lo_minus: MINUS @start
+  field lo: number @start
+  field op: DOT_DOT|DOT_DOT_LT
+  field hi_minus: MINUS @after(DOT_DOT|DOT_DOT_LT)
+  field hi: number @after(DOT_DOT|DOT_DOT_LT)
