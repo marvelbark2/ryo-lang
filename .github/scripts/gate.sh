@@ -172,7 +172,10 @@ job_fmt() {
 
 job_clippy() {
   run cargo clippy --workspace --all-targets --locked -- -D warnings
-  note "clippy: no warnings over all targets of the workspace"
+  # --all-targets leaves out test targets with `test = false`, such as
+  # ryo-conform's suite command, which the modes job runs.
+  run cargo clippy --locked -p ryo-conform --test suite -- -D warnings
+  note "clippy: no warnings over all targets of the workspace and ryo-conform's suite command"
 }
 
 job_test() {
@@ -351,25 +354,60 @@ job_release_profile() {
   if [ "$TEST_PASSED" -eq 0 ]; then
     die "the render budget target ran no test (is debug-assertions on in the release profile?), so the 50 ms bound was not checked"
   fi
+  # The conformance runner's own cost (plan T-CF-01 Bench), timed only in
+  # release: the test is ignored when debug assertions are on.
+  if cargo_test_reported "release-profile: conformance runner overhead (ryo-conform overhead)" \
+    cargo test --release -p ryo-conform --locked --test overhead -- --nocapture; then
+    status=0
+  else
+    status=$?
+  fi
+  [ "$status" -eq 0 ] || return "$status"
+  if [ "$TEST_PASSED" -eq 0 ]; then
+    die "the conformance overhead target ran no test (is debug-assertions on in the release profile?), so the 5 ms per case bound was not checked"
+  fi
 }
 
+# The mode matrix (plan ch. 5). The suite command of ryo-conform (T-CF-01)
+# loads every case under conformance/, validates it (its format, and every
+# rule and issue it names against spec/rules.json) and prints rule coverage.
+# It runs once per job, with this checkout's own paths: the test binary may
+# have been built from another checkout that shares the target directory,
+# and its default paths are that checkout's.
+#
+# No case executes yet: executing needs ryo-conform's Driver over ryo-driver,
+# which T-TL-01 and T-TL-03 provide. Until then each mode reports the cases
+# validated and "0 executed", and passes (decision D-29); a case that does
+# not validate fails every mode. Once a mode's backend exists, its entry
+# must fail when no case executes in it (conformance/README.md, "Outcomes").
 job_modes() {
-  local modes=${*:-$MODES} m known cases=0
+  local modes=${*:-$MODES} m known cases out status=0 loaded
   for m in $modes; do
     known=no
     for k in $MODES; do [ "$m" = "$k" ] && known=yes; done
     [ "$known" = yes ] || die "unknown mode '$m' (modes: $MODES)"
   done
-  # A conformance case is a directory holding a case.toml (plan T-CF-01).
+  # A case is a directory holding a case.toml (plan T-CF-01); the loader skips
+  # dot-directories, and a case.toml inside a case's package/ is program text.
+  cases=0
   if [ -d conformance ]; then
-    cases=$(find conformance -type f -name case.toml | wc -l | tr -d ' ')
+    cases=$(find conformance -name '.*' -prune -o -type f -name case.toml -print |
+      grep -vc '/package/' || true)
   fi
+  unset "$DB_URL_VAR"
+  say "+ cargo test --locked -p ryo-conform --test suite -- --root $ROOT/conformance --rules $ROOT/spec/rules.json"
+  out=$(cargo test --locked -p ryo-conform --test suite -- \
+    --root "$ROOT/conformance" --rules "$ROOT/spec/rules.json" 2>&1) || status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] ||
+    die "the conformance suite did not validate (exit status $status); the case errors are above"
+  loaded=$(printf '%s\n' "$out" | sed -n 's/^cases: \([0-9][0-9]*\) loaded, 0 with errors;.*/\1/p')
+  [ -n "$loaded" ] || die "the suite command printed no 'cases: N loaded, 0 with errors' line"
+  [ "$loaded" -eq "$cases" ] ||
+    die "$cases case.toml file(s) under conformance/, but the suite loaded $loaded case(s)"
   for m in $modes; do
-    note "mode $m: 0 conformance cases run. $cases case.toml file(s) found under conformance/; no conformance runner exists until T-CF-01, so nothing can be run yet."
+    note "mode $m: $loaded conformance case(s) loaded and validated, 0 executed: no case runs in any mode until ryo-conform's driver adapter (T-TL-01, T-TL-03) exists. The ryo.toml cases (conformance/25-config) are also run by ryo-driver's own harness in the test job, not per mode."
   done
-  if [ "$cases" -gt 0 ]; then
-    die "$cases conformance case(s) exist but no runner is wired into .github/scripts/gate.sh (job modes); refusing to report them as passing"
-  fi
 }
 
 # psql against the administration database, never against the test database.

@@ -366,9 +366,13 @@ run_scenario() {
       record_clippy_units "$D"
       ;;
     clean-modes)
-      clean && check "$s" "$D" modes pass '^mode vm: 0 conformance cases run' \
-        '^mode vm-shadow: 0 conformance cases run' '^mode jit: 0 conformance cases run' \
-        '^mode built: 0 conformance cases run'
+      # Whatever the number of cases at HEAD, each mode reports them validated
+      # and none executed (decision D-29) until the driver adapter exists.
+      clean && check "$s" "$D" modes pass '^cases: [0-9]+ loaded, 0 with errors;' \
+        '^mode vm: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
+        '^mode vm-shadow: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
+        '^mode jit: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
+        '^mode built: [0-9]+ conformance case\(s\) loaded and validated, 0 executed'
       ;;
     clean-secrets) clean && check "$s" "$D" secrets pass 'gitleaks found nothing' ;;
     planted-fmt)
@@ -386,12 +390,18 @@ run_scenario() {
       record_clippy_units "$d"
       ;;
     planted-case)
-      # A case that no runner runs must not let the mode matrix pass.
+      # A case that does not validate (here it names a rule that is not in
+      # spec/rules.json) must fail the mode matrix. The error names the case
+      # planted in this copy, so the suite read the copy's own conformance/.
       provable "$s" modes clean-modes || return 0
       copy "$s" && d=$D
-      mkdir -p "$d/conformance/02-lexical/accept/gate-selftest"
-      printf 'rules = ["R-2.1-1"]\nkind = "accept"\n' >"$d/conformance/02-lexical/accept/gate-selftest/case.toml"
-      check "$s" "$d" "modes vm" fail 'conformance case\(s\) exist but no runner is wired'
+      mkdir -p "$d/conformance/02-lexical/accept/gate-selftest/package"
+      printf 'kind = "accept"\ntitle = "planted by gate-selftest"\nrules = ["R-0-0"]\n' \
+        >"$d/conformance/02-lexical/accept/gate-selftest/case.toml"
+      printf 'fn main() {}\n' >"$d/conformance/02-lexical/accept/gate-selftest/package/main.ryo"
+      check "$s" "$d" "modes vm" fail \
+        '02-lexical/accept/gate-selftest: rules: `R-0-0` is not a rule of spec/rules.json' \
+        'the conformance suite did not validate'
       ;;
     planted-secret)
       provable "$s" secrets clean-secrets || return 0
