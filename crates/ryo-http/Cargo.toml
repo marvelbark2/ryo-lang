@@ -17,6 +17,18 @@ workspace = true
 [dependencies]
 bytes = { workspace = true }
 smallvec = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
+rustls = { workspace = true }
+subtle = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+criterion = { workspace = true }
+rcgen = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "tls_handshake"
+harness = false
