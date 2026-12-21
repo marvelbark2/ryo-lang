@@ -12,9 +12,11 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+proptest = { workspace = true }
 
 # The Bench line of T-RT-01 (a record of 8 scalar fields in at most 80 bytes
 # with its header): the target has its own `main`, which asserts the bound
