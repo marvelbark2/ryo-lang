@@ -12,9 +12,14 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+smallvec = { workspace = true }
+subtle = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+proptest = { workspace = true }
+criterion = { workspace = true }
+rustc-hash = { workspace = true }
 
 # The Bench line of T-RT-01 (a record of 8 scalar fields in at most 80 bytes
 # with its header): the target has its own `main`, which asserts the bound
@@ -27,4 +32,10 @@ harness = false
 # 12 ns line is T-VM-03's): its own `main` reports, and asserts no time.
 [[bench]]
 name = "convention"
+harness = false
+
+# The Bench line of T-RT-03, with criterion: equality, order and hash
+# around a record of eight scalars.
+[[bench]]
+name = "cmp_record8"
 harness = false

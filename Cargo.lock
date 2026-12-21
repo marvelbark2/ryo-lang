@@ -2087,8 +2087,13 @@ version = "0.2.0-dev"
 name = "ryo-rt"
 version = "0.2.0-dev"
 dependencies = [
+ "criterion",
+ "proptest",
+ "rustc-hash",
  "ryo-base",
  "serde_json",
+ "smallvec",
+ "subtle",
 ]
 
 [[package]]
