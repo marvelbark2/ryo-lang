@@ -19,20 +19,20 @@
 //!
 //! | Limit | Default | HTTP/1.1 | HTTP/2 | When exceeded |
 //! |---|---|---|---|---|
-//! | `head_bytes` | 16 KiB | Bytes of the request line and header lines as received, line ends included, from the request's first byte to its empty line | `SETTINGS_MAX_HEADER_LIST_SIZE`, counted by the h2 crate as RFC 9113 §6.5.2 does (32 octets more per field) | HTTP/1.1: refused, [`RefusalCause::HeadTooLarge`], nothing of the head offered, connection closed after the answer. HTTP/2: the h2 crate answers 431 itself and resets the stream; the connection survives (see the note below) |
+//! | `head_bytes` | 16 KiB | Bytes of the request line and header lines as received, line ends included, from the request's first byte to its empty line | The decoded field list, counted as RFC 9113 §6.5.2 does (32 octets more per field), and advertised as `SETTINGS_MAX_HEADER_LIST_SIZE` | HTTP/1.1: refused, [`RefusalCause::HeadTooLarge`], nothing of the head offered, connection closed after the answer. HTTP/2: refused with the pseudo-header fields only, on the stream; the connection survives. A field block whose encoded size passes twice the limit and 1 KiB more is not decoded further: `GOAWAY(ENHANCE_YOUR_CALM)` |
 //! | `headers` | 100 | Fields counted as the head is parsed | Fields after HPACK decoding | Refused, [`RefusalCause::TooManyHeaders`], with the request line or pseudo-header fields. HTTP/1.1 closes after the answer; HTTP/2 answers on the stream and the connection survives |
 //! | `head_timeout` | 10 s | From a request's first byte (blank lines before it included) to its empty line | From the first byte of a `HEADERS` frame to the last byte of the frame that ends the field block; also the connection preface and the first `SETTINGS` | HTTP/1.1: refused, [`RefusalCause::HeadTimeout`], connection closed after the answer. HTTP/2: no stream exists to answer on, so the connection is closed |
 //! | `idle_timeout` | 60 s | No request in progress | No stream in progress | Closed without an answer (HTTP/2: `GOAWAY` with `NO_ERROR` first) |
 //! | `read_timeout` | 30 s | Each wait for the next body bytes | The same, for `DATA` | The body fails with [`BodyError::Timeout`](crate::api::BodyError::Timeout); the handler answers |
 //! | `send_timeout` | 30 s | No response byte accepted by the socket | No send capacity granted to the stream | [`SendFailure::Timeout`](crate::api::SendFailure::Timeout). HTTP/1.1 closes; HTTP/2 resets the stream (`CANCEL`) |
-//! | `send_buffer` | 64 KiB | A stream is polled for its next chunk once the one before is written; files are read in blocks of at most this size | The h2 crate's per-stream send buffer; a stream is polled again once the buffer is below it | Back-pressure, never a failure |
-//! | `unread_drain` | 64 KiB | Unread request body discarded after the response to keep the connection | Not used: the h2 crate ends the stream with `RST_STREAM(NO_ERROR)` | Past it, the connection closes after the response (`connection: close` when known in advance) |
-//! | `streams` | 100 | Not used | `SETTINGS_MAX_CONCURRENT_STREAMS` | The h2 crate refuses the stream (`REFUSED_STREAM`) |
+//! | `send_buffer` | 64 KiB | A stream is polled for its next chunk once the one before is written; files are read in blocks of at most this size | Most DATA bytes queued for the socket across the connection; a stream gets send capacity again once the queue is below it | Back-pressure, never a failure |
+//! | `unread_drain` | 64 KiB | Unread request body discarded after the response to keep the connection | Not used: a body still arriving after the response ends with `RST_STREAM(NO_ERROR)`, its bytes given back to the connection window | Past it, the connection closes after the response (`connection: close` when known in advance) |
+//! | `streams` | 100 | Not used | `SETTINGS_MAX_CONCURRENT_STREAMS` | The stream is refused (`REFUSED_STREAM`) |
 //! | `stream_window` | 256 KiB | Not used | `SETTINGS_INITIAL_WINDOW_SIZE`; window is given back as the handler takes chunks | Flow control, never a failure |
 //! | `connection_window` | 1 MiB | Not used | The connection's receive window | Flow control, never a failure |
 //! | `ping_interval` | 30 s | Not used | A `PING` once no frame has arrived for this long | |
 //! | `ping_timeout` | 20 s | Not used | Longest wait for the `PING`'s acknowledgement | Connection closed |
-//! | `pending_resets` | 20 | Not used | Streams reset by the client whose handlers are still unwinding; also the h2 crate's limit on reset streams not yet accepted | Connection closed with `GOAWAY(ENHANCE_YOUR_CALM)` |
+//! | `pending_resets` | 20 | Not used | Streams reset by the client whose handlers are still unwinding (a stream reset before its exchange began is never handed to the handler) | Connection closed with `GOAWAY(ENHANCE_YOUR_CALM)` |
 //!
 //! A refusal ends an HTTP/1.1 connection after its answer, because the rest
 //! of the head was not read or cannot be trusted (obligation 1 of the crate
@@ -40,13 +40,6 @@
 //! `max_body` is the handler's to refuse (step 3 of §12.5); the HTTP/1.1
 //! connection then survives when no more than `unread_drain` is left
 //! unread.
-//!
-//! Note on `head_bytes` over HTTP/2: the h2 crate both advertises and
-//! enforces `SETTINGS_MAX_HEADER_LIST_SIZE`, and answers a larger field block
-//! with its own 431 (no body, no header of §13.4) before any stream reaches
-//! the driver. The contract makes `head_bytes` that setting, so the driver
-//! cannot route the refusal to the handler: a known gap against decision 9
-//! of the crate root.
 //!
 //! # Built-in bounds that are not settable
 //!
@@ -66,12 +59,11 @@
 //!   `ryo.toml` key for each limit. §25.2 names none and refuses unknown
 //!   keys, so inventing keys was rejected (SFI-15). The keys the
 //!   specification should add are reported by T-HT-03.
-//! - **An HTTP/2 head timeout from the frames, not from the h2 crate.** The
-//!   h2 crate assembles field blocks without a time limit. Rather than
-//!   accept a field block trickled for as long as the idle timeout allows,
-//!   the driver watches frame boundaries as bytes are read (nine-byte frame
-//!   headers only, nothing decoded twice) and closes a connection whose field
-//!   block takes longer than `head_timeout`.
+//! - **An HTTP/2 head timeout on field blocks, not only an idle one.**
+//!   Rather than accept a field block trickled for as long as the idle
+//!   timeout allows, the driver times each field block (and each frame
+//!   header) from its first byte and closes a connection whose block takes
+//!   longer than `head_timeout`.
 //! - **No "unlimited" value.** An `Option` per limit was rejected by the
 //!   contract (every limit on, plan T-HT-03).
 
@@ -83,7 +75,7 @@ mod wire;
 pub(crate) use clock::Timer;
 pub(crate) use fanout::Exchanges;
 pub(crate) use pump::Pump;
-pub(crate) use wire::{FieldError, check_field, date_value, with_date};
+pub(crate) use wire::{FieldError, check_field, with_date};
 
 use std::fmt;
 use std::io;
@@ -162,7 +154,9 @@ pub enum ConnectionEnd {
     /// HTTP/1.1 the refusal was answered first.
     HeadTimeout,
     /// An HTTP/1.1 request was refused at step 1 and the connection closed
-    /// after the answer.
+    /// after the answer; or an HTTP/2 field block grew far past
+    /// `head_bytes` (twice it and 1 KiB more, encoded), with no stream yet
+    /// to answer on.
     Refused(RefusalCause),
     /// The connection closed after a complete exchange because the exchange
     /// required it: the client asked (`connection: close`, or HTTP/1.0

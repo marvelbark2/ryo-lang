@@ -1,6 +1,6 @@
 //! An HTTP/2 stream's request body ([`Source`]) and, after an extended
 //! `CONNECT` was accepted, the stream as a two-way byte stream
-//! ([`Stream`]).
+//! ([`Tunnel`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -10,13 +10,14 @@ use std::task::{Context, Poll, Waker, ready};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use h2::{Reason, RecvStream, SendStream};
 
+use super::core::{Conn, Stream};
+use super::frame::Reason;
 use crate::api::{BodyError, BodySource, Signals, UpgradedIo};
 use crate::limits::Timer;
 
 /// The `100 Continue` of one exchange, asked for by the body's first poll
-/// and sent by the exchange, which holds the stream's response handle.
+/// and sent by the exchange.
 #[derive(Debug, Default)]
 pub(crate) struct Interim {
     asked: Cell<bool>,
@@ -62,7 +63,8 @@ impl Interim {
 
 /// The handler's side of an HTTP/2 request body.
 pub(crate) struct Source {
-    recv: RecvStream,
+    conn: Rc<Conn>,
+    stream: Rc<Stream>,
     timer: Timer,
     read_timeout: Duration,
     interim: Option<Rc<Interim>>,
@@ -70,12 +72,14 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn new(
-        recv: RecvStream,
+        conn: Rc<Conn>,
+        stream: Rc<Stream>,
         read_timeout: Duration,
         interim: Option<Rc<Interim>>,
     ) -> Source {
         Source {
-            recv,
+            conn,
+            stream,
             timer: Timer::new(),
             read_timeout,
             interim,
@@ -88,23 +92,12 @@ impl BodySource for Source {
         if let Some(interim) = &self.interim {
             interim.ask();
         }
-        match self.recv.poll_data(cx) {
+        // The window is given back as each chunk is taken, so the client is
+        // never more than `stream_window` ahead of the handler.
+        match self.conn.poll_data(&self.stream, cx) {
             Poll::Ready(r) => {
                 self.timer.disarm();
-                Poll::Ready(r.map(|r| match r {
-                    Ok(chunk) => {
-                        // The window is given back as each chunk is taken,
-                        // so the client is never more than `stream_window`
-                        // ahead of the handler.
-                        let _ = self.recv.flow_control().release_capacity(chunk.len());
-                        Ok(chunk)
-                    }
-                    // The h2 crate resets a stream whose DATA breaks its
-                    // `content-length` or the protocol; the client's own
-                    // reset, or the connection's end, leaves the body short.
-                    Err(e) if e.is_library() => Err(BodyError::Malformed),
-                    Err(_) => Err(BodyError::Incomplete),
-                }))
+                Poll::Ready(r)
             }
             Poll::Pending => {
                 if self.timer.deadline().is_none() {
@@ -123,7 +116,7 @@ impl BodySource for Source {
 impl std::fmt::Debug for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Source")
-            .field("stream", &self.recv.stream_id().as_u32())
+            .field("stream", &self.stream.id())
             .finish()
     }
 }
@@ -157,9 +150,9 @@ impl Gone {
 
 /// An accepted extended `CONNECT` stream (RFC 8441, RFC 9220): DATA frames
 /// in and out, with flow control, as [`UpgradedIo`].
-pub(crate) struct Stream {
-    recv: RecvStream,
-    send: SendStream<Bytes>,
+pub(crate) struct Tunnel {
+    conn: Rc<Conn>,
+    stream: Rc<Stream>,
     queue: VecDeque<Bytes>,
     queued: usize,
     limit: usize,
@@ -168,17 +161,17 @@ pub(crate) struct Stream {
     gone: Rc<Gone>,
 }
 
-impl Stream {
+impl Tunnel {
     pub(crate) fn new(
-        recv: RecvStream,
-        send: SendStream<Bytes>,
+        conn: Rc<Conn>,
+        stream: Rc<Stream>,
         limit: usize,
         signals: Rc<Signals>,
         gone: Rc<Gone>,
-    ) -> Stream {
-        Stream {
-            recv,
-            send,
+    ) -> Tunnel {
+        Tunnel {
+            conn,
+            stream,
             queue: VecDeque::new(),
             queued: 0,
             limit,
@@ -188,10 +181,10 @@ impl Stream {
         }
     }
 
-    fn failed(&self, e: h2::Error) -> io::Error {
-        // A reset or the connection's end: the client has gone.
+    /// The stream was reset or the connection ended: the client has gone.
+    fn broken(&self) -> io::Error {
         self.signals.close();
-        io::Error::other(e)
+        io::ErrorKind::BrokenPipe.into()
     }
 
     /// Hands queued chunks to the stream as flow control allows, until the
@@ -204,37 +197,27 @@ impl Stream {
             let Some(front) = self.queue.front_mut() else {
                 return Poll::Ready(Ok(()));
             };
-            self.send.reserve_capacity(front.len());
-            match ready!(self.send.poll_capacity(cx)) {
-                Some(Ok(0)) => continue,
-                Some(Ok(n)) => {
-                    let part = front.split_to(n.min(front.len()));
-                    if front.is_empty() {
-                        self.queue.pop_front();
-                    }
-                    self.queued -= part.len();
-                    if let Err(e) = self.send.send_data(part, false) {
-                        return Poll::Ready(Err(self.failed(e)));
-                    }
-                }
-                Some(Err(e)) => return Poll::Ready(Err(self.failed(e))),
-                None => {
-                    self.signals.close();
-                    return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
-                }
+            let n = match ready!(self.conn.poll_capacity(&self.stream, cx, front.len())) {
+                Ok(n) => n,
+                Err(_) => return Poll::Ready(Err(self.broken())),
+            };
+            let part = front.split_to(n.min(front.len()));
+            if front.is_empty() {
+                self.queue.pop_front();
+            }
+            self.queued -= part.len();
+            if self.conn.send_data(&self.stream, part, false).is_err() {
+                return Poll::Ready(Err(self.broken()));
             }
         }
     }
 }
 
-impl UpgradedIo for Stream {
+impl UpgradedIo for Tunnel {
     fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<io::Result<Bytes>>> {
-        match ready!(self.recv.poll_data(cx)) {
-            Some(Ok(chunk)) => {
-                let _ = self.recv.flow_control().release_capacity(chunk.len());
-                Poll::Ready(Some(Ok(chunk)))
-            }
-            Some(Err(e)) => Poll::Ready(Some(Err(self.failed(e)))),
+        match ready!(self.conn.poll_data(&self.stream, cx)) {
+            Some(Ok(chunk)) => Poll::Ready(Some(Ok(chunk))),
+            Some(Err(_)) => Poll::Ready(Some(Err(self.broken()))),
             None => Poll::Ready(None),
         }
     }
@@ -265,27 +248,32 @@ impl UpgradedIo for Stream {
         if !self.shut {
             ready!(self.poll_drain(cx, true))?;
             self.shut = true;
-            if let Err(e) = self.send.send_data(Bytes::new(), true) {
-                return Poll::Ready(Err(self.failed(e)));
+            if self
+                .conn
+                .send_data(&self.stream, Bytes::new(), true)
+                .is_err()
+            {
+                return Poll::Ready(Err(self.broken()));
             }
         }
         Poll::Ready(Ok(()))
     }
 }
 
-impl Drop for Stream {
+impl Drop for Tunnel {
     fn drop(&mut self) {
         if !self.shut {
             // Dropped without being closed: the stream ends abruptly.
-            self.send.send_reset(Reason::CANCEL);
+            self.conn.send_reset(&self.stream, Reason::CANCEL);
         }
         self.gone.set();
     }
 }
 
-impl std::fmt::Debug for Stream {
+impl std::fmt::Debug for Tunnel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Stream")
+        f.debug_struct("Tunnel")
+            .field("stream", &self.stream.id())
             .field("queued", &self.queued)
             .field("shut", &self.shut)
             .finish()

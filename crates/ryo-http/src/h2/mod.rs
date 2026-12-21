@@ -5,10 +5,10 @@
 //! ([`serve_cleartext`], which hands HTTP/1.1 to [`crate::h1`]). Later
 //! owner: T-HT-07 (HTTP/2 at scale and the seam for HTTP/3).
 //!
-//! The framing, HPACK, flow control and stream states are the `h2` crate's.
-//! The driver configures it from the limits, checks each stream's head
-//! (step 1 of §12.5), runs the handler, writes the answer, and holds the
-//! limits the crate has no notion of.
+//! The protocol is the driver's own: frames (`frame`), HPACK (`hpack`,
+//! with `huffman`), the request checks of RFC 9113 §8 (`request`), stream
+//! states and flow control (`core`, `conn`), and each stream's exchange
+//! with the handler (`exchange`, `body`).
 //!
 //! Both entry points take any `AsyncRead + AsyncWrite` byte stream: a tokio
 //! type in a signature on the drivers' side of the boundary, outside the
@@ -16,42 +16,49 @@
 //!
 //! # What the driver does, by the obligations of the crate root
 //!
-//! 1. **Step 1 of §12.5.** A stream with more fields than `headers`, a field
+//! 1. **Step 1 of §12.5.** What RFC 9113 calls malformed is reset with
+//!    `PROTOCOL_ERROR` and no handler sees it (§8.1.1): pseudo-header
+//!    fields missing, repeated, unknown, a response's, or after a regular
+//!    field; an empty `:path`; a field name that is not a lower-case token;
+//!    a value with NUL, CR or LF or with white space at either end; a
+//!    connection-specific field; `te` other than `trailers`; DATA that
+//!    contradicts `content-length`. A field list larger than `head_bytes`
+//!    (counted as RFC 9113 §6.5.2 does), more fields than `headers`, a field
 //!    the contract cannot hold, neither `:authority` nor `Host`, a `Host`
-//!    that contradicts `:authority` or is repeated, a `CONNECT` tunnel or an
-//!    extended `CONNECT` for a protocol other than WebSocket, a malformed
-//!    WebSocket bootstrap, or a head that [`RequestHead::new`] refuses, goes
-//!    to [`Handler::refuse`] with what was read; its answer is written on
-//!    the stream and the connection survives. What the h2 crate itself finds
-//!    malformed (pseudo-header fields, connection-specific fields, a
-//!    `content-length` that DATA contradicts) it resets with
-//!    `PROTOCOL_ERROR` before the driver sees it; a field block larger than
-//!    `head_bytes` it answers with its own 431, without calling `refuse`.
+//!    that contradicts `:authority` or is repeated, a `content-length` that
+//!    is not one number, a `CONNECT` tunnel or an extended `CONNECT` for a
+//!    protocol other than WebSocket, a malformed WebSocket bootstrap, or a
+//!    head that [`RequestHead::new`] refuses, goes to [`Handler::refuse`]
+//!    with what was read; its answer is written on the stream and the
+//!    connection survives.
 //! 2. **Bodies** are read only when the handler polls them; the window is
 //!    given back as each chunk is taken, so a slow handler holds the client
 //!    to `stream_window` (and the connection to `connection_window`).
-//!    `100 Continue` goes out on the first poll. A request body left unread
-//!    is ended by the h2 crate with `RST_STREAM(NO_ERROR)` once the response
-//!    is complete (RFC 9113 §8.1).
+//!    `100 Continue` goes out on the first poll. A request body still
+//!    arriving once the response is complete is ended with
+//!    `RST_STREAM(NO_ERROR)` (RFC 9113 §8.1), and what it had sent is given
+//!    back to the connection window.
 //! 3. **Responses** carry `content-length` when the length is known, `date`
 //!    when the handler gave none, and every field checked for control
-//!    characters on its way out; values are shared with the handler's
-//!    buffers ([`http::HeaderValue::from_maybe_shared`]), not copied. A body
-//!    is pulled one chunk at a time and handed to the stream as flow control
-//!    grants capacity, under `send_buffer`.
+//!    characters on its way out, encoded straight into the output queue. A
+//!    body is pulled one chunk at a time and handed to the stream as flow
+//!    control and `send_buffer` allow; chunks of 1 KiB or more are queued as
+//!    the handler's own buffers, not copied.
 //! 4. **`HEAD`**, served or refused, gets its head with the length the body
 //!    would have had, and no body.
 //! 5. **`None`** resets the stream with `CANCEL`.
-//! 6. **Events.** A stream reset by the client, or the connection's end,
-//!    closes the exchange's events; the handler's future is still polled to
-//!    its end. Shutdown sends `GOAWAY` and tells every exchange; at the end
-//!    of the grace period whatever runs is abandoned. Streams reset by the
-//!    client while their handlers still run count against `pending_resets`;
-//!    past it the connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
+//! 6. **Events.** A stream reset by the client, reset by the driver for the
+//!    client's error, or the connection's end, closes the exchange's events;
+//!    the handler's future is still polled to its end. Shutdown begins a
+//!    graceful close and tells every exchange; at the end of the grace
+//!    period whatever runs is abandoned. Streams reset by the client while
+//!    their handlers still run count against `pending_resets`; past it the
+//!    connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
 //! 7. **Delivery** is reported through [`SendNotice`] once the last DATA
-//!    frame is handed to the h2 crate, or on failure; a body that fails part
-//!    way resets the stream with `INTERNAL_ERROR`, and one that gets no send
-//!    capacity for `send_timeout` with `CANCEL`.
+//!    frame is queued for the socket, or on failure; a body that fails part
+//!    way, or ends short of or beyond the length it announced, resets the
+//!    stream with `INTERNAL_ERROR`, and one that gets no send capacity for
+//!    `send_timeout` with `CANCEL`.
 //! 8. **Upgrades.** An extended `CONNECT` with `:protocol` `websocket` and
 //!    `sec-websocket-version: 13` (RFC 8441) is offered as a WebSocket
 //!    upgrade. An acceptance that answers the exchange's own offer is
@@ -61,36 +68,61 @@
 //!
 //! # Connection-wide limits
 //!
-//! `streams`, `stream_window`, `connection_window`, `head_bytes` and
-//! `send_buffer` are settings of the h2 crate. The others are held around
-//! it: `idle_timeout` (no stream in progress; `GOAWAY` then close),
-//! `head_timeout` (the preface and first `SETTINGS`, then each field block
-//! from its first frame's first byte to the end of the frame with
-//! `END_HEADERS`, watched as bytes are read), `ping_interval` and
-//! `ping_timeout` (a `PING` once nothing has arrived for the interval), and
-//! `pending_resets` (also the h2 crate's limit on reset streams not yet
-//! accepted, against rapid resets).
+//! `streams`, `stream_window` and `head_bytes` are advertised in the
+//! driver's `SETTINGS` (with `SETTINGS_ENABLE_CONNECT_PROTOCOL`), and
+//! `connection_window` by a `WINDOW_UPDATE` that follows them; a client that
+//! ignores them is held to them. `send_buffer` bounds the DATA queued for
+//! the socket. `idle_timeout` (no stream in progress) begins a graceful
+//! close. `head_timeout` covers the connection preface and the first
+//! `SETTINGS`, then each field block from its first byte to the end of the
+//! frame with `END_HEADERS`; past it the connection is closed, since no
+//! stream exists to answer on. `ping_interval` and `ping_timeout`: a `PING`
+//! once nothing has arrived for the interval. A socket that takes nothing
+//! of what is queued for `send_timeout` ends the connection
+//! ([`ConnectionEnd::SendTimeout`]).
 //!
 //! # Memory
 //!
-//! An idle connection holds the h2 crate's connection state: its frame
-//! reader's buffer, its frame writer's buffer, the HPACK tables (4 KiB each
-//! way by default) and the stream store. The bench and the test
-//! `idle_memory` measure it; it exceeds the 8 KiB that an idle HTTP/1.1
-//! connection meets, because the h2 crate keeps its write buffer allocated
-//! (reported). Each stream allocates its exchange's future, its events
-//! (`Rc<Signals>`), the h2 crate's request and its header map, the field
-//! index handed to the handler, and the response's header map.
+//! An idle connection holds no buffer of its own: bytes are read into a
+//! buffer sized to what arrived, which is dropped once every frame in it is
+//! taken, and the output queue gives its buffers back when it is empty.
+//! What remains is the HPACK decoder's table (as large as the entries the
+//! client indexed, at most 4 KiB), the stream bookkeeping, one timer, the
+//! connection's task and the socket's registration. The test and the bench
+//! `idle_memory` measure it under the same 8 KiB bound as HTTP/1.1.
+//!
+//! Not allocation-free: each read that finds no frame in progress
+//! allocates its buffer; DATA payloads under 4 KiB are copied out of it, so
+//! that a small payload never keeps a large buffer alive; each response
+//! head is encoded into a buffer of its own. Each stream allocates its
+//! exchange's future, its events (`Rc<Signals>`), its state (`Rc`), the
+//! buffer and index of its head, and its request body's queue.
 //!
 //! # Design notes, and the alternatives rejected
 //!
-//! - **The h2 crate, driven directly, not hyper's HTTP/2 server.** hyper
-//!   spawns each stream's service future as a task of its own, so the
-//!   future must own everything it uses: the contract's handler borrows the
-//!   driver's head for the exchange (`Request<'r>`). hyper also answers some
-//!   refusals itself, counts no reset streams against unwinding handlers,
-//!   has no head timeout for HTTP/2, and would build a header map to be
-//!   converted again.
+//! - **The protocol written here, not the h2 crate.** The h2 crate keeps a
+//!   16 KiB write buffer, an 8 KiB read buffer and a 4 KiB HPACK buffer for
+//!   the life of every connection, with no setting to shrink them: about
+//!   38 KiB per idle connection, against a bound of 8 KiB. It also answers a
+//!   field list over `SETTINGS_MAX_HEADER_LIST_SIZE` with its own 431, so
+//!   the handler could not render that refusal; assembles field blocks
+//!   without a time limit; and turns the head into a URI and a header map
+//!   that the contract's view must be built from again.
+//! - **Not hyper's HTTP/2 server** either: it spawns each stream's service
+//!   future as a task of its own, so the future must own everything it
+//!   uses, while the contract's handler borrows the driver's head for the
+//!   exchange (`Request<'r>`); it would bring the h2 crate's buffers with
+//!   it.
+//! - **An HPACK encoder that never indexes.** Response fields are written
+//!   as literals, with the static table's name where it has one, and
+//!   `set-cookie` never indexed. A dynamic table would hold up to 4 KiB per
+//!   connection and save a few bytes per repeated field; the decoder, which
+//!   the client's encoder drives, keeps the table RFC 7541 requires.
+//! - **One output queue per connection,** frames in the order they were
+//!   made, with `send_buffer` as the back-pressure for every stream at
+//!   once. Per-stream queues merged by priority were rejected: RFC 9113
+//!   deprecates the priority scheme, and one queue keeps a field block's
+//!   frames together without bookkeeping.
 //! - **All the exchanges of a connection in the connection's own task**, as
 //!   boxed futures in one [`FuturesUnordered`], not a task spawned per
 //!   stream. They may borrow the handler and the configuration, need not be
@@ -98,11 +130,11 @@
 //!   grace period ends. One task drives frames and exchanges alike, so a
 //!   handler that never yields stalls its connection's other streams (not
 //!   other connections); handlers yield at every suspension.
-//! - **A head timeout from the frames, not from the h2 crate**, which
-//!   assembles field blocks without a time limit: the byte stream is
-//!   watched as it is read (frame headers only), and a field block slower
-//!   than `head_timeout` closes the connection, since no stream exists yet
-//!   to answer on.
+//! - **A graceful close in two steps** (RFC 9113 §6.8): a first `GOAWAY`
+//!   for every stream and a `PING`, then the final `GOAWAY` with the last
+//!   stream once the `PING` is answered (or after `ping_timeout`). A single
+//!   `GOAWAY` was rejected: it would drop streams the client sent before it
+//!   could see it.
 //! - **Events through `Rc<Signals>`**, so that the connection can reach
 //!   every live exchange with a weak handle; the contract's own weak link is
 //!   private to the `api` module (reported).
@@ -121,8 +153,12 @@
 
 mod body;
 mod conn;
+mod core;
 mod exchange;
-mod track;
+mod frame;
+mod hpack;
+mod huffman;
+mod request;
 
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
@@ -133,7 +169,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::api::{ConnectionInfo, Handler};
 use crate::limits::{ConnectionConfig, ConnectionEnd, LINGER, Timer};
-use track::PREFACE;
+use frame::PREFACE;
 
 /// The shutdown signal as the drivers take it: boxed once per connection.
 type ShutdownSignal<'a> = Pin<Box<dyn Future<Output = Instant> + 'a>>;
@@ -279,7 +315,7 @@ where
     let mut shutdown: ShutdownSignal<'a> = Box::pin(shutdown);
     let mut buf = [0u8; PREFACE.len()];
     match sniff(&mut io, &mut buf, &mut shutdown, None, limits.head_timeout).await {
-        Sniff::Preface => conn::run(io, PREFACE, conn, config, handler, shutdown).await,
+        Sniff::Preface => conn::run(io, conn, config, handler, shutdown).await,
         Sniff::Other(_) => {
             linger(&mut io, limits.unread_drain).await;
             ConnectionEnd::ProtocolError
@@ -313,7 +349,7 @@ where
     let mut buf = [0u8; PREFACE.len()];
     let idle = Some(limits.idle_timeout);
     match sniff(&mut io, &mut buf, &mut shutdown, idle, limits.head_timeout).await {
-        Sniff::Preface => conn::run(io, PREFACE, conn, config, handler, shutdown).await,
+        Sniff::Preface => conn::run(io, conn, config, handler, shutdown).await,
         Sniff::Other(n) => {
             crate::h1::serve_with_prefix(io, &buf[..n], conn, config, handler, shutdown).await
         }

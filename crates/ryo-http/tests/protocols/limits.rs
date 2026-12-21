@@ -370,7 +370,7 @@ fn http2_headers_refuses_more_fields_with_431_and_the_connection_survives() {
 }
 
 #[test]
-fn http2_head_bytes_is_answered_431_by_the_h2_crate_and_the_connection_survives() {
+fn http2_head_bytes_refuses_a_larger_field_list_with_431_and_the_connection_survives() {
     run(async {
         let app = App::new();
         let server = Server::start(Proto::H2, app.clone(), config(|l| l.head_bytes = 1024)).await;
@@ -386,13 +386,23 @@ fn http2_head_bytes_is_answered_431_by_the_h2_crate_and_the_connection_survives(
         ]);
         raw.send(&frame(HEADERS, END_HEADERS | END_STREAM, 1, &block))
             .await;
-        let answer = raw.answer(1).await;
-        assert!(
-            matches!(answer, RawAnswer::Status(_) | RawAnswer::Reset(_)),
-            "the stream is answered or reset: {answer:?}"
+        assert_eq!(raw.answer(1).await, RawAnswer::Status(431));
+        let seen = app.refused();
+        assert_eq!(seen.len(), 1, "the refusal reached the handler");
+        assert_eq!(
+            (
+                seen[0].cause,
+                seen[0].version,
+                seen[0].method.as_deref(),
+                seen[0].target.as_deref()
+            ),
+            (
+                RefusalCause::HeadTooLarge,
+                Some(Version::Http2),
+                Some("GET"),
+                Some("/hello")
+            )
         );
-        // The handler saw nothing (the known gap noted in `limits`).
-        assert!(app.refused().is_empty());
         let block = literal(&[
             (":method", "GET"),
             (":scheme", "http"),
@@ -403,9 +413,73 @@ fn http2_head_bytes_is_answered_431_by_the_h2_crate_and_the_connection_survives(
             .await;
         assert_eq!(
             raw.answer(3).await,
-            RawAnswer::Status(8),
+            RawAnswer::Status(200),
             "the connection survives"
         );
+    });
+}
+
+#[test]
+fn http2_a_field_block_far_larger_than_head_bytes_closes_the_connection() {
+    run(async {
+        let app = App::new();
+        let server = Server::start(Proto::H2, app.clone(), config(|l| l.head_bytes = 1024)).await;
+        let mut raw = RawH2::connect(server.addr).await;
+        raw.handshake_acked().await;
+        // HEADERS and CONTINUATION frames past twice the limit: nothing to
+        // answer on, so the connection ends.
+        let block = literal(&[
+            (":method", "GET"),
+            (":scheme", "http"),
+            (":path", "/hello"),
+            (":authority", "a"),
+        ]);
+        raw.send(&frame(HEADERS, END_STREAM, 1, &block)).await;
+        let filler = vec![0u8; 1024];
+        for _ in 0..3 {
+            raw.send(&frame(CONTINUATION, 0, 1, &filler)).await;
+        }
+        assert_eq!(
+            raw.answer(1).await,
+            RawAnswer::GoAway(0xb),
+            "ENHANCE_YOUR_CALM"
+        );
+        assert_eq!(
+            server.ends(1).await,
+            vec![ConnectionEnd::Refused(RefusalCause::HeadTooLarge)]
+        );
+        assert!(app.served().is_empty() && app.refused().is_empty());
+    });
+}
+
+#[test]
+fn http2_a_smaller_stream_window_applies_once_the_client_acknowledges_it() {
+    run(async {
+        let app = App::new();
+        let server =
+            Server::start(Proto::H2, app.clone(), config(|l| l.stream_window = 1000)).await;
+        let mut raw = RawH2::connect(server.addr).await;
+        let echo = literal(&[
+            (":method", "POST"),
+            (":scheme", "http"),
+            (":path", "/echo"),
+            (":authority", "a"),
+        ]);
+        // Before the client has seen the server's SETTINGS, the default
+        // window (65,535) holds.
+        raw.handshake().await;
+        raw.send(&frame(HEADERS, END_HEADERS, 1, &echo)).await;
+        raw.send(&frame(DATA, END_STREAM, 1, &[b'a'; 5000])).await;
+        assert_eq!(raw.answer(1).await, RawAnswer::Status(200));
+        // Reading the answer acknowledged the SETTINGS: 1,000 holds now.
+        raw.send(&frame(HEADERS, END_HEADERS, 3, &echo)).await;
+        raw.send(&frame(DATA, END_STREAM, 3, &[b'b'; 5000])).await;
+        assert_eq!(
+            raw.answer(3).await,
+            RawAnswer::Reset(0x3),
+            "FLOW_CONTROL_ERROR"
+        );
+        assert!(server.ended().is_empty(), "the connection survives");
     });
 }
 
@@ -509,7 +583,7 @@ fn http2_streams_over_the_limit_are_refused() {
         }
         assert_eq!(raw.answer(5).await, RawAnswer::Reset(0x7), "REFUSED_STREAM");
         raw.send(&frame(DATA, END_STREAM, 1, b"one")).await;
-        assert_eq!(raw.answer(1).await, RawAnswer::Status(8));
+        assert_eq!(raw.answer(1).await, RawAnswer::Status(200));
         assert_eq!(app.served().len(), 2);
     });
 }

@@ -148,7 +148,7 @@ fn a_refusal_begun_during_shutdown_learns_the_deadline_over_both() {
                         literal(&[(":method", "GET"), (":scheme", "http"), (":path", "/hello")]);
                     raw.send(&frame(HEADERS, END_HEADERS | END_STREAM, 1, &block))
                         .await;
-                    assert_eq!(raw.answer(1).await, RawAnswer::Status(12), "400");
+                    assert_eq!(raw.answer(1).await, RawAnswer::Status(400));
                 }
             }
             assert_eq!(app.shutdowns.borrow().as_slice(), &[deadline], "{proto:?}");

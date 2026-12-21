@@ -213,7 +213,7 @@ fn http2_refuses_a_stream_with_neither_authority_nor_host() {
         let block = literal(&[(":method", "GET"), (":scheme", "http"), (":path", "/hello")]);
         raw.send(&frame(HEADERS, END_HEADERS | END_STREAM, 1, &block))
             .await;
-        assert_eq!(raw.answer(1).await, RawAnswer::Status(12), "400");
+        assert_eq!(raw.answer(1).await, RawAnswer::Status(400));
         // `Host` stands in for `:authority` (RFC 9113 §8.3.1).
         let block = literal(&[
             (":method", "GET"),
@@ -223,7 +223,7 @@ fn http2_refuses_a_stream_with_neither_authority_nor_host() {
         ]);
         raw.send(&frame(HEADERS, END_HEADERS | END_STREAM, 3, &block))
             .await;
-        assert_eq!(raw.answer(3).await, RawAnswer::Status(8), "200");
+        assert_eq!(raw.answer(3).await, RawAnswer::Status(200));
         assert_eq!(app.served()[0].authority, "example.org");
         assert_eq!(app.refused()[0].cause, RefusalCause::Malformed);
         // What the h2 crate finds malformed it resets itself; the
@@ -246,7 +246,7 @@ fn http2_refuses_a_stream_with_neither_authority_nor_host() {
         ]);
         raw.send(&frame(HEADERS, END_HEADERS | END_STREAM, 7, &block))
             .await;
-        assert_eq!(raw.answer(7).await, RawAnswer::Status(8));
+        assert_eq!(raw.answer(7).await, RawAnswer::Status(200));
     });
 }
 

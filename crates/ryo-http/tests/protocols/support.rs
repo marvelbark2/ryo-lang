@@ -523,12 +523,46 @@ pub fn literal(fields: &[(&str, &str)]) -> Vec<u8> {
     out
 }
 
+/// The `:status` that opens a response's field block, as the driver
+/// encodes it: after dynamic table size updates, indexed from the static
+/// table (RFC 7541 Appendix A, 8 to 14), or a literal with the static name
+/// `:status` and a raw value. 0 for anything else.
+pub fn status_of(block: &[u8]) -> u16 {
+    let mut i = 0;
+    while block.get(i).is_some_and(|b| b & 0xe0 == 0x20) {
+        i += 1;
+    }
+    let Some(&b) = block.get(i) else { return 0 };
+    if b & 0x80 != 0 {
+        return match b & 0x7f {
+            8 => 200,
+            9 => 204,
+            10 => 206,
+            11 => 304,
+            12 => 400,
+            13 => 404,
+            14 => 500,
+            _ => 0,
+        };
+    }
+    let name = if b & 0x40 != 0 { b & 0x3f } else { b & 0x0f };
+    if !(8..=14).contains(&name) {
+        return 0;
+    }
+    match block.get(i + 1..) {
+        Some([3, digits @ ..]) if digits.len() >= 3 => std::str::from_utf8(&digits[..3])
+            .ok()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// How a raw stream ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RawAnswer {
-    /// A response whose `:status` was encoded as this static-table index
-    /// (8 is 200, 12 is 400, 13 is 404).
-    Status(u8),
+    /// A response with this status.
+    Status(u16),
     /// `RST_STREAM` with this code.
     Reset(u32),
     /// `GOAWAY` with this code (other than `NO_ERROR`).
@@ -615,11 +649,7 @@ impl RawH2 {
                 return RawAnswer::Closed;
             };
             match kind {
-                HEADERS if stream == id => {
-                    // Skip dynamic table size updates (001xxxxx).
-                    let first = payload.iter().find(|&&b| b & 0xe0 != 0x20).copied();
-                    return RawAnswer::Status(first.map_or(0, |b| b & 0x7f));
-                }
+                HEADERS if stream == id => return RawAnswer::Status(status_of(&payload)),
                 RST_STREAM if stream == id => {
                     return RawAnswer::Reset(u32::from_be_bytes(payload[..4].try_into().unwrap()));
                 }

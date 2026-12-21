@@ -17,13 +17,11 @@ workspace = true
 [dependencies]
 bytes = { workspace = true }
 smallvec = { workspace = true }
-# Protocol drivers (T-HT-03): tokio for sockets and timers, h2 for HTTP/2
-# framing, http for the types h2 speaks, futures-util for the per-connection
-# set of HTTP/2 exchanges, memchr to find the end of an HTTP/1.1 head, sha1
-# and base64 for the WebSocket accept key (RFC 6455 §4.2.2).
+# Protocol drivers (T-HT-03): tokio for sockets and timers, futures-util for
+# the per-connection set of HTTP/2 exchanges, memchr to find the end of an
+# HTTP/1.1 head, sha1 and base64 for the WebSocket accept key (RFC 6455
+# §4.2.2). HTTP/2 framing and HPACK are the driver's own (see `h2`).
 tokio = { workspace = true }
-h2 = { workspace = true }
-http = { workspace = true }
 futures-util = { workspace = true }
 memchr = { workspace = true }
 sha1 = { workspace = true }
@@ -32,6 +30,9 @@ base64 = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 criterion = { workspace = true }
+# The loopback tests' HTTP/2 client.
+h2 = { workspace = true }
+http = { workspace = true }
 
 [[bench]]
 name = "protocols"
