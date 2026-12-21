@@ -1,0 +1,6 @@
+kind = "reject"
+title = "assets.dir is a string, not an integer"
+rules = ["R-25.2-T1-14"]
+
+[expect]
+rejected_by = ["R-25.2-T1-14"]

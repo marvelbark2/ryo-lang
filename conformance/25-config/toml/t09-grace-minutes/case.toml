@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the unit m is 60 seconds"
+rules = ["R-25.2-T1-9", "R-25.2-2", "R-2.6-4"]

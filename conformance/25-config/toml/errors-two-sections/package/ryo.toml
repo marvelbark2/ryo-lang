@@ -1,0 +1,9 @@
+[package]
+edition = "1"
+
+[app]
+secret = "env:APP_SECRET"
+origin = "https://shop.example"
+
+[database]
+pool = "10"

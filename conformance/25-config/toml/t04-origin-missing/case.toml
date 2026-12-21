@@ -1,0 +1,6 @@
+kind = "reject"
+title = "app.origin is required for an application"
+rules = ["R-25.2-T1-4"]
+
+[expect]
+rejected_by = ["R-25.2-T1-4"]

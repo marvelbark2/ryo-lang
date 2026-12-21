@@ -1,0 +1,10 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+secret = "env:APP_SECRET"
+origin = "https://shop.example"
+
+[database]
+url = "postgres://shop@localhost:5432/shop"

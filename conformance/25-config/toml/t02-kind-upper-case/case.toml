@@ -1,0 +1,6 @@
+kind = "reject"
+title = "package.kind is \"app\" or \"lib\", in lower case"
+rules = ["R-25.2-T1-2"]
+
+[expect]
+rejected_by = ["R-25.2-T1-2"]

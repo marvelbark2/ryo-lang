@@ -1,0 +1,6 @@
+kind = "reject"
+title = "every entry of app.origin is a string"
+rules = ["R-25.2-T1-4"]
+
+[expect]
+rejected_by = ["R-25.2-T1-4"]

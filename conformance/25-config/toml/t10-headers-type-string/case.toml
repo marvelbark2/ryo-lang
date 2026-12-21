@@ -1,0 +1,6 @@
+kind = "reject"
+title = "server.headers is a table, not a string"
+rules = ["R-25.2-T1-10"]
+
+[expect]
+rejected_by = ["R-25.2-T1-10"]

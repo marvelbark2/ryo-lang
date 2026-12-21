@@ -1,0 +1,6 @@
+kind = "reject"
+title = "app.debug is not a key (app.debug_errors is)"
+rules = ["R-25.2-2"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

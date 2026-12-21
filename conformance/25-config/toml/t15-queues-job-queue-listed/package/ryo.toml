@@ -1,0 +1,14 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+secret = "env:APP_SECRET"
+origin = "https://shop.example"
+
+[database]
+url = "env:DATABASE_URL"
+
+[jobs.queues]
+default = 10
+reports = 2

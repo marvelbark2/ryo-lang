@@ -1,0 +1,11 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "https://shop.example"
+secret = "env:APP_SECRET"
+debug_errors = "yes"
+
+[server]
+port = 8080

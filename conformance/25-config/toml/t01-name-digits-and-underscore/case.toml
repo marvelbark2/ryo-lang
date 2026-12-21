@@ -1,0 +1,3 @@
+kind = "accept"
+title = "package.name is a LOWER with digits and underscores"
+rules = ["R-25.2-T1-1", "G-LOWER"]

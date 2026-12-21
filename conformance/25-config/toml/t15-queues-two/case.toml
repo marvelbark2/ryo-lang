@@ -1,0 +1,3 @@
+kind = "accept"
+title = "jobs.queues gives each queue its number of runs at a time"
+rules = ["R-25.2-T1-15"]

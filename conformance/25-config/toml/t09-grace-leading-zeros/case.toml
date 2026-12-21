@@ -1,0 +1,4 @@
+# G-dec is digit { [ "_" ] digit } and §2.6 forbids no leading zero in a literal.
+kind = "accept"
+title = "a duration's digits may begin with zeros"
+rules = ["R-25.2-T1-9", "R-25.2-2", "R-2.6-4", "G-dec"]

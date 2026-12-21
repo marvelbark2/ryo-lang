@@ -1,0 +1,6 @@
+kind = "reject"
+title = "every entry of server.trusted_proxies is an address range"
+rules = ["R-25.2-T1-8"]
+
+[expect]
+rejected_by = ["R-25.2-T1-8"]

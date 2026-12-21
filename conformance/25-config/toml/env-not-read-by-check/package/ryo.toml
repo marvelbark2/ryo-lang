@@ -1,0 +1,20 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+secret = "env:APP_SECRET"
+origin = "env:APP_ORIGIN"
+
+[server]
+listen = "env:LISTEN_ADDRESS"
+
+[database]
+url = "env:DATABASE_URL"
+
+[storage]
+dir = "env:STORAGE_DIR"
+
+[mail]
+from = "env:MAIL_FROM"
+url = "env:SMTP_URL"

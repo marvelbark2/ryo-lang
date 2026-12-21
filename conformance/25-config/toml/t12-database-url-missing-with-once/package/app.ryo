@@ -1,0 +1,5 @@
+fn mark(key: str) -> bool {
+  once(key) {
+    log.info("marked")
+  }
+}

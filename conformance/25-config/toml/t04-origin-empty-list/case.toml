@@ -1,0 +1,7 @@
+# Row 4: required for an app, and the first origin is the canonical one; an empty list names none.
+kind = "reject"
+title = "app.origin names at least one origin"
+rules = ["R-25.2-T1-4"]
+
+[expect]
+rejected_by = ["R-25.2-T1-4"]

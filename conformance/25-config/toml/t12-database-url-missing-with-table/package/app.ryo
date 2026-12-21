@@ -1,0 +1,3 @@
+table Note {
+  title: str(1..120)
+}

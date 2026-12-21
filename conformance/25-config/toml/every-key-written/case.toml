@@ -1,0 +1,6 @@
+# The items of the app.secret list are read from the environment: the interim reading SFI-24 of
+# where env: applies.
+kind = "accept"
+title = "every key of the table written with a value other than its default"
+rules = ["R-25.2-T1-1", "R-25.2-T1-2", "R-25.2-T1-3", "R-25.2-T1-4", "R-25.2-T1-5", "R-25.2-T1-6", "R-25.2-T1-7", "R-25.2-T1-8", "R-25.2-T1-9", "R-25.2-T1-10", "R-25.2-T1-11", "R-25.2-T1-12", "R-25.2-T1-13", "R-25.2-T1-14", "R-25.2-T1-15", "R-25.2-T1-16", "R-25.2-T1-17", "R-25.2-T1-18", "R-25.2-T1-19", "R-25.4-2", "R-2.6-4", "R-25.2-1"]
+issues = ["SFI-24"]

@@ -1,0 +1,8 @@
+[package]
+name = "shop"
+kind = "library"
+edition = "1"
+
+[app]
+origin = "https://shop.example"
+secret = "env:APP_SECRET"

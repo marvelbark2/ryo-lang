@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a header's value holds no line break"
+rules = ["R-25.2-T1-10"]
+
+[expect]
+rejected_by = ["R-25.2-T1-10"]

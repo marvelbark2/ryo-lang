@@ -1,0 +1,9 @@
+# Interim reading SFI-29 (value forms): the text is silent here; this case takes the reading that
+# accepts fewer files (plan ch. 19).
+kind = "reject"
+title = "database.pool is at least one connection"
+rules = ["R-25.2-T1-13"]
+issues = ["SFI-29"]
+
+[expect]
+rejected_by = ["R-25.2-T1-13"]

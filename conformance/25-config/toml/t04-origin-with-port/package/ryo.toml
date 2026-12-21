@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "http://localhost:8080"
+secret = "env:APP_SECRET"

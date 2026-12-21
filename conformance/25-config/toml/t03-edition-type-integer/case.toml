@@ -1,0 +1,6 @@
+kind = "reject"
+title = "package.edition is a string, not an integer"
+rules = ["R-25.2-T1-3", "R-25.6-1"]
+
+[expect]
+rejected_by = ["R-25.2-T1-3"]

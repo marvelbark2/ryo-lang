@@ -1,0 +1,8 @@
+# This document defines edition "1" (row 3); an implementation of it knows no other.
+kind = "reject"
+title = "the edition check refuses an edition this document does not define"
+rules = ["R-25.2-T1-3", "R-25.6-1"]
+issues = ["SFI-33"]
+
+[expect]
+rejected_by = ["R-25.2-T1-3"]

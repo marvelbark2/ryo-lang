@@ -1,0 +1,10 @@
+# Interim reading SFI-29 (value forms): the text is silent here; this case takes the reading that
+# accepts fewer files (plan ch. 19). SF-08's proposed resolution would give 0 a meaning
+# (runs wait for an instance that lists the queue).
+kind = "reject"
+title = "a queue works on at least one run at a time"
+rules = ["R-25.2-T1-15"]
+issues = ["SF-08", "SFI-29"]
+
+[expect]
+rejected_by = ["R-25.2-T1-15"]

@@ -1,0 +1,11 @@
+# This case needs the checker: package/app.ryo is the program. Until the driver runs it (T-TL-01),
+# crates/ryo-driver/tests/config.rs passes what the source declares, from expect/config.toml
+# [program], to the configuration's checks. SF-20: its interim behaviour keeps the setting
+# required; option (b) would start a server for ryo dev and ryo test.
+kind = "reject"
+title = "database.url is required when the application declares a table"
+rules = ["R-25.2-T1-12"]
+issues = ["SF-20"]
+
+[expect]
+rejected_by = ["R-25.2-T1-12"]

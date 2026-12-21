@@ -1,0 +1,9 @@
+server.shutdown_grace = "45s"
+
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "https://shop.example"
+secret = "env:APP_SECRET"

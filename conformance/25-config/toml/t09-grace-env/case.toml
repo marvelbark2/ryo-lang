@@ -1,0 +1,11 @@
+# Interim reading SFI-24. §25.2(1) reads env:NAME for a string value, and row 9's
+# type is duration, not string. Where the text is ambiguous the narrower reading holds (plan ch. 19):
+# env: does not apply, so "env:SHUTDOWN_GRACE" is text that is not a duration literal, rejected by
+# the item that states how a duration is written (§25.2(2)), as every malformed duration here is.
+kind = "reject"
+title = "server.shutdown_grace, a duration, is not read from the environment"
+rules = ["R-25.2-T1-9", "R-25.2-2", "R-25.2-1"]
+issues = ["SFI-24", "SFI-33"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

@@ -1,0 +1,6 @@
+# This case needs the checker: package/app.ryo is the program. Until the driver runs it (T-TL-01),
+# crates/ryo-driver/tests/config.rs passes what the source declares, from expect/config.toml
+# [program], to the configuration's checks.
+kind = "accept"
+title = "a job waits in a queue that jobs.queues lists"
+rules = ["R-25.2-T1-15"]

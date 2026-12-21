@@ -1,0 +1,3 @@
+kind = "accept"
+title = "storage.dir read from the environment at startup"
+rules = ["R-25.2-T1-17", "R-25.2-1"]

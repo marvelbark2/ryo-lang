@@ -1,0 +1,26 @@
+# Expectations of crates/ryo-driver/tests/config.rs, which reads package/ryo.toml with the
+# configuration reader until the suite's runner drives this case (T-TL-01). The runner ignores
+# this file. Durations are in milliseconds; { env = "NAME" } is a value read at startup;
+# { absent = true } is a key with no value.
+
+[values]
+"package.name" = "shop"
+"package.kind" = "app"
+"package.edition" = "1"
+"app.origin" = ["https://shop.example", "https://www.shop.example"]
+"app.secret" = [{ env = "APP_SECRET" }, { env = "APP_SECRET_PREVIOUS" }]
+"app.debug_errors" = true
+"server.listen" = "127.0.0.1:3000"
+"server.trusted_proxies" = ["10.0.0.0/8"]
+"server.shutdown_grace" = { ms = 10000 }
+"server.headers" = { "x-frame-options" = "SAMEORIGIN" }
+"database.engine" = "postgres"
+"database.url" = { env = "DATABASE_URL" }
+"database.pool" = 20
+"assets.dir" = "static"
+"jobs.queues" = { default = 4, mail = 2 }
+"events.retention" = { ms = 2592000000 }
+"storage.dir" = "var/uploads"
+"mail.url" = { env = "SMTP_URL" }
+"mail.from" = { name = "Shop", address = "noreply@shop.example" }
+"dependencies" = {}

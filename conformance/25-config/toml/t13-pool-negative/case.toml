@@ -1,0 +1,6 @@
+kind = "reject"
+title = "database.pool is a number of connections, not negative"
+rules = ["R-25.2-T1-13"]
+
+[expect]
+rejected_by = ["R-25.2-T1-13"]

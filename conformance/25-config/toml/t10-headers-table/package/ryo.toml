@@ -1,0 +1,12 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "https://shop.example"
+secret = "env:APP_SECRET"
+
+[server.headers]
+"X-Frame-Options" = "SAMEORIGIN"
+"referrer-policy" = "no-referrer"
+"Cache-Control" = "no-store"

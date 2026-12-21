@@ -1,0 +1,5 @@
+# §25.2(1): an env: value is read at startup, so the check succeeds whether or not the variables
+# are set. Every key here has the type string; the duration keys are left out (see t09-grace-env).
+kind = "accept"
+title = "env: values are kept as names by ryo check, which reads no environment"
+rules = ["R-25.2-1", "R-25.2-T1-4", "R-25.2-T1-5", "R-25.2-T1-7", "R-25.2-T1-12", "R-25.2-T1-17", "R-25.2-T1-18", "R-25.2-T1-19"]

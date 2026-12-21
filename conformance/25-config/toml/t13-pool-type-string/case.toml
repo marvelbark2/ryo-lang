@@ -1,0 +1,6 @@
+kind = "reject"
+title = "database.pool is an integer, not a string"
+rules = ["R-25.2-T1-13"]
+
+[expect]
+rejected_by = ["R-25.2-T1-13"]

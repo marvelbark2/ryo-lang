@@ -1,0 +1,4 @@
+[package]
+name = "widgets"
+kind = "lib"
+edition = "1"

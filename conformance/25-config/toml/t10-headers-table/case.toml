@@ -1,0 +1,6 @@
+# Interim reading SFI-32: server.headers may name only the headers of §13.4's table, compared without
+# case. The names below are written in mixed case and read in lower case.
+kind = "accept"
+title = "server.headers maps names of the runtime's headers to values"
+rules = ["R-25.2-T1-10"]
+issues = ["SFI-32"]

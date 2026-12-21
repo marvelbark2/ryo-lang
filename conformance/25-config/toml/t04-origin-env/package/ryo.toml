@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "env:APP_ORIGIN"
+secret = "env:APP_SECRET"

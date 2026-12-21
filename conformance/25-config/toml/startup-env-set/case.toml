@@ -1,0 +1,13 @@
+# The process starts and answers; the request matches no route (§12.5 step 2, §13.6(4)). §25.2(1):
+# an env: value is read at startup, and an unset variable joins the startup failures of §25.3(3),
+# which stop the process before it accepts any request (§11.2).
+kind = "script"
+title = "env: values are read from the environment at startup"
+rules = ["R-25.2-1", "R-25.2-T1-4", "R-25.2-T1-5", "R-25.2-T1-17"]
+
+[setup]
+env = { APP_ORIGIN = "https://shop.example", APP_SECRET = "a passphrase of the conformance suite, never a real key", STORAGE_DIR = "var/files" }
+
+[[step]]
+request = { target = "/" }
+expect = { status = 404 }

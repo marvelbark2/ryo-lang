@@ -1,0 +1,226 @@
+# Area CFG: `ryo.toml`, the file that describes a package (§25.2), as read
+# by `ryo_driver::config` (task T-TL-02).
+#
+# Numbering: CFG00nn are rules that apply to the file as a whole or to every
+# key; CFG01nn is an invalid value of row nn of the table of §25.2; CFG02nn
+# is a missing value of row nn; CFG03nn are readings of points the
+# specification leaves open (each names its SF or SFI entry in the module
+# documentation of `ryo_driver::config`). A duration key (rows 9 and
+# 16) has no CFG01nn code: §25.2(2), the rule for how durations are written,
+# is the rule that rejects a bad one (CFG0003).
+
+[[code]]
+id = "CFG0001"
+rule = "R-25.1-T1-1"
+severity = "error"
+title = "ryo.toml is not valid TOML"
+
+[[code]]
+id = "CFG0002"
+rule = "R-25.2-2"
+severity = "error"
+title = "unknown key in ryo.toml"
+
+[[code]]
+id = "CFG0003"
+rule = "R-25.2-2"
+severity = "error"
+title = "a duration or size is not a literal of the language written inside a string"
+
+[[code]]
+id = "CFG0004"
+rule = "R-25.2-1"
+severity = "error"
+title = "an env: value does not name an environment variable"
+
+[[code]]
+id = "CFG0005"
+rule = "R-25.2-1"
+severity = "error"
+title = "an env: value in a key that cannot be read from the environment"
+
+[[code]]
+id = "CFG0006"
+rule = "R-25.2-1"
+severity = "error"
+title = "the environment variable an env: value names is not set"
+
+[[code]]
+id = "CFG0007"
+rule = "R-25.2-1"
+severity = "error"
+title = "the environment variable an env: value names is not valid Unicode"
+
+[[code]]
+id = "CFG0008"
+rule = "R-25.2-2"
+severity = "error"
+title = "a section of ryo.toml is not a table"
+
+[[code]]
+id = "CFG0101"
+rule = "R-25.2-T1-1"
+severity = "error"
+title = "package.name is not a LOWER name"
+
+[[code]]
+id = "CFG0102"
+rule = "R-25.2-T1-2"
+severity = "error"
+title = "package.kind is neither \"app\" nor \"lib\""
+
+[[code]]
+id = "CFG0103"
+rule = "R-25.2-T1-3"
+severity = "error"
+title = "package.edition names no edition this implementation knows"
+
+[[code]]
+id = "CFG0104"
+rule = "R-25.2-T1-4"
+severity = "error"
+title = "invalid app.origin"
+
+[[code]]
+id = "CFG0105"
+rule = "R-25.2-T1-5"
+severity = "error"
+title = "invalid app.secret"
+
+[[code]]
+id = "CFG0106"
+rule = "R-25.2-T1-6"
+severity = "error"
+title = "app.debug_errors is not a boolean"
+
+[[code]]
+id = "CFG0107"
+rule = "R-25.2-T1-7"
+severity = "error"
+title = "invalid server.listen"
+
+[[code]]
+id = "CFG0108"
+rule = "R-25.2-T1-8"
+severity = "error"
+title = "invalid server.trusted_proxies"
+
+[[code]]
+id = "CFG0110"
+rule = "R-25.2-T1-10"
+severity = "error"
+title = "invalid server.headers"
+
+[[code]]
+id = "CFG0111"
+rule = "R-25.2-T1-11"
+severity = "error"
+title = "database.engine names no engine this implementation supports"
+
+[[code]]
+id = "CFG0112"
+rule = "R-25.2-T1-12"
+severity = "error"
+title = "invalid database.url"
+
+[[code]]
+id = "CFG0113"
+rule = "R-25.2-T1-13"
+severity = "error"
+title = "invalid database.pool"
+
+[[code]]
+id = "CFG0114"
+rule = "R-25.2-T1-14"
+severity = "error"
+title = "invalid assets.dir"
+
+[[code]]
+id = "CFG0115"
+rule = "R-25.2-T1-15"
+severity = "error"
+title = "invalid jobs.queues"
+
+[[code]]
+id = "CFG0117"
+rule = "R-25.2-T1-17"
+severity = "error"
+title = "invalid storage.dir"
+
+[[code]]
+id = "CFG0118"
+rule = "R-25.2-T1-18"
+severity = "error"
+title = "invalid mail.url"
+
+[[code]]
+id = "CFG0119"
+rule = "R-25.2-T1-19"
+severity = "error"
+title = "invalid mail.from"
+
+[[code]]
+id = "CFG0120"
+rule = "R-25.2-T1-20"
+severity = "error"
+title = "a dependencies entry is not a table"
+
+[[code]]
+id = "CFG0121"
+rule = "R-25.5-1"
+severity = "error"
+title = "a dependency names neither a git address with a tag or rev nor a local path"
+
+[[code]]
+id = "CFG0122"
+rule = "R-25.5-3"
+severity = "error"
+title = "a dependency's name is not a name the source can use"
+
+[[code]]
+id = "CFG0201"
+rule = "R-25.2-T1-1"
+severity = "error"
+title = "package.name is missing"
+
+[[code]]
+id = "CFG0203"
+rule = "R-25.2-T1-3"
+severity = "error"
+title = "package.edition is missing"
+
+[[code]]
+id = "CFG0204"
+rule = "R-25.2-T1-4"
+severity = "error"
+title = "app.origin is missing in an application"
+
+[[code]]
+id = "CFG0205"
+rule = "R-25.2-T1-5"
+severity = "error"
+title = "app.secret is missing in an application"
+
+[[code]]
+id = "CFG0212"
+rule = "R-25.2-T1-12"
+severity = "error"
+title = "database.url is missing and a declaration needs the database"
+
+[[code]]
+id = "CFG0215"
+rule = "R-25.2-T1-15"
+severity = "error"
+title = "a job's queue is not listed in jobs.queues"
+
+[[code]]
+id = "CFG0218"
+rule = "R-25.2-T1-18"
+severity = "error"
+title = "mail.url is missing and the application sends mail"
+
+[[code]]
+id = "CFG0301"
+rule = "R-25.2-T1-2"
+severity = "error"
+title = "app settings in a library"

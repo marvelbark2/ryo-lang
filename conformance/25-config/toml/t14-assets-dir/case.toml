@@ -1,0 +1,3 @@
+kind = "accept"
+title = "assets.dir names the assets directory"
+rules = ["R-25.2-T1-14"]

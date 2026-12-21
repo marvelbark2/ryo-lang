@@ -1,0 +1,3 @@
+kind = "accept"
+title = "app.origin as a list keeps its order; the first is canonical"
+rules = ["R-25.2-T1-4"]

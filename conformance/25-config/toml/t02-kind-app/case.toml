@@ -1,0 +1,3 @@
+kind = "accept"
+title = "package.kind \"app\" written explicitly"
+rules = ["R-25.2-T1-2"]

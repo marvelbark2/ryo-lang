@@ -1,0 +1,9 @@
+# Row 5 requires a secret for an app and §25.4(2) has the first entry sign; an empty list has
+# none. §1.3(1): the lower-numbered section's item, row 5, is the rule.
+kind = "reject"
+title = "app.secret as a list names at least one secret"
+rules = ["R-25.2-T1-5", "R-25.4-2"]
+issues = ["SFI-33"]
+
+[expect]
+rejected_by = ["R-25.2-T1-5"]

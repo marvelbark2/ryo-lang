@@ -1,0 +1,10 @@
+# Interim reading SFI-32: server.headers may name only the headers of §13.4's table, and row 10 says
+# nothing of adding others. content-security-policy is not in that table, so it is refused here; a
+# handler or middleware can still add it to a response (§13.2).
+kind = "reject"
+title = "server.headers cannot add a header the runtime does not send"
+rules = ["R-25.2-T1-10"]
+issues = ["SFI-32"]
+
+[expect]
+rejected_by = ["R-25.2-T1-10"]

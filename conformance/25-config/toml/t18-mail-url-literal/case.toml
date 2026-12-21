@@ -1,0 +1,3 @@
+kind = "accept"
+title = "mail.url written in the file"
+rules = ["R-25.2-T1-18"]

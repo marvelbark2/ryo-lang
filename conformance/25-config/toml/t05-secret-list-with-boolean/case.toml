@@ -1,0 +1,6 @@
+kind = "reject"
+title = "every entry of an app.secret list is a string"
+rules = ["R-25.2-T1-5", "R-25.4-2"]
+
+[expect]
+rejected_by = ["R-25.2-T1-5"]

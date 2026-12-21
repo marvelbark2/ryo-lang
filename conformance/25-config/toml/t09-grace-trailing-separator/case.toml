@@ -1,0 +1,9 @@
+# Attribution: §25.2(2) states how a duration is written in ryo.toml (a literal of §2.6 inside a
+# string), so it, not row 9, rejects a malformed one.
+kind = "reject"
+title = "a separator does not end the digits"
+rules = ["R-25.2-T1-9", "R-25.2-2", "G-DURATION", "G-dec", "R-2.6-6"]
+issues = ["SFI-33"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

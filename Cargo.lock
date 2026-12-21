@@ -2024,6 +2024,8 @@ dependencies = [
  "ryo-std",
  "ryo-syntax",
  "ryo-vm",
+ "serde",
+ "toml",
 ]
 
 [[package]]

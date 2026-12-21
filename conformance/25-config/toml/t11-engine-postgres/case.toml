@@ -1,0 +1,3 @@
+kind = "accept"
+title = "database.engine \"postgres\""
+rules = ["R-25.2-T1-11", "R-17.9-1"]

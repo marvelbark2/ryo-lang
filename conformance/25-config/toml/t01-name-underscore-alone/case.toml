@@ -1,0 +1,6 @@
+kind = "reject"
+title = "package.name is not a LOWER: \"_\" alone is the wildcard"
+rules = ["R-25.2-T1-1", "R-2.4-1"]
+
+[expect]
+rejected_by = ["R-25.2-T1-1"]

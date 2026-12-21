@@ -1,0 +1,3 @@
+job tidy() with { queue: "reports" } {
+  log.info("tidy")
+}

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "app.debug_errors is a boolean, not an integer"
+rules = ["R-25.2-T1-6"]
+
+[expect]
+rejected_by = ["R-25.2-T1-6"]

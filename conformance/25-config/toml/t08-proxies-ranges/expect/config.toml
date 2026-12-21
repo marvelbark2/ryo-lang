@@ -1,0 +1,7 @@
+# Expectations of crates/ryo-driver/tests/config.rs, which reads package/ryo.toml with the
+# configuration reader until the suite's runner drives this case (T-TL-01). The runner ignores
+# this file. Durations are in milliseconds; { env = "NAME" } is a value read at startup;
+# { absent = true } is a key with no value.
+
+[values]
+"server.trusted_proxies" = ["10.0.0.0/8", "192.0.2.1", "2001:db8::/32"]

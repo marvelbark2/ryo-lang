@@ -1,0 +1,6 @@
+kind = "reject"
+title = "package.name is not a LOWER: it begins with a capital"
+rules = ["R-25.2-T1-1", "G-LOWER"]
+
+[expect]
+rejected_by = ["R-25.2-T1-1"]

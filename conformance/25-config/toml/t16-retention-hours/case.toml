@@ -1,0 +1,3 @@
+kind = "accept"
+title = "events.retention in hours"
+rules = ["R-25.2-T1-16", "R-25.2-2", "R-2.6-4"]

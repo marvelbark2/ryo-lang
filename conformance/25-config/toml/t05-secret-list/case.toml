@@ -1,0 +1,6 @@
+# Each item of the list is read from the environment, as a value of the string key app.secret:
+# the interim reading SFI-24 of where env: applies.
+kind = "accept"
+title = "app.secret as a list keeps its order; the first signs"
+rules = ["R-25.2-T1-5", "R-25.4-2", "R-25.2-1"]
+issues = ["SFI-24"]

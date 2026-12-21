@@ -1,0 +1,6 @@
+kind = "reject"
+title = "database.url is a string, not an integer"
+rules = ["R-25.2-T1-12"]
+
+[expect]
+rejected_by = ["R-25.2-T1-12"]

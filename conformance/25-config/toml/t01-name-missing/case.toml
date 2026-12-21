@@ -1,0 +1,6 @@
+kind = "reject"
+title = "package.name is required"
+rules = ["R-25.2-T1-1"]
+
+[expect]
+rejected_by = ["R-25.2-T1-1"]

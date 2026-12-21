@@ -1,0 +1,7 @@
+# Row 8 gives the type list, where row 4 says "string or list".
+kind = "reject"
+title = "server.trusted_proxies is a list, not a string"
+rules = ["R-25.2-T1-8"]
+
+[expect]
+rejected_by = ["R-25.2-T1-8"]

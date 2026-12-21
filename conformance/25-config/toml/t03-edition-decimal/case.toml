@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the edition is \"1\", not \"1.0\""
+rules = ["R-25.2-T1-3", "R-25.6-1"]
+issues = ["SFI-33"]
+
+[expect]
+rejected_by = ["R-25.2-T1-3"]

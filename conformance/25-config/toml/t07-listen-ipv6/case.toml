@@ -1,0 +1,3 @@
+kind = "accept"
+title = "server.listen as an IPv6 address and port"
+rules = ["R-25.2-T1-7"]

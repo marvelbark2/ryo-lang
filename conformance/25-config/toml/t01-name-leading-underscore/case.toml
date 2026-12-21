@@ -1,0 +1,4 @@
+# G-LOWER: a LOWER may begin with "_"; only "_" alone is not a LOWER (§2.4(1)).
+kind = "accept"
+title = "package.name is a LOWER that begins with an underscore"
+rules = ["R-25.2-T1-1", "G-LOWER"]

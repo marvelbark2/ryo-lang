@@ -1,0 +1,39 @@
+[package]
+name = "shop"
+kind = "app"
+edition = "1"
+
+[app]
+secret = ["env:APP_SECRET", "env:APP_SECRET_PREVIOUS"]
+origin = ["https://shop.example", "https://www.shop.example"]
+debug_errors = true
+
+[server]
+listen = "127.0.0.1:3000"
+trusted_proxies = ["10.0.0.0/8"]
+shutdown_grace = "10s"
+
+[server.headers]
+"x-frame-options" = "SAMEORIGIN"
+
+[database]
+engine = "postgres"
+url = "env:DATABASE_URL"
+pool = 20
+
+[assets]
+dir = "static"
+
+[jobs.queues]
+default = 4
+mail = 2
+
+[events]
+retention = "30d"
+
+[storage]
+dir = "var/uploads"
+
+[mail]
+from = "Shop <noreply@shop.example>"
+url = "env:SMTP_URL"

@@ -1,0 +1,6 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = "https://shop.example"

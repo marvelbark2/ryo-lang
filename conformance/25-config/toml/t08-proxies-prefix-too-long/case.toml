@@ -1,0 +1,6 @@
+kind = "reject"
+title = "an IPv4 range has at most 32 fixed bits"
+rules = ["R-25.2-T1-8"]
+
+[expect]
+rejected_by = ["R-25.2-T1-8"]

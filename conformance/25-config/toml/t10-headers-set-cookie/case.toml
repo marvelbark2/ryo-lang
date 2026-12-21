@@ -1,0 +1,10 @@
+# Interim reading SFI-32: server.headers may name only the headers of §13.4's table. set-cookie is
+# not one of them, and §13.2 lists it among the headers the runtime owns; a cookie is set with
+# cookies.set (§13.3).
+kind = "reject"
+title = "server.headers cannot set set-cookie"
+rules = ["R-25.2-T1-10"]
+issues = ["SFI-32"]
+
+[expect]
+rejected_by = ["R-25.2-T1-10"]

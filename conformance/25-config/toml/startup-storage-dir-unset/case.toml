@@ -1,0 +1,9 @@
+# §25.2(1): an env: value is read at startup, and an unset variable joins the startup failures of
+# §25.3(3), which stop the process before it accepts any request (§11.2).
+kind = "script"
+title = "a missing variable for storage.dir stops startup"
+rules = ["R-25.2-1", "R-11.2-P1"]
+
+[setup]
+env = { APP_SECRET = "a passphrase of the conformance suite, never a real key" }
+start_fails = true

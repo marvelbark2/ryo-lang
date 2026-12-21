@@ -1,0 +1,6 @@
+kind = "reject"
+title = "app.secret is required for an application"
+rules = ["R-25.2-T1-5"]
+
+[expect]
+rejected_by = ["R-25.2-T1-5"]

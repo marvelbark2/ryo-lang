@@ -1,0 +1,6 @@
+kind = "reject"
+title = "events.retention_days is not a key"
+rules = ["R-25.2-2"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

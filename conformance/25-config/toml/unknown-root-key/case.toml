@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a key outside every section is unknown"
+rules = ["R-25.2-2"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

@@ -1,0 +1,5 @@
+# How long a secret must be (§25.4(1)) is left to T-TL-06's cases; this case tests only that a
+# secret written in the file is read.
+kind = "accept"
+title = "app.secret written in the file"
+rules = ["R-25.2-T1-5"]

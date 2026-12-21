@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+edition = "1"
+
+[app]
+origin = 443
+secret = "env:APP_SECRET"

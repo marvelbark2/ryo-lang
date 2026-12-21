@@ -1,0 +1,3 @@
+kind = "accept"
+title = "app.debug_errors set"
+rules = ["R-25.2-T1-6"]

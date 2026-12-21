@@ -1,0 +1,6 @@
+kind = "reject"
+title = "jobs.queues is a table, not an integer"
+rules = ["R-25.2-T1-15"]
+
+[expect]
+rejected_by = ["R-25.2-T1-15"]

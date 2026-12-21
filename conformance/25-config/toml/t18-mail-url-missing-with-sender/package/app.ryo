@@ -1,0 +1,3 @@
+fn welcome(to: str) {
+  mail.send(to: to, subject: "Welcome", body: "Hello")
+}
