@@ -28,6 +28,11 @@ futures-util = { workspace = true }
 memchr = { workspace = true }
 sha1 = { workspace = true }
 base64 = { workspace = true }
+# Compression (T-HT-04): gzip, Brotli and Zstandard. `zlib-rs` codes gzip in
+# about half the time of flate2's default backend, and is Rust as well.
+flate2 = { workspace = true, features = ["zlib-rs"] }
+brotli = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
@@ -39,4 +44,16 @@ harness = false
 
 [[bench]]
 name = "idle_memory"
+harness = false
+
+[[bench]]
+name = "body_collect"
+harness = false
+
+[[bench]]
+name = "body_writes"
+harness = false
+
+[[bench]]
+name = "compress_responses"
 harness = false

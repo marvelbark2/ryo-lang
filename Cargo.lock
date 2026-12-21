@@ -2052,8 +2052,10 @@ name = "ryo-http"
 version = "0.2.0-dev"
 dependencies = [
  "base64 0.22.1",
+ "brotli",
  "bytes",
  "criterion",
+ "flate2",
  "futures-util",
  "h2",
  "http",
@@ -2062,6 +2064,7 @@ dependencies = [
  "sha1",
  "smallvec",
  "tokio",
+ "zstd",
 ]
 
 [[package]]
