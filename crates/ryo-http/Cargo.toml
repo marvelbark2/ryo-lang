@@ -10,4 +10,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# Layering (plan ch. 4.2): no crate of the workspace, ever. The transport
+# interface of `api` (T-HT-01) needs only these two: `bytes` is the shared
+# buffer currency of hyper, h2 and the QUIC stacks, so chunks cross the
+# boundary without a copy; `smallvec` keeps a response's header list inline.
 [dependencies]
+bytes = { workspace = true }
+smallvec = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
