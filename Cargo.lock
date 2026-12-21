@@ -2059,9 +2059,11 @@ dependencies = [
  "http",
  "memchr",
  "proptest",
+ "serde_json",
  "sha1",
  "smallvec",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

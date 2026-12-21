@@ -32,6 +32,11 @@ base64 = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 criterion = { workspace = true }
+# WebSocket (T-HT-06): a clock that tests can pause, a client that shares no
+# code with the crate, and the files of the Autobahn test suite.
+tokio = { workspace = true, features = ["test-util"] }
+tokio-tungstenite = { workspace = true }
+serde_json = { workspace = true }
 
 [[bench]]
 name = "protocols"
@@ -39,4 +44,12 @@ harness = false
 
 [[bench]]
 name = "idle_memory"
+harness = false
+
+[[bench]]
+name = "ws_idle"
+harness = false
+
+[[bench]]
+name = "ws_echo"
 harness = false
