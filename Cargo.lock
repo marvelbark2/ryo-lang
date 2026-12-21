@@ -2079,6 +2079,7 @@ name = "ryo-rt"
 version = "0.2.0-dev"
 dependencies = [
  "ryo-base",
+ "serde_json",
 ]
 
 [[package]]

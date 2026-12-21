@@ -12,3 +12,19 @@ workspace = true
 
 [dependencies]
 ryo-base = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+# The Bench line of T-RT-01 (a record of 8 scalar fields in at most 80 bytes
+# with its header): the target has its own `main`, which asserts the bound
+# and reports the time to build and read such records.
+[[bench]]
+name = "bb_record8"
+harness = false
+
+# The cost of one native call through the convention, for the record (the
+# 12 ns line is T-VM-03's): its own `main` reports, and asserts no time.
+[[bench]]
+name = "convention"
+harness = false
