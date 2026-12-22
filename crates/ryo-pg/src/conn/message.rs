@@ -332,3 +332,92 @@ impl<'a> Reader<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Goes through all that a message gives.
+    fn read_all(message: &Message<'_>) {
+        match message {
+            Message::RowDescription(description) => {
+                let announced = u16::from_be_bytes([description.0[0], description.0[1]]);
+                assert_eq!(description.columns().len(), usize::from(announced));
+            }
+            Message::ParameterDescription(types) => {
+                assert_eq!(types.iter().count(), types.iter().len())
+            }
+            Message::Error(fields) | Message::Notice(fields) => {
+                let _ = fields.to_error();
+                (0..=u8::MAX).for_each(|code| drop(fields.get(code)));
+            }
+            _ => {}
+        }
+        let _ = format!("{message:?}");
+    }
+
+    /// One body of each kind that has parts.
+    const BODIES: [(u8, &[u8]); 8] = [
+        (b't', b"\0\x02\0\0\0\x14\0\0\0\x19"),
+        (
+            b'T',
+            b"\0\x01name\0\0\0\0\0\0\0\0\0\0\x14\0\x08\xFF\xFF\xFF\xFF\0\x01",
+        ),
+        (b'C', b"SELECT 1\0"),
+        (b'E', b"SERROR\0VERROR\0C22000\0Mwords\0Dmore\0P7\0\0"),
+        (b'N', b"SNOTICE\0C00000\0Mwords\0\0"),
+        (b'A', b"\0\0\0\x07channel\0payload\0"),
+        (b'S', b"TimeZone\0UTC\0"),
+        (b'Z', b"I"),
+    ];
+
+    #[test]
+    fn every_kind_of_message_is_read() {
+        for (tag, body) in BODIES {
+            read_all(&Message::parse(tag, body).unwrap());
+            // Nothing is missing at the end, and nothing is left over.
+            for cut in 0..body.len() {
+                assert!(
+                    Message::parse(tag, &body[..cut]).is_err(),
+                    "{tag} cut at {cut}"
+                );
+            }
+            let longer = [body, b"\0"].concat();
+            assert!(Message::parse(tag, &longer).is_err(), "{tag}");
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4_000))]
+
+        /// No bytes make the parser panic, nor what it gives.
+        #[test]
+        fn no_bytes_make_a_message_panic(
+            tag: u8,
+            body in proptest::collection::vec(any::<u8>(), 0..80),
+        ) {
+            if let Ok(message) = Message::parse(tag, &body) {
+                read_all(&message);
+            }
+        }
+
+        /// Damaged messages get further into the parser.
+        #[test]
+        fn no_damage_makes_a_message_panic(
+            kind in 0..BODIES.len(),
+            damage in proptest::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..4),
+        ) {
+            let (tag, body) = BODIES[kind];
+            let mut body = body.to_vec();
+            for (at, byte) in damage {
+                let at = at.index(body.len());
+                body[at] = byte;
+            }
+            if let Ok(message) = Message::parse(tag, &body) {
+                read_all(&message);
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Flights over a connection: how they are written, how several share it,
 //! and what happens when nobody waits any more.
 
+use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +12,7 @@ use ryo_pg::api::{
 use ryo_pg::conn::{Connector, Message, Pending, Plan, Plans, Settings, StatementName, Unprepared};
 
 use super::server::{
-    bound, command, complete, control, described, error, message, no_data, parameter, parsed,
+    Peer, bound, command, complete, control, described, error, message, no_data, parameter, parsed,
     ready, row, select, serve, serve_all,
 };
 use super::{one, open, soon, statement};
@@ -365,22 +366,37 @@ async fn a_ready_that_nothing_asked_for_ends_the_connection() {
 /// everything first would wait for ever for a server that does the same.
 #[tokio::test]
 async fn a_large_flight_and_a_large_reply_cross() {
+    large_both_ways(false).await;
+}
+
+#[tokio::test]
+async fn a_large_flight_goes_before_a_large_reply_comes() {
+    large_both_ways(true).await;
+}
+
+/// 25 MiB each way, with a server that answers the first statement before it
+/// reads the second, or one that reads all of it first.
+async fn large_both_ways(reads_first: bool) {
     const ROWS: usize = 400;
     const LARGE: usize = 64 << 10;
-    let server = serve(|mut peer| {
+    let server = serve(move |mut peer| {
         peer.log_in();
         peer.expect(b'P');
         peer.expect(b'B');
         peer.expect(b'D');
         peer.expect(b'E');
-        // 25 MiB before the second statement is read, which has 25 MiB.
+        if reads_first {
+            assert_eq!(peer.until_sync(), "PBDES");
+        }
         peer.send(&[parsed(), bound(), described(&[("b", 17)])].concat());
         let value = vec![7; LARGE];
         for _ in 0..ROWS {
             peer.send(&row(&[Some(&value)]));
         }
         peer.send(&complete("SELECT 400"));
-        assert_eq!(peer.until_sync(), "PBDES");
+        if !reads_first {
+            assert_eq!(peer.until_sync(), "PBDES");
+        }
         peer.send(&[command("INSERT 0 1"), ready(b'I')].concat());
     });
     let mut flight = one("SELECT");
@@ -740,6 +756,39 @@ async fn a_connection_says_goodbye() {
 }
 
 // ── Everything that is no flight ────────────────────────────────────────────
+
+/// A session that listens gets more notifications than its client can read,
+/// until the server hears a flight.
+#[tokio::test]
+async fn a_flight_leaves_while_the_server_goes_on_talking() {
+    let server = serve(|mut peer| {
+        peer.log_in();
+        let mut hears = Peer {
+            stream: peer.stream.try_clone().unwrap(),
+        };
+        let heard = std::thread::spawn(move || hears.until_sync());
+        let one = message(b'A', b"\0\0\0\x01orders\x0017\0");
+        let many = one.repeat(1_000);
+        while !heard.is_finished() {
+            peer.stream.write_all(&many).unwrap();
+        }
+        assert_eq!(heard.join().unwrap(), "PBDES");
+        peer.send(&[select(&[7]), ready(b'I')].concat());
+        peer.expect(b'X');
+    });
+    let mut conn = open(&server).await;
+    for _ in 0..1_000 {
+        assert!(matches!(
+            conn.message().await,
+            Ok(Message::Notification { .. })
+        ));
+    }
+    let flight = one("SELECT 7");
+    let run = tokio::time::timeout(Duration::from_secs(10), conn.run(&flight));
+    assert!(run.await.expect("the flight does not leave").is_ok());
+    conn.close().await;
+    server.finish();
+}
 
 /// What T-PG-04 needs: a description without a run, and notifications.
 #[tokio::test]

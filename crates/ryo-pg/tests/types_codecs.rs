@@ -333,6 +333,11 @@ fn numeric_refuses_each_thing_by_its_name() {
         numeric(9, 0, 0, &[1, 0xFFFF]),
         numeric(0, 0x8000, 0, &[1]),
         numeric(0, 0, 0x4000, &[1]),
+        // No number, and malformed all the same.
+        numeric(0, 0xC000, 0, &[10_000]),
+        numeric(0, 0xD000, 0, &[1, 0xFFFF]),
+        numeric(0, 0xF000, 0, &[1])[..9].to_vec(),
+        [numeric(0, 0xC000, 0, &[]), vec![0]].concat(),
         // A count that is not the digits'.
         vec![0xFF, 0xFF, 0, 0, 0, 0, 0, 0],
         vec![0, 2, 0, 0, 0, 0, 0, 0, 0, 1],

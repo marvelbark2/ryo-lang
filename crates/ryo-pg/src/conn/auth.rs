@@ -251,3 +251,25 @@ fn scram_failed(error: std::io::Error) -> ConnectError {
 fn unencodable(error: std::io::Error) -> ConnectError {
     ConnectError::Lost(error.to_string().into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of the bound itself nothing is hashed here: that takes a while
+    /// without optimization.
+    #[test]
+    fn iterations_are_accepted_up_to_the_bound() {
+        let check = |count: u32| check_iterations(format!("r=a,s=b,i={count}").as_bytes());
+        for count in [1, 4_096, MAX_SCRAM_ITERATIONS] {
+            assert!(check(count).is_ok(), "{count}");
+        }
+        for count in [0, MAX_SCRAM_ITERATIONS + 1, u32::MAX] {
+            let refused = check(count);
+            assert!(
+                matches!(refused, Err(ConnectError::ScramIterations { count: Some(c) }) if c == count),
+                "{count}: {refused:?}"
+            );
+        }
+    }
+}

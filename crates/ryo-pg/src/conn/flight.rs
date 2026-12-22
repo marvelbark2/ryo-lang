@@ -322,6 +322,12 @@ impl<F: Borrow<Flight>> Pending<F> {
             .map_or(Awaited::Parse, Expected::first);
     }
 
+    /// The error read so far was not in answer to this flight, so it says
+    /// nothing of the step it was taken for.
+    pub(super) fn forget_failure(&mut self) {
+        self.failure = None;
+    }
+
     fn out_of_place(&self, what: &str) -> Progress {
         Progress::Lost(DbError::connection_lost(format!(
             "protocol violation: {what}"

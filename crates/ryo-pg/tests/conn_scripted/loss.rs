@@ -6,7 +6,7 @@
 use std::io::Read;
 
 use ryo_pg::api::{Access, Begin, ErrorKind, Flight, Isolation, Params, StepOutcome, TxStatus};
-use ryo_pg::conn::Conn;
+use ryo_pg::conn::{Conn, Unprepared};
 
 use super::server::{Peer, accept, command, control, error, ready, select, serve, serve_all};
 use super::{one, open, statement};
@@ -299,6 +299,68 @@ async fn a_session_that_ended_while_it_was_idle_is_never_written_to() {
         );
         assert_not_sent(&mut conn).await;
     }
+}
+
+/// A task that has used up its turn gets no answer from its sockets, not
+/// even that there is nothing to read. That is no reason to write.
+#[tokio::test]
+async fn a_task_at_the_end_of_its_turn_does_not_write_to_an_ended_session() {
+    let (end, ended) = std::sync::mpsc::channel();
+    let server = serve(move |mut peer| {
+        peer.log_in();
+        ended.recv().unwrap();
+        peer.send(&error(b'E', "FATAL", "57P05", "idle for too long"));
+    });
+    let mut conn = open(&server).await;
+    end.send(()).unwrap();
+    server.finish();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let before = conn.traffic().bytes_out;
+    while tokio::task::coop::has_budget_remaining() {
+        tokio::task::coop::consume_budget().await;
+    }
+    let reply = conn.run(&one("UPDATE")).await;
+    assert_eq!(conn.traffic().bytes_out, before, "nothing was written");
+    let failure = reply.failure().unwrap();
+    assert_eq!((failure.step(), failure.is_in_doubt()), (0, false));
+    assert_eq!(failure.error().code().unwrap().as_str(), "57P05");
+}
+
+/// What a session reports while it is idle is in the client's buffer, behind
+/// two replies, when a third flight is encoded. It is not the answer to that,
+/// which is never sent.
+#[tokio::test]
+async fn an_error_from_before_a_flight_is_not_its_answer() {
+    let server = serve(|mut peer| {
+        peer.log_in();
+        peer.until_sync();
+        peer.until_sync();
+        let reply = [command("UPDATE 1"), ready(b'I')].concat();
+        let idle = [
+            error(b'E', "ERROR", "58P01", "reported while idle"),
+            ready(b'I'),
+        ]
+        .concat();
+        peer.send(&[&reply[..], &reply, &idle].concat());
+        peer.expect_end();
+    });
+    let mut conn = open(&server).await;
+    let [one, two, three, four] = ["ONE", "TWO", "UPDATE THREE", "SELECT FOUR"].map(one);
+    let mut first = conn.send(&one, &mut Unprepared);
+    let mut second = conn.send(&two, &mut Unprepared);
+    assert!(conn.reply(&mut first).await.is_ok());
+    let mut third = conn.send(&three, &mut Unprepared);
+    assert!(conn.reply(&mut second).await.is_ok());
+    let mut fourth = conn.send(&four, &mut Unprepared);
+    for pending in [&mut third, &mut fourth] {
+        let reply = conn.reply(pending).await;
+        let failure = reply.failure().unwrap();
+        assert_eq!((failure.step(), failure.is_in_doubt()), (0, false));
+        assert_eq!(failure.kind(), ErrorKind::ConnectionLost, "{failure:?}");
+    }
+    assert!(conn.is_broken());
+    drop(conn);
+    server.finish();
 }
 
 /// The server goes away while the flight is still being written: part of it

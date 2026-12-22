@@ -185,9 +185,19 @@ impl<S: Read + Write> Peer<S> {
         (first.to_owned(), nonce.to_owned())
     }
 
-    /// Runs the server's side of SCRAM-SHA-256 up to its last message, which
-    /// `last` makes from the right signature.
+    /// Runs the server's side of SCRAM-SHA-256 for [`PASSWORD`] up to its last
+    /// message, which `last` makes from the right signature.
     pub fn scram(&mut self, iterations: &str, last: impl FnOnce(&[u8]) -> Vec<u8>) {
+        self.scram_of(PASSWORD.as_bytes(), iterations, last);
+    }
+
+    /// [`Peer::scram`] for a password that is prepared already.
+    pub fn scram_of(
+        &mut self,
+        password: &[u8],
+        iterations: &str,
+        last: impl FnOnce(&[u8]) -> Vec<u8>,
+    ) {
         let (first, nonce) = self.scram_first();
         let salt = b"a salt of 16 byt";
         let challenge = format!("r={nonce}server,s={},i={iterations}", BASE64.encode(salt));
@@ -198,20 +208,10 @@ impl<S: Read + Write> Peer<S> {
         let (without_proof, proof) = answer.rsplit_once(",p=").unwrap();
         assert_eq!(without_proof, format!("c=biws,r={nonce}server"));
 
-        let salted = salted_password(salt, iterations.parse().unwrap());
-        let client_key = hmac(&salted, b"Client Key");
-        let stored_key: [u8; 32] = Sha256::digest(client_key).into();
+        let salted = salted_password(password, salt, iterations.parse().unwrap());
         let exchange = format!("{first},{challenge},{without_proof}");
-        let signature = hmac(&stored_key, exchange.as_bytes());
-        let proven: Vec<u8> = client_key
-            .iter()
-            .zip(signature)
-            .map(|(key, signature)| key ^ signature)
-            .collect();
+        let (proven, signature) = proofs(&salted, &exchange);
         assert_eq!(BASE64.decode(proof).unwrap(), proven, "the client's proof");
-
-        let server_key = hmac(&salted, b"Server Key");
-        let signature = hmac(&server_key, exchange.as_bytes());
         let last = last(&signature);
         self.send(&request(12, &last));
     }
@@ -229,14 +229,45 @@ fn hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
 }
 
 /// PBKDF2 with HMAC-SHA-256, one block (RFC 5802, `Hi`).
-fn salted_password(salt: &[u8], iterations: u32) -> [u8; 32] {
-    let mut block = hmac(PASSWORD.as_bytes(), &[salt, &be(1)[..]].concat());
+fn salted_password(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let keyed = Hmac::<Sha256>::new_from_slice(password).unwrap();
+    let hash = |data: &[u8]| -> [u8; 32] {
+        let mut mac = keyed.clone();
+        mac.update(data);
+        mac.finalize().into_bytes().into()
+    };
+    let mut block = hash(&[salt, &be(1)[..]].concat());
     let mut result = block;
     for _ in 1..iterations {
-        block = hmac(PASSWORD.as_bytes(), &block);
+        block = hash(&block);
         result.iter_mut().zip(block).for_each(|(r, b)| *r ^= b);
     }
     result
+}
+
+/// The client's proof and the server's signature of an exchange (RFC 5802).
+fn proofs(salted: &[u8], exchange: &str) -> ([u8; 32], [u8; 32]) {
+    let mut proof = hmac(salted, b"Client Key");
+    let stored_key: [u8; 32] = Sha256::digest(proof).into();
+    let signature = hmac(&stored_key, exchange.as_bytes());
+    proof.iter_mut().zip(signature).for_each(|(p, s)| *p ^= s);
+    let server_key = hmac(salted, b"Server Key");
+    (proof, hmac(&server_key, exchange.as_bytes()))
+}
+
+/// The server of these tests computes what RFC 7677 (section 3) gives.
+#[test]
+fn the_scripted_scram_is_that_of_the_standard() {
+    let nonce = "rOprNGfwEbeRWgbNEkqO";
+    let both = format!("{nonce}%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0");
+    let salt = "W22ZaJ0SNY7soEsUEjb6gQ==";
+    let exchange = format!("n=user,r={nonce},r={both},s={salt},i=4096,c=biws,r={both}");
+    let salted = salted_password(b"pencil", &BASE64.decode(salt).unwrap(), 4096);
+    let (proof, signature) = proofs(&salted, &exchange);
+    let expected = "dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=";
+    assert_eq!(BASE64.encode(proof), expected);
+    let expected = "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
+    assert_eq!(BASE64.encode(signature), expected);
 }
 
 // ── What a server says ──────────────────────────────────────────────────────

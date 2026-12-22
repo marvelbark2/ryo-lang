@@ -193,7 +193,9 @@ impl fmt::Debug for Connector {
 
 /// Connects to the first address of `host` that answers. An address that
 /// does not answer gets its share of the time left, so that one that is
-/// silent does not use up the time of the others.
+/// silent does not use up the time of the others. The last one has all of it
+/// and no limit of its own: the deadline of the opening ends the wait, and
+/// says so.
 async fn connect_host(
     host: &str,
     port: u16,
@@ -206,8 +208,15 @@ async fn connect_host(
     let mut last = io::Error::new(io::ErrorKind::NotFound, "the host name has no address");
     let count = addresses.len();
     for (tried, address) in addresses.into_iter().enumerate() {
-        let share = end.saturating_duration_since(Instant::now()) / shares_left(count, tried);
-        last = match in_time(share, TcpStream::connect(address)).await {
+        let connecting = TcpStream::connect(address);
+        let outcome = match shares_left(count, tried) {
+            1 => connecting.await,
+            shares => {
+                let left = end.saturating_duration_since(Instant::now());
+                in_time(left / shares, connecting).await
+            }
+        };
+        last = match outcome {
             Ok(stream) => return Ok(stream),
             Err(error) => error,
         };
@@ -253,7 +262,7 @@ async fn connect_socket(
 
 /// The options of a TCP socket.
 fn set_options(stream: &TcpStream) -> io::Result<()> {
-    // A flight is one write and wants to leave at once.
+    // What is written ends with a whole flight and wants to leave at once.
     stream.set_nodelay(true)?;
     // A commit is awaited without a deadline (§11.5(5)); if the server's
     // machine disappears, keepalive, with the system's times, is what ends
@@ -284,20 +293,19 @@ async fn start_tls(
     // until it has the client's part of the handshake. Reading more than one
     // byte here is how anything put after it is seen.
     let mut answer = [0; 16];
-    match stream.read(&mut answer).await.map_err(lost)? {
-        0 => {
+    let read = stream.read(&mut answer).await.map_err(lost)?;
+    match answer[..read] {
+        [] => {
             return Err(ConnectError::Lost(
                 "the server closed the connection when it was asked for TLS".into(),
             ));
         }
-        1 => {}
-        _ => return Err(ConnectError::BytesBeforeTls),
-    }
-    match answer[0] {
-        b'S' => {}
-        b'N' => return Err(ConnectError::TlsRefused),
-        // An `ErrorResponse` can begin with this byte; its text has not come
-        // over TLS, so nobody vouches for it and it is not shown.
+        [b'S'] => {}
+        [b'N'] => return Err(ConnectError::TlsRefused),
+        [b'S' | b'N', ..] => return Err(ConnectError::BytesBeforeTls),
+        // Such as an `ErrorResponse`, of a server that has no process left
+        // for the connection. Its text has not come over TLS, so nobody
+        // vouches for it and it is not shown.
         _ => {
             return Err(ConnectError::Lost(
                 "the server did not say whether it offers TLS".into(),
@@ -305,7 +313,10 @@ async fn start_tls(
         }
     }
     let connector = TlsConnector::from(Arc::clone(&tls.config));
-    match connector.connect(tls.name.clone(), stream).await {
+    match connector
+        .connect(tls.name.clone(), stream.begin_tls())
+        .await
+    {
         Ok(stream) => Ok(Channel::tls(stream)),
         Err(error) => Err(tls::handshake_error(&error)),
     }

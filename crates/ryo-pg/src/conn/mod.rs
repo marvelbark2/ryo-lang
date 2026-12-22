@@ -57,8 +57,9 @@
 //! # A flight on the wire
 //!
 //! [`Conn::send`] appends a flight's messages to one buffer and
-//! [`Conn::reply`] gives that buffer to the socket in one write, then reads
-//! up to the flight's `ReadyForQuery`. The invariants:
+//! [`Conn::reply`] gives that buffer to the socket in one write (over TLS in
+//! one for each record, of 16 KiB), then reads up to the flight's
+//! `ReadyForQuery`. The invariants:
 //!
 //! - **All progress is in the values**, [`Conn`] and [`Pending`], none in a
 //!   future. A future of [`Conn::reply`] or [`Conn::message`] can be dropped
@@ -72,25 +73,36 @@
 //!   awaited afterwards is answered at once.
 //! - **Doubt** follows the rule of [`Failure`](crate::api::Failure). The
 //!   bytes that the socket accepted are counted: a flight of which not one
-//!   was accepted was never sent, whatever failed. Before the first write on
-//!   a connection that awaits nothing, what the server has already sent is
-//!   read; so a connection that the server ended while it was idle (a
-//!   restart, a timeout) answers "never sent", and the flight can go to
-//!   another connection. That look costs no system call when nothing is
-//!   there. It sees what the runtime's I/O driver has noticed by then, so it
-//!   can miss an end that has only just come; the flight is then in doubt.
+//!   was accepted was never sent, whatever failed. (Over TLS a flight behind
+//!   another can be in doubt although none of it left.) What the server has
+//!   already sent is read before anything is written; so a connection that
+//!   the server ended while it was idle (a restart, a timeout) answers "never
+//!   sent", and the flight can go to another connection. On Unix the socket
+//!   itself is asked, not only the runtime, which may have had no turn for
+//!   long; that costs one system call for each flight that is awaited alone.
+//!   A server that never pauses does not hold a flight back for ever: what
+//!   was there when the flight was first awaited is read, and somewhat more.
 //! - **A reply that does not fit the flight** (an answer out of its order, a
 //!   row of the wrong width, an unknown message) closes the connection: the
 //!   place in the stream is lost, and guessing could give one turn the rows
 //!   of another. A result too large to hold does the same, and so does a
 //!   `COPY` to or from the client, whose messages a flight has no place for.
+//! - **An answer that nothing asked for** closes it too. A session can report
+//!   an error while it is idle, and that it is ready; that is no reply to a
+//!   flight which had not begun to leave when it was read, nor the end of one
+//!   to a flight whose own end had not left. An error that crosses a flight on
+//!   its way can still look like the answer, and so can one that a server
+//!   which never pauses sends just before the flight leaves: the protocol has
+//!   nothing that tells them apart.
 //! - Notices, and notifications that arrive while a flight is awaited, are
 //!   dropped. A connection that listens reads with [`Conn::message`].
 //!
 //! A flight allocates for its results: the columns of a result that was
 //! described, one buffer and one table for each result's values, and the
 //! list of results. Encoding does not allocate once the buffer has grown,
-//! nor does the state of a flight of up to four steps.
+//! but for the text of a savepoint's step; a buffer that grew beyond 256 KiB
+//! is given back once it is empty or nearly so. The state of a flight of up
+//! to four steps allocates nothing.
 //!
 //! # How the pool uses it (T-PG-03)
 //!
@@ -200,6 +212,8 @@ mod connector;
 mod error;
 mod flight;
 mod message;
+#[cfg(test)]
+mod model;
 mod session;
 mod settings;
 mod tls;
@@ -232,6 +246,23 @@ use auth::Session;
 use flight::{Progress, Steps};
 use session::Reported;
 use wire::Wire;
+
+/// Why no message follows.
+struct Broken {
+    error: DbError,
+    /// The server was ready before it can have read the `Sync`. What it said
+    /// before that was no answer either.
+    too_early: bool,
+}
+
+impl<E: Into<DbError>> From<E> for Broken {
+    fn from(error: E) -> Broken {
+        Broken {
+            error: error.into(),
+            too_early: false,
+        }
+    }
+}
 
 /// What identifies a session to a cancel request.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -281,8 +312,6 @@ pub struct Conn {
     status: TxStatus,
     /// Why the status is `Broken`.
     lost: Option<DbError>,
-    /// `Sync`s appended.
-    asked: u64,
     /// `ReadyForQuery`s read: also the number of the reply that comes next.
     answered: u64,
 }
@@ -298,7 +327,6 @@ impl Conn {
             reported: session.reported,
             status: TxStatus::Idle,
             lost: None,
-            asked: 0,
             answered: 0,
         }
     }
@@ -322,7 +350,7 @@ impl Conn {
     /// The number of replies still to be read, one for each flight or
     /// request sent.
     pub fn replies_awaited(&self) -> u64 {
-        self.asked - self.answered
+        self.wire.asked() as u64
     }
 
     /// The session's key for a cancel request. `None` only behind a pooler
@@ -395,23 +423,22 @@ impl Conn {
 
     /// Appends a flight to what is to be written; `plans` chooses how each
     /// statement is sent. Nothing is written until a reply or a message is
-    /// awaited. Flights sent one after another are
-    /// answered in that order; each ends with its own `Sync` and fails or
-    /// commits by itself.
+    /// awaited, and then not before what the server has sent is read.
+    /// Flights sent one after another are answered in that order; each ends
+    /// with its own `Sync` and fails or commits by itself.
     ///
     /// On a broken connection nothing is appended, and the reply is a flight
     /// that was never sent.
     pub fn send<F: Borrow<Flight>>(&mut self, flight: F, plans: &mut impl Plans) -> Pending<F> {
-        if self.lost.is_none() && self.replies_awaited() == 0 {
-            self.wire.look_first();
-        }
         let mark = self.wire.mark();
-        let number = self.asked;
+        let number = self.answered + self.replies_awaited();
         let expected = if self.lost.is_some() {
             Ok(Steps::new())
         } else {
-            self.asked += 1;
-            flight::encode(flight.borrow(), plans, self.wire.out())
+            let first = self.wire.end();
+            let expected = flight::encode(flight.borrow(), plans, self.wire.out());
+            self.wire.ask(first);
+            expected
         };
         let expected = expected.unwrap_or_else(|reason| {
             // `Flight` and `Statement` have checked all that the encoder
@@ -454,7 +481,12 @@ impl Conn {
         loop {
             let message = match ready!(self.poll_front(cx)) {
                 Ok(message) => message,
-                Err(error) => return Poll::Ready(self.lose(pending, error)),
+                Err(broken) => {
+                    if broken.too_early {
+                        pending.forget_failure();
+                    }
+                    return Poll::Ready(self.lose(pending, broken.error));
+                }
             };
             match pending.take(message) {
                 Progress::More => {}
@@ -484,9 +516,7 @@ impl Conn {
         if self.lost.is_some() {
             return Ok(());
         }
-        if self.replies_awaited() == 0 {
-            self.wire.look_first();
-        }
+        let first = self.wire.end();
         let out = self.wire.out();
         let start = out.len();
         if let Err(error) = encode(out) {
@@ -494,7 +524,7 @@ impl Conn {
             return Err(error);
         }
         frontend::sync(out);
-        self.asked += 1;
+        self.wire.ask(first);
         Ok(())
     }
 
@@ -503,8 +533,8 @@ impl Conn {
     /// without losing a message.
     ///
     /// The error is a [`ConnectionLost`](ErrorKind::ConnectionLost), and the
-    /// connection is then closed; an error the server reports that leaves the
-    /// session open is a [`Message::Error`].
+    /// connection is then closed; an error in answer to a request that leaves
+    /// the session open is a [`Message::Error`].
     pub async fn message(&mut self) -> Result<Message<'_>, DbError> {
         if let Some(error) = &self.lost {
             return Err(error.clone());
@@ -516,14 +546,14 @@ impl Conn {
                 Message::Error(fields) => {
                     let error = fields.to_error();
                     match error.kind() {
-                        ErrorKind::ConnectionLost => Err(error),
+                        ErrorKind::ConnectionLost => Err(error.into()),
                         _ => Ok(()),
                     }
                 }
                 _ => Ok(()),
             }
         });
-        if let Err(error) = outcome {
+        if let Err(Broken { error, .. }) = outcome {
             self.break_off(error.clone());
             return Err(error);
         }
@@ -532,23 +562,43 @@ impl Conn {
     }
 
     /// The next message, with what it says about the connection noted.
-    fn poll_front(&mut self, cx: &mut Context<'_>) -> Poll<Result<Message<'_>, DbError>> {
+    ///
+    /// An answer is believed only if what it can answer had begun to leave
+    /// before the message was read, and `ReadyForQuery` if all of it had. A session
+    /// that meets an error while it is idle can report it, and that it is
+    /// ready. Taken for the reply to a flight that is still to leave, that
+    /// would make it a flight that was refused, and that then runs.
+    fn poll_front(&mut self, cx: &mut Context<'_>) -> Poll<Result<Message<'_>, Broken>> {
         if let Err(error) = ready!(self.wire.poll_message(cx)) {
             return Poll::Ready(Err(error.into()));
         }
+        if let (b'Z', body) = self.wire.front()
+            && let Message::Ready(status) = Message::parse(b'Z', body)?
+        {
+            if !self.wire.can_answer() {
+                return Poll::Ready(Err(nothing_asked("ReadyForQuery").into()));
+            }
+            if !self.wire.can_end_answer() {
+                let error = "protocol violation: ReadyForQuery before the server had all of what it answers";
+                return Poll::Ready(Err(Broken {
+                    error: DbError::connection_lost(error),
+                    too_early: true,
+                }));
+            }
+            self.wire.answered();
+            self.answered += 1;
+            self.status = status;
+            return Poll::Ready(Ok(Message::Ready(status)));
+        }
         let (tag, body) = self.wire.front();
         let message = Message::parse(tag, body)?;
-        match message {
-            Message::ParameterStatus { name, value } => self.reported.set(name, value),
-            Message::Ready(status) => {
-                if self.answered == self.asked {
-                    let error = "protocol violation: ReadyForQuery that nothing asked for";
-                    return Poll::Ready(Err(DbError::connection_lost(error)));
-                }
-                self.answered += 1;
-                self.status = status;
-            }
-            _ => {}
+        if !self.wire.can_answer()
+            && let Some(violation) = unasked(&message)
+        {
+            return Poll::Ready(Err(violation.into()));
+        }
+        if let Message::ParameterStatus { name, value } = message {
+            self.reported.set(name, value);
         }
         Poll::Ready(Ok(message))
     }
@@ -583,6 +633,25 @@ impl Conn {
             poll_fn(|cx| self.wire.poll_end(cx)).await;
         }
     }
+}
+
+/// What is wrong with a message when nothing was sent that it can answer;
+/// `None` for what a server may say at any time, the end of the session
+/// included.
+fn unasked(message: &Message<'_>) -> Option<DbError> {
+    match message {
+        Message::Notice(_) | Message::Notification { .. } | Message::ParameterStatus { .. } => None,
+        Message::Error(fields) => {
+            let error = fields.to_error();
+            (error.kind() != ErrorKind::ConnectionLost)
+                .then(|| nothing_asked(&format!("an error ({error})")))
+        }
+        _ => Some(nothing_asked("an answer")),
+    }
+}
+
+fn nothing_asked(what: &str) -> DbError {
+    DbError::connection_lost(format!("protocol violation: {what} that nothing asked for"))
 }
 
 impl fmt::Debug for Conn {

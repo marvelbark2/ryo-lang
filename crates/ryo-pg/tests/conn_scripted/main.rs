@@ -4,8 +4,11 @@
 
 mod flights;
 mod framing;
+#[cfg(unix)]
+mod idle;
 mod loss;
 mod opening;
+mod secrets;
 mod server;
 mod tls;
 

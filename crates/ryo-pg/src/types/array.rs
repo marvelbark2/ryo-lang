@@ -17,8 +17,8 @@ const MAX_DIMENSIONS: i32 = 6;
 /// Appends an array as one parameter; `None` elements are `NULL`. When an
 /// element is refused, `params` is unchanged.
 ///
-/// The elements are gone through three times (to check them, to count them
-/// and see whether one is null, and to write them), hence the `Clone`.
+/// The elements are gone through twice (to check and count them, and to
+/// write them), hence the `Clone`.
 /// Nothing is allocated but the room in `params`.
 pub fn push_array<'v, C: Codec>(
     params: &mut Params,

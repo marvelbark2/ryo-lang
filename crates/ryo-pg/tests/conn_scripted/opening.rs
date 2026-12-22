@@ -1,5 +1,6 @@
 //! Opening a connection: startup, authentication, deadlines.
 
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use ryo_pg::api::{Deadline, ErrorKind, TxStatus};
@@ -163,6 +164,49 @@ async fn the_iterations_a_server_may_ask_for_are_bounded() {
             start.elapsed() < Duration::from_secs(5),
             "nothing was hashed"
         );
+        server.finish();
+    }
+}
+
+#[tokio::test]
+async fn a_small_count_of_iterations_is_answered() {
+    for iterations in [1, 2] {
+        let server = serve(move |mut peer| {
+            peer.startup();
+            peer.scram(&iterations.to_string(), verifier);
+            peer.send(&greeting());
+        });
+        drop(open(&server).await);
+        server.finish();
+    }
+}
+
+/// A password is prepared as the server prepared it when it was set: by
+/// SASLprep (RFC 4013, whose examples these are). One that cannot be prepared
+/// is taken as it is.
+#[tokio::test]
+async fn a_password_is_prepared_for_scram() {
+    let passwords: [(&str, &[u8]); 9] = [
+        ("I%C2%ADX", b"IX"),
+        ("user", b"user"),
+        ("USER", b"USER"),
+        ("%C2%AA", b"a"),
+        ("%E2%85%A8", b"IX"),
+        ("a%C2%A0b", b"a b"),
+        // A control character, text in both directions, and no UTF-8.
+        ("%07", b"\x07"),
+        ("%D8%A71", b"\xD8\xA71"),
+        ("%FF%C2", b"\xFF\xC2"),
+    ];
+    for (given, prepared) in passwords {
+        let server = serve(move |mut peer| {
+            peer.startup();
+            peer.scram_of(prepared, "4096", verifier);
+            peer.send(&greeting());
+        });
+        let port = server.port;
+        let url = format!("postgresql://ada:{given}@127.0.0.1:{port}/app?sslmode=disable");
+        connect(&url).await.expect(given);
         server.finish();
     }
 }
@@ -504,6 +548,62 @@ async fn the_whole_opening_has_a_deadline() {
         "{refused:?}"
     );
     server.finish();
+}
+
+/// The time that `url` is given, and the stage it ran out in.
+async fn timed_out(url: &str, time: Duration) -> Stage {
+    let connector = Connector::new(url.parse::<Settings>().unwrap()).unwrap();
+    let start = Instant::now();
+    let refused = connector.connect(Deadline::after(start, time)).await;
+    let waited = start.elapsed();
+    let ConnectError::TimedOut { stage, .. } = refused.unwrap_err() else {
+        panic!("not the deadline")
+    };
+    assert!(waited >= time && waited < time + Duration::from_secs(5));
+    stage
+}
+
+/// A server that sends one byte at a time always has something new to say.
+/// That does not move the deadline, which is for all of it.
+#[tokio::test]
+async fn a_slow_login_ends_at_the_deadline() {
+    let server = serve(|mut peer| {
+        peer.startup();
+        for byte in greeting() {
+            std::thread::sleep(Duration::from_millis(20));
+            if peer.stream.write_all(&[byte]).is_err() {
+                return;
+            }
+        }
+        panic!("the client waited for all of it");
+    });
+    let stage = timed_out(&server.url(), Duration::from_millis(500)).await;
+    assert_eq!(stage, Stage::Startup);
+    server.finish();
+}
+
+/// An address that takes no connection and refuses none: the queue of its
+/// listener is full.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_address_that_is_silent_ends_at_the_deadline() {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = socket.listen(0).unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut queue = Vec::new();
+    let patience = Duration::from_millis(300);
+    while let Ok(stream) =
+        tokio::time::timeout(patience, tokio::net::TcpStream::connect(address)).await
+    {
+        queue.push(stream.unwrap());
+    }
+    let url = format!(
+        "postgresql://ada@127.0.0.1:{}/app?sslmode=disable",
+        address.port()
+    );
+    let stage = timed_out(&url, Duration::from_millis(500)).await;
+    assert_eq!(stage, Stage::Connecting);
 }
 
 #[tokio::test]

@@ -3,29 +3,33 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose, date_time_ymd,
 };
 use rustls::ServerConfig;
-use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-use ryo_pg::api::TxStatus;
-use ryo_pg::conn::{CertificateFault, ConnectError, Connector, Settings, TrustError, TrustSource};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use ryo_pg::api::{Deadline, TxStatus};
+use ryo_pg::conn::{
+    CertificateFault, ConnectError, Connector, Settings, Stage, TrustError, TrustSource,
+};
 
 use super::server::{
-    PASSWORD, Peer, Server, authentication_ok, be, greeting, request, serve, serve_all, verifier,
+    PASSWORD, Peer, Server, authentication_ok, be, error, greeting, request, serve, serve_all,
+    verifier,
 };
 use super::{connect, one, soon};
 
 /// An authority made for one test, and its PEM file.
-struct Authority {
+pub struct Authority {
     issuer: Issuer<'static, KeyPair>,
     directory: tempfile::TempDir,
 }
 
 impl Authority {
-    fn new(name: &str) -> Authority {
+    pub fn new(name: &str) -> Authority {
         let key = KeyPair::generate().unwrap();
         let mut params = CertificateParams::default();
         params.distinguished_name.push(DnType::CommonName, name);
@@ -40,15 +44,38 @@ impl Authority {
         }
     }
 
-    fn file(&self) -> PathBuf {
+    pub fn file(&self) -> PathBuf {
         self.directory.path().join("ca.pem")
     }
 
+    /// An authority that this one has signed, and its certificate.
+    fn authority(&self, name: &str) -> (Authority, CertificateDer<'static>) {
+        let mut below = Authority::new(name);
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::default();
+        params.distinguished_name.push(DnType::CommonName, name);
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+        let certificate = params.signed_by(&key, &self.issuer).unwrap();
+        below.issuer = Issuer::new(params, key);
+        (below, certificate.der().clone())
+    }
+
     /// A server certificate for `names`, changed by `change`.
-    fn server(
+    pub fn server(
         &self,
         names: &[&str],
         change: impl FnOnce(&mut CertificateParams),
+    ) -> Arc<ServerConfig> {
+        self.chain(names, change, Vec::new())
+    }
+
+    /// [`Authority::server`], sent with the certificates `above` it.
+    fn chain(
+        &self,
+        names: &[&str],
+        change: impl FnOnce(&mut CertificateParams),
+        above: Vec<CertificateDer<'static>>,
     ) -> Arc<ServerConfig> {
         let key = KeyPair::generate().unwrap();
         let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
@@ -62,7 +89,7 @@ impl Authority {
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
-            .with_single_cert(vec![certificate.der().clone()], key)
+            .with_single_cert([vec![certificate.der().clone()], above].concat(), key)
             .unwrap();
         Arc::new(config)
     }
@@ -70,7 +97,7 @@ impl Authority {
 
 /// A URL that names `host`, with TLS as it is without a parameter for it, and
 /// `roots` as the trusted file.
-fn url(server: &Server, host: &str, roots: &Path) -> String {
+pub fn url(server: &Server, host: &str, roots: &Path) -> String {
     format!(
         "postgresql://ada:{PASSWORD}@{host}:{}/app?sslrootcert={}",
         server.port,
@@ -244,6 +271,50 @@ async fn a_certificate_of_an_unknown_issuer_is_refused() {
     server.finish();
 }
 
+/// Between the trusted authority and the server's certificate there may be
+/// another: the server must send it.
+#[tokio::test]
+async fn a_chain_is_followed_to_the_trusted_authority() {
+    let authority = Authority::new("the test authority");
+    let (between, certificate) = authority.authority("between");
+    let config = between.chain(&["localhost"], |_| {}, vec![certificate]);
+    let server = serve(|peer| peer.over_tls(config).log_in());
+    let conn = connect(&url(&server, "localhost", &authority.file())).await;
+    assert!(conn.unwrap().is_tls());
+    server.finish();
+
+    // It does not, so nothing leads to the authority.
+    let server = refused_by_client(between.server(&["localhost"], |_| {}));
+    let refused = connect(&url(&server, "localhost", &authority.file()))
+        .await
+        .unwrap_err();
+    assert_eq!(fault(&refused), CertificateFault::UnknownIssuer);
+    server.finish();
+}
+
+/// The deadline holds while the server is asked for TLS, and in the
+/// handshake.
+#[tokio::test]
+async fn a_server_that_is_silent_about_tls_ends_at_the_deadline() {
+    let authority = Authority::new("the test authority");
+    for answer in [&b""[..], b"S"] {
+        let server = serve(move |mut peer| {
+            peer.tls_request();
+            peer.send(answer);
+            let _ = peer.stream.read_to_end(&mut Vec::new());
+        });
+        let url = url(&server, "127.0.0.1", &authority.file());
+        let connector = Connector::new(url.parse::<Settings>().unwrap()).unwrap();
+        let limit = Deadline::after(Instant::now(), Duration::from_millis(500));
+        let refused = connector.connect(limit).await.unwrap_err();
+        let ConnectError::TimedOut { stage, .. } = refused else {
+            panic!("{answer:?}: {refused:?}")
+        };
+        assert_eq!(stage, Stage::Tls);
+        server.finish();
+    }
+}
+
 #[tokio::test]
 async fn a_server_without_tls_is_refused_and_the_way_out_is_named() {
     let authority = Authority::new("the test authority");
@@ -282,6 +353,28 @@ async fn bytes_before_the_handshake_end_the_connection() {
         );
         server.finish();
     }
+}
+
+/// A server that has no process for the connection says so in place of the
+/// answer. That is no attack, and what it says is not vouched for.
+#[tokio::test]
+async fn an_error_in_place_of_the_answer_is_not_shown() {
+    let authority = Authority::new("the test authority");
+    let server = serve(|mut peer| {
+        peer.tls_request();
+        peer.send(&error(b'E', "FATAL", "53300", "send it in the clear"));
+        peer.expect_end();
+    });
+    let refused = connect(&url(&server, "127.0.0.1", &authority.file()))
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, ConnectError::Lost(_)), "{refused:?}");
+    let text = refused.to_string();
+    assert!(
+        text.contains("whether it offers TLS") && !text.contains("clear"),
+        "{text}"
+    );
+    server.finish();
 }
 
 /// The same bytes once the client has taken the answer and begun the

@@ -122,17 +122,20 @@ impl Codec for Numeric {
         if digits.len() != 2 * count || scale > MAX_DSCALE {
             return Err(DecodeError::Malformed);
         }
-        let negative = match sign {
-            POSITIVE => false,
-            NEGATIVE => true,
-            NAN | INFINITY | MINUS_INFINITY => return Err(DecodeError::NotFinite),
-            _ => return Err(DecodeError::Malformed),
-        };
-
         let mut digits = Digits {
             bytes: digits,
             exponent: weight,
         };
+        let negative = match sign {
+            POSITIVE => false,
+            NEGATIVE => true,
+            NAN | INFINITY | MINUS_INFINITY => {
+                digits.check_rest()?;
+                return Err(DecodeError::NotFinite);
+            }
+            _ => return Err(DecodeError::Malformed),
+        };
+
         // The server sends no zero digit first, but one says nothing about
         // the size of the number.
         let first = loop {
