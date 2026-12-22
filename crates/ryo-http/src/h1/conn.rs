@@ -50,10 +50,6 @@ const WATCH: usize = INITIAL_BUFFER;
 /// runtime looks for new input. Tuning is T-PF-03's.
 const DISCARD_PER_POLL: usize = 64 * 1024;
 
-/// A response body of at most this many bytes is copied after its head, so
-/// that both leave in one write.
-const COALESCE: usize = 4 * 1024;
-
 /// The index of field offsets is kept between requests up to this many
 /// entries; a larger one is released.
 const INDEX_KEPT: usize = 32;
@@ -683,7 +679,7 @@ where
     async fn respond(&mut self, response: Response, events: &Handle, ctx: Ctx<'_>) -> Respond {
         let limits = self.config.limits();
         let (head, body, notice) = response.into_parts();
-        let (body, accepted) = match body {
+        let (mut body, accepted) = match body {
             ResponseBody::Upgrade(a) => (ResponseBody::Empty, Some(a)),
             other => (other, None),
         };
@@ -757,28 +753,33 @@ where
             return Respond::Rejected;
         }
         drop(head);
-        let mut sent = 0u64;
-        let mut body = body;
         if ctx.suppress || plan.framing == Framing::None {
-            // `HEAD`: the head alone; the body is dropped unread (obligation 4).
-            body = ResponseBody::Empty;
-        } else if let ResponseBody::Full(b) = &body
-            && b.len() <= COALESCE
-        {
-            buf.extend_from_slice(b);
-            sent = b.len() as u64;
+            // `HEAD`: the head alone; the body is dropped unread, before a
+            // slow client can hold it (obligation 4).
             body = ResponseBody::Empty;
         }
+        // A body that is all there leaves with its head. The head of one
+        // that is made or read piece by piece goes first: its client sees it
+        // while the first piece is awaited.
+        let (first, more, pulled) = match body {
+            ResponseBody::Full(bytes) => (bytes, Vec::new(), None),
+            ResponseBody::Vectored(slices) => (Bytes::new(), slices.into_slices(), None),
+            ResponseBody::File(_) | ResponseBody::Stream(_) => {
+                (Bytes::new(), Vec::new(), Some(body))
+            }
+            ResponseBody::Empty | ResponseBody::Upgrade(_) => (Bytes::new(), Vec::new(), None),
+        };
         let mut out = Out::new();
-        out.bytes(Bytes::from(buf));
+        out.response(buf, first, more);
         if let Err(f) = self.write_out(&mut out, events).await {
-            notice.fail(false, 0, f.cause());
+            notice.fail(out.head_sent(), out.body_sent(), f.cause());
             return Respond::End(f.end());
         }
-        if matches!(body, ResponseBody::Empty) {
+        let mut sent = out.body_sent();
+        let Some(body) = pulled else {
             notice.complete(sent);
             return Respond::Done { close: plan.close };
-        }
+        };
         let chunked = plan.framing == Framing::Chunked;
         let mut pump = Pump::new(body, limits.send_buffer as usize);
         loop {
@@ -800,17 +801,17 @@ where
                     return Respond::End(f.end());
                 }
                 Ok(Some(Ok(chunk))) => {
-                    let n = chunk.len() as u64;
                     if chunked {
                         out.chunk(chunk);
                     } else {
                         out.bytes(chunk);
                     }
-                    if let Err(f) = self.write_out(&mut out, events).await {
+                    let written = self.write_out(&mut out, events).await;
+                    sent += out.body_sent();
+                    if let Err(f) = written {
                         notice.fail(true, sent, f.cause());
                         return Respond::End(f.end());
                     }
-                    sent += n;
                 }
                 Ok(Some(Err(_))) => {
                     // Ended abruptly: no last chunk, the connection closes
@@ -854,9 +855,9 @@ where
             return Respond::Rejected;
         }
         let mut out = Out::new();
-        out.bytes(Bytes::from(buf));
+        out.response(buf, Bytes::new(), Vec::new());
         if let Err(f) = self.write_out(&mut out, events).await {
-            notice.fail(false, 0, f.cause());
+            notice.fail(out.head_sent(), 0, f.cause());
             return Respond::End(f.end());
         }
         let limits = self.config.limits();

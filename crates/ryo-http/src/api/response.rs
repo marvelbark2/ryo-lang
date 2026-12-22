@@ -514,16 +514,7 @@ impl Response {
         headers: HeaderList,
         body: ResponseBody,
     ) -> Result<Response, ResponseError> {
-        let upgrade = matches!(body, ResponseBody::Upgrade(_));
-        if upgrade != (status == Status::SWITCHING_PROTOCOLS) {
-            return Err(ResponseError::Upgrade);
-        }
-        if status.is_informational() && !upgrade {
-            return Err(ResponseError::Informational);
-        }
-        if !status.is_informational() && status.forbids_body() && !body.is_empty() {
-            return Err(ResponseError::BodyForbidden);
-        }
+        agree(status, &body)?;
         Ok(Response {
             head: ResponseHead { status, headers },
             body,
@@ -569,8 +560,9 @@ impl Response {
         &self.head.headers
     }
 
-    /// The header fields, to change. The status and the body are fixed once
-    /// the response is built, so that their agreement holds.
+    /// The header fields, to change. The status is fixed once the response is
+    /// built, and [`Response::replace_body`] takes only a body that goes with
+    /// it, so that the two always agree.
     pub fn headers_mut(&mut self) -> &mut HeaderList {
         &mut self.head.headers
     }
@@ -578,6 +570,19 @@ impl Response {
     /// The body.
     pub fn body(&self) -> &ResponseBody {
         &self.body
+    }
+
+    /// Puts `body` in the place of the response's body, which is returned.
+    /// Refuses a body that [`Response::new`] would refuse with this status;
+    /// the response is then as it was.
+    ///
+    /// The head stays as it is: a field that describes the body
+    /// (`content-type`, `content-encoding`, `etag`) is the caller's to
+    /// change. A report asked for with [`Response::watch_send`], before or
+    /// after, is of the body that is sent.
+    pub fn replace_body(&mut self, body: ResponseBody) -> Result<ResponseBody, ResponseError> {
+        agree(self.head.status, &body)?;
+        Ok(std::mem::replace(&mut self.body, body))
     }
 
     /// Asks for a report of the delivery: a future of the [`SendOutcome`].
@@ -596,6 +601,21 @@ impl Response {
     pub fn into_parts(self) -> (ResponseHead, ResponseBody, SendNotice) {
         (self.head, self.body, SendNotice { tx: self.notice })
     }
+}
+
+/// Whether a response of this status may have this body.
+fn agree(status: Status, body: &ResponseBody) -> Result<(), ResponseError> {
+    let upgrade = matches!(body, ResponseBody::Upgrade(_));
+    if upgrade != (status == Status::SWITCHING_PROTOCOLS) {
+        return Err(ResponseError::Upgrade);
+    }
+    if status.is_informational() && !upgrade {
+        return Err(ResponseError::Informational);
+    }
+    if !status.is_informational() && status.forbids_body() && !body.is_empty() {
+        return Err(ResponseError::BodyForbidden);
+    }
+    Ok(())
 }
 
 impl fmt::Debug for Response {

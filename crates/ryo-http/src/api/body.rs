@@ -3,9 +3,9 @@
 //!
 //! Chunks are [`Bytes`]: reference-counted slices of the buffers the driver
 //! read into. A chunk reaches the handler as the same allocation the driver
-//! filled; nothing here copies it. Keeping chunks (for the retry of §19.3(3),
-//! or for a decoder that needs the whole body) is a matter of keeping the
-//! `Bytes`, not of copying into a second buffer.
+//! filled; nothing here copies it. A body that is needed whole (by a decoder,
+//! or for the retry of §19.3(3)) is gathered above this interface into one
+//! contiguous buffer: [`Incoming::collect`](crate::body::Incoming::collect).
 
 use std::fmt;
 use std::future::Future;

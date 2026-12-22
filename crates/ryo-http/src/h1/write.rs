@@ -10,11 +10,30 @@ use std::io::{self, IoSlice};
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
+use smallvec::SmallVec;
 use tokio::io::AsyncWrite;
 
 use crate::api::{HeaderList, Status};
 use crate::limits::{FieldError, check_field, with_date};
+
+/// A response body of at most this many bytes that is all there is copied
+/// after its head, so that both leave as one buffer.
+const COALESCE: usize = 4 * 1024;
+
+/// The most slices offered to one write: what Linux, macOS and the BSDs take
+/// in one call (`IOV_MAX`).
+const MOST_SLICES: usize = 1024;
+
+/// The most bytes offered to one write. macOS refuses a vectored write of
+/// 2 GiB or more as a whole instead of taking a part of it.
+const MOST_BYTES: usize = 1 << 30;
+
+/// Slices offered to one write without allocating the list of them.
+const INLINE_SLICES: usize = 64;
+
+/// The bytes of a chunk-size line at most: 16 digits and CRLF.
+const CHUNK_LINE: usize = 18;
 
 /// How the body of a response is delimited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,8 +205,8 @@ fn head_inner(
 }
 
 /// A chunk-size line for `len` bytes: hexadecimal digits and CRLF.
-fn chunk_line(len: usize) -> ([u8; 18], usize) {
-    let mut line = [0u8; 18];
+fn chunk_line(len: usize) -> ([u8; CHUNK_LINE], usize) {
+    let mut line = [0u8; CHUNK_LINE];
     let digits = (usize::BITS - len.leading_zeros()).div_ceil(4).max(1) as usize;
     for (i, slot) in line[..digits].iter_mut().enumerate() {
         let nibble = (len >> (4 * (digits - 1 - i))) & 0xf;
@@ -198,19 +217,31 @@ fn chunk_line(len: usize) -> ([u8; 18], usize) {
     (line, digits + 2)
 }
 
-/// Bytes being written: up to three parts, written in order with vectored
-/// writes and resumed after a partial one.
+/// Bytes being written: a front part, slices of a body, and a constant end,
+/// one after another. Each write is offered as much of them as one call of
+/// the system takes, and what it accepted is passed over, a slice being
+/// released as soon as it is out.
 #[derive(Debug, Default)]
 pub(crate) struct Out {
-    /// A short prefix kept inline (a chunk-size line).
-    pre: [u8; 18],
-    pre_len: usize,
-    /// The head, or a chunk.
-    mid: Bytes,
-    /// A constant suffix (a chunk's CRLF, or the last chunk).
-    post: &'static [u8],
-    /// Bytes of the three parts already written.
-    done: usize,
+    /// A response head, with a short body copied after it, or a chunk-size
+    /// line, which fits inline.
+    front: SmallVec<[u8; CHUNK_LINE]>,
+    /// Bytes of `front` written.
+    front_at: usize,
+    /// What is left of the body's slice being written.
+    slice: Bytes,
+    /// The body's slices after it.
+    more: std::vec::IntoIter<Bytes>,
+    /// What is left of a constant end: a chunk's CRLF, or the last chunk.
+    end: &'static [u8],
+    /// Bytes in front of the body's first.
+    before: u64,
+    /// Bytes of the body.
+    body: u64,
+    /// Bytes in all.
+    total: u64,
+    /// Bytes written.
+    written: u64,
 }
 
 impl Out {
@@ -221,14 +252,52 @@ impl Out {
 
     /// Whether everything has been written.
     pub(crate) fn is_empty(&self) -> bool {
-        self.done == self.pre_len + self.mid.len() + self.post.len()
+        self.written == self.total
+    }
+
+    /// Whether the head, or whatever else goes in front of the body, has
+    /// been written whole.
+    pub(crate) fn head_sent(&self) -> bool {
+        self.written >= self.before
+    }
+
+    /// How many bytes of the body have been written.
+    pub(crate) fn body_sent(&self) -> u64 {
+        self.written.saturating_sub(self.before).min(self.body)
+    }
+
+    /// Writes a response's `head` next and, behind it, the slices of its
+    /// body: `first`, then `more`.
+    pub(crate) fn response(&mut self, mut head: Vec<u8>, first: Bytes, more: Vec<Bytes>) {
+        debug_assert!(self.is_empty());
+        let before = head.len() as u64;
+        let slices = || std::iter::once(&first).chain(&more);
+        let body: u64 = slices().map(|s| s.len() as u64).sum();
+        let mut out = Out {
+            before,
+            body,
+            total: before + body,
+            ..Out::default()
+        };
+        if body <= COALESCE as u64 {
+            head.reserve_exact(body as usize);
+            slices().for_each(|s| head.extend_from_slice(s));
+        } else {
+            out.slice = first;
+            out.more = more.into_iter();
+        }
+        out.front = SmallVec::from_vec(head);
+        *self = out;
     }
 
     /// Writes `bytes` next.
     pub(crate) fn bytes(&mut self, bytes: Bytes) {
         debug_assert!(self.is_empty());
+        let body = bytes.len() as u64;
         *self = Out {
-            mid: bytes,
+            slice: bytes,
+            body,
+            total: body,
             ..Out::default()
         };
     }
@@ -236,21 +305,27 @@ impl Out {
     /// Writes `chunk` in the chunked coding next.
     pub(crate) fn chunk(&mut self, chunk: Bytes) {
         debug_assert!(self.is_empty());
-        let (pre, pre_len) = chunk_line(chunk.len());
+        const END: &[u8] = b"\r\n";
+        let (line, len) = chunk_line(chunk.len());
+        let (before, body) = (len as u64, chunk.len() as u64);
         *self = Out {
-            pre,
-            pre_len,
-            mid: chunk,
-            post: b"\r\n",
-            done: 0,
+            front: SmallVec::from_buf_and_len(line, len),
+            slice: chunk,
+            end: END,
+            before,
+            body,
+            total: before + body + END.len() as u64,
+            ..Out::default()
         };
     }
 
     /// Writes the last chunk and the empty trailer section next.
     pub(crate) fn last_chunk(&mut self) {
         debug_assert!(self.is_empty());
+        const LAST: &[u8] = b"0\r\n\r\n";
         *self = Out {
-            post: b"0\r\n\r\n",
+            end: LAST,
+            total: LAST.len() as u64,
             ..Out::default()
         };
     }
@@ -266,37 +341,67 @@ impl Out {
         if self.is_empty() {
             return Poll::Ready(Ok(0));
         }
-        let pre = &self.pre[..self.pre_len];
-        let parts: [&[u8]; 3] = [pre, &self.mid, self.post];
-        let mut skip = self.done;
-        let mut slices = [IoSlice::new(&[]); 3];
-        let mut n = 0;
-        for part in parts {
-            if skip >= part.len() {
-                skip -= part.len();
-                continue;
-            }
-            slices[n] = IoSlice::new(&part[skip..]);
-            skip = 0;
-            n += 1;
-        }
+        let io = Pin::new(io);
         let written = if io.is_write_vectored() {
-            ready!(Pin::new(&mut *io).poll_write_vectored(cx, &slices[..n]))?
+            ready!(io.poll_write_vectored(cx, &self.left(MOST_SLICES)))?
         } else {
-            ready!(Pin::new(&mut *io).poll_write(cx, &slices[0]))?
+            ready!(io.poll_write(cx, &self.left(1)[0]))?
         };
         if written == 0 {
             return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
         }
-        self.done += written;
-        if self.is_empty() {
-            // Release the chunk now, not when the next one is queued.
-            self.mid = Bytes::new();
-            self.pre_len = 0;
-            self.post = b"";
-            self.done = 0;
-        }
+        self.advance(written);
         Poll::Ready(Ok(written))
+    }
+
+    /// The next bytes to write, in at most `most` slices, none empty.
+    fn left(&self, most: usize) -> SmallVec<[IoSlice<'_>; INLINE_SLICES]> {
+        let more = self.more.as_slice();
+        let mut slices = SmallVec::with_capacity(most.min(more.len() + 3));
+        let mut room = MOST_BYTES;
+        let parts = [&self.front[self.front_at..], &self.slice[..]]
+            .into_iter()
+            .chain(more.iter().map(|slice| &slice[..]))
+            .chain([self.end]);
+        for part in parts {
+            if slices.len() == most || room == 0 {
+                break;
+            }
+            let part = &part[..part.len().min(room)];
+            if !part.is_empty() {
+                room -= part.len();
+                slices.push(IoSlice::new(part));
+            }
+        }
+        slices
+    }
+
+    /// Passes over `n` bytes that have been written.
+    fn advance(&mut self, mut n: usize) {
+        self.written += n as u64;
+        let of_front = n.min(self.front.len() - self.front_at);
+        self.front_at += of_front;
+        n -= of_front;
+        if self.front_at == self.front.len() {
+            // The client may take the body for a long time yet.
+            self.front = SmallVec::new();
+            self.front_at = 0;
+        }
+        while n >= self.slice.len() {
+            n -= self.slice.len();
+            match self.more.next() {
+                Some(next) => self.slice = next,
+                None => {
+                    self.slice = Bytes::new();
+                    break;
+                }
+            }
+        }
+        if self.slice.is_empty() {
+            self.end = &self.end[n..];
+        } else {
+            self.slice.advance(n);
+        }
     }
 }
 
