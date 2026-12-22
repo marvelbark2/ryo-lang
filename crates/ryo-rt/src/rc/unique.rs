@@ -449,6 +449,14 @@ impl<'a, 'r> UniqueMut<'a, 'r> {
         }
     }
 
+    /// The place itself, which holds a non-null address for `'a`: for the
+    /// typed handles of [`crate::coll`], which check a list's type once and
+    /// not at each push.
+    #[inline]
+    pub(crate) fn into_place(self) -> NonNull<*mut ObjHeader> {
+        self.place
+    }
+
     /// The object's descriptor, as an entry of `cx`'s table.
     fn desc_in(&self, cx: &NativeCx<'_, 'r>) -> Result<&'r TypeDesc, UpdateError> {
         let descs = cx.descs();
