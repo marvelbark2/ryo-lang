@@ -1,9 +1,8 @@
 //! Black-box tests of diagnostics, codes and edits (task T-G-06; spec
 //! §29.1(2), §1.3(1); level-3 brief, "The diagnostic code format").
 //!
-//! - §29.1(2): every diagnostic has a stable code, a severity (error or
-//!   warning), a primary source range and a message; the code identifies the
-//!   rule of the specification that produced it.
+//! - §29.1(2): what a diagnostic is made of, and how its code leads to the
+//!   rule.
 //! - Level-3 brief: a code is three upper-case ASCII letters and four digits;
 //!   its rule is an id of `spec/rules.json`, whose identifiers have the forms
 //!   `R-<section>-<n>` (with a letter for nested items), `R-<section>-T<t>-<r>`,

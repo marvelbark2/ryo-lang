@@ -27,9 +27,7 @@ impl Related {
 
 /// One finding of a check: the one shape every tool produces and consumes.
 ///
-/// **Contents.** §29.1(2) requires a stable code, a severity (error or
-/// warning), a primary source range and a message; plan ch. 4.3 adds related
-/// ranges and optional edits. Accordingly a diagnostic holds:
+/// **Contents**, by §29.1(2) and plan ch. 4.3. A diagnostic holds:
 ///
 /// - a [`Code`], which names the rule of the specification behind the
 ///   diagnostic ([`Diagnostic::rule`]) and fixes its [`Severity`], so the

@@ -124,10 +124,9 @@ enum Landing {
 /// The lines of one text and the non-ASCII characters on them, for
 /// converting between offsets and [`Position`]s in any [`Encoding`].
 ///
-/// **Line terminators.** A line ends at U+000A, or at U+000D U+000A taken as
-/// one terminator (§2.1(2)). A lone U+000D does not end a line: §2.1(2) makes
-/// it a compile error, which the lexer reports, and until it is fixed it
-/// counts as an ordinary character of its line. (Editors count a lone
+/// **Line terminators** (§2.1(2)) are LF and CR LF, the pair counting once. A
+/// CR alone is none: the lexer reports it as an error, and until it is fixed
+/// it counts as an ordinary character of its line. (Editors count a lone
 /// U+000D as a line break, so on such a file the editor's line numbers past
 /// it differ from ours; the file is rejected anyway.) A text with *n*
 /// terminators has *n* + 1 lines, the last possibly empty.
