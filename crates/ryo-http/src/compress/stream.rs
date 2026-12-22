@@ -10,8 +10,8 @@ use super::encoder::{After, EncodeError, Encoder, gather};
 use crate::api::{BodyStream, ChunkStream, StreamError};
 use crate::body::Turn;
 
-/// The most input coded in one poll, and between two times the worker thread
-/// is given back.
+/// The most input coded in one poll, and the work of coding after which the
+/// worker thread is given back, in bytes (see [`Turn`]).
 pub(super) const SLICE: usize = 32 * 1024;
 
 /// Where the uncoded bytes come from.
@@ -56,11 +56,7 @@ impl Coded {
         };
         let mut after = After::Flush;
         if self.rest.is_empty() {
-            let next = source.poll_chunk(cx);
-            if next.is_pending() {
-                self.turn.reset();
-            }
-            match ready!(next) {
+            match ready!(source.poll_chunk(cx)) {
                 Some(Ok(chunk)) => self.rest = chunk,
                 Some(Err(e)) => {
                     // Everything before it has gone out; the coded body is
@@ -72,7 +68,7 @@ impl Coded {
             }
         }
         let piece = self.rest.split_to(self.rest.len().min(SLICE));
-        self.turn.work(piece.len());
+        self.turn.chunk(piece.len());
         let coding = self.coding;
         let encoder = &mut self.encoder;
         let coded = gather(|out| started(encoder, coding)?.write(&piece, after, out));
@@ -108,7 +104,7 @@ impl Coded {
             }
             Ok(())
         });
-        self.turn.work(SLICE - room);
+        self.turn.chunk(SLICE - room);
         if after == After::Finish || coded.is_err() {
             self.end();
         }
@@ -137,14 +133,16 @@ fn failed(EncodeError: EncodeError) -> StreamError {
 
 impl ChunkStream for Coded {
     fn poll_chunk(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, StreamError>>> {
-        match &self.source {
-            Source::Ended => Poll::Ready(None),
-            _ if self.turn.spent() => {
-                self.turn.yield_now(cx);
-                Poll::Pending
-            }
-            Source::Stream(_) => self.poll_stream(cx),
-            Source::Slices(_) => Poll::Ready(self.next_slices()),
+        let waits = match &self.source {
+            Source::Ended => return Poll::Ready(None),
+            Source::Stream(_) => true,
+            Source::Slices(_) => false,
+        };
+        ready!(self.turn.poll_work(cx));
+        if waits {
+            self.poll_stream(cx)
+        } else {
+            Poll::Ready(self.next_slices())
         }
     }
 }
@@ -158,5 +156,32 @@ impl ChunkStream for Unsent {
         Poll::Ready(Some(Err(StreamError::new(
             "the body of an answer to HEAD is not sent",
         ))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::Waker;
+
+    #[test]
+    fn the_last_piece_lets_go_of_the_encoder() {
+        let long = Bytes::from(vec![b'x'; 2 * SLICE]);
+        for coding in Coding::ALL {
+            let source = Source::Slices(vec![long.clone(), long.clone()].into_iter());
+            let mut coded = Coded::new(coding, source);
+            assert!(coded.encoder.is_none(), "made when it is needed");
+            let mut cx = Context::from_waker(Waker::noop());
+            let mut pieces = 0;
+            while !matches!(coded.source, Source::Ended) {
+                if let Poll::Ready(piece) = coded.poll_chunk(&mut cx) {
+                    piece.unwrap().unwrap();
+                    pieces += 1;
+                }
+            }
+            // The client may take long over the last piece.
+            assert_eq!(pieces, 4);
+            assert!(coded.encoder.is_none() && coded.rest.is_empty());
+        }
     }
 }

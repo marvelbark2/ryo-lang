@@ -16,7 +16,7 @@ use proptest::prelude::*;
 use ryo_http::api::memory::{MemoryRequest, MemoryTransport};
 use ryo_http::api::{
     BodyStream, FileRange, Handler, HeaderField, Headers, Method, Refusal, Request, Response,
-    ResponseBody, SendOutcome, Sending, Upgrade, UpgradeProtocol,
+    ResponseBody, SendOutcome, Sending, Upgrade, UpgradeProtocol, Vectored,
 };
 use ryo_http::compress::{AcceptEncoding, Coding, MIN_LENGTH, compress};
 
@@ -188,6 +188,10 @@ proptest! {
 
 /// `compress` must change nothing.
 fn left_alone(what: &str, response: Response) {
+    left_alone_for(Method::Get, what, response);
+}
+
+fn left_alone_for(method: Method, what: &str, response: Response) {
     let before = (
         response.status(),
         fields(&response),
@@ -197,7 +201,7 @@ fn left_alone(what: &str, response: Response) {
         ResponseBody::Full(b) => Some(b.as_ptr()),
         _ => None,
     };
-    let after = compress(response, Method::Get, all());
+    let after = compress(response, method, all());
     let body_after = match after.body() {
         ResponseBody::Full(b) => Some(b.as_ptr()),
         _ => None,
@@ -383,6 +387,69 @@ fn an_accepted_upgrade_is_left_alone() {
     assert!(offer.answers(accepted));
 }
 
+/// What a condition changes in a response: its status, its fields, its body.
+type Given = (u16, Vec<(&'static str, &'static str)>, fn() -> ResponseBody);
+type Reason = (&'static str, fn(&mut Given));
+
+#[test]
+fn every_two_reasons_leave_it_alone_too_and_head_as_get() {
+    fn media(given: &mut Given, value: &'static str) {
+        given.1.retain(|(name, _)| *name != "content-type");
+        given.1.push(("content-type", value));
+    }
+    let reasons: [Reason; 14] = [
+        ("small", |g| {
+            g.2 = || ResponseBody::Full(Bytes::from(json(MIN_LENGTH as usize - 1)));
+        }),
+        ("empty", |g| g.2 = || ResponseBody::Empty),
+        ("image", |g| media(g, "image/png")),
+        ("unknown type", |g| media(g, "application/x-unheard-of")),
+        ("event stream", |g| {
+            media(g, "Text/Event-Stream; charset=utf-8")
+        }),
+        ("no type", |g| {
+            g.1.retain(|(name, _)| *name != "content-type")
+        }),
+        ("two types", |g| {
+            g.1.extend([("content-type", "text/html"); 2])
+        }),
+        ("coded", |g| g.1.push(("content-encoding", "br"))),
+        ("no-transform", |g| {
+            g.1.push(("cache-control", "public, No-Transform"))
+        }),
+        ("content-digest", |g| {
+            g.1.push(("content-digest", "sha-256=:AA==:"))
+        }),
+        ("repr-digest", |g| {
+            g.1.push(("repr-digest", "sha-256=:AA==:"))
+        }),
+        ("digest", |g| g.1.push(("digest", "sha-256=AA=="))),
+        ("content-md5", |g| g.1.push(("content-md5", "AA=="))),
+        ("partial", |g| g.0 = 206),
+    ];
+    // Without a reason it is coded, or the rest would prove nothing.
+    let given = || -> Given { (200, vec![("content-type", "text/html")], text_body) };
+    let plain = given();
+    let coded = compress(response(plain.0, &plain.1, plain.2()), Method::Get, all());
+    assert!(field(&coded, "content-encoding").is_some());
+
+    for (i, (first, apply_first)) in reasons.iter().enumerate() {
+        for (second, apply_second) in &reasons[i..] {
+            for method in [Method::Get, Method::Head] {
+                let mut given = given();
+                given.1.push(("etag", "\"v1\""));
+                apply_first(&mut given);
+                apply_second(&mut given);
+                left_alone_for(
+                    method,
+                    &format!("{first} and {second}, {method:?}"),
+                    response(given.0, &given.1, given.2()),
+                );
+            }
+        }
+    }
+}
+
 // The fields of the others
 
 /// A page of 4 KiB with these fields besides its media type.
@@ -498,6 +565,30 @@ fn a_304_has_the_vary_and_the_tag_of_its_200() {
             assert!(matches!(not_modified.body(), ResponseBody::Empty));
         }
     }
+    // Whatever form its empty body has.
+    for body in [
+        ResponseBody::Full(Bytes::new()),
+        ResponseBody::Vectored(Vectored::new()),
+        ResponseBody::Stream(BodyStream::with_length(ListStream::new(vec![]), 0)),
+    ] {
+        let what = format!("{body:?}");
+        let r = compress(
+            response(304, &[("etag", "\"v1\"")], body),
+            Method::Get,
+            all(),
+        );
+        assert_eq!(field(&r, "etag").as_deref(), Some("W/\"v1\""), "{what}");
+        assert_eq!(field(&r, "vary").as_deref(), Some("Accept-Encoding"));
+        assert_eq!(field(&r, "content-encoding"), None);
+        assert_eq!(r.body().len(), Some(0));
+    }
+    // A file is left alone, and so is the 304 that holds an empty range of it.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let nothing = FileRange::new(std::fs::File::open(path).unwrap(), 0, 0).unwrap();
+    left_alone(
+        "304 of a file",
+        response(304, &[("etag", "\"v1\"")], ResponseBody::File(nothing)),
+    );
     // The 200 of an image is left alone, and so is its 304.
     left_alone(
         "304 of an image",

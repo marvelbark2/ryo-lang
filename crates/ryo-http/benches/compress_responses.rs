@@ -1,6 +1,7 @@
 //! Compressing a 16 KiB JSON response, a 64 KiB HTML response and a 1 MiB
-//! stream with each coding, at the level the crate uses. Prints the size of
-//! each result, and the longest poll of the stream. Run with
+//! stream with each coding, at the level the crate uses, and the texts that
+//! take the encoders longest. Prints the size of each result, and the longest
+//! poll of each stream. Run with
 //! `cargo bench -p ryo-http --bench compress_responses`.
 
 use std::fmt::Write;
@@ -219,6 +220,19 @@ fn html(len: usize) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// A text whose repeats are too short to pay: the bytes of `fixed`, which
+/// never change, before each byte drawn from `alphabet`.
+fn hostile(len: usize, fixed: &[u8], alphabet: &[u8]) -> Vec<u8> {
+    let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
+    let mut out = Vec::with_capacity(len + fixed.len());
+    while out.len() < len {
+        out.extend_from_slice(fixed);
+        out.push(alphabet[dice.below(alphabet.len())]);
+    }
+    out.truncate(len);
+    out
+}
+
 /// A body in chunks of 16 KiB.
 struct Chunks(Bytes);
 
@@ -312,6 +326,32 @@ fn benches(c: &mut Criterion) {
         }
     }
     group.finish();
+
+    let any: Vec<u8> = (0..=u8::MAX).collect();
+    for (name, fixed, alphabet) in [
+        ("hex", &b""[..], &b"0123456789abcdef"[..]),
+        ("four_letters", b"", b"ACGT"),
+        ("one_byte_in_four", b"abc", &any),
+    ] {
+        let short = Bytes::from(hostile(64 * 1024, fixed, alphabet));
+        let long = Bytes::from(hostile(1 << 20, fixed, alphabet));
+        let mut group = c.benchmark_group(format!("{name}_64_kib"));
+        group.throughput(Throughput::Bytes(short.len() as u64));
+        group.sample_size(20);
+        group.warm_up_time(Duration::from_millis(500));
+        group.measurement_time(Duration::from_secs(1));
+        for coding in Coding::ALL {
+            let coded = || response("text/plain", ResponseBody::Full(long.clone()), coding);
+            let longest = (0..10).map(|_| drain(coded().into_parts().1).1).min();
+            println!(
+                "{name}_1_mib {coding}: longest poll {:?}",
+                longest.expect("ten runs")
+            );
+            let coded = || response("text/plain", ResponseBody::Full(short.clone()), coding);
+            group.bench_function(coding.token(), |b| b.iter(coded));
+        }
+        group.finish();
+    }
 }
 
 criterion_group!(compressing, benches);

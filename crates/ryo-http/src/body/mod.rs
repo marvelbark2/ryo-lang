@@ -46,10 +46,13 @@
 //!   without a copy. From the second chunk on, each chunk is copied once into
 //!   one buffer and released, so a body sent a byte at a time does not hold a
 //!   driver's read buffer for every byte. The buffer's capacity is never more
-//!   than twice the bytes received, and three times while it moves to a
-//!   larger one; a finished body takes its own length.
-//! - **A body kept as one chunk** keeps the buffer that chunk is a slice of:
-//!   at most one read buffer of the HTTP/1.1 driver, or one `DATA` frame.
+//!   than twice the bytes received. While it moves to a larger one, both and
+//!   the chunk in hand are held, together less than three and a half times
+//!   the bytes received; a finished body takes its own length.
+//! - **A body kept as one chunk** keeps the buffer that chunk is a slice of.
+//!   With either driver that is a read buffer of the connection, not the
+//!   chunk's own bytes: a body of 10 bytes was measured to hold 8 KiB, and
+//!   16 KiB behind a long head.
 //! - **Streaming** holds one chunk at a time, the reader's.
 //! - **A pipe** holds its bound, or one chunk when a chunk is larger than the
 //!   bound. Each chunk is charged 64 bytes on top of its length, so many tiny
@@ -58,8 +61,14 @@
 //! # One turn of the worker
 //!
 //! A worker thread serves many connections. Collecting gives the thread back
-//! after 256 KiB when the chunks keep coming without a pause, so a fast
-//! client cannot hold it for the length of its upload.
+//! after the chunk that brings the work to 256 KiB, so a fast client cannot
+//! hold it for the length of its upload. Each chunk counts for 256 bytes more
+//! than it has, because taking one costs time whatever its length: a body in
+//! chunks of one byte gives the thread back after about a thousand of them.
+//! The work goes on once the runtime has gone round its other tasks and its
+//! sockets. Being polled again before that is not enough: the HTTP/2 driver
+//! runs a connection and its streams as one task, which wakes itself while it
+//! writes.
 //!
 //! # Decisions, and the alternatives rejected
 //!
@@ -87,8 +96,9 @@
 //!    cannot tell a producer that finished from one that was dropped.
 //!
 //! Allocations: none for a body of one chunk; for others, one buffer that
-//! grows. A pipe makes two when it is created and one queue that grows to its
-//! deepest use; sending a chunk moves it.
+//! grows. Giving the thread back makes a small one the first time, after
+//! 256 KiB. A pipe makes two when it is created and one queue that grows to
+//! its deepest use; sending a chunk moves it.
 
 mod collect;
 mod incoming;

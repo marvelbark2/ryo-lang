@@ -4,14 +4,15 @@ use std::fmt;
 use std::future::Future;
 use std::mem;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use bytes::Bytes;
 
 use super::turn::Turn;
 use crate::api::{Body, BodyError};
 
-/// Bytes collected before the worker thread is given back.
+/// The work of collecting after which the worker thread is given back, in
+/// bytes (see [`Turn`]).
 const TURN: usize = 256 * 1024;
 
 /// A request body kept whole, exactly as received.
@@ -161,26 +162,19 @@ impl Future for Collect {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = &mut *self;
         loop {
-            if this.turn.spent() {
-                this.turn.yield_now(cx);
-                return Poll::Pending;
-            }
-            match this.body.poll_chunk(cx) {
-                Poll::Pending => {
-                    this.turn.reset();
-                    return Poll::Pending;
-                }
-                Poll::Ready(Some(Ok(chunk))) => {
-                    this.turn.work(chunk.len());
+            ready!(this.turn.poll_work(cx));
+            match ready!(this.body.poll_chunk(cx)) {
+                Some(Ok(chunk)) => {
+                    this.turn.chunk(chunk.len());
                     let limit = this.body.current_limit().unwrap_or(u64::MAX);
                     let most = this.body.declared_length().unwrap_or(limit).min(limit);
                     this.gathered.push(chunk, most);
                 }
-                Poll::Ready(Some(Err(e))) => {
+                Some(Err(e)) => {
                     this.gathered = Gathered::Nothing;
                     return Poll::Ready(Err(e));
                 }
-                Poll::Ready(None) => {
+                None => {
                     let bytes = mem::replace(&mut this.gathered, Gathered::Nothing).finish();
                     return Poll::Ready(Ok(Kept { bytes }));
                 }
@@ -202,19 +196,36 @@ impl fmt::Debug for Collect {
 mod tests {
     use super::*;
 
-    /// Pushes `n` chunks of `size` bytes and checks the capacity after each.
+    /// Pushes `n` chunks of `size` bytes and checks what is held after each.
     fn grow(n: usize, size: usize, most: u64) -> Gathered {
+        gather(std::iter::repeat_n(size, n), most)
+    }
+
+    /// Pushes a chunk of each size. Checks the buffer's capacity after each,
+    /// and what was held at the worst moment of it: the old buffer, the new
+    /// one and the chunk.
+    fn gather(sizes: impl IntoIterator<Item = usize>, most: u64) -> Gathered {
         let mut g = Gathered::Nothing;
         let mut received = 0;
-        for i in 0..n {
-            g.push(Bytes::from(vec![i as u8; size]), most);
+        let held = |g: &Gathered| match g {
+            Gathered::Many(v) => v.capacity(),
+            one => one.len(),
+        };
+        for size in sizes {
+            let before = held(&g);
+            g.push(Bytes::from(vec![b'x'; size]), most);
             received += size;
             assert_eq!(g.len(), received);
-            if let Gathered::Many(v) = &g {
+            let after = held(&g);
+            assert!(
+                after <= 2 * received,
+                "{after} bytes of capacity for {received} received"
+            );
+            if after != before {
+                let worst = before + after + size;
                 assert!(
-                    v.capacity() <= 2 * received,
-                    "{} bytes of capacity for {received} received",
-                    v.capacity()
+                    2 * worst <= 7 * received,
+                    "{worst} bytes held for {received} received"
                 );
             }
         }
@@ -227,6 +238,16 @@ mod tests {
             grow(200, size, u64::MAX);
             grow(200, size, (200 * size) as u64);
         }
+    }
+
+    #[test]
+    fn chunks_of_growing_sizes_stay_within_the_factor_too() {
+        // Each chunk a little longer than all before it: every one of them
+        // moves the buffer, the case with the most held at once.
+        gather((0..20).map(|n| 1 << n), u64::MAX);
+        gather([1000, 1001, 2002, 4004, 8008], u64::MAX);
+        gather([3121, 2030, 3242, 2266, 10_770], u64::MAX);
+        gather([1, 1 << 20], u64::MAX);
     }
 
     #[test]
@@ -267,12 +288,13 @@ mod tests {
 
     #[test]
     fn a_finished_body_takes_its_own_length() {
-        let Gathered::Many(mut v) = grow(3, 1000, u64::MAX) else {
+        let g = grow(3, 1000, u64::MAX);
+        let Gathered::Many(v) = &g else {
             panic!("more than one chunk")
         };
         assert!(v.capacity() > v.len());
-        v.shrink_to_fit();
-        assert_eq!(grow(3, 1000, u64::MAX).finish(), v);
+        let kept = g.finish().try_into_mut().expect("the only handle");
+        assert_eq!((kept.len(), kept.capacity()), (3000, 3000));
     }
 
     #[test]

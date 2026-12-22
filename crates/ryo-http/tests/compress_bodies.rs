@@ -362,6 +362,32 @@ fn a_producer_of_small_items_that_never_waits_lets_go_of_the_thread() {
     }
 }
 
+#[test]
+fn a_producer_of_tiny_items_lets_go_of_the_thread_as_soon() {
+    // Every item is flushed, which costs far more than its one byte.
+    for coding in Coding::ALL {
+        let (items, seen) = Items::new((0..2000).map(|_| Ok(Bytes::from_static(b"x"))), true);
+        let mut stream = coded_stream(items, coding);
+        let (flag, waker) = Flag::new();
+        let mut cx = Context::from_waker(&waker);
+        let (mut last, mut pauses) = (0, 0);
+        loop {
+            match stream.poll_chunk(&mut cx) {
+                Poll::Pending => {
+                    assert!(flag.take());
+                    let items = seen.polls.get() - last;
+                    assert!(items <= 130, "{coding}: {items} items without a pause");
+                    last = seen.polls.get();
+                    pauses += 1;
+                }
+                Poll::Ready(Some(chunk)) => drop(chunk.unwrap()),
+                Poll::Ready(None) => break,
+            }
+        }
+        assert!(pauses >= 15, "{coding}: {pauses} pauses");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 

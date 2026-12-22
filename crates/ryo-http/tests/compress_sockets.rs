@@ -10,16 +10,21 @@ mod net;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
 use codings::{Decoder, Noise, decode, json, response};
 use net::{BOTH, Client, CutShort, Head, Proto, Upload, run, serve, settled, text};
-use ryo_http::api::{BodyStream, Handler, Refusal, Request, Response, ResponseBody, Status};
+use ryo_http::api::{
+    BodyStream, ChunkStream, Handler, Refusal, Request, Response, ResponseBody, Status, StreamError,
+};
 use ryo_http::body::{PipeWriter, pipe};
 use ryo_http::compress::{AcceptEncoding, Coding, compress};
 
 const CHUNK: usize = 16 * 1024;
+/// The chunks of `/counted` and `/piped`.
+const COUNTED: usize = 256;
 
 #[derive(Default)]
 struct App {
@@ -28,6 +33,33 @@ struct App {
     /// Bytes the producer of `/endless` got rid of.
     produced: Cell<u64>,
     told: Cell<bool>,
+    /// Bytes `/counted` and `/piped` were asked for since another task ran,
+    /// and the most there were.
+    since: Cell<usize>,
+    most: Cell<usize>,
+}
+
+impl App {
+    /// The next chunk of a body that compresses well: no flow control window
+    /// is ever in its way.
+    fn count_chunk(&self) -> Bytes {
+        self.since.set(self.since.get() + CHUNK);
+        self.most.set(self.most.get().max(self.since.get()));
+        Bytes::from(vec![b'x'; CHUNK])
+    }
+}
+
+/// So many chunks, always ready.
+struct Counted(Rc<App>, usize);
+
+impl ChunkStream for Counted {
+    fn poll_chunk(&mut self, _: &mut Context<'_>) -> Poll<Option<Result<Bytes, StreamError>>> {
+        let Some(left) = self.1.checked_sub(1) else {
+            return Poll::Ready(None);
+        };
+        self.1 = left;
+        Poll::Ready(Some(Ok(self.0.count_chunk())))
+    }
 }
 
 struct Shared(Rc<App>);
@@ -59,6 +91,20 @@ impl Handler for Shared {
                         app.produced.set(app.produced.get() + CHUNK as u64);
                     }
                     app.told.set(true);
+                });
+                ("text/plain", ResponseBody::Stream(BodyStream::new(reader)))
+            }
+            "/counted" => {
+                let body = BodyStream::new(Counted(app, COUNTED));
+                ("text/plain", ResponseBody::Stream(body))
+            }
+            "/piped" => {
+                let (mut writer, reader) = pipe(0);
+                tokio::task::spawn_local(async move {
+                    for _ in 0..COUNTED {
+                        writer.send(app.count_chunk()).await.unwrap();
+                    }
+                    writer.finish();
                 });
                 ("text/plain", ResponseBody::Stream(BodyStream::new(reader)))
             }
@@ -192,6 +238,35 @@ fn a_producer_that_fails_ends_the_response_abruptly() {
             decoder.feed(&first);
             assert_eq!(decoder.decoded(), b"{}\n");
         });
+    }
+}
+
+#[test]
+fn other_tasks_of_the_worker_run_while_a_long_response_is_coded() {
+    for proto in BOTH {
+        for path in ["/counted", "/piped"] {
+            for coding in Coding::ALL {
+                run(async {
+                    let (app, addr) = start(proto);
+                    let other = app.clone();
+                    tokio::task::spawn_local(async move {
+                        loop {
+                            tokio::task::yield_now().await;
+                            other.since.set(0);
+                        }
+                    });
+                    let mut client = Client::get(proto, addr, path, Some(coding.token())).await;
+                    assert_eq!(client.head().await.status, 200);
+                    let body = client.rest().await.unwrap();
+                    let original = vec![b'x'; COUNTED * CHUNK];
+                    assert!(decode(coding, &body) == Some(original));
+                    // A turn is two chunks. Another task may run just before
+                    // one and just after the next; a producer is one ahead.
+                    let most = app.most.get();
+                    assert!(most <= 6 * CHUNK, "{proto:?} {path} {coding}: {most} bytes");
+                });
+            }
+        }
     }
 }
 

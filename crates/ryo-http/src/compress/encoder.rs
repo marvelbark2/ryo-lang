@@ -225,9 +225,9 @@ fn write_brotli(
 }
 
 /// What one worker keeps between bodies: the state of the two encoders that
-/// can start again without allocating (at most 0.7 MiB and 0.4 MiB, made at
-/// first use), and the buffer output is gathered in before it is copied out
-/// at its exact size.
+/// can start again without allocating (zstd's grows with the longest body it
+/// coded, to 0.9 MiB; gzip's is 0.4 MiB; each made at first use), and the
+/// buffer output is gathered in before it is copied out at its exact size.
 #[derive(Default)]
 struct Reused {
     zstd: Option<CCtx<'static>>,

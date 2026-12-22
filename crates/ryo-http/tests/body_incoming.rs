@@ -309,6 +309,84 @@ fn a_source_that_never_pauses_does_not_keep_the_thread() {
 }
 
 #[test]
+fn a_source_of_tiny_chunks_does_not_keep_the_thread_either() {
+    // 256 Ki chunks of a byte are as many bytes as four chunks of 64 KiB, and
+    // a hundred times the work.
+    let (source, polls, _) = Traced::new(1 << 18, 1);
+    let incoming = Incoming::admit(Body::from_source(None, source), u64::MAX).unwrap();
+    let mut collecting = pin!(incoming.collect());
+    let (flag, waker) = Flag::new();
+    let (mut last, mut turns) = (0, 0);
+    loop {
+        let poll = collecting.as_mut().poll(&mut Context::from_waker(&waker));
+        assert!(poll.is_pending(), "the source never ends");
+        let read = polls.get() - last;
+        assert!(read <= 1100, "{read} chunks of one byte in one poll");
+        last = polls.get();
+        if !flag.take() {
+            break;
+        }
+        turns += 1;
+    }
+    assert_eq!(collecting.received(), 1 << 18);
+    assert!(turns >= 230, "{turns} turns");
+}
+
+/// Yields a chunk of 200 KiB at every other poll, and waits at the others.
+struct Pauses(bool);
+
+impl BodySource for Pauses {
+    fn poll_chunk(&mut self, _: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyError>>> {
+        self.0 = !self.0;
+        if self.0 {
+            Poll::Ready(Some(Ok(Bytes::from(vec![b'x'; 200 * 1024]))))
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+#[test]
+fn a_source_that_pauses_uses_up_the_turn_all_the_same() {
+    // A producer on the same thread, woken by each wait, has more at once.
+    let incoming = Incoming::admit(Body::from_source(None, Pauses(false)), u64::MAX).unwrap();
+    let mut collecting = pin!(incoming.collect());
+    let (flag, waker) = Flag::new();
+    let mut turns = 0;
+    for _ in 0..12 {
+        let poll = collecting.as_mut().poll(&mut Context::from_waker(&waker));
+        assert!(poll.is_pending());
+        turns += usize::from(flag.take());
+    }
+    assert!(turns >= 3, "{turns} turns");
+}
+
+#[test]
+fn a_turn_ends_only_when_the_runtime_went_round() {
+    // The HTTP/2 driver polls a stream again whenever its connection moves.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (source, polls, _) = Traced::new(1 << 10, 16 * 1024);
+        let incoming = Incoming::admit(Body::from_source(None, source), u64::MAX).unwrap();
+        let mut collecting = pin!(incoming.collect());
+        let (_, waker) = Flag::new();
+        let mut last = 0;
+        for _ in 0..4 {
+            for _ in 0..20 {
+                let poll = collecting.as_mut().poll(&mut Context::from_waker(&waker));
+                assert!(poll.is_pending());
+            }
+            let read = polls.get() - last;
+            assert!((1..=16).contains(&read), "{read} chunks of 16 KiB");
+            last = polls.get();
+            tokio::task::yield_now().await;
+        }
+    });
+}
+
+#[test]
 fn debug_output_does_not_show_the_body() {
     let kept = collect(Body::full(Bytes::from_static(b"password=hunter2")), 100).unwrap();
     assert_eq!(format!("{kept:?}"), "Kept { len: 16 }");
