@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a lambda after the arrow of a handler is the value of the handler"
+rules = ["R-3.10-T1-1", "R-3.10-T1-2", "G-handler"]
+
+[expect]
+tests = "pass"

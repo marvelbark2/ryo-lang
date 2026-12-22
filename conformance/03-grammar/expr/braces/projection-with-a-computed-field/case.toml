@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an entry of a projection may compute its value from the whole"
+rules = ["R-3.9-1g", "G-proj_entry"]
+
+[expect]
+tests = "pass"

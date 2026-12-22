@@ -1,0 +1,7 @@
+kind = "accept"
+title = "in a block inside a component the word state is a name"
+rules = ["R-2.5-P2", "G-assign_stmt"]
+issues = ["SFI-159"]
+
+[expect]
+tests = "pass"

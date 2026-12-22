@@ -1,0 +1,7 @@
+# The mistake is at 7:39: the double question mark.
+kind = "reject"
+title = "a catch with arms is no operand of a double question mark"
+rules = ["R-3.10-T1-2", "G-catch_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

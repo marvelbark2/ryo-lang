@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the plus.
+kind = "reject"
+title = "a pattern does not compute"
+rules = ["G-pat_literal", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

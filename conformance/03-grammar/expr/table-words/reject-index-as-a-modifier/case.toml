@@ -1,0 +1,8 @@
+# The mistake is at 2:14: the word after the type.
+kind = "reject"
+title = "the word index is no modifier of a column"
+rules = ["R-3.9-9", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

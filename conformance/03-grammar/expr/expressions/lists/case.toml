@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a list may be empty and may end with a comma"
+rules = ["G-list_lit"]
+
+[expect]
+tests = "pass"

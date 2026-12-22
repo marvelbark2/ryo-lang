@@ -1,0 +1,7 @@
+# The mistake is at 2:9: the first brace, where the subject is missing.
+kind = "reject"
+title = "the subject of a match does not begin with a brace"
+rules = ["R-3.9-3", "G-match_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

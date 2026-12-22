@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a throw may be the right side of a double question mark"
+rules = ["R-3.10-T1-3", "R-3.10-T1-10", "G-unary"]
+
+[expect]
+tests = "pass"

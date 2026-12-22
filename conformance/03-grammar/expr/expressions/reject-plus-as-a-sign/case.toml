@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the plus.
+kind = "reject"
+title = "a plus is no prefix operator"
+rules = ["G-unary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

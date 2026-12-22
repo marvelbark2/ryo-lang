@@ -1,0 +1,10 @@
+fn half(n: int) -> int {
+  require n % 2 == 0
+    else Conflict()
+  n.div(2)
+}
+
+test "the condition and its error on two lines" {
+  expect_eq(half(8), 4)
+  expect_throws(Conflict) { half(7) }
+}

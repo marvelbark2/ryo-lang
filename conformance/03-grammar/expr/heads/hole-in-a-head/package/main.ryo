@@ -1,0 +1,5 @@
+test "a string with a hole as the condition" {
+  let n = 3
+  let word = if "n{n}" == "n3" { "same" } else { "other" }
+  expect_eq(word, "same")
+}

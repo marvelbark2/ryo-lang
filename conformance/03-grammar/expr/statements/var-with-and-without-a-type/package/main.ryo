@@ -1,0 +1,7 @@
+test "two variables" {
+  var n = 1
+  var seen: [int] = []
+  n += 1
+  seen.push(n)
+  expect_eq(seen, [2])
+}

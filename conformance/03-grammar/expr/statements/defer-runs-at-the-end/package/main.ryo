@@ -1,0 +1,15 @@
+fn note(n: int) {
+  if n > 2 { throw Conflict() }
+}
+
+fn walk(step: int) -> int {
+  var n = 1
+  defer note(n)
+  n += step
+  n
+}
+
+test "the variable has its last value then" {
+  expect_eq(walk(1), 2)
+  expect_throws(Conflict) { walk(2) }
+}

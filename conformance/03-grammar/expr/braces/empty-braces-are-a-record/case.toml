@@ -1,0 +1,6 @@
+kind = "accept"
+title = "empty braces as a value are a record"
+rules = ["R-3.9-1f", "G-record_lit"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+fn next(n: int) -> int { n + 1 }
+
+test "a sum and a call as indexes" {
+  var xs = [0, 0, 0, 0]
+  let n = 1
+  xs[n + 1] = 5
+  xs[next(2)] = 6
+  xs[[0, 1][0]] = 4
+  expect_eq(xs, [4, 0, 5, 6])
+}

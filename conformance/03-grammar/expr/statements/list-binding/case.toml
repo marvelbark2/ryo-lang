@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a binding in square brackets takes elements out of a list"
+rules = ["G-binding"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn between(a: int, b: int, c: int) -> bool { a < b < c }

@@ -1,0 +1,5 @@
+group "/desk" with { public: true, timeout: 5s } {
+  get "/hours" { "nine to five" }
+}
+
+job sweep() with { retries: 2 } { log.info("sweeping") }

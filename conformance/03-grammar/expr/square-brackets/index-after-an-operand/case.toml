@@ -1,0 +1,6 @@
+kind = "accept"
+title = "names, calls, lists and parentheses can all be indexed"
+rules = ["R-3.9-5", "G-suffix"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+fn half(n: int) -> int? {
+  let h = if n % 2 == 0 { n.div(2) }
+  h
+}
+
+test "a value and none" {
+  expect_eq([half(8) ?? -1, half(7) ?? -1], [4, -1])
+}

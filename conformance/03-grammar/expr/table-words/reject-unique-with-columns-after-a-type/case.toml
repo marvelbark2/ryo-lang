@@ -1,0 +1,8 @@
+# The mistake is at 3:20: the parenthesis.
+kind = "reject"
+title = "after a type the word unique is a modifier and takes no columns"
+rules = ["R-3.9-9", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

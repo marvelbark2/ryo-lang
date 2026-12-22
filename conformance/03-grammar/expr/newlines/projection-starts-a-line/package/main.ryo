@@ -1,0 +1,8 @@
+type Spot { x: int, y: int, note: str }
+
+test "the projection stands below the value" {
+  let s = Spot(x: 1, y: 2, note: "gate")
+  let p = s
+    .{ y, note }
+  expect_eq(p, { y: 2, note: "gate" })
+}

@@ -1,0 +1,9 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "the function that is called has the handler" {
+  let safe: (int) -> int = n => small(n) catch _ => 0
+  expect_eq([safe(50), safe(3)], [0, 3])
+}

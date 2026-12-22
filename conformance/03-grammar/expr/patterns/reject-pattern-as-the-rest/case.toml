@@ -1,0 +1,7 @@
+# The mistake is at 1:48: the inner square bracket.
+kind = "reject"
+title = "after the three dots of a list pattern stands a name or nothing"
+rules = ["G-rest", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

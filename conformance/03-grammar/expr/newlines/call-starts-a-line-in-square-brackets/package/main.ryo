@@ -1,0 +1,7 @@
+fn twice(n: int) -> int { n * 2 }
+
+test "the arguments stand below the name" {
+  let xs = [twice
+    (4), 1]
+  expect_eq(xs, [8, 1])
+}

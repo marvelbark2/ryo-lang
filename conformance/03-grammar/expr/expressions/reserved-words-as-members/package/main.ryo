@@ -1,0 +1,8 @@
+type Span { in: int, it: int, null: int }
+
+test "fields with the names of words" {
+  let s = Span(in: 1, it: 2, null: 3)
+  let t: Span? = s
+  expect_eq([s.in, s.it, s.null], [1, 2, 3])
+  expect_eq(t?.in, 1)
+}

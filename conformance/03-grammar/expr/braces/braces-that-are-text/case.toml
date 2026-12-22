@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a backslash before a brace, a closing brace alone and single quotes make text"
+rules = ["R-3.9-1h"]
+
+[expect]
+tests = "pass"

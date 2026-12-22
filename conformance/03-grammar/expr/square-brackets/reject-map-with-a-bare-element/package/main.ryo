@@ -1,0 +1,1 @@
+fn prices() -> map<str, int> { ["tea": 2, "milk"] }

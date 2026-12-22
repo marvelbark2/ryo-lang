@@ -1,0 +1,5 @@
+fn mix(a: bool, b: bool, c: bool) -> bool { a && b || c }
+
+test "the first operand is false" {
+  expect_eq([mix(false, true, true), mix(false, false, true), mix(true, false, false)], [true, true, false])
+}

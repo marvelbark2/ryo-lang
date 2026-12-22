@@ -1,0 +1,7 @@
+# The mistake is at 2:6: the first brace, where the condition is missing.
+kind = "reject"
+title = "the condition of an if does not begin with a brace"
+rules = ["R-3.9-3", "G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

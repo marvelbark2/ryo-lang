@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an index after the literal of a map looks up a key"
+rules = ["R-3.9-5", "G-map_lit"]
+
+[expect]
+tests = "pass"

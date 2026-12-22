@@ -1,0 +1,7 @@
+# The mistake is at 6:41: the number.
+kind = "reject"
+title = "a value after catch needs a name and an arrow before it"
+rules = ["G-handler", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

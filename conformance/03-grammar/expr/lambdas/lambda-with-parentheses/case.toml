@@ -1,0 +1,6 @@
+kind = "accept"
+title = "parentheses with an arrow after them hold parameters"
+rules = ["R-3.9-4", "G-lambda_head", "G-lambda_param"]
+
+[expect]
+tests = "pass"

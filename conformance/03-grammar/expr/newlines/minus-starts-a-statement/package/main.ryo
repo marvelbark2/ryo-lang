@@ -1,0 +1,8 @@
+fn last_line() -> int {
+  let n = 5
+  -2
+}
+
+test "the last line is a number and no subtraction" {
+  expect_eq(last_line(), -2)
+}

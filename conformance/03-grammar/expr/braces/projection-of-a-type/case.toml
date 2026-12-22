@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces with a dot before them take fields out of a type"
+rules = ["R-3.9-1g", "R-3.9-6"]
+
+[expect]
+tests = "pass"

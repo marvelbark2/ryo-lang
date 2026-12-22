@@ -1,0 +1,7 @@
+# The mistake is at 3:34: the colon, which no statement may hold.
+kind = "reject"
+title = "the braces after a name on its line are never a record"
+rules = ["R-3.9-1d", "G-trailing_block", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

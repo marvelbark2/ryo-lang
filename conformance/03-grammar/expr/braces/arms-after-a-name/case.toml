@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace after the name in a match begins the arms"
+rules = ["R-3.9-1a", "R-3.9-3", "G-match_expr"]
+
+[expect]
+tests = "pass"

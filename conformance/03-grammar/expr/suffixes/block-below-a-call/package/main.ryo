@@ -1,0 +1,11 @@
+fn note(n: int) {
+  if n > 9 { throw Conflict() }
+}
+fn last_line() -> int {
+  note(1)
+  { 5 }
+}
+
+test "the call and the block are two statements" {
+  expect_eq(last_line(), 5)
+}

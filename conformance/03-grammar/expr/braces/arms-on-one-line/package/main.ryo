@@ -1,0 +1,9 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "two arms on one line" {
+  let n = small(50) catch { Conflict => 1, NotFound => 2 }
+  expect_eq(n, 2)
+}

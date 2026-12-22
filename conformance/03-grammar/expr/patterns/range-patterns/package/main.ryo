@@ -1,0 +1,13 @@
+fn band(n: int) -> str {
+  match n {
+    -9..-1 => "below"
+    0..<10 => "one digit"
+    10..99 => "two digits"
+    _ => "far"
+  }
+}
+
+test "ends of the ranges" {
+  expect_eq([band(-9), band(-1), band(0), band(9)], ["below", "below", "one digit", "one digit"])
+  expect_eq([band(10), band(99), band(100)], ["two digits", "two digits", "far"])
+}

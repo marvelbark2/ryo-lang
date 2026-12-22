@@ -1,0 +1,7 @@
+test "two minus signs, and a minus with a plus" {
+  let a = 10
+  let b = 4
+  let c = 3
+  expect_eq([a - b - c, a - b + c], [3, 9])
+  expect_eq("n" + "{a}" + "m", "n10m")
+}

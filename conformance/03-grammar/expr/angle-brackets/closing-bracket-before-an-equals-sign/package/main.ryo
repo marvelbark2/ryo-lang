@@ -1,0 +1,4 @@
+test "no space before the equals sign" {
+  let m: map<str, int>= ["a": 4]
+  expect_eq(m["a"], 4)
+}

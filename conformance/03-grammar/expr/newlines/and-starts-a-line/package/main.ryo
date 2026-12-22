@@ -1,0 +1,10 @@
+fn within(n: int) -> bool {
+  let ok = n > 1
+    && n < 5
+    && n != 3
+  ok
+}
+
+test "three conditions on three lines" {
+  expect_eq([within(2), within(3), within(9)], [true, false, false])
+}

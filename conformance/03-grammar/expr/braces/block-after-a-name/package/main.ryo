@@ -1,0 +1,6 @@
+fn plus_one(f: () -> int) -> int { f() + 1 }
+
+test "a call without parentheses" {
+  let n = plus_one { 4 }
+  expect_eq(n, 5)
+}

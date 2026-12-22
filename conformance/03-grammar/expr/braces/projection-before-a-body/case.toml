@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a header the braces with a dot belong to the type, and the next begin the body"
+rules = ["R-3.9-1g", "R-3.9-1a"]
+
+[expect]
+tests = "pass"

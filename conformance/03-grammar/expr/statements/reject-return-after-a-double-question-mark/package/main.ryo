@@ -1,0 +1,4 @@
+fn sure(n: int?) -> int {
+  let m = n ?? return 0
+  m
+}

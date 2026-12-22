@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an arm after catch may have a block as its value"
+rules = ["R-3.9-1c", "G-arm", "G-block"]
+
+[expect]
+tests = "pass"

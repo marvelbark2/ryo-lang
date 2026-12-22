@@ -1,0 +1,5 @@
+test "operands that end in brackets" {
+  let xs = [1, 5]
+  let y = 3
+  expect_eq([xs[0] <y, xs.len() <y, (y) <xs[1]], [true, true, true])
+}

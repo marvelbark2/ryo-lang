@@ -1,0 +1,5 @@
+fn digits(tens: int, ones: int = 0) -> int { tens * 10 + ones }
+
+test "by position, by label and mixed" {
+  expect_eq([digits(1, 2), digits(ones: 3, tens: 4), digits(5, ones: 6), digits(7,)], [12, 43, 56, 70])
+}

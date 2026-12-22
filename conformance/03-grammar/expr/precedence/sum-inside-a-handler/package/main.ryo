@@ -1,0 +1,10 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "the sum belongs to the handler" {
+  let n = small(3) catch _ => 1 + 1
+  let m = small(50) catch _ => 1 + 1
+  expect_eq([n, m], [3, 2])
+}

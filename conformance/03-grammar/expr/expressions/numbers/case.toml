@@ -1,0 +1,6 @@
+kind = "accept"
+title = "numbers of every kind are operands"
+rules = ["G-literal", "G-primary"]
+
+[expect]
+tests = "pass"

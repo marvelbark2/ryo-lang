@@ -1,0 +1,6 @@
+test "a list of records" {
+  let rs = [1, 2].map(n => { n })
+  let ns = [1, 2].map(n => { n + 1 })
+  expect_eq(rs[1].n, 2)
+  expect_eq(ns[1], 3)
+}

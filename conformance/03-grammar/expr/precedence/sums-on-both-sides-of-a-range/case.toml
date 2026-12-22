@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a loop may run between two computed ends"
+rules = ["R-3.10-T1-7", "R-3.10-T1-8", "G-for_stmt"]
+
+[expect]
+tests = "pass"

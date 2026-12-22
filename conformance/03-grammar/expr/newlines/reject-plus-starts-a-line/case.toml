@@ -1,0 +1,7 @@
+# The mistake is at 3:5: the plus, where a statement starts.
+kind = "reject"
+title = "a plus at the start of a line does not join it to the line above"
+rules = ["R-2.9-3", "R-2.9-4", "G-additive", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

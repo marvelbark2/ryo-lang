@@ -1,0 +1,5 @@
+type Spot { x: int, y: int }
+
+fn row(s: Spot) -> int {
+  if s is { x: 0 } { 100 } else { s.x }
+}

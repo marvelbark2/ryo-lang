@@ -1,0 +1,12 @@
+fn note(n: int) -> [int] {
+  if n > 9 { throw Conflict() }
+  [n, n]
+}
+fn last_line() -> [int] {
+  note(1)
+  [0]
+}
+
+test "the call and the list are two statements" {
+  expect_eq(last_line(), [0])
+}

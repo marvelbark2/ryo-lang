@@ -1,0 +1,4 @@
+fn pick(ready: bool) -> int {
+  if
+    ready { 1 } else { 2 }
+}

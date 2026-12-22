@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a question mark and a dot may be followed by a field or a call"
+rules = ["G-suffix"]
+
+[expect]
+tests = "pass"

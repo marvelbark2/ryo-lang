@@ -1,0 +1,7 @@
+# The mistake is at 1:43: the second pattern.
+kind = "reject"
+title = "arms on one line need commas"
+rules = ["G-match_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

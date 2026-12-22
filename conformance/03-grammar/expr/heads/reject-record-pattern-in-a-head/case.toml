@@ -1,0 +1,8 @@
+# The mistake is at 4:11: the first brace, where the pattern is missing.
+kind = "reject"
+title = "without parentheses a head does not hold a record pattern"
+rules = ["R-3.9-3", "G-alt", "G-program"]
+issues = ["SFI-160"]
+
+[expect]
+rejected_by = ["G-program"]

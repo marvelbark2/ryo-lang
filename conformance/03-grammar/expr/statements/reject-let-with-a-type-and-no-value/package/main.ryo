@@ -1,0 +1,4 @@
+fn one() -> int {
+  let n: int
+  1
+}

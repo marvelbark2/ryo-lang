@@ -1,0 +1,7 @@
+test "the upper end is a sum" {
+  let n = 4
+  expect_eq([n in 1..2 + 3, n in 1..<2 + 2], [true, false])
+  let xs = [10, 20, 30, 40]
+  let i = 0
+  expect_eq(xs[i..i + 2], [10, 20, 30])
+}

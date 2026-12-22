@@ -1,0 +1,5 @@
+test "the block stands below the name" {
+  let ys = ([1, 2].map
+    { it + 5 })
+  expect_eq(ys, [6, 7])
+}

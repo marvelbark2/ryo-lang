@@ -1,0 +1,10 @@
+fn step(up: bool) -> (int) -> int {
+  match up {
+    true => n => n + 1
+    false => n => n - 1
+  }
+}
+
+test "an arm yields a function" {
+  expect_eq([step(true)(5), step(false)(5)], [6, 4])
+}

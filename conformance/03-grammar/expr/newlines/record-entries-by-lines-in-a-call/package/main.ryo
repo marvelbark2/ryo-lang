@@ -1,0 +1,10 @@
+type Spot { x: int, y: int }
+fn sum_up(s: Spot) -> int { s.x + s.y }
+
+test "a record over four lines as an argument" {
+  let n = sum_up({
+    x: 3
+    y: 4
+  })
+  expect_eq(n, 7)
+}

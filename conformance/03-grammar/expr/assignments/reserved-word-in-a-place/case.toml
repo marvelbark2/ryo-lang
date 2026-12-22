@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field of a place may be named by a reserved word"
+rules = ["R-3.9-7", "R-2.5-1", "G-place"]
+
+[expect]
+tests = "pass"

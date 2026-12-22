@@ -1,0 +1,5 @@
+fn either(left: bool?, right: bool) -> bool { left ?? right || true }
+
+test "the left side decides when it is there" {
+  expect_eq([either(false, false), either(null, false), either(true, false)], [false, true, true])
+}

@@ -1,0 +1,7 @@
+# The mistake is at 7:19: the word catch, where the arrow is missing.
+kind = "reject"
+title = "a guard does not hold a catch without parentheses"
+rules = ["G-arm", "G-catch_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

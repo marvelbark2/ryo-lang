@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the reserved word.
+kind = "reject"
+title = "a reserved word is no name for a binding"
+rules = ["G-binding", "R-2.5-1"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

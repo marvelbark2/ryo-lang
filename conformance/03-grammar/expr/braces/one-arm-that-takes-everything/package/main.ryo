@@ -1,0 +1,9 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "the arm binds the error" {
+  let s = small(50) catch { e => e.status }
+  expect_eq(s, 404)
+}

@@ -1,0 +1,8 @@
+test "a sum with a gap in it" {
+  let n = 1 +  // the first part
+
+    // and here comes the second
+
+    2
+  expect_eq(n, 3)
+}

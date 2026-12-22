@@ -1,0 +1,10 @@
+fn last_line(n: int) -> int {
+  let same = n
+  {
+    same + 1
+  }
+}
+
+test "the last lines are a block and no argument" {
+  expect_eq(last_line(4), 5)
+}

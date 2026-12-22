@@ -1,0 +1,11 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn digits(tens: int, ones: int) -> int { tens * 10 + ones }
+
+test "the comma separates arguments" {
+  let n = digits(small(50) catch _ => 1, 2)
+  expect_eq(n, 12)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double bar binds tighter than a double question mark before it"
+rules = ["R-3.10-T1-3", "R-3.10-T1-4", "G-coalesce", "G-or_expr"]
+
+[expect]
+tests = "pass"

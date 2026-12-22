@@ -1,0 +1,2 @@
+enum Side { left, right }
+fn inner(s: Side) -> bool { match s { .in => true, _ => false } }

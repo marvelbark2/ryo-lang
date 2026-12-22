@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a string inside a hole has holes of its own"
+rules = ["R-3.9-1h", "R-2.7-2"]
+
+[expect]
+tests = "pass"

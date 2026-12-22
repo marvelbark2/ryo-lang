@@ -1,0 +1,13 @@
+context open: bool { true }
+
+fn enter() -> int {
+  require open
+  1
+}
+
+test "the context decides" {
+  expect_eq(enter(), 1)
+  expect_throws(Forbidden) {
+    with_context(open: false) { enter() }
+  }
+}

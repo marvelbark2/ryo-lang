@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the first brace, where the sequence is missing.
+kind = "reject"
+title = "the head of a for does not begin with a brace"
+rules = ["R-3.9-3", "R-3.6-P1", "G-head_expr", "G-for_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

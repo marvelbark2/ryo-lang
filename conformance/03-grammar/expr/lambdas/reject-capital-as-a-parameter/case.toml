@@ -1,0 +1,7 @@
+# The mistake is at 2:31: the capitalised name.
+kind = "reject"
+title = "the parameters of a lambda begin with a small letter"
+rules = ["R-3.9-4", "R-2.4-3", "G-lambda_param"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

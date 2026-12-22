@@ -1,0 +1,7 @@
+# The mistake is at 2:26: the comma.
+kind = "reject"
+title = "a comma follows an argument and does not come first"
+rules = ["G-call_args", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

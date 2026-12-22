@@ -1,0 +1,15 @@
+type Line { count: int, tags: [str] }
+
+fn read(ls: [Line]) -> str {
+  match ls {
+    [{ count: 1 | 2, tags: [first, ...] }, ...] => first
+    [_, { tags: [] }] => "second is bare"
+    _ => "other"
+  }
+}
+
+test "a list of records with lists" {
+  expect_eq(read([{ count: 2, tags: ["a", "b"] }]), "a")
+  expect_eq(read([{ count: 9, tags: [] }, { count: 9, tags: [] }]), "second is bare")
+  expect_eq(read([]), "other")
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "below an arm the question mark with a dot and the double question mark still belong to its value"
+rules = ["R-2.9-3", "G-arm"]
+
+[expect]
+tests = "pass"

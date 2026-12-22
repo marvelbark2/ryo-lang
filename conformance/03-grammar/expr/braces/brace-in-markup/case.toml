@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a brace in the text or after the equals sign of markup begins a hole"
+rules = ["R-3.9-1h", "G-markup"]
+
+[expect]
+tests = "pass"

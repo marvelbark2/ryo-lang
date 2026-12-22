@@ -1,0 +1,7 @@
+# The mistake is at 4:14: the brace, which a space separates from its dot.
+kind = "reject"
+title = "the dot and the brace of a projection must touch"
+rules = ["R-3.9-1g", "R-2.8-2", "G-projection"]
+
+[expect]
+rejected_by = ["R-2.8-2"]

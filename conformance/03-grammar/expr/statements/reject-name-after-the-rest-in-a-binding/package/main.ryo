@@ -1,0 +1,4 @@
+fn one(xs: [int]) -> int {
+  let [a, ...rest, b] = xs
+  a + b + rest.len()
+}

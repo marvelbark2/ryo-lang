@@ -1,0 +1,2 @@
+fn same(n: int) -> int { n }
+fn walk() -> int { same(while false { break }) }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the first arrow of an arm is its own and the second begins a lambda"
+rules = ["R-3.9-4", "G-arm", "G-lambda"]
+
+[expect]
+tests = "pass"

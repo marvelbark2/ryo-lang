@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name before the arrow of an arm ends the guard and begins no lambda"
+rules = ["R-3.9-4", "G-arm"]
+
+[expect]
+tests = "pass"

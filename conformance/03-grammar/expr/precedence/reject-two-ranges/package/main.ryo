@@ -1,0 +1,1 @@
+fn inside(n: int) -> bool { n in 1..5..9 }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a colon alone in square brackets is the empty map, and nothing in them is the empty list"
+rules = ["R-3.9-5", "G-map_lit", "G-list_lit"]
+
+[expect]
+tests = "pass"

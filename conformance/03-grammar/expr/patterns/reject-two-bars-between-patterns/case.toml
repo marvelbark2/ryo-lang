@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the double bar.
+kind = "reject"
+title = "a double bar does not separate patterns"
+rules = ["G-pattern", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

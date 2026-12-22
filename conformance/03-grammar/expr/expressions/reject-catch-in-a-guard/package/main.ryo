@@ -1,0 +1,10 @@
+fn ready(n: int) -> bool {
+  if n > 9 { throw NotFound("lamp") }
+  n > 4
+}
+fn pick(n: int) -> int {
+  match n {
+    k if ready(k) catch _ => false => 1
+    _ => 3
+  }
+}

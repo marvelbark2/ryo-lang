@@ -1,0 +1,11 @@
+fn next(n: int) ->
+  int { n + 1 }
+
+test "arrows and a colon at line ends" {
+  let base:
+    int = 4
+  let step: (int) ->
+    int = n =>
+    n + base
+  expect_eq(next(step(1)), 6)
+}

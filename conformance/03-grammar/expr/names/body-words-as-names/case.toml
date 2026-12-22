@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the words of tables are names in statements"
+rules = ["R-2.5-3", "G-binding", "G-primary"]
+
+[expect]
+tests = "pass"

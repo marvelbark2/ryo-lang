@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a sum after the arrow of a handler is computed in the handler"
+rules = ["R-3.10-T1-2", "G-handler"]
+
+[expect]
+tests = "pass"

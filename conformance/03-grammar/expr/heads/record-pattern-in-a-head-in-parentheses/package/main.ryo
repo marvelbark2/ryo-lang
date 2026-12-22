@@ -1,0 +1,9 @@
+type Spot { x: int, y: int }
+
+fn row(s: Spot) -> int {
+  if (s is { x: 0 }) { 100 } else { s.x }
+}
+
+test "a record pattern in a condition" {
+  expect_eq([row({ x: 0, y: 5 }), row({ x: 3, y: 5 })], [100, 3])
+}

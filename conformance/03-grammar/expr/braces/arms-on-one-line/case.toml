@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the braces after catch hold arms, which commas separate"
+rules = ["R-3.9-1c", "G-handler", "G-arm"]
+
+[expect]
+tests = "pass"

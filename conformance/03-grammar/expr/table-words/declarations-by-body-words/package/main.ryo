@@ -1,0 +1,9 @@
+table Slot {
+  shelf: int
+  place: int
+  open: bool = true
+
+  index(shelf, place)
+  unique(place)
+  policy read = it.open
+}

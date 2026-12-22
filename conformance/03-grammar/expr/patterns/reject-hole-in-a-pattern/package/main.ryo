@@ -1,0 +1,1 @@
+fn code(s: str, n: int) -> int { match s { "a{n}" => 1, _ => 2 } }

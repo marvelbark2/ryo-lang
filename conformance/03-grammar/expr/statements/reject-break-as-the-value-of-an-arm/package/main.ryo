@@ -1,0 +1,8 @@
+fn walk(xs: [int]) {
+  for x in xs {
+    match x {
+      1 => break
+      _ => log.info("{x}")
+    }
+  }
+}

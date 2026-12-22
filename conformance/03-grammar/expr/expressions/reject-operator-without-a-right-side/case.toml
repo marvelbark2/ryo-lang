@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the closing parenthesis.
+kind = "reject"
+title = "an operator needs an operand after it"
+rules = ["G-additive", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

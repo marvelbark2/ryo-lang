@@ -1,0 +1,10 @@
+fn digits(tens: int, ones: int) -> int { tens * 10 + ones }
+
+test "two arguments on five lines" {
+  let n = digits(
+    4
+    ,
+    2
+  )
+  expect_eq(n, 42)
+}

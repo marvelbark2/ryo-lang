@@ -1,0 +1,11 @@
+fn word(n: int) -> str {
+  match n {
+    1 => "one", 2 => "two",
+    3 => "three"
+    _ => "many",
+  }
+}
+
+test "four arms on three lines" {
+  expect_eq([word(1), word(2), word(3), word(4)], ["one", "two", "three", "many"])
+}

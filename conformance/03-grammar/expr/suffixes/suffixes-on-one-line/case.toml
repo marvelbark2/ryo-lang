@@ -1,0 +1,6 @@
+kind = "accept"
+title = "arguments, an index and a block follow their operand on its line"
+rules = ["R-3.9-8", "G-postfix", "G-suffix"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+fn pick(first: int, second: int, xs: int) -> bool {
+  first < second > (xs)
+}

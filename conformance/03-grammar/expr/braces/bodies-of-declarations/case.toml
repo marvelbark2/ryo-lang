@@ -1,0 +1,4 @@
+kind = "accept"
+title = "seven kinds of declaration have a body in braces"
+rules = ["R-3.9-1a"]
+needs = ["database"]

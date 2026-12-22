@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name with an arrow after it begins a lambda"
+rules = ["R-3.9-4", "G-lambda", "G-lambda_head"]
+
+[expect]
+tests = "pass"

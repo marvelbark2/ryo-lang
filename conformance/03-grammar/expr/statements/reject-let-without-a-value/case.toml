@@ -1,0 +1,7 @@
+# The mistake is at 2:8: the line end after the name.
+kind = "reject"
+title = "a binding needs a value"
+rules = ["G-let_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

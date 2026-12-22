@@ -1,0 +1,10 @@
+fn maybe(n: int) -> int? {
+  if n > 9 { throw NotFound("maybe") }
+  if n % 2 == 0 { n } else { null }
+}
+
+test "the left side throws" {
+  let n = maybe(50) ?? 1 catch _ => 2
+  let m = maybe(3) ?? 1 catch _ => 2
+  expect_eq([n, m], [2, 1])
+}

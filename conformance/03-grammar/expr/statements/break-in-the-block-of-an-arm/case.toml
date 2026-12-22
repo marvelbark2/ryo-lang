@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in braces an arm may hold a break"
+rules = ["G-statement", "G-arm", "G-block"]
+
+[expect]
+tests = "pass"

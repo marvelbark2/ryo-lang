@@ -1,0 +1,7 @@
+# The mistake is at 2:25: the second brace, where a separator is missing.
+kind = "reject"
+title = "the first brace after the condition of a while begins the body"
+rules = ["R-3.9-3", "G-while_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

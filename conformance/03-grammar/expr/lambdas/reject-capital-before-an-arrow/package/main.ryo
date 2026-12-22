@@ -1,0 +1,4 @@
+type Point { x: int, y: int }
+
+fn call(f: (int) -> int) -> int { f(1) }
+fn one() -> int { call(Point => 1) }

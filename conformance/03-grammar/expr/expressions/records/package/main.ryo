@@ -1,0 +1,12 @@
+test "commas, lines and both" {
+  let b = 2
+  let r = { a: 1, b, }
+  let s = {
+    a: 3
+    b
+    c: { d: 4 },
+    ...{ e: 5 }
+  }
+  expect_eq(r, { a: 1, b: 2 })
+  expect_eq([s.a, s.b, s.c.d, s.e], [3, 2, 4, 5])
+}

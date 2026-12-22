@@ -1,0 +1,7 @@
+# The mistake is at 1:35: the closing brace.
+kind = "reject"
+title = "a match needs an arm"
+rules = ["G-match_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

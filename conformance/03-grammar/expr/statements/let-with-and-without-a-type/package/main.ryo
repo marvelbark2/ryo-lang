@@ -1,0 +1,8 @@
+test "a number and a decimal" {
+  let a = 5
+  let b: decimal = 5
+  let c: int? = null
+  expect_eq(a, 5)
+  expect_eq(b / 2, 2.5)
+  expect_eq(c, null)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an angle bracket at the start of a line joins nothing, and the line stands alone"
+rules = ["R-2.9-4", "R-2.9-P3", "R-3.9-6"]
+
+[expect]
+tests = "pass"

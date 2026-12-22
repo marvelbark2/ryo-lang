@@ -1,0 +1,10 @@
+test "the length of a word that may be missing" {
+  let words = ["three"]
+  let none: [str] = []
+  let a = words.first()
+    ?.len()
+  let b = none.first()
+    ?.len()
+  expect_eq(a, 5)
+  expect_eq(b, null)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a type each closing angle bracket is a token of its own"
+rules = ["R-3.9-6", "R-2.8-1"]
+
+[expect]
+tests = "pass"

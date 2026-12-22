@@ -1,0 +1,11 @@
+fn word(n: int) -> str {
+  match n {
+    1 => ("one"
+      .upper())
+    _ => "many"
+  }
+}
+
+test "a chain in the parentheses of an arm" {
+  expect_eq([word(1), word(2)], ["ONE", "many"])
+}

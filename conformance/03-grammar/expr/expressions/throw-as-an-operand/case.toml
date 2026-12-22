@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a throw stands wherever an operand may stand"
+rules = ["G-unary"]
+
+[expect]
+tests = "pass"

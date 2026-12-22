@@ -1,0 +1,4 @@
+fn walk(xs: [int]) -> int {
+  let n = for x in xs { log.info("{x}") }
+  1
+}

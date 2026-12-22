@@ -1,0 +1,9 @@
+fn ask(f: (int, int) -> int) -> int { f(4, 5) }
+
+test "one and two underscores" {
+  let a = ask { _, b => b }
+  let b = ask { _, _ => 9 }
+  let c = [1, 2].map { _ => 0 }
+  expect_eq([a, b], [5, 9])
+  expect_eq(c, [0, 0])
+}

@@ -1,0 +1,4 @@
+fn five(a: int) -> int {
+  let f: (int) -> int = (b + 1) => 5
+  f(a)
+}

@@ -1,0 +1,1 @@
+fn pick(xs: [int]) -> int { xs[] }

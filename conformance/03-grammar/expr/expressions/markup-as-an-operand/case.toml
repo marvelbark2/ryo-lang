@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element and a fragment are operands"
+rules = ["G-primary", "G-markup"]
+
+[expect]
+tests = "pass"

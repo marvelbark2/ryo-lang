@@ -1,0 +1,11 @@
+fn ready(n: int) -> bool {
+  if n > 9 { throw NotFound("lamp") }
+  n > 4
+}
+fn word(n: int) -> str {
+  if ready(n) catch _ => true { "go" } else { "wait" }
+}
+
+test "the condition has a handler" {
+  expect_eq([word(1), word(5), word(50)], ["wait", "go", "go"])
+}

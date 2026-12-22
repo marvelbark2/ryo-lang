@@ -1,0 +1,3 @@
+type Point { x: int, y: int }
+
+fn row(p: Point) -> bool { match p { { x: 0, ... } => true, _ => false } }

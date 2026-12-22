@@ -1,0 +1,4 @@
+fn first_size() -> int {
+  let r = { "size": 1 }
+  1
+}

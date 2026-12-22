@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces directly after a name are an argument"
+rules = ["R-3.9-1d", "G-trailing_block"]
+
+[expect]
+tests = "pass"

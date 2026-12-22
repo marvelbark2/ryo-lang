@@ -1,0 +1,7 @@
+# The mistake is at 2:31: the reserved word.
+kind = "reject"
+title = "the parameters of a lambda are no reserved words"
+rules = ["R-3.9-4", "R-2.5-1", "G-lambda_param"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

@@ -1,0 +1,4 @@
+test "two names" {
+  let n = [1, 2, 3].fold(10) { sum, x => sum - x }
+  expect_eq(n, 4)
+}

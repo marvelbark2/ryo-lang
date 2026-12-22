@@ -1,0 +1,6 @@
+kind = "accept"
+title = "comments and blank lines after an unfinished line do not end it"
+rules = ["R-2.9-2", "R-2.9-P1"]
+
+[expect]
+tests = "pass"

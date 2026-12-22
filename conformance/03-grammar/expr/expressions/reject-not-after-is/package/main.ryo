@@ -1,0 +1,3 @@
+fn there(n: int?) -> bool {
+  if n is not null { true } else { false }
+}

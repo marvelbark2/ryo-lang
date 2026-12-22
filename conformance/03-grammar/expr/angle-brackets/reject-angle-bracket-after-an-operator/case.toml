@@ -1,0 +1,7 @@
+# The mistake is at 1:33: the angle bracket.
+kind = "reject"
+title = "after an operator an angle bracket must begin markup"
+rules = ["R-3.9-6", "R-2.10-P1"]
+
+[expect]
+rejected_by = ["R-2.10-P1"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the second else.
+kind = "reject"
+title = "an if has one last branch"
+rules = ["G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 4:18: the colon.
+kind = "reject"
+title = "a capitalised name is no label, so its braces are a block"
+rules = ["R-3.9-1f", "G-rec_entry", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+test "types where no function type is expected" {
+  let mixed = (n: int, word: str) => word.repeat(n)
+  let sizes = (xs: [int], m: map<str, int>) => xs.len() + m.len()
+  expect_eq(mixed(2, "ab"), "abab")
+  expect_eq(sizes([1, 2], ["a": 1]), 3)
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:30: the closing parenthesis.
+kind = "reject"
+title = "a dot needs a member"
+rules = ["G-member", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

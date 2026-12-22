@@ -1,0 +1,4 @@
+fn work() { log.info("work") }
+fn start() {
+  parallel work()
+}

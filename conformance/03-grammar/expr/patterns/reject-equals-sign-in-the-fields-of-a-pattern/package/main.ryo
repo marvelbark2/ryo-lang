@@ -1,0 +1,2 @@
+enum Pay { card(last: str), cash }
+fn paid(p: Pay) -> bool { match p { .card(last = "42") => true, _ => false } }

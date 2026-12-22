@@ -1,0 +1,7 @@
+fn edge(n: int) -> bool { n is 1 || n is 5 }
+fn low(n: int) -> bool { n is 1 | 2 }
+
+test "one bar and two bars" {
+  expect_eq([edge(1), edge(2), edge(5)], [true, false, true])
+  expect_eq([low(1), low(2), low(5)], [true, true, false])
+}

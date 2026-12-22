@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the three dots.
+kind = "reject"
+title = "three dots are no element of a list"
+rules = ["G-list_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

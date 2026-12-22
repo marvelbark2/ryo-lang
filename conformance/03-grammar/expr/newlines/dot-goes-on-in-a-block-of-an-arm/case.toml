@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a block inside an arm a dot at the start of a line joins it to the line above again"
+rules = ["R-2.9-3", "G-arm", "G-block"]
+
+[expect]
+tests = "pass"

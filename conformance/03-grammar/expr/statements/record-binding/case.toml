@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a binding in braces takes fields out of a record"
+rules = ["G-binding", "G-bind_field"]
+
+[expect]
+tests = "pass"

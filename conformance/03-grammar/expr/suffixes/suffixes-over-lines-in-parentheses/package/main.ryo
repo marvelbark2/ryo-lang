@@ -1,0 +1,10 @@
+fn rows() -> [[int]] { [[1, 2], [3, 4]] }
+
+test "three suffixes on lines of their own" {
+  let ys = (rows
+    ()
+    [1]
+    .map
+    { it * 2 })
+  expect_eq(ys, [6, 8])
+}

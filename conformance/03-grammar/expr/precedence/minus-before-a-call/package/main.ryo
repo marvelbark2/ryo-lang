@@ -1,0 +1,5 @@
+test "the sign comes last" {
+  let n = 5
+  expect_eq([-n.abs(), (-n).abs()], [-5, 5])
+  expect_eq([-1.max(2), (-1).max(2)], [-2, 2])
+}

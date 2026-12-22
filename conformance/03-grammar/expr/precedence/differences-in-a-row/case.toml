@@ -1,0 +1,6 @@
+kind = "accept"
+title = "plus and minus group from the left"
+rules = ["R-3.10-P1", "R-3.10-T1-8", "G-additive"]
+
+[expect]
+tests = "pass"

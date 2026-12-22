@@ -1,0 +1,10 @@
+type Room { name: str, floor: int, beds: int }
+type Label = Room.{ name, floor }
+
+fn text_of(r: Room.{ name, beds }) -> str { "{r.name} {r.beds}" }
+fn label(l: Label) -> str { "{l.name} {l.floor}" }
+
+test "types with some of the fields" {
+  expect_eq(text_of({ name: "blue", beds: 3 }), "blue 3")
+  expect_eq(label({ name: "red", floor: 1 }), "red 1")
+}

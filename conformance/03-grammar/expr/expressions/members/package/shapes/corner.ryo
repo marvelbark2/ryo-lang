@@ -1,0 +1,2 @@
+pub type Corner { x: int }
+pub fn widen(c: Corner) -> Corner { Corner(x: c.x + 1) }

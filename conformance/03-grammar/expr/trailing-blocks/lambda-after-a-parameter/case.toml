@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after the parameters of a block an arrow belongs to a lambda"
+rules = ["R-3.9-2", "R-3.9-4"]
+
+[expect]
+tests = "pass"

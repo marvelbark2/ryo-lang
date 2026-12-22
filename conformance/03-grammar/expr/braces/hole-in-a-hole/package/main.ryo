@@ -1,0 +1,5 @@
+test "a string in a string" {
+  let n = 3
+  let ok = true
+  expect_eq("[{if ok { "n is {n}" } else { "none" }}]", "[n is 3]")
+}

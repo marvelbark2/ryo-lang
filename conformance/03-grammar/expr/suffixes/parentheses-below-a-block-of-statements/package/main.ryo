@@ -1,0 +1,9 @@
+fn twice(n: int) -> int { n * 2 }
+
+test "a number below a name in a nested block" {
+  let ys = [1].map(x => {
+    let f = twice
+    (x)
+  })
+  expect_eq(ys, [1])
+}

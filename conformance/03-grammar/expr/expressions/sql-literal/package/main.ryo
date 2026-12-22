@@ -1,0 +1,3 @@
+table Slot { shelf: int }
+
+fn full(limit: int) -> Sql { sql"select id from slot where shelf > {limit}" }

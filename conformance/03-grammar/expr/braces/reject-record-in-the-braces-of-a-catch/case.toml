@@ -1,0 +1,7 @@
+# The mistake is at 7:24: the colon, where the arrow of the arm is missing.
+kind = "reject"
+title = "the braces after catch are no record"
+rules = ["R-3.9-1c", "G-handler", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

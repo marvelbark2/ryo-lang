@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a catch handles the whole of the coalescing expression before it"
+rules = ["R-3.10-T1-2", "R-3.10-T1-3", "G-catch_expr"]
+
+[expect]
+tests = "pass"

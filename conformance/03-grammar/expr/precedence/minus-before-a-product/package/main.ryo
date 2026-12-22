@@ -1,0 +1,4 @@
+test "the least integer can be reached only sign first" {
+  let half = 4611686018427387904
+  expect_eq(-half * 2, -9223372036854775807 - 1)
+}

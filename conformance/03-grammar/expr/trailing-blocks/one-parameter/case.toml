@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name and an arrow after the brace name the parameter of the block"
+rules = ["R-3.9-2", "G-block_params"]
+
+[expect]
+tests = "pass"

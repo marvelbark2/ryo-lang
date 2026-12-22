@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a block inside parentheses a minus on the next line is a sign and subtracts nothing"
+rules = ["R-2.9-1", "R-2.9-4", "R-2.9-P3", "R-2.9-P4"]
+
+[expect]
+tests = "pass"

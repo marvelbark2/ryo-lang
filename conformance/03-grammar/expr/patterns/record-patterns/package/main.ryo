@@ -1,0 +1,18 @@
+type Spot { x: int, y: int, note: str? }
+
+fn text_of(s: Spot) -> str {
+  match s {
+    { x: 0, y: 0 } => "origin"
+    { x, y: 0, } => "row {x}"
+    { note: "gate", x: 1..9 } => "gate"
+    { y: down } => "y {down}"
+    _ => "never"
+  }
+}
+
+test "literals, names and ranges in fields" {
+  expect_eq(text_of({ x: 0, y: 0, note: null }), "origin")
+  expect_eq(text_of({ x: 3, y: 0, note: null }), "row 3")
+  expect_eq(text_of({ x: 3, y: 1, note: "gate" }), "gate")
+  expect_eq(text_of({ x: 3, y: 1, note: null }), "y 1")
+}

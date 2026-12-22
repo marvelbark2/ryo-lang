@@ -1,0 +1,2 @@
+fn same(size: int) -> int { size }
+fn three() -> int { same(_: 3) }

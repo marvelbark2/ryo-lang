@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in parentheses a head may hold the arms of a catch"
+rules = ["R-3.9-3", "R-3.9-1c", "G-handler"]
+
+[expect]
+tests = "pass"

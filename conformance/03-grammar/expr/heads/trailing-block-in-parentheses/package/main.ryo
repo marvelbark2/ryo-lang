@@ -1,0 +1,5 @@
+test "a loop over a filtered list" {
+  var sum = 0
+  for x in ([1, 2, 3].filter { it > 1 }) { sum += x }
+  expect_eq(sum, 5)
+}

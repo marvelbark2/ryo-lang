@@ -1,0 +1,11 @@
+type Point { x: int, y: int }
+
+fn origin(p: Point) -> bool {
+  match p {
+    {
+      x: 0,
+      y: 0
+    } => true
+    _ => false
+  }
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the parameters of a lambda may state their types"
+rules = ["R-3.9-4", "G-lambda_param"]
+
+[expect]
+tests = "pass"

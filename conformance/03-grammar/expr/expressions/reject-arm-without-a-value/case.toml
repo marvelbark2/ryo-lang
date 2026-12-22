@@ -1,0 +1,7 @@
+# The mistake is at 1:41: the comma.
+kind = "reject"
+title = "an arm needs a value after its arrow"
+rules = ["G-arm", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

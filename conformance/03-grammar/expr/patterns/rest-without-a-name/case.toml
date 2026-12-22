@@ -1,0 +1,6 @@
+kind = "accept"
+title = "three dots alone in square brackets match every list"
+rules = ["G-rest", "G-list_pats"]
+
+[expect]
+tests = "pass"

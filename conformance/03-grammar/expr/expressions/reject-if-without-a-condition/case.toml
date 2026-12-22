@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the word else.
+kind = "reject"
+title = "an if needs a condition"
+rules = ["G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

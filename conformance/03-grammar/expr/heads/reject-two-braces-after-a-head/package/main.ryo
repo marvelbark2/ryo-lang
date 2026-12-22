@@ -1,0 +1,3 @@
+fn walk(ready: bool) {
+  while ready { break } { log.info("step") }
+}

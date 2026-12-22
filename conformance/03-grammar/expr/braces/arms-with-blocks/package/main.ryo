@@ -1,0 +1,14 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "a block in an arm" {
+  let n = small(50) catch {
+    NotFound(what) => {
+      let size = what.len()
+      size * 2
+    }
+  }
+  expect_eq(n, 10)
+}

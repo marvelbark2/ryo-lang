@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an arm may have a guard of any level below a catch"
+rules = ["G-arm"]
+
+[expect]
+tests = "pass"

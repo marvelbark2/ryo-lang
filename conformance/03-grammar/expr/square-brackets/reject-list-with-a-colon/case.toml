@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the colon.
+kind = "reject"
+title = "after a first element without a colon no further one has a colon"
+rules = ["R-3.9-5", "G-list_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

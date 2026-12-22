@@ -1,0 +1,1 @@
+fn early(s: str) -> bool { match s { "a".."m" => true, _ => false } }

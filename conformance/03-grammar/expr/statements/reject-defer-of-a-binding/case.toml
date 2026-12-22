@@ -1,0 +1,7 @@
+# The mistake is at 2:9: the word let.
+kind = "reject"
+title = "a binding is no expression to defer"
+rules = ["G-defer_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "inside the body braces after a name are a trailing block again"
+rules = ["R-3.9-3", "R-3.9-1d", "G-while_stmt"]
+
+[expect]
+tests = "pass"

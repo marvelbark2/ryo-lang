@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a statement that begins like a place with no assignment operator is an expression"
+rules = ["R-3.9-7", "G-statement"]
+
+[expect]
+tests = "pass"

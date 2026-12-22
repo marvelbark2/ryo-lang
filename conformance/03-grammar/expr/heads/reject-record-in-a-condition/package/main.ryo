@@ -1,0 +1,3 @@
+fn pick() -> int {
+  if { ready: true }.ready { 1 } else { 2 }
+}

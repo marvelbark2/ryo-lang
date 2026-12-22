@@ -1,0 +1,6 @@
+type Box { rows: [[int]] }
+
+test "a field, two indexes and a call" {
+  let b = Box(rows: [[1, 2], [3, 4]])
+  expect_eq(b.rows[1][0].max(2), 3)
+}

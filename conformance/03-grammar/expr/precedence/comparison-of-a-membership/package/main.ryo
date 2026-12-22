@@ -1,0 +1,5 @@
+fn same_side(n: int, inside: bool) -> bool { (n in 1..4) == inside }
+
+test "both sides of the comparison" {
+  expect_eq([same_side(2, true), same_side(2, false), same_side(9, false)], [true, false, true])
+}

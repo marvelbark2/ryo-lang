@@ -1,0 +1,4 @@
+test "two kinds of range" {
+  let n = 4
+  expect_eq([n in 1..4, n in 1..<4, n in 5..9], [true, false, false])
+}

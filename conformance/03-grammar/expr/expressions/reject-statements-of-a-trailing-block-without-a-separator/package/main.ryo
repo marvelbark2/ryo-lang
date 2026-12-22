@@ -1,0 +1,1 @@
+fn scores(xs: [int]) -> [int] { xs.map { let y = it y + 1 } }

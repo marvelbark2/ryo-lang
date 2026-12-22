@@ -1,0 +1,4 @@
+test "the subject is a count" {
+  let word = match ([1, 2, 3].count { it > 1 }) { 2 => "two", _ => "other" }
+  expect_eq(word, "two")
+}

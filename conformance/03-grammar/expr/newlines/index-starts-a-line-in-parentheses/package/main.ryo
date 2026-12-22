@@ -1,0 +1,6 @@
+test "the index stands below the list" {
+  let xs = [10, 20, 30]
+  let second = (xs
+    [1])
+  expect_eq(second, 20)
+}

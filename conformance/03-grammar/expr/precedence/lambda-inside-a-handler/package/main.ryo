@@ -1,0 +1,10 @@
+fn step(n: int) -> (int) -> int {
+  if n > 9 { throw NotFound("step") }
+  x => x + n
+}
+
+test "the handler yields a function" {
+  let f: (int) -> int = step(50) catch _ => x => x * 100
+  let g: (int) -> int = step(1) catch _ => x => x * 100
+  expect_eq([f(2), g(2)], [200, 3])
+}

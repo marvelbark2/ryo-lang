@@ -1,0 +1,6 @@
+test "a difference over two lines" {
+  let a = 9
+  let shown = <b>{a
+    - 2}</b>
+  expect_eq(render(shown), "<b>7</b>")
+}

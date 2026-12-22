@@ -1,0 +1,4 @@
+test "a parameter without a name" {
+  let ys = [5, 6].map(_ => 1)
+  expect_eq(ys, [1, 1])
+}

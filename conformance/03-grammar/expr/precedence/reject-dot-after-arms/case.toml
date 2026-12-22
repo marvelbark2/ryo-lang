@@ -1,0 +1,7 @@
+# The mistake is at 7:35: the dot.
+kind = "reject"
+title = "a catch with arms takes no suffix"
+rules = ["R-3.10-T1-2", "G-catch_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

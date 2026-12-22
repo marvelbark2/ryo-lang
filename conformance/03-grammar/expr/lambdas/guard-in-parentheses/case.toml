@@ -1,0 +1,6 @@
+kind = "accept"
+title = "parentheses before the arrow of an arm end the guard and hold no parameters"
+rules = ["R-3.9-4", "G-arm"]
+
+[expect]
+tests = "pass"

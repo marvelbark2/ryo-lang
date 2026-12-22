@@ -1,0 +1,7 @@
+# The mistake is at 4:30: the arrow.
+kind = "reject"
+title = "a capitalised name with an arrow after it begins no lambda"
+rules = ["R-3.9-4", "G-lambda_head", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

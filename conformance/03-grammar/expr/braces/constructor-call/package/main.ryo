@@ -1,0 +1,5 @@
+type Point { x: int, y: int }
+
+test "by name and by position" {
+  expect_eq(Point(x: 1, y: 2), Point(1, 2))
+}

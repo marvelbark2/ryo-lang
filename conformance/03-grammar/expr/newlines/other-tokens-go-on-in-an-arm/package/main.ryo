@@ -1,0 +1,12 @@
+fn size(n: int, word: str?) -> int {
+  match n {
+    1 => word
+      ?.len()
+      ?? 0
+    _ => 9
+  }
+}
+
+test "a chain of question marks in an arm" {
+  expect_eq([size(1, "four"), size(1, null), size(2, null)], [4, 0, 9])
+}

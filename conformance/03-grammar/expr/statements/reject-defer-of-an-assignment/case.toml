@@ -1,0 +1,7 @@
+# The mistake is at 3:11: the equals sign.
+kind = "reject"
+title = "an assignment is no expression to defer"
+rules = ["G-defer_stmt", "R-3.9-7", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

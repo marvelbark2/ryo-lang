@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+test "the type gives the literal its fields" {
+  let { x, y: down }: Point = { x: 1, y: 2 }
+  expect_eq([x, down], [1, 2])
+}

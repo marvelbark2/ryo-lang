@@ -1,0 +1,7 @@
+# The mistake is at 2:11: the word for.
+kind = "reject"
+title = "a loop is a statement and no value"
+rules = ["G-statement", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

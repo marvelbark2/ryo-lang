@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces inside the parentheses or square brackets of a head belong to the head"
+rules = ["R-3.9-3", "G-head_expr"]
+
+[expect]
+tests = "pass"

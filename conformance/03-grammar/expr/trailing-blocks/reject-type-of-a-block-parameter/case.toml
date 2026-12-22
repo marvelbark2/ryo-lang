@@ -1,0 +1,7 @@
+# The mistake is at 2:27: the colon.
+kind = "reject"
+title = "the parameters of a block state no type"
+rules = ["R-3.9-2", "G-block_params", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

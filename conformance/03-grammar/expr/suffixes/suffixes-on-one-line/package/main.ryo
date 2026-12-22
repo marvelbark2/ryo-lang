@@ -1,0 +1,6 @@
+fn rows() -> [[int]] { [[1, 2], [3, 4]] }
+
+test "each kind of suffix in one chain" {
+  let n = rows()[1].map { it * 2 }.len()
+  expect_eq(n, 2)
+}

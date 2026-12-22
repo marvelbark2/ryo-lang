@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace after the name in an if, a while and a for is the body"
+rules = ["R-3.9-1a", "R-3.9-1d", "R-3.9-3", "G-if_expr", "G-while_stmt", "G-for_stmt"]
+
+[expect]
+tests = "pass"

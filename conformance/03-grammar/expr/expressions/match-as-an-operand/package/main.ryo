@@ -1,0 +1,5 @@
+test "a match inside a sum" {
+  let n = 2
+  let m = 10 + match n { 2 => 5, _ => 0 } * 2
+  expect_eq(m, 20)
+}

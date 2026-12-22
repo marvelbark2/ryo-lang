@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a handler without braces in a head ends where the body begins"
+rules = ["R-3.9-3", "R-3.9-1a", "G-catch_expr"]
+
+[expect]
+tests = "pass"

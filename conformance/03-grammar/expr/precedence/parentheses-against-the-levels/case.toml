@@ -1,0 +1,6 @@
+kind = "accept"
+title = "parentheses group against the levels"
+rules = ["R-3.10-P1", "G-primary"]
+
+[expect]
+tests = "pass"

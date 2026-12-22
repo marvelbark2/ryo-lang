@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an angle bracket at the start of an operand begins markup"
+rules = ["R-3.9-6", "R-2.10-P1", "G-primary"]
+
+[expect]
+tests = "pass"

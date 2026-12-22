@@ -1,0 +1,6 @@
+test "three lines, one sum" {
+  let left = (10
+    - 3
+    + 1)
+  expect_eq(left, 8)
+}

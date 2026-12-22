@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the tagged literal.
+kind = "reject"
+title = "a tagged literal is no pattern"
+rules = ["G-pat_literal", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,16 @@
+test "six comparisons over two lines each" {
+  let n = 5
+  let a = n ==
+    5
+  let b = n !=
+    5
+  let c = n <
+    6
+  let d = n <=
+    4
+  let e = n >
+    4
+  let f = n >=
+    6
+  expect_eq([a, b, c, d, e, f], [true, false, true, false, true, false])
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "strings, tagged literals and the three words are operands"
+rules = ["G-literal", "G-primary"]
+
+[expect]
+tests = "pass"

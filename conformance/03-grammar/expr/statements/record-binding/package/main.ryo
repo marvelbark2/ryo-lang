@@ -1,0 +1,6 @@
+test "a short form, a new name and a comma at the end" {
+  let r = { width: 3, height: 4, depth: 5 }
+  let { width, height: h } = r
+  let { depth, } = r
+  expect_eq([width, h, depth], [3, 4, 5])
+}

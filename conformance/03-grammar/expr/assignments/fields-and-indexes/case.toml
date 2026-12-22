@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a place may go through fields and indexes"
+rules = ["R-3.9-7", "G-place"]
+
+[expect]
+tests = "pass"

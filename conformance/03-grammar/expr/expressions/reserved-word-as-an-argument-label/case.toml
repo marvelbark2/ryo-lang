@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a reserved word may label an argument"
+rules = ["G-arg", "R-2.5-1"]
+
+[expect]
+tests = "pass"

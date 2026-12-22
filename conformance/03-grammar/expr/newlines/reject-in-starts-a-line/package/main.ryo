@@ -1,0 +1,6 @@
+fn total(xs: [int]) -> int {
+  var sum = 0
+  for x
+    in xs { sum += x }
+  sum
+}

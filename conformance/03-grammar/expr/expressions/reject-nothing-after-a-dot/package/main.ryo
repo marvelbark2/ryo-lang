@@ -1,0 +1,2 @@
+type Pair { left: int }
+fn pick(p: Pair) -> int { (p.) }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a call after a dot binds tighter than the sign before it"
+rules = ["R-3.10-T1-10", "R-3.10-T1-11", "G-postfix"]
+
+[expect]
+tests = "pass"

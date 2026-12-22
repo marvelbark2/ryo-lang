@@ -1,0 +1,9 @@
+test "none, one and three elements" {
+  let none: [int] = []
+  let one = [1,]
+  let three = [
+    1, 2,
+    3,
+  ]
+  expect_eq([none.len(), one.len(), three.len()], [0, 1, 3])
+}

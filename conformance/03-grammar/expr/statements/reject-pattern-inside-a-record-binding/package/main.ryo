@@ -1,0 +1,4 @@
+fn one() -> int {
+  let { size: { width } } = { size: { width: 1 } }
+  1
+}

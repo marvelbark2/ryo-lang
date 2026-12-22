@@ -1,0 +1,7 @@
+test "two statements in a lambda" {
+  let ys = [1, 2].map(x => {
+    let ten = x * 10
+    ten + 1
+  })
+  expect_eq(ys, [11, 21])
+}

@@ -1,0 +1,5 @@
+fn area(a: int, b: int) -> int {
+  let size = a
+    * b
+  size
+}

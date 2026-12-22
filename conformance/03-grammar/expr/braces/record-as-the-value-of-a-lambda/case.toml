@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name in braces after an arrow is a record"
+rules = ["R-3.9-1f", "R-3.9-4", "G-lambda"]
+
+[expect]
+tests = "pass"

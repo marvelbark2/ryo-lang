@@ -1,0 +1,13 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn check(n: int, sure: bool?) -> bool {
+  sure ?? small(n) > 8 || n < 5 && n in 1 + 1 * 2..9 - 2 catch _ => false
+}
+
+test "eight levels on one line" {
+  expect_eq([check(2, null), check(3, null), check(9, null), check(50, null)], [false, true, true, false])
+  expect_eq([check(50, true), check(3, false)], [true, false])
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an entry of a projection may take in the fields of a type"
+rules = ["G-proj_entry"]
+
+[expect]
+tests = "pass"

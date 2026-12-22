@@ -1,0 +1,7 @@
+# The mistake is at 1:51: the closing bracket.
+kind = "reject"
+title = "a colon in a map needs a value after it"
+rules = ["G-map_entry", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

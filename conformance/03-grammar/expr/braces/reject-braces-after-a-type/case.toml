@@ -1,0 +1,7 @@
+# The mistake is at 4:17: the brace.
+kind = "reject"
+title = "a type's name is not followed by the fields in braces"
+rules = ["R-3.9-1e"]
+
+[expect]
+rejected_by = ["R-3.9-1e"]

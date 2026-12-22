@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a brace in a double-quoted string begins a hole"
+rules = ["R-3.9-1h", "G-literal"]
+
+[expect]
+tests = "pass"

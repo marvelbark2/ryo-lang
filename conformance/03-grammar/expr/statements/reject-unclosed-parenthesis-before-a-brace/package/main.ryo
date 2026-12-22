@@ -1,0 +1,3 @@
+fn one() -> int {
+  let n = (1 + 2
+  }

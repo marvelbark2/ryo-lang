@@ -1,0 +1,12 @@
+type Box { items: [int] }
+
+fn last_line(b: Box) -> bool {
+  b.items[0] == 1
+}
+
+test "a comparison and a call" {
+  var box = Box(items: [1])
+  box.items.push(4)
+  expect_eq(last_line(box), true)
+  expect_eq(box.items, [1, 4])
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double question mark at the start of a line joins it to the line above"
+rules = ["R-2.9-3", "G-coalesce"]
+
+[expect]
+tests = "pass"

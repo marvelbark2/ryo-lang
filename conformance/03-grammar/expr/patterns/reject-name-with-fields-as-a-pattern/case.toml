@@ -1,0 +1,7 @@
+# The mistake is at 2:41: the parenthesis.
+kind = "reject"
+title = "a name with a small letter takes no fields in a pattern"
+rules = ["G-alt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

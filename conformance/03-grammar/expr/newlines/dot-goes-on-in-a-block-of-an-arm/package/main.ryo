@@ -1,0 +1,15 @@
+enum Light { red, green }
+
+fn word(light: Light) -> str {
+  match light {
+    .red => {
+      "stop"
+        .upper()
+    }
+    .green => "go"
+  }
+}
+
+test "a chain in the block of an arm" {
+  expect_eq([word(.red), word(.green)], ["STOP", "go"])
+}

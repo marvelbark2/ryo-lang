@@ -1,0 +1,1 @@
+fn scores(xs: [int]) -> [int] { [1, ...xs] }

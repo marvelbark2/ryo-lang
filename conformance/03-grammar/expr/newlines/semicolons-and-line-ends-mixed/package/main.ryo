@@ -1,0 +1,10 @@
+fn sum() -> int {
+  ; let a = 1;
+  ;; let b = 2
+  ;
+  a + b;
+}
+
+test "the extra separators change nothing" {
+  expect_eq(sum(), 3)
+}

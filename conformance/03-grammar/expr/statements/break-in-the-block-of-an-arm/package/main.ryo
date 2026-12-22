@@ -1,0 +1,10 @@
+test "the loop ends at the first three" {
+  var seen: [int] = []
+  for x in [1, 2, 3, 4] {
+    match x {
+      3 => { break }
+      _ => seen.push(x)
+    }
+  }
+  expect_eq(seen, [1, 2])
+}

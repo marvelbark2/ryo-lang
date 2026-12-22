@@ -1,0 +1,7 @@
+# The mistake is at 2:33: the question mark, which a space separates from its dot.
+kind = "reject"
+title = "the question mark and the dot of a member must touch"
+rules = ["G-suffix", "R-2.8-2"]
+
+[expect]
+rejected_by = ["R-2.8-2"]

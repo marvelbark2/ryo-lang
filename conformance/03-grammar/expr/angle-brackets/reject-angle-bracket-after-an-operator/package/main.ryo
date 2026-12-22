@@ -1,0 +1,1 @@
+fn below(n: int) -> bool { n == <5 }

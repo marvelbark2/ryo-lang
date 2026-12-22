@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a block without parameters calls its argument it"
+rules = ["R-3.9-2", "G-trailing_block", "G-primary"]
+
+[expect]
+tests = "pass"

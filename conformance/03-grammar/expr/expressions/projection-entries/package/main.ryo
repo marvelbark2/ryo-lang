@@ -1,0 +1,13 @@
+type Part { size: int, note: str }
+type Item { name: str, part: Part, parts: [Part] }
+
+test "a field, a nested projection, a call and a computed field" {
+  let p = Part(size: 2, note: "x")
+  let i = Item(name: "a", part: p, parts: [p, p])
+  let q = i.{
+    name,
+    part.{ size }
+    parts.len(), twice: it.part.size * 2,
+  }
+  expect_eq(q, { name: "a", part: { size: 2 }, parts: 2, twice: 4 })
+}

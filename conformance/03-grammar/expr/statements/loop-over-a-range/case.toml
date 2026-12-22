@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a loop may run over a range"
+rules = ["G-for_stmt", "G-range"]
+
+[expect]
+tests = "pass"

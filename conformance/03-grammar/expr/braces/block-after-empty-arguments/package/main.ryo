@@ -1,0 +1,5 @@
+fn plus_one(f: () -> int) -> int { f() + 1 }
+
+test "one call and not two" {
+  expect_eq(plus_one() { 6 }, 7)
+}

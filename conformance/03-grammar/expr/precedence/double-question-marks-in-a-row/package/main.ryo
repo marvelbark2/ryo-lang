@@ -1,0 +1,5 @@
+fn first_of(a: int?, b: int?, c: int) -> int { a ?? b ?? c }
+
+test "three operands" {
+  expect_eq([first_of(1, 2, 3), first_of(null, 2, 3), first_of(null, null, 3)], [1, 2, 3])
+}

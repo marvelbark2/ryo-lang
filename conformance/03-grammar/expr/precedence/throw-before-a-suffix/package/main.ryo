@@ -1,0 +1,7 @@
+fn reason(text: str) -> Conflict { Conflict(message: text) }
+fn refuse() -> int { throw reason("late") }
+
+test "the result of the call is thrown" {
+  let e = expect_throws(Conflict) { refuse() }
+  expect_eq(e.message, "late")
+}

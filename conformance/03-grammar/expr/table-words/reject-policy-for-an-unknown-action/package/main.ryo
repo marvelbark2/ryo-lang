@@ -1,0 +1,4 @@
+table Slot {
+  open: bool = true
+  policy open = it.open
+}

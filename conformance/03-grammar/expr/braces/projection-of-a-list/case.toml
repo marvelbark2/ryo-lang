@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a projection after a list takes the fields out of each element"
+rules = ["R-3.9-1g", "G-projection"]
+
+[expect]
+tests = "pass"

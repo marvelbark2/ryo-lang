@@ -1,0 +1,8 @@
+# The mistake is at 6:21: the first brace, where the handler is missing.
+kind = "reject"
+title = "without parentheses a head does not hold the arms of a catch"
+rules = ["R-3.9-3", "R-3.9-1c", "G-program"]
+issues = ["SFI-160"]
+
+[expect]
+rejected_by = ["G-program"]

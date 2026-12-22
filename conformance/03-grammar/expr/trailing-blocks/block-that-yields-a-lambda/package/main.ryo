@@ -1,0 +1,8 @@
+fn make(f: () -> (int) -> int) -> int { f()(3) }
+fn use_it(f: (int) -> int) -> int { f(3) }
+
+test "with and without the parentheses" {
+  let a = make { (x => x + 1) }
+  let b = use_it { x => x + 1 }
+  expect_eq([a, b], [4, 4])
+}

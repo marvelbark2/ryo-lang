@@ -1,0 +1,8 @@
+test "whole, exact, inexact, lengths of time and sizes" {
+  expect_eq([0x1f, 0b101, 1_000], [31, 5, 1000])
+  expect_eq(1.5 + 1, 2.5)
+  let x = 1.5f
+  expect_eq(x + 1, 2.5f)
+  expect_eq(2m, 120s)
+  expect_eq(2kb, 2048)
+}

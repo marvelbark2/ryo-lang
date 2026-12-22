@@ -1,0 +1,7 @@
+test "the block yields minus three" {
+  let ys = [5].map(x => {
+    let y = x
+    -3
+  })
+  expect_eq(ys, [-3])
+}

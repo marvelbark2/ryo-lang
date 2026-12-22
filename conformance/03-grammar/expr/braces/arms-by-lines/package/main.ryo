@@ -1,0 +1,16 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn code(n: int) -> int {
+  small(n) catch {
+    Conflict => 1
+    NotFound(what) if what == "small" => 2
+    _ => 3
+  }
+}
+
+test "three arms on three lines" {
+  expect_eq([code(5), code(50)], [5, 2])
+}

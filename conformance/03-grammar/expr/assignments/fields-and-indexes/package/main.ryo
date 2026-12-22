@@ -1,0 +1,11 @@
+type Line { count: int }
+type Cart { lines: [Line], notes: map<str, int> }
+
+test "paths of several steps" {
+  var cart = Cart(lines: [{ count: 1 }, { count: 2 }], notes: ["a": 1])
+  cart.lines[1].count = 7
+  cart.lines[0].count += 4
+  cart.notes["b"] = 3
+  expect_eq(cart.lines, [{ count: 5 }, { count: 7 }])
+  expect_eq(cart.notes, ["a": 1, "b": 3])
+}

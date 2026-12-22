@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a comparison at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-1", "G-compare_op"]
+
+[expect]
+tests = "pass"

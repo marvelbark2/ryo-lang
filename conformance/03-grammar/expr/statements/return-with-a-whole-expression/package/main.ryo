@@ -1,0 +1,11 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn safe(n: int) -> int { return small(n) catch _ => 1 + 1 }
+fn adder(n: int) -> (int) -> int { return x => x + n }
+
+test "a handler and a lambda after return" {
+  expect_eq([safe(3), safe(50), adder(2)(5)], [3, 2, 7])
+}

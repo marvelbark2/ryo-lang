@@ -1,0 +1,9 @@
+table Shelf {
+  code: str(1..8) key
+  label: str unique as "shelf_label"
+  slots: [Slot] via shelf
+}
+
+table Slot {
+  shelf: Shelf cascade
+}

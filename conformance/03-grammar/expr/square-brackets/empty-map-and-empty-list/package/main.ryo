@@ -1,0 +1,6 @@
+test "two empty values" {
+  let m: map<str, int> = [:]
+  let xs: [str] = []
+  let spaced: map<str, int> = [ : ]
+  expect_eq([m.len(), xs.len(), spaced.len()], [0, 0, 0])
+}

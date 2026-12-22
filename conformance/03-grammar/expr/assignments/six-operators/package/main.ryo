@@ -1,0 +1,12 @@
+test "each operator once" {
+  var n = 1
+  n = 10
+  n += 5
+  n -= 3
+  n *= 4
+  n %= 7
+  var d = 9.0
+  d /= 2
+  expect_eq(n, 6)
+  expect_eq(d, 4.5)
+}

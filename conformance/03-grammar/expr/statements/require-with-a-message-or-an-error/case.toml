@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after the else of a require stands a string or an error"
+rules = ["G-require_stmt"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a type projection may make a field optional and reach into a field"
+rules = ["R-3.9-1g"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,12 @@
+fn idle() {}
+fn quiet() { ; }
+fn still() {
+
+}
+
+test "three functions that do nothing" {
+  idle()
+  quiet()
+  still()
+  expect_eq({ ; 1 ; }, 1)
+}

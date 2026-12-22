@@ -1,0 +1,6 @@
+test "braces that begin nothing" {
+  let a = 1
+  expect_eq("\{a\}", '{a}')
+  expect_eq("a}", 'a}')
+  expect_eq('{a}'.len(), 3)
+}

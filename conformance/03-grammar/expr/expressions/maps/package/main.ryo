@@ -1,0 +1,10 @@
+test "none, one and two entries" {
+  let none: map<str, int> = [:]
+  let one = ["a": 1,]
+  let two = [
+    "a": 1,
+    "b": 1 + 1,
+  ]
+  expect_eq([none.len(), one.len(), two.len()], [0, 1, 2])
+  expect_eq(two["b"], 2)
+}

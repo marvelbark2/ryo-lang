@@ -1,0 +1,7 @@
+# The mistake is at 2:15: the inner brace.
+kind = "reject"
+title = "a field of a binding is bound to a name and to no further pattern"
+rules = ["G-bind_field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

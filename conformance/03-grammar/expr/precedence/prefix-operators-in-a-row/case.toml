@@ -1,0 +1,6 @@
+kind = "accept"
+title = "prefix operators may follow each other"
+rules = ["R-3.10-T1-10", "G-unary"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the bracket that closes type arguments leaves no line unfinished"
+rules = ["R-2.9-2", "R-2.9-4", "R-3.9-6"]
+
+[expect]
+tests = "pass"

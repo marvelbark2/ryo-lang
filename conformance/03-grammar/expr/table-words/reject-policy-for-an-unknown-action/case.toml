@@ -1,0 +1,8 @@
+# The mistake is at 3:10: the name after the word.
+kind = "reject"
+title = "without a colon the word policy begins a declaration for reading, writing or creating"
+rules = ["R-3.9-9", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

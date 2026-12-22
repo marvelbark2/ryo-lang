@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a block may be empty or hold separators only"
+rules = ["G-block"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 4:11: the equals sign.
+kind = "reject"
+title = "a question mark and a dot are no part of a place"
+rules = ["R-3.9-7", "G-place", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 4:10: the comma, which no statement may hold.
+kind = "reject"
+title = "the parameters of a block end without a comma"
+rules = ["R-3.9-2", "G-block_params", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

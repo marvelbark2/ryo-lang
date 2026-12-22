@@ -1,0 +1,5 @@
+fn same(size: int) -> int { size }
+fn three() -> int {
+  let size = 1
+  same(size = 3)
+}

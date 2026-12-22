@@ -1,0 +1,7 @@
+# The mistake is at 2:48: the equals sign.
+kind = "reject"
+title = "a colon and no equals sign follows a field in a pattern"
+rules = ["G-field_pat", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,10 @@
+type Spot { x: int, y: int, note: str }
+
+test "two entries on two lines" {
+  let s = Spot(x: 1, y: 2, note: "gate")
+  let p = s.{
+    x
+    y
+  }
+  expect_eq(p, { x: 1, y: 2 })
+}

@@ -1,0 +1,7 @@
+# The mistake is at 4:12: the word break.
+kind = "reject"
+title = "a break is a statement, so an arm needs braces around it"
+rules = ["G-statement", "G-arm", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

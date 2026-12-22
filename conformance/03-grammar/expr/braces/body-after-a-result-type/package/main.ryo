@@ -1,0 +1,7 @@
+type Point { x: int, y: int }
+
+fn origin() -> Point { Point(x: 0, y: 0) }
+
+test "the function has a body" {
+  expect_eq(origin(), { x: 0, y: 0 })
+}

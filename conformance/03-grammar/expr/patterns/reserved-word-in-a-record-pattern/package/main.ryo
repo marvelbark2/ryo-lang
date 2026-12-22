@@ -1,0 +1,7 @@
+type Span { in: int, out: int }
+
+fn first_part(s: Span) -> int { match s { { in: 0, out } => out, { in: n } => n, _ => -1 } }
+
+test "the field in" {
+  expect_eq([first_part(Span(in: 0, out: 5)), first_part(Span(in: 3, out: 5))], [5, 3])
+}

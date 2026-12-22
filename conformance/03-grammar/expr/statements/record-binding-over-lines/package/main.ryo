@@ -1,0 +1,7 @@
+test "two names on two lines" {
+  let {
+    left,
+    right,
+  } = { left: 1, right: 2 }
+  expect_eq([left, right], [1, 2])
+}

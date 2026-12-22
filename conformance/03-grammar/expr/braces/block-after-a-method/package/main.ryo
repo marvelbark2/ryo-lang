@@ -1,0 +1,4 @@
+test "two calls with braces in a chain" {
+  let ys = [1, 2, 3, 4].filter { it > 1 }.map { it * 10 }
+  expect_eq(ys, [20, 30, 40])
+}

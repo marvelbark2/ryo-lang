@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an operand an angle bracket compares also when the operand ends in a bracket"
+rules = ["R-3.9-6", "G-compare"]
+
+[expect]
+tests = "pass"

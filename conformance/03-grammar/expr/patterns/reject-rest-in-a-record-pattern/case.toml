@@ -1,0 +1,7 @@
+# The mistake is at 3:46: the three dots.
+kind = "reject"
+title = "three dots are no field of a pattern"
+rules = ["G-field_pat", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

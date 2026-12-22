@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a colon after the first expression makes a map"
+rules = ["R-3.9-5", "G-map_lit", "G-map_entry"]
+
+[expect]
+tests = "pass"

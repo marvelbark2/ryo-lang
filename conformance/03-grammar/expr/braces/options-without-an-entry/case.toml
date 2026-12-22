@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the braces after with may be the empty record"
+rules = ["R-3.9-1b", "R-3.9-1f"]
+needs = ["database"]

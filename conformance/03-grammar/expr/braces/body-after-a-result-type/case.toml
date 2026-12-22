@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace after the result type of a function is its body, also after a capitalised type"
+rules = ["R-3.9-1a", "R-3.9-1e", "G-block"]
+
+[expect]
+tests = "pass"

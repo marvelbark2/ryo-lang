@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace of a hole in a head does not begin the body"
+rules = ["R-3.9-3", "R-3.9-1h"]
+
+[expect]
+tests = "pass"

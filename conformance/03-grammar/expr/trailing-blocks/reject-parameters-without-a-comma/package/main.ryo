@@ -1,0 +1,2 @@
+fn add(f: (int, int) -> int) -> int { f(1, 2) }
+fn three() -> int { add { a b => a + b } }

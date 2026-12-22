@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the branches of a parallel are bindings and calls"
+rules = ["G-parallel_stmt"]
+
+[expect]
+tests = "pass"

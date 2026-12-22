@@ -1,0 +1,9 @@
+fn shown(big: bool) -> str {
+  let n = 1 + if big { 10 } else { 20 }
+  let s = if big { "a" } else { "b" }.upper()
+  "{n}{s}"
+}
+
+test "both branches" {
+  expect_eq([shown(true), shown(false)], ["11A", "21B"])
+}

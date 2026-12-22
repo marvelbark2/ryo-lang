@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the range operator.
+kind = "reject"
+title = "a range in a pattern has a lower end"
+rules = ["G-pat_range", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

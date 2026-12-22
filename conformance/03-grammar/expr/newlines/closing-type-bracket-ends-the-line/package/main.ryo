@@ -1,0 +1,6 @@
+type Names = map<int, str>
+let first_names: Names = [1: "Ada"]
+
+test "the declaration below the type is one of its own" {
+  expect_eq(first_names[1], "Ada")
+}

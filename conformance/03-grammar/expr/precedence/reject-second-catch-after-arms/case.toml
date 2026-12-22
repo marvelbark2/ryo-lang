@@ -1,0 +1,7 @@
+# The mistake is at 7:36: the second catch.
+kind = "reject"
+title = "a catch with arms takes no second catch without parentheses"
+rules = ["R-3.10-T1-2", "G-catch_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

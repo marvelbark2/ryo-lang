@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a second catch belongs to the handler of the first"
+rules = ["R-3.10-T1-2", "G-handler"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in parentheses the head of an if may hold a record"
+rules = ["R-3.9-3", "G-head_expr", "G-if_expr"]
+
+[expect]
+tests = "pass"

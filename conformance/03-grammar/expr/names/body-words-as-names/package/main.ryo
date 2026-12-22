@@ -1,0 +1,7 @@
+test "words that have a meaning in tables only" {
+  let index = 1
+  var key = index + 1
+  key += 1
+  let policy = { unique: key, as: index }
+  expect_eq([policy.unique, policy.as], [3, 1])
+}

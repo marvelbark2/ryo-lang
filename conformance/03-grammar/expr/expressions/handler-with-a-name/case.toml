@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a handler may bind the error to a name or to nothing"
+rules = ["G-handler", "G-catch_expr"]
+
+[expect]
+tests = "pass"

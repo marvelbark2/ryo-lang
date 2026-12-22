@@ -1,0 +1,4 @@
+fn note(n: int?) {
+  let gone = n
+    is null
+}

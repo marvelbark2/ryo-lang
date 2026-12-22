@@ -1,0 +1,7 @@
+# The mistake is at 1:32: the closing bracket.
+kind = "reject"
+title = "an index needs an expression"
+rules = ["R-3.9-5", "G-suffix", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

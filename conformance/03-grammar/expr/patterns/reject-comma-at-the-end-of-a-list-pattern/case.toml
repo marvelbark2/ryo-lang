@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the closing bracket after the comma.
+kind = "reject"
+title = "a pattern in square brackets does not end with a comma"
+rules = ["G-list_pats", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

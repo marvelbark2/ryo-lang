@@ -1,0 +1,1 @@
+fn low(s: str) -> bool { match s { re"[a-z]+" => true, _ => false } }

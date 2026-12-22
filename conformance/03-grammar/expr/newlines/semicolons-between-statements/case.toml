@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a semicolon separates statements on one line"
+rules = ["R-2.9-P7", "G-block"]
+
+[expect]
+tests = "pass"

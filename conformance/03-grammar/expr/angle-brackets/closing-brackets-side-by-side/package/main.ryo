@@ -1,0 +1,6 @@
+fn deep() -> map<str, map<int, map<int, str>>> { ["a": [1: [2: "b"]]] }
+
+test "three brackets close three types" {
+  let inner = deep()["a"] ?? [:]
+  expect_eq(inner.len(), 1)
+}

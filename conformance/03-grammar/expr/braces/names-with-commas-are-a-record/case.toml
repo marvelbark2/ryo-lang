@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name with a comma after it begins a record"
+rules = ["R-3.9-1f", "G-rec_entry"]
+
+[expect]
+tests = "pass"

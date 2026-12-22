@@ -1,0 +1,7 @@
+# The mistake is at 2:13: the semicolon.
+kind = "reject"
+title = "a semicolon has no place between parentheses"
+rules = ["R-2.9-P7", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

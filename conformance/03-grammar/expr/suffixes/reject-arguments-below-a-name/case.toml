@@ -1,0 +1,7 @@
+# The mistake is at 5:5: the comma, where the parenthesis has to close.
+kind = "reject"
+title = "two numbers in parentheses below a name are no arguments of it"
+rules = ["R-3.9-8", "R-2.9-4", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

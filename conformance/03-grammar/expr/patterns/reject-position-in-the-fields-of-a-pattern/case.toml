@@ -1,0 +1,7 @@
+# The mistake is at 2:43: the string.
+kind = "reject"
+title = "the fields of a case are named and have no positions"
+rules = ["G-pat_fields", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

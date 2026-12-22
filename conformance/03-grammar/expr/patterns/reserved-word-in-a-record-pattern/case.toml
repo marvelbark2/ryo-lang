@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field named by a reserved word may stand in a pattern"
+rules = ["G-field_pat", "R-2.5-1"]
+
+[expect]
+tests = "pass"

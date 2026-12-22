@@ -1,0 +1,8 @@
+fn check(n: int) { if n > 9 { throw Conflict() } }
+fn twice(n: int) -> int { n * 2 }
+
+test "a binding and a call on one line" {
+  parallel { let a = twice(4); check(3) }
+  expect_eq(a, 8)
+  expect_throws(Conflict) { parallel { check(50) } }
+}

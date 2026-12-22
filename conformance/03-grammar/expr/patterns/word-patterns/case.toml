@@ -1,0 +1,6 @@
+kind = "accept"
+title = "true, false and null are patterns"
+rules = ["G-pat_literal"]
+
+[expect]
+tests = "pass"

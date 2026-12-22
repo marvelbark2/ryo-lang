@@ -1,0 +1,5 @@
+fn Counter() -> html {
+  let n = 1
+  state count = n
+  <b>none</b>
+}

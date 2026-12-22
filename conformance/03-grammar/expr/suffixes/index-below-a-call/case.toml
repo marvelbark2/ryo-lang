@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a list on the line below a call is no index of its result"
+rules = ["R-3.9-8", "R-2.9-4"]
+
+[expect]
+tests = "pass"

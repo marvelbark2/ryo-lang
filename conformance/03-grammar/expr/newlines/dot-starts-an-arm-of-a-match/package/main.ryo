@@ -1,0 +1,14 @@
+enum Light { red, amber, green }
+
+fn word(light: Light) -> str {
+  let stop = "stop"
+  match light {
+    .red => stop
+    .amber => stop
+    .green => "go"
+  }
+}
+
+test "three arms on three lines" {
+  expect_eq([word(.red), word(.amber), word(.green)], ["stop", "stop", "go"])
+}

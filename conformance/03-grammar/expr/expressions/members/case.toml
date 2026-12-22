@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a dot stands a field, a function, a case or a declared name of a module"
+rules = ["G-member", "G-suffix"]
+
+[expect]
+tests = "pass"

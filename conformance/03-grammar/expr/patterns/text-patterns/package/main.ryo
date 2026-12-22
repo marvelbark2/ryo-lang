@@ -1,0 +1,5 @@
+fn code(s: str) -> int { match s { "a" => 1, 'b' => 2, "\{c\}" => 3, _ => 0 } }
+
+test "double quotes, single quotes and braces that are text" {
+  expect_eq([code("a"), code("b"), code('{c}'), code("d")], [1, 2, 3, 0])
+}

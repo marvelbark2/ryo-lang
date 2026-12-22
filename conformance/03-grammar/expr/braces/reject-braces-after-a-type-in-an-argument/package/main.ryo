@@ -1,0 +1,4 @@
+type Point { x: int, y: int }
+
+fn sum_up(p: Point) -> int { p.x + p.y }
+fn three() -> int { sum_up(Point { x: 1, y: 2 }) }

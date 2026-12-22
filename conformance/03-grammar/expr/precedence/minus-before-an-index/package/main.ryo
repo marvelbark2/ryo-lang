@@ -1,0 +1,7 @@
+type Move { by: int }
+
+test "the sign of an element" {
+  let xs = [4, 5]
+  let m = Move(by: 3)
+  expect_eq([-xs[1], -m.by], [-5, -3])
+}

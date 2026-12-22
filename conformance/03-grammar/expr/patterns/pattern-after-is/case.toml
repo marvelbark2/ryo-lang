@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after is stands a pattern, whose names are there after a double ampersand"
+rules = ["G-compare", "G-pattern"]
+
+[expect]
+tests = "pass"

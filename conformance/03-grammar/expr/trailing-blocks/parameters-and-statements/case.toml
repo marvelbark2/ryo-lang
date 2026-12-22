@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after the arrow of its parameters a block holds statements"
+rules = ["R-3.9-2", "G-trailing_block"]
+
+[expect]
+tests = "pass"

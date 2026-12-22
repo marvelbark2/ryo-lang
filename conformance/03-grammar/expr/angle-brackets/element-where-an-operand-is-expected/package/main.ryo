@@ -1,0 +1,7 @@
+test "elements in a list, after an arrow and in parentheses" {
+  let parts = [<b>a</b>, <i>b</i>]
+  let items = ["x"].map(s => <li>{s}</li>)
+  expect_eq(render(parts[1]), "<i>b</i>")
+  expect_eq(render(<>{items}</>), "<li>x</li>")
+  expect_eq(render((<hr>)), "<hr>")
+}

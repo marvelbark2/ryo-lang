@@ -1,0 +1,4 @@
+test "the inner block has an it of its own" {
+  let n = [[1, 2], [3]].map { it.map { it + 1 }.sum() }
+  expect_eq(n, [5, 4])
+}

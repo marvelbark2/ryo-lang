@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a guard may go on with a double ampersand on the next line"
+rules = ["R-2.9-3", "G-arm"]
+
+[expect]
+tests = "pass"

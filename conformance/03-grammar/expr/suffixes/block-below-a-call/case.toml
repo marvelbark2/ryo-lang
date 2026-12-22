@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a block on the line below a call is no argument of it"
+rules = ["R-3.9-8", "R-2.9-4", "R-3.9-1d"]
+
+[expect]
+tests = "pass"

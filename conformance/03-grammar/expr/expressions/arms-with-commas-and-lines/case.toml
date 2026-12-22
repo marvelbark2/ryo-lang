@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the arms of a match end with a comma or a line"
+rules = ["G-match_expr", "G-arm"]
+
+[expect]
+tests = "pass"

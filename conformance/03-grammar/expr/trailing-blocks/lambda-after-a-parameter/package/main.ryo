@@ -1,0 +1,4 @@
+test "a list of functions" {
+  let fs = [10, 20].map { x => (y: int) => x + y }
+  expect_eq(fs[1](3), 23)
+}

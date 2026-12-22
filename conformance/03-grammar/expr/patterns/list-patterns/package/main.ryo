@@ -1,0 +1,17 @@
+fn shape(xs: [int]) -> str {
+  match xs {
+    [] => "none"
+    [1] => "a one"
+    [a] => "one {a}"
+    [a, b] => "two {a} {b}"
+    [0, ...rest] => "zero and {rest.len()}"
+    [a, 5, ...] => "five after {a}"
+    [...all] => "all {all.len()}"
+    _ => "never"
+  }
+}
+
+test "lists of each shape" {
+  expect_eq([shape([]), shape([1]), shape([2]), shape([2, 3])], ["none", "a one", "one 2", "two 2 3"])
+  expect_eq([shape([0, 1, 2]), shape([4, 5, 6]), shape([7, 8, 9])], ["zero and 2", "five after 4", "all 3"])
+}

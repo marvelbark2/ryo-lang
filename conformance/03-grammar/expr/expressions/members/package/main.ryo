@@ -1,0 +1,9 @@
+enum Side { left, right }
+
+test "four kinds of member" {
+  let c = shapes.Corner(x: 1)
+  expect_eq(c.x, 1)
+  expect_eq(shapes.widen(c).x, 2)
+  expect_eq(Side.right, .right)
+  expect_eq("ab".len(), 2)
+}

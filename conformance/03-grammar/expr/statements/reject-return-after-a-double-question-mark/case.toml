@@ -1,0 +1,7 @@
+# The mistake is at 2:16: the word return.
+kind = "reject"
+title = "a return is a statement and no operand"
+rules = ["G-statement", "G-coalesce", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

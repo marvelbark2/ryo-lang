@@ -1,0 +1,11 @@
+enum Lamp { lit(watts: int), off }
+
+fn power(lamp: Lamp, spare: int?) -> int {
+  if lamp is .off { return 0 }
+  if spare is null { return 1 }
+  if lamp is .lit(watts) { watts } else { 2 }
+}
+
+test "three tests before a body" {
+  expect_eq([power(.off, 4), power(.lit(watts: 40), null), power(.lit(watts: 60), 4)], [0, 1, 60])
+}

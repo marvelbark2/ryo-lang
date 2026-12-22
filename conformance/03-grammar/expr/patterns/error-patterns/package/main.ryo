@@ -1,0 +1,14 @@
+fn code(e: Error) -> str {
+  match e {
+    NotFound(what: "door") => "door"
+    NotFound(what) => what
+    stock.Empty(shelf) => "shelf {shelf}"
+    Conflict => "conflict"
+    _ => "other"
+  }
+}
+
+test "five arms for errors" {
+  expect_eq([code(NotFound("door")), code(NotFound("lamp"))], ["door", "lamp"])
+  expect_eq([code(stock.Empty(shelf: 4)), code(Conflict()), code(Forbidden())], ["shelf 4", "conflict", "other"])
+}

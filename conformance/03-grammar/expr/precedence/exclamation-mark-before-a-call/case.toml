@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a call binds tighter than the exclamation mark before it"
+rules = ["R-3.10-T1-10", "R-3.10-T1-11", "G-postfix"]
+
+[expect]
+tests = "pass"

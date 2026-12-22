@@ -1,0 +1,12 @@
+fn sum_up(use: int, pub: int) -> int {
+  let type = use + pub
+  var get = type
+  get += 1
+  get
+}
+
+test "words that begin declarations elsewhere" {
+  let job = sum_up(1, 2)
+  let test = { client: job, table: 5 }
+  expect_eq([job, test.client, test.table], [4, 4, 5])
+}

@@ -1,0 +1,5 @@
+fn sum() -> int { let a = 1; var b = 2; b += a; b * 10 }
+
+test "four statements on one line" {
+  expect_eq(sum(), 30)
+}

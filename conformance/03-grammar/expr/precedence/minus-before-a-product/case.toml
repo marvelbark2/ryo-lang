@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a sign binds tighter than the star after it"
+rules = ["R-3.10-T1-9", "R-3.10-T1-10", "G-unary", "G-term"]
+
+[expect]
+tests = "pass"

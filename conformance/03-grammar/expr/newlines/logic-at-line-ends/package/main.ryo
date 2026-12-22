@@ -1,0 +1,14 @@
+test "three operators over two lines each" {
+  let yes = true
+  let no = false
+  let nothing: int? = null
+  let a = yes &&
+    no
+  let b = no ||
+    yes
+  let c = nothing ??
+    8
+  expect_eq(a, false)
+  expect_eq(b, true)
+  expect_eq(c, 8)
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the second comparison.
+kind = "reject"
+title = "a call takes no type arguments, so the angle brackets are two comparisons"
+rules = ["R-3.9-6", "R-3.10-T1-6", "G-compare"]
+
+[expect]
+rejected_by = ["R-3.10-T1-6"]

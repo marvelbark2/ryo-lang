@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a match is an operand like any other"
+rules = ["G-match_expr", "G-primary"]
+
+[expect]
+tests = "pass"

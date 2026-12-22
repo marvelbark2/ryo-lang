@@ -1,0 +1,13 @@
+fn first_word(ready: bool, words: [str]) -> str {
+  while ready {
+    for word in words { return word }
+    return "none"
+  }
+  if ready { "never" } else { "off" }
+}
+
+test "three bodies after three names" {
+  expect_eq(first_word(true, ["a", "b"]), "a")
+  expect_eq(first_word(true, []), "none")
+  expect_eq(first_word(false, ["a"]), "off")
+}

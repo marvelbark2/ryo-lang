@@ -1,0 +1,7 @@
+type Tag { label: str }
+
+fn size(t: Tag?) -> int { t?.label?.len() ?? -1 }
+
+test "a value and none" {
+  expect_eq([size(Tag(label: "abc")), size(null)], [3, -1])
+}

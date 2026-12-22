@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a lambda in parentheses is the value of a block and does not name its parameters"
+rules = ["R-3.9-2", "R-3.9-4", "G-trailing_block"]
+
+[expect]
+tests = "pass"

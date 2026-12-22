@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a binding may state its type"
+rules = ["G-let_stmt", "G-binding", "G-statement"]
+
+[expect]
+tests = "pass"

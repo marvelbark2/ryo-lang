@@ -1,0 +1,7 @@
+# The mistake is at 2:11: the word else.
+kind = "reject"
+title = "a require needs a condition"
+rules = ["G-require_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

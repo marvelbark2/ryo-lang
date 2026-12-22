@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces around a literal are a block"
+rules = ["R-3.9-1f", "G-block"]
+
+[expect]
+tests = "pass"

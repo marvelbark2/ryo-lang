@@ -1,0 +1,6 @@
+test "a record, a block and a trailing block in holes" {
+  let xs = [1, 2, 3]
+  expect_eq("{{ a: 4 }.a}", "4")
+  expect_eq("{{ let b = 5; b }}", "5")
+  expect_eq("{xs.count { it > 1 }} of {xs.len()}", "2 of 3")
+}

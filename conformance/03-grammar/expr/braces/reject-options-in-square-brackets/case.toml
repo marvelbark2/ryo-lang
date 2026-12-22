@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the square bracket where the record has to begin.
+kind = "reject"
+title = "the options after with are no map"
+rules = ["R-3.9-1b", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

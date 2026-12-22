@@ -1,0 +1,5 @@
+fn turned_in(b: bool, bs: [bool]) -> bool { !b in bs }
+
+test "the turned value is looked for" {
+  expect_eq([turned_in(true, [true]), turned_in(true, [false]), turned_in(true, [])], [false, true, false])
+}
