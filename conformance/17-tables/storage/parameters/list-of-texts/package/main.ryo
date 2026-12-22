@@ -1,0 +1,13 @@
+table Word { text: str key }
+
+fn among(words: [str]) -> [str] { Word.where(w => w.text in words).all().map(w => w.text) }
+
+let odd = ["", "\"a\"", "NULL", "a,b", "a\\", "null", "\{a\}", "\u{e9}"]
+
+test "all of them and each alone" {
+  for text in odd { Word.insert({ text: text }) }
+  Word.insert({ text: "a" })
+  Word.insert({ text: "b" })
+  expect_eq(among(odd), odd)
+  for text in odd { expect_eq(among([text]), [text]) }
+}

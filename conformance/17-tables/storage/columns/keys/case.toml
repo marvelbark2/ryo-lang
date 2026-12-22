@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a relation has the type of the other table's key"
+rules = ["R-17.8-2", "R-17.8-1", "R-17.8-T1-10", "R-17.8-T1-11"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

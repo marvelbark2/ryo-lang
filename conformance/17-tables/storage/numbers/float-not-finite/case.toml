@@ -1,0 +1,8 @@
+# A column is no JSON: nothing refuses these three here.
+kind = "accept"
+title = "NaN and both infinities can be stored in a column"
+rules = ["R-17.8-T1-4", "R-6.3-T1-3", "R-6.6-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

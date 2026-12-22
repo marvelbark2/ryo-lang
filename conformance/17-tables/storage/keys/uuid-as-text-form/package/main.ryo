@@ -1,0 +1,17 @@
+table Crate { label: str }
+
+test "a key that another program made" {
+  sql"insert into crate (id, label) values ('01890a5d-ac96-774b-bcce-b302099a8057', 'a')".run()
+  expect_eq("{Crate.where(label: "a").one().id}", "crate_01h455vb4pex5vsknk084sn02q")
+  expect_eq(Crate.get(Crate.id("crate_01h455vb4pex5vsknk084sn02q")).label, "a")
+}
+
+test "the least and the greatest digits" {
+  sql"
+    insert into crate (id, label) values
+      ('00000000-0000-7000-8000-000000000001', 'low'),
+      ('ffffffff-ffff-7fff-bfff-ffffffffffff', 'high')
+  ".run()
+  expect_eq("{Crate.where(label: "low").one().id}", "crate_0000000000e008000000000001")
+  expect_eq("{Crate.where(label: "high").one().id}", "crate_7zzzzzzzzzfzzvzzzzzzzzzzzz")
+}

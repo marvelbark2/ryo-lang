@@ -1,0 +1,20 @@
+enum Route { letter, parcel(weight: decimal, note: str?) }
+
+type Size { width: int, height: decimal }
+
+table Slip { number: int key, area: Size, words: [str], route: Route }
+
+test "one row" {
+  sql"
+    insert into slip (number, area, words, route) values (
+      1,
+      ' \{ \"height\" : \"2.50\" , \"width\" : 3 \} ',
+      '[ \"b\", \"\\u0061\" ]',
+      '\{\"weight\":\"1\",\"note\":null,\"type\":\"parcel\"\}'
+    )
+  ".run()
+  let slip = Slip.get(Slip.id(1))
+  expect_eq(slip.area, Size(width: 3, height: 2.5))
+  expect_eq(slip.words, ["b", "a"])
+  expect_eq(slip.route, Route.parcel(weight: 1, note: null))
+}

@@ -1,0 +1,10 @@
+kind = "accept"
+title = "days that only the database knows cannot be read"
+rules = ["R-24.5-1", "R-24.1-T1-6", "R-9.3-T1-7", "R-6.8-2"]
+needs = ["database"]
+
+[expect.tests]
+"the first day" = "pass"
+"the day before it" = { fault = "stored_data" }
+"the day after the last" = { fault = "stored_data" }
+"minus infinity" = { fault = "stored_data" }

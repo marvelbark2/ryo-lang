@@ -1,0 +1,16 @@
+# The text is that of the database, which puts the members in an order of its own.
+kind = "script"
+title = "other programs find a case with a payload as an object that names its type"
+rules = ["R-17.8-T1-12", "R-24.3-T1-8"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "dispatch", rows = [
+  { route = '{"type": "letter"}' },
+  { route = '{"note": null, "type": "parcel", "weight": "2.5"}' },
+  { route = '{"type": "pallet", "count": 1, "marks": ["a"]}' },
+] }

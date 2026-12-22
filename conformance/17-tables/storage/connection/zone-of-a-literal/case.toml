@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a moment that a statement writes without a zone is one in UTC"
+rules = ["R-17.8-6", "R-17.8-T1-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an int stored in a decimal column is the same number"
+rules = ["R-17.8-T1-3", "R-5.11-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

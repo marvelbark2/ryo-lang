@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null given for a nullable column with a default is stored as null"
+rules = ["R-17.6-2", "R-17.2-2", "R-17.8-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

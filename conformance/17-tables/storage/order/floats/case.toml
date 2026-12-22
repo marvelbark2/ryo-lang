@@ -1,0 +1,8 @@
+# NaN is greater than zero here, unlike in most languages.
+kind = "accept"
+title = "NaN stands after every other float and the negative infinity first"
+rules = ["R-17.8-T1-4", "R-18.2-2", "R-6.3-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

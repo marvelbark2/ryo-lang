@@ -1,0 +1,10 @@
+table Stop { reached: time }
+
+fn kept(text: str) -> str {
+  let made = Stop.insert({ reached: time.parse(text) })
+  "{Stop.get(made.id).reached}"
+}
+
+test "the first" { expect_eq(kept("0001-01-01T00:00:00Z"), "0001-01-01T00:00:00.000000Z") }
+
+test "the last" { expect_eq(kept("9999-12-31T23:59:59.999999Z"), "9999-12-31T23:59:59.999999Z") }

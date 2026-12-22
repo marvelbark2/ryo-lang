@@ -1,0 +1,7 @@
+kind = "accept"
+title = "moments and lengths that another program wrote are read exactly"
+rules = ["R-17.8-P1", "R-17.8-T1-7", "R-17.8-T1-8", "R-17.8-T1-9", "R-24.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

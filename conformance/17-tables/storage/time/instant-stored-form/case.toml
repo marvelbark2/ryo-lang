@@ -1,0 +1,17 @@
+kind = "script"
+title = "other programs find an instant as a moment in UTC"
+rules = ["R-17.8-T1-7", "R-17.8-P1", "R-17.8-6"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "stop", rows = [
+  { reached = "2026-03-01 09:00:00+00" },
+  { reached = "2026-03-01 09:00:00.25+00" },
+  { reached = "1969-12-31 23:59:59.999999+00" },
+  { reached = "0001-01-01 00:00:00+00" },
+  { reached = "9999-12-31 23:59:59.999999+00" },
+] }

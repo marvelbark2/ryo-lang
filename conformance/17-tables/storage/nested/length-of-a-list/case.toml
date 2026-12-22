@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a list column with a length takes no list outside of it"
+rules = ["R-5.5-T1-6", "R-17.2-6", "R-5.5-T2-3", "R-9.3-T1-4"]
+needs = ["database"]
+
+[expect.tests]
+"one and three" = "pass"
+"none" = { fault = "refinement" }
+"four" = { fault = "refinement" }

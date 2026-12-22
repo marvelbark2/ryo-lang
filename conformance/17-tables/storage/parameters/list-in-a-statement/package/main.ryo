@@ -1,0 +1,16 @@
+table Stop { label: str unique, reached: time }
+
+type Named { label: str }
+
+test "texts, instants and ids" {
+  let a = Stop.insert({ label: "a", reached: time.parse("1999-12-31T23:59:59.999999Z") })
+  let b = Stop.insert({ label: "b,c", reached: time.parse("2026-03-01T09:00:00Z") })
+  Stop.insert({ label: "c", reached: time.parse("2026-03-01T09:00:00.000001Z") })
+  let labels = ["b,c", "a"]
+  let times = [a.reached, b.reached]
+  let keys = [b.id, a.id]
+  let expected = ["a", "b,c"]
+  expect_eq(sql"select label from stop where label = any({labels}) order by label".all(Named).map(n => n.label), expected)
+  expect_eq(sql"select label from stop where reached = any({times}) order by label".all(Named).map(n => n.label), expected)
+  expect_eq(sql"select label from stop where id = any({keys}) order by label".all(Named).map(n => n.label), expected)
+}

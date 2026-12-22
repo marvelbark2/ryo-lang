@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a computed int outside the range of its column is a fault, and no error of the database"
+rules = ["R-5.5-T2-3", "R-5.5-T1-1", "R-17.2-6", "R-9.3-T1-4"]
+needs = ["database"]
+
+[expect.tests]
+"both ends" = "pass"
+"below" = { fault = "refinement" }
+"above" = { fault = "refinement" }

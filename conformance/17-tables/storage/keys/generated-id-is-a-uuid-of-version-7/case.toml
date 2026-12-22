@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the database holds a generated key as a UUID of version 7"
+rules = ["R-17.8-T1-10", "R-17.4-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

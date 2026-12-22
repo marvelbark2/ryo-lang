@@ -1,0 +1,16 @@
+table Slip { number: int key, note: str?, words: [str]? }
+
+fn with_note(note: str?) -> [int] { Slip.where(s => s.note == note).all().map(s => s.number) }
+
+fn without_note(note: str?) -> [int] { Slip.where(s => s.note != note).all().map(s => s.number) }
+
+test "a value of the program that may be null" {
+  Slip.insert({ number: 1, note: "a" })
+  Slip.insert({ number: 2, words: [] })
+  Slip.insert({ number: 3, note: "" })
+  expect_eq(with_note(null), [2])
+  expect_eq(with_note("a"), [1])
+  expect_eq(without_note("a"), [2, 3])
+  expect_eq(without_note(null), [1, 3])
+  expect_eq(Slip.where(s => s.words != null).all().map(s => s.number), [2])
+}

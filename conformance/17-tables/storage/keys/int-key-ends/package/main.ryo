@@ -1,0 +1,12 @@
+table Shelf { number: int key, label: str }
+
+let greatest = 9223372036854775807
+
+test "both ends" {
+  Shelf.insert({ number: greatest, label: "last" })
+  Shelf.insert({ number: -greatest - 1, label: "first" })
+  Shelf.insert({ number: 0, label: "middle" })
+  expect_eq(Shelf.get(Shelf.id(greatest)).label, "last")
+  expect_eq(Shelf.get(Shelf.id(-greatest - 1)).label, "first")
+  expect_eq(Shelf.all().map(s => s.number), [-greatest - 1, 0, greatest])
+}

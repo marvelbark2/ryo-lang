@@ -1,0 +1,12 @@
+# The database would round such a value without a word. The program checks it
+# before anything is sent.
+kind = "accept"
+title = "a computed value with more places than its column is refused and not rounded"
+rules = ["R-5.5-T2-3", "R-5.5-T1-2", "R-17.2-6", "R-9.3-T1-4"]
+issues = ["SFI-191"]
+needs = ["database"]
+
+[expect.tests]
+"two places" = "pass"
+"three places" = { fault = "refinement" }
+"eighteen places" = { fault = "refinement" }

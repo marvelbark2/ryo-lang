@@ -1,0 +1,19 @@
+table Doc { body: json }
+
+fn kept(body: json) -> json {
+  let made = Doc.insert({ body: body })
+  Doc.get(made.id).body
+}
+
+let long = '123456789012345678901234567890.123456789012345678901234567891'
+
+test "sixty digits" {
+  expect_eq(kept(parse_json(long)), parse_json(long))
+  expect(kept(parse_json(long)) != parse_json('123456789012345678901234567890.123456789012345678901234567890'))
+}
+
+test "a whole number past what a float holds" {
+  expect_eq(kept(parse_json('9007199254740993')).as_int(), 9007199254740993)
+}
+
+test "an exponent" { expect_eq(kept(parse_json('1.5e3')), parse_json('1500')) }

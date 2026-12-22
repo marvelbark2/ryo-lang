@@ -1,0 +1,10 @@
+kind = "accept"
+title = "a number that fits its column and no decimal cannot be read"
+rules = ["R-24.5-1", "R-24.1-T1-6", "R-9.3-T1-7", "R-6.5-1"]
+issues = ["SFI-190"]
+needs = ["database"]
+
+[expect.tests]
+"the greatest decimal" = "pass"
+"one unit more" = { fault = "stored_data" }
+"every digit a nine" = { fault = "stored_data" }

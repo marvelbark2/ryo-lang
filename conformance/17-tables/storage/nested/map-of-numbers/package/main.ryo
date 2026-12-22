@@ -1,0 +1,8 @@
+table Bag { names: map<int, str> }
+
+test "keys on both sides of zero" {
+  let made = Bag.insert({ names: [10: "ten", 9: "nine", -1: "minus one", -10: "minus ten", 0: "zero", 9223372036854775807: "last"] })
+  let names = Bag.get(made.id).names
+  expect_eq(names.keys(), [-10, -1, 0, 9, 10, 9223372036854775807])
+  expect_eq(names[9], "nine")
+}

@@ -1,0 +1,6 @@
+table Amount { value: decimal }
+
+pub fn kept(text: str) -> decimal {
+  let made = Amount.insert({ value: decimal.parse(text) })
+  Amount.get(made.id).value
+}

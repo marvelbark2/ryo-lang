@@ -1,0 +1,13 @@
+table Label { number: int key, body: str }
+
+fn number_of(body: str) -> int? { sql"select number from label where body = {body}".scalar(int) }
+
+test "in a query and in a statement" {
+  let odd = "' or 1=1 --"
+  Label.insert({ number: 1, body: "a" })
+  expect_eq(Label.where(l => l.body == odd).count(), 0)
+  expect(number_of(odd) == null)
+  Label.insert({ number: 2, body: odd })
+  expect_eq(Label.where(l => l.body == odd).all().map(l => l.number), [2])
+  expect_eq(number_of(odd), 2)
+}

@@ -1,0 +1,7 @@
+table Blob { data: bytes }
+
+pub fn store() -> void {
+  Blob.insert({ data: from_hex("00ff5c") })
+  Blob.insert({ data: "é".bytes() })
+  Blob.insert({ data: from_hex("") })
+}

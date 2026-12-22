@@ -1,0 +1,16 @@
+table Label { body: str unique }
+
+fn kept(body: str) -> str {
+  let made = Label.insert({ body: body })
+  Label.get(made.id).body
+}
+
+test "one character and two" {
+  let single = "\u{e9}"
+  let double = "e\u{301}"
+  expect_eq(kept(single), single)
+  expect_eq(kept(double), double)
+  expect_eq(kept(single + "x").len(), 2)
+  expect_eq(kept(double + "x").len(), 3)
+  expect_eq(Label.where(l => l.body == single).count(), 1)
+}

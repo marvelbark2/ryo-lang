@@ -1,0 +1,13 @@
+table Amount { value: decimal }
+
+fn shown(value: decimal) -> str {
+  let made = Amount.insert({ value: value })
+  "{Amount.get(made.id).value}"
+}
+
+test "a fraction" { expect_eq(shown(19.90), "19.9") }
+
+test "whole numbers" {
+  expect_eq(shown(100.00), "100")
+  expect_eq(shown(0.00), "0")
+}

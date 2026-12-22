@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null in a list finds the rows whose column is null"
+rules = ["R-18.4-T1-7", "R-18.3-2", "R-6.10-T1-18", "R-6.3-T1-13"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

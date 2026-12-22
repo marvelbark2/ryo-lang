@@ -1,0 +1,15 @@
+enum Reason {
+  a_case_with_a_name_that_is_a_good_deal_longer_than_the_names_a_database_allows
+  a_case_with_a_name_that_is_a_good_deal_longer_than_the_names_a_database_allows_too
+}
+
+table Refusal { reason: Reason }
+
+fn kept(reason: Reason) -> Reason {
+  let made = Refusal.insert({ reason: reason })
+  Refusal.get(made.id).reason
+}
+
+test "two that begin alike" {
+  for reason in Reason.cases() { expect_eq(kept(reason), reason) }
+}

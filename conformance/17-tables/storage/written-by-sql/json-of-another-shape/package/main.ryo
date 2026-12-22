@@ -1,0 +1,25 @@
+enum Route { letter, parcel(weight: decimal) }
+
+table Slip { number: int key, words: [str] = [], route: Route = .letter }
+
+fn read_back() -> Slip { Slip.get(Slip.id(1)) }
+
+test "a case that the program knows" {
+  sql"insert into slip (number, words, route) values (1, '[]', '\{\"type\":\"letter\"\}')".run()
+  expect_eq(read_back().route, Route.letter)
+}
+
+test "a case that it does not know" {
+  sql"insert into slip (number, words, route) values (1, '[]', '\{\"type\":\"pallet\"\}')".run()
+  expect(read_back().number == 0, "not reached: the case is unknown")
+}
+
+test "an object for a list" {
+  sql"insert into slip (number, words, route) values (1, '\{\}', '\{\"type\":\"letter\"\}')".run()
+  expect(read_back().number == 0, "not reached: an object is no list")
+}
+
+test "a number for a text" {
+  sql"insert into slip (number, words, route) values (1, '[1]', '\{\"type\":\"letter\"\}')".run()
+  expect(read_back().number == 0, "not reached: a number is no text")
+}

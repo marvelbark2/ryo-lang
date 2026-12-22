@@ -1,0 +1,9 @@
+table Label { body: str }
+
+test "a million characters of three bytes each" {
+  let long = "€".repeat(999_999) + "!"
+  let made = Label.insert({ body: long })
+  let back = Label.get(made.id).body
+  expect_eq(back.len(), 1_000_000)
+  expect(back == long, "the text differs")
+}

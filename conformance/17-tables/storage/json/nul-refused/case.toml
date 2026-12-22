@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a json value with U+0000 in a string is refused as a text with it is"
+rules = ["R-17.8-7", "R-17.8-T1-12", "R-24.6-T1-5"]
+issues = ["SFI-192"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "maps with dates and enum cases as their keys come back whole and in order"
+rules = ["R-17.8-T1-12", "R-24.3-T1-11", "R-5.3-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

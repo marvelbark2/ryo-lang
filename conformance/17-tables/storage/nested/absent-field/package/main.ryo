@@ -1,0 +1,20 @@
+type Address { street: str, unit?: str }
+
+table Visit { address: Address }
+
+fn kept(address: Address) -> Address {
+  let made = Visit.insert({ address: address })
+  Visit.get(made.id).address
+}
+
+test "absent" {
+  let address = kept(Address(street: "Main"))
+  expect(!(address is { unit: _ }))
+  expect_eq(address, Address(street: "Main"))
+}
+
+test "present and empty" {
+  let address = kept(Address(street: "Main", unit: ""))
+  expect(address is { unit: _ })
+  expect_eq(address, Address(street: "Main", unit: ""))
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "strings of a json column keep every character that JSON escapes"
+rules = ["R-17.8-T1-12", "R-24.3-P1", "R-6.3-T1-14"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

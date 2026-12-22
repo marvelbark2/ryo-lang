@@ -1,0 +1,12 @@
+table Stop { reached: time }
+
+fn kept(text: str) -> str {
+  let made = Stop.insert({ reached: time.parse(text) })
+  "{Stop.get(made.id).reached}"
+}
+
+test "six different digits" {
+  for text in ["2026-03-01T09:08:07.123456Z", "1677-01-02T03:04:05.654321Z", "2263-04-12T00:00:00.000009Z", "0987-06-05T04:03:02.100001Z", "9876-05-04T03:02:01.999999Z"] {
+    expect_eq(kept(text), text)
+  }
+}

@@ -1,0 +1,8 @@
+# The same number computed at run time is a fault.
+kind = "reject"
+title = "a literal with three places is refused where a row with two is inserted"
+rules = ["R-5.5-T2-1", "R-5.5-T1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

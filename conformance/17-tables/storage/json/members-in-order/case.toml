@@ -1,0 +1,8 @@
+# The database orders them by length first.
+kind = "accept"
+title = "the members of a stored object come back in the order of their names"
+rules = ["R-17.8-T1-12", "R-24.3-T1-12"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

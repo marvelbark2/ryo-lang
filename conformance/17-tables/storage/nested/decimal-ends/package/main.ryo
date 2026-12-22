@@ -1,0 +1,10 @@
+table Bag { amounts: [decimal] }
+
+let greatest = 170141183460469231731.687303715884105727
+let unit = 0.000000000000000001
+
+test "the ends of the range and one unit" {
+  let amounts = [greatest, -greatest - unit, unit, 0, 19.90]
+  let made = Bag.insert({ amounts: amounts })
+  expect_eq(Bag.get(made.id).amounts, amounts)
+}

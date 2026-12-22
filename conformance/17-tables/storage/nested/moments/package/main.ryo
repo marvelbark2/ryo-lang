@@ -1,0 +1,13 @@
+table Log { times: [time], days: [date], waits: [duration] }
+
+test "three lists" {
+  let times = [time.parse("0001-01-01T00:00:00Z"), time.parse("9999-12-31T23:59:59.999999Z")]
+  let days = [make_date(1, 1, 1), make_date(9999, 12, 31)]
+  let longest = 9_223_372_036_854_775ms + 1ms / 1000 * 807
+  let waits = [longest, -longest - 1ms / 1000, 0s]
+  let made = Log.insert({ times: times, days: days, waits: waits })
+  let log_row = Log.get(made.id)
+  expect_eq(log_row.times, times)
+  expect_eq(log_row.days, days)
+  expect_eq(log_row.waits, waits)
+}

@@ -1,0 +1,8 @@
+# The database cuts its own names after 63 bytes; a case is a value and no name.
+kind = "accept"
+title = "case names longer than a name of the database are stored whole"
+rules = ["R-17.8-5", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

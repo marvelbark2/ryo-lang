@@ -1,0 +1,12 @@
+table Region { sign: str(re"[A-Z]{2}") }
+
+fn kept(sign: str) -> str {
+  let made = Region.insert({ sign: sign })
+  Region.get(made.id).sign
+}
+
+test "two capitals" { expect_eq(kept("n".upper() + "O"), "NO") }
+
+test "small letters" { expect(kept("no".lower()) == "", "not reached: the insert faults") }
+
+test "a line end after a match" { expect(kept("NO" + "\n") == "", "not reached: the insert faults") }

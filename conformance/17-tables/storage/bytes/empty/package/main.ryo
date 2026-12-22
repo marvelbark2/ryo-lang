@@ -1,0 +1,10 @@
+table Blob { data: bytes, spare: bytes? }
+
+test "empty in both columns" {
+  let none = from_hex("")
+  let made = Blob.insert({ data: none, spare: none })
+  let blob = Blob.get(made.id)
+  expect_eq(blob.data.len(), 0)
+  expect(blob.spare != null)
+  expect_eq(blob.spare, none)
+}

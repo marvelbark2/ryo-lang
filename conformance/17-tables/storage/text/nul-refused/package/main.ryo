@@ -1,0 +1,6 @@
+table Label { body: str }
+
+pub fn kept(text: str) -> str {
+  let made = Label.insert({ body: text })
+  Label.get(made.id).body
+}

@@ -1,0 +1,40 @@
+kind = "vectors"
+title = "a decimal with a scale has the whole range of a decimal"
+rules = ["R-17.8-T1-3", "R-6.5-1", "R-5.5-T1-2"]
+needs = ["database"]
+
+[[vector]]
+name = "no place, the greatest"
+call = "whole"
+input = { text = "170141183460469231731" }
+returns = { json = '"170141183460469231731"' }
+
+[[vector]]
+name = "no place, the least"
+call = "whole"
+input = { text = "-170141183460469231731" }
+returns = { json = '"-170141183460469231731"' }
+
+[[vector]]
+name = "two places, the greatest"
+call = "cents"
+input = { text = "170141183460469231731.68" }
+returns = { json = '"170141183460469231731.68"' }
+
+[[vector]]
+name = "two places, the least"
+call = "cents"
+input = { text = "-170141183460469231731.68" }
+returns = { json = '"-170141183460469231731.68"' }
+
+[[vector]]
+name = "eighteen places, the greatest"
+call = "finest"
+input = { text = "170141183460469231731.687303715884105727" }
+returns = { json = '"170141183460469231731.687303715884105727"' }
+
+[[vector]]
+name = "eighteen places, the least"
+call = "finest"
+input = { text = "-170141183460469231731.687303715884105728" }
+returns = { json = '"-170141183460469231731.687303715884105728"' }

@@ -1,0 +1,8 @@
+type Size { width: int }
+
+table Slip { number: int key, note: str?, amount: decimal?, words: [str]?, area: Size?, extra: json? }
+
+pub fn store() -> void {
+  Slip.insert({ number: 1 })
+  Slip.insert({ number: 2, note: "", amount: 0, words: [], area: Size(width: 0), extra: parse_json("0") })
+}

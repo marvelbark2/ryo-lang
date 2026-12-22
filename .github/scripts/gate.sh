@@ -458,16 +458,18 @@ urlencode() {
 #      opened to that database (pg_stat_database.sessions, which counts client
 #      backends only, not autovacuum) and fails unless it rose. Connecting to
 #      another database, or printing the URL without using it, does not count.
-# No test in the new workspace opens a database yet, so this job is red until
-# T-PG-02 adds the first database test. That is the intended state.
+# The tests are those of ryo-pg, so far: the contract's, and those of the
+# connections and the codecs.
 job_postgres() {
   need psql "the PostgreSQL client"
   local ver icu role host port db url before after opened pending status i
   ver=$(pg_admin -c "SHOW server_version_num") ||
     die "cannot connect to PostgreSQL (PGHOST=${PGHOST:-<libpq default>} PGPORT=${PGPORT:-<libpq default>})"
   [ "$ver" -ge 150000 ] || die "the server is PostgreSQL $ver; the reference engine of §17.9(2) is 15 or later"
-  icu=$(pg_admin -c "SELECT count(*) FROM pg_collation WHERE collprovider = 'i'")
-  [ "$icu" -gt 0 ] || die "the server has no ICU collations; §17.9(2) requires a build with ICU"
+  # The rows of pg_collation prove nothing: since version 16 every build lists
+  # one of ICU. This asks the library itself, and is empty without it.
+  icu=$(pg_admin -c "SELECT pg_collation_actual_version(min(oid)) FROM pg_collation WHERE collprovider = 'i'")
+  [ -n "$icu" ] || die "the server was built without ICU; §17.9(2) requires a build with it"
   role=$(pg_admin -c "SELECT current_user")
 
   # Address the tests use: the same server as the administration connection.
@@ -504,7 +506,7 @@ job_postgres() {
     url="postgresql://$user$rest"
     shown=$url
   fi
-  note "postgres: server_version_num $ver, ICU collations $icu, CI database $db (sessions before: $before)"
+  note "postgres: server_version_num $ver, ICU collation version $icu, CI database $db (sessions before: $before)"
 
   # Exported rather than written on the command line, so that the password
   # never appears in the log.

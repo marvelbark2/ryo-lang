@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition compares decimals as numbers, whatever their places"
+rules = ["R-17.8-T1-3", "R-6.3-T1-2", "R-18.4-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

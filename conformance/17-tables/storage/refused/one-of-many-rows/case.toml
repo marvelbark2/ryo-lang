@@ -1,0 +1,7 @@
+kind = "accept"
+title = "when one of many rows is refused, none of them is stored"
+rules = ["R-17.5-T1-4", "R-17.8-7", "R-19.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

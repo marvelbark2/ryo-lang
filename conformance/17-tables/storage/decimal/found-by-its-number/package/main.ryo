@@ -1,0 +1,8 @@
+table Price { amount: decimal(scale: 2), exact: decimal }
+
+test "one place asked, two stored" {
+  Price.insert({ amount: 19.90, exact: 19.9 })
+  Price.insert({ amount: 19.91, exact: 19.900000000000000001 })
+  expect_eq(Price.where(p => p.amount == 19.9).count(), 1)
+  expect_eq(Price.where(p => p.exact == 19.90).count(), 1)
+}

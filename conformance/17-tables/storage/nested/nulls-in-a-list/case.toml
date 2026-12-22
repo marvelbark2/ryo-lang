@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null keeps its places in a list and in a map"
+rules = ["R-17.8-T1-12", "R-24.3-T1-13", "R-6.3-T1-10"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

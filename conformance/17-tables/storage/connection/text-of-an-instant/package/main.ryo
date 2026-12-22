@@ -1,0 +1,6 @@
+table Stop { reached: time }
+
+test "in summer" {
+  Stop.insert({ reached: time.parse("2026-07-15T11:00:00+02:00") })
+  expect_eq(sql"select reached::text from stop".scalar(str), "2026-07-15 09:00:00+00")
+}

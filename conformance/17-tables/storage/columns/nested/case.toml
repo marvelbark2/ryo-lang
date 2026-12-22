@@ -1,0 +1,7 @@
+kind = "accept"
+title = "every type with parts is stored in one column of JSON"
+rules = ["R-17.8-2", "R-17.8-T1-12"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+table Amount { value: decimal }
+
+fn halved(value: decimal) -> decimal {
+  Amount.insert({ value: value }).update({ value: it.value * 0.5 }).value
+}
+
+test "half a unit goes to zero" { expect_eq(halved(0.000000000000000001), 0) }
+
+test "one and a half goes to two" { expect_eq(halved(0.000000000000000003), 0.000000000000000002) }
+
+test "two and a half goes to two" { expect_eq(halved(0.000000000000000005), 0.000000000000000002) }
+
+test "below zero" { expect_eq(halved(-0.000000000000000005), -0.000000000000000002) }

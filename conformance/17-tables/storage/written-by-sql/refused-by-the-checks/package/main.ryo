@@ -1,0 +1,24 @@
+enum Shift { early, late }
+
+table Rental { number: int key, seats: int(1..9), code: str(2..3), shift: Shift }
+
+test "at the limits" {
+  sql"insert into rental (number, seats, code, shift) values (1, 1, 'ab', 'early'), (2, 9, 'äöü', 'late')".run()
+  expect_eq(Rental.order_by(r => r.number).all().map(r => r.shift), [Shift.early, Shift.late])
+}
+
+test "a number above its range" {
+  sql"insert into rental (number, seats, code, shift) values (1, 10, 'ab', 'early')".run()
+}
+
+test "a number below its range" {
+  sql"insert into rental (number, seats, code, shift) values (1, 0, 'ab', 'early')".run()
+}
+
+test "a text of too many characters" {
+  sql"insert into rental (number, seats, code, shift) values (1, 1, 'abcd', 'early')".run()
+}
+
+test "a word that is no case" {
+  sql"insert into rental (number, seats, code, shift) values (1, 1, 'ab', 'Early')".run()
+}

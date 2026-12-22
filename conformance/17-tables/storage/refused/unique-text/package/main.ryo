@@ -1,0 +1,12 @@
+table Label { name: str unique }
+
+test "letters, case and spaces" {
+  for name in ["a", "A", "a ", " a", "\u{e9}", "e\u{301}", "", "\u{ff41}"] { Label.insert({ name: name }) }
+  expect_eq(Label.count(), 8)
+}
+
+test "the same again" {
+  Label.insert({ name: "\u{e9}" })
+  let e = expect_throws(Conflict) { Label.insert({ name: "\u{e9}" }) }
+  expect_eq(e.field, "name")
+}

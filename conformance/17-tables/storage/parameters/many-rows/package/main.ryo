@@ -1,0 +1,17 @@
+type Entry { number: int, body: str, size: int? }
+
+table Label { number: int key, body: str, size: int? }
+
+fn many(count: int) -> [Entry] {
+  var all: [Entry] = []
+  for i in 1..count { all.push({ number: i, body: "label {i}", size: if i % 2 == 0 { null } else { i } }) }
+  all
+}
+
+test "more values than a statement has places for" {
+  expect_eq(Label.insert_many(many(40_000)), 40_000)
+  expect_eq(Label.count(), 40_000)
+  expect_eq(Label.where(l => l.size == null).count(), 20_000)
+  expect_eq(Label.get(Label.id(39_999)).body, "label 39999")
+  expect_eq(Label.get(Label.id(39_999)).size, 39_999)
+}

@@ -1,0 +1,13 @@
+enum Phase { waiting, boarding, left, null_island, order }
+
+table Flight { phase: Phase, former: Phase? }
+
+test "all of them" {
+  for phase in Phase.cases() {
+    let made = Flight.insert({ phase: phase, former: phase })
+    let flight = Flight.get(made.id)
+    expect_eq(flight.phase, phase)
+    expect_eq(flight.former, phase)
+  }
+  expect_eq(Flight.count(), 5)
+}

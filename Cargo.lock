@@ -2267,10 +2267,22 @@ dependencies = [
 name = "ryo-pg"
 version = "0.2.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
+ "criterion",
+ "hmac 0.12.1",
+ "num-bigint",
  "postgres-protocol",
+ "proptest",
+ "rcgen",
+ "rustix",
+ "rustls",
+ "sha2 0.10.9",
+ "smallvec",
+ "tempfile",
  "tokio",
  "tokio-postgres",
+ "tokio-rustls",
 ]
 
 [[package]]

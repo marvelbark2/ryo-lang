@@ -1,0 +1,17 @@
+table Amount { value: decimal }
+
+let greatest = 170141183460469231731.687303715884105727
+
+fn total() -> decimal { Amount.sum(a => a.value) }
+
+test "a sum at the end of the range" {
+  Amount.insert({ value: greatest - 1 })
+  Amount.insert({ value: 1 })
+  expect_eq(total(), greatest)
+}
+
+test "a sum past it" {
+  Amount.insert({ value: greatest })
+  Amount.insert({ value: greatest })
+  expect(total() == 0, "not reached: the sum faults")
+}

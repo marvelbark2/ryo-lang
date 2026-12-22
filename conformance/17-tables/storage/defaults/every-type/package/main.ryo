@@ -1,0 +1,41 @@
+enum Phase { waiting, left }
+
+enum Route { letter, parcel(weight: decimal = 1.5) }
+
+type Size { width: int, height: int = 2 }
+
+table Slip {
+  number: int key
+  flag: bool = true
+  size: int = -7
+  amount: decimal(scale: 2) = 1.5
+  share: float = 0.1f
+  label: str = "a \"b\""
+  data: bytes = from_hex("00ff")
+  day: date = make_date(2024, 2, 29)
+  wait: duration = 90m
+  phase: Phase = .left
+  route: Route = .parcel()
+  area: Size = Size(width: 1)
+  words: [str] = ["b", "a"]
+  counts: map<str, int> = ["b": 1]
+}
+
+test "only the key is given" {
+  let made = Slip.insert({ number: 1 })
+  let slip = Slip.get(Slip.id(1))
+  expect(slip == made)
+  expect(slip.flag)
+  expect_eq(slip.size, -7)
+  expect_eq("{slip.amount}", "1.50")
+  expect_eq(slip.share, 0.1f)
+  expect_eq(slip.label, "a \"b\"")
+  expect_eq(slip.data.hex(), "00ff")
+  expect_eq(slip.day, make_date(2024, 2, 29))
+  expect_eq(slip.wait, 90m)
+  expect_eq(slip.phase, Phase.left)
+  expect_eq(slip.route, Route.parcel(weight: 1.5))
+  expect_eq(slip.area, Size(width: 1, height: 2))
+  expect_eq(slip.words, ["b", "a"])
+  expect_eq(slip.counts, ["b": 1])
+}

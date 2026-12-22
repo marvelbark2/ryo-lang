@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the text form of an id is made of the bits of the stored UUID, from the first to the last"
+rules = ["R-17.8-T1-10", "R-17.4-2", "R-17.4-4", "R-24.2-T1-10"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+table Blob { data: bytes unique }
+
+test "seven values" {
+  let sorted_data = ["", "00", "0000", "01ff", "7f", "80", "ff"].map(h => from_hex(h))
+  for data in sorted_data.reversed() { Blob.insert({ data: data }) }
+  expect_eq(Blob.order_by(b => b.data).all().map(b => b.data), sorted_data)
+}

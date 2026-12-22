@@ -1,0 +1,10 @@
+# The database has an error of its own here. The program sees the fault it
+# would have had, had it added in its own memory.
+kind = "accept"
+title = "a sum that the database takes past the greatest int is an overflow"
+rules = ["R-18.9-2", "R-18.4-T1-6", "R-6.4-2", "R-9.3-T1-1"]
+needs = ["database"]
+
+[expect.tests]
+"up to the greatest int" = "pass"
+"past the greatest int" = { fault = "overflow" }

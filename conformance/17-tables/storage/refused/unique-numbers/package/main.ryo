@@ -1,0 +1,19 @@
+table Gauge { amount: decimal? unique, share: float? unique }
+
+test "a decimal" {
+  Gauge.insert({ amount: 1.50 })
+  let e = expect_throws(Conflict) { Gauge.insert({ amount: 1.5 }) }
+  expect_eq(e.field, "amount")
+}
+
+test "both zeros of a float" {
+  Gauge.insert({ share: 0f })
+  let e = expect_throws(Conflict) { Gauge.insert({ share: -0f }) }
+  expect_eq(e.field, "share")
+}
+
+test "NaN" {
+  Gauge.insert({ share: 0f / 0f })
+  let e = expect_throws(Conflict) { Gauge.insert({ share: 0f / 0f }) }
+  expect_eq(e.field, "share")
+}

@@ -1,0 +1,14 @@
+kind = "script"
+title = "other programs find a decimal as a number with the places of its column"
+rules = ["R-17.8-T1-3", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "price", rows = [
+  { amount = "19.900000000000000000", rounded = "19.90", whole = "20" },
+  { amount = "-0.000000000000000001", rounded = "-0.01", whole = "-1" },
+] }

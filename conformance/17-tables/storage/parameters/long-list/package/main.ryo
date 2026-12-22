@@ -1,0 +1,13 @@
+table Gauge { size: int key }
+
+fn numbers(from: int, to: int) -> [int] {
+  var all: [int] = []
+  for i in from..to { all.push(i) }
+  all
+}
+
+test "the first, the last and one outside" {
+  for n in [1, 100_000, 100_001] { Gauge.insert({ size: n }) }
+  let among = numbers(1, 100_000)
+  expect_eq(Gauge.where(g => g.size in among).all().map(g => g.size), [1, 100_000])
+}

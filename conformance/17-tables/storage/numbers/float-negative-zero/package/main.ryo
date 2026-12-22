@@ -1,0 +1,13 @@
+table Gauge { value: float }
+
+fn kept(value: float) -> float {
+  let made = Gauge.insert({ value: value })
+  Gauge.get(made.id).value
+}
+
+test "the sign shows in a division" {
+  expect_eq(str(1f / kept(-0f)), "-Infinity")
+  expect_eq(str(1f / kept(0f)), "Infinity")
+}
+
+test "both are zero" { expect_eq(kept(-0f), kept(0f)) }

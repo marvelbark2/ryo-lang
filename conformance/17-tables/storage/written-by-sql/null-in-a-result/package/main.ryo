@@ -1,0 +1,14 @@
+type Loose { size: int, note: str? }
+
+type Strict { size: int, note: str }
+
+test "a nullable field" {
+  let row = sql"select 1::bigint as size, null::text as note".one(Loose)
+  expect_eq(row.size, 1)
+  expect(row.note == null)
+}
+
+test "a field without null" {
+  let row = sql"select 1::bigint as size, null::text as note".one(Strict)
+  expect(row.note == "", "not reached: the null cannot be read")
+}

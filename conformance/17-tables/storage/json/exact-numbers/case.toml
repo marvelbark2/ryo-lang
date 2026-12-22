@@ -1,0 +1,9 @@
+# Compared as numbers: the database writes 1.5e3 as 1500.
+kind = "accept"
+title = "a number in a json column keeps digits that neither a float nor a decimal holds"
+rules = ["R-17.8-T1-12", "R-6.9-2", "R-6.3-T1-14"]
+issues = ["SFI-123"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

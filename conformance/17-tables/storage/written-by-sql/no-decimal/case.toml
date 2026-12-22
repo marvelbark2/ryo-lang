@@ -1,0 +1,8 @@
+kind = "accept"
+title = "NaN in the column of a decimal cannot be read"
+rules = ["R-24.5-1", "R-24.1-T1-6", "R-9.3-T1-7", "R-17.8-T1-3"]
+needs = ["database"]
+
+[expect.tests]
+"a number" = "pass"
+"NaN" = { fault = "stored_data" }

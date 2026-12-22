@@ -1,0 +1,42 @@
+kind = "vectors"
+title = "a text that holds U+0000 anywhere is turned away with one error on its field"
+rules = ["R-17.8-7", "R-24.6-T1-5"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "alone"
+input = { text = "\u0000" }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"body","code":"pattern","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "at the start"
+input = { text = "\u0000a" }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"body","code":"pattern","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "in the middle"
+input = { text = "a\u0000b" }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"body","code":"pattern","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "at the end"
+input = { text = "a\u0000" }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"body","code":"pattern","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "twice"
+input = { text = "\u0000\u0000" }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"body","code":"pattern","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "the character after it"
+input = { text = "\u0001" }
+returns = { json = '"\u0001"' }

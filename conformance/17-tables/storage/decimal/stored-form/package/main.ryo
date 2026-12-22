@@ -1,0 +1,6 @@
+table Price { amount: decimal, rounded: decimal(scale: 2), whole: decimal(scale: 0) }
+
+pub fn store() -> void {
+  Price.insert({ amount: 19.9, rounded: 19.9, whole: 20 })
+  Price.insert({ amount: -0.000000000000000001, rounded: -0.01, whole: -1 })
+}

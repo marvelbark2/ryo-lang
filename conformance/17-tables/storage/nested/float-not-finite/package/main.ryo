@@ -1,0 +1,17 @@
+type Sample { value: float }
+
+table Probe { sample: Sample }
+
+fn kept(value: float) -> float {
+  let made = Probe.insert({ sample: Sample(value: value) })
+  Probe.get(made.id).sample.value
+}
+
+test "the greatest and the smallest" {
+  expect_eq(kept(1.7976931348623157e308f), 1.7976931348623157e308f)
+  expect_eq(kept(5e-324f), 5e-324f)
+}
+
+test "NaN" { expect(kept(0f / 0f) == 0f, "not reached: the insert faults") }
+
+test "an infinity" { expect(kept(1f / 0f) == 0f, "not reached: the insert faults") }

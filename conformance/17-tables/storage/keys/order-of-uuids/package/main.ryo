@@ -1,0 +1,15 @@
+table Crate { label: str }
+
+test "five keys stored out of order" {
+  sql"
+    insert into crate (id, label) values
+      ('80000000-0000-7000-8000-000000000000', 'd'),
+      ('00000000-0000-7000-8000-000000000001', 'a'),
+      ('ffffffff-ffff-7fff-bfff-ffffffffffff', 'e'),
+      ('7f000000-0000-7000-8000-000000000000', 'c'),
+      ('01000000-0000-7000-8000-0000000000ff', 'b')
+  ".run()
+  let crates = Crate.all()
+  expect_eq(crates.map(c => c.label), ["a", "b", "c", "d", "e"])
+  expect_eq(crates.map(c => c.id).sorted(), crates.map(c => c.id))
+}

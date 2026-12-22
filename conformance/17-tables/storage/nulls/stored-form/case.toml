@@ -1,0 +1,14 @@
+kind = "script"
+title = "other programs find null as the null of the database, also in columns that hold JSON"
+rules = ["R-17.8-2", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "slip", rows = [
+  { number = "1", note = { null = true }, amount = { null = true }, words = { null = true }, area = { null = true }, extra = { null = true } },
+  { number = "2", note = "", amount = "0.000000000000000000", words = "[]", area = '{"width": 0}', extra = "0" },
+] }

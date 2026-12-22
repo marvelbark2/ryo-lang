@@ -1,0 +1,7 @@
+kind = "accept"
+title = "each generated id finds its own row, also after a trip through text"
+rules = ["R-17.8-T1-10", "R-17.4-2", "R-17.4-4", "R-17.5-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

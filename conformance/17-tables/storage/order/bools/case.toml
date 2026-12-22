@@ -1,0 +1,7 @@
+kind = "accept"
+title = "false stands before true"
+rules = ["R-17.8-T1-1", "R-18.2-2", "R-6.3-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,20 @@
+table Crate { label: str }
+
+table Seal { crate: Crate, former: Crate? }
+
+test "one id and null" {
+  let crate = Crate.insert({ label: "a" })
+  let made = Seal.insert({ crate: crate })
+  let seal = Seal.get(made.id)
+  expect_eq(seal.crate, crate.id)
+  expect(seal.former == null)
+}
+
+test "two ids" {
+  let crate = Crate.insert({ label: "a" })
+  let former = Crate.insert({ label: "b" })
+  let made = Seal.insert({ crate: crate, former: former })
+  let seal = Seal.get(made.id)
+  expect_eq(seal.crate, crate.id)
+  expect_eq(seal.former, former.id)
+}

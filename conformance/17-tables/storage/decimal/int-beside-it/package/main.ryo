@@ -1,0 +1,10 @@
+table Amount { value: decimal }
+
+fn kept(n: int) -> decimal {
+  let made = Amount.insert({ value: n })
+  Amount.get(made.id).value
+}
+
+test "the greatest int" { expect_eq(kept(9223372036854775807), 9223372036854775807.0) }
+
+test "the least int" { expect_eq(kept(-9223372036854775807 - 1), -9223372036854775808.0) }

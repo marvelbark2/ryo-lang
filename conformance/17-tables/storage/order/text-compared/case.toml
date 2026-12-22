@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition compares texts by their characters' numbers"
+rules = ["R-17.8-T1-5", "R-6.7-2", "R-18.4-T1-4", "R-18.7-T1-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

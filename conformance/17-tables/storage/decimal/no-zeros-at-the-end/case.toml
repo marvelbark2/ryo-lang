@@ -1,0 +1,8 @@
+# The column holds eighteen places, whatever was written.
+kind = "accept"
+title = "a decimal without a scale comes back without zeros at its end"
+rules = ["R-17.8-T1-3", "R-24.2-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

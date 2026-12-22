@@ -1,0 +1,9 @@
+table Doc { body: json, words: [str] }
+
+test "a backslash, a letter and four zeros" {
+  let made = Doc.insert({ body: parse_json('"a\\u0000b"'), words: ['\u0000', '\\u0000'] })
+  let doc = Doc.get(made.id)
+  expect_eq(doc.body.as_str(), 'a\u0000b')
+  expect_eq(doc.words, ['\u0000', '\\u0000'])
+  expect_eq(doc.words[0].len(), 6)
+}

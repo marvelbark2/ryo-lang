@@ -1,0 +1,9 @@
+# No stored text can equal it, so in the program the comparison would be false
+# for each row. The database refuses the character even as a parameter.
+kind = "accept"
+title = "looking for a text with U+0000 finds no row and is no failure"
+rules = ["R-18.3-2", "R-6.3-T1-4", "R-17.5-T1-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

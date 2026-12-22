@@ -1,0 +1,13 @@
+table Counter { value: int }
+
+fn add(counter: Counter, n: int) -> int { counter.update({ value: it.value + n }).value }
+
+test "up to the greatest int" {
+  let counter = Counter.insert({ value: 9223372036854775806 })
+  expect_eq(add(counter, 1), 9223372036854775807)
+}
+
+test "past the greatest int" {
+  let counter = Counter.insert({ value: 9223372036854775807 })
+  expect(add(counter, 1) == 0, "not reached: the sum faults")
+}

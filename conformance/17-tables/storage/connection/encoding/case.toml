@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a connection exchanges text in UTF-8"
+rules = ["R-17.8-6", "R-6.7-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

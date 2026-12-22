@@ -1,0 +1,7 @@
+kind = "accept"
+title = "rows stand in the order of their keys' bytes, the first byte first and without a sign"
+rules = ["R-18.2-1", "R-6.3-T1-7", "R-17.8-T1-10"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

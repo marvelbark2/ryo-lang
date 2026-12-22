@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a declared int key can be the least and the greatest int"
+rules = ["R-17.8-T1-11", "R-17.4-3", "R-6.4-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

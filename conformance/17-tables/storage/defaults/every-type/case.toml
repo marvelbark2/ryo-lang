@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a default of each type is stored like a value that was given"
+rules = ["R-17.2-2", "R-17.6-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

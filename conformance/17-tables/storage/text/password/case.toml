@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a stored password still verifies, and only with its own text"
+rules = ["R-17.8-T1-5", "R-17.2-1", "R-26.10-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

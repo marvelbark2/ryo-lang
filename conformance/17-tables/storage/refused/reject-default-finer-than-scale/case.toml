@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a default with three places is refused for a column of two"
+rules = ["R-5.5-T2-1", "R-5.5-T1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

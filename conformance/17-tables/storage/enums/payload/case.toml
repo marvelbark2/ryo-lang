@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a case with a payload comes back with all of its fields"
+rules = ["R-17.8-T1-12", "R-24.3-T1-8", "R-6.3-T1-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

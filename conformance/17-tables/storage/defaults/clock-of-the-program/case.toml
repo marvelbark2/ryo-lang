@@ -1,0 +1,23 @@
+kind = "script"
+title = "a default of the current time comes from the program's clock and not from the database's"
+rules = ["R-17.2-2", "R-17.8-T1-7"]
+needs = ["database"]
+
+[setup]
+clock = 2031-07-08T09:10:11.000012Z
+
+[[step]]
+call = "store"
+input = { text = "a" }
+returns_nothing = true
+
+[[step]]
+advance_ms = 1500
+
+[[step]]
+call = "store"
+input = { text = "b" }
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "visit", rows = [{ label = "a", seen = "2031-07-08 09:10:11.000012+00" }, { label = "b", seen = "2031-07-08 09:10:12.500012+00" }] }

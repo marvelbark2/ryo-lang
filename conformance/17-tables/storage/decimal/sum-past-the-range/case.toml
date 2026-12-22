@@ -1,0 +1,9 @@
+# The database adds without a limit of its own that would matter here.
+kind = "accept"
+title = "a sum of the database that no decimal holds is an overflow"
+rules = ["R-18.7-3", "R-18.7-T1-6", "R-6.5-2", "R-9.3-T1-1"]
+needs = ["database"]
+
+[expect.tests]
+"a sum at the end of the range" = "pass"
+"a sum past it" = { fault = "overflow" }

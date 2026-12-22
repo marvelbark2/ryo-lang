@@ -1,0 +1,19 @@
+table Gauge { value: float }
+
+let infinity = 1f / 0f
+let undefined = 0f / 0f
+
+fn kept(value: float) -> float {
+  let made = Gauge.insert({ value: value })
+  Gauge.get(made.id).value
+}
+
+test "NaN" {
+  expect(kept(undefined).is_nan())
+  expect_eq(kept(undefined), undefined)
+}
+
+test "the infinities" {
+  expect_eq(kept(infinity), infinity)
+  expect_eq(kept(-infinity), -infinity)
+}

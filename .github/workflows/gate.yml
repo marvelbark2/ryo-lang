@@ -179,9 +179,6 @@ jobs:
     # test opened a connection proves nothing about PostgreSQL (the defect of
     # the 0.1 job). Connecting to any other database does not count. See
     # job_postgres in gate.sh.
-    #
-    # No test of the new workspace opens a database yet, so this job is red
-    # until T-PG-02 adds the first database test. That is intended.
     name: PostgreSQL ${{ matrix.postgres }} (fails unless a test connected)
     runs-on: ubuntu-latest
     timeout-minutes: 45

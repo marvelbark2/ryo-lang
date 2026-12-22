@@ -1,0 +1,18 @@
+table Price { amount: decimal(scale: 2) }
+
+fn shown(amount: decimal) -> str {
+  let made = Price.insert({ amount: amount })
+  "{Price.get(made.id).amount}"
+}
+
+test "one place given" { expect_eq(shown(19.9), "19.90") }
+
+test "no place given" {
+  expect_eq(shown(5), "5.00")
+  expect_eq(shown(0), "0.00")
+}
+
+test "below one" {
+  expect_eq(shown(0.05), "0.05")
+  expect_eq(shown(-0.1), "-0.10")
+}

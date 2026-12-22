@@ -1,0 +1,15 @@
+table Gauge { size: int key, amount: decimal }
+
+fn sizes(among: [int]) -> [int] { Gauge.where(g => g.size in among).all().map(g => g.size) }
+
+fn amounts(among: [decimal]) -> [int] { Gauge.where(g => g.amount in among).all().map(g => g.size) }
+
+test "both kinds" {
+  Gauge.insert({ size: -9223372036854775807, amount: -0.5 })
+  Gauge.insert({ size: 0, amount: 0 })
+  Gauge.insert({ size: 7, amount: 170141183460469231731.687303715884105727 })
+  expect_eq(sizes([7, -9223372036854775807, 8, 7]), [-9223372036854775807, 7])
+  expect_eq(sizes([]), [])
+  expect_eq(amounts([170141183460469231731.687303715884105727, 0.00]), [0, 7])
+  expect_eq(amounts([]), [])
+}

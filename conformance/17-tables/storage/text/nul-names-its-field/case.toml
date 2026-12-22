@@ -1,0 +1,8 @@
+# The name is that of the field, not that of the column it is stored in.
+kind = "accept"
+title = "the error of a text with U+0000 names the field that holds it"
+rules = ["R-17.8-7", "R-24.6-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

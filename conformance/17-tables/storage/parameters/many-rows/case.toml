@@ -1,0 +1,9 @@
+# The protocol of the database counts the parameters of a statement in sixteen
+# bits, and this insert has 120,000 values.
+kind = "accept"
+title = "forty thousand rows of three columns are one insert"
+rules = ["R-17.5-T1-4", "R-17.8-T1-2", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

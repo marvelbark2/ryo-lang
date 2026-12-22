@@ -1,0 +1,11 @@
+table Doc { body: json }
+
+fn kept(body: json) -> json {
+  let made = Doc.insert({ body: body })
+  Doc.get(made.id).body
+}
+
+test "names of different lengths" {
+  let body = parse_json('{"b":1,"aa":2,"\u00e9":3,"B":4,"10":5,"9":6,"":7}')
+  expect_eq(kept(body).text(), '{"":7,"10":5,"9":6,"B":4,"aa":2,"b":1,"é":3}')
+}

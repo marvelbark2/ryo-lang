@@ -1,0 +1,13 @@
+table Doc { body: json }
+
+test "in a string" {
+  let body = parse_json('"a\u0000b"')
+  let e = expect_throws(Invalid) { Doc.insert({ body: body }) }
+  expect_eq(e.errors.map(x => x.code), ["pattern"])
+}
+
+test "in the name of a member" {
+  let body = parse_json('{"a\u0000b":1}')
+  let e = expect_throws(Invalid) { Doc.insert({ body: body }) }
+  expect_eq(e.errors.map(x => x.code), ["pattern"])
+}

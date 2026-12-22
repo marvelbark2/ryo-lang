@@ -1,0 +1,41 @@
+enum Shift { early, late }
+
+table Studio { label: str }
+
+table Rental as "rentals" {
+  studio: Studio
+  annex: Studio? as "second_studio"
+  day: int
+  seats: int(1..9)
+  shift: Shift
+  code: str unique as "reference"
+  unique(studio, day)
+  index(day, shift)
+  require day >= 0 else "the first day is day 0"
+  require day > 0 || seats < 5 else "four seats at most on day 0"
+}
+
+fn constraints(kind: str) -> str? {
+  sql"
+    select string_agg(c.conname::text, ' ' order by c.conname)
+    from pg_constraint c
+    where c.conrelid = 'rentals'::regclass and c.contype::text = {kind}
+  ".scalar(str)
+}
+
+test "constraints" {
+  expect_eq(constraints("p"), "rentals_pkey")
+  expect_eq(constraints("u"), "rentals_reference_key rentals_studio_id_day_key")
+  expect_eq(constraints("f"), "rentals_second_studio_fkey rentals_studio_id_fkey")
+  expect_eq(constraints("c"), "rentals_require_1 rentals_require_2 rentals_seats_check rentals_shift_check")
+}
+
+test "indexes that are no constraint" {
+  let names = sql"
+    select string_agg(c.relname::text, ' ' order by c.relname)
+    from pg_index i
+    join pg_class c on c.oid = i.indexrelid
+    where i.indrelid = 'rentals'::regclass and not i.indisunique
+  ".scalar(str)
+  expect_eq(names, "rentals_day_shift_idx rentals_second_studio_idx")
+}

@@ -1,0 +1,7 @@
+table Ferry { seats: int(1..10) }
+
+fn add(ferry: Ferry, n: int) -> int { ferry.update({ seats: it.seats + n }).seats }
+
+test "up to the end" { expect_eq(add(Ferry.insert({ seats: 9 }), 1), 10) }
+
+test "past the end" { expect(add(Ferry.insert({ seats: 9 }), 2) == 0, "not reached: eleven are too many") }

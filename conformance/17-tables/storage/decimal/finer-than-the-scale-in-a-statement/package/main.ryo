@@ -1,0 +1,14 @@
+table Price { amount: decimal(scale: 2) }
+
+fn raise(price: Price, factor: decimal) -> decimal {
+  price.update({ amount: it.amount * factor }).amount
+}
+
+test "two places" {
+  expect_eq(raise(Price.insert({ amount: 10.50 }), 1.5), 15.75)
+}
+
+test "three places" {
+  let price = Price.insert({ amount: 10.10 })
+  expect(raise(price, 1.25) == 0, "not reached: 12.625 has three places")
+}

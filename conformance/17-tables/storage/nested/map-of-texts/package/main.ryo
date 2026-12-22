@@ -1,0 +1,8 @@
+table Bag { counts: map<str, int> }
+
+test "keys of different lengths" {
+  let made = Bag.insert({ counts: ["b": 1, "aa": 2, "B": 3, "\u{e9}": 4, "": 5, "a \"b\"": 6, "aab": 7] })
+  let counts = Bag.get(made.id).counts
+  expect_eq(counts.keys(), ["", "B", "a \"b\"", "aa", "aab", "b", "\u{e9}"])
+  expect_eq(counts.values(), [5, 3, 6, 2, 7, 1, 4])
+}

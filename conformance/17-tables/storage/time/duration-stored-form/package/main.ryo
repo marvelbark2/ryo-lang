@@ -1,0 +1,8 @@
+table Wait { length: duration }
+
+pub fn store() -> void {
+  Wait.insert({ length: 1500ms })
+  Wait.insert({ length: -1h })
+  Wait.insert({ length: 30d })
+  Wait.insert({ length: 1ms / 1000 })
+}

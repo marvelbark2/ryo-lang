@@ -1,0 +1,24 @@
+table Crate { label: str }
+
+table Shelf { number: int(1..) key }
+
+table Region { code: str(2..2) key }
+
+table Sample { crate: Crate, shelf: Shelf?, region: Region, origin: id<Crate>, corner: id<Shelf> }
+
+fn type_of(column: str) -> str? {
+  sql"
+    select format_type(a.atttypid, a.atttypmod)
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "the key and five others" {
+  expect_eq(type_of("id"), "uuid")
+  expect_eq(type_of("crate_id"), "uuid")
+  expect_eq(type_of("shelf_id"), "bigint")
+  expect_eq(type_of("region_id"), "text")
+  expect_eq(type_of("origin"), "uuid")
+  expect_eq(type_of("corner"), "bigint")
+}

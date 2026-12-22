@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a text of three million bytes comes back whole"
+rules = ["R-17.8-T1-5", "R-6.7-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

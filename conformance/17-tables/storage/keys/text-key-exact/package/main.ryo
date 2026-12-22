@@ -1,0 +1,9 @@
+table Region { code: str key, size: int }
+
+let codes = ["", " ", "a", "A", "a ", "\u{e9}", "e\u{301}", "a'b", "a/b"]
+
+test "each finds its own row" {
+  for i, code in codes { Region.insert({ code: code, size: i }) }
+  for i, code in codes { expect_eq(Region.get(Region.id(code)).size, i) }
+  expect(Region.find(Region.id("b")) == null)
+}

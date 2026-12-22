@@ -1,0 +1,16 @@
+table Sample { data: bytes, limited: bytes(..16), reached: time, day: date? }
+
+fn type_of(column: str) -> str? {
+  sql"
+    select format_type(a.atttypid, a.atttypmod)
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "four columns" {
+  expect_eq(type_of("data"), "bytea")
+  expect_eq(type_of("limited"), "bytea")
+  expect_eq(type_of("reached"), "timestamp with time zone")
+  expect_eq(type_of("day"), "date")
+}

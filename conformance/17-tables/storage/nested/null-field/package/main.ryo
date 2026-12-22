@@ -1,0 +1,24 @@
+type Contact { phone: str?, city: str?, rank: int? }
+
+table Visit { contact: Contact }
+
+fn kept(contact: Contact) -> Contact {
+  let made = Visit.insert({ contact: contact })
+  Visit.get(made.id).contact
+}
+
+test "each place in turn" {
+  for contact in [
+    Contact(phone: null, city: "Oslo", rank: 1),
+    Contact(phone: "1", city: null, rank: 1),
+    Contact(phone: "1", city: "Oslo", rank: null),
+    Contact(phone: null, city: null, rank: null)
+  ] {
+    expect_eq(kept(contact), contact)
+  }
+}
+
+test "null is not the empty text" {
+  let contact = kept(Contact(phone: "", city: null, rank: 0))
+  expect(contact.phone != null && contact.city == null && contact.rank != null)
+}

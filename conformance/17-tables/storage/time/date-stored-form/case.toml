@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs find a date as that day"
+rules = ["R-17.8-T1-8", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "leaf", rows = [{ day = "2024-02-29" }, { day = "1969-12-31" }, { day = "0001-01-01" }, { day = "9999-12-31" }] }

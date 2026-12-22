@@ -1,0 +1,15 @@
+table Ferry { seats: int(1..10) }
+
+fn kept(seats: int) -> int {
+  let made = Ferry.insert({ seats: seats })
+  Ferry.get(made.id).seats
+}
+
+test "both ends" {
+  expect_eq(kept(1), 1)
+  expect_eq(kept(10), 10)
+}
+
+test "below" { expect(kept(0) == 1, "not reached: zero is too few") }
+
+test "above" { expect(kept(11) == 1, "not reached: eleven are too many") }

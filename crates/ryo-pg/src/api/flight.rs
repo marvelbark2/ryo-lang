@@ -17,6 +17,10 @@ pub const MAX_PARAMS: usize = 65_535;
 /// `PQ_LARGE_MESSAGE_LIMIT` (taken from the server's source, not exercised
 /// by a test: a 1 GiB message is beyond this crate's test budget). A
 /// statement's `Parse` and each of its `Bind`s must fit.
+///
+/// A connection holds what the server sends to the same number. The server
+/// itself counts its limit without the length, so the longest message it can
+/// make is 4 bytes longer, and is refused.
 pub const MAX_MESSAGE_LEN: usize = 0x3FFF_FFFE;
 
 /// The longest name the server keeps (`NAMEDATALEN - 1`), in bytes: the
@@ -785,7 +789,10 @@ impl TxStatus {
 ///   `ROLLBACK` included: that step did not take effect and the server ran
 ///   none after it. If the connection is then lost before the flight's
 ///   `ReadyForQuery`, the failure stays the server's error, not in doubt,
-///   with status [`TxStatus::Broken`].
+///   with status [`TxStatus::Broken`]. All this rests on a server that keeps
+///   to the protocol, as PostgreSQL does, and skips to the `Sync`. One that
+///   answers a later step after all has run more than its error admits: that
+///   is a lost connection, in doubt from the step of the error on.
 /// - **Not in doubt** when the flight was never sent: the deadline had
 ///   passed, the lease was already broken, there was no connection, a
 ///   `FATAL` that the server sent before the flight was read before any of
@@ -814,6 +821,18 @@ impl TxStatus {
 ///   ([`Database::run_shared`](crate::api::Database::run_shared)): the lane
 ///   stopped waiting for a statement it had sent, or it closed a connection
 ///   that a statement left in a transaction.
+///
+/// # Statements that commit while they run
+///
+/// An error undoes what the server has not committed yet. With no
+/// transaction open, some statements commit by themselves on their way: a
+/// procedure or a `DO` block with a `COMMIT` in it, `CREATE INDEX
+/// CONCURRENTLY`. If such a statement fails later on, or a step after it
+/// does, the failure is not in doubt, and still what was committed stays:
+/// rows, an invalid index, the work of the steps before it in the flight.
+/// The client does not read the text of a statement and cannot tell. Who
+/// sends one must not take "not in doubt" for "nothing happened", nor send
+/// it again on the strength of that.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     step: usize,
@@ -823,7 +842,9 @@ pub struct Failure {
 
 impl Failure {
     /// A failure at `step` that the server reported, or that happened before
-    /// anything was sent: the steps from `step` on did not run. A lost
+    /// anything was sent: no step after it ran, and it had no effect itself
+    /// (but see [the statements that commit while they
+    /// run](Failure#statements-that-commit-while-they-run)). A lost
     /// connection that is not in doubt belongs only to a flight that was
     /// never sent ([`FlightReply::not_sent`]): [`FlightReply::failed`]
     /// refuses it.
@@ -886,7 +907,9 @@ pub enum StepOutcome {
     /// The server ran it and answered. (Whether its effect lasts is the
     /// transaction's: see [`FlightReply::committed`].)
     Done,
-    /// It is the step that failed, and did not take effect.
+    /// It is the step that failed. It had no effect, unless it is one of
+    /// [the statements that commit while they
+    /// run](Failure#statements-that-commit-while-they-run).
     Failed,
     /// An earlier step failed and the server did not run it.
     Skipped,

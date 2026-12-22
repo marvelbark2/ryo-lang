@@ -1,0 +1,42 @@
+kind = "vectors"
+title = "white space and line ends of a text are kept as they are"
+rules = ["R-17.8-T1-5", "R-6.7-1"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "one space"
+input = { text = " " }
+returns = { json = '" "' }
+
+[[vector]]
+name = "spaces at both ends"
+input = { text = "  a  " }
+returns = { json = '"  a  "' }
+
+[[vector]]
+name = "a tab"
+input = { text = "\ta\t" }
+returns = { json = '"\ta\t"' }
+
+[[vector]]
+name = "a line feed at the end"
+input = { text = "a\n" }
+returns = { json = '"a\n"' }
+
+[[vector]]
+name = "a carriage return and a line feed"
+input = { text = "a\r\nb\r\n" }
+returns = { json = '"a\r\nb\r\n"' }
+
+[[vector]]
+name = "a carriage return alone"
+input = { text = "a\rb" }
+returns = { json = '"a\rb"' }
+
+[[vector]]
+name = "a no-break space"
+input = { text = "\u00A0a\u00A0" }
+returns = { json = "\"\u00A0a\u00A0\"" }

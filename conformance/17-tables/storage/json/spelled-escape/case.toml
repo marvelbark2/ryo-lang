@@ -1,0 +1,8 @@
+# In a string between single quotes a backslash is only a backslash.
+kind = "accept"
+title = "a string that spells the escape of U+0000 is stored, since it holds no such character"
+rules = ["R-17.8-T1-12", "R-24.3-P1", "R-17.8-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

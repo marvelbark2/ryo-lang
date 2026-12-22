@@ -1,0 +1,8 @@
+table Label { body: str }
+
+test "the text of before stays" {
+  let made = Label.insert({ body: "before" })
+  let outcome = made.update({ body: "a\u{0}b" }).body catch { Invalid(errors) => errors[0].code }
+  expect_eq(outcome, "pattern")
+  expect_eq(Label.get(made.id).body, "before")
+}

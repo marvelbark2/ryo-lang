@@ -1,0 +1,16 @@
+table Crate { label: str }
+
+table Shelf { number: int key }
+
+table Tour { stops: [id<Crate>], counts: map<id<Crate>, int>, shelves: [id<Shelf>] }
+
+test "three columns" {
+  let a = Crate.insert({ label: "a" })
+  let b = Crate.insert({ label: "b" })
+  let made = Tour.insert({ stops: [b.id, a.id, b.id], counts: [a.id: 1, b.id: 2], shelves: [Shelf.id(-3)] })
+  let tour = Tour.get(made.id)
+  expect_eq(tour.stops, [b.id, a.id, b.id])
+  expect_eq(Crate.get(tour.stops[1]).label, "a")
+  expect_eq(tour.counts[b.id], 2)
+  expect_eq(tour.shelves, [Shelf.id(-3)])
+}

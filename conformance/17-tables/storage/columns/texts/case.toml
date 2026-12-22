@@ -1,0 +1,7 @@
+kind = "accept"
+title = "every kind of text has the type text and the collation of plain characters"
+rules = ["R-17.8-2", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

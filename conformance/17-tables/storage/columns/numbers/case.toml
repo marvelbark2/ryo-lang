@@ -1,0 +1,7 @@
+kind = "accept"
+title = "each type of number has the column type that other programs expect"
+rules = ["R-17.8-2", "R-17.8-T1-1", "R-17.8-T1-2", "R-17.8-T1-3", "R-17.8-T1-4", "R-17.8-T1-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

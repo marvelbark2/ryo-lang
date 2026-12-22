@@ -1,0 +1,20 @@
+type Note { title: str }
+
+table Bag { words: [str] = [], note: Note = Note(title: ""), counts: map<str, int> = [:] }
+
+let odd = "a\u{0}b"
+
+test "in a list" {
+  let e = expect_throws(Invalid) { Bag.insert({ words: ["a", odd] }) }
+  expect_eq(e.errors.map(x => x.code), ["pattern"])
+}
+
+test "in a record" {
+  let e = expect_throws(Invalid) { Bag.insert({ note: Note(title: odd) }) }
+  expect_eq(e.errors.map(x => x.code), ["pattern"])
+}
+
+test "in a key of a map" {
+  let e = expect_throws(Invalid) { Bag.insert({ counts: [odd: 1] }) }
+  expect_eq(e.errors.map(x => x.code), ["pattern"])
+}

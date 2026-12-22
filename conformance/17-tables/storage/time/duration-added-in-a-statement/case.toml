@@ -1,0 +1,8 @@
+# The column holds a count, which the database cannot add to a moment as it is.
+kind = "accept"
+title = "an instant moved by the database moves by the exact length"
+rules = ["R-18.9-2", "R-18.4-T1-11", "R-17.8-T1-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

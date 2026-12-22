@@ -1,0 +1,12 @@
+table Group { order: int key, select: str, null: int?, limit: Limit, end: bool = false }
+
+table Limit { table: str, from: str? }
+
+test "insert, read, look for, sort and change" {
+  let limit = Limit.insert({ table: "a" })
+  let made = Group.insert({ order: 1, select: "x", null: 7, limit: limit })
+  expect_eq(Group.get(Group.id(1)), made)
+  expect_eq(Group.where(g => g.null == 7 && g.select == "x").order_by(g => g.end).all().len(), 1)
+  expect_eq(made.update({ select: "y", end: true }).select, "y")
+  expect_eq(limit.update({ from: "b" }).from, "b")
+}

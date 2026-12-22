@@ -1,0 +1,7 @@
+kind = "accept"
+title = "bytes, instants and days have the column types that other programs expect"
+rules = ["R-17.8-2", "R-17.8-T1-6", "R-17.8-T1-7", "R-17.8-T1-8"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

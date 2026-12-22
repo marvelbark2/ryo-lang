@@ -1,0 +1,34 @@
+table Crate { label: str }
+
+table Sample {
+  bare: Crate
+  second: Crate
+  indexed: Crate
+  paired: Crate
+  alone: Crate unique
+  label: str
+  index(label, second)
+  index(indexed, label)
+  unique(paired, label)
+}
+
+fn indexes_led_by(column: str) -> str? {
+  sql"
+    select string_agg(c.relname::text, ' ' order by c.relname)
+    from pg_index i
+    join pg_class c on c.oid = i.indexrelid
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+    where i.indrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "a relation that leads nothing declared has an index of its own" {
+  expect_eq(indexes_led_by("bare_id"), "sample_bare_id_idx")
+  expect_eq(indexes_led_by("second_id"), "sample_second_id_idx")
+}
+
+test "a relation that leads a declared one has no other" {
+  expect_eq(indexes_led_by("indexed_id"), "sample_indexed_id_label_idx")
+  expect_eq(indexes_led_by("paired_id"), "sample_paired_id_label_key")
+  expect_eq(indexes_led_by("alone_id"), "sample_alone_id_key")
+}

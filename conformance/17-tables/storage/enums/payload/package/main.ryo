@@ -1,0 +1,29 @@
+enum Route {
+  letter
+  parcel(weight: decimal, note: str?)
+  pallet(count: int = 1, marks: [str])
+}
+
+table Dispatch { route: Route }
+
+fn kept(route: Route) -> Route {
+  let made = Dispatch.insert({ route: route })
+  Dispatch.get(made.id).route
+}
+
+test "without a payload" { expect_eq(kept(.letter), Route.letter) }
+
+test "null among the fields" {
+  let route = Route.parcel(weight: 170141183460469231731.687303715884105727, note: null)
+  expect_eq(kept(route), route)
+}
+
+test "a default and a list" {
+  let route = Route.pallet(marks: ["b", "a", ""])
+  expect_eq(kept(route), route)
+  expect(kept(route) is .pallet(count: 1))
+}
+
+test "a field that differs" {
+  expect(kept(Route.parcel(weight: 1, note: "")) != Route.parcel(weight: 1, note: null))
+}

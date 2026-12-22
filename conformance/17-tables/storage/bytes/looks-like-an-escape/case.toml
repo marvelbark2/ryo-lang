@@ -1,0 +1,28 @@
+# The database has two text forms of bytes, and both begin with a backslash.
+kind = "vectors"
+title = "bytes that spell an escape of the database stay as they are"
+rules = ["R-17.8-T1-6", "R-6.9-1"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "backslash, x and two digits"
+input = { hex = "5c783431" }
+returns = { hex = "5c783431" }
+
+[[vector]]
+name = "backslash and three digits"
+input = { hex = "5c313031" }
+returns = { hex = "5c313031" }
+
+[[vector]]
+name = "two backslashes"
+input = { hex = "5c5c" }
+returns = { hex = "5c5c" }
+
+[[vector]]
+name = "a single quote"
+input = { hex = "27" }
+returns = { hex = "27" }

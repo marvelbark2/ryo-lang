@@ -1,0 +1,14 @@
+table Price { amount: decimal(scale: 2) }
+
+fn kept(amount: decimal) -> decimal {
+  let made = Price.insert({ amount: amount })
+  Price.get(made.id).amount
+}
+
+fn share(total: decimal, parts: int) -> decimal { total / parts }
+
+test "two places" { expect_eq(kept(share(10, 8)), 1.25) }
+
+test "three places" { expect(kept(share(9, 8)) == 0, "not reached: 1.125 has three places") }
+
+test "eighteen places" { expect(kept(share(10, 3)) == 0, "not reached: the quotient has eighteen places") }

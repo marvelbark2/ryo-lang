@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the longest and the most negative duration come back from their column"
+rules = ["R-17.8-T1-9", "R-6.8-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

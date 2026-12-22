@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a JSON null in a nullable column is a value and not an empty column"
+rules = ["R-17.8-T1-12", "R-17.8-2", "R-6.3-T1-13"]
+issues = ["SFI-124"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

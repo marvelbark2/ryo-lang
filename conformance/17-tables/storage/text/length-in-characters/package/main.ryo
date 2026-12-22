@@ -1,0 +1,12 @@
+table Label { body: str(2..3) }
+
+fn kept(body: str) -> str {
+  let made = Label.insert({ body: body })
+  Label.get(made.id).body
+}
+
+test "three characters of twelve bytes" { expect_eq(kept("😀".repeat(3)), "😀😀😀") }
+
+test "one character of four bytes" { expect(kept("😀".repeat(1)) == "", "not reached: too short") }
+
+test "four characters" { expect(kept("a".repeat(4)) == "", "not reached: too long") }

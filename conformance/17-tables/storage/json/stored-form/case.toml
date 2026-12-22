@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs can look into a json column"
+rules = ["R-17.8-T1-12", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "doc", rows = [{ body = '{"b": [1, 2.50, true, null], "aa": {"x": "é"}}' }, { body = '"{}"' }] }

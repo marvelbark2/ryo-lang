@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a text that looks like SQL is compared as a text"
+rules = ["R-20.1-2", "R-18.4-T1-3", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

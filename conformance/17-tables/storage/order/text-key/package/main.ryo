@@ -1,0 +1,7 @@
+table Region { code: str key, size: int }
+
+test "one value for all rows" {
+  for code in ["b", "a", "Z", "\u{e9}", "10", "9"] { Region.insert({ code: code, size: 1 }) }
+  expect_eq(Region.order_by(r => r.size).all().map(r => r.code), ["10", "9", "Z", "a", "b", "\u{e9}"])
+  expect_eq(Region.order_by(r => r.size, .desc).all().map(r => r.code), ["10", "9", "Z", "a", "b", "\u{e9}"])
+}

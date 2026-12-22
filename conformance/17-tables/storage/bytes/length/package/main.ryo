@@ -1,0 +1,15 @@
+table Blob { data: bytes(2..4) }
+
+fn kept(hex: str) -> str {
+  let made = Blob.insert({ data: from_hex(hex) })
+  Blob.get(made.id).data.hex()
+}
+
+test "two and four" {
+  expect_eq(kept("0001"), "0001")
+  expect_eq(kept("f09f9880"), "f09f9880")
+}
+
+test "one" { expect(kept("00") == "", "not reached: too short") }
+
+test "five" { expect(kept("0000000000") == "", "not reached: too long") }

@@ -1,0 +1,3 @@
+type Face { title: str, body: html }
+
+table Card { face: Face }

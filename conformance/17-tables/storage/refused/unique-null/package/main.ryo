@@ -1,0 +1,7 @@
+table Label { name: str? unique }
+
+test "three nulls and one empty text" {
+  let names: [str?] = [null, null, "", null]
+  for name in names { Label.insert({ name: name }) }
+  expect_eq(Label.where(l => l.name == null).count(), 3)
+}

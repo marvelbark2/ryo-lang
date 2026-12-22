@@ -1,0 +1,13 @@
+# The text is that of the database, which puts the members in an order of its own.
+# The absent field is not there.
+kind = "script"
+title = "other programs find a record, a list and a map as JSON"
+rules = ["R-17.8-T1-12", "R-17.8-P1", "R-24.3-T1-9", "R-24.3-T1-6", "R-24.3-T1-7"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "bag", rows = [{ line = '{"at": "2026-03-01T09:00:00.000000Z", "raw": "AP8=", "note": null, "rate": "19.9", "wait": "PT1H30M", "share": "19.90"}', words = '["b", "a"]', counts = '{"2": false, "10": true}' }] }

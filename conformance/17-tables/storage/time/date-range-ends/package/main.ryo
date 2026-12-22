@@ -1,0 +1,10 @@
+table Leaf { day: date }
+
+fn kept(day: date) -> date {
+  let made = Leaf.insert({ day: day })
+  Leaf.get(made.id).day
+}
+
+test "the first" { expect_eq(str(kept(make_date(1, 1, 1))), "0001-01-01") }
+
+test "the last" { expect_eq(str(kept(make_date(9999, 12, 31))), "9999-12-31") }

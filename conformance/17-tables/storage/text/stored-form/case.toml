@@ -1,0 +1,14 @@
+kind = "script"
+title = "other programs find a text and a secret as their characters"
+rules = ["R-17.8-T1-5", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "vault", rows = [
+  { label = "Zoë's \"box\"", token = 'a\b' },
+  { label = "", token = "😀" },
+] }
