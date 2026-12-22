@@ -1,0 +1,4 @@
+group "/pantry" with { public: true } {
+  require
+  get "/keys" { 3 }
+}

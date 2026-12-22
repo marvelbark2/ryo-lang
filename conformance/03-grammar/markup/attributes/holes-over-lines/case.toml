@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a list and a chain of calls in a tag may take several lines"
+rules = ["G-hole", "R-2.9-1"]
+
+[expect]
+tests = "pass"

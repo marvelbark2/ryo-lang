@@ -1,0 +1,8 @@
+# The mistake is at 3:41: the end tag.
+kind = "reject"
+title = "an end tag in small letters does not end a component"
+rules = ["G-tag_name", "R-3.7-2"]
+issues = ["SFI-108"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

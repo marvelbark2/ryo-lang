@@ -1,0 +1,8 @@
+fn Price(price: int) -> html {
+  <b>{price // in pounds, see {rates} or }
+  }</b>
+}
+
+test "the hole ends on the next line" {
+  expect_eq(render(<Price price={5} />), "<b>5</b>")
+}

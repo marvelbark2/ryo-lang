@@ -1,0 +1,7 @@
+# The mistake is at 3:49: the arrow.
+kind = "reject"
+title = "a route has a body or a handler, not both"
+rules = ["G-route_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

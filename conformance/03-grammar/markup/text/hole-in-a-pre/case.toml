@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a pre the blanks and line ends beside a hole are kept"
+rules = ["R-2.10-P6", "G-child"]
+
+[expect]
+tests = "pass"

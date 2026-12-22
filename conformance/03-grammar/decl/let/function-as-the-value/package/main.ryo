@@ -1,0 +1,1 @@
+let doubled: (int) -> int = n => n * 2

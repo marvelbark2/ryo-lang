@@ -1,0 +1,7 @@
+# The mistake is at 1:60: the second get.
+kind = "reject"
+title = "two members of a group on one line need a semicolon"
+rules = ["G-group_decl", "G-sep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

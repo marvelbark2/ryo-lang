@@ -1,0 +1,7 @@
+# The mistake is at 1:57: the end tag without a name.
+kind = "reject"
+title = "the end tag of an element has a name"
+rules = ["G-element", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

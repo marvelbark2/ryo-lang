@@ -1,0 +1,7 @@
+# The mistake is at 2:36: the second pair of braces.
+kind = "reject"
+title = "a type has one projection"
+rules = ["G-named_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

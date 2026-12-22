@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the body of a loop may be an if whose branches are elements"
+rules = ["G-hole", "G-for_stmt", "G-if_expr"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a field may be named by the word that begins a condition"
+rules = ["G-field", "G-label", "G-invariant", "R-2.5-1"]

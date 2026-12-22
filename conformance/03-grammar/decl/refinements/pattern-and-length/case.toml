@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a pattern and a range may refine one string"
+rules = ["G-refinement", "G-refine_arg"]

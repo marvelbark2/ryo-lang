@@ -1,0 +1,8 @@
+# The mistake is at 3:60: the word catch.
+kind = "reject"
+title = "a handler of errors does not follow the rows to look in"
+rules = ["G-route_param", "G-coalesce", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

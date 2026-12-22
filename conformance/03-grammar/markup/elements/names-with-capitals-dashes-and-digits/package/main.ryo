@@ -1,0 +1,4 @@
+test "each name is kept as it is written" {
+  let shown = <x-tab2><h2>One</h2><svg><clipPath id="c"/></svg></x-tab2>
+  expect_eq(render(shown), '<x-tab2><h2>One</h2><svg><clipPath id="c"></clipPath></svg></x-tab2>')
+}

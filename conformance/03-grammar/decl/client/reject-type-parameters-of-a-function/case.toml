@@ -1,0 +1,7 @@
+# The mistake is at 2:11: the angle bracket.
+kind = "reject"
+title = "a function of a client has no type parameters"
+rules = ["G-client_fn", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

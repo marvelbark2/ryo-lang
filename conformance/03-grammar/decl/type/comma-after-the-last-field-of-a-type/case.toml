@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma may stand after the last field"
+rules = ["G-record_body", "G-isep"]

@@ -1,0 +1,5 @@
+type Course {
+  require: str
+  seats: int
+  require seats > 0 else "a course has a seat"
+}

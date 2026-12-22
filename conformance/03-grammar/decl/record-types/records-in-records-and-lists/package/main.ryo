@@ -1,0 +1,1 @@
+type Tour { stops: [{ town: str, by: { van: int } }], home: { town: str }? }

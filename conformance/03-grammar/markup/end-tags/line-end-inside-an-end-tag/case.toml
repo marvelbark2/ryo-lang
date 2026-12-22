@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the bracket of an end tag may stand on the next line"
+rules = ["G-element", "R-2.10-T1-2", "R-2.9-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the first word.
+kind = "reject"
+title = "a route begins with one of the six verbs"
+rules = ["G-verb", "G-declaration", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

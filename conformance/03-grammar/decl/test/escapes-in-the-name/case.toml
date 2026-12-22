@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the name of a test may hold escapes and braces that are no holes"
+rules = ["G-test_decl", "R-3.3-5"]

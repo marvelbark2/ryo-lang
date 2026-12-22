@@ -1,0 +1,3 @@
+fn clean() { log.info("sweeping") }
+
+job sweep() => clean

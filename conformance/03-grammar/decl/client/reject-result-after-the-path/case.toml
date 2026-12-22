@@ -1,0 +1,7 @@
+# The mistake is at 2:25: the arrow.
+kind = "reject"
+title = "the result of a function of a client stands before the equals sign"
+rules = ["G-client_fn", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

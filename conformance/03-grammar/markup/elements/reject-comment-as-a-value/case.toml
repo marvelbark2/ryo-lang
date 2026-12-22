@@ -1,0 +1,7 @@
+# The mistake is at 2:14: the bracket, which no letter and no other bracket follows.
+kind = "reject"
+title = "a comment of markup is no operand"
+rules = ["R-2.10-P1"]
+
+[expect]
+rejected_by = ["R-2.10-P1"]

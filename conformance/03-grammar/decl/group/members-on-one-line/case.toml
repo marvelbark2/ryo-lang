@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a semicolon separates the members of a group on one line"
+rules = ["G-group_decl", "G-group_member", "G-sep"]

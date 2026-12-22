@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the words of built-in types name fields and parameters"
+rules = ["R-3.4-P1", "G-field", "G-param"]

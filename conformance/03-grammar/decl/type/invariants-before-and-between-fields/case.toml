@@ -1,0 +1,3 @@
+kind = "accept"
+title = "conditions and fields may stand in any order"
+rules = ["G-invariant", "G-record_body"]

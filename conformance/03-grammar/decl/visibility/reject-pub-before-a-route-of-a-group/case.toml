@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the word pub.
+kind = "reject"
+title = "a route inside a group cannot be public by the word pub"
+rules = ["G-group_member", "R-3.3-1"]
+
+[expect]
+rejected_by = ["R-3.3-1"]

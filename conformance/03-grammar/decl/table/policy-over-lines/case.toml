@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the condition of a policy may go on below its equals sign"
+rules = ["G-policy_decl", "R-2.9-2", "R-2.9-3"]
+needs = ["database"]

@@ -1,0 +1,8 @@
+# The mistake is at 3:35: the closing parenthesis.
+kind = "reject"
+title = "after in stand the rows to look in"
+rules = ["G-route_param", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

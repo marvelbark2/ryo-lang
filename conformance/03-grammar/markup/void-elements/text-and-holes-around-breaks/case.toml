@@ -1,0 +1,6 @@
+kind = "accept"
+title = "letters and holes may touch a br and a wbr on both sides"
+rules = ["R-2.10-P8", "G-child"]
+
+[expect]
+tests = "pass"

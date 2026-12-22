@@ -1,0 +1,3 @@
+kind = "accept"
+title = "guards and routes of a group may stand in any order"
+rules = ["G-group_member", "G-require_stmt"]

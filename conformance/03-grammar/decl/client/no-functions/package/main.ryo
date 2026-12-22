@@ -1,0 +1,1 @@
+client maps with { base: "https://maps.example", timeout: 3s } {}

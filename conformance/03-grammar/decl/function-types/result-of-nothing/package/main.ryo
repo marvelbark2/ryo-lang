@@ -1,0 +1,3 @@
+fn each_day(days: int, work: (int) -> void) {
+  for day in 1..days { work(day) }
+}

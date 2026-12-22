@@ -1,0 +1,1 @@
+fn Menu(shown: bool) -> html { <button on:click={shown = !shown}>Menu</button> }

@@ -1,0 +1,1 @@
+table Plant as "plants" as "flora" { name: str }

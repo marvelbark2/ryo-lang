@@ -1,0 +1,8 @@
+# The mistake is at 2:15: the hole. A reader of the text meets it at the slash, where an operand is
+# missing.
+kind = "reject"
+title = "a hole must be closed before the end tag"
+rules = ["G-hole", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the second comma.
+kind = "reject"
+title = "there is a name between two commas of a use"
+rules = ["G-use_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

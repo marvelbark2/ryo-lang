@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a handler in a hole reaches to the brace that ends the hole"
+rules = ["G-hole", "G-catch_expr"]
+
+[expect]
+tests = "pass"

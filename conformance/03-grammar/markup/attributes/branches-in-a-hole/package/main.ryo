@@ -1,0 +1,8 @@
+fn Bill(paid: bool, lines: int) -> html {
+  <li class={if paid { "ok" } else { "due" }} title={match lines { 0 => "empty", _ => "{lines} lines" }}>Bill</li>
+}
+
+test "two bills" {
+  expect_eq(render(<Bill paid lines={3} />), '<li class="ok" title="3 lines">Bill</li>')
+  expect_eq(render(<Bill paid={false} lines={0} />), '<li class="due" title="empty">Bill</li>')
+}

@@ -1,0 +1,4 @@
+test "a number in braces" {
+  let n = 4
+  expect_eq(render(<code>{"\{"}{n}}</code>), "<code>\{4}</code>")
+}

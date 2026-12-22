@@ -1,0 +1,5 @@
+type Docked { ship: str }
+
+on Docked
+
+let piers = 4

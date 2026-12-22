@@ -1,0 +1,1 @@
+type Metres { value: decimal } = decimal

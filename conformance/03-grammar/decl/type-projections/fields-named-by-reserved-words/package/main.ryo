@@ -1,0 +1,11 @@
+type Score { in: int, match: str, sheet: int }
+type Short = Score.{ in, match? }
+type Keys {
+  let: int, var: int, fn: int, return: int, if: int, else: int, for: int, in: int
+  while: int, break: int, continue: int, match: int, is: int, true: int, false: int
+  null: int, throw: int, catch: int, require: int, defer: int, parallel: int, it: int
+}
+type Every = Keys.{
+  let, var, fn, return, if, else, for, in, while, break, continue
+  match, is, true, false, null, throw, catch, require, defer, parallel, it
+}

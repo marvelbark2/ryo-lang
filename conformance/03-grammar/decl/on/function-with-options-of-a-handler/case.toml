@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the options stand before the arrow when the handler is a function"
+rules = ["G-on_decl", "G-options"]
+needs = ["database"]

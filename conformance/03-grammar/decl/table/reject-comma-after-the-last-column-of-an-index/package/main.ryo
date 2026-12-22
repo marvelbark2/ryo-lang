@@ -1,0 +1,5 @@
+table Plant {
+  bed: int
+  row: int
+  index(bed, row,)
+}

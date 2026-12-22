@@ -1,0 +1,31 @@
+use stock.{ Bean }
+
+let roasts = 3
+
+type Bag { grams: int }
+enum Grind { whole, coarse, fine }
+error Stale(days: int) -> 410
+
+table Batch { bean: str, roasted: date }
+
+context shop: str { "corner" }
+
+fn label(b: Bean) -> str { "{b.origin} x{roasts}" }
+
+job air_out(batch: id<Batch>) { log.info("airing {batch}") }
+
+on Bag (e) { log.info("packed {e.grams} g") }
+
+client mill with { base: "https://mill.example" } {
+  fn grind(bag: Bag) = post "/grind"
+}
+
+get "/roasts" with { public: true } { roasts }
+
+group "/shop" with { public: true } {
+  get "/name" { shop }
+}
+
+test "a label" {
+  expect_eq(label(Bean(origin: "Huila")), "Huila x3")
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:25: the colon.
+kind = "reject"
+title = "a field of a projection of a type states no type"
+rules = ["G-tproj", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

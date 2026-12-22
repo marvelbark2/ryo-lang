@@ -1,0 +1,8 @@
+# The mistake is at 1:11: the brace.
+kind = "reject"
+title = "a job without parameters keeps its parentheses"
+rules = ["G-job_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

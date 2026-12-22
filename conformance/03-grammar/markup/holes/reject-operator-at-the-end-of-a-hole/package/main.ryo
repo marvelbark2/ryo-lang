@@ -1,0 +1,1 @@
+fn Total(price: int) -> html { <td>{price * }</td> }

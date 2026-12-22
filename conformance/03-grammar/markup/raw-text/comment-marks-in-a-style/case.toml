@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the marks of a comment are kept in raw text"
+rules = ["R-2.10-P7", "G-content"]
+
+[expect]
+tests = "pass"

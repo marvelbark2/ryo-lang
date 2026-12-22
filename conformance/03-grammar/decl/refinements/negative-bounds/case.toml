@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a minus sign may stand before each bound"
+rules = ["G-bound"]

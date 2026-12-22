@@ -1,0 +1,4 @@
+client maps with { base: "https://maps.example" } {
+  fn all() -> [str] = get "/all" with { retries: 2, timeout: 1s }
+  fn wipe() = delete "/all" with { headers: ["x-reason": "cleaning"] }
+}

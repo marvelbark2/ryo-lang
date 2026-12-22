@@ -1,0 +1,4 @@
+test "a document between two rules" {
+  let shown = <section><hr><embed type="application/pdf" width="600"><hr/></section>
+  expect_eq(render(shown), '<section><hr><embed type="application/pdf" width="600"><hr></section>')
+}

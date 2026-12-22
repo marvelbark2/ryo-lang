@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the second field.
+kind = "reject"
+title = "two fields on one line need a comma"
+rules = ["G-isep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

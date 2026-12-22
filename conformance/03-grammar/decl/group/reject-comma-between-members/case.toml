@@ -1,0 +1,7 @@
+# The mistake is at 1:59: the comma.
+kind = "reject"
+title = "a comma does not separate the members of a group"
+rules = ["G-group_decl", "G-sep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

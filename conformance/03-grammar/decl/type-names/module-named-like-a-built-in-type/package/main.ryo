@@ -1,0 +1,1 @@
+fn nights(stay: date.Stay) -> int { stay.first.days_until(stay.last) }

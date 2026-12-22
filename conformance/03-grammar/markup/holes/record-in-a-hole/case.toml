@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the braces of a record stand inside the braces of its hole"
+rules = ["G-hole", "G-record_lit", "R-3.9-1f", "R-3.9-1h"]
+
+[expect]
+tests = "pass"

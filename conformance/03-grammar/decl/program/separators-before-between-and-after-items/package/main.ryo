@@ -1,0 +1,6 @@
+;
+let low = 3; let high = 9;;
+
+
+fn middle() -> int { (low + high).div(2) };
+;

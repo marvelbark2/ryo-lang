@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the string.
+kind = "reject"
+title = "a string is no type"
+rules = ["G-type_atom", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

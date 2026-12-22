@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an img and two areas, one of them with a slash"
+rules = ["R-2.10-P8", "R-3.7-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn Pin(street: str, town: str) -> html { <i title={street, town}>here</i> }

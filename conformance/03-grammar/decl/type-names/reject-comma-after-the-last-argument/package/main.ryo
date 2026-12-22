@@ -1,0 +1,1 @@
+fn floors(plan: map<str, int,>) -> int { plan.len() }

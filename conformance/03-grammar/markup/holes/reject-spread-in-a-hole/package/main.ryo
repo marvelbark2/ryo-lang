@@ -1,0 +1,1 @@
+fn Items(items: [html]) -> html { <ul>{...items}</ul> }

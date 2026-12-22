@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the arrow.
+kind = "reject"
+title = "the result stands after the parameters"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,8 @@
+# The mistake is at 3:1: the word private.
+kind = "reject"
+title = "a handler of an event cannot be private"
+rules = ["R-3.3-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-3.3-1"]

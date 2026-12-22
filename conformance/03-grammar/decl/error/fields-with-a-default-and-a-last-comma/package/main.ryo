@@ -1,0 +1,4 @@
+error LaneTaken(
+  lane: int,
+  until: time? = null,
+) -> 409

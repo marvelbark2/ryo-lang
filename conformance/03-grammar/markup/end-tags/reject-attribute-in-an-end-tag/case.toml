@@ -1,0 +1,7 @@
+# The mistake is at 1:48: the attribute.
+kind = "reject"
+title = "an end tag has no attributes"
+rules = ["G-element", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

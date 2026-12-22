@@ -1,0 +1,1 @@
+fn Next(page: int) -> html { <a>{let next = page + 1}</a> }

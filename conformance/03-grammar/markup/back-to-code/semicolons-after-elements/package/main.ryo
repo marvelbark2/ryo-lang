@@ -1,0 +1,4 @@
+test "three statements on a line" {
+  let a = <b>x; y</b>; let b = <br>; let c = <u/>;
+  expect_eq(render(<>{a}{b}{c}</>), "<b>x; y</b><br><u></u>")
+}

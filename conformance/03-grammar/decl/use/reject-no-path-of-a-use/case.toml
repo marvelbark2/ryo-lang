@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the brace.
+kind = "reject"
+title = "a use needs the path of a module"
+rules = ["G-use_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

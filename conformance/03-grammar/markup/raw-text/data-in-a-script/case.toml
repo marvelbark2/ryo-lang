@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a script whose body begins with a brace has no hole"
+rules = ["R-2.10-P7", "R-3.7-3"]
+
+[expect]
+tests = "pass"

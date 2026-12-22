@@ -1,0 +1,8 @@
+# The mistake is at 3:31: the question mark and the dot.
+kind = "reject"
+title = "between the question mark of a field and its own projection stands a space"
+rules = ["G-tproj", "R-2.8-1", "G-program"]
+issues = ["SFI-38"]
+
+[expect]
+rejected_by = ["G-program"]

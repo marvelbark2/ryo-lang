@@ -1,0 +1,7 @@
+# One mistake: 1e+5 is a number without its end, not a sum.
+kind = "reject"
+title = "a signed exponent makes a FLOAT only with its f"
+rules = ["R-2.6-6"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

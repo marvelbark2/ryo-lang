@@ -1,0 +1,1 @@
+fn Letter(max_lines: int) -> html { <textarea name="body" rows={maxLines}></textarea> }

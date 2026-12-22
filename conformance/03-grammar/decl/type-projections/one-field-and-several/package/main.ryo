@@ -1,0 +1,4 @@
+type Song { title: str, seconds: int, writer: str }
+
+fn shown(s: Song.{ title }) -> str { s.title }
+fn timed(s: Song.{ title, seconds }) -> str { "{s.title} {s.seconds}" }

@@ -1,0 +1,6 @@
+type Visit {
+  guide: str?
+  rooms: [int?]?
+  notes: map<str, [str]?>
+  place: { floor: int }?
+}

@@ -1,0 +1,1 @@
+fn first_room(plan: museum.Plan) -> museum.wings.Room? { plan.rooms.first() }

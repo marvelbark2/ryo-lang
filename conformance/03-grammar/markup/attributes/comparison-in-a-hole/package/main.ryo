@@ -1,0 +1,6 @@
+fn Buy(left: int, need: int) -> html { <button disabled={left <need} hidden={need > 99}>Buy</button> }
+
+test "with and without the flag" {
+  expect_eq(render(<Buy left={1} need={2} />), "<button disabled>Buy</button>")
+  expect_eq(render(<Buy left={2} need={2} />), "<button>Buy</button>")
+}

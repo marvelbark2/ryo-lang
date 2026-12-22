@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a fragment gives each turn of a loop two elements"
+rules = ["G-fragment", "G-child"]
+
+[expect]
+tests = "pass"

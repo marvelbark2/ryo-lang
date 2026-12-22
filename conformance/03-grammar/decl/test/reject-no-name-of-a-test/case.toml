@@ -1,0 +1,7 @@
+# The mistake is at 1:6: the brace.
+kind = "reject"
+title = "a test needs a name"
+rules = ["G-test_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,4 @@
+fn Greeting() -> html {
+  <p>Hello { // whose name goes here
+  }!</p>
+}

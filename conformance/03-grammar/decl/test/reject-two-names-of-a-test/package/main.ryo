@@ -1,0 +1,1 @@
+test "addition" "of small numbers" { expect_eq(1 + 1, 2) }

@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the angle bracket.
+kind = "reject"
+title = "a refinement stands after the arguments of a type"
+rules = ["G-named_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

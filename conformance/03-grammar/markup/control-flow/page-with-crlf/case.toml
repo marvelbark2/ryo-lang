@@ -1,0 +1,7 @@
+# Every line of main.ryo ends with U+000D U+000A.
+kind = "accept"
+title = "loops, branches and tags over lines that end with a carriage return and a line feed"
+rules = ["G-hole", "G-element", "R-2.1-2", "R-2.9-1"]
+
+[expect]
+tests = "pass"

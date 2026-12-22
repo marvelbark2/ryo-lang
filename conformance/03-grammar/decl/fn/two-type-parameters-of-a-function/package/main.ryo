@@ -1,0 +1,3 @@
+fn swapped<K, V>(pair: { left: K, right: V }) -> { left: V, right: K } {
+  { left: pair.right, right: pair.left }
+}

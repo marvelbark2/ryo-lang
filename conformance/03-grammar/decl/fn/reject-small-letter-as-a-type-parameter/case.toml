@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the name in the brackets.
+kind = "reject"
+title = "a type parameter begins with a capital"
+rules = ["G-type_params", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

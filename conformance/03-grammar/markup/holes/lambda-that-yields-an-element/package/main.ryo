@@ -1,0 +1,5 @@
+fn Tags(tags: [str]) -> html { <p>{tags.map(t => <a class="tag">{t}</a>)}</p> }
+
+test "one element for each word" {
+  expect_eq(render(Tags(["oak", "ash"])), '<p><a class="tag">oak</a><a class="tag">ash</a></p>')
+}

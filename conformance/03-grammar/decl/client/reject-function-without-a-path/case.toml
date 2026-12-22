@@ -1,0 +1,7 @@
+# The mistake is at 2:24: the line end after the verb.
+kind = "reject"
+title = "a path stands after the verb"
+rules = ["G-client_fn", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

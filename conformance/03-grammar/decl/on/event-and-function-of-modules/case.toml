@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the event and its handler may be named with their modules"
+rules = ["G-on_decl", "G-qual_upper", "G-qual_lower"]
+needs = ["database"]

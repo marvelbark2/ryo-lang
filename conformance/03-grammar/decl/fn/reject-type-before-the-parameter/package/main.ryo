@@ -1,0 +1,1 @@
+fn doubled(int n) -> int { 2 }

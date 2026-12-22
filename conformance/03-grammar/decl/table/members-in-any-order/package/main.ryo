@@ -1,0 +1,7 @@
+table Plant {
+  policy read = it.shown
+  index(bed)
+  bed: int
+  require bed > 0 else "beds count from one"
+  row: int, unique(bed, row), shown: bool = true
+}

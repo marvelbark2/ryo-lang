@@ -1,0 +1,6 @@
+type Mix {
+  water: int
+  flour: int
+  require water * 10 >= flour * 5 && water * 10 <= flour * 9
+    else "the dough is too dry or too wet"
+}

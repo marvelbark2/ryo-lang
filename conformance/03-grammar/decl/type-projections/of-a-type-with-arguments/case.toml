@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a projection may follow the arguments of a type"
+rules = ["G-named_type", "G-type_proj"]

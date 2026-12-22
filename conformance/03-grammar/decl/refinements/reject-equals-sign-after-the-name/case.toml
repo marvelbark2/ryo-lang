@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the equals sign.
+kind = "reject"
+title = "a colon stands after the name of a refinement"
+rules = ["G-refine_arg", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

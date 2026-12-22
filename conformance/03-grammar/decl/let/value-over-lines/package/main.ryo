@@ -1,0 +1,8 @@
+let depths = [
+  "north": 9,
+  "south": 14,
+]
+let deepest = {
+  let spare = 2
+  depths.get("south", 0) + spare
+}

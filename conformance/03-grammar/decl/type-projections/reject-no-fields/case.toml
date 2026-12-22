@@ -1,0 +1,7 @@
+# The mistake is at 2:19: the closing brace.
+kind = "reject"
+title = "the braces of a projection of a type hold a field"
+rules = ["G-type_proj", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

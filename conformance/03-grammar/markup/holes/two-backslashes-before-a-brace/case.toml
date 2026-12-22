@@ -1,0 +1,6 @@
+kind = "accept"
+title = "of two backslashes before a brace the first is text and the second belongs to the brace"
+rules = ["R-2.10-T1-5", "R-2.10-T1-8"]
+
+[expect]
+tests = "pass"

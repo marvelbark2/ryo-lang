@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a loop stands between the tags of a component like any child"
+rules = ["G-hole", "G-for_stmt", "G-content"]
+
+[expect]
+tests = "pass"

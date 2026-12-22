@@ -1,0 +1,8 @@
+# The mistake is at 3:25: the string.
+kind = "reject"
+title = "the message of a condition on the columns has no holes"
+rules = ["G-invariant", "G-table_member", "R-3.3-5"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-3.3-5"]

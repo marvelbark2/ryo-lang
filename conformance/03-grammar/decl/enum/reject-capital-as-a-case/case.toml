@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the capitalised name.
+kind = "reject"
+title = "a case begins with a small letter"
+rules = ["G-case", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

@@ -1,0 +1,8 @@
+# The mistake is at 1:25: the second column.
+kind = "reject"
+title = "two columns on one line need a comma"
+rules = ["G-table_decl", "G-isep", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

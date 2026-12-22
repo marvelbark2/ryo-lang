@@ -1,0 +1,1 @@
+fn Dots(count: int) -> html { <p>{while count > 0 { }}</p> }

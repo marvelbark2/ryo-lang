@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function with parameters may leave its result out"
+rules = ["G-fn_decl", "G-params", "G-param"]

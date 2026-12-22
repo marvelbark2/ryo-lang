@@ -1,0 +1,1 @@
+context season: str with { timeout: 2s } { "spring" }

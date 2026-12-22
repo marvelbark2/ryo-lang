@@ -1,0 +1,14 @@
+enum Tone { calm, loud }
+
+fn Banner(title: str, tone: Tone, note: str = "", lines: int = 1, sticky: bool = false) -> html {
+  <div title={title} class={if sticky { "sticky" } else { "free" }} data-tone={tone} data-lines={lines}>{note}</div>
+}
+
+test "five attributes in four forms" {
+  let shop = "Fig"
+  let shown = <Banner title="At {shop}" tone={.loud} note='{new}' lines={1 + 1} sticky />
+  expect_eq(
+    render(shown),
+    '<div title="At Fig" class="sticky" data-tone="loud" data-lines="2">{new}</div>'
+  )
+}

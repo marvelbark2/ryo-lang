@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the word as and a string give a column its stored name"
+rules = ["G-column_mod", "R-3.3-5"]
+needs = ["database"]

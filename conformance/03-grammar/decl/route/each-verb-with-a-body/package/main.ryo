@@ -1,0 +1,9 @@
+type Bird { name: str, ring: int }
+
+group "/birds" with { public: true } {
+  get "/{ring}" (ring: int) { "bird {ring}" }
+  post "/" (input: Bird) { input.name }
+  put "/{ring}" (ring: int, input: Bird) { input.ring + ring }
+  patch "/{ring}" (ring: int, input: Bird.{ name? }) { input.name ?? "no name" }
+  delete "/{ring}" (ring: int) { log.info("bird {ring} is gone") }
+}

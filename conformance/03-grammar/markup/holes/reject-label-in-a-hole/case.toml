@@ -1,0 +1,7 @@
+# The mistake is at 4:39: the colon.
+kind = "reject"
+title = "the braces of a hole are not those of a record"
+rules = ["G-hole", "R-3.9-1h", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

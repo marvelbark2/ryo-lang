@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the word with.
+kind = "reject"
+title = "a function takes no options"
+rules = ["G-fn_decl", "G-options", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

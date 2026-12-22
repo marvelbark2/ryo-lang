@@ -1,0 +1,8 @@
+fn Photo(caption: str) -> html {
+  <figure>
+    <img src="https://cdn.example.com/cat.jpg" alt="A cat"></img>
+    <figcaption>{caption}</figcaption>
+  </figure>
+}
+
+fn heading() -> str { "Photos" }

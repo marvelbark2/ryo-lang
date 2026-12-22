@@ -1,0 +1,3 @@
+let closed = 503
+
+error PoolClosed -> closed

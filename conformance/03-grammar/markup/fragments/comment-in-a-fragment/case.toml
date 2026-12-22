@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a comment is a child and leaves nothing behind"
+rules = ["G-fragment", "G-child", "R-2.10-T1-3"]
+
+[expect]
+tests = "pass"

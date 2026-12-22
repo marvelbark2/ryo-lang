@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a question mark after its name makes a field optional"
+rules = ["G-field"]

@@ -1,0 +1,3 @@
+client maps with { base: "https://maps.example" } {
+  fn all() -> int = "/all"
+}

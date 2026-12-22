@@ -1,0 +1,4 @@
+kind = "accept"
+title = "map, stream, query and void name types too"
+rules = ["R-3.4-P1", "G-builtin", "G-type_args"]
+needs = ["database"]

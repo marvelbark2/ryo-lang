@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a reserved word does not name a parameter"
+rules = ["G-segment", "R-2.5-1"]
+
+[expect]
+rejected_by = ["G-segment"]

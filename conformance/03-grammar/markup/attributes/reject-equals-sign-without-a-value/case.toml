@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the end of the tag, where the value is missing.
+kind = "reject"
+title = "an equals sign after the name of an attribute asks for a value"
+rules = ["G-attribute", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

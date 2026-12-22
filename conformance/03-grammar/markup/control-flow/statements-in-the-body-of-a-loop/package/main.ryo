@@ -1,0 +1,19 @@
+type Entry { price: int, count: int }
+
+fn Sums(entries: [Entry]) -> html {
+  <table>
+    {for e in entries {
+      let sum = e.price * e.count
+      let size = if sum > 99 { "big" } else { "small" }
+      <tr class={size}><td>{sum}</td></tr>
+    }}
+  </table>
+}
+
+test "two sums" {
+  let entries = [Entry(price: 5, count: 3), Entry(price: 40, count: 5)]
+  expect_eq(
+    render(<Sums entries={entries} />),
+    '<table><tr class="small"><td>15</td></tr><tr class="big"><td>200</td></tr></table>'
+  )
+}

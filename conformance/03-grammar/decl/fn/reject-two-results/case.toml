@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the second arrow.
+kind = "reject"
+title = "a function has one result type"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

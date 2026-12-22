@@ -1,0 +1,5 @@
+fn halved(n: int) -> int { n.div(2) }
+
+test "half of an odd number is rounded" {
+  expect_eq(halved(7), 3)
+}

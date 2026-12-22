@@ -1,0 +1,3 @@
+kind = "accept"
+title = "each verb of a request begins a route"
+rules = ["G-route_decl", "G-verb", "G-http_verb"]

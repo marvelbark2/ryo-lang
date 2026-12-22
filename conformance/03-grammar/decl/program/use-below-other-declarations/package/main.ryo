@@ -1,0 +1,3 @@
+fn price(days: int) -> int { days * day_rate }
+
+use rates.{ day_rate }

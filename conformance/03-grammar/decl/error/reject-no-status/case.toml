@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the line end after the fields.
+kind = "reject"
+title = "an error needs a status"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

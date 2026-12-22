@@ -1,0 +1,1 @@
+get, post "/hours" with { public: true } { "nine to five" }

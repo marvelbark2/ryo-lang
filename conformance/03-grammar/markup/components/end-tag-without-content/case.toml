@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component with nothing between its tags is the one closed by a slash"
+rules = ["G-element", "R-3.7-1"]
+
+[expect]
+tests = "pass"

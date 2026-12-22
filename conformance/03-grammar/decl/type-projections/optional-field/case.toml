@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a question mark makes a field of a projection optional"
+rules = ["G-tproj"]
+needs = ["database"]

@@ -1,0 +1,8 @@
+# The mistake is at 3:16: the string.
+kind = "reject"
+title = "the stored name of a table has no holes"
+rules = ["G-table_decl", "R-3.3-5"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-3.3-5"]

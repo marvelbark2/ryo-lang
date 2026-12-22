@@ -1,0 +1,7 @@
+table Plant {
+  pots: int
+  shown: bool = true
+  policy read =
+    it.shown
+    && it.pots > 0
+}

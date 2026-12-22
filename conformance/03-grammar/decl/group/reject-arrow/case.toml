@@ -1,0 +1,7 @@
+# The mistake is at 3:40: the arrow.
+kind = "reject"
+title = "a group has no handler"
+rules = ["G-group_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

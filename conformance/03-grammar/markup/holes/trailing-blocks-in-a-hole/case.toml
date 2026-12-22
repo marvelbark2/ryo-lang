@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a block after a call ends before the brace that ends the hole"
+rules = ["G-hole", "R-2.2-P2", "R-3.9-1d"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a field of a projection may have a projection of its own"
+rules = ["G-tproj", "G-type_proj"]

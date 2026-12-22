@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an index may list one column"
+rules = ["G-index_decl"]
+needs = ["database"]

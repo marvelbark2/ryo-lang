@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route of each verb may name its handler after an arrow"
+rules = ["G-route_decl", "G-http_verb", "G-qual_lower"]

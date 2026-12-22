@@ -1,0 +1,4 @@
+fn Footer() -> html {
+  <footer>
+    <p>Open from six</p>
+}

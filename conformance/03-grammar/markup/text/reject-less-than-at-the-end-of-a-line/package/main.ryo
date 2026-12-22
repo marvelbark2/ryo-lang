@@ -1,0 +1,6 @@
+fn Rule() -> html {
+  <p>
+    Sold while stock <
+    demand.
+  </p>
+}

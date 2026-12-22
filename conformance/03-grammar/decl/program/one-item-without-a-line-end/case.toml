@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a file may be one declaration with no line end after it"
+rules = ["G-program", "G-item"]

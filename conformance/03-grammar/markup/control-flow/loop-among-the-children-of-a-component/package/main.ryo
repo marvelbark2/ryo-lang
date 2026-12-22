@@ -1,0 +1,13 @@
+fn Rack(children: html) -> html { <ul>{children}</ul> }
+fn Hook(label: str) -> html { <li>{label}</li> }
+
+fn Hall(coats: [str]) -> html {
+  <Rack>
+    <Hook label="Scarf" />
+    {for coat in coats { <Hook label={coat} /> }}
+  </Rack>
+}
+
+test "one before the loop and two from it" {
+  expect_eq(render(<Hall coats={["Parka", "Cape"]} />), "<ul><li>Scarf</li><li>Parka</li><li>Cape</li></ul>")
+}

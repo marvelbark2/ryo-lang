@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the number.
+kind = "reject"
+title = "the status of an error is not above 599"
+rules = ["G-error_decl", "R-3.3-3"]
+
+[expect]
+rejected_by = ["R-3.3-3"]

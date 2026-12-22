@@ -1,0 +1,7 @@
+type Letter {
+  sender: {
+    name: str
+    street: str
+  }
+  stamps: int
+}

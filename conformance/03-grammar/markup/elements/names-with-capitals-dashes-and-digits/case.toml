@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the name of an element may go on with digits, dashes and capitals"
+rules = ["G-HTML_NAME", "G-tag_name", "R-2.10-1", "R-3.7-2"]
+
+[expect]
+tests = "pass"

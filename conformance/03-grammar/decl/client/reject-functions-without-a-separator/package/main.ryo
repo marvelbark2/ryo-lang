@@ -1,0 +1,1 @@
+client maps with { base: "https://maps.example" } { fn all() -> [str] = get "/all" fn wipe() = delete "/all" }

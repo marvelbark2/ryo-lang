@@ -1,0 +1,7 @@
+# The mistake is at 1:31: the closing parenthesis.
+kind = "reject"
+title = "each field of a case has a name"
+rules = ["G-case", "G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

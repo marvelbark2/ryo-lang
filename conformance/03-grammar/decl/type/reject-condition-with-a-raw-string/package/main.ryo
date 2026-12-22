@@ -1,0 +1,5 @@
+type Span {
+  first: int
+  last: int
+  require first <= last else 'backwards'
+}

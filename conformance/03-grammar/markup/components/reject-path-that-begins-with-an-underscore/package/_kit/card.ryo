@@ -1,0 +1,1 @@
+pub fn Card() -> html { <section>Two seats</section> }

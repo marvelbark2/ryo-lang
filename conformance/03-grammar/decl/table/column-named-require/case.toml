@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a column may be named by the word that begins a condition"
+rules = ["G-column", "G-label", "G-invariant", "R-2.5-1"]
+needs = ["database"]

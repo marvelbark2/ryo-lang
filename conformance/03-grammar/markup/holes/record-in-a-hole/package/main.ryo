@@ -1,0 +1,8 @@
+type Size { width: int, depth: int }
+
+fn Shelf(size: Size) -> html { <p>{size.width} by {size.depth}</p> }
+
+test "one entry by its name alone" {
+  let width = 80
+  expect_eq(render(<Shelf size={{ width, depth: 30 }} />), "<p>80 by 30</p>")
+}

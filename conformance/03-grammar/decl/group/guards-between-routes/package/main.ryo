@@ -1,0 +1,10 @@
+context chef: bool { req.header("x-chef") != null }
+context awake: bool { req.header("x-asleep") == null }
+
+group "/pantry" {
+  get "/keys" { 3 }
+  require chef
+  get "/jars" { 9 }
+  require awake
+    else Forbidden("come back in the morning")
+}

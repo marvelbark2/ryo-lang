@@ -1,0 +1,8 @@
+# The mistake is at 1:12: the start of the fragment, to which no end belongs.
+kind = "reject"
+title = "a fragment must be ended"
+rules = ["G-fragment", "G-program"]
+issues = ["SFI-247"]
+
+[expect]
+rejected_by = ["G-program"]

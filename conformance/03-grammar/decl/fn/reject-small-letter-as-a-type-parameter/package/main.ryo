@@ -1,0 +1,1 @@
+fn count_of<t>(xs: [int]) -> int { xs.len() }

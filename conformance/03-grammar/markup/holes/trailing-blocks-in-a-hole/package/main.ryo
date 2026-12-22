@@ -1,0 +1,5 @@
+test "a count and a list" {
+  let sizes = [36, 38, 40]
+  let shown = <ul title="{sizes.filter { it > 36 }.len()}">{sizes.map { s => <li>{s}</li> }}</ul>
+  expect_eq(render(shown), '<ul title="2"><li>36</li><li>38</li><li>40</li></ul>')
+}

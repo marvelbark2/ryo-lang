@@ -1,0 +1,7 @@
+# The mistake is at 1:52: the second name.
+kind = "reject"
+title = "two names side by side are no expression"
+rules = ["G-hole", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

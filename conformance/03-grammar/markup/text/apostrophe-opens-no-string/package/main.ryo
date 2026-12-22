@@ -1,0 +1,7 @@
+test "one apostrophe and one quote" {
+  let a = <p>Don't touch the 7" plate</p>
+  let b = 'a raw string'
+  let c = "a string"
+  expect_eq(a.render(), "<p>Don't touch the 7\" plate</p>")
+  expect_eq("{b}, {c}", "a raw string, a string")
+}

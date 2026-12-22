@@ -1,0 +1,1 @@
+fn year_length() -> int with { timeout: 5s } { 365 }

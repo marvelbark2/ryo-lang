@@ -1,0 +1,7 @@
+# The mistake is at 4:1: the brace that closes nothing.
+kind = "reject"
+title = "a closing brace needs an opening one"
+rules = ["G-program", "G-block"]
+
+[expect]
+rejected_by = ["G-program"]

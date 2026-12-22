@@ -1,0 +1,5 @@
+table Plant {
+  pots: int
+  sold: int = 0
+  require sold <= pots else "more pots sold than there were"
+}

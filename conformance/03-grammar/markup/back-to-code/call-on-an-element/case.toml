@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element takes suffixes like any operand, on its line or on the next"
+rules = ["G-postfix", "G-markup", "R-2.9-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+use tariffs.{ fare base_fare }
+
+fn near() -> int { fare(1) }

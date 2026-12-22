@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the parenthesis.
+kind = "reject"
+title = "a refinement stands before the question mark"
+rules = ["G-type", "G-refinement", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

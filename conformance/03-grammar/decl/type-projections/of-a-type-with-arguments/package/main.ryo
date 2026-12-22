@@ -1,0 +1,3 @@
+type Chart<T> { entries: [T], week: int, country: str }
+
+fn best(c: Chart<str>.{ entries, week }) -> str? { c.entries.first() }

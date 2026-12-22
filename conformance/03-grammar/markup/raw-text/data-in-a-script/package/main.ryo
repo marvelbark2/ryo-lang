@@ -1,0 +1,4 @@
+test "an object with a list" {
+  let data = <script type="application/json">{"sizes": [38, 40]}</script>
+  expect_eq(render(data), '<script type="application/json">{"sizes": [38, 40]}</script>')
+}

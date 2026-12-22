@@ -1,0 +1,7 @@
+# The mistake is at 1:50: the brace that ends the hole, where the body is missing.
+kind = "reject"
+title = "a loop in a hole has its body in braces inside the hole"
+rules = ["G-hole", "G-for_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

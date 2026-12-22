@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the dots.
+kind = "reject"
+title = "three dots put no list into markup"
+rules = ["G-hole", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,5 @@
+test "five attributes of an input" {
+  let first = "Ann"
+  let field = <input type="text" name='who' value="{first} Low" size={4 * 5} required>
+  expect_eq(render(field), '<input type="text" name="who" value="Ann Low" size="20" required>')
+}

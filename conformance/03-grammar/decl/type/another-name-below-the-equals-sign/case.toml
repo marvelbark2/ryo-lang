@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the type after the equals sign may stand on the next line"
+rules = ["G-type_decl", "R-2.9-2"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a col takes in nothing of what follows it"
+rules = ["R-2.10-P8", "R-3.7-1"]
+
+[expect]
+tests = "pass"

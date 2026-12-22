@@ -1,0 +1,7 @@
+# The mistake is at 2:33: the comma.
+kind = "reject"
+title = "a comma does not separate the functions of a client"
+rules = ["G-client_decl", "G-sep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

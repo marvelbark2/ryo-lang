@@ -1,0 +1,6 @@
+test "no space between two links" {
+  let links = <p><a id="one">one</a
+    ><a id="two">two</a
+  ></p>
+  expect_eq(render(links), '<p><a id="one">one</a><a id="two">two</a></p>')
+}

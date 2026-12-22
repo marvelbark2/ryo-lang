@@ -1,0 +1,1 @@
+private ws "/bells" (conn: Socket<str, str>) with { public: true } { conn.wait() }

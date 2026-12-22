@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a fragment may be empty and may stand in an element or in a fragment"
+rules = ["G-fragment", "G-child", "G-markup", "R-2.10-T1-1"]
+
+[expect]
+tests = "pass"

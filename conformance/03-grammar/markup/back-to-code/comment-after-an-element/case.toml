@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two slashes are text inside an element and a comment behind it"
+rules = ["G-markup", "R-2.3-1"]
+
+[expect]
+tests = "pass"

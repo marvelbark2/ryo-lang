@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the name of a module in a tag may hold an underscore and a digit"
+rules = ["G-tag_name", "R-2.10-1"]

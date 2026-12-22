@@ -1,0 +1,3 @@
+get "/desk" with { public: true } {
+  <main><desk_2.Panel title="Today">Nothing is due.</desk_2.Panel></main>
+}

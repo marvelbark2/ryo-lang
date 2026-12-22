@@ -1,0 +1,8 @@
+# The mistake is at 2:13: the equals sign.
+kind = "reject"
+title = "a table is no other name for a type"
+rules = ["G-table_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

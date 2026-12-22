@@ -1,0 +1,4 @@
+type Size { width: int }
+
+fn Chart(size: Size) -> html { <p>{size.width}</p> }
+fn Wide() -> html { <Chart size={width: 3} /> }

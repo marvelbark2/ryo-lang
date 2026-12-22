@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the line end after the type.
+kind = "reject"
+title = "a context needs a body"
+rules = ["G-context_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

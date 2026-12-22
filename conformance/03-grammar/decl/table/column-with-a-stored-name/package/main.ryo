@@ -1,0 +1,4 @@
+table Seed {
+  name: str as "seed_name"
+  weight: int = 0 as "milligrams"
+}

@@ -1,0 +1,8 @@
+# The mistake is at 1:43: the end tag, whose name is not that of the start tag.
+kind = "reject"
+title = "a style does not end with the end tag of a script"
+rules = ["R-2.10-P7", "R-3.7-2"]
+issues = ["SFI-103"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

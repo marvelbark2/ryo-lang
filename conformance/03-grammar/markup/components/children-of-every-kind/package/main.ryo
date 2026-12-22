@@ -1,0 +1,7 @@
+fn Note(children: html) -> html { <aside>{children}</aside> }
+
+test "one note in another" {
+  let page = 12
+  let shown = <Note>See <b>page</b> {page}<!-- of 90 --><Note>or ask</Note></Note>
+  expect_eq(render(shown), "<aside>See <b>page</b> 12<aside>or ask</aside></aside>")
+}

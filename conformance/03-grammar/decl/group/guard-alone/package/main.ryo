@@ -1,0 +1,7 @@
+context chef: bool { req.header("x-chef") != null }
+
+group "/pantry" {
+  require chef
+
+  get "/keys" { 3 }
+}

@@ -1,0 +1,8 @@
+# The mistake is at 1:16: the name after as.
+kind = "reject"
+title = "the stored name of a table is a string"
+rules = ["G-table_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

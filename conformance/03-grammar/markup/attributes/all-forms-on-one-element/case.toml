@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an attribute is a name alone or a name with a string, a raw string or a hole"
+rules = ["G-attribute", "R-2.10-3"]
+
+[expect]
+tests = "pass"

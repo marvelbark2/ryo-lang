@@ -1,0 +1,11 @@
+fn tagged(kind: str) -> html {
+  let name =
+    <b>{kind}</b>
+  let wrap = (inner: html) =>
+    <span class="tag">{inner}</span>
+  wrap(name)
+}
+
+test "both lines go on" {
+  expect_eq(render(tagged("new")), '<span class="tag"><b>new</b></span>')
+}

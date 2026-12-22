@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a projection of a type may be nullable and stand in a list"
+rules = ["G-type", "G-type_proj", "G-list_type"]

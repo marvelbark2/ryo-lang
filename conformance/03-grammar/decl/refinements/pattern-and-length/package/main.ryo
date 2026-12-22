@@ -1,0 +1,2 @@
+type Handle = str(re"[a-z][a-z0-9]*", 3..20)
+type Shelf = str(1..4, re"[A-Z0-9]+")

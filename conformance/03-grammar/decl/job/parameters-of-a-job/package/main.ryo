@@ -1,0 +1,1 @@
+job tune(piano: str, keys: int = 88,) { log.info("{piano} has {keys} keys") }

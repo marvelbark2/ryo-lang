@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an enum may be an event"
+rules = ["G-on_decl", "G-qual_upper"]
+needs = ["database"]

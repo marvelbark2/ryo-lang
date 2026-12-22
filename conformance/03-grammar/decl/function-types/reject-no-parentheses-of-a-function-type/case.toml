@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the arrow.
+kind = "reject"
+title = "the parameters of a function type stand in parentheses"
+rules = ["G-fn_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,1 @@
+fn Range(limit: int) -> html { <td>n <{limit}</td> }

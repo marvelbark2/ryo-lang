@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the comma.
+kind = "reject"
+title = "a record type names its fields"
+rules = ["G-record_type", "G-field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

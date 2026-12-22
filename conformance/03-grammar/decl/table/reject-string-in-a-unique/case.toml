@@ -1,0 +1,8 @@
+# The mistake is at 3:10: the string.
+kind = "reject"
+title = "the columns of a constraint are names and no strings"
+rules = ["G-unique_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

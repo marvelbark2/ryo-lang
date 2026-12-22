@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function may have neither parameters nor a result type"
+rules = ["G-fn_decl", "G-block"]

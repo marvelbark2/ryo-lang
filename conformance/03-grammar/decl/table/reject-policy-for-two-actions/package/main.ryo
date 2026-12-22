@@ -1,0 +1,4 @@
+table Plant {
+  shown: bool
+  policy read, write = it.shown
+}

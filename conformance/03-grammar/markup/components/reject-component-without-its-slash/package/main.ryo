@@ -1,0 +1,3 @@
+fn Stars(count: int) -> html { <span>{count} of 5</span> }
+
+fn Review() -> html { <Stars count={4}> }

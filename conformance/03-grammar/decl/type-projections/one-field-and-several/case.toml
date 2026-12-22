@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a projection of a type lists fields in braces"
+rules = ["G-type_proj", "G-tproj"]

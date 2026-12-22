@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the body of a route may yield the messages of a topic"
+rules = ["G-route_decl"]

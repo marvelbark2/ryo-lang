@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the string.
+kind = "reject"
+title = "the path of a group stands before its options"
+rules = ["G-group_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

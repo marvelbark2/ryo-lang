@@ -1,0 +1,7 @@
+# The mistake is at 1:14: the equals sign.
+kind = "reject"
+title = "the default of a parameter stands after its type"
+rules = ["G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

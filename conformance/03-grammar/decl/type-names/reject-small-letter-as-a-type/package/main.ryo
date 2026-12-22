@@ -1,0 +1,3 @@
+table Keeper { name: str }
+
+fn keeper(key: id<keeper>) -> str { "{key}" }

@@ -1,0 +1,8 @@
+# The mistake is at 3:4: the name after on.
+kind = "reject"
+title = "the name of an event begins with a capital"
+rules = ["G-on_decl", "G-qual_upper", "R-2.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

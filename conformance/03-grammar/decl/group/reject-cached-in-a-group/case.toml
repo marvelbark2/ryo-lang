@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the word cached.
+kind = "reject"
+title = "the word cached cannot begin a member of a group yet"
+rules = ["G-group_member", "R-2.5-P2"]
+
+[expect]
+rejected_by = ["R-2.5-P2"]

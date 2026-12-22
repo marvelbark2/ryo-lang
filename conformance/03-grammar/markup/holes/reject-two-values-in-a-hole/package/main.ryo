@@ -1,0 +1,1 @@
+fn Name(first: str, last: str) -> html { <b>{first last}</b> }

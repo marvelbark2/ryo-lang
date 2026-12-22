@@ -1,0 +1,4 @@
+test "both ampersands are shown" {
+  let year = 2026
+  expect_eq(render(<small>&copy; {year} Fig & Co</small>), "<small>&amp;copy; 2026 Fig &amp; Co</small>")
+}

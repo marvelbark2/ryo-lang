@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the second pub.
+kind = "reject"
+title = "the word pub stands once"
+rules = ["G-item", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

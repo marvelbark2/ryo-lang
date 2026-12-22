@@ -1,0 +1,4 @@
+kind = "accept"
+title = "thirteen words name the built-in types of values"
+rules = ["R-3.4-P1", "G-builtin", "G-type_name"]
+needs = ["database"]

@@ -1,0 +1,7 @@
+test "a click and a submit" {
+  let parts = <form onsubmit="return confirm('Send it?')"><button onclick="window.print()">Print</button></form>
+  expect_eq(
+    render(parts),
+    "<form onsubmit=\"return confirm('Send it?')\"><button onclick=\"window.print()\">Print</button></form>"
+  )
+}

@@ -1,0 +1,7 @@
+# The mistake is at 3:28: the dots.
+kind = "reject"
+title = "a bound is a number and no name"
+rules = ["G-refine_arg", "G-bound", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

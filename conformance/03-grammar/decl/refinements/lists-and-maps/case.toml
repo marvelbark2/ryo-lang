@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a refinement may follow the type of a list or a map"
+rules = ["G-list_type", "G-named_type", "G-refinement"]

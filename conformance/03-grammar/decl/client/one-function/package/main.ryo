@@ -1,0 +1,3 @@
+client maps with { base: "https://maps.example" } {
+  fn route(from: str, to: str) -> [str] = get "/route"
+}

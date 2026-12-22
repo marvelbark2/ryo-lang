@@ -1,0 +1,3 @@
+table Plant { name: str, pests: [Pest] via Sighting }
+table Pest { name: str }
+table Sighting { plant: Plant cascade, pest: Pest cascade }

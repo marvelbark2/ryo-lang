@@ -1,0 +1,3 @@
+group with { public: true } "/kitchen" {
+  get "/menu" { ["soup", "bread"] }
+}

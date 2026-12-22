@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the closing brace.
+kind = "reject"
+title = "the default of a field is a value"
+rules = ["G-field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

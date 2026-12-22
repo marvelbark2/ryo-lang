@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma may stand after the last case"
+rules = ["G-enum_decl", "G-isep"]

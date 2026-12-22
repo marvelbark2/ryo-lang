@@ -1,0 +1,7 @@
+table Plant {
+  height: decimal(0.., scale: 1)
+  leaves: [int](..20) = []
+  place: { bed: int, row: int }
+  prices: map<str, decimal> = [:]
+  photo: bytes?
+}

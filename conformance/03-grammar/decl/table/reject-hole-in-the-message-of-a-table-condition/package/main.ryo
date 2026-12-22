@@ -1,0 +1,4 @@
+table Plant {
+  pots: int
+  require pots > 0 else "not {pots}"
+}

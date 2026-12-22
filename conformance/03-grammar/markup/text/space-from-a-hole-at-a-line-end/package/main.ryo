@@ -1,0 +1,13 @@
+fn Sent(code: str) -> html {
+  <p>
+    Parcel {code}{" "}
+    has left.
+  </p>
+}
+
+test "with the space, and what is left without it" {
+  expect_eq(render(<Sent code="K7" />), "<p>Parcel K7 has left.</p>")
+  let bare = <p>Parcel {7}
+    has left.</p>
+  expect_eq(render(bare), "<p>Parcel 7has left.</p>")
+}

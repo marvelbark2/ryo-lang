@@ -1,0 +1,3 @@
+use { fare }
+
+fn near() -> int { 1 }

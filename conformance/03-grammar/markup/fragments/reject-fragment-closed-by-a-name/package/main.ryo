@@ -1,0 +1,1 @@
+fn Pager(page: int) -> html { <><b>{page}</b> of 3</div> }

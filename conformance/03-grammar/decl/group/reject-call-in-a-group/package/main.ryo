@@ -1,0 +1,4 @@
+group "/kitchen" with { public: true } {
+  log.info("open")
+  get "/bread" { 2 }
+}

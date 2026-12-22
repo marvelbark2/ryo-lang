@@ -1,0 +1,5 @@
+fn chat(conn: Socket<str, str>) { conn.wait() }
+
+group "/bells" with { public: true } {
+  ws "/chat" => chat
+}

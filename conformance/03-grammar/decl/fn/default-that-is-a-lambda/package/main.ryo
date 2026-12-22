@@ -1,0 +1,1 @@
+fn scaled(n: int, by: (int) -> int = x => x * 10) -> int { by(n) }

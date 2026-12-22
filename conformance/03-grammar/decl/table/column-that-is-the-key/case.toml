@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the word key after its type makes a column the key"
+rules = ["G-column_mod"]
+needs = ["database"]

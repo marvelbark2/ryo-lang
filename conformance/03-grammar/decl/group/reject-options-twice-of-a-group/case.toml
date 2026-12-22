@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the second with.
+kind = "reject"
+title = "a group has its options once"
+rules = ["G-group_decl", "G-options", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

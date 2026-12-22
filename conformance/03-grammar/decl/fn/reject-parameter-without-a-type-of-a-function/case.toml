@@ -1,0 +1,7 @@
+# The mistake is at 1:14: the comma.
+kind = "reject"
+title = "a parameter of a function needs a type"
+rules = ["G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

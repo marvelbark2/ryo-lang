@@ -1,0 +1,3 @@
+let first = 1
+
+type Dial { hour: int(first..12) }

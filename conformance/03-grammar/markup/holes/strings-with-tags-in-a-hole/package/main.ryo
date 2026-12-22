@@ -1,0 +1,3 @@
+test "an end tag and a break as text" {
+  expect_eq(render(<code>{"</code>"}{'<br>'}</code>), "<code>&lt;/code&gt;&lt;br&gt;</code>")
+}

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the result of a function type may be a function type"
+rules = ["G-fn_type"]

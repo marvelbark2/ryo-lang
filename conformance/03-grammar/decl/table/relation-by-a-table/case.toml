@@ -1,0 +1,4 @@
+kind = "accept"
+title = "after via may stand a table that joins the two"
+rules = ["G-column_mod"]
+needs = ["database"]

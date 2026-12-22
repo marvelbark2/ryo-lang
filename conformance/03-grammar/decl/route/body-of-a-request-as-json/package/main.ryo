@@ -1,0 +1,1 @@
+post "/sightings" (seen: json) with { public: true } { seen.get("bird") ?? throw BadRequest() }

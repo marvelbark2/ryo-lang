@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter may take the body of a request as it is"
+rules = ["G-route_param", "G-builtin"]

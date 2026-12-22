@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function type may stand before the body of a function"
+rules = ["G-fn_decl", "G-fn_type", "R-3.9-1a"]

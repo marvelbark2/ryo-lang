@@ -1,0 +1,1 @@
+fn doubled(Size: int) -> int { 2 }

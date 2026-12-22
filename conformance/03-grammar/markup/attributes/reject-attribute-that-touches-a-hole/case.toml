@@ -1,0 +1,8 @@
+# The mistake is at 1:62: the second attribute.
+kind = "reject"
+title = "the closing brace of a hole does not part two attributes"
+rules = ["R-2.10-2"]
+issues = ["SFI-248"]
+
+[expect]
+rejected_by = ["R-2.10-2"]

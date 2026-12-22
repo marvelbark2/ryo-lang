@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the comma.
+kind = "reject"
+title = "a comma does not separate declarations"
+rules = ["G-program", "G-sep"]
+
+[expect]
+rejected_by = ["G-program"]

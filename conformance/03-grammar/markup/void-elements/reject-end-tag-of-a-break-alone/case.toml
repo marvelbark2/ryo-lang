@@ -1,0 +1,7 @@
+# The mistake is at 1:33: the end tag.
+kind = "reject"
+title = "a br is not written as an end tag"
+rules = ["G-element", "R-2.10-P8"]
+
+[expect]
+rejected_by = ["R-2.10-P8"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a file may hold separators and no declaration"
+rules = ["R-3.2-P1", "G-program", "G-seps"]

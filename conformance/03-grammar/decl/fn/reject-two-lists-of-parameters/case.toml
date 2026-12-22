@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the second parenthesis.
+kind = "reject"
+title = "a function has one list of parameters"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

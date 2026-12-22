@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the options of a job may hold a schedule"
+rules = ["G-job_decl", "G-options"]
+needs = ["database"]

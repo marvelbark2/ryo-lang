@@ -1,0 +1,8 @@
+# The mistake is at 1:52: the end tag.
+kind = "reject"
+title = "an end tag repeats the capitals of its start tag"
+rules = ["G-element", "R-3.7-2"]
+issues = ["SFI-108"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

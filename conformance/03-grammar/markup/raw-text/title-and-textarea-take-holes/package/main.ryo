@@ -1,0 +1,5 @@
+test "holes in both" {
+  let draft = "Dear Ann"
+  let parts = <><title>{2 + 1} new</title><textarea name="body">{draft}</textarea></>
+  expect_eq(render(parts), '<title>3 new</title><textarea name="body">Dear Ann</textarea>')
+}

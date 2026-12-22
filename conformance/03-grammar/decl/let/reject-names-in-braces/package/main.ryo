@@ -1,0 +1,5 @@
+type Size { length: int, width: int }
+
+fn size() -> Size { Size(length: 9, width: 3) }
+
+let { length, width } = size()

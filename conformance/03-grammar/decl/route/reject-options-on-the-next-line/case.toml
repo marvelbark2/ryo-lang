@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the line end after the path.
+kind = "reject"
+title = "the options of a route stand on the line of its header"
+rules = ["G-route_decl", "R-2.9-4", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the question mark of a nullable type stands after its refinement"
+rules = ["G-type", "G-refinement"]

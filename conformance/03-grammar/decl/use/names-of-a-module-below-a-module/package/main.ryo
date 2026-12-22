@@ -1,0 +1,4 @@
+use yard.cranes.{ Crane }
+use yard.cranes.parts.{ hook }
+
+fn small() -> Crane { Crane(reach: hook().len()) }

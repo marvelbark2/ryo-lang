@@ -1,0 +1,1 @@
+fn yard.berths() -> int { 4 }

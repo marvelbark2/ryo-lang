@@ -1,0 +1,12 @@
+get "/" with { public: true } {
+  <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width" />
+      <base href="https://bakery.example.com/">
+      <link rel="icon" href="https://cdn.example.com/bread.svg">
+      <title>Bakery</title>
+    </head>
+    <body><h1>Open from six</h1></body>
+  </html>
+}

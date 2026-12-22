@@ -1,0 +1,6 @@
+fn Box(children: html) -> html { <div class="box">{children}</div> }
+
+test "two spellings of one call" {
+  expect(<Box></Box> == <Box />)
+  expect_eq(render(<Box/>), '<div class="box"></div>')
+}

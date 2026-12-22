@@ -2353,6 +2353,7 @@ dependencies = [
  "proptest",
  "ryo-base",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

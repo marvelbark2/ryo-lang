@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the second with.
+kind = "reject"
+title = "a route has its options once"
+rules = ["G-route_decl", "G-options", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

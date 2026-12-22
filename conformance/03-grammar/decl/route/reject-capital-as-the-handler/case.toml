@@ -1,0 +1,7 @@
+# The mistake is at 4:39: the capitalised name.
+kind = "reject"
+title = "the handler of a route begins with a small letter"
+rules = ["G-qual_lower", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

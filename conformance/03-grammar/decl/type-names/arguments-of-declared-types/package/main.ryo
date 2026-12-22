@@ -1,0 +1,6 @@
+type Pair<A, B> { left: A, right: B }
+type Row<T> { cells: [T] }
+type Entry<Key, Value, Note> { key: Key, value: Value, note: Note }
+
+fn width(p: Pair<Row<int>, Pair<str, Row<date?>>>) -> int { p.left.cells.len() }
+fn worth(e: Entry<str, decimal, [str]>) -> decimal { e.value }

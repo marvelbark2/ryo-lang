@@ -1,0 +1,7 @@
+# The mistake is at 1:30: the closing bracket.
+kind = "reject"
+title = "no comma stands after the last argument of a type"
+rules = ["G-type_args", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

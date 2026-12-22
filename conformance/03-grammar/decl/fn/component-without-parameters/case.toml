@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function with the name of a component may have no parameters"
+rules = ["R-3.3-2", "G-fn_decl"]

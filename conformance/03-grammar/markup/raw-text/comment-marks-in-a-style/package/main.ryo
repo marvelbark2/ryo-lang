@@ -1,0 +1,4 @@
+test "a style in the marks of a comment" {
+  let look = <style><!-- p { margin: 0 } --></style>
+  expect_eq(render(look), "<style><!-- p \{ margin: 0 \} --></style>")
+}

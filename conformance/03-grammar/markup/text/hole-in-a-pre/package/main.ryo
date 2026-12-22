@@ -1,0 +1,6 @@
+test "two lines of a till" {
+  let sum = 12
+  let slip = <pre>Tea    3
+Sum   {sum}  </pre>
+  expect_eq(render(slip), "<pre>Tea    3\nSum   12  </pre>")
+}

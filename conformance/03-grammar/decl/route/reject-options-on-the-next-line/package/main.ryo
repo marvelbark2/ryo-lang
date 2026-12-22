@@ -1,0 +1,2 @@
+get "/hours"
+ with { public: true } { "nine to five" }

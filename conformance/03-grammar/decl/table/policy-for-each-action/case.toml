@@ -1,0 +1,4 @@
+kind = "accept"
+title = "reading, writing and creating may each have a policy"
+rules = ["G-policy_decl"]
+needs = ["database"]

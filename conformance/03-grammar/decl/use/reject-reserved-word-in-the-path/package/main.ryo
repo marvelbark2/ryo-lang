@@ -1,0 +1,3 @@
+use yard.match
+
+fn near() -> int { 1 }

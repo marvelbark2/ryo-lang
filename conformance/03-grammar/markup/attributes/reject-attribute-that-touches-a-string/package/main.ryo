@@ -1,0 +1,1 @@
+fn Home() -> html { <a class="nav"id="home">Home</a> }

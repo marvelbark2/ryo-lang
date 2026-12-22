@@ -1,0 +1,8 @@
+# The mistake is at 1:28: the name after as.
+kind = "reject"
+title = "the stored name of a column is a string"
+rules = ["G-column_mod", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

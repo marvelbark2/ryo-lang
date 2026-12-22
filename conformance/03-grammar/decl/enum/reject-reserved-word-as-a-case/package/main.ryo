@@ -1,0 +1,1 @@
+enum Answer { yes, no, null }

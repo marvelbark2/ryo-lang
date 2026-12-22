@@ -1,0 +1,14 @@
+fn Clip(name: str) -> html {
+  <video controls>
+    <source src="https://media.example.com/clip.webm" type="video/webm">
+    <track kind="captions" srclang="en" default>
+    {name} needs a newer browser.
+  </video>
+}
+
+test "the text belongs to the video" {
+  expect_eq(
+    render(<Clip name="Kiln" />),
+    '<video controls><source src="https://media.example.com/clip.webm" type="video/webm"><track kind="captions" srclang="en" default>Kiln needs a newer browser.</video>'
+  )
+}

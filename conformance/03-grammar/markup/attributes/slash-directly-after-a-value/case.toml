@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the slash that ends a tag may touch a string, a raw string and a hole"
+rules = ["G-attribute", "G-element"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 1:15: the comma.
+kind = "reject"
+title = "a comma needs a parameter of the route before it"
+rules = ["G-route_params", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

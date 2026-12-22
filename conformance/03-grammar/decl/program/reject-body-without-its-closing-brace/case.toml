@@ -1,0 +1,7 @@
+# The mistake is at 4:1: the end of the file.
+kind = "reject"
+title = "the file may not end inside a body"
+rules = ["G-program", "G-block"]
+
+[expect]
+rejected_by = ["G-program"]

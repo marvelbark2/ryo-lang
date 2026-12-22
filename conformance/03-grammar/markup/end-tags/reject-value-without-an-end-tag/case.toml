@@ -1,0 +1,7 @@
+# The mistake is at 2:13: the start tag, to which no end tag belongs.
+kind = "reject"
+title = "an element that ends the file unfinished is an error"
+rules = ["G-element", "R-3.7-1"]
+
+[expect]
+rejected_by = ["R-3.7-1"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the semicolon.
+kind = "reject"
+title = "a hole has no statements in a row"
+rules = ["G-hole", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

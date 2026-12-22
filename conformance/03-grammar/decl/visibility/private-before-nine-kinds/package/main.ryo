@@ -1,0 +1,11 @@
+private let lanes = 6
+private fn widest(width: int) -> int { width.div(lanes) }
+private type Lane { number: int }
+private enum Stroke { crawl, back }
+private error LaneClosed -> 409
+private table Swimmer { name: str }
+private context pool: str { "outdoor" }
+private job drain() { log.info("draining {lanes} lanes") }
+private client weather with { base: "https://weather.example" } {
+  fn rain(place: str) -> bool = get "/rain"
+}

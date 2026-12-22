@@ -1,0 +1,3 @@
+kind = "accept"
+title = "after the equals sign may stand a record type"
+rules = ["G-type_decl", "G-record_type"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a type with fields may have a type parameter"
+rules = ["G-type_decl", "G-type_params"]

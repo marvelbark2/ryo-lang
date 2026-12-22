@@ -1,0 +1,7 @@
+# The mistake is at 2:20: the capitalised name.
+kind = "reject"
+title = "a field of a projection begins with a small letter"
+rules = ["G-tproj", "G-label", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

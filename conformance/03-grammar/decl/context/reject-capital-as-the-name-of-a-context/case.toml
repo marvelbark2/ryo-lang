@@ -1,0 +1,7 @@
+# The mistake is at 1:9: the capitalised name.
+kind = "reject"
+title = "the name of a context begins with a small letter"
+rules = ["G-context_decl", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

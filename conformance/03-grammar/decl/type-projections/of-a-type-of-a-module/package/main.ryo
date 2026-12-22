@@ -1,0 +1,1 @@
+fn shown(s: music.Song.{ title }) -> str { s.title }

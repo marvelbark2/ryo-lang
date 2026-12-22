@@ -1,0 +1,7 @@
+test "an element with content, a void one and one closed by a slash" {
+  let parts = <><details open><summary>More</summary></details><input type="radio" checked/><textarea disabled/></>
+  expect_eq(
+    render(parts),
+    '<details open><summary>More</summary></details><input type="radio" checked><textarea disabled></textarea>'
+  )
+}

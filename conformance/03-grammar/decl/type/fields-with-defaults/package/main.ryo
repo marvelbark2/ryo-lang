@@ -1,0 +1,5 @@
+type Kite {
+  span: int = 120
+  colours: [str] = ["red", "white"]
+  flown: bool = false
+}

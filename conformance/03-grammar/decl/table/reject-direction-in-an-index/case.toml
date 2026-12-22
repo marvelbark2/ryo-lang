@@ -1,0 +1,8 @@
+# The mistake is at 3:17: the word after the column.
+kind = "reject"
+title = "the columns of an index have no direction"
+rules = ["G-index_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

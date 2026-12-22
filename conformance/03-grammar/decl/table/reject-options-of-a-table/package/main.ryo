@@ -1,0 +1,1 @@
+table Plant with { audited: true } { name: str }

@@ -1,0 +1,7 @@
+get "/orders/{number}" (number: int, tab: str = "items") with { public: true } {
+  <nav>
+    <a href="/orders/{number}?tab=items">Items</a>
+    <a href="/orders/{number + 1}?tab={tab}">Next order</a>
+    <a href="mailto:help@example.com">Help</a>
+  </nav>
+}

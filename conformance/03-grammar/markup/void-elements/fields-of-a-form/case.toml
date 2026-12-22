@@ -1,0 +1,6 @@
+kind = "accept"
+title = "inputs and a line break stand between other children"
+rules = ["R-2.10-P8", "G-child"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the dot.
+kind = "reject"
+title = "the braces of a use hold single names"
+rules = ["G-use_name", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function of a client may have options after its path"
+rules = ["G-client_fn", "G-options"]

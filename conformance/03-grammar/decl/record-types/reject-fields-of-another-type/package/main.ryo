@@ -1,0 +1,2 @@
+type Point { x: int, y: int }
+type Label = { ...Point, text: str }

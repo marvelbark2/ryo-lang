@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a dot after the letters of an element makes them the name of a module"
+rules = ["G-tag_name", "R-2.10-1"]
+
+[expect]
+tests = "pass"

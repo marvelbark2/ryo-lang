@@ -1,0 +1,7 @@
+# The mistake is at 1:56: the equals sign after the name.
+kind = "reject"
+title = "the hole of an event holds an expression and no assignment"
+rules = ["G-hole", "G-expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

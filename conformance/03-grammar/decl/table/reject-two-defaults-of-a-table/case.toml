@@ -1,0 +1,8 @@
+# The mistake is at 1:29: the second equals sign.
+kind = "reject"
+title = "a column has one default"
+rules = ["G-column", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

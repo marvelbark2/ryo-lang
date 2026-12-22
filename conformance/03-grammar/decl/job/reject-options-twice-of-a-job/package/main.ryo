@@ -1,0 +1,1 @@
+job sweep() with { retries: 1 } with { timeout: 1m } { log.info("sweeping") }

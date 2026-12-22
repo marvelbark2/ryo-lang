@@ -1,0 +1,3 @@
+kind = "accept"
+title = "three dots bring the fields of another type into a projection"
+rules = ["G-tproj"]

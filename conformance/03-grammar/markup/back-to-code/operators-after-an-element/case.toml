@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an element an operator is read as after any operand"
+rules = ["G-markup", "G-compare", "G-and_expr"]
+
+[expect]
+tests = "pass"

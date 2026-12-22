@@ -1,0 +1,8 @@
+# The mistake is at 3:4: the string.
+kind = "reject"
+title = "an event is named by its type and no string"
+rules = ["G-on_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

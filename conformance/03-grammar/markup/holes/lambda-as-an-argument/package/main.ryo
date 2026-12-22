@@ -1,0 +1,6 @@
+fn Row(cells: int, cell: (int) -> html) -> html { <tr>{for n in 1..cells { cell(n) }}</tr> }
+
+test "the component calls what the hole gives it" {
+  let shown = <Row cells={2} cell={n => <td>{n}</td>} />
+  expect_eq(render(shown), "<tr><td>1</td><td>2</td></tr>")
+}

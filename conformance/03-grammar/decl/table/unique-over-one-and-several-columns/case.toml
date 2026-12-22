@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a constraint lists one column or several"
+rules = ["G-unique_decl"]
+needs = ["database"]

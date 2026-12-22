@@ -1,0 +1,5 @@
+use tariffs.{ fare }
+use yard.{ berths }
+use yard.cranes.{ tallest }
+
+fn sum() -> int { fare(0) + berths + tallest() }

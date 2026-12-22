@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parentheses of an error may be empty"
+rules = ["G-error_decl"]

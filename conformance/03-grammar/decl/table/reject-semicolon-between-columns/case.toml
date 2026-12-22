@@ -1,0 +1,8 @@
+# The mistake is at 1:24: the semicolon.
+kind = "reject"
+title = "a semicolon does not separate columns"
+rules = ["G-table_decl", "G-isep", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

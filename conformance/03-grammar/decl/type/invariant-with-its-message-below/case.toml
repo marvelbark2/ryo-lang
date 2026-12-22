@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the message of a condition may stand on the next line"
+rules = ["G-invariant", "R-2.9-3"]

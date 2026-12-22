@@ -1,0 +1,4 @@
+fn bold(word: str) -> html { <b>{word}</b> }
+
+let same = <b>go</b>
+  == bold("go")

@@ -1,0 +1,4 @@
+fn sum(add: (int) -> (int) -> int) -> int {
+  let add_two = add(2)
+  add_two(3)
+}

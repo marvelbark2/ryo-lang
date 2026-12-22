@@ -1,0 +1,5 @@
+type Song { title: str, seconds: int, writer: str }
+type Entry = Song.{
+  title
+  writer
+}

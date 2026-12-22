@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a field of a projection may be optional and have a projection of its own"
+rules = ["G-tproj", "G-type_proj"]
+issues = ["SFI-38"]

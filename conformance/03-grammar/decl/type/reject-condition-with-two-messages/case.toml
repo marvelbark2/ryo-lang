@@ -1,0 +1,7 @@
+# The mistake is at 4:42: the second else.
+kind = "reject"
+title = "a condition has one message"
+rules = ["G-invariant", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

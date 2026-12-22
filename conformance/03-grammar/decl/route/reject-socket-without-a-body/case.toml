@@ -1,0 +1,7 @@
+# The mistake is at 1:58: the line end after the options.
+kind = "reject"
+title = "a socket route needs a body"
+rules = ["G-route_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

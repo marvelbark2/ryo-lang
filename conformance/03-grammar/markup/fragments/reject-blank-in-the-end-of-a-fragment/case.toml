@@ -1,0 +1,8 @@
+# The mistake is at 1:33: the end tag, which has a blank and no name.
+kind = "reject"
+title = "the end of a fragment is written without a blank"
+rules = ["G-fragment", "G-program"]
+issues = ["SFI-109"]
+
+[expect]
+rejected_by = ["G-program"]

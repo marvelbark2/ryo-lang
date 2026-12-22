@@ -1,0 +1,7 @@
+# The mistake is at 1:10: the dots.
+kind = "reject"
+title = "a function takes no rest of its arguments"
+rules = ["G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

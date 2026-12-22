@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the second parenthesis.
+kind = "reject"
+title = "a type has its refinement in one pair of parentheses"
+rules = ["G-named_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

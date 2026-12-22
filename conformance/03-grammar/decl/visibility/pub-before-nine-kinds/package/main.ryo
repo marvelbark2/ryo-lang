@@ -1,0 +1,11 @@
+pub let seats = 40
+pub fn free(taken: int) -> int { seats - taken }
+pub type Seat { row: int, number: int }
+pub enum Tier { stalls, circle }
+pub error NoSeat(row: int) -> 409
+pub table Show { title: str, opens: time }
+pub context house: str { "main" }
+pub job close_sales(show: id<Show>) { log.info("closing {show}") }
+pub client box_office with { base: "https://box.example" } {
+  fn sold(show: str) -> int = get "/sold"
+}

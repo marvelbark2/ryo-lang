@@ -1,0 +1,4 @@
+kind = "accept"
+title = "after via may stand the column that points back"
+rules = ["G-column_mod"]
+needs = ["database"]

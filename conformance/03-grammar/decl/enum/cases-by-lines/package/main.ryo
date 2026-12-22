@@ -1,0 +1,5 @@
+enum Tide {
+  low
+  rising
+  high
+}

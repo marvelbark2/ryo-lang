@@ -1,0 +1,5 @@
+type Crew {
+  rowers: [str](2..8)
+  oars: map<str, int>(1..)
+  boats: [[int](1..2)]
+}

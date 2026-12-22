@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a line end separates the columns of a table"
+rules = ["G-table_decl", "G-table_member", "G-column"]
+needs = ["database"]

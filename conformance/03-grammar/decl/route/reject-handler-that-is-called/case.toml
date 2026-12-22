@@ -1,0 +1,7 @@
+# The mistake is at 3:44: the parenthesis.
+kind = "reject"
+title = "after the arrow stands the name of a handler and no call"
+rules = ["G-route_decl", "G-qual_lower", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

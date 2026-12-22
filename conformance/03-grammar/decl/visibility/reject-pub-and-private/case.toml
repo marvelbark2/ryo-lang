@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the word private.
+kind = "reject"
+title = "a declaration is not both public and private"
+rules = ["G-item", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

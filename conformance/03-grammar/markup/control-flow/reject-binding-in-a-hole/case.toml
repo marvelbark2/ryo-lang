@@ -1,0 +1,7 @@
+# The mistake is at 1:34: the word.
+kind = "reject"
+title = "a hole takes no statement but a for"
+rules = ["G-hole", "G-let_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

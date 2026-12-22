@@ -1,0 +1,3 @@
+type Rung { bell: int }
+
+private on Rung (e) { log.info("bell {e.bell}") }

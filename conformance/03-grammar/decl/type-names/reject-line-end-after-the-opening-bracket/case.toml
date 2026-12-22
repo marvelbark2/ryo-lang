@@ -1,0 +1,8 @@
+# The mistake is at 2:14: the line end after the bracket.
+kind = "reject"
+title = "a type does not go on below its opening angle bracket"
+rules = ["G-type_args", "R-2.9-2", "R-2.9-4", "G-program"]
+issues = ["SFI-196"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the second type.
+kind = "reject"
+title = "a comma separates the arguments of a type"
+rules = ["G-type_args", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

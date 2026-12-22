@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the name of a character is no character in text"
+rules = ["R-2.10-P4", "R-2.10-T1-8", "G-child"]
+
+[expect]
+tests = "pass"

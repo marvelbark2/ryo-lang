@@ -1,0 +1,1 @@
+pub fn TextBox(name: str) -> html { <input type="text" name={name}> }

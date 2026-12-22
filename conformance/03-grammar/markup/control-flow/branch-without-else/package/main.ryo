@@ -1,0 +1,6 @@
+fn Cart(count: int) -> html { <a>Cart{if count > 0 { <b>{count}</b> }}</a> }
+
+test "a badge and none" {
+  expect_eq(render(<Cart count={2} />), "<a>Cart<b>2</b></a>")
+  expect_eq(render(<Cart count={0} />), "<a>Cart</a>")
+}

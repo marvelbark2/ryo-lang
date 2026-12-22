@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the equals sign.
+kind = "reject"
+title = "the body of a context stands in braces"
+rules = ["G-context_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma separates the type parameters of a function"
+rules = ["G-type_params"]

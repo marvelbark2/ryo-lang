@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the string.
+kind = "reject"
+title = "the name of a field is no string"
+rules = ["G-field", "G-label", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,1 @@
+type Dial { hand: { hour: int }(1..12) }

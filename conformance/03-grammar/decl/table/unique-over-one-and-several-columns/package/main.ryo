@@ -1,0 +1,9 @@
+table Plant {
+  bed: int
+  row: int
+  slot: int
+  label: str
+  unique(label)
+  unique(bed, slot)
+  unique(bed, row, slot)
+}

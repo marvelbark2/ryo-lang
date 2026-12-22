@@ -1,0 +1,3 @@
+type Song { title: str, seconds: int }
+
+fn shown(s: Song? .{ title }) -> int { 1 }

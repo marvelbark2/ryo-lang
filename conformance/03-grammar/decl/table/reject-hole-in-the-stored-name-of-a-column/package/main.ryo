@@ -1,0 +1,3 @@
+let prefix = "p"
+
+table Plant { name: str as "{prefix}_name" }

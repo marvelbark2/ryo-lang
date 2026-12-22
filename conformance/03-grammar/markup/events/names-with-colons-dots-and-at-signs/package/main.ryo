@@ -1,0 +1,7 @@
+test "three spellings of an event" {
+  let shown = <button on:click="save()" @click="open = !open" x-on:keydown.escape='close({ all: 1 })'>Save</button>
+  expect_eq(
+    render(shown),
+    '<button on:click="save()" @click="open = !open" x-on:keydown.escape="close({ all: 1 })">Save</button>'
+  )
+}

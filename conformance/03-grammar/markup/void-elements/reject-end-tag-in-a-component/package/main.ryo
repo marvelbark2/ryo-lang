@@ -1,0 +1,3 @@
+fn Card(children: html) -> html { <article>{children}</article> }
+
+fn Terms() -> html { <Card>Pay in May<hr></hr>or in June</Card> }

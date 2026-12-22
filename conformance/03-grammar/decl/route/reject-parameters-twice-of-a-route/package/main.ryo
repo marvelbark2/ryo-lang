@@ -1,0 +1,1 @@
+get "/birds/{ring}" (ring: int) (year: int = 1) with { public: true } { ring }

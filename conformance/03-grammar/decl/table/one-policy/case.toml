@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a table may have a policy for one action"
+rules = ["G-policy_decl"]
+needs = ["database"]

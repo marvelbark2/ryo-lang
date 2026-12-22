@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parentheses of a route may be empty"
+rules = ["G-route_decl"]

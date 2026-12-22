@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the body of a loop holds an element with a loop of its own"
+rules = ["G-hole", "G-for_stmt", "G-child"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a semicolon separates two tests on one line"
+rules = ["G-test_decl", "G-sep"]

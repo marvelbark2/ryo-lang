@@ -1,0 +1,1 @@
+pub type Bean { origin: str }

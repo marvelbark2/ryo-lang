@@ -1,0 +1,10 @@
+fn show(ring: int) -> str { "bird {ring}" }
+fn note(ring: int) { log.info("bird {ring}") }
+
+group "/birds" with { public: true } {
+  get "/{ring}" => show
+  post "/{ring}" => note
+  put "/{ring}" => note
+  patch "/{ring}" => note
+  delete "/{ring}" => note
+}

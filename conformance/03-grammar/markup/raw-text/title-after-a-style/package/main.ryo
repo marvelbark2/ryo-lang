@@ -1,0 +1,15 @@
+fn Head(title: str) -> html {
+  <head>
+    <style>
+      main > p { margin: 0 }
+      @media print { nav { display: none } }
+    </style>
+    <title>{title}</title>
+  </head>
+}
+
+test "the braces of the rules are kept, the hole is filled" {
+  let head = render(<Head title="Menu" />)
+  expect(head.contains("main > p \{ margin: 0 \}"))
+  expect(head.ends_with("</style><title>Menu</title></head>"))
+}

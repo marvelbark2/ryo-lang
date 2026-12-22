@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name without a value may stand directly before the end of its tag"
+rules = ["G-attribute", "G-element"]
+
+[expect]
+tests = "pass"

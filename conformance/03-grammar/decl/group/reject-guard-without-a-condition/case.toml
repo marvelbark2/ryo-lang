@@ -1,0 +1,7 @@
+# The mistake is at 2:10: the line end after require.
+kind = "reject"
+title = "a guard of a group needs a condition"
+rules = ["G-group_member", "G-require_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

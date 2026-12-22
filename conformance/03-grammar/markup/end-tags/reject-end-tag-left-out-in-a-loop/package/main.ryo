@@ -1,0 +1,1 @@
+fn Menu(dishes: [str]) -> html { <ul>{for d in dishes { <li>{d} }}</ul> }

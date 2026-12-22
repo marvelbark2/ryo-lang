@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a closing brace in a string of a hole does not end the hole"
+rules = ["G-hole", "R-2.2-P2"]
+
+[expect]
+tests = "pass"

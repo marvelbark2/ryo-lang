@@ -1,0 +1,11 @@
+test "three collections" {
+  let rules = [<hr>, <hr />, <p>a, b</p>,]
+  let icons = ["on": <i>1</i>, "off": <i/>]
+  let page = {
+    head: <h1>Hi</h1>
+    body: <p/>
+  }
+  expect_eq(render(<>{rules}</>), "<hr><hr><p>a, b</p>")
+  expect_eq(render(<>{icons["on"]}{icons["off"]}</>), "<i>1</i><i></i>")
+  expect_eq(render(<>{page.head}{page.body}</>), "<h1>Hi</h1><p></p>")
+}

@@ -1,0 +1,11 @@
+fn Plan() -> html {
+  <figure>
+    <img src="https://cdn.example.com/plan.png" alt="Floor plan" usemap="#plan">
+    <map name="plan"><area shape="rect" coords="0,0,40,30" alt="Hall"><area shape="default" /></map>
+  </figure>
+}
+
+test "each area ends with its tag" {
+  let drawn = render(<Plan />)
+  expect(drawn.contains('alt="Hall"><area shape="default"></map></figure>'))
+}

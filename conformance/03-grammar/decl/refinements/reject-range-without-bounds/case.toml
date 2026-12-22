@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the closing parenthesis.
+kind = "reject"
+title = "a range of a refinement has a bound"
+rules = ["G-range_spec", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

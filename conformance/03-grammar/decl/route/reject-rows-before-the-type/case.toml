@@ -1,0 +1,8 @@
+# The mistake is at 3:27: the word in.
+kind = "reject"
+title = "the rows to look in stand after the type of a parameter"
+rules = ["G-route_param", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

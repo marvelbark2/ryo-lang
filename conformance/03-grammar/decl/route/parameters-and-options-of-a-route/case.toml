@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the options of a route stand between its parameters and its body"
+rules = ["G-route_decl", "G-options"]

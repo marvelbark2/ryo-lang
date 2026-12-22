@@ -1,0 +1,3 @@
+fn chat(conn: Socket<str, str>) { conn.wait() }
+
+ws "/chat" with { public: true } => chat

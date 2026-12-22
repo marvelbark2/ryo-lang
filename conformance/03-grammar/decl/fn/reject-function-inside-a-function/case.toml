@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the inner word fn.
+kind = "reject"
+title = "a body declares no named function"
+rules = ["G-fn_decl", "G-statement", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

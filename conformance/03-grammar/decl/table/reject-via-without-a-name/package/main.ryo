@@ -1,0 +1,5 @@
+table Gardener {
+  plants: [Plant] via
+  name: str
+}
+table Plant { planter: Gardener }

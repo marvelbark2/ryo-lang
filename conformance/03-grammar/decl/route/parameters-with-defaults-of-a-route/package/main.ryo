@@ -1,0 +1,3 @@
+get "/flights" (year: int(2000..) = 2024, words: str = "", rings: [int] = []) with { public: true } {
+  "{year} {words} {rings.len()}"
+}

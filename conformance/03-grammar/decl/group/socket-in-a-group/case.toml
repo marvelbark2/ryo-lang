@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a group may hold a socket route"
+rules = ["G-group_member", "G-verb"]

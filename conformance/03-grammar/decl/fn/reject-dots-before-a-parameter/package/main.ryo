@@ -1,0 +1,1 @@
+fn total(...parts: [int]) -> int { 1 }

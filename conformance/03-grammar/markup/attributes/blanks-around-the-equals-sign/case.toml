@@ -1,0 +1,6 @@
+kind = "accept"
+title = "blanks and line ends may stand on both sides of the equals sign"
+rules = ["G-attribute", "R-2.1-4", "R-2.9-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+client maps with { base: "https://maps.example" } {
+  get "/all" { 1 }
+}

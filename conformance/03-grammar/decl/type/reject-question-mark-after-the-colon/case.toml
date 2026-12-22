@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the question mark.
+kind = "reject"
+title = "the question mark of an optional field stands before the colon"
+rules = ["G-field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

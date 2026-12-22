@@ -1,0 +1,4 @@
+client maps with { base: "https://maps.example" } {
+  let zoom = 3
+  fn all() -> int = get "/all"
+}

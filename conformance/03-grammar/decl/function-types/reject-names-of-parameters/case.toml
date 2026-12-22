@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the colon.
+kind = "reject"
+title = "a function type does not name its parameters"
+rules = ["G-fn_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

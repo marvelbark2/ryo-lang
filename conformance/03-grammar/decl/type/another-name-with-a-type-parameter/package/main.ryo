@@ -1,0 +1,3 @@
+type Grid<T> = [[T]]
+
+fn cells(g: Grid<int>) -> int { g.sum_of(row => row.len()) }
