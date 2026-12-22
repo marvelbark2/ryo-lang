@@ -608,11 +608,12 @@ job_long() {
   unset "$DB_URL_VAR"
   local skip=()
   if [ -z "${RYO_SPEC:-}" ]; then
-    # xtask's real_specification test reads the specification named by
-    # RYO_SPEC and fails loudly without it. The specification is not in the
-    # repository (owner decision OD-1), so CI cannot set it: skip that one
-    # test by name and say so. Locally, set RYO_SPEC to run it.
-    note "long: skipping xtask's real_specification: RYO_SPEC is unset (the specification is not in the repository, OD-1)"
+    # The real_specification tests of xtask and of ryo-sig's surface lint
+    # read the specification named by RYO_SPEC and fail loudly without it.
+    # The specification is not in the repository (owner decision OD-1), so CI
+    # cannot set it: skip them by name and say so. Locally, set RYO_SPEC to
+    # run them.
+    note "long: skipping the real_specification tests of xtask and ryo-sig: RYO_SPEC is unset (the specification is not in the repository, OD-1)"
     skip=(--skip real_specification)
   fi
   # Database tests are #[ignore]d and live under a `needs_database::` module

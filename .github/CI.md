@@ -79,11 +79,12 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
   can only err towards failing.)
 - **nightly long** runs every `#[ignore]`d test except the database tests
   (every `needs_database::` test, which the postgres job runs on each push)
-  and one test skipped by name: `real_specification` in
-  `xtask/tests/spec_rules.rs` (T-G-03) needs `RYO_SPEC`, the path of the
+  and those skipped by name: `real_specification` in
+  `xtask/tests/spec_rules.rs` (T-G-03), and the tests of `ryo-sig`'s surface
+  lint whose names begin so (T-SL-01), need `RYO_SPEC`, the path of the
   specification, which is untracked (owner decision OD-1), so CI cannot set
   it. `gate.sh long` says so in its log whenever `RYO_SPEC` is unset; locally,
-  set it to run the test.
+  set it to run them.
 - Two guards are proved by local runs only, not by a self-test scenario CI
   repeats: Miri failing when `ryo-rt` contains `unsafe` but no test ran under
   Miri, and the release-profile job failing when the budget test ran no test.

@@ -912,3 +912,155 @@ fn unpack<T>(p: Parcel, t: type<T>) -> T
 
 The example shows the format only; the library's actual entries are decided
 by the tasks that write them.
+
+## 12. The surface lint
+
+The lint compares the names the specification gives the library with the
+entries of this manifest, both ways. It is one test target,
+`crates/ryo-sig/tests/surface/main.rs`, named `surface`, with its modules
+under `crates/ryo-sig/tests/surface/lint/`; it is never part of the library
+(D-48). The rules by which it reads the specification are in the module
+documentation of `crates/ryo-sig/tests/surface/lint/mod.rs`, and its inputs
+(module names, references, outside rows, exceptions) are in `lint/reading.rs`.
+
+### 12.1 Running it
+
+The specification is not in the repository, so a test that reads it is
+ignored by default, takes the path from `RYO_SPEC`, and fails with a message
+that names `RYO_SPEC` when it is run without it. Such a test has
+`real_specification` in its test path, by which a run without the
+specification skips it: `--skip real_specification` (D-51). A new test that
+reads the specification follows the same convention, and gets the path from
+the helper in `crates/ryo-sig/tests/surface/spec_path.rs`.
+
+```sh
+RYO_SPEC=<path to the specification> cargo test -p ryo-sig \
+  --test surface real_specification -- --ignored --nocapture
+```
+
+`--nocapture` shows the report when the test passes; a failing run shows it
+in any case. The report has every name, the gaps by subsection and outside
+row, the citations followed and not followed, what the checks refuse, and
+the lines to delete from the gap file.
+
+### 12.2 Keys
+
+Entries are compared by these keys:
+
+| Entry | Key |
+|---|---|
+| `type Topic<T, K>` in a part of the prelude | `Topic` |
+| `fn len(...)` in a part of the prelude | `len` |
+| `fn path(...)` with the mark `member` in a part of the prelude | `.path` |
+| `fn Password.hash(...)` in a part of the prelude | `Password.hash` |
+| `fn exp(...)` in `module std.math` | `math.exp` |
+| `fn sent()` with the mark `member` in `module std.mail` | `mail.sent` |
+
+So a type, a type's function, and a function the specification calls on a
+value (`xs.len()`) or without a qualifier belong in a part of the prelude; a
+function it calls through a module (`math.exp(x)`) belongs in that module.
+
+A member key, written with a leading dot, stands for a name that is read from
+a value without a call (`req.path`). Only an entry marked `member` meets it.
+It is sorted and counted apart from the function key of the same name:
+`headers` is a function of a request and `.headers` a member of a test
+response, and the library needs both. A name read from a module (`mail.sent`)
+keeps its key without a dot, and an entry marked `member` may meet it.
+
+### 12.3 Which names count
+
+- The names §26 gives: its types, the errors it says are thrown, its
+  functions, and the members it names (`.year`, `.month` and `.day`).
+- The names §26 takes in by citing another section, such as the errors of
+  §9.2, the updating methods of Annex B.1, the functions and members of a
+  request (§12.7) and the test functions of §29.6(4). The lint follows each
+  such citation into the cited section (`SPEC_REFERENCES`). It reports every
+  citation that it does not follow.
+- The **outside rows** (`SPEC_OUTSIDE`): names that other sections define and
+  §26 neither gives nor cites (SFI-69). Each row has a label, and each of its
+  keys is looked up in its section on every run:
+
+  | Label | Keys |
+  |---|---|
+  | `11.7` | `atom`, `get`, `set`, `update` |
+  | `14.6` | `Json`, `Field` |
+  | `15.5(2)` | `.filename`, `.media`, `.size`, `bytes`, `stream`; `save`, the same as §26.12's |
+  | `20.6` | `db.open` |
+  | `23.2` | `bearer`, `basic`, `api_key` |
+  | `25.3` | `env` |
+  | `29.6(3)` | `mail.sent`, the same as §26.15's |
+  | `29.6(4)` | `TestResponse`, `TestSocket`, `.status`, `send`, `received`, `close` |
+
+  A key is of one of two kinds. A **new** key needs an entry of its own, also
+  where §26 has the name: `bearer` needs one entry for §26.9 and one for
+  §23.2. A key that is **the same as** a key of §26 is looked up in both
+  places and adds no needed entry.
+
+A reference, an outside key or a module name (`SPEC_MODULES`, SFI-77) that no
+longer matches the specification fails the lint.
+
+Names that come from constructs of the language are never entries: `T.parse`
+of §5.13(4) and `E.cases` of an enum, constructors, the members of tables and
+queries, `Deferred`, and the terminals of `sql` with their `on:` (SFI-69).
+`Path.parse` and `Url.parse` (§13.5) are functions of library types, and
+entries. A name the library needs that none of the places above gives fails
+as an extra entry: that is a question for the specification, not for the gap
+file.
+
+### 12.4 How many entries a key needs
+
+A key can stand for several functions: §26 gives `len` on a list, a map, a
+string and bytes, and `redirect` in two rows of one table. The lint counts,
+for each key, the receivers it has in each subsection and, for a function of
+the prelude written without a receiver, the rows of the one table that gives
+it most rows; the new keys of the outside rows are added to that. A key is a
+gap while the manifest has fewer entries with that key than that count (the
+report lists every such key, as `len: 1 of 4 (...)`). The count is a lower
+bound: it cannot tell which entry stands for which receiver, and overloads
+stated in prose count once, so a review still compares the entries with the
+rows.
+
+`Lint::gaps_within` gives the gaps of a set of places, each a subsection of
+§26 (`26.2`) or the label of an outside row (`29.6(4)`), and the report lists
+them for each place. What an outside row needs never counts in a subsection.
+A task that writes entries shows in this way that its places have no gap
+(D-49).
+
+### 12.5 The gap file
+
+`crates/ryo-sig/tests/surface/expected-gaps.txt` holds the keys that are
+still gaps, sorted in byte order, so that the member keys come first, one on
+each line. The lint fails on a gap that the file does not list, on a line
+whose key is no longer a gap, and on an entry whose key the specification
+does not give.
+
+- A task that writes entries deletes the lines that the lint reports as
+  stale, in the change that adds the entries. The report prints exactly the
+  lines to delete. Such a task adds no line.
+- Only the integrator adds lines. `RYO_UPDATE_GAPS=1` rewrites the file with
+  the current gaps; after it the difference must only delete lines, or the
+  integrator justifies each added line in the commit message.
+
+### 12.6 The checks
+
+Two checks look at the entries that are written. A missing entry is a gap
+already, so neither says anything about one, and an empty library passes
+both.
+
+- **Updating functions.** The key of every entry whose receiver is written
+  with `var` is a `Call` row of Annex B.1. For a key of Annex B.1 that the
+  lint does not report as missing, the number of its `var` entries equals the
+  number of its rows there.
+- **Test marks** (`TestMarks`), for the keys of functions and members. No
+  type is looked at, because a type entry carries no mark. The marks a key
+  needs are the entries it needs when only its occurrences in §26.15 and
+  under the labels `29.6(3)` and `29.6(4)` are counted, those without a
+  receiver counting as one. A key that is not reported as missing has at
+  least that many entries marked `test`, and a key with no such occurrence
+  has none. `expect` is the one exception: it needs no mark and may have
+  none, because it may be called outside a test. If §26.15 no longer names
+  it, the lint fails as it does for a reference.
+
+The names with a fixed meaning (§4.7) cannot name an entry (SFI-78): the
+parser refuses `children`, `req` and `std` as `FixedName`, and `_` as
+`InvalidName`. A test of the target compares these four with §4.7.
