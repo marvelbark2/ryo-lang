@@ -1,0 +1,9 @@
+pub fn seen_as(c: str) -> str {
+  if c.matches(re"\w") {
+    return "w"
+  }
+  if c.matches(re"\W") {
+    return "W"
+  }
+  "neither"
+}

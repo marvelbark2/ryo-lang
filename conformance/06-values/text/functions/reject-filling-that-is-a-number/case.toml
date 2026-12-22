@@ -1,0 +1,7 @@
+# The digit has to be written as a text.
+kind = "reject"
+title = "an int for the filling of pad_start is a compile error"
+rules = ["R-5.11-P1", "R-26.4-T1-7"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

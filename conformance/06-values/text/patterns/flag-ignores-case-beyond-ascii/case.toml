@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the flag i compares letters of every script, one character with one"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

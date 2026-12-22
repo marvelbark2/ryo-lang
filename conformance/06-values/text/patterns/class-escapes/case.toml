@@ -1,0 +1,6 @@
+kind = "accept"
+title = "escapes keep their meaning in a class"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

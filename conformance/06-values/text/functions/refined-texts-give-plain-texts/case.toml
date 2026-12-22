@@ -1,0 +1,11 @@
+# What the functions and `+` give is a plain text, free to be longer. Put
+# back into the refined type it is measured again.
+kind = "accept"
+title = "a text made from refined texts is measured afresh"
+rules = ["R-5.5-5", "R-5.5-3", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"a plain result" = "pass"
+"a result that still fits" = "pass"
+"a sum that no longer fits" = { fault = "refinement" }
+"capitals that no longer fit" = { fault = "refinement" }

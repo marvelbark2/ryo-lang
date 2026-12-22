@@ -1,0 +1,6 @@
+kind = "accept"
+title = "find_all yields the matches from left to right, and none that overlaps the one before"
+rules = ["R-26.4-T1-11"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+fn swapped(s: str, to: str) -> str { s.replace_all(re"(\w)-(\w)", to) }
+
+test "the groups there are" {
+  expect_eq(swapped("a-b", "$2-$1"), "b-a")
+}
+
+test "one too many" {
+  expect_eq(swapped("a-b", "$3"), "not reached")
+}
+
+test "one too many, and no match" {
+  expect_eq(swapped("ab", "$3"), "not reached")
+}

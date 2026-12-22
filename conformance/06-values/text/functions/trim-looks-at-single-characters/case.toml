@@ -1,0 +1,8 @@
+# A mark is not white space, and it does not hold on to the space it is
+# written after.
+kind = "accept"
+title = "a mark ends the white space that trim takes away"
+rules = ["R-26.4-T1-2", "R-6.7-1"]
+
+[expect]
+tests = "pass"

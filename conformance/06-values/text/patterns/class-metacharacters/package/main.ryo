@@ -1,0 +1,8 @@
+test "each is a member" {
+  expect('.*+?()|$[{}'.matches(re"[.*+?()|$[{}]+"))
+}
+
+test "and nothing more" {
+  expect(!"a".matches(re"[.*+?()|$[{}]"))
+  expect(!"".matches(re"[.*+?()|$[{}]"))
+}

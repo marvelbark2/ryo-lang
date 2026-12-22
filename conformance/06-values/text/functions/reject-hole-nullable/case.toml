@@ -1,0 +1,7 @@
+# What to write for null is for the program to say.
+kind = "reject"
+title = "a nullable text in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

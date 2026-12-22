@@ -1,0 +1,1 @@
+fn dump(value: json) -> str { "got {value}" }

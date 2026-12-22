@@ -1,0 +1,6 @@
+test "at each position" {
+  let text = "aé€😀e\u{301}"
+  for n in 0..text.len() + 2 {
+    expect_eq(text.take(n) + text.skip(n), text)
+  }
+}

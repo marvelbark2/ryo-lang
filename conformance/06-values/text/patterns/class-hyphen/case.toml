@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a hyphen at either end of a class, or behind a backslash, is a member of it"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

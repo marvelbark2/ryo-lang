@@ -1,0 +1,7 @@
+# Characters of one to four bytes, left out one more at a time.
+kind = "accept"
+title = "skip leaves out the first characters, whatever their width"
+rules = ["R-26.4-T1-5", "R-26.4-P1"]
+
+[expect]
+tests = "pass"

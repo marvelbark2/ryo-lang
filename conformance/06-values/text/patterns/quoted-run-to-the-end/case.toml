@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a quoted run that is not ended reaches to the end of the pattern"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

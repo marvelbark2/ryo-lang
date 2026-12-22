@@ -1,0 +1,1 @@
+fn initial(name: str) -> str { name[0] }

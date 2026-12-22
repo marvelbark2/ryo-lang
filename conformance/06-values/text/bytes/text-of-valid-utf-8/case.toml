@@ -1,0 +1,48 @@
+# The first and the last character of each length, and a text that mixes
+# them.
+kind = "vectors"
+title = "text reads characters of one to four bytes"
+rules = ["R-26.6-T1-2"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "no bytes"
+input = { hex = "" }
+returns = { json = '""' }
+
+[[vector]]
+name = "ASCII"
+input = { hex = "52796f" }
+returns = { json = '"Ryo"' }
+
+[[vector]]
+name = "U+007F and U+0080"
+input = { hex = "7fc280" }
+returns = { json = "\"\u007F\u0080\"" }
+
+[[vector]]
+name = "U+07FF and U+0800"
+input = { hex = "dfbfe0a080" }
+returns = { json = '"߿ࠀ"' }
+
+[[vector]]
+name = "U+D7FF and U+E000, on both sides of the surrogates"
+input = { hex = "ed9fbfee8080" }
+returns = { json = "\"\uD7FF\uE000\"" }
+
+[[vector]]
+name = "U+10000"
+input = { hex = "f0908080" }
+returns = { json = '"𐀀"' }
+
+[[vector]]
+name = "U+10FFFF"
+input = { hex = "f48fbfbf" }
+returns = { json = "\"\U0010FFFF\"" }
+
+[[vector]]
+name = "each width in turn"
+input = { hex = "61c3a9e282acf09f9880" }
+returns = { json = '"aé€😀"' }

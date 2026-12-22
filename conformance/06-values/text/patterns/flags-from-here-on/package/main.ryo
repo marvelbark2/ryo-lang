@@ -1,0 +1,18 @@
+test "set in the middle" {
+  expect("aB".matches(re"a(?i)b"))
+  expect(!"AB".matches(re"a(?i)b"))
+}
+
+test "cleared again" {
+  expect("Ab".matches(re"(?i)a(?-i)b"))
+  expect(!"AB".matches(re"(?i)a(?-i)b"))
+}
+
+test "the other flags cleared" {
+  expect("a\nb".matches(re"(?m)a$\n^b"))
+  expect(!"a\nb".matches(re"(?m)a$\n(?-m)^b"))
+  expect("a\n\n".matches(re"(?s)a.."))
+  expect(!"a\n\n".matches(re"(?s)a.(?-s)."))
+  expect_eq("aaaa".replace_all(re"(?U)aa+", "-"), "--")
+  expect_eq("aaaa".replace_all(re"(?U)a(?-U)a+", "-"), "-")
+}

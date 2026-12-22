@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the replacement is no pattern: backslashes and operators in it are text"
+rules = ["R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

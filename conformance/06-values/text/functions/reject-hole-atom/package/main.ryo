@@ -1,0 +1,3 @@
+let visits = atom(0)
+
+fn report() -> str { "{visits} visits" }

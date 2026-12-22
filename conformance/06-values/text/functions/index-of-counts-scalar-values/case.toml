@@ -1,0 +1,7 @@
+# Wide characters in front move the position by one each.
+kind = "accept"
+title = "index_of gives a position in characters"
+rules = ["R-26.4-T1-4", "R-26.4-P1"]
+
+[expect]
+tests = "pass"

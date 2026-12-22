@@ -1,0 +1,13 @@
+test "Deseret" {
+  expect_eq("\u{10428}\u{10429}".upper(), "\u{10400}\u{10401}")
+  expect_eq("\u{10400}\u{10429}".lower(), "\u{10428}\u{10429}")
+}
+
+test "Adlam" {
+  expect_eq("\u{1e922}".upper(), "\u{1e900}")
+  expect_eq("\u{1e900}".lower(), "\u{1e922}")
+}
+
+test "a bold capital A" {
+  expect_eq("\u{1d400}".lower(), "\u{1d400}")
+}

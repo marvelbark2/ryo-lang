@@ -1,0 +1,9 @@
+# No digit follows a point here, so none is written, by the interim reading
+# of SFI-153. The zeros of a whole number are not zeros of a fraction.
+kind = "accept"
+title = "a decimal with a scale of zero is written as an int is"
+rules = ["R-7.11-1", "R-24.2-T1-3", "R-5.5-T1-2"]
+issues = ["SFI-153"]
+
+[expect]
+tests = "pass"

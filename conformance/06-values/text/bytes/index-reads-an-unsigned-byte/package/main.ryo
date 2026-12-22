@@ -1,0 +1,3 @@
+pub fn head(data: bytes) -> int { data[0] }
+
+pub fn tail(data: bytes) -> int { data[data.len() - 1] }

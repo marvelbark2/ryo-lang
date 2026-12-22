@@ -1,0 +1,27 @@
+type Shelf = str(re"[A-Z]\d+")
+
+fn shelf(row: str, place: str) -> str {
+  let name: Shelf = "{row}{place}"
+  name
+}
+
+fn label(place: str) -> str {
+  let name: Shelf = "shelf {place}"
+  name
+}
+
+test "the text matches" {
+  expect_eq(shelf("B", "12"), "B12")
+}
+
+test "a hole holds too much" {
+  expect_eq(shelf("BB", "12"), "not reached")
+}
+
+test "a hole holds nothing" {
+  expect_eq(shelf("B", ""), "not reached")
+}
+
+test "the text around the hole does not match" {
+  expect_eq(label("12"), "not reached")
+}

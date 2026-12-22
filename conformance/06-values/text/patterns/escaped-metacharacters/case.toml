@@ -1,0 +1,7 @@
+# The texts are raw strings, so that their braces open no hole.
+kind = "accept"
+title = "a backslash takes the special meaning of a metacharacter away"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

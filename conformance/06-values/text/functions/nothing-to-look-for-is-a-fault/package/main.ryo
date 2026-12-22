@@ -1,0 +1,19 @@
+fn parts(text: str, mark: str) -> [str] { text.split(mark) }
+fn swapped(text: str, old: str) -> str { text.replace(old, "-") }
+
+test "one character is enough" {
+  expect_eq(parts("a b", " "), ["a", "b"])
+  expect_eq(swapped("a b", " "), "a-b")
+}
+
+test "split" {
+  expect_eq(parts("ab", ""), ["not reached: the call faults"])
+}
+
+test "split of the empty text" {
+  expect_eq(parts("", ""), ["not reached: the call faults"])
+}
+
+test "replace" {
+  expect_eq(swapped("ab", ""), "not reached: the call faults")
+}

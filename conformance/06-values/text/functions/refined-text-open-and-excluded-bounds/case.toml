@@ -1,0 +1,10 @@
+# Either bound may be missing, and `..<` leaves the upper one out.
+kind = "accept"
+title = "the three other ways to write the bounds of a length"
+rules = ["R-5.5-T1-3", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"within" = "pass"
+"under the lower bound" = { fault = "refinement" }
+"over the upper bound" = { fault = "refinement" }
+"at the excluded bound" = { fault = "refinement" }

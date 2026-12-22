@@ -1,0 +1,10 @@
+test "every alternative counts" {
+  expect("a".matches(re"a|ab|abc"))
+  expect("ab".matches(re"a|ab|abc"))
+  expect("abc".matches(re"a|ab|abc"))
+  expect(!"abcd".matches(re"a|ab|abc"))
+}
+
+test "each must cover the text alone" {
+  expect(!"ab".matches(re"a|b"))
+}

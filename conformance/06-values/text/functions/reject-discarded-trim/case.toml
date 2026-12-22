@@ -1,0 +1,7 @@
+# The variable is not changed, so the call does nothing.
+kind = "reject"
+title = "a trim whose result is not used is a compile error"
+rules = ["R-7.2-4", "R-26-P2", "R-26.4-T1-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

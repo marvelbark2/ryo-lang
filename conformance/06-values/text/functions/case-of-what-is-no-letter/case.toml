@@ -1,0 +1,8 @@
+# Whether a character has two cases is for Unicode to say, not for its being
+# a letter.
+kind = "accept"
+title = "digits and signs stay, and some signs have two cases"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

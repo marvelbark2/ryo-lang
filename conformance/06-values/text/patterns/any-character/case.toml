@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "a dot stands for one character, whatever its size, and not for a line feed"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "is_one"
+
+[[vector]]
+name = "a letter"
+input = { text = "x" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "two bytes of UTF-8"
+input = { text = "é" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "four bytes of UTF-8"
+input = { text = "😀" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "a letter and its accent are two"
+input = { text = "e\u0301" }
+returns = { json = 'false' }
+
+[[vector]]
+name = "a carriage return"
+input = { text = "\r" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = 'false' }
+
+[[vector]]
+name = "a line separator"
+input = { text = "\u2028" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = 'false' }

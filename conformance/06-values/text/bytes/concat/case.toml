@@ -1,0 +1,40 @@
+# Two halves of a character that meet are that character's bytes.
+kind = "vectors"
+title = "+ joins two runs of bytes"
+rules = ["R-26.6-T1-1", "R-6.10-T1-6"]
+
+[[vector]]
+name = "between two others"
+call = "framed"
+input = { hex = "00ff" }
+returns = { hex = "3c00ff3e" }
+
+[[vector]]
+name = "no bytes between two others"
+call = "framed"
+input = { hex = "" }
+returns = { hex = "3c3e" }
+
+[[vector]]
+name = "with itself"
+call = "twice"
+input = { hex = "0102" }
+returns = { hex = "01020102" }
+
+[[vector]]
+name = "no bytes with themselves"
+call = "twice"
+input = { hex = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "two parts in the other order"
+call = "swapped"
+input = { hex = "a9c3" }
+returns = { hex = "c3a9" }
+
+[[vector]]
+name = "in a loop"
+call = "thrice"
+input = { hex = "0a0b" }
+returns = { hex = "0a0b0a0b0a0b" }

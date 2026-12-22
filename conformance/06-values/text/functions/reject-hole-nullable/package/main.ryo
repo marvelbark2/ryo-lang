@@ -1,0 +1,1 @@
+fn greeting(name: str?) -> str { "hello {name}" }

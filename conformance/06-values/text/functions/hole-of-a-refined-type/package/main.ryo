@@ -1,0 +1,9 @@
+type Name = str(1..10)
+type Count = int(1..99)
+type Ratio = float(0f..1f)
+
+fn order_line(count: Count, name: Name, share: Ratio) -> str { "{count} x {name} ({share})" }
+
+test "three of them" {
+  expect_eq(order_line(3, "tea", 0.25), "3 x tea (0.25)")
+}

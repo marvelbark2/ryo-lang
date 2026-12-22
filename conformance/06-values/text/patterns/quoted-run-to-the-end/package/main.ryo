@@ -1,0 +1,4 @@
+test "to the end" {
+  expect("xa+b(".matches(re"x\Qa+b("))
+  expect(!"xaab(".matches(re"x\Qa+b("))
+}

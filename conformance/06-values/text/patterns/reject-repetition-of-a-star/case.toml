@@ -1,0 +1,8 @@
+# (?:a*)* says the same and is a pattern: the bar is on the two operators
+# side by side.
+kind = "reject"
+title = "a repetition directly behind a repetition"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

@@ -1,0 +1,27 @@
+# Any byte counts, zero and the parts of a wide character included.
+kind = "vectors"
+title = "len of bytes is their number"
+rules = ["R-26.6-T1-1", "R-6.9-1"]
+
+[vectors]
+subject = "size_of"
+
+[[vector]]
+name = "no byte"
+input = { hex = "" }
+returns = { json = "0" }
+
+[[vector]]
+name = "one zero byte"
+input = { hex = "00" }
+returns = { json = "1" }
+
+[[vector]]
+name = "one character of four bytes"
+input = { hex = "f09f9880" }
+returns = { json = "4" }
+
+[[vector]]
+name = "bytes that are no text"
+input = { hex = "ff00fe" }
+returns = { json = "3" }

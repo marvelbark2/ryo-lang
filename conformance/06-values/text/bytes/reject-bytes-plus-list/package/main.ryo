@@ -1,0 +1,1 @@
+fn terminated(data: bytes) -> bytes { data + [13, 10] }

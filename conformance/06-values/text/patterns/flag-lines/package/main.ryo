@@ -1,0 +1,33 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "beginnings" {
+  expect_eq(starts("ab\nac\nbc", re"(?m)^a"), [0, 3])
+  expect_eq(starts("ab\nac\nbc", re"^a"), [0])
+}
+
+test "ends" {
+  expect_eq(starts("ba\nca\nda", re"(?m)a$"), [1, 4, 7])
+  expect_eq(starts("ba\nca\nda", re"a$"), [7])
+}
+
+test "whole lines" {
+  expect_eq(
+    "one\ntwo words\nthree".find_all(re"(?m)^\w+$").map { it.text },
+    ["one", "three"],
+  )
+}
+
+test "only a line feed ends a line" {
+  expect(starts("a\r\nb", re"(?m)a$").is_empty())
+  expect_eq(starts("a\r\nb", re"(?m)\r$"), [1])
+}
+
+test "behind a last line feed lies one more line" {
+  expect_eq(starts("a\n", re"(?m)^"), [0, 2])
+  expect_eq(starts("a\n", re"(?m)$"), [1, 2])
+}
+
+test "an empty line begins and ends at one place" {
+  expect_eq(starts("a\n\nb", re"(?m)^"), [0, 2, 3])
+  expect_eq(starts("a\n\nb", re"(?m)$"), [1, 2, 4])
+}

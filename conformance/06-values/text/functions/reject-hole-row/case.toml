@@ -1,0 +1,8 @@
+# Nothing in a hole asks for an id, so the row does not turn into one.
+kind = "reject"
+title = "a row in a hole is a compile error"
+rules = ["R-7.11-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

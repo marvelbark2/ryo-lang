@@ -1,0 +1,8 @@
+# As many as len says, each of length one, and joined they are the text
+# again.
+kind = "accept"
+title = "nothing is lost in chars"
+rules = ["R-26.4-T1-6", "R-26.4-T1-1"]
+
+[expect]
+tests = "pass"

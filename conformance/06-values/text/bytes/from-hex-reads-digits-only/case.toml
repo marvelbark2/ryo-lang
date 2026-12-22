@@ -1,0 +1,56 @@
+# Some notations put a prefix, a sign or a gap beside the digits, leave out
+# a zero in front, or use the digits of another script. By the interim
+# reading of SFI-144 from_hex takes pairs of ASCII digits and letters and
+# nothing else.
+kind = "vectors"
+title = "from_hex passes over nothing and adds nothing"
+rules = ["R-26.6-T1-4", "R-9.2-T1-9"]
+issues = ["SFI-144"]
+
+[vectors]
+subject = "unhex"
+
+[[vector]]
+name = "one digit"
+input = { text = "1" }
+throws = "Invalid"
+
+[[vector]]
+name = "three digits"
+input = { text = "123" }
+throws = "Invalid"
+
+[[vector]]
+name = "a sign"
+input = { text = "-1" }
+throws = "Invalid"
+
+[[vector]]
+name = "a plus sign"
+input = { text = "+1" }
+throws = "Invalid"
+
+[[vector]]
+name = "a prefix"
+input = { text = "0x10" }
+throws = "Invalid"
+
+[[vector]]
+name = "a colon between pairs"
+input = { text = "10:20:" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space between pairs"
+input = { text = "10 20" }
+throws = "Invalid"
+
+[[vector]]
+name = "a line feed at the end"
+input = { text = "1020\n" }
+throws = "Invalid"
+
+[[vector]]
+name = "fullwidth digits"
+input = { text = "１２" }
+throws = "Invalid"

@@ -1,0 +1,3 @@
+pub fn through_hex(data: bytes) -> bytes { from_hex(data.hex()) }
+
+pub fn through_base64(data: bytes) -> bytes { from_base64(data.base64()) }

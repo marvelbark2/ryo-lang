@@ -1,0 +1,7 @@
+# One character over the upper bound.
+kind = "reject"
+title = "a literal longer than its type allows is a compile error"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the start of a match counts characters, not bytes"
+rules = ["R-26.4-P1", "R-26.4-T1-11", "R-6.7-1"]
+
+[expect]
+tests = "pass"

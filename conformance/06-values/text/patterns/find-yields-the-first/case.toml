@@ -1,0 +1,6 @@
+kind = "accept"
+title = "find yields the first match, or null where there is none"
+rules = ["R-26.4-T1-11"]
+
+[expect]
+tests = "pass"

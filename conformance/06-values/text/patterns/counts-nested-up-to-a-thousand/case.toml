@@ -1,0 +1,8 @@
+# The counts are multiplied where one stands inside the other.
+kind = "accept"
+title = "counts inside counts are a pattern as long as they ask for no more than 1,000 together"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+tests = "pass"

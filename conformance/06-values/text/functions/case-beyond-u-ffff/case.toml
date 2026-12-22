@@ -1,0 +1,8 @@
+# Deseret and Adlam have two cases. A bold capital of mathematics is a
+# letter too, but the case mapping leaves it as it is.
+kind = "accept"
+title = "letters of four bytes have a case too"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

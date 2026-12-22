@@ -1,0 +1,20 @@
+let greatest = 9223372036854775807
+
+fn copies(text: str, count: int) -> int { text.repeat(count).len() }
+fn filled(count: int) -> int { "a".pad_start(count).len() }
+
+test "the greatest count" {
+  expect(copies("ab", greatest) == 0, "not reached: the call faults")
+}
+
+test "a product of two to the 63rd" {
+  expect(copies("ab", 4611686018427387904) == 0, "not reached: the call faults")
+}
+
+test "a product of two to the 64th" {
+  expect(copies("abcd", 4611686018427387904) == 0, "not reached: the call faults")
+}
+
+test "a filling up to the greatest length" {
+  expect(filled(greatest) == 0, "not reached: the call faults")
+}

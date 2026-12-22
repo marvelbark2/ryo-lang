@@ -1,0 +1,7 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "one alternative or both" {
+  expect_eq(starts("abab", re"^a|b$"), [0, 3])
+  expect_eq(starts("abab", re"^a|b"), [0, 1, 3])
+  expect_eq(starts("abab", re"^(?:a|b)"), [0])
+}

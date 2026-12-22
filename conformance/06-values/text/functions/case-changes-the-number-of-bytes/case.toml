@@ -1,0 +1,7 @@
+# One character stays one character, and its UTF-8 form grows or shrinks.
+kind = "accept"
+title = "a letter and its other case may differ in bytes"
+rules = ["R-26.4-T1-3", "R-26.4-T1-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,12 @@
+type Sign = str(1..1)
+type Word = str(2..4)
+
+let crab: Sign = "🦀"
+let mark: Sign = "\u{301}"
+let shortest: Word = "é€"
+let longest: Word = "é€😀日"
+
+test "they are the texts written" {
+  expect_eq(crab.len() + mark.len(), 2)
+  expect_eq(shortest + longest, "é€é€😀日")
+}

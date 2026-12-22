@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "parse of a type with a pattern throws Invalid where the whole text does not match"
+rules = ["R-5.13-4", "R-5.5-7", "R-5.5-T1-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a match"
+input = { text = "120/c" }
+returns = { json = '"120/c"' }
+
+[[vector]]
+name = "a match within"
+input = { text = "x120/c" }
+throws = "Invalid"
+
+[[vector]]
+name = "a capital"
+input = { text = "120/C" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

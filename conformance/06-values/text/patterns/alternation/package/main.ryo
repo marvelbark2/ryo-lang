@@ -1,0 +1,8 @@
+let patterns = [
+  { name: "gre|ay", pattern: re"gre|ay" },
+  { name: "gr(?:e|a)y", pattern: re"gr(?:e|a)y" },
+]
+
+pub fn seen_as(s: str) -> [str] {
+  patterns.filter { s.matches(it.pattern) }.map { it.name }
+}

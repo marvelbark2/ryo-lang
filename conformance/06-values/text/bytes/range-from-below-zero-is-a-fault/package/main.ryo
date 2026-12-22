@@ -1,0 +1,9 @@
+pub fn closed(data: bytes) -> bytes { data[-1..1] }
+
+pub fn to_the_last(data: bytes) -> bytes { data[-3..3] }
+
+pub fn to_the_length(data: bytes) -> bytes { data[-3..<4] }
+
+pub fn last_two(data: bytes) -> bytes { data[-2..-1] }
+
+pub fn nothing(data: bytes) -> bytes { data[-1..<-1] }

@@ -1,0 +1,14 @@
+let data = "é€".bytes()
+
+test "between the characters" {
+  expect_eq(data[0..<2].text(), "é")
+  expect_eq(data[2..<5].text(), "€")
+}
+
+test "inside the first" {
+  expect_eq(data[0..<1].text(), "not reached: the call throws")
+}
+
+test "inside the second" {
+  expect_eq(data[0..<4].text(), "not reached: the call throws")
+}

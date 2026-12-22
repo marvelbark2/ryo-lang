@@ -1,0 +1,7 @@
+# Its message is a text and may stand in a hole.
+kind = "reject"
+title = "an error in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

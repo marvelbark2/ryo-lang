@@ -1,0 +1,7 @@
+# No separator goes between the copies.
+kind = "accept"
+title = "repeat puts copies of a text end to end"
+rules = ["R-26.4-T1-7"]
+
+[expect]
+tests = "pass"

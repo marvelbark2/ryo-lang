@@ -1,0 +1,35 @@
+fn start_of(count: int) -> str { "abc".take(count) }
+fn rest(count: int) -> str { "abc".skip(count) }
+fn part(a: int, b: int) -> str { "abc".slice(a, b) }
+
+test "zero is a position" {
+  expect_eq(start_of(0) + rest(0), "abc")
+}
+
+test "take" {
+  expect_eq(start_of(-1), "not reached: the call faults")
+}
+
+test "skip" {
+  expect_eq(rest(-1), "not reached: the call faults")
+}
+
+test "slice from below zero" {
+  expect_eq(part(-1, 9), "not reached: the call faults")
+}
+
+test "slice to below zero" {
+  expect_eq(part(0, -1), "not reached: the call faults")
+}
+
+test "slice backwards" {
+  expect_eq(part(3, 1), "not reached: the call faults")
+}
+
+test "slice forwards past the end" {
+  expect_eq(part(7, 9), "")
+}
+
+test "slice backwards past the end" {
+  expect_eq(part(9, 7), "not reached: the call faults")
+}

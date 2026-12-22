@@ -1,0 +1,7 @@
+# Its fields may stand in holes, each on its own.
+kind = "reject"
+title = "a record in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

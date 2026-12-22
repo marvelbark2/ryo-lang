@@ -1,0 +1,23 @@
+# No way of writing bytes in hexadecimal has these characters. What the
+# error holds is not looked at here.
+kind = "vectors"
+title = "a text that is not hexadecimal makes from_hex throw Invalid"
+rules = ["R-26.6-T1-4", "R-9.2-T1-9"]
+
+[vectors]
+subject = "unhex"
+
+[[vector]]
+name = "a letter past f"
+input = { text = "1g" }
+throws = "Invalid"
+
+[[vector]]
+name = "a wrong character at the start"
+input = { text = "!!1020" }
+throws = "Invalid"
+
+[[vector]]
+name = "a wrong character at the end"
+input = { text = "1020!!" }
+throws = "Invalid"

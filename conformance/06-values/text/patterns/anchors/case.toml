@@ -1,0 +1,7 @@
+# Other engines let $ match before a line feed that ends the text.
+kind = "accept"
+title = "without the flag m, ^ matches only where the text begins and $ only where it ends"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

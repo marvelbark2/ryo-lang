@@ -1,0 +1,41 @@
+# It is an error and not a fault: an arm for faults lets it pass, an arm
+# with its name catches it, and so does a handler for whatever is thrown.
+kind = "vectors"
+title = "a program may catch the Invalid of text"
+rules = ["R-26.6-T1-2", "R-9.4-1", "R-9.4-2", "R-9.4-3"]
+
+[[vector]]
+name = "text"
+call = "shown"
+input = { hex = "6f6b" }
+returns = { json = '"ok"' }
+
+[[vector]]
+name = "no text, an arm by name"
+call = "shown"
+input = { hex = "6fff" }
+returns = { json = '"no text"' }
+
+[[vector]]
+name = "text, and an arm for the rest"
+call = "shown_last"
+input = { hex = "6f6b" }
+returns = { json = '"ok"' }
+
+[[vector]]
+name = "no text, an arm for the rest after one for faults"
+call = "shown_last"
+input = { hex = "6fff" }
+returns = { json = '"no text"' }
+
+[[vector]]
+name = "text, and one handler"
+call = "shown_too"
+input = { hex = "6f6b" }
+returns = { json = '"ok"' }
+
+[[vector]]
+name = "no text, one handler"
+call = "shown_too"
+input = { hex = "6fff" }
+returns = { json = '"no text"' }

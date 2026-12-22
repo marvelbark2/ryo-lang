@@ -1,0 +1,7 @@
+test "first" {
+  expect_eq("[a]".find_all(re"[]a]").map { it.text }, ["a", "]"])
+}
+
+test "first behind the ^" {
+  expect_eq("[a]".find_all(re"[^]a]").map { it.text }, ["["])
+}

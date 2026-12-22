@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the end of a match is the position behind its last character"
+rules = ["R-26.4-T1-11", "R-26.4-T1-5"]
+issues = ["SFI-136"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+test "every other character" {
+  expect_eq("a1é2\n3".find_all(re"[^0-9]").map { it.text }, ["a", "é", "\n"])
+}
+
+test "it still stands for one character" {
+  expect(!"".matches(re"[^a]"))
+  expect("😀".matches(re"[^a]"))
+  expect(!"😀😀".matches(re"[^a]"))
+}

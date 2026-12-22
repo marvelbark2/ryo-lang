@@ -1,0 +1,10 @@
+test "letters and digits" {
+  expect("A".matches(re"\101"))
+  expect("0".matches(re"\060"))
+  expect("A1".matches(re"\1011"))
+}
+
+test "as the ends of a range" {
+  expect("B".matches(re"[\101-\103]"))
+  expect(!"D".matches(re"[\101-\103]"))
+}

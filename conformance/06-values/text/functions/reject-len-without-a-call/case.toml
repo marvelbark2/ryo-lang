@@ -1,0 +1,7 @@
+# A text has no fields, and len is a function.
+kind = "reject"
+title = "len without parentheses is a compile error"
+rules = ["R-4.6-2"]
+
+[expect]
+rejected_by = ["R-4.6-2"]

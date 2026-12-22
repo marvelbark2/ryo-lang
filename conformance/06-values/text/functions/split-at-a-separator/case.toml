@@ -1,0 +1,8 @@
+# The separator may be longer than one character, and it is in none of the
+# parts.
+kind = "accept"
+title = "split gives the parts between the separators"
+rules = ["R-26.4-T1-6"]
+
+[expect]
+tests = "pass"

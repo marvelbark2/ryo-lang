@@ -1,0 +1,5 @@
+pub fn fields(line: str) -> [str] { line.split(",") }
+
+pub fn steps(line: str) -> [str] { line.split("->") }
+
+pub fn words(line: str) -> [str] { line.split(" ") }

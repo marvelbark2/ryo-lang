@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "? makes what it follows optional"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "is_colour"
+
+[[vector]]
+name = "without"
+input = { text = "color" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "with"
+input = { text = "colour" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "twice"
+input = { text = "colouur" }
+returns = { json = 'false' }

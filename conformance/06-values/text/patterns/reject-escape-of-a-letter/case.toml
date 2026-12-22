@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a backslash before a letter that has no meaning there"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a backslash before punctuation that has no special meaning changes nothing"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

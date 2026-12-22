@@ -1,0 +1,10 @@
+test "one capital" {
+  expect_eq("σ".upper(), "Σ")
+  expect_eq("ς".upper(), "Σ")
+  expect_eq("σεισμός".upper(), "ΣΕΙΣΜΌΣ")
+}
+
+test "there and back" {
+  expect_eq("ς".upper().lower(), "σ")
+  expect_eq("σεισμός".upper().lower(), "σεισμός")
+}

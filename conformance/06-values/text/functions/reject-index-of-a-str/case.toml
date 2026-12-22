@@ -1,0 +1,7 @@
+# `chars`, `take` and `skip` take a text apart.
+kind = "reject"
+title = "a text with an index is a compile error"
+rules = ["R-7.6-7"]
+
+[expect]
+rejected_by = ["R-7.6-7"]

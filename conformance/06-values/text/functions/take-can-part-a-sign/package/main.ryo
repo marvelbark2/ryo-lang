@@ -1,0 +1,13 @@
+test "a letter and its mark" {
+  expect_eq("e\u{301}x".take(1), "e")
+  expect_eq("e\u{301}x".skip(1), "\u{301}x")
+}
+
+test "a flag" {
+  expect_eq("\u{1f1eb}\u{1f1f7}".take(1), "\u{1f1eb}")
+}
+
+test "a joined pair" {
+  expect_eq("\u{1f468}\u{200d}\u{1f467}".take(2), "\u{1f468}\u{200d}")
+  expect_eq("\u{1f468}\u{200d}\u{1f467}".skip(2), "\u{1f467}")
+}

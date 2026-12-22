@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a named group matches as any other and has a number like it"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

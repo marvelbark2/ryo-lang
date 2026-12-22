@@ -1,0 +1,39 @@
+# A byte order mark, U+0000, the code points that will never be assigned and
+# the replacement character are characters of the text like any other, and a
+# letter is not joined with its mark.
+kind = "vectors"
+title = "text keeps every character that the bytes hold"
+rules = ["R-26.6-T1-2", "R-6.7-1"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "a byte order mark in front"
+input = { hex = "efbbbf61" }
+returns = { json = "\"\uFEFFa\"" }
+
+[[vector]]
+name = "U+0000"
+input = { hex = "610062" }
+returns = { json = '"a\u0000b"' }
+
+[[vector]]
+name = "U+FFFE and U+FFFF"
+input = { hex = "efbfbeefbfbf" }
+returns = { json = "\"\uFFFE\uFFFF\"" }
+
+[[vector]]
+name = "the replacement character"
+input = { hex = "efbfbd" }
+returns = { json = '"�"' }
+
+[[vector]]
+name = "a letter and its mark"
+input = { hex = "65cc81" }
+returns = { json = "\"e\u0301\"" }
+
+[[vector]]
+name = "carriage return and line feed"
+input = { hex = "610d0a" }
+returns = { json = '"a\r\n"' }

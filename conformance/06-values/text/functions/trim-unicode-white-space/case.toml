@@ -1,0 +1,85 @@
+# All twenty-five characters that have the Unicode property White_Space, on
+# both sides of the text that stays.
+kind = "vectors"
+title = "trim takes away white space of every kind, not of ASCII only"
+rules = ["R-26.4-T1-2"]
+
+[vectors]
+subject = "trimmed"
+
+[[vector]]
+name = "spaces and tabs"
+input = { text = " \t a \t " }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "line feed and carriage return"
+input = { text = "\r\na\r\n" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "vertical tab and form feed"
+input = { text = "\u000B\u000Ca\u000C\u000B" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "next line, U+0085"
+input = { text = "\u0085a\u0085" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "no-break space"
+input = { text = "\u00A0a\u00A0" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "ogham space mark"
+input = { text = "\u1680a\u1680" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "U+2000 to U+2005"
+input = { text = "\u2000\u2001\u2002\u2003\u2004\u2005a\u2000\u2001\u2002\u2003\u2004\u2005" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "U+2006 to U+200A"
+input = { text = "\u2006\u2007\u2008\u2009\u200Aa\u2006\u2007\u2008\u2009\u200A" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "line and paragraph separator"
+input = { text = "\u2028\u2029a\u2028\u2029" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "narrow no-break space"
+input = { text = "\u202Fa\u202F" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "medium mathematical space"
+input = { text = "\u205Fa\u205F" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "ideographic space"
+input = { text = "\u3000a\u3000" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "several kinds together"
+input = { text = " \u3000\t\u00A0a b\u2029\n\u2003" }
+returns = { json = '"a b"' }
+
+[[vector]]
+name = "all of them, trim_start"
+call = "trimmed_start"
+input = { text = "\t\n\u000B\u000C\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000a\t\n\u000B\u000C\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000" }
+returns = { json = "\"a\\t\\n\\u000b\\f\\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\"" }
+
+[[vector]]
+name = "all of them, trim_end"
+call = "trimmed_end"
+input = { text = "\t\n\u000B\u000C\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000a\t\n\u000B\u000C\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000" }
+returns = { json = "\"\\t\\n\\u000b\\f\\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000a\"" }

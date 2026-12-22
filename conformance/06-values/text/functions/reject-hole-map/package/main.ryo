@@ -1,0 +1,1 @@
+fn summary(stock: map<str, int>) -> str { "stock: {stock}" }

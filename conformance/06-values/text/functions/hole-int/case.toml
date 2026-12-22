@@ -1,0 +1,7 @@
+# No sign for a positive number and no separators, at any size.
+kind = "accept"
+title = "an int in a hole is its digits"
+rules = ["R-7.11-1", "R-7.11-2", "R-24.2-T1-2"]
+
+[expect]
+tests = "pass"

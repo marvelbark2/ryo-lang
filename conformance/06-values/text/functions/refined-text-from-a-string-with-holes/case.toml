@@ -1,0 +1,15 @@
+# What the holes will hold is not known when the program is checked, so the
+# string is no literal and is measured when it has been put together, by the
+# interim reading of SFI-154. That holds even where the characters around
+# the hole are too many without it: such a program is accepted.
+kind = "accept"
+title = "a string with holes is measured at run time"
+rules = ["R-5.5-T2-3", "R-5.5-T1-3", "R-7.11-1", "R-9.3-T1-4"]
+issues = ["SFI-154"]
+
+[expect.tests]
+"strings that fit" = "pass"
+"too long" = { fault = "refinement" }
+"too short" = { fault = "refinement" }
+"too long without the hole" = { fault = "refinement" }
+"an argument that is too long" = { fault = "refinement" }

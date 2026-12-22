@@ -1,0 +1,7 @@
+fn found(s: str, p: Regex) -> str { s.find(p)?.text ?? "no match" }
+
+test "swapped" {
+  expect_eq(found("aaaa", re"(?U)a+"), "a")
+  expect_eq(found("aaaa", re"(?U)a+?"), "aaaa")
+  expect_eq(found("aaaa", re"(?U)a{2,3}"), "aa")
+}

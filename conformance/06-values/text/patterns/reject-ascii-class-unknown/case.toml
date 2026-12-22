@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a named ASCII class that does not exist"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

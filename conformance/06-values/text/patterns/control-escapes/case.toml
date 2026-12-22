@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "the escapes of six control characters"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "name_of"
+
+[[vector]]
+name = "bell"
+input = { text = "\u0007" }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "form feed"
+input = { text = "\u000C" }
+returns = { json = '"f"' }
+
+[[vector]]
+name = "tab"
+input = { text = "\t" }
+returns = { json = '"t"' }
+
+[[vector]]
+name = "line feed"
+input = { text = "\n" }
+returns = { json = '"n"' }
+
+[[vector]]
+name = "carriage return"
+input = { text = "\r" }
+returns = { json = '"r"' }
+
+[[vector]]
+name = "vertical tab"
+input = { text = "\u000B" }
+returns = { json = '"v"' }
+
+[[vector]]
+name = "backspace has no such escape here"
+input = { text = "\u0008" }
+returns = { json = '""' }
+
+[[vector]]
+name = "a letter is not its escape"
+input = { text = "n" }
+returns = { json = '""' }

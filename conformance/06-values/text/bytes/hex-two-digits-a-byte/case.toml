@@ -1,0 +1,33 @@
+# Bytes below 16 have a zero in front. No sign or space stands between them.
+# The bytes here have no letter among their digits.
+kind = "vectors"
+title = "hex writes two digits for every byte"
+rules = ["R-26.6-T1-3"]
+
+[vectors]
+subject = "digits"
+
+[[vector]]
+name = "no bytes"
+input = { hex = "" }
+returns = { json = '""' }
+
+[[vector]]
+name = "zero"
+input = { hex = "00" }
+returns = { json = '"00"' }
+
+[[vector]]
+name = "small bytes"
+input = { hex = "000109" }
+returns = { json = '"000109"' }
+
+[[vector]]
+name = "larger bytes"
+input = { hex = "10203099" }
+returns = { json = '"10203099"' }
+
+[[vector]]
+name = "the bytes of a text"
+input = { hex = "333034" }
+returns = { json = '"333034"' }

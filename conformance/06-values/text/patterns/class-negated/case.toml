@@ -1,0 +1,8 @@
+# A line feed is one of the characters outside such a class, unlike what a dot
+# stands for.
+kind = "accept"
+title = "a class that begins with ^ holds every other character, a line feed too"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,40 @@
+# `a..b` holds the byte at `b` as well.
+kind = "vectors"
+title = "a range with two dots takes in both of its ends"
+rules = ["R-7.6-6", "R-7.6-4", "R-26.6-T1-1"]
+
+[[vector]]
+name = "three bytes"
+call = "middle"
+input = { hex = "0001020304" }
+returns = { hex = "010203" }
+
+[[vector]]
+name = "up to the last byte"
+call = "middle"
+input = { hex = "00010203" }
+returns = { hex = "010203" }
+
+[[vector]]
+name = "one byte"
+call = "single"
+input = { hex = "0001020304" }
+returns = { hex = "02" }
+
+[[vector]]
+name = "every byte"
+call = "all"
+input = { hex = "00ff80" }
+returns = { hex = "00ff80" }
+
+[[vector]]
+name = "the three bytes of one character"
+call = "middle"
+input = { hex = "61e282ac62" }
+returns = { hex = "e282ac" }
+
+[[vector]]
+name = "cuts inside two characters"
+call = "middle"
+input = { hex = "c3a9e282ac" }
+returns = { hex = "a9e282" }

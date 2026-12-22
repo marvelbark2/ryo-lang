@@ -1,0 +1,7 @@
+# A restricted text or number is written as its base type writes it.
+kind = "accept"
+title = "a hole takes a refined text and a refined number"
+rules = ["R-7.11-2", "R-5.5-3"]
+
+[expect]
+tests = "pass"

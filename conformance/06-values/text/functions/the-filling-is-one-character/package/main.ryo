@@ -1,0 +1,23 @@
+fn in_front(filling: str) -> str { "7".pad_start(4, filling) }
+fn behind(filling: str) -> str { "7".pad_end(4, filling) }
+
+test "one character of four bytes" {
+  expect_eq(in_front("😀"), "😀😀😀7")
+  expect_eq(behind("😀"), "7😀😀😀")
+}
+
+test "nothing in front" {
+  expect_eq(in_front(""), "not reached: the call faults")
+}
+
+test "nothing behind" {
+  expect_eq(behind(""), "not reached: the call faults")
+}
+
+test "two characters" {
+  expect_eq(in_front("ab"), "not reached: the call faults")
+}
+
+test "a letter and its mark" {
+  expect_eq(behind("e\u{301}"), "not reached: the call faults")
+}

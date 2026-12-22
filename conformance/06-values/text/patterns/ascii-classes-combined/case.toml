@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a named ASCII class can be negated and can stand beside other members"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

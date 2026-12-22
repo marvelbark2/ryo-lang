@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the groups of a match are a list whose first item is the first group"
+rules = ["R-26.4-T1-11"]
+issues = ["SFI-139"]
+
+[expect]
+tests = "pass"

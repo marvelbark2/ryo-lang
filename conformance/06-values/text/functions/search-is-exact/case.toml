@@ -1,0 +1,7 @@
+# Neither case nor the way an accent is written is evened out.
+kind = "accept"
+title = "a search compares character by character"
+rules = ["R-26.4-T1-4", "R-6.7-2"]
+
+[expect]
+tests = "pass"

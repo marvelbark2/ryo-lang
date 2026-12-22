@@ -1,0 +1,8 @@
+# Some engines look such a name up without regard to case.
+kind = "reject"
+title = "the name of a script without its capital"
+rules = ["R-6.7-4"]
+issues = ["SFI-147"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

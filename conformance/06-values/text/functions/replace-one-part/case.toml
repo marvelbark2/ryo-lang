@@ -1,0 +1,8 @@
+# The part and the text put in its place may differ in length, and the new
+# text is not searched again.
+kind = "accept"
+title = "replace puts one text in the place of another"
+rules = ["R-26.4-T1-7"]
+
+[expect]
+tests = "pass"

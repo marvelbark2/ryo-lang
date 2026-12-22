@@ -1,0 +1,20 @@
+let classes = [
+  { name: "alnum", pattern: re"[[:alnum:]]" },
+  { name: "alpha", pattern: re"[[:alpha:]]" },
+  { name: "ascii", pattern: re"[[:ascii:]]" },
+  { name: "blank", pattern: re"[[:blank:]]" },
+  { name: "cntrl", pattern: re"[[:cntrl:]]" },
+  { name: "digit", pattern: re"[[:digit:]]" },
+  { name: "graph", pattern: re"[[:graph:]]" },
+  { name: "lower", pattern: re"[[:lower:]]" },
+  { name: "print", pattern: re"[[:print:]]" },
+  { name: "punct", pattern: re"[[:punct:]]" },
+  { name: "space", pattern: re"[[:space:]]" },
+  { name: "upper", pattern: re"[[:upper:]]" },
+  { name: "word", pattern: re"[[:word:]]" },
+  { name: "xdigit", pattern: re"[[:xdigit:]]" },
+]
+
+pub fn classes_of(c: str) -> str {
+  classes.filter { c.matches(it.pattern) }.map { it.name }.join(" ")
+}

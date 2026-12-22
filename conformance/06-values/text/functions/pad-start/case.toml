@@ -1,0 +1,8 @@
+# Without a second argument the text is filled with spaces. Wide characters
+# count one each, in the text and in the filling, and a mark counts too.
+kind = "accept"
+title = "pad_start fills up in front to a length in characters"
+rules = ["R-26.4-T1-7", "R-26.4-P1"]
+
+[expect]
+tests = "pass"

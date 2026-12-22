@@ -1,0 +1,8 @@
+# The texts are raw strings. No pattern here ends with a backslash, since the
+# literal would read it together with its closing quote.
+kind = "accept"
+title = "a backslash is written as two, in a class or outside, or by its number"
+rules = ["R-6.7-4", "R-2.7-T2-3"]
+
+[expect]
+tests = "pass"

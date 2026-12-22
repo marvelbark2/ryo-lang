@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "a count in braces: exactly so many, at least, or between two numbers"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "counts"
+
+[[vector]]
+name = "none"
+input = { text = "" }
+returns = { json = '"{0} {0,1}"' }
+
+[[vector]]
+name = "one"
+input = { text = "a" }
+returns = { json = '"{0,1}"' }
+
+[[vector]]
+name = "two"
+input = { text = "aa" }
+returns = { json = '"{2} {2,} {2,3}"' }
+
+[[vector]]
+name = "three"
+input = { text = "aaa" }
+returns = { json = '"{2,} {2,3}"' }
+
+[[vector]]
+name = "four"
+input = { text = "aaaa" }
+returns = { json = '"{2,}"' }

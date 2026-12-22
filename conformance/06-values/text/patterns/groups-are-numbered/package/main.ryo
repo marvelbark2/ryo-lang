@@ -1,0 +1,7 @@
+test "side by side" {
+  expect_eq("ab".replace_all(re"(a)(b)", "$2$1"), "ba")
+}
+
+test "one in another" {
+  expect_eq("abc".replace_all(re"((a)(b))(c)", "$1/$2/$3/$4"), "ab/a/b/c")
+}

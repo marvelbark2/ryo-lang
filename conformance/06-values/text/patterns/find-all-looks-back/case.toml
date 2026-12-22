@@ -1,0 +1,8 @@
+# The second and third letters are not at the beginning of the text, although
+# the search goes on from there.
+kind = "accept"
+title = "a search that goes on behind a match still sees the text before it"
+rules = ["R-26.4-T1-11", "R-6.7-4"]
+
+[expect]
+tests = "pass"

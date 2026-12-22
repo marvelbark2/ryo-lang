@@ -1,0 +1,74 @@
+# A capital sigma becomes the final form where a letter stands before it and
+# none after it. Marks, full stops and apostrophes in between are looked
+# past; a space and a digit are not.
+kind = "vectors"
+title = "lower writes sigma in its final form at the end of a word"
+rules = ["R-26.4-T1-3"]
+
+[vectors]
+subject = "small"
+
+[[vector]]
+name = "at the end, and not elsewhere"
+input = { text = "ΟΔΥΣΣΕΥΣ" }
+returns = { json = '"οδυσσευς"' }
+
+[[vector]]
+name = "at the start"
+input = { text = "ΣΑ" }
+returns = { json = '"σα"' }
+
+[[vector]]
+name = "alone"
+input = { text = "Σ" }
+returns = { json = '"σ"' }
+
+[[vector]]
+name = "in each of two words"
+input = { text = "ΑΣ ΣΑΣ" }
+returns = { json = '"ας σας"' }
+
+[[vector]]
+name = "before a full stop that ends the text"
+input = { text = "ΑΣ." }
+returns = { json = '"ας."' }
+
+[[vector]]
+name = "before a full stop and a letter"
+input = { text = "ΑΣ.Α" }
+returns = { json = '"ασ.α"' }
+
+[[vector]]
+name = "before a digit"
+input = { text = "ΑΣ1" }
+returns = { json = '"ας1"' }
+
+[[vector]]
+name = "after a digit"
+input = { text = "1Σ" }
+returns = { json = '"1σ"' }
+
+[[vector]]
+name = "after an apostrophe that follows a letter"
+input = { text = "Α'Σ" }
+returns = { json = "\"α'ς\"" }
+
+[[vector]]
+name = "with a mark of its own"
+input = { text = "\u0391\u03A3\u0301" }
+returns = { json = "\"\u03B1\u03C2\u0301\"" }
+
+[[vector]]
+name = "with a mark of its own before a letter"
+input = { text = "\u0391\u03A3\u0301\u0391" }
+returns = { json = "\"\u03B1\u03C3\u0301\u03B1\"" }
+
+[[vector]]
+name = "after a Latin letter"
+input = { text = "aΣ" }
+returns = { json = '"aς"' }
+
+[[vector]]
+name = "a small sigma already there"
+input = { text = "ασ" }
+returns = { json = '"ασ"' }

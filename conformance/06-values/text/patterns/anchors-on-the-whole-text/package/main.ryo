@@ -1,0 +1,10 @@
+test "with and without" {
+  expect("abc".matches(re"^abc$"))
+  expect("abc".matches(re"abc"))
+  expect(!"abc\n".matches(re"^abc$"))
+  expect(!"abc\n".matches(re"abc"))
+}
+
+test "a line is not the whole text" {
+  expect(!"abc\nabc".matches(re"(?m)^abc$"))
+}

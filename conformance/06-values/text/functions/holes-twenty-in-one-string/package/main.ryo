@@ -1,0 +1,15 @@
+fn grid(w: str, n: int) -> str {
+  "{w}:{n} {w}:{n + 1} {w}:{n + 2} {w}:{n + 3} {w}:{n + 4} {w}:{n + 5} {w}:{n + 6} {w}:{n + 7} {w}:{n + 8} {w}:{n + 9}"
+}
+
+test "short texts" {
+  expect_eq(grid("é", 8), "é:8 é:9 é:10 é:11 é:12 é:13 é:14 é:15 é:16 é:17")
+}
+
+test "long texts" {
+  let long = "é😀".repeat(100)
+  let made = grid(long, 0)
+  expect_eq(made.len(), 2029)
+  expect(made.starts_with(long + ":0 " + long + ":1 "))
+  expect(made.ends_with(" " + long + ":9"))
+}

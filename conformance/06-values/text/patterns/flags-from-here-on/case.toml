@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a flag holds from the place where it is set, until it is cleared"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

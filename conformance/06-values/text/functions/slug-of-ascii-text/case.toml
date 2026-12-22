@@ -1,0 +1,58 @@
+# A dash never doubles and never stands at an end, not even one that was in
+# the text.
+kind = "vectors"
+title = "slug keeps letters and digits and joins them with single dashes"
+rules = ["R-26.4-T1-8"]
+
+[vectors]
+subject = "address_of"
+
+[[vector]]
+name = "words and digits"
+input = { text = "Release Notes 2.0" }
+returns = { json = '"release-notes-2-0"' }
+
+[[vector]]
+name = "a run of signs"
+input = { text = "C++ & C#, again" }
+returns = { json = '"c-c-again"' }
+
+[[vector]]
+name = "dashes of its own"
+input = { text = " --Already--dashed-- " }
+returns = { json = '"already-dashed"' }
+
+[[vector]]
+name = "an underscore"
+input = { text = "snake_case_name" }
+returns = { json = '"snake-case-name"' }
+
+[[vector]]
+name = "line ends and tabs"
+input = { text = "a\r\n\tb" }
+returns = { json = '"a-b"' }
+
+[[vector]]
+name = "an apostrophe"
+input = { text = "Don't" }
+returns = { json = '"don-t"' }
+
+[[vector]]
+name = "nothing to change"
+input = { text = "plain" }
+returns = { json = '"plain"' }
+
+[[vector]]
+name = "digits alone"
+input = { text = "100 %" }
+returns = { json = '"100"' }
+
+[[vector]]
+name = "signs alone"
+input = { text = "?!" }
+returns = { json = '""' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = '""' }

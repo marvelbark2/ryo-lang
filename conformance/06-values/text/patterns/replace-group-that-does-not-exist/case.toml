@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a replacement that names a group the pattern lacks is the fault index, match or no match"
+rules = ["R-26.4-T1-12"]
+issues = ["SFI-140"]
+
+[expect.tests]
+"the groups there are" = "pass"
+"one too many" = { fault = "index" }
+"one too many, and no match" = { fault = "index" }

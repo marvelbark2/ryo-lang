@@ -1,0 +1,15 @@
+test "some" {
+  expect_eq("ab".repeat(1), "ab")
+  expect_eq("ab".repeat(3), "ababab")
+  expect_eq("é😀".repeat(2), "é😀é😀")
+}
+
+test "none" {
+  expect_eq("ab".repeat(0), "")
+  expect_eq("".repeat(0), "")
+}
+
+test "the length" {
+  expect_eq("é😀".repeat(1000).len(), 2000)
+  expect_eq("é😀".repeat(1000).bytes().len(), 6000)
+}

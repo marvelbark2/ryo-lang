@@ -1,0 +1,11 @@
+type Key = bytes(2..4)
+type Tag = bytes(0..<3)
+
+pub fn key_of(data: bytes) -> Key { data }
+
+pub fn tag_of(data: bytes) -> Tag { data }
+
+pub fn key_size(data: bytes) -> int {
+  let key: Key = data
+  key.len()
+}

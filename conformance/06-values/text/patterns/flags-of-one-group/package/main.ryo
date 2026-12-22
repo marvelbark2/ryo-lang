@@ -1,0 +1,22 @@
+test "set" {
+  expect("ABc".matches(re"(?i:ab)c"))
+  expect(!"ABC".matches(re"(?i:ab)c"))
+}
+
+test "cleared" {
+  expect("aBC".matches(re"(?i)(?-i:a)bc"))
+  expect(!"ABC".matches(re"(?i)(?-i:a)bc"))
+}
+
+test "no number" {
+  expect_eq("ABc".replace_all(re"(?i:ab)(c)", "$1"), "c")
+}
+
+test "the other flags" {
+  expect("a\nb".matches(re"(?m:a$)\n(?m:^b)"))
+  expect(!"a\nb".matches(re"(?m:a$)\n^b"))
+  expect("a\nb\n".matches(re"a(?s:.)b\n"))
+  expect(!"a\nb\n".matches(re"a(?s:.)b."))
+  expect_eq("aaaa".replace_all(re"(?U:a+)a", "-"), "--")
+  expect_eq("aaaa".replace_all(re"(?U:a+)a+", "-"), "-")
+}

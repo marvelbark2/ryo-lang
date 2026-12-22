@@ -1,0 +1,18 @@
+test "case" {
+  expect(!"Ryo".contains("ryo"))
+  expect(!"Ryo".starts_with("r"))
+  expect(!"Ryo".ends_with("O"))
+  expect("Ryo".index_of("O") == null)
+}
+
+test "the two forms of an accented letter" {
+  expect(!"caf\u{e9}".contains("e\u{301}"))
+  expect(!"caf\u{e9}".ends_with("e\u{301}"))
+  expect(!"cafe\u{301}".ends_with("\u{e9}"))
+  expect("caf\u{e9}".index_of("e") == null)
+}
+
+test "letters that look alike" {
+  expect(!"\u{212a}elvin".starts_with("K"))
+  expect(!"stra\u{df}e".contains("ss"))
+}

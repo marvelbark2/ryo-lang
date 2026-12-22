@@ -1,0 +1,34 @@
+# The digits of other scripts are replaced like any other character, by the
+# interim reading of SFI-138.
+kind = "vectors"
+title = "slug keeps the ten ASCII digits and no others"
+rules = ["R-26.4-T1-8"]
+issues = ["SFI-138"]
+
+[vectors]
+subject = "address_of"
+
+[[vector]]
+name = "the ASCII digits"
+input = { text = "0123456789" }
+returns = { json = '"0123456789"' }
+
+[[vector]]
+name = "Arabic-Indic digits"
+input = { text = "no ١٢" }
+returns = { json = '"no"' }
+
+[[vector]]
+name = "Devanagari digits between letters"
+input = { text = "a१b" }
+returns = { json = '"a-b"' }
+
+[[vector]]
+name = "fullwidth digits"
+input = { text = "１２ x" }
+returns = { json = '"x"' }
+
+[[vector]]
+name = "a superscript"
+input = { text = "m²" }
+returns = { json = '"m"' }

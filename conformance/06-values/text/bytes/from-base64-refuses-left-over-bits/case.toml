@@ -1,0 +1,51 @@
+# The last character of a group that = fills up carries more bits than the
+# bytes need: four where one byte is meant, two where it is two. By the
+# interim reading of SFI-143 they have to be zero, so that no bytes have two
+# texts.
+kind = "vectors"
+title = "from_base64 takes a last group only if its spare bits are zero"
+rules = ["R-26.6-T1-4", "R-9.2-T1-9"]
+issues = ["SFI-143"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "one byte, all four bits zero"
+input = { text = "Zg==" }
+returns = { hex = "66" }
+
+[[vector]]
+name = "one byte, the lowest of the four set"
+input = { text = "Zh==" }
+throws = "Invalid"
+
+[[vector]]
+name = "one byte, the highest of the four set"
+input = { text = "Zo==" }
+throws = "Invalid"
+
+[[vector]]
+name = "two bytes, both bits zero"
+input = { text = "Zm8=" }
+returns = { hex = "666f" }
+
+[[vector]]
+name = "two bytes, the lower bit set"
+input = { text = "Zm9=" }
+throws = "Invalid"
+
+[[vector]]
+name = "two bytes, the higher bit set"
+input = { text = "Zm+=" }
+throws = "Invalid"
+
+[[vector]]
+name = "one byte after a whole group"
+input = { text = "Zm9vYh==" }
+throws = "Invalid"
+
+[[vector]]
+name = "two bytes after a whole group"
+input = { text = "Zm9vYmF=" }
+throws = "Invalid"

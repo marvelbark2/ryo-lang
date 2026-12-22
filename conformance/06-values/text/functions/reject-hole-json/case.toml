@@ -1,0 +1,7 @@
+# `text` gives the encoding of a json value.
+kind = "reject"
+title = "a json value in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

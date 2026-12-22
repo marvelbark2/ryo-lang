@@ -1,0 +1,7 @@
+# All three count alike, so a position found in a text also cuts it there.
+kind = "accept"
+title = "a position from index_of is one that take and skip understand"
+rules = ["R-26.4-T1-4", "R-26.4-T1-5", "R-26.4-P1", "R-5.12-T1-2"]
+
+[expect]
+tests = "pass"

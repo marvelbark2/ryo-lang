@@ -1,0 +1,8 @@
+test "the second alternative" {
+  expect("B".matches(re"(?i)a|b"))
+  expect("C".matches(re"a|(?i)b|c"))
+}
+
+test "not the one before" {
+  expect(!"A".matches(re"a|(?i)b|c"))
+}

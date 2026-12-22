@@ -1,0 +1,6 @@
+kind = "accept"
+title = "$1 to $9 stand for the first nine groups, as often as they are written"
+rules = ["R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# Parts that show as one sign when they meet stay the characters they were.
+kind = "accept"
+title = "+ leaves both texts as they are"
+rules = ["R-6.7-1", "R-6.7-2", "R-6.7-3"]
+
+[expect]
+tests = "pass"

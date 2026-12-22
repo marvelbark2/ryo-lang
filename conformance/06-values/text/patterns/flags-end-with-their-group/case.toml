@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a flag set inside a group ends with the group"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

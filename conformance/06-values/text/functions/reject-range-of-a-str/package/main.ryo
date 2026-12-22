@@ -1,0 +1,1 @@
+fn prefix(name: str) -> str { name[0..<2] }

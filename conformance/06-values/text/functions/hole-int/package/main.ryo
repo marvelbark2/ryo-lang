@@ -1,0 +1,14 @@
+let greatest = 9223372036854775807
+
+fn count_line(n: int) -> str { "{n} left" }
+
+test "small numbers" {
+  expect_eq(count_line(0), "0 left")
+  expect_eq(count_line(12), "12 left")
+  expect_eq(count_line(-12), "-12 left")
+}
+
+test "the ends" {
+  expect_eq(count_line(greatest), "9223372036854775807 left")
+  expect_eq(count_line(-greatest - 1), "-9223372036854775808 left")
+}

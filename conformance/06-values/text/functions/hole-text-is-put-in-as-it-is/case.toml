@@ -1,0 +1,43 @@
+# The value is not read again: braces and backslashes in it are characters
+# like any other.
+kind = "vectors"
+title = "a text in a hole appears unchanged"
+rules = ["R-7.11-1", "R-7.11-2", "R-24.2-T1-5"]
+
+[vectors]
+subject = "framed"
+
+[[vector]]
+name = "words"
+input = { text = "two words" }
+returns = { json = '"[two words]"' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = '"[]"' }
+
+[[vector]]
+name = "braces"
+input = { text = "{text} and }{" }
+returns = { json = '"[{text} and }{]"' }
+
+[[vector]]
+name = "quotes and a backslash"
+input = { text = 'say "hi" \n' }
+returns = { json = '"[say \"hi\" \\n]"' }
+
+[[vector]]
+name = "markup"
+input = { text = "<b>&amp;</b>" }
+returns = { json = '"[<b>&amp;</b>]"' }
+
+[[vector]]
+name = "a line end and white space"
+input = { text = " a\n b " }
+returns = { json = '"[ a\n b ]"' }
+
+[[vector]]
+name = "wide characters"
+input = { text = "é€😀" }
+returns = { json = '"[é€😀]"' }

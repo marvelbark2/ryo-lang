@@ -1,0 +1,14 @@
+test "two backslashes are one" {
+  expect('C:\temp'.matches(re"C:\\temp"))
+  expect(!'C:\\temp'.matches(re"C:\\temp"))
+}
+
+test "the letter after them is a letter" {
+  expect('\d'.matches(re"\\d"))
+  expect(!"7".matches(re"\\d"))
+}
+
+test "in a class, and by number" {
+  expect('\'.matches(re"[\\]"))
+  expect('\'.matches(re"\x5c"))
+}

@@ -1,0 +1,5 @@
+test "the whole text" {
+  expect("aaaa".matches(re"a+?"))
+  expect("aaaa".matches(re"a*?"))
+  expect("a-b-c".matches(re".+?-.+?"))
+}

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "an unclosed class in the pattern of a refinement"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

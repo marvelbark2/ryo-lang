@@ -1,0 +1,7 @@
+kind = "accept"
+title = 'Any names the class of all characters, and ^ in front of a name turns its class round'
+rules = ["R-6.7-4"]
+issues = ["SFI-147"]
+
+[expect]
+tests = "pass"

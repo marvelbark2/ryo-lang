@@ -1,0 +1,13 @@
+let blank = " \n\u{2003}\u{85}"
+
+test "each of the three" {
+  expect_eq(blank.trim(), "")
+  expect_eq(blank.trim_start(), "")
+  expect_eq(blank.trim_end(), "")
+}
+
+test "the empty text" {
+  expect_eq("".trim(), "")
+  expect_eq("".trim_start(), "")
+  expect_eq("".trim_end(), "")
+}

@@ -1,0 +1,7 @@
+# Elsewhere x allows white space and comments in a pattern.
+kind = "reject"
+title = "a flag that does not exist"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

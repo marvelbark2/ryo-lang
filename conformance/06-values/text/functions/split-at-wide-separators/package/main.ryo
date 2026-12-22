@@ -1,0 +1,9 @@
+test "emoji and arrows" {
+  expect_eq("é😀ü😀ß".split("😀"), ["é", "ü", "ß"])
+  expect_eq("日→本→語".split("→"), ["日", "本", "語"])
+}
+
+test "a mark" {
+  expect_eq("cafe\u{301}s".split("\u{301}"), ["cafe", "s"])
+  expect_eq("caf\u{e9}s".split("\u{301}"), ["caf\u{e9}s"])
+}

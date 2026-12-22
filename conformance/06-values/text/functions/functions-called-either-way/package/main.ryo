@@ -1,0 +1,19 @@
+let title = " Ryo one "
+
+test "without other arguments" {
+  expect_eq(len(title), title.len())
+  expect_eq(trim(title), "Ryo one")
+  expect_eq(upper(trim(title)), title.trim().upper())
+}
+
+test "with other arguments" {
+  expect_eq(take(title, 4), " Ryo")
+  expect(starts_with(title, " Ryo"))
+  expect_eq(split("a:b", ":"), ["a", "b"])
+}
+
+test "with names" {
+  expect_eq(pad_start("7", 3, fill: "0"), "007")
+  expect_eq("7".pad_start(3, fill: "0"), "007")
+  expect_eq(replace("a-b", from: "-", to: "+"), "a+b")
+}

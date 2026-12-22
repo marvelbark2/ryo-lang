@@ -1,0 +1,22 @@
+fn last_group(s: str, p: Regex) -> str? {
+  let m = s.find(p) ?? throw NotFound("match")
+  m.groups.last()
+}
+
+test "the other alternative" {
+  expect_eq(last_group("b", re"(a)|(b)"), "b")
+  expect(last_group("a", re"(a)|(b)") == null)
+}
+
+test "an optional group" {
+  expect_eq(last_group("ab", re"a(b)?"), "b")
+  expect(last_group("a", re"a(b)?") == null)
+}
+
+test "a group that matched nothing" {
+  expect_eq(last_group("a", re"a(b*)"), "")
+}
+
+test "a group used by the match before only" {
+  expect_eq("a1b".find_all(re"(\w)(\d)?").map { it.groups.last() }, ["1", null])
+}

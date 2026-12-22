@@ -1,0 +1,58 @@
+# What a reader sees as one sign may be several scalar values, and len
+# counts those: nothing is composed and nothing is grouped.
+kind = "vectors"
+title = "len counts the parts of a sign one by one"
+rules = ["R-26.4-T1-1", "R-26.4-P1", "R-6.7-1", "R-6.7-2"]
+
+[vectors]
+subject = "size_of"
+
+[[vector]]
+name = "a letter and its mark"
+input = { text = "e\u0301" }
+returns = { json = "2" }
+
+[[vector]]
+name = "the same letter as one scalar value"
+input = { text = "é" }
+returns = { json = "1" }
+
+[[vector]]
+name = "a letter and three marks"
+input = { text = "o\u0302\u0323\u0301" }
+returns = { json = "4" }
+
+[[vector]]
+name = "a family of four"
+input = { text = "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466" }
+returns = { json = "7" }
+
+[[vector]]
+name = "a flag"
+input = { text = "\U0001F1EB\U0001F1F7" }
+returns = { json = "2" }
+
+[[vector]]
+name = "a thumb with a skin tone"
+input = { text = "👍🏽" }
+returns = { json = "2" }
+
+[[vector]]
+name = "a keycap"
+input = { text = "1\uFE0F\u20E3" }
+returns = { json = "3" }
+
+[[vector]]
+name = "a Hangul syllable in three parts"
+input = { text = "\u1112\u1161\u11AB" }
+returns = { json = "3" }
+
+[[vector]]
+name = "the same syllable as one scalar value"
+input = { text = "한" }
+returns = { json = "1" }
+
+[[vector]]
+name = "carriage return and line feed"
+input = { text = "\r\n" }
+returns = { json = "2" }

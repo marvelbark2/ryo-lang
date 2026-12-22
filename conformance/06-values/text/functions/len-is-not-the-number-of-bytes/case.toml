@@ -1,0 +1,7 @@
+# The two agree for ASCII only.
+kind = "accept"
+title = "a text and its bytes have lengths of their own"
+rules = ["R-26.4-T1-1", "R-26.4-T1-9", "R-26.6-T1-1"]
+
+[expect]
+tests = "pass"

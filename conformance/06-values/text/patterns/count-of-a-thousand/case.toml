@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a count can be as high as 1,000"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+tests = "pass"

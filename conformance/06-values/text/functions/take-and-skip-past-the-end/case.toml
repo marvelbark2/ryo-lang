@@ -1,0 +1,7 @@
+# A count larger than the text is no mistake, up to the greatest int.
+kind = "accept"
+title = "take and skip stop at the end of a shorter text"
+rules = ["R-26.4-T1-5"]
+
+[expect]
+tests = "pass"

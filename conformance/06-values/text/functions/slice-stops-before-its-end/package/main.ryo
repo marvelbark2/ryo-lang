@@ -1,0 +1,12 @@
+let word = "aé€😀z"
+
+test "in the middle" {
+  expect_eq(word.slice(1, 3), "é€")
+  expect_eq(word.slice(3, 4), "😀")
+  expect_eq(word.slice(0, 4), "aé€😀")
+}
+
+test "nothing" {
+  expect_eq(word.slice(0, 0), "")
+  expect_eq(word.slice(2, 2), "")
+}

@@ -1,0 +1,20 @@
+fn texts(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "beside other members" {
+  expect_eq(texts("v1.25, v2", re"[\d.]+"), ["1.25", "2"])
+  expect_eq(texts("well-known fact", re"[\w-]+"), ["well-known", "fact"])
+}
+
+test "in a class that begins with ^" {
+  expect_eq(texts("a, b;c", re"[^\s,;]"), ["a", "b", "c"])
+}
+
+test "opposites" {
+  expect_eq(texts("a1 b2", re"[\D2]+"), ["a", " b2"])
+  expect_eq(texts("a1 b2", re"[^\D]"), ["1", "2"])
+}
+
+test "opposites with nothing beside them" {
+  expect_eq(texts("a1 b_2-c", re"[\S]+"), ["a1", "b_2-c"])
+  expect_eq(texts("a1 b_2-c", re"[\W]"), [" ", "-"])
+}

@@ -1,0 +1,20 @@
+type Code = str(2..3)
+
+fn code_of(text: str) -> Code { text }
+
+test "within the bounds" {
+  expect_eq(code_of("ab"), "ab")
+  expect_eq(code_of("€😀日"), "€😀日")
+}
+
+test "too long" {
+  expect(code_of("abcd").is_empty(), "not reached: the result faults")
+}
+
+test "too short" {
+  expect(code_of("😀").is_empty(), "not reached: the result faults")
+}
+
+test "two signs of two characters each" {
+  expect(code_of("e\u{301}e\u{301}").is_empty(), "not reached: the result faults")
+}

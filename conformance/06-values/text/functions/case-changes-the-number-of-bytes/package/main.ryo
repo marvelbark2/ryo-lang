@@ -1,0 +1,17 @@
+fn widths(text: str, mapped: str) -> [int] {
+  [text.len(), text.bytes().len(), mapped.len(), mapped.bytes().len()]
+}
+
+test "shorter" {
+  expect_eq("\u{212a}".lower(), "k")
+  expect_eq(widths("\u{212a}", "\u{212a}".lower()), [1, 3, 1, 1])
+  expect_eq("\u{131}".upper(), "I")
+  expect_eq("\u{17f}".upper(), "S")
+  expect_eq(widths("\u{17f}", "\u{17f}".upper()), [1, 2, 1, 1])
+}
+
+test "longer" {
+  expect_eq("\u{23a}".lower(), "\u{2c65}")
+  expect_eq(widths("\u{23a}", "\u{23a}".lower()), [1, 2, 1, 3])
+  expect_eq("\u{250}".upper(), "\u{2c6f}")
+}

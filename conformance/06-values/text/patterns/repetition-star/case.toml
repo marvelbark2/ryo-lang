@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "* repeats any number of times, none included"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "call_star"
+
+[[vector]]
+name = "none"
+input = { text = "ac" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "one"
+input = { text = "abc" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "many"
+input = { text = "abbbbbc" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "something else between"
+input = { text = "abxbc" }
+returns = { json = 'false' }

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an empty match lies between two characters, never inside one"
+rules = ["R-26.4-T1-11", "R-6.7-1"]
+issues = ["SFI-146"]
+
+[expect]
+tests = "pass"

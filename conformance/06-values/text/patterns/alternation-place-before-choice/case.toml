@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a match that begins earlier is taken before a better alternative further on"
+rules = ["R-6.7-4", "R-26.4-T1-11"]
+
+[expect]
+tests = "pass"

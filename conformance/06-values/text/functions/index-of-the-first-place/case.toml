@@ -1,0 +1,9 @@
+# Of several places the one nearest to the start is meant, by the interim
+# reading of SFI-149.
+kind = "accept"
+title = "index_of gives the first place where the part stands"
+rules = ["R-26.4-T1-4"]
+issues = ["SFI-149"]
+
+[expect]
+tests = "pass"

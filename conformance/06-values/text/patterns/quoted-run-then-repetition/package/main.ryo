@@ -1,0 +1,4 @@
+test "the last character only" {
+  expect("a.bbb".matches(re"\Qa.b\E+"))
+  expect(!"a.ba.b".matches(re"\Qa.b\E+"))
+}

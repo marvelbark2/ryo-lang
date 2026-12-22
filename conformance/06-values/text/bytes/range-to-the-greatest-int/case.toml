@@ -1,0 +1,23 @@
+# One more than the upper end is no int. The range goes past the bytes all
+# the same, and that is the fault it raises, not an overflow.
+kind = "vectors"
+title = "a range up to the greatest int is an index fault"
+rules = ["R-7.6-6", "R-7.6-4", "R-9.3-T1-3"]
+
+[[vector]]
+name = "two dots"
+call = "closed"
+input = { hex = "0001" }
+faults = "index"
+
+[[vector]]
+name = "excluded end"
+call = "half_open"
+input = { hex = "0001" }
+faults = "index"
+
+[[vector]]
+name = "both ends"
+call = "only_the_end"
+input = { hex = "0001" }
+faults = "index"

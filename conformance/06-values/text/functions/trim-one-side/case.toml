@@ -1,0 +1,7 @@
+# The other side stays as it was, down to the last character.
+kind = "accept"
+title = "trim_start and trim_end each work on one side"
+rules = ["R-26.4-T1-2"]
+
+[expect]
+tests = "pass"

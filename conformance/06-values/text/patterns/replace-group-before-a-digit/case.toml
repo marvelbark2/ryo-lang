@@ -1,0 +1,9 @@
+# The first pattern does have a tenth group, and it is not the one that is
+# put in.
+kind = "accept"
+title = "only one digit behind a $ belongs to the number of the group"
+rules = ["R-26.4-T1-12"]
+issues = ["SFI-140"]
+
+[expect]
+tests = "pass"

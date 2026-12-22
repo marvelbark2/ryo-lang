@@ -1,0 +1,13 @@
+let groups = [
+  { name: "L", pattern: re"\pL" },
+  { name: "M", pattern: re"\p{M}" },
+  { name: "N", pattern: re"\pN" },
+  { name: "P", pattern: re"\p{P}" },
+  { name: "S", pattern: re"\pS" },
+  { name: "Z", pattern: re"\p{Z}" },
+  { name: "C", pattern: re"\pC" },
+]
+
+pub fn groups_of(c: str) -> [str] {
+  groups.filter { c.matches(it.pattern) }.map { it.name }
+}

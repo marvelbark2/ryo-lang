@@ -1,0 +1,8 @@
+# The shortest digits, and an exponent from 1e21 up and below 1e-6 as
+# JavaScript writes it. Zero never shows a sign, and three values are words.
+kind = "accept"
+title = "a float in a hole is written as JavaScript writes it"
+rules = ["R-7.11-1", "R-7.11-2", "R-24.2-T1-4"]
+
+[expect]
+tests = "pass"

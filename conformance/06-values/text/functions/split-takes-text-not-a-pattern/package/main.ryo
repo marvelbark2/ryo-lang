@@ -1,0 +1,9 @@
+test "signs of a pattern" {
+  expect_eq("10.0.1".split("."), ["10", "0", "1"])
+  expect_eq("a|b".split("|"), ["a", "b"])
+  expect_eq("a\\sb c".split("\\s"), ["a", "b c"])
+}
+
+test "a space is one space" {
+  expect_eq("a\tb c".split(" "), ["a\tb", "c"])
+}

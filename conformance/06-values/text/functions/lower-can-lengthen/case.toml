@@ -1,0 +1,8 @@
+# The capital I with a dot is the one letter whose small form is two
+# characters: an i and a dot above.
+kind = "accept"
+title = "lower may give more characters than it was given"
+rules = ["R-26.4-T1-3", "R-26.4-T1-1"]
+
+[expect]
+tests = "pass"

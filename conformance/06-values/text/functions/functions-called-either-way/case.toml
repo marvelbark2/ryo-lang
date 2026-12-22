@@ -1,0 +1,8 @@
+# The text may stand before the dot or as the first argument, and the other
+# arguments may be named in both.
+kind = "accept"
+title = "a text function is called with a dot or without"
+rules = ["R-26-P1", "R-4.6-P1", "R-7.6-1", "R-7.6-2"]
+
+[expect]
+tests = "pass"

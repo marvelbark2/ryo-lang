@@ -1,0 +1,13 @@
+# The lengths asked for are far beyond any limit an implementation could
+# set, and two of the products are a multiple of 2^63 or 2^64 bytes. The
+# fault is `overflow` by the interim reading of SFI-142.
+kind = "accept"
+title = "a text that would be too long is an overflow fault"
+rules = ["R-26.4-T1-7", "R-1.4-T1-5", "R-9.3-T1-1"]
+issues = ["SFI-142"]
+
+[expect.tests]
+"the greatest count" = { fault = "overflow" }
+"a product of two to the 63rd" = { fault = "overflow" }
+"a product of two to the 64th" = { fault = "overflow" }
+"a filling up to the greatest length" = { fault = "overflow" }

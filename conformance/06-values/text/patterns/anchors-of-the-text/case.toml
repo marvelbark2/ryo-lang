@@ -1,0 +1,6 @@
+kind = "accept"
+title = 'the flag m leaves \A and \z at the ends of the text'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

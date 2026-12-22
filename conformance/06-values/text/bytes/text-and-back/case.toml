@@ -1,0 +1,28 @@
+# From a text to its bytes and back again there is no loss.
+kind = "vectors"
+title = "the bytes of a text give the same text"
+rules = ["R-26.6-T1-2", "R-26.4-T1-9"]
+
+[[vector]]
+name = "each width in turn"
+call = "there_and_back"
+input = { text = "aé€😀" }
+returns = { json = '"aé€😀"' }
+
+[[vector]]
+name = "a mark, a joiner and U+0000"
+call = "there_and_back"
+input = { text = "e\u0301\u200D\u0000" }
+returns = { json = "\"e\u0301\u200D\\u0000\"" }
+
+[[vector]]
+name = "a byte order mark in the text"
+call = "there_and_back"
+input = { text = "\uFEFFa" }
+returns = { json = "\"\uFEFFa\"" }
+
+[[vector]]
+name = "from the bytes"
+call = "unchanged"
+input = { hex = "efbbbf610d0ac3a9" }
+returns = { json = "true" }

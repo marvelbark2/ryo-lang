@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a $ in a replacement that no digit from 1 to 9 follows is a $"
+rules = ["R-26.4-T1-12"]
+issues = ["SFI-140"]
+
+[expect]
+tests = "pass"

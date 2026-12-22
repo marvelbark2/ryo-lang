@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a group that begins with ?: has no number"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

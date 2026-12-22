@@ -1,0 +1,10 @@
+test "the part looked for" {
+  expect_eq("a.c".replace(".", "-"), "a-c")
+  expect_eq("abc".replace(".", "-"), "abc")
+  expect_eq("a[b]c".replace("[b]", "b"), "abc")
+}
+
+test "the text put in" {
+  expect_eq("5 EUR".replace("EUR", "$1"), "5 $1")
+  expect_eq("5 EUR".replace("EUR", "$0 \\1 &"), "5 $0 \\1 &")
+}

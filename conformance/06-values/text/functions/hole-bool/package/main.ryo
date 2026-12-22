@@ -1,0 +1,10 @@
+fn door(open: bool) -> str { "open={open}" }
+
+test "both" {
+  expect_eq(door(true), "open=true")
+  expect_eq(door(false), "open=false")
+}
+
+test "a comparison" {
+  expect_eq("{1 < 2}, {1 == 2}", "true, false")
+}

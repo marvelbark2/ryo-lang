@@ -1,0 +1,33 @@
+# Three bytes make four characters, and with whole groups there is nothing
+# to fill up.
+kind = "vectors"
+title = "base64 writes three bytes as four characters"
+rules = ["R-26.6-T1-3"]
+
+[vectors]
+subject = "encoded"
+
+[[vector]]
+name = "no bytes"
+input = { hex = "" }
+returns = { json = '""' }
+
+[[vector]]
+name = "one group"
+input = { hex = "666f6f" }
+returns = { json = '"Zm9v"' }
+
+[[vector]]
+name = "two groups"
+input = { hex = "666f6f626172" }
+returns = { json = '"Zm9vYmFy"' }
+
+[[vector]]
+name = "zeros"
+input = { hex = "000000" }
+returns = { json = '"AAAA"' }
+
+[[vector]]
+name = "the last two characters of the alphabet"
+input = { hex = "fbffbf" }
+returns = { json = '"+/+/"' }

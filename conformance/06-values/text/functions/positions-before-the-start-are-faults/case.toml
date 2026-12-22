@@ -1,0 +1,19 @@
+# Only a position past the end is brought back. One below zero, and a slice
+# that ends before it begins, are the fault `index` by the interim reading
+# of SFI-132; nothing counts from the end. The two numbers are compared as
+# the call gives them, so a pair in the wrong order is a fault past the end
+# too.
+kind = "accept"
+title = "a position below zero and a pair in the wrong order are index faults"
+rules = ["R-26.4-T1-5", "R-9.3-T1-3"]
+issues = ["SFI-132"]
+
+[expect.tests]
+"zero is a position" = "pass"
+"take" = { fault = "index" }
+"skip" = { fault = "index" }
+"slice from below zero" = { fault = "index" }
+"slice to below zero" = { fault = "index" }
+"slice backwards" = { fault = "index" }
+"slice forwards past the end" = "pass"
+"slice backwards past the end" = { fault = "index" }

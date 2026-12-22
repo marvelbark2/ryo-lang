@@ -1,0 +1,73 @@
+# A part without characters is a part all the same, wherever it stands, by
+# the interim reading of SFI-151. So there is always one part more than
+# there are separators.
+kind = "vectors"
+title = "split leaves out no part, not even an empty one"
+rules = ["R-26.4-T1-6"]
+issues = ["SFI-151"]
+
+[[vector]]
+name = "at the start"
+call = "fields"
+input = { text = ",a" }
+returns = { json = '["","a"]' }
+
+[[vector]]
+name = "at the end"
+call = "fields"
+input = { text = "a," }
+returns = { json = '["a",""]' }
+
+[[vector]]
+name = "between two separators"
+call = "fields"
+input = { text = "a,,b" }
+returns = { json = '["a","","b"]' }
+
+[[vector]]
+name = "in all three places"
+call = "fields"
+input = { text = ",,é,," }
+returns = { json = '["","","é","",""]' }
+
+[[vector]]
+name = "one separator alone"
+call = "fields"
+input = { text = "," }
+returns = { json = '["",""]' }
+
+[[vector]]
+name = "three separators alone"
+call = "fields"
+input = { text = ",,," }
+returns = { json = '["","","",""]' }
+
+[[vector]]
+name = "no text"
+call = "fields"
+input = { text = "" }
+returns = { json = '[""]' }
+
+[[vector]]
+name = "a longer separator at both ends"
+call = "steps"
+input = { text = "->a->" }
+returns = { json = '["","a",""]' }
+
+[[vector]]
+name = "a longer separator twice in a row"
+call = "steps"
+input = { text = "a->->b" }
+returns = { json = '["a","","b"]' }
+
+[[vector]]
+name = "no text, a longer separator"
+call = "steps"
+input = { text = "" }
+returns = { json = '[""]' }
+
+[[vector]]
+name = "a space is no exception"
+call = "words"
+input = { text = " a  b " }
+returns = { json = '["","a","","b",""]' }

@@ -1,0 +1,23 @@
+fn copies(text: str, count: int) -> str { text.repeat(count) }
+fn in_front(count: int) -> str { "ab".pad_start(count) }
+fn behind(count: int) -> str { "ab".pad_end(count) }
+
+test "a count of zero" {
+  expect_eq(copies("ab", 0), "")
+}
+
+test "repeat" {
+  expect_eq(copies("ab", -1), "not reached: the call faults")
+}
+
+test "repeat of the empty text" {
+  expect_eq(copies("", -1), "not reached: the call faults")
+}
+
+test "pad_start" {
+  expect_eq(in_front(-1), "not reached: the call faults")
+}
+
+test "pad_end" {
+  expect_eq(behind(-1), "not reached: the call faults")
+}

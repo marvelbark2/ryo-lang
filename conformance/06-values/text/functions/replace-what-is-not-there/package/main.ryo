@@ -1,0 +1,9 @@
+test "no such part" {
+  expect_eq("abc".replace("x", "y"), "abc")
+  expect_eq("".replace("x", "y"), "")
+}
+
+test "nearly the same part" {
+  expect_eq("Ryo".replace("ryo", "x"), "Ryo")
+  expect_eq("caf\u{e9}".replace("e\u{301}", "e"), "caf\u{e9}")
+}

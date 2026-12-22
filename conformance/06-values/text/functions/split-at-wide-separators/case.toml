@@ -1,0 +1,8 @@
+# A separator is looked for as a run of scalar values, so a mark alone will
+# do, and an accented letter in one piece has none.
+kind = "accept"
+title = "a separator may be any characters"
+rules = ["R-26.4-T1-6", "R-6.7-1", "R-6.7-2"]
+
+[expect]
+tests = "pass"

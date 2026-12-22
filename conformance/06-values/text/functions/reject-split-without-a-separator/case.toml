@@ -1,0 +1,7 @@
+# There is no default, not even white space.
+kind = "reject"
+title = "split without a separator is a compile error"
+rules = ["R-7.6-1", "R-26.4-T1-6"]
+
+[expect]
+rejected_by = ["R-7.6-1"]

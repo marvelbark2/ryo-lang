@@ -1,0 +1,9 @@
+# Both positions are brought back to the end of the text. Every slice here
+# reaches past the last character, so it does not matter whether the
+# position it stops at is part of it.
+kind = "accept"
+title = "slice stops at the end of a shorter text"
+rules = ["R-26.4-T1-5"]
+
+[expect]
+tests = "pass"

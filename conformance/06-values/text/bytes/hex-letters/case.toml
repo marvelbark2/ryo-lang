@@ -1,0 +1,36 @@
+# hex writes the digits above nine as small letters, and from_hex reads
+# letters of either case, by the interim reading of SFI-144.
+kind = "vectors"
+title = "the letters among hexadecimal digits"
+rules = ["R-26.6-T1-3", "R-26.6-T1-4"]
+issues = ["SFI-144"]
+
+[[vector]]
+name = "written small"
+call = "digits"
+input = { hex = "abcdef" }
+returns = { json = '"abcdef"' }
+
+[[vector]]
+name = "beside a digit"
+call = "digits"
+input = { hex = "0af0ff" }
+returns = { json = '"0af0ff"' }
+
+[[vector]]
+name = "small letters read"
+call = "unhex"
+input = { text = "abcdef" }
+returns = { hex = "abcdef" }
+
+[[vector]]
+name = "capitals read"
+call = "unhex"
+input = { text = "ABCDEF" }
+returns = { hex = "abcdef" }
+
+[[vector]]
+name = "both in one byte"
+call = "unhex"
+input = { text = "aBfF" }
+returns = { hex = "abff" }

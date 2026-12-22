@@ -1,0 +1,8 @@
+# There is no literal for bytes, and a text does not turn into them by
+# itself.
+kind = "reject"
+title = "a text where bytes are expected is a compile error"
+rules = ["R-5.11-P1", "R-6.9-1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

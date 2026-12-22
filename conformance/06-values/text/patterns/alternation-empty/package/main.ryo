@@ -1,0 +1,7 @@
+test "last, first or in the middle" {
+  expect("file".matches(re"file(?:s|)"))
+  expect("files".matches(re"file(?:s|)"))
+  expect("file".matches(re"file(?:|s)"))
+  expect("".matches(re"a||b"))
+  expect("b".matches(re"a||b"))
+}

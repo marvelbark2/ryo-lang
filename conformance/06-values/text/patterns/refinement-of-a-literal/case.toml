@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a literal whose whole text matches is a value of a type with a pattern"
+rules = ["R-5.5-T1-4", "R-5.5-T2-1", "R-6.7-5"]
+
+[expect]
+tests = "pass"

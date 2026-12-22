@@ -1,0 +1,8 @@
+# The mapping composes nothing. The iota that is written below a letter is
+# the one mark here with a capital.
+kind = "accept"
+title = "a letter and its mark are mapped one by one"
+rules = ["R-26.4-T1-3", "R-6.7-2"]
+
+[expect]
+tests = "pass"

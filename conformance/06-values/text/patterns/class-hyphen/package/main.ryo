@@ -1,0 +1,15 @@
+fn kept(s: str, p: Regex) -> str { s.find_all(p).map { it.text }.join("") }
+
+test "at the ends" {
+  expect_eq(kept("a-b+c", re"[a-]"), "a-")
+  expect_eq(kept("a-b+c", re"[-a]"), "a-")
+  expect_eq(kept("a-b+c", re"[^-a]"), "b+c")
+}
+
+test "behind a backslash" {
+  expect_eq(kept("a-b+c", re"[a\-c]"), "a-c")
+}
+
+test "between two characters it is a range" {
+  expect_eq(kept("a-b+c", re"[a-c]"), "abc")
+}

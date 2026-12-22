@@ -1,0 +1,9 @@
+# The two inner ones ask for 77 together. Only the outermost goes past the
+# limit.
+kind = "reject"
+title = "three upper bounds inside each other, 1,001 together"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

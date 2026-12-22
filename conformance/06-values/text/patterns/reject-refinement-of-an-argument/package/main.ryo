@@ -1,0 +1,5 @@
+type Shelf = str(re"[A-Z]\d+")
+
+fn label(shelf: Shelf) -> str { "shelf " + shelf }
+
+pub fn front() -> str { label("b12") }

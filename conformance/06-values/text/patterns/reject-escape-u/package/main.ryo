@@ -1,0 +1,1 @@
+let pattern = re"caf\u00e9"

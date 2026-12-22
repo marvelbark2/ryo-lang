@@ -1,0 +1,48 @@
+# A character is one scalar value, whether UTF-8 writes it in one byte or in
+# four and whether UTF-16 needs one unit or two.
+kind = "vectors"
+title = "len counts one for every character of one to four bytes"
+rules = ["R-26.4-T1-1", "R-26.4-P1", "R-6.7-1"]
+
+[vectors]
+subject = "size_of"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = "0" }
+
+[[vector]]
+name = "one byte each"
+input = { text = "plain" }
+returns = { json = "5" }
+
+[[vector]]
+name = "two bytes each"
+input = { text = "éñß" }
+returns = { json = "3" }
+
+[[vector]]
+name = "three bytes each"
+input = { text = "日本語" }
+returns = { json = "3" }
+
+[[vector]]
+name = "four bytes each"
+input = { text = "😀🦀" }
+returns = { json = "2" }
+
+[[vector]]
+name = "one of each width"
+input = { text = "aé€😀" }
+returns = { json = "4" }
+
+[[vector]]
+name = "U+0000 between letters"
+input = { text = "a\u0000b" }
+returns = { json = "3" }
+
+[[vector]]
+name = "the greatest scalar value"
+input = { text = "\U0010FFFF" }
+returns = { json = "1" }

@@ -1,0 +1,17 @@
+let flags = "\u{1f1eb}\u{1f1f7}\u{1f1fa}\u{1f1f8}"
+
+test "a letter without its mark" {
+  expect("cafe\u{301}".contains("cafe"))
+  expect("cafe\u{301}".ends_with("\u{301}"))
+  expect_eq("cafe\u{301}".index_of("\u{301}"), 4)
+}
+
+test "one of a family" {
+  expect("\u{1f468}\u{200d}\u{1f467}".contains("\u{1f467}"))
+  expect_eq("\u{1f468}\u{200d}\u{1f467}".index_of("\u{1f467}"), 2)
+}
+
+test "across two flags" {
+  expect(flags.contains("\u{1f1f7}\u{1f1fa}"))
+  expect_eq(flags.index_of("\u{1f1f7}\u{1f1fa}"), 1)
+}

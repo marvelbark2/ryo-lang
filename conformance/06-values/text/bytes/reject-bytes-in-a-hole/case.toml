@@ -1,0 +1,7 @@
+# The program has to say how: as text, in hexadecimal or in base 64.
+kind = "reject"
+title = "bytes in a hole are a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

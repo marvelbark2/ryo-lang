@@ -1,0 +1,94 @@
+# None of these characters has the property White_Space, though most show as
+# a gap or not at all, and some libraries strip a few of them.
+kind = "vectors"
+title = "trim leaves characters that only look like white space"
+rules = ["R-26.4-T1-2"]
+
+[vectors]
+subject = "trimmed"
+
+[[vector]]
+name = "zero width space"
+input = { text = "\u200Ba\u200B" }
+returns = { json = "\"\u200Ba\u200B\"" }
+
+[[vector]]
+name = "word joiner"
+input = { text = "\u2060a\u2060" }
+returns = { json = "\"\u2060a\u2060\"" }
+
+[[vector]]
+name = "byte order mark"
+input = { text = "\uFEFFa\uFEFF" }
+returns = { json = "\"\uFEFFa\uFEFF\"" }
+
+[[vector]]
+name = "Mongolian vowel separator"
+input = { text = "\u180Ea\u180E" }
+returns = { json = "\"\u180Ea\u180E\"" }
+
+[[vector]]
+name = "U+0000"
+input = { text = "\u0000a\u0000" }
+returns = { json = '"\u0000a\u0000"' }
+
+[[vector]]
+name = "the separators U+001C to U+001F"
+input = { text = "\u001C\u001Da\u001E\u001F" }
+returns = { json = '"\u001c\u001da\u001e\u001f"' }
+
+[[vector]]
+name = "soft hyphen"
+input = { text = "\u00ADa\u00AD" }
+returns = { json = "\"\u00ADa\u00AD\"" }
+
+[[vector]]
+name = "blank braille pattern"
+input = { text = "\u2800a\u2800" }
+returns = { json = "\"\u2800a\u2800\"" }
+
+[[vector]]
+name = "Hangul filler"
+input = { text = "\u3164a\u3164" }
+returns = { json = "\"\u3164a\u3164\"" }
+
+[[vector]]
+name = "white space behind one of them"
+input = { text = " \u200B a \u200B " }
+returns = { json = "\"\u200B a \u200B\"" }
+
+[[vector]]
+name = "U+001C to U+001F, trim_start"
+call = "trimmed_start"
+input = { text = "\u001C\u001D\u001E\u001Fa\u001C\u001D\u001E\u001F" }
+returns = { json = '"\u001c\u001d\u001e\u001fa\u001c\u001d\u001e\u001f"' }
+
+[[vector]]
+name = "U+001C to U+001F, trim_end"
+call = "trimmed_end"
+input = { text = "\u001C\u001D\u001E\u001Fa\u001C\u001D\u001E\u001F" }
+returns = { json = '"\u001c\u001d\u001e\u001fa\u001c\u001d\u001e\u001f"' }
+
+[[vector]]
+name = "zero width space, trim_start"
+call = "trimmed_start"
+input = { text = "\u200Ba\u200B" }
+returns = { json = "\"\u200Ba\u200B\"" }
+
+[[vector]]
+name = "zero width space, trim_end"
+call = "trimmed_end"
+input = { text = "\u200Ba\u200B" }
+returns = { json = "\"\u200Ba\u200B\"" }
+
+[[vector]]
+name = "byte order mark, trim_start"
+call = "trimmed_start"
+input = { text = "\uFEFFa\uFEFF" }
+returns = { json = "\"\uFEFFa\uFEFF\"" }
+
+[[vector]]
+name = "byte order mark, trim_end"
+call = "trimmed_end"
+input = { text = "\uFEFFa\uFEFF" }
+returns = { json = "\"\uFEFFa\uFEFF\"" }

@@ -1,0 +1,14 @@
+fn texts(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "words of any script" {
+  expect_eq(texts("Ärger, 漢字 x_1!", re"[\p{L}\p{Nd}_]+"), ["Ärger", "漢字", "x_1"])
+}
+
+test "in a class that begins with ^" {
+  expect_eq(texts("Ärger, 漢字!", re"[^\pL]+"), [", ", "!"])
+}
+
+test "opposites" {
+  expect_eq(texts("aλ1", re"[\P{Greek}]+"), ["a", "1"])
+  expect_eq(texts("aλ1", re"[\PN]+"), ["aλ"])
+}

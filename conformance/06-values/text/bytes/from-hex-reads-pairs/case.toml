@@ -1,0 +1,28 @@
+# The first digit of each pair is the greater half. The digits here are the
+# ones without a letter.
+kind = "vectors"
+title = "from_hex makes one byte of two digits"
+rules = ["R-26.6-T1-4"]
+
+[vectors]
+subject = "unhex"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "one byte"
+input = { text = "12" }
+returns = { hex = "12" }
+
+[[vector]]
+name = "zeros are kept"
+input = { text = "000900" }
+returns = { hex = "000900" }
+
+[[vector]]
+name = "ten digits"
+input = { text = "9876543210" }
+returns = { hex = "9876543210" }

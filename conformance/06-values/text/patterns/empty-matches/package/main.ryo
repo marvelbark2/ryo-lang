@@ -1,0 +1,15 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "before each character and at the end" {
+  expect_eq(starts("abc", re"x*"), [0, 1, 2, 3])
+  expect_eq("abc".find_all(re"x*").map { it.text }, ["", "", "", ""])
+}
+
+test "once in empty text" {
+  expect_eq(starts("", re"x*"), [0])
+}
+
+test "before and at the end of text only" {
+  expect_eq(starts("abc", re"^"), [0])
+  expect_eq(starts("abc", re"$"), [3])
+}

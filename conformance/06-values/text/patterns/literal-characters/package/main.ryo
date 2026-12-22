@@ -1,0 +1,1 @@
+pub fn is_naive_cafe(s: str) -> bool { s.matches(re"naïve café 😀") }

@@ -1,0 +1,37 @@
+type Code = str(2..4)
+
+fn width(code: Code) -> int { code.len() }
+
+fn short_code(tail: str) -> str {
+  let code: Code = "n{tail}"
+  code
+}
+
+fn long_code(tail: str) -> str {
+  let code: Code = "order {tail}"
+  code
+}
+
+fn code_width(tail: str) -> int { width("n{tail}") }
+
+test "strings that fit" {
+  expect_eq(short_code("1"), "n1")
+  expect_eq(short_code("é€😀"), "né€😀")
+  expect_eq(code_width("123"), 4)
+}
+
+test "too long" {
+  expect_eq(short_code("1234"), "not reached: the let faults")
+}
+
+test "too short" {
+  expect_eq(short_code(""), "not reached: the let faults")
+}
+
+test "too long without the hole" {
+  expect_eq(long_code("1"), "not reached: the let faults")
+}
+
+test "an argument that is too long" {
+  expect(code_width("1234") == 0, "not reached: the call faults")
+}

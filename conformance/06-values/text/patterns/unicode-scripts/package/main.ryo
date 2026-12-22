@@ -1,0 +1,12 @@
+let scripts = [
+  { name: "Latin", pattern: re"\p{Latin}" },
+  { name: "Greek", pattern: re"\p{Greek}" },
+  { name: "Cyrillic", pattern: re"\p{Cyrillic}" },
+  { name: "Hebrew", pattern: re"\p{Hebrew}" },
+  { name: "Han", pattern: re"\p{Han}" },
+  { name: "Hiragana", pattern: re"\p{Hiragana}" },
+]
+
+pub fn script_of(c: str) -> [str] {
+  scripts.filter { c.matches(it.pattern) }.map { it.name }
+}

@@ -1,0 +1,7 @@
+test "not searched again" {
+  expect_eq("aba".replace_all(re"a", "aa"), "aabaa")
+}
+
+test "the text of a group is put in as it is" {
+  expect_eq("$2 x".replace_all(re"(\S+) (\S+)", "$2 $1"), "x $2")
+}

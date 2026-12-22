@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the P in front of the name of a group can be left out"
+rules = ["R-6.7-4"]
+issues = ["SFI-165"]
+
+[expect]
+tests = "pass"

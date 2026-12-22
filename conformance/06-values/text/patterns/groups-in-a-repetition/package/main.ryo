@@ -1,0 +1,4 @@
+test "the last time round" {
+  expect_eq("a1b2c3".replace_all(re"([a-z]\d)+", "$1"), "c3")
+  expect_eq("a1b2c3".replace_all(re"((?:[a-z]\d)+)", "$1"), "a1b2c3")
+}

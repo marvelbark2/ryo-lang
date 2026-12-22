@@ -1,0 +1,1 @@
+pub fn is_one(s: str) -> bool { s.matches(re".") }

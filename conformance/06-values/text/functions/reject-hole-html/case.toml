@@ -1,0 +1,7 @@
+# Markup does not turn back into text by being put in a string.
+kind = "reject"
+title = "markup in a hole of a string is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

@@ -1,0 +1,7 @@
+# It shows as one sign and is two scalar values.
+kind = "reject"
+title = "a letter with a mark written apart is too long for one character"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

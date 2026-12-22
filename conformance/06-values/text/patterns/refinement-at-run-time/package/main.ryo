@@ -1,0 +1,30 @@
+type Shelf = str(re"[A-Z]\d+")
+
+fn checked(text: str) -> str {
+  let shelf: Shelf = text
+  shelf
+}
+
+test "the whole text matches" {
+  expect_eq(checked("B12"), "B12")
+}
+
+test "no part matches" {
+  expect_eq(checked("???"), "not reached")
+}
+
+test "the beginning matches" {
+  expect_eq(checked("B12 left"), "not reached")
+}
+
+test "the end matches" {
+  expect_eq(checked("nB12"), "not reached")
+}
+
+test "a line feed behind a match" {
+  expect_eq(checked("B12\n"), "not reached")
+}
+
+test "empty text" {
+  expect_eq(checked(""), "not reached")
+}

@@ -1,0 +1,4 @@
+test "the leftmost match" {
+  expect_eq("xab".find(re"b|a")?.text, "a")
+  expect_eq("xab".find(re"b|a")?.start, 1)
+}

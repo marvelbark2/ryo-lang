@@ -1,0 +1,37 @@
+# Each item is a text of one scalar value, so marks and joiners stand alone.
+kind = "vectors"
+title = "chars gives a text for every character"
+rules = ["R-26.4-T1-6", "R-6.7-1", "R-26.4-P1"]
+
+[vectors]
+subject = "pieces"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = "[]" }
+
+[[vector]]
+name = "one of each width"
+input = { text = "aé€😀" }
+returns = { json = '["a","é","€","😀"]' }
+
+[[vector]]
+name = "a letter twice"
+input = { text = "aa" }
+returns = { json = '["a","a"]' }
+
+[[vector]]
+name = "a letter and its mark"
+input = { text = "e\u0301" }
+returns = { json = "[\"e\",\"\u0301\"]" }
+
+[[vector]]
+name = "a joined pair"
+input = { text = "\U0001F468\u200D\U0001F467" }
+returns = { json = "[\"\U0001F468\",\"\u200D\",\"\U0001F467\"]" }
+
+[[vector]]
+name = "white space and line ends"
+input = { text = " \r\n" }
+returns = { json = '[" ","\r","\n"]' }

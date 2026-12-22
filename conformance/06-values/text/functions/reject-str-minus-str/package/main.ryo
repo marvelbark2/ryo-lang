@@ -1,0 +1,1 @@
+fn without(name: str, ending: str) -> str { name - ending }

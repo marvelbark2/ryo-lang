@@ -1,0 +1,8 @@
+# A letter is found before its mark, a person inside a family, and between
+# two flags a third.
+kind = "accept"
+title = "a search finds part of what a reader sees as one sign"
+rules = ["R-26.4-T1-4", "R-6.7-1"]
+
+[expect]
+tests = "pass"

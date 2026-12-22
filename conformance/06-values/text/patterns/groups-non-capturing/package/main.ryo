@@ -1,0 +1,3 @@
+test "the next group is the first" {
+  expect_eq("abc".replace_all(re"(?:a)(b)(?:c)", "$1"), "b")
+}

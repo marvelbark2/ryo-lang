@@ -1,0 +1,11 @@
+# A text whose length only the running program knows is measured where it
+# becomes the refined type, in scalar values.
+kind = "accept"
+title = "a computed text that does not fit its type is a refinement fault"
+rules = ["R-5.5-T1-3", "R-5.5-T2-3", "R-9.3-T1-4", "R-6.7-1"]
+
+[expect.tests]
+"within the bounds" = "pass"
+"too long" = { fault = "refinement" }
+"too short" = { fault = "refinement" }
+"two signs of two characters each" = { fault = "refinement" }

@@ -1,0 +1,8 @@
+type Shelf = str(re"[A-Z]\d+")
+
+let front: Shelf = "B12"
+
+test "it is used as text" {
+  expect_eq(front.len(), 3)
+  expect_eq("shelf " + front, "shelf B12")
+}

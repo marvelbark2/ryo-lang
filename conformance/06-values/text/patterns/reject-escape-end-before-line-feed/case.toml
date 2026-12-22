@@ -1,0 +1,6 @@
+kind = "reject"
+title = '\Z, which elsewhere matches before a last line feed'
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

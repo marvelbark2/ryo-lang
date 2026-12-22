@@ -1,0 +1,8 @@
+test "the letter alone" {
+  expect_eq("\u{130}".lower(), "i\u{307}")
+  expect_eq("\u{130}".lower().len(), 2)
+}
+
+test "in a word" {
+  expect_eq("\u{130}ZM\u{130}R".lower(), "i\u{307}zmi\u{307}r")
+}

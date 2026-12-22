@@ -1,0 +1,15 @@
+test "spaces and other characters" {
+  expect_eq("7".pad_start(3), "  7")
+  expect_eq("7".pad_start(3, "0"), "007")
+  expect_eq("".pad_start(2, "-"), "--")
+}
+
+test "wide characters" {
+  expect_eq("é€😀".pad_start(5, "·"), "··é€😀")
+  expect_eq("ab".pad_start(4, "😀"), "😀😀ab")
+  expect_eq("e\u{301}".pad_start(3), " e\u{301}")
+}
+
+test "as long as asked for already" {
+  expect_eq("é€😀".pad_start(3, "0"), "é€😀")
+}

@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a class holds the characters it lists and the ranges between two of them, ends included"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "the ends of a range"
+input = { text = "a f g A F" }
+returns = { json = '"af"' }
+
+[[vector]]
+name = "the digits and one more letter"
+input = { text = "0459xyz" }
+returns = { json = '"0459x"' }
+
+[[vector]]
+name = "none"
+input = { text = "[-]" }
+returns = { json = '""' }

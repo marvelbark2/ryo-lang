@@ -1,0 +1,53 @@
+# One character of four bytes is four. The upper end is within the first
+# type and outside the second.
+kind = "vectors"
+title = "a length on bytes counts bytes"
+rules = ["R-5.5-T1-5", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[[vector]]
+name = "the least"
+call = "key_of"
+input = { hex = "0102" }
+returns = { hex = "0102" }
+
+[[vector]]
+name = "one character of four bytes"
+call = "key_of"
+input = { hex = "f09f9880" }
+returns = { hex = "f09f9880" }
+
+[[vector]]
+name = "too short"
+call = "key_of"
+input = { hex = "01" }
+faults = "refinement"
+
+[[vector]]
+name = "too long"
+call = "key_of"
+input = { hex = "0102030405" }
+faults = "refinement"
+
+[[vector]]
+name = "none, where none is allowed"
+call = "tag_of"
+input = { hex = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "at the excluded end"
+call = "tag_of"
+input = { hex = "010203" }
+faults = "refinement"
+
+[[vector]]
+name = "the most, in a let with the type"
+call = "key_size"
+input = { hex = "01020304" }
+returns = { json = "4" }
+
+[[vector]]
+name = "too long, in a let with the type"
+call = "key_size"
+input = { hex = "0102030405" }
+faults = "refinement"

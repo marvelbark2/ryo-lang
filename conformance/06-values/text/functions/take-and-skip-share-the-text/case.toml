@@ -1,0 +1,7 @@
+# At each position, and at two past the end, the two parts make the whole.
+kind = "accept"
+title = "what take gives and what skip gives join to the text"
+rules = ["R-26.4-T1-5", "R-6.7-3"]
+
+[expect]
+tests = "pass"

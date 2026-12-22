@@ -1,0 +1,6 @@
+kind = "accept"
+title = "of the alternatives that match at one place the first is taken, not the longest"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

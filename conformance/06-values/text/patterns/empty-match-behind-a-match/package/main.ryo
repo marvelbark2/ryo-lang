@@ -1,0 +1,9 @@
+test "found" {
+  let found = "baac".find_all(re"a*")
+  expect_eq(found.map { it.text }, ["", "aa", ""])
+  expect_eq(found.map { it.start }, [0, 1, 4])
+}
+
+test "replaced" {
+  expect_eq("baac".replace_all(re"a*", "-"), "-b-c-")
+}

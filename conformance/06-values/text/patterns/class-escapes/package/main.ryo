@@ -1,0 +1,7 @@
+test "of members that would be read otherwise" {
+  expect(']\-^'.matches(re"[\]\\\-\^]+"))
+}
+
+test "of control characters" {
+  expect_eq("a\tb\nc".find_all(re"[\t\n]").map { it.start }, [1, 3])
+}

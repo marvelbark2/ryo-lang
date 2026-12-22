@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a flag set in one alternative holds in those that follow it"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

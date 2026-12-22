@@ -1,0 +1,9 @@
+# The second position is the first character left out, so the length is the
+# difference of the two. That is the interim reading of SFI-136.
+kind = "accept"
+title = "slice leaves out the character at its second position"
+rules = ["R-26.4-T1-5", "R-26.4-P1"]
+issues = ["SFI-136"]
+
+[expect]
+tests = "pass"

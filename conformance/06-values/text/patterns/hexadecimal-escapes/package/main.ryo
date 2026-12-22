@@ -1,0 +1,16 @@
+test "two digits" {
+  expect("A".matches(re"\x41"))
+  expect("A1".matches(re"\x411"))
+  expect("é".matches(re"\xe9"))
+  expect("é".matches(re"\xE9"))
+}
+
+test "braces" {
+  expect("A".matches(re"\x{41}"))
+  expect("€".matches(re"\x{20AC}"))
+  expect("😀".matches(re"\x{1f600}"))
+}
+
+test "in a class" {
+  expect_eq("ABCD".find_all(re"[\x42-\x{43}]").map { it.text }, ["B", "C"])
+}

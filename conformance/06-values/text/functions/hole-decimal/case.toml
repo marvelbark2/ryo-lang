@@ -1,0 +1,7 @@
+# A plain decimal has no number of places of its own.
+kind = "accept"
+title = "a decimal in a hole has no zeros at its end"
+rules = ["R-7.11-1", "R-7.11-2", "R-24.2-T1-3"]
+
+[expect]
+tests = "pass"

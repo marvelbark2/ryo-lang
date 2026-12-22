@@ -1,0 +1,6 @@
+kind = "accept"
+title = "three octal digits behind a backslash name a character"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

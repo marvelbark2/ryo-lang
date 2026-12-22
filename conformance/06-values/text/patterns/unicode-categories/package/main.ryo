@@ -1,0 +1,34 @@
+let categories = [
+  { name: "Lu", pattern: re"\p{Lu}" },
+  { name: "Ll", pattern: re"\p{Ll}" },
+  { name: "Lt", pattern: re"\p{Lt}" },
+  { name: "Lm", pattern: re"\p{Lm}" },
+  { name: "Lo", pattern: re"\p{Lo}" },
+  { name: "Mn", pattern: re"\p{Mn}" },
+  { name: "Mc", pattern: re"\p{Mc}" },
+  { name: "Me", pattern: re"\p{Me}" },
+  { name: "Nd", pattern: re"\p{Nd}" },
+  { name: "Nl", pattern: re"\p{Nl}" },
+  { name: "No", pattern: re"\p{No}" },
+  { name: "Pc", pattern: re"\p{Pc}" },
+  { name: "Pd", pattern: re"\p{Pd}" },
+  { name: "Ps", pattern: re"\p{Ps}" },
+  { name: "Pe", pattern: re"\p{Pe}" },
+  { name: "Pi", pattern: re"\p{Pi}" },
+  { name: "Pf", pattern: re"\p{Pf}" },
+  { name: "Po", pattern: re"\p{Po}" },
+  { name: "Sm", pattern: re"\p{Sm}" },
+  { name: "Sc", pattern: re"\p{Sc}" },
+  { name: "Sk", pattern: re"\p{Sk}" },
+  { name: "So", pattern: re"\p{So}" },
+  { name: "Zs", pattern: re"\p{Zs}" },
+  { name: "Zl", pattern: re"\p{Zl}" },
+  { name: "Zp", pattern: re"\p{Zp}" },
+  { name: "Cc", pattern: re"\p{Cc}" },
+  { name: "Cf", pattern: re"\p{Cf}" },
+  { name: "Co", pattern: re"\p{Co}" },
+]
+
+pub fn category_of(c: str) -> str {
+  categories.filter { c.matches(it.pattern) }.map { it.name }.join(" ")
+}

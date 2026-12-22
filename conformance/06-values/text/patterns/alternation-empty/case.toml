@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an alternative can be empty"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

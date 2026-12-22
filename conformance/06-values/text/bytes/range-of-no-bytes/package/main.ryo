@@ -1,0 +1,11 @@
+pub fn at_start(data: bytes) -> bytes { data[0..<0] }
+
+pub fn at_start_closed(data: bytes) -> bytes { data[0..-1] }
+
+pub fn inside(data: bytes) -> bytes { data[2..<2] }
+
+pub fn inside_closed(data: bytes) -> bytes { data[2..1] }
+
+pub fn at_end(data: bytes) -> bytes { data[data.len()..<data.len()] }
+
+pub fn at_end_closed(data: bytes) -> bytes { data[data.len()..data.len() - 1] }

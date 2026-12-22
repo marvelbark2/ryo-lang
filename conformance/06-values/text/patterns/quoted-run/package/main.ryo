@@ -1,0 +1,14 @@
+test "nothing is special" {
+  expect("1+1=2?".matches(re"\Q1+1=2?\E"))
+  expect(!"11=2".matches(re"\Q1+1=2?\E"))
+  expect("(a|b)*".matches(re"\Q(a|b)*\E"))
+}
+
+test "a backslash too" {
+  expect('\d'.matches(re"\Q\d\E"))
+  expect(!"7".matches(re"\Q\d\E"))
+}
+
+test "the pattern goes on behind it" {
+  expect("[x]12".matches(re"\Q[x]\E\d+"))
+}

@@ -1,0 +1,4 @@
+test "characters of two, three and four bytes" {
+  expect_eq("é€😀".find_all(re"x*").map { it.start }, [0, 1, 2, 3])
+  expect_eq("é€😀".replace_all(re"x*", "-"), "-é-€-😀-")
+}

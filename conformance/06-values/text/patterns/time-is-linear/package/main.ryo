@@ -1,0 +1,16 @@
+test "a repetition of a repetition" {
+  let text = "a".repeat(100_000)
+  expect(!text.matches(re"(a*)*b"))
+  expect(!text.matches(re"(?:a+)+b"))
+  expect((text + "b").matches(re"(?:a+)+b"))
+}
+
+test "alternatives that overlap" {
+  let text = "a".repeat(100_000)
+  expect(!text.matches(re"(?:a|aa)+b"))
+  expect(!text.matches(re"(?:a|a)*b"))
+}
+
+test "many optional parts" {
+  expect("a".repeat(30).matches(re"(?:a?){30}a{30}"))
+}

@@ -1,0 +1,4 @@
+test "with and without" {
+  expect("a\nb".matches(re"(?s)a.b"))
+  expect(!"a\nb".matches(re"a.b"))
+}

@@ -1,0 +1,7 @@
+# With no count in it a brace is a character; this one holds a count.
+kind = "reject"
+title = "a count with nothing before it"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

@@ -1,0 +1,15 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "behind characters of several bytes" {
+  expect_eq(starts("é😀a1漢22", re"\d+"), [3, 5])
+  expect_eq("😀😀!".find(re"!")?.start, 2)
+}
+
+test "an accent of its own counts" {
+  expect_eq(starts("e\u{301}7", re"\d"), [2])
+  expect_eq(starts("é7", re"\d"), [1])
+}
+
+test "the matched characters themselves" {
+  expect_eq(starts("aéaéé", re"é"), [1, 3, 4])
+}

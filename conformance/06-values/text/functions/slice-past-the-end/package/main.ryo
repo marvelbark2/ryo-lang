@@ -1,0 +1,13 @@
+let word = "aé€😀z"
+
+test "the second position" {
+  expect_eq(word.slice(0, 100), word)
+  expect_eq(word.slice(2, 100), "€😀z")
+  expect_eq(word.slice(2, 9223372036854775807), "€😀z")
+}
+
+test "both positions" {
+  expect_eq(word.slice(5, 9), "")
+  expect_eq(word.slice(100, 200), "")
+  expect_eq("".slice(0, 1), "")
+}

@@ -1,0 +1,7 @@
+# Case and the way an accent is written count, as in every comparison.
+kind = "accept"
+title = "replace leaves a text without the part as it is"
+rules = ["R-26.4-T1-7", "R-6.7-2"]
+
+[expect]
+tests = "pass"

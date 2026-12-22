@@ -1,0 +1,7 @@
+# There is no upper bound to pass.
+kind = "reject"
+title = "a literal shorter than its type allows is a compile error"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

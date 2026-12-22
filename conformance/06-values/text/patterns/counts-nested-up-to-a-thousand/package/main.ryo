@@ -1,0 +1,15 @@
+test "two deep" {
+  expect("a".repeat(1000).matches(re"(?:a{40}){25}"))
+  expect(!"a".repeat(999).matches(re"(?:a{40}){25}"))
+  expect(!"a".repeat(1040).matches(re"(?:a{40}){25}"))
+}
+
+test "three deep" {
+  expect("a".repeat(1000).matches(re"(?:(?:a{10}){10}){10}"))
+  expect(!"a".repeat(990).matches(re"(?:(?:a{10}){10}){10}"))
+}
+
+test "as upper bounds" {
+  expect("a".repeat(1000).matches(re"(?:a{1,40}){1,25}"))
+  expect(!"a".repeat(1001).matches(re"(?:a{1,40}){1,25}"))
+}

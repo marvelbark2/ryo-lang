@@ -1,0 +1,3 @@
+pub fn middle(data: bytes) -> bytes { data[1..<3] }
+
+pub fn all(data: bytes) -> bytes { data[0..<data.len()] }

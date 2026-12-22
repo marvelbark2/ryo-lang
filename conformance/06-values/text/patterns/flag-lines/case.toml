@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the flag m lets ^ and $ match at the ends of every line"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

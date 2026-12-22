@@ -1,0 +1,8 @@
+test "a space with a mark at the start" {
+  expect_eq(" \u{301}a".trim(), "\u{301}a")
+}
+
+test "a mark at the end" {
+  expect_eq("a \u{301}".trim(), "a \u{301}")
+  expect_eq("a\u{301} ".trim(), "a\u{301}")
+}

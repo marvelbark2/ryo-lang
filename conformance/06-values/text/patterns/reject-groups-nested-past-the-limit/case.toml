@@ -1,0 +1,8 @@
+# One less is a pattern. RE2 itself would allow this one.
+kind = "reject"
+title = "257 groups, each inside the one before it"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

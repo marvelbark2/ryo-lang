@@ -1,0 +1,13 @@
+# What a hole will hold is known when the program runs, so such a string is no
+# literal. In the last test no value of the hole could make the text match, and
+# the program is accepted all the same.
+kind = "accept"
+title = "a string with holes meets the pattern of its type at run time"
+rules = ["R-5.5-T2-3", "R-5.5-T1-4", "R-7.11-1", "R-9.3-T1-4"]
+issues = ["SFI-154"]
+
+[expect.tests]
+"the text matches" = "pass"
+"a hole holds too much" = { fault = "refinement" }
+"a hole holds nothing" = { fault = "refinement" }
+"the text around the hole does not match" = { fault = "refinement" }

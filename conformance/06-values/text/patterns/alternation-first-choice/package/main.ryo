@@ -1,0 +1,11 @@
+fn found(s: str, p: Regex) -> str { s.find(p)?.text ?? "no match" }
+
+test "the order decides" {
+  expect_eq(found("abc", re"a|ab|abc"), "a")
+  expect_eq(found("abc", re"ab|abc|a"), "ab")
+  expect_eq(found("abc", re"abc|ab|a"), "abc")
+}
+
+test "also in a group" {
+  expect_eq("abcd".replace_all(re"(a|ab)(c|bcd)", "[$1][$2]"), "[a][bcd]")
+}

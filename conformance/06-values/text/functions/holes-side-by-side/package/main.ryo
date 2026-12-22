@@ -1,0 +1,10 @@
+type Money = decimal(scale: 2)
+
+fn packed(s: str, n: int, b: bool, x: float, d: decimal, m: Money) -> str {
+  "{s}{n}{b}{x}{d}{m}"
+}
+
+test "in the order written" {
+  expect_eq(packed("a", 1, true, 1.5f, 2.50, 2.5), "a1true1.52.52.50")
+  expect_eq(packed("", -1, false, 0f, 0, 0), "-1false000.00")
+}

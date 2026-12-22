@@ -1,0 +1,8 @@
+# Turkish would pair i with a dotted capital, and Lithuanian would keep the
+# dot of an i under an accent.
+kind = "accept"
+title = "case mapping follows no language"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

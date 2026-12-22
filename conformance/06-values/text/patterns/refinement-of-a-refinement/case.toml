@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a refinement of a type with a pattern keeps that pattern"
+rules = ["R-5.5-T1-8", "R-5.5-T1-4"]
+
+[vectors]
+subject = "checked"
+
+[[vector]]
+name = "both patterns match"
+input = { text = "B12" }
+returns = { json = '"B12"' }
+
+[[vector]]
+name = "only the first"
+input = { text = "C12" }
+faults = "refinement"
+
+[[vector]]
+name = "only the second"
+input = { text = "Bx" }
+faults = "refinement"

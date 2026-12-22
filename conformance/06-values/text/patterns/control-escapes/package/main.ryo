@@ -1,0 +1,12 @@
+let escapes = [
+  { name: "a", pattern: re"\a" },
+  { name: "f", pattern: re"\f" },
+  { name: "t", pattern: re"\t" },
+  { name: "n", pattern: re"\n" },
+  { name: "r", pattern: re"\r" },
+  { name: "v", pattern: re"\v" },
+]
+
+pub fn name_of(c: str) -> str {
+  escapes.filter { c.matches(it.pattern) }.map { it.name }.join(" ")
+}

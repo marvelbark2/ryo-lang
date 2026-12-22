@@ -1,0 +1,21 @@
+fn same(a: str, b: str) -> bool { a == b }
+
+test "the same sign with two numbers" {
+  expect(!same("\u{212b}", "\u{c5}"))
+  expect(!same("\u{2126}", "\u{3a9}"))
+  expect(!same("\u{212a}", "K"))
+}
+
+test "marks in another order" {
+  expect(!same("a\u{323}\u{302}", "a\u{302}\u{323}"))
+}
+
+test "ligatures and wide forms" {
+  expect(!same("\u{fb01}", "fi"))
+  expect(!same("\u{ff21}", "A"))
+  expect(!same("\u{df}", "ss"))
+}
+
+test "two alphabets" {
+  expect(!same("\u{430}", "a"))
+}

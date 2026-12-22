@@ -1,0 +1,14 @@
+type Whole = decimal(scale: 0)
+
+fn stock(count: Whole) -> str { "{count} left" }
+
+test "whole numbers" {
+  expect_eq(stock(3), "3 left")
+  expect_eq(stock(-12), "-12 left")
+  expect_eq(stock(0), "0 left")
+  expect_eq(stock(1200), "1200 left")
+}
+
+test "a product that is whole" {
+  expect_eq(stock(2.5 * 4), "10 left")
+}

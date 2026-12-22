@@ -1,0 +1,5 @@
+pub fn trimmed(text: str) -> str { text.trim() }
+
+pub fn trimmed_start(text: str) -> str { text.trim_start() }
+
+pub fn trimmed_end(text: str) -> str { text.trim_end() }

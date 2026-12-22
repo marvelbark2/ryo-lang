@@ -1,0 +1,10 @@
+test "null" {
+  expect("release".index_of("x") == null)
+  expect("".index_of("a") == null)
+  expect("rel".index_of("release") == null)
+}
+
+test "a default" {
+  expect_eq("release".index_of("x") ?? -1, -1)
+  expect_eq("release".index_of("l") ?? -1, 2)
+}

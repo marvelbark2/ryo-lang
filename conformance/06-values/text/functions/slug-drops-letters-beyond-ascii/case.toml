@@ -1,0 +1,59 @@
+# No letter is turned into its nearest ASCII one. The Kelvin sign, the
+# dotted capital I and the long s are not ASCII, though another case of each
+# is.
+kind = "vectors"
+title = "slug keeps ASCII letters and no others"
+rules = ["R-26.4-T1-8"]
+
+[vectors]
+subject = "address_of"
+
+[[vector]]
+name = "accented letters"
+input = { text = "Crème brûlée" }
+returns = { json = '"cr-me-br-l-e"' }
+
+[[vector]]
+name = "an accent written apart"
+input = { text = "cafe\u0301s" }
+returns = { json = '"cafe-s"' }
+
+[[vector]]
+name = "sharp s"
+input = { text = "Straße" }
+returns = { json = '"stra-e"' }
+
+[[vector]]
+name = "Kelvin sign"
+input = { text = "\u212Aelvin" }
+returns = { json = '"elvin"' }
+
+[[vector]]
+name = "dotted capital I"
+input = { text = "İzmir" }
+returns = { json = '"zmir"' }
+
+[[vector]]
+name = "long s"
+input = { text = "waſh" }
+returns = { json = '"wa-h"' }
+
+[[vector]]
+name = "fullwidth letters"
+input = { text = "ＡＢ c" }
+returns = { json = '"c"' }
+
+[[vector]]
+name = "several in a row"
+input = { text = "日本語 guide" }
+returns = { json = '"guide"' }
+
+[[vector]]
+name = "an emoji between letters"
+input = { text = "up😀down" }
+returns = { json = '"up-down"' }
+
+[[vector]]
+name = "no ASCII letter at all"
+input = { text = "Привет" }
+returns = { json = '""' }

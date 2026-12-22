@@ -1,0 +1,43 @@
+# The Arabic-Indic and Devanagari digits are decimal digits for Unicode, and
+# \p{Nd} has them.
+kind = "vectors"
+title = '\d holds the ten ASCII digits, \D everything else'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "seen_as"
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '["d","Nd"]' }
+
+[[vector]]
+name = "nine"
+input = { text = "9" }
+returns = { json = '["d","Nd"]' }
+
+[[vector]]
+name = "an Arabic-Indic five"
+input = { text = "\u0665" }
+returns = { json = '["D","Nd"]' }
+
+[[vector]]
+name = "a Devanagari five"
+input = { text = "\u096B" }
+returns = { json = '["D","Nd"]' }
+
+[[vector]]
+name = "a superscript two"
+input = { text = "²" }
+returns = { json = '["D"]' }
+
+[[vector]]
+name = "a letter"
+input = { text = "a" }
+returns = { json = '["D"]' }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = '["D"]' }

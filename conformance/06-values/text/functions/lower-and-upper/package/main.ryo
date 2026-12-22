@@ -1,0 +1,19 @@
+test "Latin" {
+  expect_eq("Ryo 1.0!".lower(), "ryo 1.0!")
+  expect_eq("Ryo 1.0!".upper(), "RYO 1.0!")
+  expect_eq("École Ñandú".lower(), "école ñandú")
+  expect_eq("École Ñandú".upper(), "ÉCOLE ÑANDÚ")
+}
+
+test "Greek, Cyrillic and Armenian" {
+  expect_eq("Λόγω".upper(), "ΛΌΓΩ")
+  expect_eq("ΛΌΓΩ".lower(), "λόγω")
+  expect_eq("Привет".upper(), "ПРИВЕТ")
+  expect_eq("ПРИВЕТ".lower(), "привет")
+  expect_eq("Բարեւ".upper(), "ԲԱՐԵՒ")
+}
+
+test "the empty text" {
+  expect_eq("".lower(), "")
+  expect_eq("".upper(), "")
+}

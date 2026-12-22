@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a count with a lower bound above 1,000 and no upper one"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

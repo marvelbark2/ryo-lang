@@ -1,0 +1,80 @@
+# A line feed closes a line, alone or after a carriage return; nothing else
+# does. Where it is the last character no line follows it, and without any
+# character there is no line. This is the interim reading of SFI-137.
+kind = "vectors"
+title = "what ends a line, and what the last line is"
+rules = ["R-26.4-T1-6"]
+issues = ["SFI-137"]
+
+[vectors]
+subject = "lines_of"
+
+[[vector]]
+name = "no text"
+input = { text = "" }
+returns = { json = "[]" }
+
+[[vector]]
+name = "carriage return and line feed"
+input = { text = "a\r\nb" }
+returns = { json = '["a","b"]' }
+
+[[vector]]
+name = "both kinds in one text"
+input = { text = "a\nb\r\nc" }
+returns = { json = '["a","b","c"]' }
+
+[[vector]]
+name = "an end of line at the end"
+input = { text = "a\nb\n" }
+returns = { json = '["a","b"]' }
+
+[[vector]]
+name = "the longer end of line at the end"
+input = { text = "a\r\nb\r\n" }
+returns = { json = '["a","b"]' }
+
+[[vector]]
+name = "two ends of line at the end"
+input = { text = "a\n\n" }
+returns = { json = '["a",""]' }
+
+[[vector]]
+name = "an end of line and nothing else"
+input = { text = "\n" }
+returns = { json = '[""]' }
+
+[[vector]]
+name = "an end of line at the start"
+input = { text = "\na" }
+returns = { json = '["","a"]' }
+
+[[vector]]
+name = "a carriage return alone"
+input = { text = "a\rb" }
+returns = { json = '["a\rb"]' }
+
+[[vector]]
+name = "a line feed and then a carriage return"
+input = { text = "a\n\rb" }
+returns = { json = '["a","\rb"]' }
+
+[[vector]]
+name = "vertical tab and form feed"
+input = { text = "a\u000Bb\u000Cc" }
+returns = { json = '["a\u000bb\fc"]' }
+
+[[vector]]
+name = "next line, U+0085"
+input = { text = "a\u0085b" }
+returns = { json = "[\"a\u0085b\"]" }
+
+[[vector]]
+name = "line and paragraph separator"
+input = { text = "a\u2028b\u2029c" }
+returns = { json = "[\"a\u2028b\u2029c\"]" }
+
+[[vector]]
+name = "the separators U+001C to U+001E"
+input = { text = "a\u001Cb\u001Dc\u001Ed" }
+returns = { json = '["a\u001cb\u001dc\u001ed"]' }

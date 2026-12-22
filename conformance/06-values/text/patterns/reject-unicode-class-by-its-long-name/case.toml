@@ -1,0 +1,8 @@
+# Letter is what the L of \p{L} is short for, and some engines read both.
+kind = "reject"
+title = "a category by its name in words"
+rules = ["R-6.7-4"]
+issues = ["SFI-147"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

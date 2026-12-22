@@ -1,0 +1,7 @@
+# The filling goes behind the text, and all else is as in front.
+kind = "accept"
+title = "pad_end fills up behind to a length in characters"
+rules = ["R-26.4-T1-7", "R-26.4-P1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a repeated group holds what it matched last"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

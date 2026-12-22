@@ -1,0 +1,1 @@
+fn code(n: int) -> str { str(n).pad_start(6, 0) }

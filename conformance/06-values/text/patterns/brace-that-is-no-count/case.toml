@@ -1,0 +1,7 @@
+# Some engines read {,5} as "at most five", or refuse a brace with no count.
+kind = "accept"
+title = "a brace that begins no count is a character"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

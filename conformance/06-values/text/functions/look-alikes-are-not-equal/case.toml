@@ -1,0 +1,8 @@
+# Unicode calls some of these pairs the same text, by one of its normal
+# forms. Here no form is applied.
+kind = "accept"
+title = "characters that look the same are compared as they are"
+rules = ["R-6.7-2"]
+
+[expect]
+tests = "pass"

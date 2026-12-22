@@ -1,0 +1,7 @@
+# `bytes` turns the text into bytes first.
+kind = "reject"
+title = "+ of bytes and a text is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

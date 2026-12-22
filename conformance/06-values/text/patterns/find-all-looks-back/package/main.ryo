@@ -1,0 +1,10 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "the beginning is matched once" {
+  expect_eq(starts("aaa", re"^a"), [0])
+  expect_eq(starts("aaa", re"\Aa"), [0])
+}
+
+test "a word begins once" {
+  expect_eq(starts("aaa aa", re"\ba"), [0, 4])
+}

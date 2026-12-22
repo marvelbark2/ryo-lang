@@ -1,0 +1,8 @@
+# A str is made of characters, so a pattern cannot take one apart.
+kind = "reject"
+title = '\C, a single byte'
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

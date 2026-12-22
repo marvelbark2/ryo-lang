@@ -1,0 +1,13 @@
+test "every match" {
+  expect_eq("a1b22c333".replace_all(re"\d+", "#"), "a#b#c#")
+  expect_eq("é 1 😀 2".replace_all(re"\d", "漢"), "é 漢 😀 漢")
+}
+
+test "with nothing" {
+  expect_eq(" a  b ".replace_all(re"\s+", ""), "ab")
+}
+
+test "no match" {
+  expect_eq("abc".replace_all(re"\d", "#"), "abc")
+  expect_eq("".replace_all(re"\d", "#"), "")
+}

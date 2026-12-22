@@ -1,0 +1,26 @@
+fn reading(x: float) -> str { "x={x}" }
+
+test "without an exponent" {
+  expect_eq(reading(1.0f), "x=1")
+  expect_eq(reading(-2.50f), "x=-2.5")
+  expect_eq(reading(0.1f + 0.2f), "x=0.30000000000000004")
+  expect_eq(reading(123456789012345680000f), "x=123456789012345680000")
+  expect_eq(reading(0.000001f), "x=0.000001")
+}
+
+test "with an exponent" {
+  expect_eq(reading(1e21f), "x=1e+21")
+  expect_eq(reading(1.5e300f), "x=1.5e+300")
+  expect_eq(reading(1e-7f), "x=1e-7")
+}
+
+test "both zeros" {
+  expect_eq(reading(0f), "x=0")
+  expect_eq(reading(-1f * 0f), "x=0")
+}
+
+test "words" {
+  expect_eq(reading(1f / 0f), "x=Infinity")
+  expect_eq(reading(-1f / 0f), "x=-Infinity")
+  expect_eq(reading(0f / 0f), "x=NaN")
+}

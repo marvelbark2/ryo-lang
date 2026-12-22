@@ -1,0 +1,6 @@
+kind = "accept"
+title = 'for \b an accented letter is no word character'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

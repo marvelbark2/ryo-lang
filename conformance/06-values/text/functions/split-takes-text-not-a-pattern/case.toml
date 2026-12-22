@@ -1,0 +1,7 @@
+# Characters that mean something in a pattern stand for themselves.
+kind = "accept"
+title = "the separator of split is plain text"
+rules = ["R-26.4-T1-6"]
+
+[expect]
+tests = "pass"

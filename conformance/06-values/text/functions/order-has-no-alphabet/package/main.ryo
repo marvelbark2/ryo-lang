@@ -1,0 +1,18 @@
+test "letters and digits" {
+  expect_eq(
+    ["zoo", "Äpfel", "apple", "Zebra", "9", "ähre", "10"].sorted(),
+    ["10", "9", "Zebra", "apple", "zoo", "Äpfel", "ähre"],
+  )
+}
+
+test "accents" {
+  expect_eq(
+    ["cot\u{e9}", "c\u{f4}te", "cote", "c\u{f4}t\u{e9}"].sorted(),
+    ["cote", "cot\u{e9}", "c\u{f4}te", "c\u{f4}t\u{e9}"],
+  )
+}
+
+test "an accent written apart" {
+  expect("e\u{301}" < "f")
+  expect("\u{e9}" > "f")
+}

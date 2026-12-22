@@ -1,0 +1,11 @@
+pub fn framed(data: bytes) -> bytes { "<".bytes() + data + ">".bytes() }
+
+pub fn twice(data: bytes) -> bytes { data + data }
+
+pub fn swapped(data: bytes) -> bytes { data[1..<data.len()] + data[0..0] }
+
+pub fn thrice(data: bytes) -> bytes {
+  var all = data
+  for i in 1..2 { all += data }
+  all
+}

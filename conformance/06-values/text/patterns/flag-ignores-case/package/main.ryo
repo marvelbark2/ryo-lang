@@ -1,0 +1,10 @@
+test "letters" {
+  expect("HeLLo".matches(re"(?i)hello"))
+  expect("hello".matches(re"(?i)HELLO"))
+  expect(!"HeLLo".matches(re"hello"))
+}
+
+test "classes" {
+  expect("BEEF".matches(re"(?i)[a-f]+"))
+  expect(!"BEEF".matches(re"[a-f]+"))
+}

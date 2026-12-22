@@ -1,0 +1,8 @@
+# 256 pairs of brackets, each around the next.
+kind = "accept"
+title = "groups can stand inside each other 256 deep"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+tests = "pass"

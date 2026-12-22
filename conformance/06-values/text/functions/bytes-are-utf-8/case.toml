@@ -1,0 +1,68 @@
+# The first and the last scalar value of each length, and texts that mix
+# them. Nothing is composed on the way and a byte order mark is not dropped.
+kind = "vectors"
+title = "bytes gives one to four bytes for each character"
+rules = ["R-26.4-T1-9", "R-6.7-1"]
+
+[vectors]
+subject = "encoded"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "U+0000"
+input = { text = "\u0000" }
+returns = { hex = "00" }
+
+[[vector]]
+name = "U+007F"
+input = { text = "\u007F" }
+returns = { hex = "7f" }
+
+[[vector]]
+name = "U+0080"
+input = { text = "\u0080" }
+returns = { hex = "c280" }
+
+[[vector]]
+name = "U+07FF"
+input = { text = "߿" }
+returns = { hex = "dfbf" }
+
+[[vector]]
+name = "U+0800"
+input = { text = "ࠀ" }
+returns = { hex = "e0a080" }
+
+[[vector]]
+name = "U+FFFF"
+input = { text = "\uFFFF" }
+returns = { hex = "efbfbf" }
+
+[[vector]]
+name = "U+10000"
+input = { text = "𐀀" }
+returns = { hex = "f0908080" }
+
+[[vector]]
+name = "U+10FFFF"
+input = { text = "\U0010FFFF" }
+returns = { hex = "f48fbfbf" }
+
+[[vector]]
+name = "each width in turn"
+input = { text = "aé€😀" }
+returns = { hex = "61c3a9e282acf09f9880" }
+
+[[vector]]
+name = "a letter and its mark"
+input = { text = "e\u0301" }
+returns = { hex = "65cc81" }
+
+[[vector]]
+name = "a byte order mark in front"
+input = { text = "\uFEFFa" }
+returns = { hex = "efbbbf61" }

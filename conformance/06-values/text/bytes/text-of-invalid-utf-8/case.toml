@@ -1,0 +1,103 @@
+# Nothing is replaced and nothing is left out: one wrong byte, wherever it
+# stands, and there is no text. What the error holds is not looked at here.
+kind = "vectors"
+title = "broken UTF-8 makes text throw Invalid"
+rules = ["R-26.6-T1-2", "R-9.2-T1-9"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "a byte that never occurs"
+input = { hex = "ff" }
+throws = "Invalid"
+
+[[vector]]
+name = "a continuation byte alone"
+input = { hex = "80" }
+throws = "Invalid"
+
+[[vector]]
+name = "a first byte alone"
+input = { hex = "c3" }
+throws = "Invalid"
+
+[[vector]]
+name = "a first byte before a letter"
+input = { hex = "c361" }
+throws = "Invalid"
+
+[[vector]]
+name = "three bytes cut to two"
+input = { hex = "e282" }
+throws = "Invalid"
+
+[[vector]]
+name = "four bytes cut to three"
+input = { hex = "f09f98" }
+throws = "Invalid"
+
+[[vector]]
+name = "one continuation byte too many"
+input = { hex = "c3a9a9" }
+throws = "Invalid"
+
+[[vector]]
+name = "a slash in two bytes"
+input = { hex = "c0af" }
+throws = "Invalid"
+
+[[vector]]
+name = "U+007F in two bytes"
+input = { hex = "c1bf" }
+throws = "Invalid"
+
+[[vector]]
+name = "U+07FF in three bytes"
+input = { hex = "e09fbf" }
+throws = "Invalid"
+
+[[vector]]
+name = "U+FFFF in four bytes"
+input = { hex = "f08fbfbf" }
+throws = "Invalid"
+
+[[vector]]
+name = "U+0000 in two bytes"
+input = { hex = "c080" }
+throws = "Invalid"
+
+[[vector]]
+name = "the first surrogate"
+input = { hex = "eda080" }
+throws = "Invalid"
+
+[[vector]]
+name = "a pair of surrogates"
+input = { hex = "eda0bdedb880" }
+throws = "Invalid"
+
+[[vector]]
+name = "one more than U+10FFFF"
+input = { hex = "f4908080" }
+throws = "Invalid"
+
+[[vector]]
+name = "a first byte of five"
+input = { hex = "f888808080" }
+throws = "Invalid"
+
+[[vector]]
+name = "a wrong byte after good text"
+input = { hex = "52796f20ff" }
+throws = "Invalid"
+
+[[vector]]
+name = "a wrong byte before good text"
+input = { hex = "ff52796f" }
+throws = "Invalid"
+
+[[vector]]
+name = "Latin-1"
+input = { hex = "636166e9" }
+throws = "Invalid"

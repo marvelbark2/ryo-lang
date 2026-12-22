@@ -1,0 +1,4 @@
+test "a member" {
+  expect_eq("a^b".find_all(re"[a^]").map { it.text }, ["a", "^"])
+  expect_eq("a^b".find_all(re"[\^a]").map { it.text }, ["a", "^"])
+}

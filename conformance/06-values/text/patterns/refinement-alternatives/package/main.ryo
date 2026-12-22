@@ -1,0 +1,6 @@
+type Unit = str(re"px|pxt|em")
+
+pub fn checked(text: str) -> str {
+  let unit: Unit = text
+  unit
+}

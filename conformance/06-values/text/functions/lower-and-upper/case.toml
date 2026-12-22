@@ -1,0 +1,7 @@
+# Letters of several scripts, one for one.
+kind = "accept"
+title = "lower and upper map the letters of every script"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

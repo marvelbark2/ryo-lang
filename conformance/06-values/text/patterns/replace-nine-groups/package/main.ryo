@@ -1,0 +1,14 @@
+test "all nine" {
+  expect_eq(
+    "abcdefghi".replace_all(re"(.)(.)(.)(.)(.)(.)(.)(.)(.)", "$9$8$7$6$5$4$3$2$1"),
+    "ihgfedcba",
+  )
+}
+
+test "twice, and for every match" {
+  expect_eq("ab cd".replace_all(re"(\w)(\w)", "$1$1-$2"), "aa-b cc-d")
+}
+
+test "text around them" {
+  expect_eq("5 kg".replace_all(re"(\d+) kg", "<$1 kilograms>"), "<5 kilograms>")
+}

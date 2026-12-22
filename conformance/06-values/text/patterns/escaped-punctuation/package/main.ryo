@@ -1,0 +1,5 @@
+test "punctuation" {
+  expect("a@b/c-d".matches(re"a\@b\/c\-d"))
+  expect("#1, 50%!".matches(re"\#1\, 50\%\!"))
+  expect("k:v;k=v&k~v".matches(re"k\:v\;k\=v\&k\~v"))
+}

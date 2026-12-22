@@ -1,0 +1,57 @@
+# [[:space:]] has the vertical tab as well; \s does not.
+kind = "vectors"
+title = '\s holds the space, tab, line feed, form feed and carriage return, \S everything else'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "seen_as"
+
+[[vector]]
+name = "a space"
+input = { text = " " }
+returns = { json = '["s","space"]' }
+
+[[vector]]
+name = "a tab"
+input = { text = "\t" }
+returns = { json = '["s","space"]' }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = '["s","space"]' }
+
+[[vector]]
+name = "a form feed"
+input = { text = "\u000C" }
+returns = { json = '["s","space"]' }
+
+[[vector]]
+name = "a carriage return"
+input = { text = "\r" }
+returns = { json = '["s","space"]' }
+
+[[vector]]
+name = "a vertical tab"
+input = { text = "\u000B" }
+returns = { json = '["S","space"]' }
+
+[[vector]]
+name = "a no-break space"
+input = { text = "\u00A0" }
+returns = { json = '["S"]' }
+
+[[vector]]
+name = "an em space"
+input = { text = "\u2003" }
+returns = { json = '["S"]' }
+
+[[vector]]
+name = "a next line character"
+input = { text = "\u0085" }
+returns = { json = '["S"]' }
+
+[[vector]]
+name = "a letter"
+input = { text = "a" }
+returns = { json = '["S"]' }

@@ -1,0 +1,43 @@
+# Text from outside that does not fit is an error the program can catch, not
+# a fault. Nothing is trimmed first.
+kind = "vectors"
+title = "parse of a refined text counts characters and throws Invalid"
+rules = ["R-5.13-4", "R-5.5-7", "R-5.5-T1-3"]
+
+[vectors]
+subject = "nick_of"
+
+[[vector]]
+name = "the least"
+input = { text = "ab" }
+returns = { json = '"ab"' }
+
+[[vector]]
+name = "the most, in wide characters"
+input = { text = "é€😀日" }
+returns = { json = '"é€😀日"' }
+
+[[vector]]
+name = "white space counts"
+input = { text = " a " }
+returns = { json = '" a "' }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "one character of four bytes"
+input = { text = "😀" }
+throws = "Invalid"
+
+[[vector]]
+name = "one too many"
+input = { text = "abcde" }
+throws = "Invalid"
+
+[[vector]]
+name = "four letters, one with a mark"
+input = { text = "abce\u0301" }
+throws = "Invalid"

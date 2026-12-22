@@ -1,0 +1,12 @@
+test "one character" {
+  expect_eq("red,green,blue".split(","), ["red", "green", "blue"])
+}
+
+test "several characters" {
+  expect_eq("red, green,blue".split(", "), ["red", "green,blue"])
+  expect_eq("k => v".split(" => "), ["k", "v"])
+}
+
+test "a separator that is not there" {
+  expect_eq("red".split(","), ["red"])
+}

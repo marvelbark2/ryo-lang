@@ -1,0 +1,6 @@
+kind = "accept"
+title = "of two repetitions in a row the first has its choice, and leaves what the second needs"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

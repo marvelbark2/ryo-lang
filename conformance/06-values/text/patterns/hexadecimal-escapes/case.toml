@@ -1,0 +1,6 @@
+kind = "accept"
+title = '\x takes two hexadecimal digits, or any number of them in braces'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

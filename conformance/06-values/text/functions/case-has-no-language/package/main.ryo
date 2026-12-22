@@ -1,0 +1,13 @@
+test "i and I are a pair" {
+  expect_eq("TITLE".lower(), "title")
+  expect_eq("title".upper(), "TITLE")
+}
+
+test "an accent replaces the dot" {
+  expect_eq("\u{cc}".lower(), "\u{ec}")
+  expect_eq("I\u{300}".lower(), "i\u{300}")
+}
+
+test "Dutch ij at the start of a word" {
+  expect_eq("IJSSEL".lower(), "ijssel")
+}

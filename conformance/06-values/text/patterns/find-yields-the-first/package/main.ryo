@@ -1,0 +1,14 @@
+test "the first of several" {
+  let m = "a1 b22 c333".find(re"\d+") ?? throw NotFound("match")
+  expect_eq(m.text, "1")
+  expect_eq(m.start, 1)
+}
+
+test "none" {
+  expect("abc".find(re"\d+") == null)
+}
+
+test "an empty match is a match" {
+  expect("abc".find(re"\d*") != null)
+  expect_eq("abc".find(re"\d*")?.text, "")
+}

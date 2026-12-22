@@ -1,0 +1,6 @@
+type Word = str(re"[aé]+", 2..4)
+
+pub fn checked(text: str) -> str {
+  let word: Word = text
+  word
+}

@@ -1,0 +1,8 @@
+# The type of the hole decides, not the number. Kept in a type without a
+# scale, the same amount shows no zeros at its end.
+kind = "accept"
+title = "a decimal with a scale has all its places in a hole"
+rules = ["R-7.11-1", "R-24.2-T1-3", "R-5.5-T1-2"]
+
+[expect]
+tests = "pass"

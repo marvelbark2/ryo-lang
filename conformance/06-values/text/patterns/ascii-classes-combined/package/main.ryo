@@ -1,0 +1,14 @@
+fn texts(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "negated by its own ^" {
+  expect_eq(texts("a1é2", re"[[:^digit:]]"), ["a", "é"])
+}
+
+test "negated by the class" {
+  expect_eq(texts("a1é2", re"[^[:digit:]]"), ["a", "é"])
+  expect_eq(texts("a1é2", re"[^[:^digit:]]"), ["1", "2"])
+}
+
+test "beside other members" {
+  expect_eq(texts("KEY_1=abc", re"[[:upper:][:digit:]_]+"), ["KEY_1"])
+}

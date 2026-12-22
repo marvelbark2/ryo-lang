@@ -1,0 +1,7 @@
+# There is nothing to write, so no count is too large.
+kind = "accept"
+title = "the empty text repeated is empty, however often"
+rules = ["R-26.4-T1-7"]
+
+[expect]
+tests = "pass"

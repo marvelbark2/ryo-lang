@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the operators of a pattern are plain members of a class"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

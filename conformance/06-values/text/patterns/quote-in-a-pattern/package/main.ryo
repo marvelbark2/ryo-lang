@@ -1,0 +1,16 @@
+test "a quote" {
+  expect("\"".matches(re"\""))
+  expect(!"\\\"".matches(re"\""))
+}
+
+test "a quote behind a backslash" {
+  expect("\"".matches(re"\\""))
+  expect(!"\\\"".matches(re"\\""))
+}
+
+test "quoted words" {
+  expect_eq(
+    "say \"yes\" or \"no\"".find_all(re"\"[^\"]*\"").map { it.text },
+    ["\"yes\"", "\"no\""],
+  )
+}

@@ -1,0 +1,10 @@
+fn kept(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "members" {
+  expect_eq(kept("aéb€c😀", re"[é€😀]"), ["é", "€", "😀"])
+}
+
+test "ranges" {
+  expect_eq(kept("αβγδε", re"[β-δ]"), ["β", "γ", "δ"])
+  expect_eq(kept("😀😁😂🚀", re"[😀-😂]"), ["😀", "😁", "😂"])
+}

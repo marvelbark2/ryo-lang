@@ -1,0 +1,1 @@
+pub fn small(text: str) -> str { text.lower() }

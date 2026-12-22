@@ -1,0 +1,14 @@
+let padded = " \t\u{3000}a b\u{a0}\n"
+
+test "the start" {
+  expect_eq(padded.trim_start(), "a b\u{a0}\n")
+}
+
+test "the end" {
+  expect_eq(padded.trim_end(), " \t\u{3000}a b")
+}
+
+test "one after the other" {
+  expect_eq(padded.trim_start().trim_end(), padded.trim())
+  expect_eq(padded.trim_end().trim_start(), "a b")
+}

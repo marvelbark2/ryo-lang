@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a class can have Unicode classes as members"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

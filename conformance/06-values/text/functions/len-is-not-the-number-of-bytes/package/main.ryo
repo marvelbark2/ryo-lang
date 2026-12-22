@@ -1,0 +1,13 @@
+test "ASCII" {
+  expect_eq("plain".len(), 5)
+  expect_eq("plain".bytes().len(), 5)
+}
+
+test "wider characters" {
+  expect_eq("naïve".len(), 5)
+  expect_eq("naïve".bytes().len(), 6)
+  expect_eq("5 €".len(), 3)
+  expect_eq("5 €".bytes().len(), 5)
+  expect_eq("🦀".len(), 1)
+  expect_eq("🦀".bytes().len(), 4)
+}

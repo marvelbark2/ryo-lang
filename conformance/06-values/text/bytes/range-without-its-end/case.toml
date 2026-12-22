@@ -1,0 +1,22 @@
+# `a..<b` stops before the byte at `b`, so `b` may be the length.
+kind = "vectors"
+title = "a range with ..< leaves its upper end out"
+rules = ["R-7.6-6", "R-7.6-4", "R-26.6-T1-1"]
+
+[[vector]]
+name = "two bytes"
+call = "middle"
+input = { hex = "0001020304" }
+returns = { hex = "0102" }
+
+[[vector]]
+name = "up to the length"
+call = "middle"
+input = { hex = "000102" }
+returns = { hex = "0102" }
+
+[[vector]]
+name = "every byte"
+call = "all"
+input = { hex = "00ff80" }
+returns = { hex = "00ff80" }

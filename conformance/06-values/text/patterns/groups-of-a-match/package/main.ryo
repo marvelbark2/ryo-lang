@@ -1,0 +1,15 @@
+fn parts(s: str, p: Regex) -> [str?] {
+  let m = s.find(p) ?? throw NotFound("match")
+  m.groups
+}
+
+test "two groups" {
+  let groups = parts("on 17 May", re"(\d+) (\w+)")
+  expect_eq(groups.len(), 2)
+  expect_eq(groups[0], "17")
+  expect_eq(groups[1], "May")
+}
+
+test "no group" {
+  expect(parts("on 17 May", re"\d+").is_empty())
+}

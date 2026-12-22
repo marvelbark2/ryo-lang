@@ -1,0 +1,15 @@
+fn with_default(city: str?) -> str { "ship to {city ?? "no address"}" }
+
+fn after_a_test(city: str?) -> str {
+  if city != null { "ship to {city}" } else { "keep in store" }
+}
+
+test "a default" {
+  expect_eq(with_default("Lyon"), "ship to Lyon")
+  expect_eq(with_default(null), "ship to no address")
+}
+
+test "a test" {
+  expect_eq(after_a_test("Lyon"), "ship to Lyon")
+  expect_eq(after_a_test(null), "keep in store")
+}

@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "| separates alternatives, each as long as the pattern or group around it"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "seen_as"
+
+[[vector]]
+name = "the first alternative"
+input = { text = "gre" }
+returns = { json = '["gre|ay"]' }
+
+[[vector]]
+name = "the second alternative"
+input = { text = "ay" }
+returns = { json = '["gre|ay"]' }
+
+[[vector]]
+name = "the first in a group"
+input = { text = "grey" }
+returns = { json = '["gr(?:e|a)y"]' }
+
+[[vector]]
+name = "the second in a group"
+input = { text = "gray" }
+returns = { json = '["gr(?:e|a)y"]' }
+
+[[vector]]
+name = "neither"
+input = { text = "greay" }
+returns = { json = '[]' }

@@ -1,0 +1,11 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "the beginning" {
+  expect_eq(starts("a\na\na", re"(?m)\Aa"), [0])
+  expect_eq(starts("a\na\na", re"(?m)^a"), [0, 2, 4])
+}
+
+test "the end" {
+  expect_eq(starts("a\na\na", re"(?m)a\z"), [4])
+  expect(starts("a\n", re"(?m)a\z").is_empty())
+}

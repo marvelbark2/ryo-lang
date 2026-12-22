@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "a pattern and a range in one refinement must both hold"
+rules = ["R-5.5-T1-4", "R-5.5-T1-3"]
+
+[vectors]
+subject = "checked"
+
+[[vector]]
+name = "both hold"
+input = { text = "éa" }
+returns = { json = '"éa"' }
+
+[[vector]]
+name = "at the upper end"
+input = { text = "éaéa" }
+returns = { json = '"éaéa"' }
+
+[[vector]]
+name = "too short"
+input = { text = "é" }
+faults = "refinement"
+
+[[vector]]
+name = "too long"
+input = { text = "éaéaé" }
+faults = "refinement"
+
+[[vector]]
+name = "a character the pattern leaves out"
+input = { text = "abc" }
+faults = "refinement"

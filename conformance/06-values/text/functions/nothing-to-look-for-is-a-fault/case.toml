@@ -1,0 +1,12 @@
+# An empty separator and an empty part to replace are the fault `refinement`
+# by the interim reading of SFI-134.
+kind = "accept"
+title = "split and replace have to be told what they look for"
+rules = ["R-26.4-T1-6", "R-26.4-T1-7", "R-9.3-T1-4"]
+issues = ["SFI-134"]
+
+[expect.tests]
+"one character is enough" = "pass"
+"split" = { fault = "refinement" }
+"split of the empty text" = { fault = "refinement" }
+"replace" = { fault = "refinement" }

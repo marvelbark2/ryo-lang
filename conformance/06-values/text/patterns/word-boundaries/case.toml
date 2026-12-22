@@ -1,0 +1,6 @@
+kind = "accept"
+title = '\b matches between a word character and anything else, \B everywhere else'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

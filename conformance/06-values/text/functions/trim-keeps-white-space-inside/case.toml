@@ -1,0 +1,7 @@
+# Only the ends are looked at. A line is no unit here either.
+kind = "accept"
+title = "white space between other characters is kept"
+rules = ["R-26.4-T1-2"]
+
+[expect]
+tests = "pass"

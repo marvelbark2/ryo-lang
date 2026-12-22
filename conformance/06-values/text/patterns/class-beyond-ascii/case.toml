@@ -1,0 +1,6 @@
+kind = "accept"
+title = "members and ranges of a class can be any characters"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

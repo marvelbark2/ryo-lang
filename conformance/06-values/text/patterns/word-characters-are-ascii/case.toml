@@ -1,0 +1,51 @@
+kind = "vectors"
+title = '\w holds the ASCII letters and digits and the underscore, \W everything else'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "seen_as"
+
+[[vector]]
+name = "a small letter"
+input = { text = "z" }
+returns = { json = '"w"' }
+
+[[vector]]
+name = "a capital"
+input = { text = "A" }
+returns = { json = '"w"' }
+
+[[vector]]
+name = "a digit"
+input = { text = "7" }
+returns = { json = '"w"' }
+
+[[vector]]
+name = "an underscore"
+input = { text = "_" }
+returns = { json = '"w"' }
+
+[[vector]]
+name = "a hyphen"
+input = { text = "-" }
+returns = { json = '"W"' }
+
+[[vector]]
+name = "an accented letter"
+input = { text = "é" }
+returns = { json = '"W"' }
+
+[[vector]]
+name = "a Greek letter"
+input = { text = "λ" }
+returns = { json = '"W"' }
+
+[[vector]]
+name = "an ideograph"
+input = { text = "漢" }
+returns = { json = '"W"' }
+
+[[vector]]
+name = "a digit of another script"
+input = { text = "\u0665" }
+returns = { json = '"W"' }

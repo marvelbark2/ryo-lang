@@ -1,0 +1,7 @@
+# One case that carries a field is enough. A plain enum would be fine.
+kind = "reject"
+title = "an enum whose cases carry fields is refused in a hole"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

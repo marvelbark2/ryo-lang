@@ -1,0 +1,22 @@
+# The other sixty-two characters are the same in both alphabets.
+kind = "vectors"
+title = "url_safe puts - and _ in the place of + and /"
+rules = ["R-26.6-T1-3"]
+
+[[vector]]
+name = "the two that differ"
+call = "for_urls"
+input = { hex = "fbffbf" }
+returns = { json = '"-_-_"' }
+
+[[vector]]
+name = "the others"
+call = "for_urls"
+input = { hex = "666f6f626172" }
+returns = { json = '"Zm9vYmFy"' }
+
+[[vector]]
+name = "asked for the standard alphabet"
+call = "by_default"
+input = { hex = "fbffbf" }
+returns = { json = '"+/+/"' }

@@ -1,0 +1,42 @@
+# Characters that show nothing are characters all the same.
+kind = "vectors"
+title = "is_empty is true of the empty text alone"
+rules = ["R-26.4-T1-1"]
+
+[vectors]
+subject = "has_nothing"
+
+[[vector]]
+name = "no character"
+input = { text = "" }
+returns = { json = "true" }
+
+[[vector]]
+name = "a space"
+input = { text = " " }
+returns = { json = "false" }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = "false" }
+
+[[vector]]
+name = "U+0000"
+input = { text = "\u0000" }
+returns = { json = "false" }
+
+[[vector]]
+name = "a zero width space"
+input = { text = "\u200B" }
+returns = { json = "false" }
+
+[[vector]]
+name = "a byte order mark"
+input = { text = "\uFEFF" }
+returns = { json = "false" }
+
+[[vector]]
+name = "a mark without a letter"
+input = { text = "\u0301" }
+returns = { json = "false" }

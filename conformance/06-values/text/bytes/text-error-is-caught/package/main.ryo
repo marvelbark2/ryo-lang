@@ -1,0 +1,9 @@
+pub fn shown(data: bytes) -> str {
+  data.text() catch { Invalid => "no text" }
+}
+
+pub fn shown_last(data: bytes) -> str {
+  data.text() catch { Fault => "a fault", _ => "no text" }
+}
+
+pub fn shown_too(data: bytes) -> str { data.text() catch _ => "no text" }

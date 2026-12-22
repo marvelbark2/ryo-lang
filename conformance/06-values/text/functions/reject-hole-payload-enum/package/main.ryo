@@ -1,0 +1,3 @@
+enum Shipping { pickup, courier(days: int) }
+
+fn describe(how: Shipping) -> str { "by {how}" }

@@ -1,0 +1,7 @@
+# Nothing is left, whichever side the work starts from.
+kind = "accept"
+title = "a text of white space trims to the empty text"
+rules = ["R-26.4-T1-2"]
+
+[expect]
+tests = "pass"

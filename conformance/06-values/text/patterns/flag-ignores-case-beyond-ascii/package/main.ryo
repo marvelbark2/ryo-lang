@@ -1,0 +1,13 @@
+test "accents and other scripts" {
+  expect("ÉCLAIR".matches(re"(?i)éclair"))
+  expect("МИР".matches(re"(?i)мир"))
+}
+
+test "all three forms of sigma" {
+  expect("σςΣ".matches(re"(?i)σ+"))
+  expect("σςΣ".matches(re"(?i)Σ+"))
+}
+
+test "no letter becomes two" {
+  expect(!"STRASSE".matches(re"(?i)straße"))
+}

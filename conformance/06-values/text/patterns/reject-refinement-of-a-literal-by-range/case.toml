@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a literal that matches the pattern of its type and is too long for its range"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

@@ -1,0 +1,41 @@
+kind = "vectors"
+title = 'one letter behind \p, with braces or without, names a group of categories'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "groups_of"
+
+[[vector]]
+name = "a letter with no case"
+input = { text = "漢" }
+returns = { json = '["L"]' }
+
+[[vector]]
+name = "a combining accent"
+input = { text = "\u0301" }
+returns = { json = '["M"]' }
+
+[[vector]]
+name = "a fraction"
+input = { text = "½" }
+returns = { json = '["N"]' }
+
+[[vector]]
+name = "a dash"
+input = { text = "—" }
+returns = { json = '["P"]' }
+
+[[vector]]
+name = "a currency sign"
+input = { text = "€" }
+returns = { json = '["S"]' }
+
+[[vector]]
+name = "a no-break space"
+input = { text = "\u00A0" }
+returns = { json = '["Z"]' }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = '["C"]' }

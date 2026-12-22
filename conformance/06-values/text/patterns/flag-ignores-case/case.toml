@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the flag i makes a pattern ignore the case of letters"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

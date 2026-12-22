@@ -1,0 +1,14 @@
+test "apart from each other" {
+  expect_eq("10-12-2026".replace("-", "/"), "10/12/2026")
+  expect_eq("😀é😀".replace("😀", "ü"), "üéü")
+  expect_eq(" a  b ".replace(" ", ""), "ab")
+}
+
+test "side by side" {
+  expect_eq("aaaa".replace("aa", "b"), "bb")
+}
+
+test "sharing a character" {
+  expect_eq("aaaaa".replace("aa", "b"), "bba")
+  expect_eq("ababa".replace("aba", "x"), "xba")
+}

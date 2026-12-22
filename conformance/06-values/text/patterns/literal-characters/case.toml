@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "a character with no special meaning stands for itself, in its own case and its own spelling"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "is_naive_cafe"
+
+[[vector]]
+name = "the same characters"
+input = { text = "naïve café 😀" }
+returns = { json = 'true' }
+
+[[vector]]
+name = "a capital"
+input = { text = "Naïve café 😀" }
+returns = { json = 'false' }
+
+[[vector]]
+name = "an unaccented letter"
+input = { text = "naive café 😀" }
+returns = { json = 'false' }
+
+[[vector]]
+name = "the accent as a character of its own"
+input = { text = "naïve cafe\u0301 😀" }
+returns = { json = 'false' }
+
+[[vector]]
+name = "one more space"
+input = { text = "naïve  café 😀" }
+returns = { json = 'false' }

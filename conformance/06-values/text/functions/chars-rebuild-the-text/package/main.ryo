@@ -1,0 +1,11 @@
+let mixed = "aé€😀 e\u{301}\n"
+
+test "joined" {
+  expect_eq(mixed.chars().join(""), mixed)
+  expect_eq("aé😀".chars().reversed().join(""), "😀éa")
+}
+
+test "counted" {
+  expect_eq(mixed.chars().len(), mixed.len())
+  expect(mixed.chars().every(c => c.len() == 1))
+}

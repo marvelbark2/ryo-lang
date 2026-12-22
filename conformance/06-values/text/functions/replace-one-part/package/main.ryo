@@ -1,0 +1,14 @@
+test "longer, shorter and nothing" {
+  expect_eq("color".replace("or", "our"), "colour")
+  expect_eq("5 €".replace("€", "EUR"), "5 EUR")
+  expect_eq("5 EUR".replace("EUR", "€"), "5 €")
+  expect_eq("draft: plan".replace("draft: ", ""), "plan")
+}
+
+test "the new text holds the old one" {
+  expect_eq("a-c".replace("a", "aa"), "aa-c")
+}
+
+test "the whole text, and named arguments" {
+  expect_eq("old".replace(from: "old", to: "new"), "new")
+}

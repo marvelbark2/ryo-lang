@@ -1,0 +1,1 @@
+pub fn call_star(s: str) -> bool { s.matches(re"ab*c") }

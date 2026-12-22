@@ -1,0 +1,22 @@
+type Short = str(..3)
+
+fn joined(a: Short, b: Short) -> str { a + b }
+fn joined_short(a: Short, b: Short) -> Short { a + b }
+fn capitals(a: Short) -> Short { a.upper() }
+
+test "a plain result" {
+  expect_eq(joined("abc", "def"), "abcdef")
+}
+
+test "a result that still fits" {
+  expect_eq(joined_short("a", "bc"), "abc")
+  expect_eq(capitals("aß"), "ASS")
+}
+
+test "a sum that no longer fits" {
+  expect(joined_short("ab", "cd").is_empty(), "not reached: the result faults")
+}
+
+test "capitals that no longer fit" {
+  expect(capitals("abß").is_empty(), "not reached: the result faults")
+}

@@ -1,0 +1,8 @@
+# What a lazy repetition prefers decides where a match ends when that is
+# open. For the whole text it is not open.
+kind = "accept"
+title = "a lazy repetition still takes all of a text that must match whole"
+rules = ["R-6.7-5", "R-6.7-4", "R-26.4-T1-10"]
+
+[expect]
+tests = "pass"

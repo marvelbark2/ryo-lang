@@ -1,0 +1,7 @@
+test "a greedy one first" {
+  expect_eq("x123".replace_all(re"(.*)(\d+)", "[$1][$2]"), "[x12][3]")
+}
+
+test "a lazy one first" {
+  expect_eq("x123".replace_all(re"(.*?)(\d+)", "[$1][$2]"), "[x][123]")
+}

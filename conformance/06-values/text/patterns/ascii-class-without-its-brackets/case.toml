@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the name of an ASCII class in one pair of brackets is a class of its characters"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+fn label(name: str, tags: [str]) -> str {
+  "{name.trim().upper()}: {tags.join(", ")} ({tags.len()})"
+}
+
+test "calls and nested strings" {
+  expect_eq(label(" tea ", ["hot", "green"]), "TEA: hot, green (2)")
+  expect_eq("|{"ab".pad_end(4, ".")}|{"ab".contains("b")}|", "|ab..|true|")
+}

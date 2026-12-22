@@ -1,0 +1,6 @@
+kind = "accept"
+title = "empty matches are found wherever the pattern allows one, the end of the text included"
+rules = ["R-26.4-T1-11"]
+
+[expect]
+tests = "pass"

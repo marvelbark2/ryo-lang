@@ -1,0 +1,9 @@
+test "an acute accent" {
+  expect_eq("e\u{301}".upper(), "E\u{301}")
+  expect("e\u{301}".upper() != "\u{c9}")
+  expect_eq("\u{e9}".upper(), "\u{c9}")
+}
+
+test "the iota below" {
+  expect_eq("\u{3b1}\u{345}".upper(), "\u{391}\u{399}")
+}

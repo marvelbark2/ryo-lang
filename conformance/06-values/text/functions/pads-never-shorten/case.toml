@@ -1,0 +1,9 @@
+# A text that has the length asked for, or more, comes back as it was, by
+# the interim reading of SFI-152.
+kind = "accept"
+title = "the two pads leave a text alone that is long enough"
+rules = ["R-26.4-T1-7", "R-26.4-P1"]
+issues = ["SFI-152"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The left text comes first, and the empty text changes nothing.
+kind = "accept"
+title = "+ joins two texts"
+rules = ["R-6.7-3", "R-6.10-T1-6"]
+
+[expect]
+tests = "pass"

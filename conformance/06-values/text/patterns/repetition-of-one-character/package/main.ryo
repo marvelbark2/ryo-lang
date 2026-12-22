@@ -1,0 +1,15 @@
+test "a character, whatever its size" {
+  expect("abbb".matches(re"ab+"))
+  expect(!"abab".matches(re"ab+"))
+  expect("caféé".matches(re"café{2}"))
+  expect("😀😀😀".matches(re"😀+"))
+}
+
+test "a class" {
+  expect("xabba".matches(re"x[ab]{4}"))
+}
+
+test "a group" {
+  expect("abab".matches(re"(?:ab)+"))
+  expect(!"abb".matches(re"(?:ab)+"))
+}

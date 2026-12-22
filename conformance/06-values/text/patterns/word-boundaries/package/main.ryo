@@ -1,0 +1,24 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "whole words" {
+  expect_eq(starts("cat concat cats cat.", re"\bcat\b"), [0, 16])
+}
+
+test "beginnings and ends of words" {
+  expect_eq(starts("cat concat cats", re"\bcat"), [0, 11])
+  expect_eq(starts("cat concat cats", re"cat\b"), [0, 7])
+}
+
+test "inside words" {
+  expect_eq(starts("cat concat cats", re"\Bcat"), [7])
+  expect_eq(starts("cat concat cats", re"cat\B"), [11])
+}
+
+test "beside no word character" {
+  expect_eq(starts("a, b", re"\B"), [2])
+  expect_eq(starts("-a-", re"\B"), [0, 3])
+}
+
+test "the boundary itself is empty" {
+  expect_eq("it is".replace_all(re"\b", "|"), "|it| |is|")
+}

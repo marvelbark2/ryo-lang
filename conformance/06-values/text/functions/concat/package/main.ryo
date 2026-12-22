@@ -1,0 +1,20 @@
+test "two and more" {
+  expect_eq("ab" + "cd", "abcd")
+  expect_eq("cd" + "ab", "cdab")
+  expect_eq("a" + "é" + "€" + "😀", "aé€😀")
+}
+
+test "the empty text" {
+  expect_eq("" + "ab" + "", "ab")
+  expect_eq("" + "", "")
+}
+
+test "the lengths add up" {
+  expect_eq(("é€" + "😀").len(), 3)
+}
+
+test "in a loop" {
+  var line = ""
+  for word in ["a", "b", "c"] { line += word + ";" }
+  expect_eq(line, "a;b;c;")
+}

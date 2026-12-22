@@ -1,0 +1,15 @@
+test "no lower bound" {
+  expect('a{,5}'.matches(re"a{,5}"))
+  expect(!"aaa".matches(re"a{,5}"))
+}
+
+test "no number" {
+  expect('a{x}'.matches(re"a{x}"))
+  expect('a{1,x}'.matches(re"a{1,x}"))
+  expect('a{}'.matches(re"a{}"))
+}
+
+test "a brace alone" {
+  expect('a{'.matches(re"a{"))
+  expect('}'.matches(re"}"))
+}

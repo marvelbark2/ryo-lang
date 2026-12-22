@@ -1,0 +1,3 @@
+pub fn digits(data: bytes) -> str { data.hex() }
+
+pub fn unhex(text: str) -> bytes { from_hex(text) }

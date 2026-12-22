@@ -1,0 +1,6 @@
+kind = "accept"
+title = 'a class can have \d, \w, \s and their opposites as members'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

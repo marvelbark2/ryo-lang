@@ -1,0 +1,42 @@
+type Short = str(..3)
+type Longer = str(..5)
+
+fn width(code: Short) -> int { code.len() }
+
+fn by_argument(text: str) -> int { width(text) }
+
+fn by_let(text: str) -> int {
+  let code: Short = text
+  code.len()
+}
+
+fn by_assignment(text: str) -> int {
+  var code: Short = "ab"
+  code = text
+  code.len()
+}
+
+fn from_longer(name: Longer) -> int { width(name) }
+
+test "texts that fit" {
+  expect_eq(by_argument("é€😀"), 3)
+  expect_eq(by_let("é€😀"), 3)
+  expect_eq(by_assignment("é€😀"), 3)
+  expect_eq(from_longer("é€😀"), 3)
+}
+
+test "an argument" {
+  expect(by_argument("abcd") == 0, "not reached: the call faults")
+}
+
+test "a let with a type" {
+  expect(by_let("abcd") == 0, "not reached: the call faults")
+}
+
+test "a new value for a var" {
+  expect(by_assignment("abcd") == 0, "not reached: the call faults")
+}
+
+test "a text of a wider type" {
+  expect(from_longer("abcd") == 0, "not reached: the call faults")
+}

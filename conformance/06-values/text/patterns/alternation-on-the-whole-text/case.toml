@@ -1,0 +1,8 @@
+# The first alternative matches a part of the text. That is no reason to stop
+# there when the whole text is asked for.
+kind = "accept"
+title = "for the whole text any alternative that covers it will do"
+rules = ["R-6.7-5", "R-26.4-T1-10"]
+
+[expect]
+tests = "pass"

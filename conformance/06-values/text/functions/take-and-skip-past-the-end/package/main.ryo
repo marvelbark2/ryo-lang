@@ -1,0 +1,16 @@
+let greatest = 9223372036854775807
+
+test "take gives the whole text" {
+  expect_eq("é😀".take(3), "é😀")
+  expect_eq("é😀".take(greatest), "é😀")
+}
+
+test "skip gives the empty text" {
+  expect_eq("é😀".skip(3), "")
+  expect_eq("é😀".skip(greatest), "")
+}
+
+test "of the empty text" {
+  expect_eq("".take(1), "")
+  expect_eq("".skip(1), "")
+}

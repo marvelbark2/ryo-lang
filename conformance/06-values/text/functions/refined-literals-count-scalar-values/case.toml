@@ -1,0 +1,8 @@
+# A literal is measured when the program is checked. Bytes and UTF-16 units
+# would each make some of these too long.
+kind = "accept"
+title = "a literal meets the length of its type in characters"
+rules = ["R-5.5-T1-3", "R-5.5-T2-1", "R-6.7-1"]
+
+[expect]
+tests = "pass"

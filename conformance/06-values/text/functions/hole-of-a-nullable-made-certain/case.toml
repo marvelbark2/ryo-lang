@@ -1,0 +1,8 @@
+# Either a default stands in the hole, or a test before it has ruled null
+# out.
+kind = "accept"
+title = "a nullable text is fit for a hole once null is dealt with"
+rules = ["R-7.11-2", "R-5.12-1", "R-5.12-T1-1"]
+
+[expect]
+tests = "pass"

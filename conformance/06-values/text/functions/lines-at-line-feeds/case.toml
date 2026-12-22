@@ -1,0 +1,7 @@
+# A blank line counts, and white space at the ends of a line stays.
+kind = "accept"
+title = "lines gives the text between line feeds"
+rules = ["R-26.4-T1-6"]
+
+[expect]
+tests = "pass"

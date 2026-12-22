@@ -1,0 +1,7 @@
+# Neither argument has signs with a meaning of their own.
+kind = "accept"
+title = "both arguments of replace are plain text"
+rules = ["R-26.4-T1-7"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "anchors at the ends of a pattern for the whole text change nothing"
+rules = ["R-6.7-5", "R-26.4-T1-10"]
+
+[expect]
+tests = "pass"

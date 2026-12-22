@@ -1,0 +1,19 @@
+fn found(s: str, p: Regex) -> Match { s.find(p) ?? throw NotFound("match") }
+
+test "the text from start to end" {
+  let line = "né en 1987 à Köln"
+  let year = found(line, re"\d+")
+  expect_eq(year.start, 6)
+  expect_eq(year.end, 10)
+  expect_eq(line.slice(year.start, year.end), "1987")
+}
+
+test "a match that ends the text" {
+  expect_eq(found("Köln", re"ln").end, 4)
+}
+
+test "an empty match ends where it starts" {
+  let m = found("Köln", re"$")
+  expect_eq(m.start, 4)
+  expect_eq(m.end, 4)
+}

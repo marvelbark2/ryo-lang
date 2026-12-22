@@ -1,0 +1,11 @@
+test "no case" {
+  expect_eq("42% (ok), 日本 😀".lower(), "42% (ok), 日本 😀")
+  expect_eq("42% (".upper(), "42% (")
+  expect_eq("ªº".upper(), "ªº")
+}
+
+test "Roman numerals and circled letters" {
+  expect_eq("\u{2163}".lower(), "\u{2173}")
+  expect_eq("\u{2173}".upper(), "\u{2163}")
+  expect_eq("\u{24d0}".upper(), "\u{24b6}")
+}

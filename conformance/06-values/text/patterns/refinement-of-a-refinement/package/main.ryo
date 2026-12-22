@@ -1,0 +1,7 @@
+type Shelf = str(re"[A-Z]\d+")
+type Front = Shelf(re"B.*")
+
+pub fn checked(text: str) -> str {
+  let front: Front = text
+  front
+}

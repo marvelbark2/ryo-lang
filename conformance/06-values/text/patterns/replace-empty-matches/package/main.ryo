@@ -1,0 +1,8 @@
+test "at every place" {
+  expect_eq("abc".replace_all(re"x*", "-"), "-a-b-c-")
+  expect_eq("".replace_all(re"x*", "-"), "-")
+}
+
+test "at the beginning of each line" {
+  expect_eq("one\ntwo".replace_all(re"(?m)^", "> "), "> one\n> two")
+}

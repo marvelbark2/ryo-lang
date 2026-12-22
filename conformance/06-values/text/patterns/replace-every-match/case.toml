@@ -1,0 +1,6 @@
+kind = "accept"
+title = "replace_all replaces every match and keeps the rest of the text"
+rules = ["R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn caption(part: html) -> str { "see {part}" }

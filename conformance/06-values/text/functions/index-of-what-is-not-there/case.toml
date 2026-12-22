@@ -1,0 +1,7 @@
+# The result is a nullable int, so a default may follow.
+kind = "accept"
+title = "index_of gives null for a text that is not found"
+rules = ["R-26.4-T1-4", "R-5.12-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,4 @@
+test "as written" {
+  expect_eq("abc".replace_all(re"(b)", '\1.*[x]'), 'a\1.*[x]c')
+  expect_eq("abc".replace_all(re"b", "\\n"), 'a\nc')
+}

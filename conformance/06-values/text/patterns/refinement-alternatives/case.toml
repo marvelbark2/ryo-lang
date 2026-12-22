@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "a type with a pattern takes any text that some alternative covers whole"
+rules = ["R-5.5-T1-4", "R-6.7-5"]
+
+[vectors]
+subject = "checked"
+
+[[vector]]
+name = "the first alternative"
+input = { text = "px" }
+returns = { json = '"px"' }
+
+[[vector]]
+name = "a longer one that begins like the first"
+input = { text = "pxt" }
+returns = { json = '"pxt"' }
+
+[[vector]]
+name = "the last one"
+input = { text = "em" }
+returns = { json = '"em"' }
+
+[[vector]]
+name = "one after another"
+input = { text = "pxem" }
+faults = "refinement"
+
+[[vector]]
+name = "the last one and more"
+input = { text = "ems" }
+faults = "refinement"

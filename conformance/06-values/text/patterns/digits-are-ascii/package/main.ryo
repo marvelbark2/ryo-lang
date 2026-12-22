@@ -1,0 +1,9 @@
+let classes = [
+  { name: "d", pattern: re"\d" },
+  { name: "D", pattern: re"\D" },
+  { name: "Nd", pattern: re"\p{Nd}" },
+]
+
+pub fn seen_as(c: str) -> [str] {
+  classes.filter { c.matches(it.pattern) }.map { it.name }
+}

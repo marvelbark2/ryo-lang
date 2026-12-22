@@ -1,0 +1,8 @@
+# Any expression will do whose type is fit for a hole, strings of its own
+# included.
+kind = "accept"
+title = "the functions of text may be called in a hole"
+rules = ["R-7.11-1", "R-7.11-2", "R-26.4-T1-2", "R-26.4-T1-7"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,11 @@
+let forms = [
+  { name: '{0}', pattern: re"a{0}" },
+  { name: '{0,1}', pattern: re"a{0,1}" },
+  { name: '{2}', pattern: re"a{2}" },
+  { name: '{2,}', pattern: re"a{2,}" },
+  { name: '{2,3}', pattern: re"a{2,3}" },
+]
+
+pub fn counts(s: str) -> str {
+  forms.filter { s.matches(it.pattern) }.map { it.name }.join(" ")
+}

@@ -1,0 +1,1 @@
+pub fn for_urls(data: bytes) -> str { data.base64(url_safe: true) }

@@ -1,0 +1,10 @@
+# A range counts bytes, so it may end inside a character. What it holds is
+# then no text.
+kind = "accept"
+title = "a range that cuts a character has no text"
+rules = ["R-7.6-6", "R-26.6-T1-2"]
+
+[expect.tests]
+"between the characters" = "pass"
+"inside the first" = { throws = "Invalid" }
+"inside the second" = { throws = "Invalid" }

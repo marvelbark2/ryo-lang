@@ -1,0 +1,3 @@
+pub fn there_and_back(line: str) -> str { line.bytes().text() }
+
+pub fn unchanged(data: bytes) -> bool { data.text().bytes() == data }

@@ -1,0 +1,11 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "a boundary inside a word" {
+  expect_eq(starts("café", re"caf\b"), [0])
+  expect_eq(starts("über", re"\bber"), [1])
+}
+
+test "none beside a word" {
+  expect(starts("é", re"\b").is_empty())
+  expect(starts("a é b", re"\bé").is_empty())
+}

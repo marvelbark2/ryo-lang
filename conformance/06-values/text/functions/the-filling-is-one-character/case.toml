@@ -1,0 +1,13 @@
+# An empty filling and one of several scalar values, a letter with its mark
+# among them, are the fault `refinement` by the interim reading of SFI-135.
+kind = "accept"
+title = "the two pads fill with exactly one character"
+rules = ["R-26.4-T1-7", "R-9.3-T1-4"]
+issues = ["SFI-135"]
+
+[expect.tests]
+"one character of four bytes" = "pass"
+"nothing in front" = { fault = "refinement" }
+"nothing behind" = { fault = "refinement" }
+"two characters" = { fault = "refinement" }
+"a letter and its mark" = { fault = "refinement" }

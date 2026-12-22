@@ -1,0 +1,10 @@
+# Capitals come before small letters, accented letters after all of ASCII,
+# and digits are not read as numbers. The four words of the second test
+# would stand in another order where accents are compared from the end of a
+# word, as Canadian French does.
+kind = "accept"
+title = "texts sort by scalar value and not as a dictionary does"
+rules = ["R-6.7-2"]
+
+[expect]
+tests = "pass"

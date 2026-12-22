@@ -1,0 +1,6 @@
+kind = "accept"
+title = 'between \Q and \E every character is itself'
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

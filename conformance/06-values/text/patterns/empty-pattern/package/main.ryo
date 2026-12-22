@@ -1,0 +1,10 @@
+test "the whole text" {
+  expect("".matches(re""))
+  expect(!"a".matches(re""))
+  expect("".matches(re"()"))
+}
+
+test "within a text" {
+  expect_eq("ab".find(re"")?.text, "")
+  expect_eq("ab".find(re"")?.start, 0)
+}

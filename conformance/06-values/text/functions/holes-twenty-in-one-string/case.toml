@@ -1,0 +1,7 @@
+# The result is far longer than the text between the holes.
+kind = "accept"
+title = "a string may have many holes"
+rules = ["R-7.11-1"]
+
+[expect]
+tests = "pass"

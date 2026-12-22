@@ -1,0 +1,10 @@
+# The search begins at the start of the text and goes on behind the part
+# just replaced. Of two places that share a character only the first is
+# changed, by the interim reading of SFI-149.
+kind = "accept"
+title = "replace changes the part wherever it stands"
+rules = ["R-26.4-T1-7"]
+issues = ["SFI-149"]
+
+[expect]
+tests = "pass"

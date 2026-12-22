@@ -1,0 +1,13 @@
+# A number of copies or a length below zero is the fault `refinement` by the
+# interim reading of SFI-133, whatever the text is.
+kind = "accept"
+title = "repeat and the two pads refuse a count below zero"
+rules = ["R-26.4-T1-7", "R-9.3-T1-4"]
+issues = ["SFI-133"]
+
+[expect.tests]
+"a count of zero" = "pass"
+"repeat" = { fault = "refinement" }
+"repeat of the empty text" = { fault = "refinement" }
+"pad_start" = { fault = "refinement" }
+"pad_end" = { fault = "refinement" }

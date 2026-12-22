@@ -1,0 +1,7 @@
+pub fn closed(data: bytes) -> bytes { data[1..3] }
+
+pub fn half_open(data: bytes) -> bytes { data[0..<4] }
+
+pub fn empty_beyond(data: bytes) -> bytes { data[4..<4] }
+
+pub fn empty_beyond_closed(data: bytes) -> bytes { data[4..3] }

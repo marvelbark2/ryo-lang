@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the flag s lets a dot stand for a line feed too"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

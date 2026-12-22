@@ -1,0 +1,8 @@
+# A few characters are a capital and a small letter in one. They have a form
+# all small and a form all capital.
+kind = "accept"
+title = "a title-case letter goes either way"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+test "names beside numbers" {
+  expect_eq(
+    "2024-05-17".replace_all(re"(?P<year>\d{4})-(?P<month>\d\d)-(\d\d)", "$3.$2.$1"),
+    "17.05.2024",
+  )
+}

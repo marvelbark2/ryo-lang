@@ -1,0 +1,25 @@
+type Long = str(3..)
+type Short = str(..2)
+type Below = str(0..<3)
+
+fn long(text: str) -> Long { text }
+fn short(text: str) -> Short { text }
+fn below(text: str) -> Below { text }
+
+test "within" {
+  expect_eq(long("abc") + long("abcdef"), "abcabcdef")
+  expect_eq(short("") + short("éé"), "éé")
+  expect_eq(below("") + below("éé"), "éé")
+}
+
+test "under the lower bound" {
+  expect(long("éé").is_empty(), "not reached: the result faults")
+}
+
+test "over the upper bound" {
+  expect(short("abc").is_empty(), "not reached: the result faults")
+}
+
+test "at the excluded bound" {
+  expect(below("abc").is_empty(), "not reached: the result faults")
+}

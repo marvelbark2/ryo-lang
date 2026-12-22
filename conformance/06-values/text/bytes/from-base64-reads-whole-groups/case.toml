@@ -1,0 +1,33 @@
+# Four characters make three bytes. None here is one of the two in which the
+# alphabet for URLs differs.
+kind = "vectors"
+title = "from_base64 makes three bytes of four characters"
+rules = ["R-26.6-T1-4"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "one group"
+input = { text = "Zm9v" }
+returns = { hex = "666f6f" }
+
+[[vector]]
+name = "two groups"
+input = { text = "Zm9vYmFy" }
+returns = { hex = "666f6f626172" }
+
+[[vector]]
+name = "zeros"
+input = { text = "AAAA" }
+returns = { hex = "000000" }
+
+[[vector]]
+name = "bytes that are no text"
+input = { text = "AP8A" }
+returns = { hex = "00ff00" }

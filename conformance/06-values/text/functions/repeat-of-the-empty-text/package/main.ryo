@@ -1,0 +1,3 @@
+test "the greatest count" {
+  expect_eq("".repeat(9223372036854775807), "")
+}

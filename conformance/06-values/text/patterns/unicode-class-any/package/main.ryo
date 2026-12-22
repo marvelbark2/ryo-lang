@@ -1,0 +1,15 @@
+fn texts(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "all characters" {
+  expect("é1\nλ".matches(re"\p{Any}{4}"))
+  expect(texts("é1\nλ", re"\P{Any}").is_empty())
+}
+
+test "turned round" {
+  expect_eq(texts("é1λ-", re"\p{^Greek}"), ["é", "1", "-"])
+  expect_eq(texts("é1λ-", re"\p{^L}"), ["1", "-"])
+}
+
+test "turned round twice" {
+  expect_eq(texts("é1λ-", re"\P{^Greek}"), ["λ"])
+}

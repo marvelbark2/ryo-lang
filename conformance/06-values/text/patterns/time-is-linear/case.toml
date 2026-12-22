@@ -1,0 +1,8 @@
+# For most of these texts, the number of ways to try grows exponentially
+# with the length: a matcher that takes them in turn does not finish.
+kind = "accept"
+title = "nested and overlapping repetitions do not multiply the work"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

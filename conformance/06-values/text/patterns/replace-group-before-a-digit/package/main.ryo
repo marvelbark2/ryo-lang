@@ -1,0 +1,8 @@
+test "ten groups" {
+  expect_eq("abcdefghij".replace_all(re"(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)", "$10"), "a0")
+  expect_eq("abcdefghij".replace_all(re"(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)", "$9$10"), "ia0")
+}
+
+test "one group" {
+  expect_eq("5 kg".replace_all(re"(\d+) kg", "$1000 g"), "5000 g")
+}

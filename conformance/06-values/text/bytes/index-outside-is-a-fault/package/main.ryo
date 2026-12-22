@@ -1,0 +1,7 @@
+pub fn head(data: bytes) -> int { data[0] }
+
+pub fn at_len(data: bytes) -> int { data[data.len()] }
+
+pub fn below_zero(data: bytes) -> int { data[-1] }
+
+pub fn far_out(data: bytes) -> int { data[9223372036854775807] }

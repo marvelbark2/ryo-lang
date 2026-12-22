@@ -1,0 +1,7 @@
+# In small letters, as the words are written in a program.
+kind = "accept"
+title = "a bool in a hole is true or false"
+rules = ["R-7.11-1", "R-7.11-2", "R-24.2-T1-1"]
+
+[expect]
+tests = "pass"

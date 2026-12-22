@@ -1,0 +1,6 @@
+kind = "accept"
+title = "flags written before the colon of a group hold for that group, which has no number"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

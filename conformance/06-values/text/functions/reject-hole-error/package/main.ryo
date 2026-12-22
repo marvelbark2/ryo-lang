@@ -1,0 +1,1 @@
+fn reason(e: Error) -> str { "failed: {e}" }

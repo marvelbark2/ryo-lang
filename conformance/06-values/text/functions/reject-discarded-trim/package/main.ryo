@@ -1,0 +1,4 @@
+fn cleaned(text: str) -> str {
+  text.trim()
+  text
+}

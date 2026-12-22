@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what is put in is neither searched again nor read for groups"
+rules = ["R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

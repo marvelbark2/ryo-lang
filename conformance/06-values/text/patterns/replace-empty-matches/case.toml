@@ -1,0 +1,6 @@
+kind = "accept"
+title = "replace_all replaces empty matches too"
+rules = ["R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,14 @@
+test "spaces and other characters" {
+  expect_eq("7".pad_end(3), "7  ")
+  expect_eq("1.5".pad_end(5, "0"), "1.500")
+  expect_eq("".pad_end(2, "-"), "--")
+}
+
+test "wide characters" {
+  expect_eq("é€😀".pad_end(5, "·"), "é€😀··")
+  expect_eq("ab".pad_end(4, "😀"), "ab😀😀")
+}
+
+test "as long as asked for already" {
+  expect_eq("é€😀".pad_end(3, "0"), "é€😀")
+}

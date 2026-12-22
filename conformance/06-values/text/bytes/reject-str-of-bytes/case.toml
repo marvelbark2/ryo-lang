@@ -1,0 +1,7 @@
+# Bytes have no text form. `text` reads them as UTF-8.
+kind = "reject"
+title = "str() of bytes is a compile error"
+rules = ["R-5.13-T2-4"]
+
+[expect]
+rejected_by = ["R-5.13-T2-4"]

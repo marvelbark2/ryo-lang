@@ -1,0 +1,1 @@
+pub fn encoded(data: bytes) -> str { data.base64() }

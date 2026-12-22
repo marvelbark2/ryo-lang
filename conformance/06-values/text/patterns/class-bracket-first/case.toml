@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a ] that is first in a class is a member of it"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

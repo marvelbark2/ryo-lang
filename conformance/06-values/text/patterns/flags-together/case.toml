@@ -1,0 +1,6 @@
+kind = "accept"
+title = "one pair of brackets can set several flags and clear others"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

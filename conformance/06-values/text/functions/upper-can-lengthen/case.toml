@@ -1,0 +1,48 @@
+# Some small letters have no single capital: the mapping of the whole text
+# puts two or three characters in their place.
+kind = "vectors"
+title = "upper may give more characters than it was given"
+rules = ["R-26.4-T1-3"]
+
+[vectors]
+subject = "capitals"
+
+[[vector]]
+name = "sharp s"
+input = { text = "ß" }
+returns = { json = '"SS"' }
+
+[[vector]]
+name = "sharp s in a word"
+input = { text = "Straße" }
+returns = { json = '"STRASSE"' }
+
+[[vector]]
+name = "the ligature fi"
+input = { text = "ﬁn" }
+returns = { json = '"FIN"' }
+
+[[vector]]
+name = "the ligature ffi"
+input = { text = "ﬃ" }
+returns = { json = '"FFI"' }
+
+[[vector]]
+name = "n after an apostrophe"
+input = { text = "ŉ" }
+returns = { json = "\"\u02BCN\"" }
+
+[[vector]]
+name = "iota with diaeresis and tonos"
+input = { text = "ΐ" }
+returns = { json = "\"\u0399\u0308\u0301\"" }
+
+[[vector]]
+name = "alpha with iota below"
+input = { text = "ᾳ" }
+returns = { json = '"ΑΙ"' }
+
+[[vector]]
+name = "the Armenian ligature ech yiwn"
+input = { text = "և" }
+returns = { json = '"ԵՒ"' }

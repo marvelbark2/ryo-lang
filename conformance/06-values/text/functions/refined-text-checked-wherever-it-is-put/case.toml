@@ -1,0 +1,13 @@
+# An argument, a binding with a type, a new value for a variable, and a text
+# that has passed the check of a wider type: each is measured on arrival.
+# The other cases look at results.
+kind = "accept"
+title = "a text is measured by every place of a refined type"
+rules = ["R-5.5-T2-3", "R-5.11-T1-7", "R-7.4-4", "R-9.3-T1-4"]
+
+[expect.tests]
+"texts that fit" = "pass"
+"an argument" = { fault = "refinement" }
+"a let with a type" = { fault = "refinement" }
+"a new value for a var" = { fault = "refinement" }
+"a text of a wider type" = { fault = "refinement" }

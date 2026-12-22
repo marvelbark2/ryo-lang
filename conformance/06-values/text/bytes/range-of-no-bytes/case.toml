@@ -1,0 +1,53 @@
+# A range may be empty at any position up to the length. With two dots that
+# takes an upper end one below the lower one, which is -1 at the start.
+kind = "vectors"
+title = "an empty range within the bytes gives no bytes"
+rules = ["R-7.6-6", "R-7.6-4"]
+
+[[vector]]
+name = "before the first byte"
+call = "at_start"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "before the first byte, two dots"
+call = "at_start_closed"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "between two bytes"
+call = "inside"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "between two bytes, two dots"
+call = "inside_closed"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "behind the last byte"
+call = "at_end"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "behind the last byte, two dots"
+call = "at_end_closed"
+input = { hex = "010203" }
+returns = { hex = "" }
+
+[[vector]]
+name = "of no bytes"
+call = "at_start"
+input = { hex = "" }
+returns = { hex = "" }
+
+[[vector]]
+name = "of no bytes, two dots"
+call = "at_start_closed"
+input = { hex = "" }
+returns = { hex = "" }

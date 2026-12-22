@@ -1,0 +1,1 @@
+pub fn kept(s: str) -> str { s.find_all(re"[0-9a-fx]").map { it.text }.join("") }

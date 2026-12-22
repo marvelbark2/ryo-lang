@@ -1,0 +1,11 @@
+fn texts(s: str, p: Regex) -> [str] { s.find_all(p).map { it.text } }
+
+test "one letter and a name" {
+  expect_eq(texts("é1λ-", re"\PL"), ["1", "-"])
+  expect_eq(texts("é1λ-", re"\P{Greek}"), ["é", "1", "-"])
+}
+
+test "no character of a text is a surrogate" {
+  expect(texts("é1", re"\p{Cs}").is_empty())
+  expect_eq(texts("é1", re"\P{Cs}"), ["é", "1"])
+}

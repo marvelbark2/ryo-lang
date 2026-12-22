@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an empty pattern matches empty text"
+rules = ["R-6.7-4", "R-6.7-5"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,27 @@
+let name = "release notes"
+
+test "a part" {
+  expect(name.contains("ease"))
+  expect(name.contains(" "))
+  expect(!name.contains("lesser"))
+}
+
+test "the two ends" {
+  expect(name.starts_with("rel"))
+  expect(!name.starts_with("elease"))
+  expect(name.ends_with("notes"))
+  expect(!name.ends_with("note"))
+}
+
+test "the whole" {
+  expect(name.contains("release notes"))
+  expect(name.starts_with("release notes"))
+  expect(name.ends_with("release notes"))
+}
+
+test "more than there is" {
+  expect(!name.contains("release notes 2"))
+  expect(!name.starts_with("release notes 2"))
+  expect(!name.ends_with("the release notes"))
+  expect(!"".contains("a"))
+}

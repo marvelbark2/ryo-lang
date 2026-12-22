@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the flag U makes repetitions lazy, and those with ? greedy"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

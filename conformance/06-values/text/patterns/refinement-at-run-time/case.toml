@@ -1,0 +1,11 @@
+kind = "accept"
+title = "text that does not match whole is the fault refinement where it becomes the refined type"
+rules = ["R-5.5-T1-4", "R-5.5-T2-3", "R-6.7-5", "R-9.3-T1-4"]
+
+[expect.tests]
+"the whole text matches" = "pass"
+"no part matches" = { fault = "refinement" }
+"the beginning matches" = { fault = "refinement" }
+"the end matches" = { fault = "refinement" }
+"a line feed behind a match" = { fault = "refinement" }
+"empty text" = { fault = "refinement" }

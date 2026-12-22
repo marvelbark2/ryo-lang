@@ -1,0 +1,41 @@
+# Unlike take and skip of a text, a range is not brought back to the end,
+# not even when it would be empty there.
+kind = "vectors"
+title = "a range that reaches past the last byte is an index fault"
+rules = ["R-7.6-6", "R-7.6-4", "R-9.3-T1-3"]
+
+[[vector]]
+name = "two dots, long enough"
+call = "closed"
+input = { hex = "00010203" }
+returns = { hex = "010203" }
+
+[[vector]]
+name = "two dots, one byte short"
+call = "closed"
+input = { hex = "000102" }
+faults = "index"
+
+[[vector]]
+name = "excluded end, long enough"
+call = "half_open"
+input = { hex = "00010203" }
+returns = { hex = "00010203" }
+
+[[vector]]
+name = "excluded end, one byte short"
+call = "half_open"
+input = { hex = "000102" }
+faults = "index"
+
+[[vector]]
+name = "empty, one past the length"
+call = "empty_beyond"
+input = { hex = "000102" }
+faults = "index"
+
+[[vector]]
+name = "empty, one past the length, two dots"
+call = "empty_beyond_closed"
+input = { hex = "000102" }
+faults = "index"

@@ -1,0 +1,7 @@
+# `get` reads the number, which would be fine.
+kind = "reject"
+title = "an atom in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

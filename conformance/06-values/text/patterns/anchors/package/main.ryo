@@ -1,0 +1,17 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "the beginning" {
+  expect_eq(starts("aba", re"^a"), [0])
+  expect(starts("ba", re"^a").is_empty())
+  expect(starts("b\na", re"^a").is_empty())
+}
+
+test "the end" {
+  expect_eq(starts("aba", re"a$"), [2])
+  expect(starts("a\nb", re"a$").is_empty())
+}
+
+test "a line feed at the end is part of the text" {
+  expect(starts("a\n", re"a$").is_empty())
+  expect_eq(starts("a\n", re"\n$"), [1])
+}

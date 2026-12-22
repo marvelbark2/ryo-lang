@@ -1,0 +1,17 @@
+test "longer than asked for" {
+  expect_eq("release".pad_start(3), "release")
+  expect_eq("release".pad_end(3), "release")
+  expect_eq("é€😀".pad_start(2, "0"), "é€😀")
+  expect_eq("é€😀".pad_end(2, "0"), "é€😀")
+}
+
+test "exactly as long" {
+  expect_eq("release".pad_start(7, "0"), "release")
+  expect_eq("release".pad_end(7, "0"), "release")
+}
+
+test "a length of zero" {
+  expect_eq("ab".pad_start(0), "ab")
+  expect_eq("ab".pad_end(0), "ab")
+  expect_eq("".pad_start(0) + "".pad_end(0), "")
+}

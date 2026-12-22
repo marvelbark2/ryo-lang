@@ -1,0 +1,41 @@
+kind = "vectors"
+title = 'the name of a script in \p{…} stands for the characters of that script'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "script_of"
+
+[[vector]]
+name = "Latin"
+input = { text = "é" }
+returns = { json = '["Latin"]' }
+
+[[vector]]
+name = "Greek"
+input = { text = "λ" }
+returns = { json = '["Greek"]' }
+
+[[vector]]
+name = "Cyrillic"
+input = { text = "ж" }
+returns = { json = '["Cyrillic"]' }
+
+[[vector]]
+name = "Hebrew"
+input = { text = "ש" }
+returns = { json = '["Hebrew"]' }
+
+[[vector]]
+name = "Han"
+input = { text = "漢" }
+returns = { json = '["Han"]' }
+
+[[vector]]
+name = "Hiragana"
+input = { text = "ひ" }
+returns = { json = '["Hiragana"]' }
+
+[[vector]]
+name = "a digit belongs to none of them"
+input = { text = "1" }
+returns = { json = '[]' }

@@ -1,0 +1,7 @@
+# Nothing is put between two holes, nor before the first or after the last.
+kind = "accept"
+title = "holes of every type stand next to each other"
+rules = ["R-7.11-1", "R-7.11-2"]
+
+[expect]
+tests = "pass"

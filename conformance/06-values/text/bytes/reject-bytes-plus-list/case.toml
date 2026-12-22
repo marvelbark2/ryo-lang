@@ -1,0 +1,7 @@
+# A list of ints is not bytes, whatever its numbers are.
+kind = "reject"
+title = "+ of bytes and a list is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

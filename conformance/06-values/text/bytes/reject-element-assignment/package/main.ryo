@@ -1,0 +1,5 @@
+fn unmarked(data: bytes) -> bytes {
+  var copy = data
+  copy[0] = 0
+  copy
+}

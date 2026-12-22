@@ -1,0 +1,5 @@
+pub fn closed(data: bytes) -> bytes { data[0..9223372036854775807] }
+
+pub fn half_open(data: bytes) -> bytes { data[0..<9223372036854775807] }
+
+pub fn only_the_end(data: bytes) -> bytes { data[9223372036854775807..9223372036854775807] }

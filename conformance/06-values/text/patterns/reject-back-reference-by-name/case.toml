@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a back-reference by name, as Python writes it"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

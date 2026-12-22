@@ -1,0 +1,3 @@
+type Code = str(1..<4)
+
+fn code() -> Code { "abcd" }

@@ -1,0 +1,4 @@
+test "inside and outside" {
+  expect("aBc".matches(re"(a(?i)b)c"))
+  expect(!"aBC".matches(re"(a(?i)b)c"))
+}

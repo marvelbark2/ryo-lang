@@ -1,0 +1,7 @@
+# The call is missing: what the function yields would be fine.
+kind = "reject"
+title = "a function in a hole is a compile error"
+rules = ["R-7.11-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

@@ -1,0 +1,10 @@
+test "names beside numbers" {
+  expect_eq(
+    "2024-05-17".replace_all(re"(?<year>\d{4})-(?<month>\d\d)-(\d\d)", "$3.$2.$1"),
+    "17.05.2024",
+  )
+}
+
+test "both spellings in one pattern" {
+  expect_eq("a1 b2".replace_all(re"(?<letter>[a-z])(?P<digit>\d)", "$2$1"), "1a 2b")
+}

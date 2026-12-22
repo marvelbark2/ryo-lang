@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a repetition behind a quoted run repeats its last character"
+rules = ["R-6.7-4"]
+
+[expect]
+tests = "pass"

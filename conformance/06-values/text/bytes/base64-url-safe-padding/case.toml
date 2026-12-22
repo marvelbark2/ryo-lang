@@ -1,0 +1,29 @@
+# In the alphabet for URLs a last group of one or two bytes is filled up
+# with = to four characters, by the interim reading of SFI-143.
+kind = "vectors"
+title = "base64 for URLs fills its last group up"
+rules = ["R-26.6-T1-3"]
+issues = ["SFI-143"]
+
+[vectors]
+subject = "for_urls"
+
+[[vector]]
+name = "one byte"
+input = { hex = "fb" }
+returns = { json = '"-w=="' }
+
+[[vector]]
+name = "two bytes"
+input = { hex = "ffff" }
+returns = { json = '"__8="' }
+
+[[vector]]
+name = "four bytes"
+input = { hex = "fbffbffb" }
+returns = { json = '"-_-_-w=="' }
+
+[[vector]]
+name = "five bytes"
+input = { hex = "fbffbfffff" }
+returns = { json = '"-_-___8="' }

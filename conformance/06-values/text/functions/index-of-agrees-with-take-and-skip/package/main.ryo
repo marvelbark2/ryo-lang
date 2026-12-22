@@ -1,0 +1,21 @@
+fn before(line: str, mark: str) -> str {
+  let at = line.index_of(mark)
+  if at == null { return line }
+  line.take(at)
+}
+
+fn after(line: str, mark: str) -> str {
+  let at = line.index_of(mark)
+  if at == null { return "" }
+  line.skip(at + mark.len())
+}
+
+test "a mark between wide characters" {
+  expect_eq(before("größe 😀 → 5 €", " → "), "größe 😀")
+  expect_eq(after("größe 😀 → 5 €", " → "), "5 €")
+}
+
+test "no mark" {
+  expect_eq(before("größe", " → "), "größe")
+  expect_eq(after("größe", " → "), "")
+}

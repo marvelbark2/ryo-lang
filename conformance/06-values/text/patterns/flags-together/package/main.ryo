@@ -1,0 +1,9 @@
+test "two set" {
+  expect("A\nB".matches(re"(?is)a.b"))
+  expect("A\nB".matches(re"(?i)(?s)a.b"))
+}
+
+test "one set, one cleared" {
+  expect("A\nb\nC".matches(re"(?is)a.(?s-i)b.(?i)c"))
+  expect(!"A\nB\nC".matches(re"(?is)a.(?s-i)b.(?i)c"))
+}

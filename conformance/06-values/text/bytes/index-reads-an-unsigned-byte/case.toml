@@ -1,0 +1,34 @@
+# A byte with its highest bit set is above 127, not below zero.
+kind = "vectors"
+title = "a byte is read by its index as a number without a sign"
+rules = ["R-7.6-6", "R-26.6-T1-1"]
+
+[[vector]]
+name = "the least byte"
+call = "head"
+input = { hex = "00ff" }
+returns = { json = "0" }
+
+[[vector]]
+name = "the greatest byte"
+call = "tail"
+input = { hex = "00ff" }
+returns = { json = "255" }
+
+[[vector]]
+name = "0x7f"
+call = "head"
+input = { hex = "7f80" }
+returns = { json = "127" }
+
+[[vector]]
+name = "0x80"
+call = "tail"
+input = { hex = "7f80" }
+returns = { json = "128" }
+
+[[vector]]
+name = "one byte is the first and the last"
+call = "tail"
+input = { hex = "2a" }
+returns = { json = "42" }

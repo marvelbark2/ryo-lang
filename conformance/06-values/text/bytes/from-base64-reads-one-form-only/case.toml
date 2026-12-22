@@ -1,0 +1,60 @@
+# The alphabet for URLs, a last group that is not filled up, and anything
+# between or behind the groups are refused, by the interim reading of
+# SFI-143.
+kind = "vectors"
+title = "from_base64 accepts no variant of base 64"
+rules = ["R-26.6-T1-4"]
+issues = ["SFI-143"]
+
+[vectors]
+subject = "decoded"
+
+[[vector]]
+name = "the alphabet for URLs"
+input = { text = "-_-_" }
+throws = "Invalid"
+
+[[vector]]
+name = "two characters and no filling"
+input = { text = "Zg" }
+throws = "Invalid"
+
+[[vector]]
+name = "three characters and no filling"
+input = { text = "Zm8" }
+throws = "Invalid"
+
+[[vector]]
+name = "half the filling"
+input = { text = "Zg=" }
+throws = "Invalid"
+
+[[vector]]
+name = "too much filling"
+input = { text = "Zg===" }
+throws = "Invalid"
+
+[[vector]]
+name = "filling alone"
+input = { text = "====" }
+throws = "Invalid"
+
+[[vector]]
+name = "filling after a whole group"
+input = { text = "Zm9v====" }
+throws = "Invalid"
+
+[[vector]]
+name = "two texts in a row"
+input = { text = "Zg==Zg==" }
+throws = "Invalid"
+
+[[vector]]
+name = "a line end behind"
+input = { text = "Zm9v\n" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space between groups"
+input = { text = "Zm9v Zm9v" }
+throws = "Invalid"

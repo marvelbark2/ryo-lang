@@ -1,0 +1,41 @@
+kind = "vectors"
+title = "matches asks for the whole text, find for some part of it"
+rules = ["R-6.7-5", "R-26.4-T1-10", "R-26.4-T1-11"]
+
+[vectors]
+subject = "seen"
+
+[[vector]]
+name = "the whole text"
+input = { text = "2024" }
+returns = { json = '["matches","find"]' }
+
+[[vector]]
+name = "the beginning"
+input = { text = "2024-05" }
+returns = { json = '["find"]' }
+
+[[vector]]
+name = "the end"
+input = { text = "in 2024" }
+returns = { json = '["find"]' }
+
+[[vector]]
+name = "the middle"
+input = { text = "(2024)" }
+returns = { json = '["find"]' }
+
+[[vector]]
+name = "a line feed behind it"
+input = { text = "2024\n" }
+returns = { json = '["find"]' }
+
+[[vector]]
+name = "nowhere"
+input = { text = "a year" }
+returns = { json = '[]' }
+
+[[vector]]
+name = "no text"
+input = { text = "" }
+returns = { json = '[]' }

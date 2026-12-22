@@ -1,0 +1,16 @@
+fn starts(s: str, p: Regex) -> [int] { s.find_all(p).map { it.start } }
+
+test "in order" {
+  expect_eq("a1 b22 c333".find_all(re"\d+").map { it.text }, ["1", "22", "333"])
+  expect_eq(starts("a1 b22 c333", re"\d+"), [1, 4, 8])
+}
+
+test "side by side, not one over another" {
+  expect_eq(starts("aaaaa", re"aa"), [0, 2])
+  expect_eq(starts("abababa", re"aba"), [0, 4])
+}
+
+test "none" {
+  expect("abc".find_all(re"\d").is_empty())
+  expect("".find_all(re"\d").is_empty())
+}

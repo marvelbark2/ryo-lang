@@ -1,0 +1,9 @@
+test "apart from each other" {
+  expect_eq("10-12-2026".index_of("-"), 2)
+  expect_eq("é😀é😀".index_of("😀"), 1)
+  expect_eq("abcabc".index_of("abc"), 0)
+}
+
+test "sharing a character" {
+  expect_eq("xaaa".index_of("aa"), 1)
+}

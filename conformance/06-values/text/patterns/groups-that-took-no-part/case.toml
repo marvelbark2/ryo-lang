@@ -1,0 +1,8 @@
+# The last item of the list is looked at, so nothing here depends on what
+# the first one is.
+kind = "accept"
+title = "a group the match did not use is null, one that matched nothing is empty text"
+rules = ["R-26.4-T1-11"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,14 @@
+fn found(s: str, p: Regex) -> str { s.find(p)?.text ?? "no match" }
+
+test "each form" {
+  expect_eq(found("aaaa", re"a*?"), "")
+  expect_eq(found("aaaa", re"a+?"), "a")
+  expect_eq(found("aaaa", re"a??"), "")
+  expect_eq(found("aaaa", re"a{2,3}?"), "aa")
+  expect_eq(found("aaaa", re"a{2,}?"), "aa")
+  expect_eq(found("aaaa", re"a{3}?"), "aaa")
+}
+
+test "up to the first end that fits" {
+  expect_eq(found("<b>x</b>", re"<.+?>"), "<b>")
+}

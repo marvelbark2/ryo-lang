@@ -1,0 +1,8 @@
+# A cut may fall between a letter and its mark or inside a joined emoji. No
+# part is lost and none is added.
+kind = "accept"
+title = "take and skip cut between any two scalar values"
+rules = ["R-26.4-T1-5", "R-6.7-1"]
+
+[expect]
+tests = "pass"

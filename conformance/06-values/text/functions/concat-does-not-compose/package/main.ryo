@@ -1,0 +1,16 @@
+test "a letter and a mark" {
+  let joined = "e" + "\u{301}"
+  expect_eq(joined.len(), 2)
+  expect_eq(joined, "e\u{301}")
+  expect(joined != "\u{e9}")
+}
+
+test "two halves of a flag" {
+  expect_eq(("\u{1f1eb}" + "\u{1f1f7}").len(), 2)
+}
+
+test "side by side in a string" {
+  let mark = "\u{301}"
+  expect_eq("{"e"}{mark}", "e" + mark)
+  expect_eq("{"e"}{mark}".len(), 2)
+}

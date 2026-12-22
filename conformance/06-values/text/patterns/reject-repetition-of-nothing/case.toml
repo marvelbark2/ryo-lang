@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a repetition with nothing before it"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

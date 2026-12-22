@@ -1,0 +1,10 @@
+# An element of a list can be replaced in this way. By the interim reading
+# of SFI-156 a byte cannot; `+` puts new bytes together from ranges of the
+# old.
+kind = "reject"
+title = "an assignment to one byte of bytes is a compile error"
+rules = ["R-7.4-2"]
+issues = ["SFI-156"]
+
+[expect]
+rejected_by = ["R-7.4-2"]

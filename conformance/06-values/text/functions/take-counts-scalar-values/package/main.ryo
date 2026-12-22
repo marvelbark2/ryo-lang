@@ -1,0 +1,10 @@
+let mixed = "aé€😀z"
+
+test "from none to all" {
+  expect_eq(mixed.take(0), "")
+  expect_eq(mixed.take(1), "a")
+  expect_eq(mixed.take(2), "aé")
+  expect_eq(mixed.take(3), "aé€")
+  expect_eq(mixed.take(4), "aé€😀")
+  expect_eq(mixed.take(5), "aé€😀z")
+}

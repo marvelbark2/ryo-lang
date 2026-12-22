@@ -1,0 +1,14 @@
+test "each is matched as itself" {
+  expect("3.14".matches(re"3\.14"))
+  expect("2*3+4?".matches(re"2\*3\+4\?"))
+  expect("f(x)[0]".matches(re"f\(x\)\[0\]"))
+  expect('{2}|{3}'.matches(re"\{2\}\|\{3\}"))
+  expect("^$".matches(re"\^\$"))
+}
+
+test "and no longer as an operator" {
+  expect(!"3514".matches(re"3\.14"))
+  expect(!"22".matches(re"2\*"))
+  expect(!"a".matches(re"a\|b"))
+  expect(!"aa".matches(re"a\{2\}"))
+}

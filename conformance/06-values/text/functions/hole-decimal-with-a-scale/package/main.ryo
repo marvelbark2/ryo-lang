@@ -1,0 +1,15 @@
+type Money = decimal(scale: 2)
+
+fn plain(amount: decimal) -> str { "{amount} EUR" }
+fn price(amount: Money) -> str { "{amount} EUR" }
+
+test "two places" {
+  expect_eq(price(3), "3.00 EUR")
+  expect_eq(price(2.5), "2.50 EUR")
+  expect_eq(price(-0.5), "-0.50 EUR")
+  expect_eq(price(1234.56), "1234.56 EUR")
+}
+
+test "the same amount without a scale" {
+  expect_eq(plain(2.50), "2.5 EUR")
+}

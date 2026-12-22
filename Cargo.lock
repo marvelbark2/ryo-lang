@@ -2123,13 +2123,18 @@ dependencies = [
 name = "ryo-rt"
 version = "0.2.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "criterion",
+ "hex",
  "jiff",
  "jiff-tzdb",
  "num-bigint",
  "proptest",
+ "regex",
+ "regex-syntax",
  "rustc-hash",
  "ryo-base",
+ "ryu",
  "serde_json",
  "smallvec",
  "subtle",

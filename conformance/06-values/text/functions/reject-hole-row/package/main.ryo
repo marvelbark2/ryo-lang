@@ -1,0 +1,3 @@
+table Note { title: str }
+
+fn label(note: Note) -> str { "note {note}" }

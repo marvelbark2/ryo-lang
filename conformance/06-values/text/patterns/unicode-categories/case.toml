@@ -1,0 +1,146 @@
+kind = "vectors"
+title = 'two letters in \p{…} name a general category of Unicode'
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "category_of"
+
+[[vector]]
+name = "an accented capital"
+input = { text = "É" }
+returns = { json = '"Lu"' }
+
+[[vector]]
+name = "a small letter"
+input = { text = "ß" }
+returns = { json = '"Ll"' }
+
+[[vector]]
+name = "a letter in title case"
+input = { text = "ǅ" }
+returns = { json = '"Lt"' }
+
+[[vector]]
+name = "a modifier letter"
+input = { text = "ʰ" }
+returns = { json = '"Lm"' }
+
+[[vector]]
+name = "an ideograph"
+input = { text = "漢" }
+returns = { json = '"Lo"' }
+
+[[vector]]
+name = "a combining accent"
+input = { text = "\u0301" }
+returns = { json = '"Mn"' }
+
+[[vector]]
+name = "a vowel sign that takes room"
+input = { text = "\u0903" }
+returns = { json = '"Mc"' }
+
+[[vector]]
+name = "an enclosing circle"
+input = { text = "\u20DD" }
+returns = { json = '"Me"' }
+
+[[vector]]
+name = "an Arabic-Indic digit"
+input = { text = "٣" }
+returns = { json = '"Nd"' }
+
+[[vector]]
+name = "a Roman numeral"
+input = { text = "Ⅷ" }
+returns = { json = '"Nl"' }
+
+[[vector]]
+name = "a fraction"
+input = { text = "½" }
+returns = { json = '"No"' }
+
+[[vector]]
+name = "an underscore"
+input = { text = "_" }
+returns = { json = '"Pc"' }
+
+[[vector]]
+name = "a dash"
+input = { text = "—" }
+returns = { json = '"Pd"' }
+
+[[vector]]
+name = "an opening bracket"
+input = { text = "(" }
+returns = { json = '"Ps"' }
+
+[[vector]]
+name = "a closing bracket"
+input = { text = ")" }
+returns = { json = '"Pe"' }
+
+[[vector]]
+name = "an opening quotation mark"
+input = { text = "«" }
+returns = { json = '"Pi"' }
+
+[[vector]]
+name = "a closing quotation mark"
+input = { text = "»" }
+returns = { json = '"Pf"' }
+
+[[vector]]
+name = "an exclamation mark"
+input = { text = "!" }
+returns = { json = '"Po"' }
+
+[[vector]]
+name = "a plus sign"
+input = { text = "+" }
+returns = { json = '"Sm"' }
+
+[[vector]]
+name = "a currency sign"
+input = { text = "€" }
+returns = { json = '"Sc"' }
+
+[[vector]]
+name = "a circumflex"
+input = { text = "^" }
+returns = { json = '"Sk"' }
+
+[[vector]]
+name = "a copyright sign"
+input = { text = "©" }
+returns = { json = '"So"' }
+
+[[vector]]
+name = "a no-break space"
+input = { text = "\u00A0" }
+returns = { json = '"Zs"' }
+
+[[vector]]
+name = "a line separator"
+input = { text = "\u2028" }
+returns = { json = '"Zl"' }
+
+[[vector]]
+name = "a paragraph separator"
+input = { text = "\u2029" }
+returns = { json = '"Zp"' }
+
+[[vector]]
+name = "a next line character"
+input = { text = "\u0085" }
+returns = { json = '"Cc"' }
+
+[[vector]]
+name = "a soft hyphen"
+input = { text = "\u00AD" }
+returns = { json = '"Cf"' }
+
+[[vector]]
+name = "a character for private use"
+input = { text = "\uE000" }
+returns = { json = '"Co"' }

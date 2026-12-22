@@ -1,0 +1,1 @@
+fn magic() -> bytes { "RIFF" }

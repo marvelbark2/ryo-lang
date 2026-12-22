@@ -1,0 +1,8 @@
+test "runs inside" {
+  expect_eq("  one   two ".trim(), "one   two")
+  expect_eq("\tone\n \ntwo\n".trim(), "one\n \ntwo")
+}
+
+test "nothing to do" {
+  expect_eq("one\u{a0}two".trim(), "one\u{a0}two")
+}

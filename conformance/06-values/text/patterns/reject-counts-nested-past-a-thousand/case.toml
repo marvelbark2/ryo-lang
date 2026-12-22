@@ -1,0 +1,9 @@
+# Neither count is high. Each alone is a pattern, and so is one behind the
+# other.
+kind = "reject"
+title = "a count inside a count, 1,001 together"
+rules = ["R-6.7-4"]
+issues = ["SFI-146"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

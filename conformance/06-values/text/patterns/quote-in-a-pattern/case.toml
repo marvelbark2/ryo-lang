@@ -1,0 +1,9 @@
+# In the literal a backslash and a quote are a quote, and nothing else is
+# rewritten. So the second pattern below is a backslash and a quote, which is
+# an escaped quote for the pattern in its turn.
+kind = "accept"
+title = "a quote reaches the pattern, alone or behind a backslash of the pattern's own"
+rules = ["R-2.7-T2-3", "R-6.7-4"]
+
+[expect]
+tests = "pass"

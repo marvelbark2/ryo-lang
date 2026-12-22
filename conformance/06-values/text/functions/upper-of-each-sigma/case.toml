@@ -1,0 +1,7 @@
+# So the way back does not lead to the text it began with.
+kind = "accept"
+title = "both small sigmas have one capital"
+rules = ["R-26.4-T1-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Finding again what a group matched is not possible in time that grows with
+# the text alone.
+kind = "reject"
+title = "a back-reference by number"
+rules = ["R-6.7-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

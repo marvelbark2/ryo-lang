@@ -1,0 +1,29 @@
+# A last group of one or two bytes is filled up with = to four characters,
+# by the interim reading of SFI-143.
+kind = "vectors"
+title = "base64 fills its last group up"
+rules = ["R-26.6-T1-3"]
+issues = ["SFI-143"]
+
+[vectors]
+subject = "encoded"
+
+[[vector]]
+name = "one byte"
+input = { hex = "66" }
+returns = { json = '"Zg=="' }
+
+[[vector]]
+name = "two bytes"
+input = { hex = "666f" }
+returns = { json = '"Zm8="' }
+
+[[vector]]
+name = "four bytes"
+input = { hex = "666f6f62" }
+returns = { json = '"Zm9vYg=="' }
+
+[[vector]]
+name = "five bytes"
+input = { hex = "666f6f6261" }
+returns = { json = '"Zm9vYmE="' }

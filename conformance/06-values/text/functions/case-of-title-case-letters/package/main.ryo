@@ -1,0 +1,9 @@
+test "dz with caron" {
+  expect_eq("\u{1c5}".lower(), "\u{1c6}")
+  expect_eq("\u{1c5}".upper(), "\u{1c4}")
+}
+
+test "alpha with iota beside it" {
+  expect_eq("\u{1fbc}".lower(), "\u{1fb3}")
+  expect_eq("\u{1fbc}".upper(), "\u{391}\u{399}")
+}

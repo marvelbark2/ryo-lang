@@ -1,0 +1,61 @@
+kind = "vectors"
+title = "the fourteen named ASCII classes"
+rules = ["R-6.7-4"]
+
+[vectors]
+subject = "classes_of"
+
+[[vector]]
+name = "a small letter of a hexadecimal number"
+input = { text = "a" }
+returns = { json = '"alnum alpha ascii graph lower print word xdigit"' }
+
+[[vector]]
+name = "a capital past the hexadecimal digits"
+input = { text = "G" }
+returns = { json = '"alnum alpha ascii graph print upper word"' }
+
+[[vector]]
+name = "a digit"
+input = { text = "7" }
+returns = { json = '"alnum ascii digit graph print word xdigit"' }
+
+[[vector]]
+name = "an underscore"
+input = { text = "_" }
+returns = { json = '"ascii graph print punct word"' }
+
+[[vector]]
+name = "a tilde"
+input = { text = "~" }
+returns = { json = '"ascii graph print punct"' }
+
+[[vector]]
+name = "a space"
+input = { text = " " }
+returns = { json = '"ascii blank print space"' }
+
+[[vector]]
+name = "a tab"
+input = { text = "\t" }
+returns = { json = '"ascii blank cntrl space"' }
+
+[[vector]]
+name = "a vertical tab"
+input = { text = "\u000B" }
+returns = { json = '"ascii cntrl space"' }
+
+[[vector]]
+name = "the delete character"
+input = { text = "\u007F" }
+returns = { json = '"ascii cntrl"' }
+
+[[vector]]
+name = "an accented letter"
+input = { text = "é" }
+returns = { json = '""' }
+
+[[vector]]
+name = "a digit of another script"
+input = { text = "\u0665" }
+returns = { json = '""' }

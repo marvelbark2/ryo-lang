@@ -1,0 +1,34 @@
+# A negative position is no position from the end, even in an empty range.
+kind = "vectors"
+title = "a range that begins below zero is an index fault"
+rules = ["R-7.6-6", "R-7.6-4", "R-9.3-T1-3"]
+
+[[vector]]
+name = "up to a byte that exists"
+call = "closed"
+input = { hex = "00010203" }
+faults = "index"
+
+[[vector]]
+name = "up to the last byte"
+call = "to_the_last"
+input = { hex = "00010203" }
+faults = "index"
+
+[[vector]]
+name = "up to the length"
+call = "to_the_length"
+input = { hex = "00010203" }
+faults = "index"
+
+[[vector]]
+name = "both ends below zero"
+call = "last_two"
+input = { hex = "00010203" }
+faults = "index"
+
+[[vector]]
+name = "an empty range"
+call = "nothing"
+input = { hex = "00010203" }
+faults = "index"

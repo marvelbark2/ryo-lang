@@ -1,0 +1,6 @@
+kind = "accept"
+title = "groups are numbered in the order of their opening brackets"
+rules = ["R-6.7-4", "R-26.4-T1-12"]
+
+[expect]
+tests = "pass"

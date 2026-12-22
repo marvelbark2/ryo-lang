@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a group the match did not use stands for empty text in a replacement"
+rules = ["R-26.4-T1-12"]
+issues = ["SFI-140"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+pub fn seen(s: str) -> [str] {
+  var by: [str] = []
+  if s.matches(re"\d+") {
+    by = by + ["matches"]
+  }
+  if s.find(re"\d+") != null {
+    by = by + ["find"]
+  }
+  by
+}

@@ -1,0 +1,15 @@
+test "several lines" {
+  expect_eq("one\ntwo\nthree".lines(), ["one", "two", "three"])
+}
+
+test "one line" {
+  expect_eq("one two".lines(), ["one two"])
+}
+
+test "a blank line between two others" {
+  expect_eq("one\n\ntwo".lines(), ["one", "", "two"])
+}
+
+test "white space stays" {
+  expect_eq(" one \n\ttwo".lines(), [" one ", "\ttwo"])
+}

@@ -1,0 +1,10 @@
+test "exactly" {
+  expect("a".repeat(1000).matches(re"a{1000}"))
+  expect(!"a".repeat(999).matches(re"a{1000}"))
+  expect(!"a".repeat(1001).matches(re"a{1000}"))
+}
+
+test "as an upper bound" {
+  expect("a".repeat(1000).matches(re"a{0,1000}"))
+  expect(!"a".repeat(1001).matches(re"a{0,1000}"))
+}
