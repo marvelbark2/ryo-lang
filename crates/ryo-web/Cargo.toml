@@ -15,3 +15,4 @@ ryo-rt = { workspace = true }
 ryo-codec = { workspace = true }
 ryo-http = { workspace = true }
 ryo-data = { workspace = true }
+ryo-plan = { workspace = true }

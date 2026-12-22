@@ -14,3 +14,4 @@ workspace = true
 ryo-base = { workspace = true }
 ryo-syntax = { workspace = true }
 ryo-sig = { workspace = true }
+ryo-plan = { workspace = true }

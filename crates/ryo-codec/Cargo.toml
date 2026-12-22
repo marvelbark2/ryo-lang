@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 ryo-rt = { workspace = true }
+ryo-plan = { workspace = true }

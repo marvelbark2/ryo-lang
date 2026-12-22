@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 ryo-sema = { workspace = true }
 ryo-sql = { workspace = true }
+ryo-plan = { workspace = true }

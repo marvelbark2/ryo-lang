@@ -2088,6 +2088,7 @@ dependencies = [
 name = "ryo-codec"
 version = "0.2.0-dev"
 dependencies = [
+ "ryo-plan",
  "ryo-rt",
 ]
 
@@ -2111,6 +2112,7 @@ version = "0.2.0-dev"
 dependencies = [
  "ryo-codec",
  "ryo-pg",
+ "ryo-plan",
  "ryo-rt",
 ]
 
@@ -2179,6 +2181,7 @@ dependencies = [
  "ryo-base",
  "ryo-codec",
  "ryo-ir",
+ "ryo-plan",
  "ryo-rt",
  "ryo-sema",
  "ryo-sig",
@@ -2221,6 +2224,7 @@ dependencies = [
 name = "ryo-ir"
 version = "0.2.0-dev"
 dependencies = [
+ "ryo-plan",
  "ryo-sema",
  "ryo-sql",
 ]
@@ -2270,6 +2274,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ryo-plan"
+version = "0.2.0-dev"
+dependencies = [
+ "ryo-base",
+]
+
+[[package]]
 name = "ryo-rt"
 version = "0.2.0-dev"
 dependencies = [
@@ -2295,6 +2306,7 @@ name = "ryo-sema"
 version = "0.2.0-dev"
 dependencies = [
  "ryo-base",
+ "ryo-plan",
  "ryo-sig",
  "ryo-syntax",
 ]
@@ -2359,6 +2371,7 @@ dependencies = [
  "ryo-codec",
  "ryo-data",
  "ryo-http",
+ "ryo-plan",
  "ryo-rt",
 ]
 

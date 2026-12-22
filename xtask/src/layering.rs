@@ -18,20 +18,24 @@ pub(crate) const PERMITTED: &[(&str, &[&str])] = &[
     ("ryo-base", &[]),
     ("ryo-syntax", &["ryo-base"]),
     ("ryo-sig", &["ryo-base"]),
-    ("ryo-sema", &["ryo-syntax", "ryo-sig"]),
+    ("ryo-plan", &["ryo-base"]),
+    ("ryo-sema", &["ryo-syntax", "ryo-sig", "ryo-plan"]),
     ("ryo-sql", &["ryo-sema"]),
-    ("ryo-ir", &["ryo-sema", "ryo-sql"]),
+    ("ryo-ir", &["ryo-sema", "ryo-sql", "ryo-plan"]),
     ("ryo-rt", &["ryo-base"]),
     ("ryo-vm", &["ryo-ir", "ryo-rt"]),
     ("ryo-jit", &["ryo-ir", "ryo-rt"]),
     // `ryo-sig` for its tests only. The check does not see the kind of a
     // dependency, so review keeps this one a dev-dependency (D-44).
     ("ryo-std", &["ryo-rt", "ryo-sig"]),
-    ("ryo-codec", &["ryo-rt"]),
+    ("ryo-codec", &["ryo-rt", "ryo-plan"]),
     ("ryo-http", &[]),
     ("ryo-pg", &[]),
-    ("ryo-web", &["ryo-rt", "ryo-codec", "ryo-http", "ryo-data"]),
-    ("ryo-data", &["ryo-rt", "ryo-codec", "ryo-pg"]),
+    (
+        "ryo-web",
+        &["ryo-rt", "ryo-codec", "ryo-http", "ryo-data", "ryo-plan"],
+    ),
+    ("ryo-data", &["ryo-rt", "ryo-codec", "ryo-pg", "ryo-plan"]),
     ("ryo-jobs", &["ryo-data"]),
     ("ryo-out", &["ryo-rt", "ryo-codec"]),
     (
@@ -40,6 +44,7 @@ pub(crate) const PERMITTED: &[(&str, &[&str])] = &[
             "ryo-base",
             "ryo-syntax",
             "ryo-sig",
+            "ryo-plan",
             "ryo-sema",
             "ryo-sql",
             "ryo-ir",
@@ -225,6 +230,48 @@ mod tests {
                 to: "ryo-sig".into()
             }]
         );
+    }
+
+    #[test]
+    fn the_plans_are_a_leaf_on_ryo_base() {
+        assert!(check(&g(&[("ryo-plan", &["ryo-base"])])).is_empty());
+        for above in ["ryo-sema", "ryo-ir", "ryo-rt"] {
+            assert_eq!(
+                check(&g(&[("ryo-plan", &[above])])),
+                vec![Violation::IllegalEdge {
+                    from: "ryo-plan".into(),
+                    to: above.into()
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn who_makes_and_who_runs_a_plan_reads_it_without_the_image() {
+        for reader in [
+            "ryo-sema",
+            "ryo-ir",
+            "ryo-codec",
+            "ryo-data",
+            "ryo-web",
+            "ryo-jobs",
+            "ryo-out",
+            "ryo-driver",
+        ] {
+            assert!(check(&g(&[(reader, &["ryo-plan"])])).is_empty(), "{reader}");
+        }
+        for stranger in ["ryo-rt", "ryo-std", "ryo-http", "ryo-pg", "ryo-syntax"] {
+            assert!(
+                !check(&g(&[(stranger, &["ryo-plan"])])).is_empty(),
+                "{stranger}"
+            );
+        }
+        for runtime in ["ryo-codec", "ryo-data", "ryo-web", "ryo-jobs", "ryo-out"] {
+            assert!(
+                !check(&g(&[(runtime, &["ryo-ir"])])).is_empty(),
+                "{runtime}"
+            );
+        }
     }
 
     #[test]
