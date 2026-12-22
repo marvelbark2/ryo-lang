@@ -447,3 +447,23 @@ fn a_page_of_many_requests_is_the_same_each_time() {
         assert!(read(body.into_parts().1).unwrap() == fresh[i]);
     }
 }
+
+#[test]
+fn a_chunk_goes_out_whole_when_the_worker_has_no_buffer_yet() {
+    for coding in Coding::ALL {
+        for len in [4_097, 9_000, 20_000, 32_000] {
+            // A new thread each time: the buffer a worker keeps has grown
+            // with whatever it coded before, and hides an encoder that stops
+            // when its output is full.
+            let worker = std::thread::spawn(move || {
+                let chunk = Bytes::from(codings::noise(len));
+                let (items, _) = Items::new([Ok(chunk.clone())], false);
+                let coded = block_on(coded_stream(items, coding).chunk());
+                let mut decoder = Decoder::new(Some(coding));
+                decoder.feed(&coded.unwrap().unwrap());
+                assert!(decoder.decoded() == chunk, "{coding}, {len} bytes");
+            });
+            worker.join().unwrap();
+        }
+    }
+}
