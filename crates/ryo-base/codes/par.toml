@@ -1,0 +1,70 @@
+# Area PAR: what every part of the grammar reports (§3), and the rules of §1
+# and §2 that only the grammar can check. The integrator owns this file; the
+# parts have areas of their own: PDC (declarations and types), PEX
+# (statements, expressions and patterns) and PMK (markup).
+#
+# Which rule a syntax error names: the lexer's, where the characters alone are
+# wrong; else the rule that says in words what is wrong here (this area or a
+# part's); else PAR0001. A text the grammar does not derive is no `program`,
+# whatever production a parser was in when it stopped, so PAR0001 names that
+# production and its message names the place.
+
+[[code]]
+id = "PAR0001"
+rule = "G-program"
+severity = "error"
+title = "a text that the grammar does not derive"
+
+[[code]]
+id = "PAR0002"
+rule = "R-1.4-P1"
+severity = "error"
+title = "nesting deeper than this implementation reads"
+
+[[code]]
+id = "PAR0003"
+rule = "R-2.5-1"
+severity = "error"
+title = "a reserved word where a name must stand"
+
+[[code]]
+id = "PAR0004"
+rule = "R-2.4-1"
+severity = "error"
+title = "`_` where a name must stand"
+
+[[code]]
+id = "PAR0005"
+rule = "R-2.4-3"
+severity = "error"
+title = "a name of the wrong case for what it names"
+
+[[code]]
+id = "PAR0006"
+rule = "R-2.5-P2"
+severity = "error"
+title = "a word kept for a later release, in the place it is kept for"
+
+[[code]]
+id = "PAR0007"
+rule = "R-2.8-2"
+severity = "error"
+title = "white space inside `.{` or `?.`"
+
+[[code]]
+id = "PAR0008"
+rule = "R-3.3-5"
+severity = "error"
+title = "a string with holes where a declaration takes none"
+
+[[code]]
+id = "PAR0009"
+rule = "R-3.8-P1"
+severity = "error"
+title = "a string with holes in a pattern"
+
+[[code]]
+id = "PAR0010"
+rule = "R-2.7-P4"
+severity = "error"
+title = "a string that touches the word before it"

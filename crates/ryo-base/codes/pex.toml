@@ -1,0 +1,26 @@
+# Area PEX: statements, expressions and patterns (§3.5, §3.6, §3.8 to §3.10),
+# as read by `ryo_syntax::parse::{stmt, expr, pattern}` (task T-FE-04).
+
+[[code]]
+id = "PEX0001"
+rule = "R-2.10-P1"
+severity = "error"
+title = "a `<` where an operand is expected that begins no markup"
+
+[[code]]
+id = "PEX0002"
+rule = "R-3.9-1e"
+severity = "error"
+title = "braces after a name that begins with a capital letter"
+
+[[code]]
+id = "PEX0003"
+rule = "R-3.10-T1-6"
+severity = "error"
+title = "a comparison of a comparison"
+
+[[code]]
+id = "PEX0004"
+rule = "R-3.10-T1-7"
+severity = "error"
+title = "a range of a range"

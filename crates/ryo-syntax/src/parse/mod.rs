@@ -827,6 +827,12 @@ fn doc_run(text: &str, gap: TextRange) -> Option<(TextRange, usize)> {
     run.map(|start| (TextRange::new(start, gap.end()), count))
 }
 
+/// Whether the text of an `ERROR_TOKEN` is that of a name (or a number) the
+/// lexer rejected, such as `myVar`, and no character that begins no token.
+fn is_rejected_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+}
+
 fn first_line_end(text: &str, gap: TextRange) -> Option<TextRange> {
     let g = &text[gap.to_usize()];
     let i = g.find(['\n', '\r'])?;
@@ -872,6 +878,12 @@ impl<S: TokenSource> Parser<S> {
     /// The text being parsed.
     pub fn text(&self) -> &str {
         self.src.text()
+    }
+
+    /// What the tokens are read from: a lexer, whose own memory no figure
+    /// of the parser counts ([`Parser::heap_bytes`]).
+    pub fn source(&self) -> &S {
+        &self.src
     }
 
     /// The configuration.
@@ -1353,6 +1365,12 @@ impl<S: TokenSource> Parser<S> {
         if track {
             self.track_bracket(token, kind);
             self.prev = Some(Before { kind, context: ctx });
+        } else if is_rejected_name(&self.src.text()[token.range.to_usize()]) {
+            // It ends its line as the name it stands for would (§2.9).
+            self.prev = Some(Before {
+                kind: SyntaxKind::LOWER,
+                context: ctx,
+            });
         }
     }
 

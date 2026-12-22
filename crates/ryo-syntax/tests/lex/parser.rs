@@ -6,7 +6,7 @@ use ryo_base::SourceDb;
 use ryo_base::codes;
 use ryo_syntax::SyntaxKind as K;
 use ryo_syntax::lex::Lexer;
-use ryo_syntax::parse::{CompletedMarker, Parse, ParseConfig, Parser};
+use ryo_syntax::parse::{Bracket, CompletedMarker, Parse, ParseConfig, Parser};
 use ryo_syntax::token::{LexContext, TokenFlags};
 use ryo_syntax::tree::{SyntaxElement, SyntaxNode};
 
@@ -323,6 +323,52 @@ fn a_string_that_the_file_ends_in_is_reported_at_the_end() {
         let found: Vec<_> = parse.diagnostics.iter().map(|d| d.code()).collect();
         assert_eq!(found, [code], "{src:?}: {:?}", parse.diagnostics);
     }
+}
+
+/// The lexer's modes and the core's brackets part ways nowhere: where the
+/// lexer reads text, the core has the content of an element open.
+#[test]
+fn the_end_tag_of_a_void_element_leaves_the_element_open_on_both_sides() {
+    rules(&["R-2.10-P8"]);
+    for (src, open_after) in [
+        ("<p>a</br>it's</p> + b", Some(Bracket::Content)),
+        ("<p>a</p>\n + b", None),
+        ("<></br>it's</>\n + b", Some(Bracket::Content)),
+        ("<p>a</br/>\n + b", None),
+    ] {
+        let mut p = parser(src);
+        let root = p.start();
+        p.set_context(LexContext::Operand);
+        while !p.eat(K::END_TAG_START) {
+            p.bump();
+        }
+        while !matches!(p.current(), K::TAG_END | K::TAG_SELF_CLOSE) {
+            p.bump();
+        }
+        p.bump();
+        assert_eq!(p.innermost_bracket(), open_after, "{src}");
+        let next = p.current();
+        assert_eq!(next == K::TEXT, open_after.is_some(), "{src}");
+        while !p.at_eof() {
+            p.bump();
+            p.set_context(LexContext::Code);
+        }
+        assert_eq!(p.innermost_bracket(), None, "{src}");
+        p.bump();
+        root.complete(&mut p, K::PROGRAM);
+        assert_eq!(p.finish().syntax().print(), src);
+    }
+}
+
+#[test]
+fn the_memory_of_the_lexer_can_be_added_to_that_of_a_parse() {
+    let mut p = parser("\"a{b}\"");
+    assert_eq!(p.source().heap_bytes(), 0);
+    while !p.at_eof() {
+        p.bump();
+    }
+    // A frame for the string and one for its hole.
+    assert!(p.source().heap_bytes() >= 32);
 }
 
 #[test]

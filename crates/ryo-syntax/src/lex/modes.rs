@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 pub(super) enum Content {
     /// Nothing: a void element, or the end of an end tag.
     None,
-    /// Markup text.
+    /// Markup text; after the end tag of a void element, that of the element
+    /// or fragment around it.
     Text,
     /// Raw text: `script` and `style`.
     Raw,

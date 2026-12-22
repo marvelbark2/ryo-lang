@@ -94,8 +94,8 @@
 //! - an end tag whose name differs from the start tag's (§3.7(2)), and an
 //!   end tag with none (`</ >`);
 //! - the end tag of a void element (§2.10, [`is_void_element`]). It closes
-//!   the innermost open element like any other (protocol item 7), so in
-//!   `<p>a<br></br>b</p>` it is `p` that `</br>` closes, and `b` is code;
+//!   nothing, since the element opened nothing (protocol item 7): in
+//!   `<p>a<br></br>b</p>` the `b` is text of `p`;
 //! - an empty hole, `{}`, in text or as a value;
 //! - a dotted name that does not end in an `UPPER`, one that ends in its dot
 //!   (`<a.>`) included;

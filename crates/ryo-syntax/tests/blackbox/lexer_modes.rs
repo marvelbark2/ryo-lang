@@ -12,7 +12,7 @@
 //! | Code → Raw text for `'…'`, `re"…"`, `cron"…"` (one token each, braces no holes) | `tagged_and_raw_literals` |
 //! | Code → Tag at `<` + letter in operand position only; Code → Text at `<>` | `the_context_decides_between_markup_and_comparison`, `void_self_closing_fragment_and_comment` |
 //! | Tag → String (attribute value), Tag → Code (attribute hole) and back | `markup_text_holes_and_nested_elements` |
-//! | Tag → Text at `>`; Tag → Raw text at `>` of `script`/`style`; Tag → enclosing mode at `/>`, at `>` of a void element, at `>` of an end tag | `markup_text_holes_and_nested_elements`, `void_self_closing_fragment_and_comment`, `raw_text_for_script_and_style` |
+//! | Tag → Text at `>`; Tag → Raw text at `>` of `script`/`style`; Tag → enclosing mode at `/>`, at `>` of a void element, at `>` of an end tag; Tag → the text around it at `>` of the end tag of a void element | `markup_text_holes_and_nested_elements`, `void_self_closing_fragment_and_comment`, `raw_text_for_script_and_style`, `the_end_tag_of_a_void_element_leaves_the_text_open` |
 //! | Text → Tag at `<` + letter and at `</`; Text → Text at `<>`; Text → enclosing at `</>`; Text → Code at `{`, back at `}`; markup in a hole | `markup_text_holes_and_nested_elements`, `void_self_closing_fragment_and_comment` |
 //! | Raw text → Tag at `</script`, `</style`, whatever the case | `raw_text_for_script_and_style` |
 //! | Code, type context: `>` alone (§2.8(1)); `?.` and `??` by longest match, as §2.8(1) names no exception for them | `the_type_context_splits_operators_where_a_type_ends` |
@@ -374,9 +374,14 @@ impl ModalLexer {
             b'>' => {
                 self.modes.pop();
                 let mut flags = TokenFlags::NONE;
-                if !end {
-                    let lower = name.to_ascii_lowercase();
-                    if VOID.contains(&lower.as_str()) {
+                let lower = name.to_ascii_lowercase();
+                let void = VOID.contains(&lower.as_str());
+                if end && void {
+                    // It closed nothing: the text around it goes on.
+                    self.modes.push(Mode::Text);
+                    flags = TokenFlags::OPENS_CONTENT;
+                } else if !end {
+                    if void {
                     } else if lower == "script" || lower == "style" {
                         self.modes.push(Mode::Raw { name: lower });
                         flags = TokenFlags::OPENS_CONTENT;
@@ -638,7 +643,7 @@ fn hole(flags: TokenFlags) {
 fn content(flags: TokenFlags) {
     assert!(
         flags.contains(TokenFlags::OPENS_CONTENT),
-        "a start tag's end opens content: {flags:?}"
+        "this `>` opens content: {flags:?}"
     );
 }
 
@@ -947,6 +952,35 @@ fn void_self_closing_fragment_and_comment() {
             (C, K::TEXT, "tail"),
             (C, K::FRAGMENT_END, "</>"),
         ]);
+        assert_eq!(d.bracket(), None);
+        d.tok(C, K::NEWLINE, "\n");
+    });
+    assert!(parse.diagnostics.is_empty());
+}
+
+/// The end tag of a void element closes nothing (§2.10, protocol item 7):
+/// the element around it, and the text of it, go on.
+#[test]
+fn the_end_tag_of_a_void_element_leaves_the_text_open() {
+    let src = "w = <p>a</br>it's</p>\n";
+    let parse = program(src, |d| {
+        d.seq(&[(C, K::LOWER, "w"), (C, K::EQ, "=")]);
+        d.node(K::ELEMENT, |d| {
+            d.seq(&[(O, K::TAG_START, "<"), (C, K::HTML_NAME, "p")]);
+            content(d.tok(C, K::TAG_END, ">"));
+            d.tok(C, K::TEXT, "a");
+            d.node(K::ERROR, |d| {
+                d.seq(&[(C, K::END_TAG_START, "</"), (C, K::HTML_NAME, "br")]);
+                content(d.tok(C, K::TAG_END, ">"));
+            });
+            assert_eq!(d.bracket(), Some(Bracket::Content));
+            d.seq(&[
+                (C, K::TEXT, "it's"),
+                (C, K::END_TAG_START, "</"),
+                (C, K::HTML_NAME, "p"),
+            ]);
+            assert_eq!(d.tok(C, K::TAG_END, ">"), TokenFlags::NONE);
+        });
         assert_eq!(d.bracket(), None);
         d.tok(C, K::NEWLINE, "\n");
     });

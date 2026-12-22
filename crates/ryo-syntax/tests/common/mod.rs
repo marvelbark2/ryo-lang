@@ -11,8 +11,10 @@
 
 #![allow(dead_code)]
 
+pub mod check;
 pub mod decls;
 pub mod grammar;
+pub mod texts;
 
 use ryo_syntax::SyntaxKind;
 use ryo_syntax::tree::{GreenBuilder, GreenTree, SyntaxNode};
@@ -153,10 +155,20 @@ impl<'a> Reader<'a> {
                     if b.get(i) == Some(&b'.') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
                         i = run(i + 1, &|c| c.is_ascii_digit() || c == b'_');
                     }
+                    // An exponent, with its sign, is a FLOAT's alone.
+                    if kind == K::FLOAT && matches!(b.get(i), Some(b'e' | b'E')) {
+                        let sign = matches!(b.get(i + 1), Some(b'+' | b'-'));
+                        let digits = i + 1 + usize::from(sign);
+                        i = run(digits, &|c| c.is_ascii_digit() || c == b'_');
+                    }
                     run(i, &|c| c.is_ascii_alphabetic())
                 }
                 K::STRING => quoted(1, b'"'),
-                K::RAW_STRING => quoted(1, b'\''),
+                // §2.7: a raw string has no escapes.
+                K::RAW_STRING => {
+                    let end = s[1..].find('\'');
+                    end.unwrap_or_else(|| panic!("unterminated literal at {at}")) + 2
+                }
                 K::SQL | K::REGEX | K::CRON | K::SH => {
                     let open = s.find('"').expect("prefixed literal") + 1;
                     quoted(open, b'"')
@@ -167,7 +179,12 @@ impl<'a> Reader<'a> {
                 K::STRING_PART => {
                     let mut i = 0;
                     while i < b.len() && b[i] != b'{' && b[i] != b'"' {
-                        i += if b[i] == b'\\' { 2 } else { 1 };
+                        i += match b[i] {
+                            // The braces of `\u{…}` open no hole.
+                            b'\\' if b.get(i + 1) == Some(&b'u') => 3,
+                            b'\\' => 2,
+                            _ => 1,
+                        };
                     }
                     i
                 }
@@ -176,8 +193,18 @@ impl<'a> Reader<'a> {
                 K::PATH => quoted(1, b'"'),
                 K::HTML_NAME => run(1, &|c| c.is_ascii_alphanumeric() || c == b'-'),
                 K::ATTR_NAME => run(1, &|c| c.is_ascii_alphanumeric() || b"_:@.-".contains(&c)),
-                K::TEXT => run(0, &|c| c != b'<' && c != b'{'),
-                K::RAW_TEXT => s.find("</").expect("raw text ends"),
+                K::TEXT => {
+                    let mut i = 0;
+                    while i < b.len() && b[i] != b'<' && b[i] != b'{' {
+                        i += if b[i..].starts_with(b"\\{") { 2 } else { 1 };
+                    }
+                    i
+                }
+                K::RAW_TEXT => ["</script", "</style"]
+                    .iter()
+                    .filter_map(|end| s.to_ascii_lowercase().find(end))
+                    .min()
+                    .expect("raw text ends"),
                 K::COMMENT => s.find("-->").expect("comment ends") + 3,
                 K::ERROR_TOKEN => 1,
                 other => panic!("the reader cannot read {other:?}"),

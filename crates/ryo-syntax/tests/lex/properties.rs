@@ -578,6 +578,12 @@ fn element(expr: BoxedStrategy<Pieces>, markup: BoxedStrategy<Pieces>) -> BoxedS
         2 => expr.clone().prop_map(hole),
         2 => markup,
         1 => Just(vec![glued(K::COMMENT, "<!-- {a} <b> -->")]),
+        // The end tag of a void element, which closes nothing.
+        1 => Just(vec![
+            glued(K::END_TAG_START, "</"),
+            glued(K::HTML_NAME, "br"),
+            in_tag(K::TAG_END, ">"),
+        ]),
     ];
     let attributes = vec(attribute(expr), 0..3);
     (select(NAMES), attributes, vec(child, 0..4), any::<bool>())

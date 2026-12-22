@@ -45,9 +45,13 @@ title = "invalid UTF-8 in a source file"
 | `SRC` | `base.toml` | Source text as loaded by `ryo-base`: invalid UTF-8 (§2.1(1)), a file longer than the implementation's limit (§1.4) |
 | `CFG` | `cfg.toml` | `ryo.toml` as read by `ryo_driver::config` (§25.2, §25.5): the file as a whole, invalid and missing values by row of §25.2's table, readings of open points (T-TL-02; startup failures of §25.3 in T-TL-06) |
 | `LEX` | `lex.toml` | Lexical structure as read by `ryo_syntax::lex` (§2.1 to §2.8, §2.10): what the characters alone decide (T-FE-02) |
+| `PAR` | `par.toml` | What every part of the grammar reports (§3), and the rules of §1 and §2 that only the grammar can check |
+| `PDC` | `pdc.toml` | Declarations and types (§3.2 to §3.4) as read by `ryo_syntax::parse::{decl, types}` (T-FE-03) |
+| `PEX` | `pex.toml` | Statements, expressions and patterns (§3.5, §3.6, §3.8 to §3.10) as read by `ryo_syntax::parse::{stmt, expr, pattern}` (T-FE-04) |
+| `PMK` | `pmk.toml` | Markup (§3.7) as read by `ryo_syntax::parse::markup` (T-FE-05) |
 
-Letters proposed for later areas, not yet registered: `PAR` grammar, `NAM`
-names and visibility, `TYP` types, `EFF` effects and error sets.
+Letters proposed for later areas, not yet registered: `NAM` names and
+visibility, `TYP` types, `EFF` effects and error sets.
 
 A task that adds `codes/<area>.toml` does not edit this README: it names the
 area's letters and file in its report, and the integrator adds the row to the

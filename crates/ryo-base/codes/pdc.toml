@@ -1,0 +1,14 @@
+# Area PDC: declarations and types (§3.2 to §3.4), as read by
+# `ryo_syntax::parse::{decl, types}` (task T-FE-03).
+
+[[code]]
+id = "PDC0001"
+rule = "R-3.3-1"
+severity = "error"
+title = "`pub` or `private` on a declaration that takes neither"
+
+[[code]]
+id = "PDC0002"
+rule = "R-3.3-4"
+severity = "error"
+title = "a `ws` route with a handler and no block"

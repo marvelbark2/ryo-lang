@@ -102,7 +102,8 @@ impl Lexer<'_> {
         self.token(K::FRAGMENT_START, gap, start, start + 2)
     }
 
-    /// Reads the `</` at `start`: the end tag of the innermost element.
+    /// Reads the `</` at `start`: the end tag of the innermost element, or
+    /// one that closes nothing (see [`Lexer::tag_name`]).
     fn open_end_tag(&mut self, start: usize) -> Token {
         self.state.mode = Mode::TagName {
             end: true,
@@ -153,7 +154,10 @@ impl Lexer<'_> {
         self.state.mode = if more {
             Mode::TagDot { end }
         } else if end {
-            Mode::Attributes(Content::None)
+            // A void element opened nothing, so its end tag closes nothing:
+            // after its `>` the text around it goes on.
+            let void = kind == K::HTML_NAME && content_of(name.as_bytes()) == Content::None;
+            Mode::Attributes(if void { Content::Text } else { Content::None })
         } else if kind == K::HTML_NAME {
             Mode::Attributes(content_of(name.as_bytes()))
         } else {

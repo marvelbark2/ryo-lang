@@ -648,6 +648,34 @@ fn void_elements_have_no_content() {
 }
 
 #[test]
+fn the_end_tag_of_a_void_element_closes_nothing() {
+    rules(&["R-2.10-P8"]);
+    for name in ["br", "input", "bR"] {
+        // The element around it is open still, and its text goes on.
+        content(
+            &format!("a</{name}>it's"),
+            &[
+                "TEXT a",
+                "END_TAG_START </",
+                &format!("HTML_NAME {name}"),
+                "TAG_END+content >",
+                "TEXT it's",
+            ],
+        );
+        // So is a fragment, which its own end closes afterwards.
+        let k = kinds(&format!("<></{name} ></> x"));
+        assert_eq!(k[k.len() - 2..], [K::FRAGMENT_END, K::LOWER], "{name}");
+    }
+    // The end tag of any other name closes the innermost element.
+    for name in ["b", "BR", "a.br", "brx"] {
+        let src = format!("<p>a</{name}>b");
+        let t = tokens(&src);
+        assert_eq!(t[t.len() - 3].flags, TokenFlags::NONE, "{src}");
+        assert_eq!(t[t.len() - 2].kind, K::LOWER, "{src}");
+    }
+}
+
+#[test]
 fn the_elements_that_differ_are_those_the_lexer_reads_so() {
     rules(&["R-2.10-P6", "R-2.10-P7", "R-2.10-P8"]);
     let void = [

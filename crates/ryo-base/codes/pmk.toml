@@ -1,0 +1,27 @@
+# Area PMK: markup (§3.7), as read by `ryo_syntax::parse::markup` (task
+# T-FE-05). What the characters of a tag or a text decide alone is the
+# lexer's (area LEX, LEX004n).
+
+[[code]]
+id = "PMK0001"
+rule = "R-3.7-1"
+severity = "error"
+title = "an element with no end tag"
+
+[[code]]
+id = "PMK0002"
+rule = "R-3.7-2"
+severity = "error"
+title = "an end tag whose name is not that of its start tag"
+
+[[code]]
+id = "PMK0003"
+rule = "R-2.10-P8"
+severity = "error"
+title = "an end tag of an element that takes none"
+
+[[code]]
+id = "PMK0004"
+rule = "R-2.10-1"
+severity = "error"
+title = "a dotted tag name that names no component"

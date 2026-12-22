@@ -67,7 +67,11 @@
 //!    and `FRAGMENT_END` each close the innermost open element or fragment,
 //!    whatever its name; the grammar, not the lexer, reports an end tag
 //!    whose name differs. The parser core keeps its bracket stack by the
-//!    same rule.
+//!    same rule. One end tag closes nothing: that of a void element, which
+//!    opened nothing. Its `TAG_END` carries [`TokenFlags::OPENS_CONTENT`],
+//!    for the content around it goes on there, in the lexer as in the
+//!    core's stack. (`</br/>` ends in `/>` and closes the innermost element
+//!    like any end tag that does.)
 //! 8. **Errors.** Bytes that begin no token are an `ERROR_TOKEN` carrying a
 //!    [`LexError`]; a malformed token (an unterminated string, a bad escape)
 //!    is returned with its kind and its errors. An error inside trivia (a
@@ -128,8 +132,10 @@ impl TokenFlags {
     pub const NONE: TokenFlags = TokenFlags(0);
     /// An `L_BRACE` that opens a hole inside a string or markup.
     pub const OPENS_HOLE: TokenFlags = TokenFlags(1);
-    /// A `TAG_END` after which the lexer reads the element's content (text
-    /// or raw text); absent for a void element and for the end of an end tag.
+    /// A `TAG_END` after which the lexer reads content (text or raw text):
+    /// that of the element the tag opens or, after the end tag of a void
+    /// element, that of the element or fragment around it. Absent for a void
+    /// element's start tag and for the end of any other end tag.
     pub const OPENS_CONTENT: TokenFlags = TokenFlags(2);
 
     /// Whether every flag of `other` is set.

@@ -959,6 +959,11 @@ fn brackets_of_markup_holes_and_strings_are_tracked() {
         ("", HTML_NAME, "i", N, &[Content, Tag]),
         ("", TAG_END, ">", CONTENT, &[Content, Content]),
         ("", TEXT, "t", N, &[Content, Content]),
+        // The end tag of a void element closes nothing: by its flag, the
+        // content around it goes on.
+        ("", END_TAG_START, "</", N, &[Content, Tag]),
+        ("", HTML_NAME, "br", N, &[Content, Tag]),
+        ("", TAG_END, ">", CONTENT, &[Content, Content]),
         ("", END_TAG_START, "</", N, &[Content, Tag]),
         ("", HTML_NAME, "a", N, &[Content, Tag]),
         ("", TAG_END, ">", N, &[Content]),
