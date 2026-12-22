@@ -5,8 +5,8 @@
 //!
 //! # Measuring
 //!
-//! While a document is written, [`Doc::pos`] is the width it would have on one
-//! line. Line ends are of three sorts, and a group is told what it needs of
+//! While a document is written, [`Mark::pos`] is the width it would have on one
+//! line. Line ends are of these sorts, and a group is told what it needs of
 //! each when it closes:
 //!
 //! - *fixed*: those that the tokens and comments of the text decide: inside a
@@ -16,19 +16,59 @@
 //! - *hard*: those that a bracket around them cannot be printed whole with:
 //!   after a comment and in a brace pair that must break, for whatever reason.
 //!   The lines that belong to a literal or to markup are not.
+//! - *sure*: those that are both.
 //! - *any* of them, which keep a brace pair from standing on one line.
+//!
+//! A pair that holds a sure line end is broken whatever fits, unless a call
+//! stays closed around its last argument. Its lines are its own then: what is
+//! around it is measured up to what opens it, and on from what closes it.
+//!
+//! # Levels
+//!
+//! A line counts with its indentation. A [`Doc`] counts the levels as the
+//! printer does, for the case that nothing is broken but what must be. When
+//! the printer comes to a group it may have broken more, and then all lines of
+//! the group are deeper by as much; so a [`Size`] counts from the level of the
+//! group. Two kinds of lines stand elsewhere ([`Begin`]): those that begin
+//! behind a line end in a literal, and in markup, where a hole is a level that
+//! no line end begins, those of a closing token.
+//!
+//! # What a group cannot see
 //!
 //! A brace pair that is broken only because its author broke it is not fixed:
 //! its width counts as if it were whole. The printer breaks a pair that is too
 //! wide, and so makes it such a pair; if that changed how the operators or the
 //! chain around it are measured, a second formatting could decide otherwise
 //! than the first.
+//!
+//! On a line that begins behind a literal this is not enough. If the pair is
+//! broken there, its closing token begins a line of its own at its level,
+//! which can be further to the right than where the literal ended. So such a
+//! line has two widths, as if the pair were whole and as if it were broken
+//! ([`Doc::other`]), and fits only if both do. The same goes for what is broken
+//! for a line in the content of an element, which nothing around the element
+//! measures: a pair, a tag, or operators, whose last operand begins a line then
+//! ([`Doc::hidden`]). Whether that is broken depends on how deep it stands, so
+//! the second width counts from a level on only.
 
 /// No group.
 pub(super) const NONE: u32 = u32::MAX;
 
 /// The widest line, in scalar values.
 pub(super) const WIDTH: u32 = 100;
+
+/// The spaces of one level.
+pub(super) const LEVEL: u32 = 2;
+
+/// Where the lines of the entry that is open begin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Level {
+    /// The level at which one begins.
+    at: u32,
+    /// Whether it is one more because a comment ended a line in the middle of
+    /// the entry.
+    continued: bool,
+}
 
 /// What is broken or not as one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,25 +93,42 @@ pub(super) struct Mark {
     pub(super) pos: u32,
     pub(super) fixed: u32,
     pub(super) hard: u32,
+    pub(super) sure: u32,
     pub(super) any: u32,
 }
 
+/// Where a line of a group begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Begin {
+    /// At the level of the group, or a deeper one.
+    #[default]
+    Level,
+    /// At that of the line that the group begins on, which is less.
+    Line,
+    /// At the margin, after a line end inside a literal.
+    Margin,
+}
+
 /// The size of a group: its width, or that of its lines if fixed line ends cut
-/// it. A line begins at a column of its own (`abs`) after a line end inside a
-/// literal, and else at the indentation of the group.
+/// it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Size {
     /// The width of the first line, or of all if `cut` is false.
     first: u32,
-    /// The widest of the lines between, from the indentation and from the
-    /// margin.
+    /// The widest of the lines between, by where they begin.
     mid: u32,
+    mid_near: u32,
     mid_abs: u32,
-    /// The width of the last line.
+    /// The width of the last line, and where it begins.
     last: u32,
-    last_abs: bool,
+    last_at: Begin,
+    /// The width that the last line may have too ([`Doc::other`]), or 0, where
+    /// it begins then, and the level of the group from which on it counts.
+    other: u32,
+    other_at: Begin,
+    other_from: i32,
     /// Whether there is more than one line.
-    pub(super) cut: bool,
+    cut: bool,
 }
 
 /// A part of the text that is printed on one line, or broken at every step of
@@ -81,8 +138,14 @@ pub(super) struct Group {
     pub(super) shape: Shape,
     /// Where it begins.
     pub(super) start: Mark,
-    /// Of a pair: after its opening token, or the parameters of a block.
-    pub(super) body: Mark,
+    /// The width of the line it begins on if it is broken: up to the end of
+    /// what opens a pair, with the parameters of a block and a comment after
+    /// it, or to that of the name of a tag.
+    pub(super) body: u32,
+    /// Of a block with a line end among its parameters: how many lines are
+    /// before that of their `=>`, and the width up to there. Of operators the
+    /// same of the last place where they can break.
+    pub(super) split: Option<(u32, u32)>,
     pub(super) size: Size,
     /// The width of what follows it on its line, up to the first place where
     /// a line can end.
@@ -99,6 +162,10 @@ pub(super) struct Group {
     pub(super) hard: bool,
     /// The [`Doc::lines`] before it.
     lines: u32,
+    /// The level before it, and that of its closing token on a line of its
+    /// own.
+    level: Level,
+    outer: u32,
 }
 
 /// Where a line begins, which gives its indentation.
@@ -196,19 +263,134 @@ pub(super) enum Op {
         count: u32,
         end: bool,
     },
-    /// Between a tag, a hole and a text beside each other in markup: what
-    /// follows is not measured with what is before.
+    /// Between a tag, a hole and a text or a comment beside each other in
+    /// markup: what follows is not measured with what is before.
     Apart,
 }
 
-/// A line that has ended: its width up to there, whether that counts from the
-/// margin, and the widest of the lines after it that are measured no more.
+/// A width from the indentation of a level, or 0 if there is none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Span {
+    level: u32,
+    width: u32,
+}
+
+impl Span {
+    /// The one that ends further to the right.
+    fn max(self, other: Span) -> Span {
+        let end = |span: Span| span.level * LEVEL + span.width;
+        if end(other) > end(self) { other } else { self }
+    }
+}
+
+/// How many levels deeper than counted a part with more than one line can
+/// stand and is not broken: less than 0 if it is where it stands.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    /// For the line that it begins on, and how many lines are before that.
+    first: i32,
+    lines: u32,
+    /// For all others.
+    others: i32,
+}
+
+impl Room {
+    /// That of what is broken wherever it stands. A little can be taken from it
+    /// and added.
+    const NONE: i32 = i32::MIN / 2;
+
+    /// That of what fits wherever it stands.
+    const ANY: i32 = i32::MAX / 2;
+
+    /// That of what is broken by its author: none wherever it stands.
+    fn none(lines: u32) -> Room {
+        Room {
+            first: Room::NONE,
+            lines,
+            others: Room::NONE,
+        }
+    }
+
+    /// For the lines that do not count for a part around it that begins after
+    /// `lines` lines: the first of that is measured with it.
+    fn within(self, lines: u32) -> i32 {
+        if self.lines == lines {
+            self.others
+        } else {
+            self.others.min(self.first)
+        }
+    }
+
+    /// This one of a part, and `inner` of one in it.
+    fn with(self, inner: Room) -> Room {
+        let same = inner.lines == self.lines;
+        Room {
+            first: if same {
+                self.first.min(inner.first)
+            } else {
+                self.first
+            },
+            others: self.others.min(inner.within(self.lines)),
+            ..self
+        }
+    }
+}
+
+/// Another width that the current line has if a part that ended on it is
+/// broken.
+#[derive(Clone, Copy, Debug)]
+struct Other {
+    span: Span,
+    /// The place up to which that is.
+    pos: u32,
+    /// The room of that part.
+    room: Room,
+    /// Whether it can be broken where what is around it fits, for its author
+    /// broke it, or for a line in the content of an element.
+    free: bool,
+}
+
+impl Other {
+    /// The same up to `pos`.
+    fn up_to(mut self, pos: u32) -> Other {
+        self.span.width += pos - self.pos;
+        self.pos = pos;
+        self
+    }
+}
+
+/// What was noted where a group began: [`Doc::other`] and [`Doc::hidden`].
+#[derive(Clone, Copy, Debug, Default)]
+struct Before {
+    other: Option<Other>,
+    hidden: Option<Other>,
+}
+
+/// A line that has ended.
 #[derive(Clone, Copy, Debug)]
 struct Line {
+    /// Its width, from the margin if `abs`, and the level it begins at.
     end: u32,
+    level: u32,
     abs: bool,
+    /// The other width that it may have ([`Doc::other`]).
+    other: Option<Other>,
+    /// The widest of the lines after it that are measured no more: of those
+    /// at the level at which this one begins, of the others from the level 0,
+    /// and from the margin.
+    near: Span,
     mid: u32,
     mid_abs: u32,
+}
+
+/// Where markup begins.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Markup {
+    lines: u32,
+    hard: u32,
+    sure: u32,
+    level: Level,
+    outer: u32,
 }
 
 /// The steps of one item.
@@ -217,10 +399,34 @@ pub(super) struct Doc {
     pub(super) ops: Vec<Op>,
     pub(super) groups: Vec<Group>,
     lines: Vec<Line>,
+    /// Of each group that has begun and not ended, the innermost last.
+    before: Vec<Before>,
+    /// How many of them are operators.
+    operators: u32,
     /// The mark of the end.
     pub(super) now: Mark,
     /// Whether [`Mark::pos`] counts from the margin.
     abs: bool,
+    /// Of a line that begins behind a literal: the width that it has if a pair
+    /// or tag that ended on it is broken, so that its closing token begins a
+    /// line.
+    other: Option<Other>,
+    /// The same for a part that is not broken for all that is seen around it,
+    /// or for the last operand of such operators: it counts from the end of
+    /// the element on that it is in.
+    hidden: Option<Other>,
+    /// The width that the line has only because the author broke the last pair
+    /// that ended on it: for a group that begins on it too.
+    author: Option<Other>,
+    /// Where a line of the entry that is open begins, and the level at which
+    /// the current line does: both as if nothing were broken that need not be.
+    level: Level,
+    line: u32,
+    /// The level at which the current line does if the brackets around it are
+    /// broken, but after a hole or an element that of the line where that
+    /// began, and after operators none deeper than they are: a closing token
+    /// stands no deeper.
+    begun: u32,
 }
 
 /// The scalar values of `text`.
@@ -233,17 +439,73 @@ pub(super) fn width(text: &str) -> u32 {
 }
 
 impl Size {
-    /// Whether it fits when its first line begins at the column `col`, its
-    /// other lines at `indent`, and a width of `rest` follows it.
-    pub(super) fn fits(&self, col: u32, indent: u32, rest: u32) -> bool {
+    /// Whether it fits when its first line begins at the column `col`, the
+    /// level is `level`, that of the line `line`, and a width of `rest`
+    /// follows it.
+    pub(super) fn fits(&self, col: u32, level: u32, line: u32, rest: u32) -> bool {
+        let from = |at: Begin| match at {
+            Begin::Level => level * LEVEL,
+            Begin::Line => level.min(line) * LEVEL,
+            Begin::Margin => 0,
+        };
+        let fits = |width: u32, at: Begin| width == 0 || from(at) + width <= WIDTH;
+        let other = self.other == 0
+            || (level as i32) < self.other_from
+            || from(self.other_at) + self.other + rest <= WIDTH;
         if !self.cut {
-            return col + self.first + rest <= WIDTH;
+            return other && col + self.first + rest <= WIDTH;
         }
-        let last = if self.last_abs { 0 } else { indent } + self.last;
         col + self.first <= WIDTH
-            && indent + self.mid <= WIDTH
+            && fits(self.mid, Begin::Level)
+            && fits(self.mid_near, Begin::Line)
             && self.mid_abs <= WIDTH
-            && last + rest <= WIDTH
+            && from(self.last_at) + self.last + rest <= WIDTH
+            && other
+    }
+
+    /// The room of `group`, which has this size, nothing following it; `line`
+    /// is the line it begins on, and `before` what was noted there.
+    fn room(&self, group: &Group, line: &Line, before: Before) -> Room {
+        let (level, pos) = (group.level.at, group.start.pos);
+        let at = |width: u32, moves: bool| match WIDTH as i32 - width as i32 {
+            left if moves => left.div_euclid(LEVEL as i32),
+            0.. => Room::ANY,
+            _ => Room::NONE,
+        };
+        let from = |begin: Begin, width: u32| match begin {
+            _ if width == 0 => Room::ANY,
+            Begin::Level => at(level * LEVEL + width, true),
+            Begin::Line => at(group.outer * LEVEL + width, true),
+            Begin::Margin => at(width, false),
+        };
+        let begin = if line.abs { 0 } else { line.level * LEVEL };
+        let other = from(self.other_at, self.other);
+        let behind = |other: Option<Other>| match other {
+            None => Room::ANY,
+            Some(other) => {
+                let Span { level, width } = other.up_to(pos).span;
+                at(level * LEVEL + width + self.first, true).max(other.room.within(group.lines))
+            }
+        };
+        let alone = match group.outer {
+            outer if outer == level => at(level * LEVEL + self.first, true),
+            _ => Room::ANY,
+        };
+        Room {
+            // It begins that line if what is around it is broken, but not after
+            // something in the content of an element; and the line can have
+            // another width.
+            first: at(begin + pos + self.first, !line.abs)
+                .min(alone)
+                .min(behind(before.other))
+                .min(behind(before.hidden)),
+            lines: group.lines,
+            others: from(Begin::Level, self.mid)
+                .min(from(Begin::Line, self.mid_near))
+                .min(from(Begin::Margin, self.mid_abs))
+                .min(from(self.last_at, self.last))
+                .min(other.max(self.other_from - 1 - level as i32)),
+        }
     }
 }
 
@@ -254,6 +516,11 @@ impl Doc {
 
     pub(super) fn group_mut(&mut self, g: u32) -> &mut Group {
         &mut self.groups[g as usize]
+    }
+
+    /// How many groups have begun and not ended.
+    pub(super) fn depth(&self) -> usize {
+        self.before.len()
     }
 
     /// Begins a group.
@@ -268,7 +535,8 @@ impl Doc {
         self.groups.push(Group {
             shape,
             start: Mark::default(),
-            body: Mark::default(),
+            body: 0,
+            split: None,
             size: Size::default(),
             rest: 0,
             tail: NONE,
@@ -277,6 +545,8 @@ impl Doc {
             must: false,
             hard: false,
             lines: 0,
+            level: Level::default(),
+            outer: 0,
         });
         self.groups.len() as u32 - 1
     }
@@ -284,8 +554,20 @@ impl Doc {
     /// Begins the group `g`, made before.
     pub(super) fn begin(&mut self, g: u32) {
         let (now, lines) = (self.now, self.lines.len() as u32);
+        let (level, outer) = (self.level, self.outer());
+        let (other, hidden) = (self.other, self.hidden);
+        self.before.push(Before { other, hidden });
         let group = self.group_mut(g);
-        (group.start, group.body, group.lines) = (now, now, lines);
+        (group.start, group.body) = (now, now.pos);
+        (group.lines, group.level, group.outer) = (lines, level, outer);
+        let shape = group.shape;
+        if shape == Shape::Hole {
+            self.level = Level {
+                at: level.at + 1,
+                continued: false,
+            };
+        }
+        self.operators += u32::from(shape == Shape::Operators);
         self.ops.push(Op::Open(g));
     }
 
@@ -294,98 +576,377 @@ impl Doc {
     pub(super) fn close(&mut self, g: u32) {
         let now = self.now;
         let group = self.group_mut(g);
-        group.hard = now.hard != group.start.hard;
-        let (shape, body) = (group.shape, group.body);
-        let (from, start) = (group.lines as usize, group.start);
+        let (shape, start) = (group.shape, group.start);
+        group.hard = now.hard != start.hard;
         if shape == Shape::Brace && now.any != start.any {
             group.must = true;
         }
-        let must = group.must;
-        let size = self.fold(from, start.pos);
-        self.group_mut(g).size = size;
+        let group = *group;
+        let before = self.before.pop().unwrap_or_default();
+        let outer = group.outer;
+        self.level = group.level;
+        // Whether it is broken for sure, and whether it may be where nothing
+        // around it shows that: because its author broke it or a pair in it.
+        let sure = now.sure != start.sure;
+        let cut = self.lines.len() > group.lines as usize;
+        // A call may stay closed around the pair at its end, if all before that
+        // is on one line.
+        let closes = shape == Shape::Bracket { call: true }
+            && group.tail != NONE
+            && self.group(group.tail).start.fixed == start.fixed;
+        let closed = closes && self.group(group.tail).start.sure == start.sure;
+        let (broken, may) = match shape {
+            Shape::Brace => (group.must && cut, group.must),
+            Shape::Bracket { .. } => (sure && !closed, group.hard),
+            Shape::Tag => (sure, group.hard),
+            Shape::Hole | Shape::Operators => (false, false),
+        };
+        // The width of its closing token: that of a tag is the last step.
+        let closer = Span {
+            level: outer,
+            width: match self.ops.last() {
+                Some(Op::Text { width, .. }) if shape == Shape::Tag => *width,
+                _ => 1,
+            },
+        };
+        self.operators -= u32::from(shape == Shape::Operators);
         self.ops.push(Op::Close(g));
-        if shape == Shape::Brace && must {
-            self.now.hard += 1;
-            self.now.any += 1;
-            if size.cut {
-                // Its lines are its own: outside, it is one line end between
-                // what opens it and what closes it.
-                self.lines.truncate(from);
-                self.lines.push(Line {
-                    end: body.pos,
-                    abs: false,
-                    mid: 0,
-                    mid_abs: 0,
-                });
-                (self.now.pos, self.abs) = (1, false);
+        if broken {
+            // Outside, it is one line end between what opens it and what
+            // closes it.
+            let (at, end) = group.split.unwrap_or((group.lines, group.body));
+            if self.lines.len() == at as usize {
+                self.cut(false);
             }
-        } else if shape == Shape::Hole && must {
+            self.lines.truncate(at as usize + 1);
+            let line = &mut self.lines[at as usize];
+            (line.end, line.mid, line.mid_abs) = (end, 0, 0);
+            line.near = Span::default();
+            if at == group.lines {
+                line.other = before.other.map(|other| other.up_to(end));
+            }
+            (self.now.pos, self.abs) = (closer.width, false);
+            self.note_nothing();
+            self.begins(outer);
+        } else {
+            let own = matches!(shape, Shape::Operators | Shape::Hole);
+            if group.breaks && !own {
+                // What is in it was measured as if it were broken.
+                self.nearer(&group);
+            }
+            // Where operators can break last, if that is on the last line.
+            let lines = self.lines.len() as u32;
+            let operand = group.split.filter(|(at, _)| *at == lines);
+            let size = self.fold(&group);
+            self.group_mut(g).size = size;
+            let mut closer = closer;
+            if closes {
+                // It ends on the line of the closing token of that pair then.
+                closer = closer.max(self.since(self.inside(&group)));
+                if cut {
+                    closer = closer.max(self.since(self.hidden));
+                }
+            }
+            if !group.breaks || shape == Shape::Hole {
+                // Nothing in it changes the line that it ends on.
+            } else if shape != Shape::Operators && !self.abs {
+                // Nor does its closing token, which would begin that line no
+                // deeper.
+            } else if may {
+                // Its closing token begins the line whatever is in it. What was
+                // noted before it began counts on, for the printer can break
+                // this pair where its author did not; and so does what was
+                // noted in it, if that is too wide as it is.
+                let is_wide = |other: &Other| {
+                    let Span { level, width } = self.since(Some(*other));
+                    level * LEVEL + width > WIDTH
+                };
+                let noted = if cut {
+                    self.other.filter(is_wide)
+                } else {
+                    before.other
+                };
+                let room = Room::none(group.lines);
+                self.author = Some(self.wider(None, closer, room, true));
+                self.other = Some(self.wider(noted, closer, room, true));
+                self.hidden = self.hidden.filter(|_| !cut);
+            } else if cut {
+                let first = &self.lines[group.lines as usize];
+                let room = size.room(&group, first, before);
+                self.may_break(&group, room, operand, closer);
+            }
+        }
+        if shape == Shape::Operators {
+            self.begun = self.begun.min(self.level.at);
+        }
+        if group.must && matches!(shape, Shape::Brace | Shape::Hole) {
             self.now.hard += 1;
+            self.now.sure += u32::from(cut);
             self.now.any += 1;
         }
     }
 
-    /// The size of what is after the first `from` lines and the width `pos`;
-    /// the lines there become one.
-    fn fold(&mut self, from: usize, pos: u32) -> Size {
+    /// Notes the width of the current line for the case that `group` is broken
+    /// because it does not fit: it ends here and has more than one line.
+    fn may_break(&mut self, group: &Group, room: Room, operand: Option<(u32, u32)>, closer: Span) {
+        match (group.shape, operand) {
+            (Shape::Tag, _) => {
+                self.other = Some(self.wider(self.other, closer, room, false));
+                // What is in it is broken only where it is.
+                self.hidden = self.hidden.filter(|other| other.free);
+            }
+            (Shape::Operators, Some((_, pos))) => {
+                let level = group.level.at + 1;
+                let width = self.now.pos - pos;
+                self.hidden = Some(self.wider(self.hidden, Span { level, width }, room, false));
+            }
+            (Shape::Operators, None) => {
+                // The last operand begins a line then, a level deeper, and so
+                // does what is in it.
+                let deeper = |level: u32| match level {
+                    level if level <= group.outer => group.level.at + 1,
+                    level => level + 1,
+                };
+                for other in self.hidden.iter_mut().chain(&mut self.other) {
+                    other.span.level = deeper(other.span.level);
+                    other.room.first -= 1;
+                    other.room.others -= 1;
+                }
+                if !self.abs {
+                    let (level, width) = (deeper(self.line), self.now.pos);
+                    let span = Span { level, width }.max(self.since(self.hidden));
+                    self.hidden = Some(self.wider(self.hidden, span, room, false));
+                }
+            }
+            _ => self.hidden = Some(self.wider(self.hidden, closer, room, false)),
+        }
+    }
+
+    /// The level of the closing token of what begins here, on a line of its
+    /// own: that of the line it begins on, if that is less.
+    fn outer(&self) -> u32 {
+        self.level.at.min(self.begun)
+    }
+
+    /// Of two widths that the current line may have the one that counts: that
+    /// `noted` before, of a part of what ends here, and `span`, which it has if
+    /// all of that is broken; `free` as in [`Other`].
+    fn wider(&self, noted: Option<Other>, span: Span, room: Room, free: bool) -> Other {
+        let other = Other {
+            span,
+            pos: self.now.pos,
+            room,
+            free,
+        };
+        // Only operators around a part can put it deeper than it is counted.
+        let most = self.operators as i32;
+        match noted {
+            Some(noted) if noted.free && noted.room.first.min(noted.room.others) <= most => Other {
+                span: span.max(self.since(Some(noted))),
+                room: room.with(noted.room),
+                free: true,
+                ..other
+            },
+            // The part is not broken, or only where the whole is.
+            _ => other,
+        }
+    }
+
+    /// The width that was noted, up to here.
+    fn since(&self, noted: Option<Other>) -> Span {
+        noted.map_or(Span::default(), |other| other.up_to(self.now.pos).span)
+    }
+
+    /// The other width of the current line for a part of `group`, and not for
+    /// what ended before that began.
+    fn inside(&self, group: &Group) -> Option<Other> {
+        if self.lines.len() > group.lines as usize {
+            self.other
+        } else {
+            self.author.filter(|other| other.pos > group.start.pos)
+        }
+    }
+
+    /// Measures the lines in `group` as they are if it is not broken: a level
+    /// less deep, and those that a closing token begins at its own level.
+    fn nearer(&mut self, group: &Group) {
+        let lines = &mut self.lines[group.lines as usize..];
+        let inner = group.level.at + 1;
+        let level = |at: u32| match at {
+            at if at == inner => group.outer,
+            at => at.saturating_sub(1),
+        };
+        let nearer = |other: &mut Other| {
+            other.span.level = level(other.span.level);
+            other.room.others += 1;
+            other.room.first += i32::from(other.room.lines > group.lines);
+        };
+        let noted = [&mut self.other, &mut self.hidden, &mut self.author];
+        for other in noted.into_iter().flatten() {
+            if !lines.is_empty() || other.pos > group.start.pos {
+                nearer(other);
+            }
+        }
+        if lines.is_empty() {
+            return;
+        }
+        self.line = level(self.line);
+        for (i, line) in lines.iter_mut().enumerate() {
+            line.mid = line.mid.saturating_sub(LEVEL);
+            line.near.level = level(line.near.level);
+            if i > 0 {
+                line.level = level(line.level);
+                line.other.as_mut().map(nearer);
+            }
+        }
+    }
+
+    /// The size of what is in `group`, which ends here; its lines become one.
+    fn fold(&mut self, group: &Group) -> Size {
+        let from = group.lines as usize;
+        let pos = group.start.pos;
+        // Its closing tokens may stand less deep than all else in it.
+        let is_near = |level: u32| level < group.level.at && level == group.outer;
+        // Where a line at `level` begins, and how much deeper than there.
+        let at = |level: u32| match level {
+            level if is_near(level) => (Begin::Line, 0),
+            level => (Begin::Level, level.saturating_sub(group.level.at) * LEVEL),
+        };
+        let mut size = Size {
+            first: self.now.pos.saturating_sub(pos),
+            ..Size::default()
+        };
+        if let Some(other) = self.inside(group) {
+            let (other_at, more) = at(other.span.level);
+            size.other = self.since(Some(other)).width + more;
+            size.other_at = other_at;
+            size.other_from = group.level.at as i32 + other.room.within(group.lines) + 1;
+        }
         let Some((first, others)) = self.lines[from..].split_first() else {
-            return Size {
-                first: self.now.pos - pos,
-                ..Size::default()
-            };
+            return size;
         };
         let first = *first;
-        let mut size = Size {
-            first: first.end.saturating_sub(pos),
-            mid: first.mid,
-            mid_abs: first.mid_abs,
-            last: self.now.pos,
-            last_abs: self.abs,
-            cut: true,
+        let (mut near, mut mid) = (0, first.mid);
+        let mut add = |span: Span, more: u32| {
+            mid = mid.max(more);
+            if is_near(span.level) {
+                near = near.max(span.width);
+            } else if span.width > 0 {
+                mid = mid.max(span.level * LEVEL + span.width);
+            }
         };
+        let mut mid_abs = first.mid_abs;
+        add(first.near, 0);
         for line in others {
-            size.mid = size.mid.max(line.mid);
-            size.mid_abs = size.mid_abs.max(line.mid_abs);
-            let widest = if line.abs {
-                &mut size.mid_abs
+            mid_abs = mid_abs.max(line.mid_abs);
+            add(line.near, line.mid);
+            // Only operators around it can put it deeper than it is counted.
+            if let Some(other) = line.other
+                && other.room.within(group.lines) < self.operators as i32
+            {
+                add(other.span, 0);
+            }
+            if line.abs {
+                mid_abs = mid_abs.max(line.end);
             } else {
-                &mut size.mid
-            };
-            *widest = line.end.max(*widest);
+                let (level, width) = (line.level, line.end);
+                add(Span { level, width }, 0);
+            }
         }
         self.lines.truncate(from + 1);
-        self.lines[from].mid = size.mid;
-        self.lines[from].mid_abs = size.mid_abs;
+        let line = &mut self.lines[from];
+        (line.mid, line.mid_abs) = (mid, mid_abs);
+        line.near = Span {
+            level: group.outer,
+            width: near,
+        };
+        size = Size {
+            first: first.end.saturating_sub(pos),
+            mid: mid.saturating_sub(group.level.at * LEVEL),
+            mid_near: near,
+            mid_abs,
+            last: self.now.pos,
+            last_at: Begin::Margin,
+            cut: true,
+            ..size
+        };
+        if !self.abs {
+            let (last_at, more) = at(self.line);
+            size.last_at = last_at;
+            size.last += more;
+        }
         size
     }
 
     /// Where markup begins, for [`Doc::end_markup`].
-    pub(super) fn begin_markup(&self) -> (u32, u32) {
-        (self.lines.len() as u32, self.now.hard)
+    pub(super) fn begin_markup(&self) -> Markup {
+        Markup {
+            lines: self.lines.len() as u32,
+            hard: self.now.hard,
+            sure: self.now.sure,
+            level: self.level,
+            outer: self.outer(),
+        }
     }
 
     /// Ends markup that began at `from`: its lines are its author's, so what
     /// is around it is measured by its first line and its last, and is not
     /// broken for what is between.
-    pub(super) fn end_markup(&mut self, from: (u32, u32)) {
-        self.lines.truncate(from.0 as usize + 1);
-        if let Some(line) = self.lines.get_mut(from.0 as usize) {
+    pub(super) fn end_markup(&mut self, from: Markup) {
+        let cut = self.lines.len() > from.lines as usize;
+        self.lines.truncate(from.lines as usize + 1);
+        if let Some(line) = self.lines.get_mut(from.lines as usize) {
             (line.mid, line.mid_abs) = (0, 0);
+            line.near = Span::default();
         }
-        self.now.hard = from.1;
+        (self.now.hard, self.now.sure) = (from.hard, from.sure);
+        (self.level, self.begun) = (from.level, from.outer);
+        if !cut {
+            return;
+        }
+        // What is broken in it for a line that is not measured above may end on
+        // this one. What ended last is around the other.
+        for other in self.other.iter_mut().chain(&mut self.hidden) {
+            other.free = true;
+        }
+        self.other = match (self.other, self.hidden) {
+            (Some(one), Some(two)) => {
+                let (inner, outer) = if one.pos > two.pos {
+                    (two, one)
+                } else {
+                    (one, two)
+                };
+                Some(self.wider(Some(inner), self.since(Some(outer)), outer.room, true))
+            }
+            (one, two) => one.or(two),
+        };
+    }
+
+    /// Notes that the current line begins at `level`.
+    fn begins(&mut self, level: u32) {
+        (self.line, self.begun) = (level, level);
     }
 
     /// Ends the current line; the next begins at the margin if `abs`.
     fn cut(&mut self, abs: bool) {
         self.lines.push(Line {
             end: self.now.pos,
+            other: self.other.map(|other| other.up_to(self.now.pos)),
+            level: self.line,
             abs: self.abs,
+            near: Span::default(),
             mid: 0,
             mid_abs: 0,
         });
         self.now.fixed += 1;
         self.now.any += 1;
         (self.now.pos, self.abs) = (0, abs);
+        self.note_nothing();
+    }
+
+    /// A line begins that has one width.
+    fn note_nothing(&mut self) {
+        (self.other, self.hidden, self.author) = (None, None, None);
     }
 
     /// Adds `text`, which is at `at` in the source, as it is.
@@ -449,10 +1010,40 @@ impl Doc {
         }
     }
 
+    /// Notes that all that opens the pair `g`, the innermost, is added.
+    pub(super) fn opened(&mut self, g: u32) {
+        let (pos, lines) = (self.now.pos, self.lines.len() as u32);
+        let group = &mut self.groups[g as usize];
+        match self.lines.get(group.lines as usize) {
+            None => group.body = pos,
+            Some(first) => (group.body, group.split) = (first.end, Some((lines, pos))),
+        }
+    }
+
     /// Adds a place where the innermost group, `g`, can break.
     pub(super) fn soft(&mut self, g: u32, to: To, flat: Flat, mark: u8, blank: bool) {
+        let pos = self.now.pos;
+        let group = self.group_mut(g);
+        if group.shape == Shape::Tag && !group.breaks {
+            group.body = pos;
+        }
+        group.breaks = true;
+        let operators = group.shape == Shape::Operators;
         self.now.pos += flat.width();
-        self.group_mut(g).breaks = true;
+        if operators {
+            let split = (self.lines.len() as u32, self.now.pos);
+            self.group_mut(g).split = Some(split);
+        }
+        if to == To::Inner {
+            let at = self.group(g).level.at + 1;
+            self.level = Level {
+                at,
+                continued: false,
+            };
+            self.begun = at;
+        } else if to == To::Outer {
+            self.begun = self.group(g).outer;
+        }
         self.ops.push(Op::Soft {
             to,
             flat,
@@ -461,10 +1052,24 @@ impl Doc {
         });
     }
 
-    /// Adds a line end.
-    pub(super) fn line(&mut self, to: To, blank: bool) {
+    /// Adds a line end in the group `g`, or in none.
+    pub(super) fn line(&mut self, g: u32, to: To, blank: bool) {
         self.cut(false);
+        let group = self.groups.get(g as usize);
+        let (group, outer) = group.map_or((Level::default(), 0), |g| (g.level, g.outer));
+        let level = &mut self.level;
+        match to {
+            To::Inner => (level.at, level.continued) = (group.at + 1, false),
+            To::Operand => level.at = group.at + 1,
+            To::Rest if !level.continued => (level.at, level.continued) = (level.at + 1, true),
+            To::Rest | To::Same => {}
+            To::Outer => *level = group,
+            To::Top => *level = Level::default(),
+        }
+        let at = if to == To::Outer { outer } else { level.at };
+        self.begins(at);
         self.now.hard += 1;
+        self.now.sure += 1;
         self.ops.push(Op::Hard { to, blank });
     }
 
@@ -480,9 +1085,24 @@ impl Doc {
         });
     }
 
-    /// Adds `count` line ends in the content of an element.
-    pub(super) fn ends(&mut self, count: u32, end: bool) {
+    /// Begins the content of an element, whose start tag has ended.
+    pub(super) fn begin_content(&mut self, from: Markup) {
+        if self.lines.len() > from.lines as usize {
+            // Nothing in the content shows that the start tag is broken.
+            for other in self.other.iter_mut().chain(&mut self.hidden) {
+                other.free = true;
+            }
+        }
+        self.level.at += 1;
+        self.ops.push(Op::In);
+    }
+
+    /// Adds `count` line ends in the content of an element; `end` is where
+    /// that began if its end tag comes next.
+    pub(super) fn ends(&mut self, count: u32, end: Option<Markup>) {
         self.cut(false);
+        self.begins(end.map_or(self.level.at, |from| from.outer));
+        let end = end.is_some();
         self.ops.push(Op::Ends { count, end });
     }
 
@@ -504,12 +1124,40 @@ impl Doc {
         }
     }
 
+    /// Whether the pair `g`, which is open and holds an entry, is broken
+    /// whatever follows, wherever it begins. A call that could stay closed
+    /// around its last argument would have to begin that on this line too.
+    pub(super) fn is_broken(&self, g: u32) -> bool {
+        let group = self.group(g);
+        let end = match self.lines.get(group.lines as usize) {
+            Some(first) => first.end,
+            None => self.now.pos,
+        };
+        group.must || self.now.hard != group.start.hard || end > group.start.pos + WIDTH
+    }
+
+    /// Forgets the steps, and the groups after the pair `g` and before
+    /// `next`: `g` is the innermost group that is open. Returns by how much
+    /// the numbers of those after them are less.
+    pub(super) fn forget(&mut self, g: u32, next: u32) -> u32 {
+        self.ops.clear();
+        self.groups.drain(g as usize + 1..next as usize);
+        let group = self.group(g);
+        let (at, _) = group.split.unwrap_or((group.lines, 0));
+        self.lines.truncate(at as usize + 1);
+        next - (g + 1)
+    }
+
     /// Forgets everything, keeping the memory.
     pub(super) fn clear(&mut self) {
         self.ops.clear();
         self.groups.clear();
         self.lines.clear();
+        self.before.clear();
         self.now = Mark::default();
+        self.level = Level::default();
+        self.begins(0);
         self.abs = false;
+        self.note_nothing();
     }
 }

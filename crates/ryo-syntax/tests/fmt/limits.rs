@@ -211,7 +211,7 @@ fn parentheses() {
 }
 
 /// Code and markup as programs have them, formatted already.
-const PROGRAM: &str = r#"use shop.pricing
+pub const PROGRAM: &str = r#"use shop.pricing
 use shop.stock.{ stock_level, reserve }
 
 /// What a customer pays for one line of an order, before any voucher.
@@ -333,20 +333,60 @@ fn speed() {
         whole >= FLOOR && flat >= FLOOR,
         "{whole:.1} and {flat:.1} MiB/s"
     );
-    // One function with the shortest tokens there are, so nothing is printed
-    // before the end of the text: the slowest there is for its length.
-    let body = "  a(b, c.d) + e\n";
-    let item = |len: usize| format!("fn f() {{\n{}}}\n", body.repeat(len / body.len()));
-    let item_quarter = speed("one function", &item(MIB));
-    let item_whole = speed("one function", &item(4 * MIB));
     // Four times the text takes four times as long, with room for caches that
     // it no longer fits into. Were it the square, it would take sixteen.
-    assert!(
-        whole * 2.0 >= quarter,
-        "{whole:.1} MiB/s, but {quarter:.1} for a quarter"
-    );
-    assert!(
-        item_whole * 2.0 >= item_quarter,
-        "{item_whole:.1} MiB/s, but {item_quarter:.1} for a quarter"
-    );
+    let grows = |what: &str, quarter: f64, whole: f64| {
+        assert!(
+            whole * 2.0 >= quarter,
+            "{what}: {whole:.1} MiB/s, but {quarter:.1} for a quarter"
+        );
+    };
+    grows("a program", quarter, whole);
+    // One item as long as the file, of the shortest tokens there are. What is
+    // printed entry by entry is as fast as many items.
+    let lists = [
+        ("one function", "fn f() {\n", "  a(b, c.d) + e\n", "}\n"),
+        ("one list", "let a = [\n", "  a(b, c.d) + e,\n", "]\n"),
+        ("one record", "let a = {\n", "  b: c(d) + e\n", "}\n"),
+        (
+            "one match",
+            "let a = match b {\n",
+            "  C(d) => e + f\n",
+            "}\n",
+        ),
+        ("one table", "table T {\n", "  a: int = b + c\n", "}\n"),
+    ];
+    // One expression is measured as a whole before any of it is printed.
+    let wholes = [
+        ("one sum", "let a = b", " +\n  b(c)", "\n"),
+        ("one chain", "let a = b", "\n  .c(d, e)", "\n"),
+        (
+            "one block in a call",
+            "let a = b(c => {\n",
+            "  a(b) + e\n",
+            "})\n",
+        ),
+        (
+            "one element",
+            "let a = <p>\n",
+            "  <i>{b(c)}</i>\n",
+            "</p>\n",
+        ),
+        ("one tag", "let a = <p\n", "  b={c(d)}\n", "/>\n"),
+        (
+            "many nests",
+            "let a = b",
+            " +\n  ((((((((((c))))))))))",
+            "\n",
+        ),
+    ];
+    let lists = lists.map(|shape| (shape, FLOOR));
+    let wholes = wholes.map(|shape| (shape, 0.0));
+    for ((what, first, entry, last), floor) in lists.into_iter().chain(wholes) {
+        let text = |len: usize| format!("{first}{}{last}", entry.repeat(len / entry.len()));
+        let quarter = speed(what, &text(MIB));
+        let whole = speed(what, &text(4 * MIB));
+        assert!(whole >= floor, "{what}: {whole:.1} MiB/s");
+        grows(what, quarter, whole);
+    }
 }

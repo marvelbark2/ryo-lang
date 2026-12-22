@@ -5,10 +5,7 @@
 //! [`Size`](super::doc::Size) and what follows it on its line; nothing is
 //! printed twice and nothing is looked at again.
 
-use super::doc::{Doc, Flat, Group, NONE, Op, Shape, To, WIDTH};
-
-/// The spaces of one level.
-const LEVEL: u32 = 2;
+use super::doc::{Doc, Flat, Group, LEVEL, NONE, Op, Shape, To, WIDTH};
 
 /// A group or an element that has begun.
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +20,8 @@ struct Frame {
     outer: u32,
     /// Whether it begins on a line that continues another.
     continued: bool,
+    /// The [`Printer::forced`] that is still to come after it.
+    forced: u32,
 }
 
 /// The text printed so far, and where it stands.
@@ -33,7 +32,10 @@ pub(super) struct Printer {
     col: u32,
     /// The level at which a line of the entry that is open begins.
     level: u32,
-    /// The level at which the current line begins.
+    /// The level at which the current line begins, but after a hole or an
+    /// element that of the line where that began, and after operators none
+    /// deeper than they are: so what is broken in one of them moves no closing
+    /// token after it.
     line: u32,
     /// Whether [`Printer::level`] is one more because a comment ended a line
     /// in the middle of the entry.
@@ -42,7 +44,7 @@ pub(super) struct Printer {
     /// The level of the end tag of the element whose start tag was printed
     /// last.
     tag: u32,
-    /// The group that is broken because the call around it is not.
+    /// The next group that is broken because the call around it is not.
     forced: u32,
 }
 
@@ -106,7 +108,7 @@ impl Printer {
 
     /// Whether `group`, which begins here, fits.
     fn fits(&self, group: &Group) -> bool {
-        group.size.fits(self.col, self.level * LEVEL, group.rest)
+        group.size.fits(self.col, self.level, self.line, group.rest)
     }
 
     /// Whether the call whose arguments are `group`, which cannot stand on
@@ -122,14 +124,14 @@ impl Printer {
         if !tail.breaks
             || before.hard != group.start.hard
             || before.fixed != group.start.fixed
-            || self.col + (tail.body.pos - group.start.pos) > WIDTH
+            || self.col + (tail.body - group.start.pos) > WIDTH
         {
             return false;
         }
         group.tail_ops == NONE || {
             let ops = doc.group(group.tail_ops);
             let col = self.col + (ops.start.pos - group.start.pos);
-            ops.size.fits(col, self.level * LEVEL, 1 + group.rest)
+            ops.size.fits(col, self.level, self.line, 1 + group.rest)
         }
     }
 
@@ -137,6 +139,10 @@ impl Printer {
     fn open(&mut self, doc: &Doc, g: u32) {
         let group = doc.group(g);
         let forced = self.forced == g;
+        if forced {
+            self.forced = NONE;
+        }
+        let after = self.forced;
         let broken = group.breaks
             && match group.shape {
                 Shape::Brace => forced || group.must || !self.fits(group),
@@ -157,9 +163,12 @@ impl Printer {
             level: self.level,
             outer: self.level.min(self.line),
             continued: self.continued,
+            forced: after,
         });
         if group.shape == Shape::Hole {
+            // What is in it is an entry of its own.
             self.level += 1;
+            self.continued = false;
         }
     }
 
@@ -168,6 +177,7 @@ impl Printer {
         let frame = self.frames.pop()?;
         self.level = frame.level;
         self.continued = frame.continued;
+        self.forced = frame.forced;
         Some(frame)
     }
 
@@ -195,10 +205,15 @@ impl Printer {
                 }
                 Op::Open(g) => self.open(doc, g),
                 Op::Close(g) => {
-                    if let Some(frame) = self.close()
-                        && doc.group(g).shape == Shape::Tag
-                    {
-                        self.tag = frame.outer;
+                    if let Some(frame) = self.close() {
+                        match doc.group(g).shape {
+                            Shape::Tag => self.tag = frame.outer,
+                            Shape::Hole => self.line = frame.outer,
+                            // What follows them on their last line belongs to
+                            // the entry again.
+                            Shape::Operators => self.line = self.line.min(self.level),
+                            _ => {}
+                        }
                     }
                 }
                 Op::Soft {
@@ -236,11 +251,14 @@ impl Printer {
                         level: self.level,
                         outer: self.tag,
                         continued: self.continued,
+                        forced: self.forced,
                     });
                     self.level += 1;
                 }
                 Op::Out => {
-                    self.close();
+                    if let Some(frame) = self.close() {
+                        self.line = frame.outer;
+                    }
                 }
                 Op::Ends { count, end } => {
                     for _ in 1..count {

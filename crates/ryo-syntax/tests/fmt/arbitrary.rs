@@ -124,7 +124,7 @@ const LABELS: [&str; 10] = [
 /// What a program is made of. The numbers say nothing to a reader, so only how
 /// many there are is shown.
 #[derive(Clone)]
-pub struct Choices(Vec<u16>);
+pub struct Choices(pub Vec<u16>);
 
 impl fmt::Debug for Choices {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -640,6 +640,18 @@ impl Program {
         self.t("}");
     }
 
+    /// A block where an operand is expected. One of a name alone is a record
+    /// but for the separator after it (§3.9(1)(f)).
+    fn operand_block(&mut self) {
+        let at = self.pieces.len();
+        self.block();
+        if let [_, Piece::Token(t), end @ Piece::Optional(_), _] = &mut self.pieces[at..]
+            && NAMES.contains(&&t[..])
+        {
+            *end = Piece::Separator(';');
+        }
+    }
+
     fn statements(&mut self) {
         if self.once_in(8) {
             self.t(";");
@@ -797,14 +809,19 @@ impl Program {
     }
 
     fn pattern(&mut self) {
-        self.alt();
+        self.pattern_in(false);
+    }
+
+    /// A pattern; in a `head` none begins with a brace (§3.9(3)).
+    fn pattern_in(&mut self, head: bool) {
+        self.alt(head);
         while self.once_in(5) {
             self.t("|");
-            self.alt();
+            self.alt(head);
         }
     }
 
-    fn alt(&mut self) {
+    fn alt(&mut self, head: bool) {
         match self.pick(12) {
             0 => self.t("_"),
             1 => self.name(),
@@ -833,11 +850,12 @@ impl Program {
                 self.t(".");
                 self.ty_name();
             }
-            9 => {
+            9 if !head => {
                 self.t("{");
                 self.list(1, 3, ',', true, Program::field_pat);
                 self.t("}");
             }
+            9 => self.t("_"),
             10 => {
                 self.t("[");
                 self.list(0, 3, ',', false, Program::pattern);
@@ -900,7 +918,7 @@ impl Program {
             let op = ops[self.pick(ops.len())];
             self.t(op);
             if op == "is" {
-                self.pattern();
+                self.pattern_in(head);
             } else {
                 self.binary(level + 1, head);
             }
@@ -921,6 +939,19 @@ impl Program {
             }
             self.suffix(head);
         }
+    }
+
+    /// Whether a `{` after the last token would begin a trailing block: after
+    /// a `LOWER` or a `)` (§3.9(1)(d)).
+    fn takes_block(&self) -> bool {
+        const WORDS: [&str; 10] = [
+            "it", "true", "false", "null", "in", "is", "else", "catch", "throw", "return",
+        ];
+        matches!(self.pieces.last(), Some(Piece::Token(t))
+            if t == ")" || t.starts_with(|c: char| c.is_ascii_lowercase())
+                && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !WORDS.contains(&&t[..])
+                && t != "for")
     }
 
     fn suffix(&mut self, head: bool) {
@@ -944,7 +975,7 @@ impl Program {
                 });
                 self.t(")");
             }
-            6 if !head => {
+            6 if !head && self.takes_block() => {
                 self.t("{");
                 if self.once_in(2) {
                     self.t("a");
@@ -1058,7 +1089,7 @@ impl Program {
                 self.t("]");
             }
             18 if !head => self.record(),
-            19 if !head => self.block(),
+            19 if !head => self.operand_block(),
             20 => {
                 self.t("if");
                 self.head();
@@ -1219,7 +1250,6 @@ impl Program {
                 _ if i == 0 => continue,
                 Piece::Glued(_) => continue,
                 _ if !ways.after_brace && self.kept.iter().any(|r| r.contains(&i)) => continue,
-                Piece::Token(t) if !ways.after_brace && t == "}" && self.is_bare(i) => continue,
                 Piece::Token(_)
                     if !ways.after_brace
                         && (self.opens_before(i)
@@ -1234,7 +1264,6 @@ impl Program {
                 {
                     continue;
                 }
-                Piece::Optional(_) if !ways.after_brace && self.is_bare(i) => continue,
                 Piece::Token(_) => ways.token,
                 Piece::InTag(_) => LOOSE.token,
                 Piece::Separator(',') | Piece::Optional(',') => ways.comma,
@@ -1265,12 +1294,6 @@ impl Program {
                 }
                 _ => false,
             }
-    }
-
-    /// Whether the piece `i` follows one name alone in braces, which the
-    /// formatter keeps apart from the braces with a separator.
-    fn is_bare(&self, i: usize) -> bool {
-        i >= 2 && self.opens_before(i - 1) || i >= 3 && self.opens_before(i - 2)
     }
 
     fn text(&self, gaps: &[&str]) -> String {

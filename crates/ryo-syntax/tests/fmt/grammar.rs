@@ -157,6 +157,22 @@ fn end_of_entry(p: &mut P<'_>, close: K) {
     }
 }
 
+/// The same of a list that holds an entry at least.
+fn some_iseps(p: &mut P<'_>, entry: impl FnMut(&mut P<'_>)) {
+    if p.at(K::R_BRACE) {
+        fail(p, "an entry");
+    }
+    iseps(p, entry);
+}
+
+/// The same of a list that holds an entry at least.
+fn some_commas(p: &mut P<'_>, close: K, last: bool, entry: impl FnMut(&mut P<'_>)) {
+    if p.at(close) {
+        fail(p, "an entry");
+    }
+    commas(p, close, last, entry);
+}
+
 /// `[ entry { isep entry } [ isep ] ]` and the closing brace.
 fn iseps(p: &mut P<'_>, mut entry: impl FnMut(&mut P<'_>)) {
     while !p.at(K::R_BRACE) {
@@ -201,7 +217,7 @@ fn declaration(p: &mut P<'_>) {
         }
         path.complete(p, K::MODULE_PATH);
         if p.eat(K::DOT_L_BRACE) {
-            commas(p, K::R_BRACE, true, |p| {
+            some_commas(p, K::R_BRACE, true, |p| {
                 if !p.eat(K::LOWER) {
                     expect(p, K::UPPER);
                 }
@@ -255,10 +271,13 @@ fn declaration(p: &mut P<'_>) {
         expect(p, K::UPPER);
         type_params(p);
         expect(p, K::L_BRACE);
-        iseps(p, |p| {
+        some_iseps(p, |p| {
             let m = p.start();
             expect(p, K::LOWER);
             if p.at(K::L_PAREN) {
+                if ahead(p, 1, K::R_PAREN) {
+                    fail(p, "parameters");
+                }
                 params(p, K::PARAMS);
             }
             m.complete(p, K::CASE);
@@ -336,7 +355,7 @@ fn type_params(p: &mut P<'_>) {
         if p.at(K::LT) {
             let m = p.start();
             p.bump();
-            commas(p, K::GT, false, |p| expect(p, K::UPPER));
+            some_commas(p, K::GT, false, |p| expect(p, K::UPPER));
             expect(p, K::GT);
             m.complete(p, K::TYPE_PARAMS);
         }
@@ -427,6 +446,10 @@ fn table_member(p: &mut P<'_>) {
         }
         K::COLUMN
     } else if eat_word(p, K::POLICY_KW) {
+        let action = p.current_range().to_usize();
+        if !["read", "write", "create"].contains(&&p.text()[action]) {
+            fail(p, "an action");
+        }
         expect(p, K::LOWER);
         expect(p, K::EQ);
         expr(p, false);
@@ -439,7 +462,7 @@ fn table_member(p: &mut P<'_>) {
             K::UNIQUE_DECL
         };
         expect(p, K::L_PAREN);
-        commas(p, K::R_PAREN, false, |p| expect(p, K::LOWER));
+        some_commas(p, K::R_PAREN, false, |p| expect(p, K::LOWER));
         expect(p, K::R_PAREN);
         kind
     };
@@ -521,6 +544,9 @@ fn client_fn(p: &mut P<'_>) {
         ty(p);
     }
     expect(p, K::EQ);
+    if p.at_word(K::WS_KW) {
+        fail(p, "a verb of HTTP");
+    }
     verb(p);
     path(p);
     options(p);
@@ -562,7 +588,7 @@ const BUILTIN: [&str; 17] = [
 ];
 
 fn type_name(p: &mut P<'_>) {
-    if p.at(K::LOWER) && BUILTIN.contains(&p.current_text()) {
+    if p.at(K::LOWER) && BUILTIN.contains(&p.current_text()) && !ahead(p, 1, K::DOT) {
         p.bump();
     } else {
         qual_upper(p);
@@ -607,7 +633,7 @@ fn ty(p: &mut P<'_>) {
 fn refinement(p: &mut P<'_>) {
     let m = p.start();
     expect(p, K::L_PAREN);
-    commas(p, K::R_PAREN, false, |p| {
+    some_commas(p, K::R_PAREN, false, |p| {
         let m = p.start();
         if p.at(K::LOWER) {
             p.bump();
@@ -618,14 +644,15 @@ fn refinement(p: &mut P<'_>) {
             m.abandon(p);
         } else {
             let is_op = |p: &mut P<'_>| p.at(K::DOT_DOT) || p.at(K::DOT_DOT_LT);
-            if !is_op(p) {
+            let low = !is_op(p);
+            if low {
                 signed(p, K::BOUND);
             }
             if !is_op(p) {
                 fail(p, "a range");
             }
             p.bump();
-            if !p.at(K::COMMA) && !p.at(K::R_PAREN) {
+            if !low || !p.at(K::COMMA) && !p.at(K::R_PAREN) {
                 signed(p, K::BOUND);
             }
             m.complete(p, K::RANGE_SPEC);
@@ -672,7 +699,7 @@ fn type_atom(p: &mut P<'_>) {
             if p.at(K::LT) {
                 let m = p.start();
                 p.bump();
-                commas(p, K::GT, false, ty);
+                some_commas(p, K::GT, false, ty);
                 expect(p, K::GT);
                 m.complete(p, K::TYPE_ARGS);
                 more = true;
@@ -697,7 +724,7 @@ fn type_atom(p: &mut P<'_>) {
 fn type_proj(p: &mut P<'_>) {
     let m = p.start();
     expect(p, K::DOT_L_BRACE);
-    iseps(p, |p| {
+    some_iseps(p, |p| {
         let m = p.start();
         if p.eat(K::DOT_DOT_DOT) {
             ty(p);
@@ -778,7 +805,7 @@ fn binding(p: &mut P<'_>) {
         return m.abandon(p);
     }
     if p.eat(K::L_BRACE) {
-        commas(p, K::R_BRACE, true, |p| {
+        some_commas(p, K::R_BRACE, true, |p| {
             let m = p.start();
             label(p);
             if p.eat(K::COLON) {
@@ -789,8 +816,13 @@ fn binding(p: &mut P<'_>) {
         expect(p, K::R_BRACE);
     } else {
         expect(p, K::L_BRACK);
-        commas(p, K::R_BRACK, false, |p| {
-            p.eat(K::DOT_DOT_DOT);
+        let (mut names, mut rest) = (0, false);
+        some_commas(p, K::R_BRACK, false, |p| {
+            if rest {
+                fail(p, "`]` after the rest");
+            }
+            rest = names > 0 && p.eat(K::DOT_DOT_DOT);
+            names += 1;
             expect(p, K::LOWER);
         });
         expect(p, K::R_BRACK);
@@ -917,7 +949,7 @@ fn statement(p: &mut P<'_>) {
     m.complete(p, kind);
 }
 
-/// An `expr`; in a `head` no `{` continues an operand.
+/// An `expr`; in a `head` no `{` begins or continues an operand (§3.9(3)).
 fn expr(p: &mut P<'_>, head: bool) {
     let simple = matches!(p.current(), K::LOWER | K::UNDERSCORE) && ahead(p, 1, K::FAT_ARROW);
     if simple || (p.at(K::L_PAREN) && after_bracket(p, &[K::FAT_ARROW])) {
@@ -951,9 +983,9 @@ fn expr(p: &mut P<'_>, head: bool) {
         return m.abandon(p);
     }
     let handler = p.start();
-    if p.at(K::L_BRACE) {
+    if p.at(K::L_BRACE) && !head {
         p.bump_arms_brace();
-        iseps(p, arm);
+        some_iseps(p, arm);
     } else {
         if !p.eat(K::LOWER) {
             expect(p, K::UNDERSCORE);
@@ -967,7 +999,7 @@ fn expr(p: &mut P<'_>, head: bool) {
 
 fn arm(p: &mut P<'_>) {
     let m = p.start();
-    pattern(p);
+    pattern(p, false);
     if p.eat(K::IF_KW) {
         coalesce(p, false);
     }
@@ -1022,7 +1054,7 @@ fn binary(p: &mut P<'_>, level: usize, head: bool) {
         }
         p.bump();
         if op == K::IS_KW {
-            pattern(p);
+            pattern(p, head);
         } else {
             binary(p, level + 1, head);
         }
@@ -1047,17 +1079,22 @@ fn unary(p: &mut P<'_>, head: bool) {
 
 fn postfix(p: &mut P<'_>, head: bool) {
     let mut m = p.start();
+    let mut trails = matches!(p.current(), K::LOWER | K::DOT | K::L_PAREN);
     primary(p, head);
-    while suffix(p, head) {
+    while suffix(p, &mut trails, head) {
         m = m.complete(p, K::POSTFIX).precede(p);
     }
     m.abandon(p);
 }
 
-fn suffix(p: &mut P<'_>, head: bool) -> bool {
+/// A suffix, if there is one. `trails` says whether a block can trail what is
+/// before it, which a `LOWER` or a `)` ends then, and is kept (§3.9(1)(d)).
+fn suffix(p: &mut P<'_>, trails: &mut bool, head: bool) -> bool {
+    let trailed = std::mem::take(trails);
     match p.current() {
         K::DOT | K::QUESTION_DOT => {
             p.bump();
+            *trails = p.at(K::LOWER);
             if !p.eat(K::UPPER) {
                 label(p);
             }
@@ -1079,13 +1116,14 @@ fn suffix(p: &mut P<'_>, head: bool) -> bool {
             });
             expect(p, K::R_PAREN);
             m.complete(p, K::CALL_ARGS);
+            *trails = true;
         }
         K::L_BRACK => {
             p.bump();
             expr(p, false);
             expect(p, K::R_BRACK);
         }
-        K::L_BRACE if !head => {
+        K::L_BRACE if trailed && !head => {
             let m = p.start();
             p.bump();
             let params = p.probe(|p| {
@@ -1123,17 +1161,18 @@ fn suffix(p: &mut P<'_>, head: bool) -> bool {
 fn projection(p: &mut P<'_>) {
     let m = p.start();
     expect(p, K::DOT_L_BRACE);
-    iseps(p, |p| {
+    some_iseps(p, |p| {
         let m = p.start();
         if p.eat(K::DOT_DOT_DOT) {
             type_name(p);
         } else {
+            let mut trails = p.at(K::LOWER);
             label(p);
             if p.eat(K::COLON) {
                 expr(p, false);
             } else {
                 let mut any = false;
-                while suffix(p, false) {
+                while suffix(p, &mut trails, false) {
                     any = true;
                 }
                 if !any {
@@ -1146,6 +1185,7 @@ fn projection(p: &mut P<'_>) {
     m.complete(p, K::PROJECTION);
 }
 
+/// Whether the `{` where an operand is expected begins a record (§3.9(1)(f)).
 fn is_record(p: &mut P<'_>) -> bool {
     p.probe(|p| {
         p.bump();
@@ -1153,7 +1193,7 @@ fn is_record(p: &mut P<'_>) -> bool {
             K::R_BRACE | K::DOT_DOT_DOT => true,
             K::LOWER => {
                 p.bump();
-                matches!(p.current(), K::COLON | K::COMMA)
+                matches!(p.current(), K::COLON | K::COMMA | K::R_BRACE)
             }
             kind if is_label(kind) => {
                 p.bump();
@@ -1254,7 +1294,7 @@ fn primary(p: &mut P<'_>, head: bool) {
                 fail(p, "the arms");
             }
             p.bump_arms_brace();
-            iseps(p, arm);
+            some_iseps(p, arm);
             m.complete(p, K::MATCH_EXPR);
         }
         _ if number(p) => {}
@@ -1270,20 +1310,25 @@ fn list_or_map(p: &mut P<'_>) {
         m.complete(p, K::MAP_LIT);
         return;
     }
-    let mut kind = K::LIST_LIT;
+    // The first entry says what it is.
+    let mut kind = None;
     commas(p, K::R_BRACK, true, |p| {
         let m = p.start();
         expr(p, false);
-        if p.eat(K::COLON) {
+        let found = if p.eat(K::COLON) {
             expr(p, false);
             m.complete(p, K::MAP_ENTRY);
-            kind = K::MAP_LIT;
+            K::MAP_LIT
         } else {
             m.abandon(p);
+            K::LIST_LIT
+        };
+        if *kind.get_or_insert(found) != found {
+            fail(p, "entries of one kind");
         }
     });
     expect(p, K::R_BRACK);
-    m.complete(p, kind);
+    m.complete(p, kind.unwrap_or(K::LIST_LIT));
 }
 
 fn template(p: &mut P<'_>) {
@@ -1388,11 +1433,12 @@ fn children(p: &mut P<'_>) {
     }
 }
 
-fn pattern(p: &mut P<'_>) {
+/// A `pattern`; in a `head` none begins with `{` (§3.9(3)).
+fn pattern(p: &mut P<'_>, head: bool) {
     let m = p.start();
-    alt(p);
+    alt(p, head);
     while p.eat(K::PIPE) {
-        alt(p);
+        alt(p, head);
     }
     m.complete(p, K::PATTERN);
 }
@@ -1401,7 +1447,7 @@ fn field_pat(p: &mut P<'_>) {
     let m = p.start();
     label(p);
     if p.eat(K::COLON) {
-        pattern(p);
+        pattern(p, false);
         m.complete(p, K::FIELD_PAT);
     } else {
         m.abandon(p);
@@ -1418,7 +1464,7 @@ fn pat_fields(p: &mut P<'_>) {
     }
 }
 
-fn alt(p: &mut P<'_>) {
+fn alt(p: &mut P<'_>, head: bool) {
     let m = p.start();
     match p.current() {
         K::DOT => {
@@ -1426,23 +1472,28 @@ fn alt(p: &mut P<'_>) {
             expect(p, K::LOWER);
             pat_fields(p);
         }
-        K::L_BRACE => {
+        K::L_BRACE if !head => {
             p.bump();
-            commas(p, K::R_BRACE, true, field_pat);
+            some_commas(p, K::R_BRACE, true, field_pat);
             expect(p, K::R_BRACE);
         }
         K::L_BRACK => {
             p.bump();
             if !p.at(K::R_BRACK) {
                 let m = p.start();
+                let mut rest = false;
                 commas(p, K::R_BRACK, false, |p| {
-                    if p.at(K::DOT_DOT_DOT) {
+                    if rest {
+                        fail(p, "`]` after the rest");
+                    }
+                    rest = p.at(K::DOT_DOT_DOT);
+                    if rest {
                         let m = p.start();
                         p.bump();
                         p.eat(K::LOWER);
                         m.complete(p, K::REST);
                     } else {
-                        pattern(p);
+                        pattern(p, false);
                     }
                 });
                 m.complete(p, K::LIST_PATS);
@@ -1465,8 +1516,7 @@ fn alt(p: &mut P<'_>) {
             m.abandon(p);
             let range = p.probe(|p| {
                 p.eat(K::MINUS);
-                number(p);
-                p.at(K::DOT_DOT) || p.at(K::DOT_DOT_LT)
+                number(p) && (p.at(K::DOT_DOT) || p.at(K::DOT_DOT_LT))
             });
             if !range {
                 return signed(p, K::PAT_LITERAL);

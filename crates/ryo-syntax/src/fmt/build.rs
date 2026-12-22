@@ -8,7 +8,7 @@
 
 use ryo_base::TextRange;
 
-use super::doc::{Doc, Flat, NONE, Op, Shape, To};
+use super::doc::{Doc, Flat, Markup, NONE, Op, Shape, To};
 use super::print::Printer;
 use super::shapes::{self, Sep};
 use crate::kinds::SyntaxKind as K;
@@ -58,8 +58,13 @@ struct Pair {
     either: bool,
     /// Whether it is that, and all it holds so far is one name.
     bare: bool,
-    /// Whether a `;` was dropped before its first entry.
-    led: bool,
+    /// Whether nothing but brackets and braces of code is open around it: no
+    /// operators, no element, and no call that may stay closed around it. Once
+    /// it is known to be broken all of them are, and what was read of them
+    /// depends on nothing that comes.
+    settles: bool,
+    /// Whether what opens it was printed.
+    printed: bool,
 }
 
 /// An element or a fragment that is open.
@@ -67,7 +72,7 @@ struct Pair {
 struct Element {
     /// How many nodes are open in it, itself included.
     depth: usize,
-    markup: (u32, u32),
+    markup: Markup,
     /// Whether its start tag has ended, and its content begun.
     content: bool,
     /// Whether its end tag has begun.
@@ -207,7 +212,8 @@ impl<'a> Builder<'a> {
                 params: false,
                 either: false,
                 bare: false,
-                led: false,
+                settles: true,
+                printed: true,
             }],
             elements: Vec::new(),
             trivia: Trivia::default(),
@@ -232,6 +238,32 @@ impl<'a> Builder<'a> {
             self.doc.measure_rests();
             self.printer.print(&self.doc, self.text);
             self.doc.clear();
+        }
+    }
+
+    /// Prints what was read before an entry of the pair `g`, the innermost,
+    /// which is known to be broken: so a long body needs no more memory than a
+    /// short one.
+    fn settle(&mut self, g: u32) {
+        for pair in self.pairs.iter_mut().rev().take_while(|p| !p.printed) {
+            pair.printed = true;
+            let group = self.doc.group_mut(pair.group);
+            (group.must, group.hard) = (true, true);
+        }
+        self.doc.measure_rests();
+        self.printer.print(&self.doc, self.text);
+        // The groups that wait for the next token are the last.
+        let next = self.waiting.first().copied();
+        let next = next.unwrap_or(self.doc.groups.len() as u32);
+        let less = self.doc.forget(g, next);
+        for g in &mut self.waiting {
+            *g -= less;
+        }
+        let depth = self.pair().depth;
+        for node in &mut self.nodes[depth..] {
+            if node.group != NONE {
+                node.group -= less;
+            }
         }
     }
 
@@ -363,6 +395,7 @@ impl<'a> Builder<'a> {
                 self.verbatim = None;
                 if from < range.start() {
                     let kept = TextRange::new(from, range.start());
+                    self.doc.step(Op::Apart);
                     self.doc.text(from, &self.text[kept.to_usize()]);
                 }
             }
@@ -382,9 +415,13 @@ impl<'a> Builder<'a> {
             K::COMMA if shapes::separates(parent) => self.comma(),
             K::EOF => self.eof(),
             K::TEXT => self.markup_text(range),
-            K::RAW_TEXT => self.put(kind, parent, range),
+            K::RAW_TEXT => {
+                self.doc.step(Op::Apart);
+                self.put(kind, parent, range);
+            }
             K::COMMENT => {
                 self.child(false);
+                self.doc.step(Op::Apart);
                 self.put(kind, parent, range);
             }
             K::TAG_START | K::FRAGMENT_START => self.start_tag(kind, parent, range),
@@ -476,7 +513,12 @@ impl<'a> Builder<'a> {
         };
         self.put(kind, parent, range);
         if let (Some(pair), Some(group)) = (pair, group) {
-            self.doc.group_mut(group).body = self.doc.now;
+            self.doc.opened(group);
+            let around = *self.pair();
+            let settles = pair.shape != Shape::Hole
+                && around.settles
+                && (around.printed || around.shape != Shape::Bracket { call: true })
+                && self.doc.depth() == self.pairs.len();
             self.pairs.push(Pair {
                 group,
                 shape: pair.shape,
@@ -487,16 +529,20 @@ impl<'a> Builder<'a> {
                 params: false,
                 either: shapes::is_block_or_record(parent, self.owner()),
                 bare: false,
-                led: false,
+                settles,
+                printed: false,
             });
         } else if kind == K::FAT_ARROW && parent == K::TRAILING_BLOCK {
-            let body = self.doc.now;
             let pair = self.pair();
             pair.at = At::Start;
             let group = pair.group;
             if group != NONE {
-                self.doc.group_mut(group).body = body;
+                self.doc.opened(group);
             }
+        } else if kind == K::COLON && parent == K::MAP_LIT && self.pair().at == At::Start {
+            // What opens the empty map is `[:`.
+            let group = self.pair().group;
+            self.doc.opened(group);
         }
     }
 
@@ -520,12 +566,12 @@ impl<'a> Builder<'a> {
         let pair = *self.pair();
         let trivia = std::mem::take(&mut self.trivia);
         let g = pair.group;
-        // One name alone in braces may be read otherwise without the separator
-        // after it (§3.9(1)).
-        let kept = pair.bare && (trivia.sep || pair.led);
+        // One name alone is a record if the `}` or a `,` comes directly after
+        // it, and else a block (§3.9(1)(f)). So the line end of a broken
+        // record needs the `,` before it, and a block on one line its `;`.
         let last = match pair.sep {
             Sep::Comma { last: true } => b',',
-            Sep::Isep if kept => b',',
+            Sep::Isep if pair.bare => b',',
             _ => 0,
         };
         if pair.at == At::Entry {
@@ -535,8 +581,7 @@ impl<'a> Builder<'a> {
                 }
             } else if trivia.comments.is_empty() {
                 let flat = match pair.sep {
-                    Sep::Isep if kept => Flat::CommaSpace,
-                    Sep::Seps if kept => Flat::SemicolonSpace,
+                    Sep::Seps if pair.bare => Flat::SemicolonSpace,
                     _ if pair.shape == Shape::Brace => Flat::Space,
                     _ => Flat::Nothing,
                 };
@@ -545,6 +590,7 @@ impl<'a> Builder<'a> {
                 self.doc.mark(last);
                 self.comments(
                     &trivia.comments,
+                    g,
                     To::Inner,
                     pair.shape == Shape::Brace,
                     false,
@@ -554,6 +600,7 @@ impl<'a> Builder<'a> {
         } else if !trivia.comments.is_empty() {
             self.comments(
                 &trivia.comments,
+                g,
                 To::Inner,
                 pair.shape == Shape::Brace,
                 true,
@@ -569,12 +616,21 @@ impl<'a> Builder<'a> {
             self.doc.mark(b';');
             self.doc.step(Op::Space);
             self.doc.now.pos += 2;
+        } else if pair.params && self.doc.group(g).split.is_some() {
+            // A comment among its parameters breaks the pair.
+            self.line(g, To::Outer, false);
         } else if pair.params {
             self.doc.space(self.at, self.text);
         }
         self.pairs.pop();
+        // A comment after the last entry stands on a line of the pair's own,
+        // which so cannot stay closed around that entry.
+        let (tail, tail_ops) = if trivia.comments.is_empty() {
+            (self.closed, self.ended)
+        } else {
+            (NONE, NONE)
+        };
         self.reuse(trivia);
-        let (tail, tail_ops) = (self.closed, self.ended);
         self.put(kind, parent, range);
         let group = self.doc.group_mut(g);
         (group.tail, group.tail_ops) = (tail, tail_ops);
@@ -595,7 +651,7 @@ impl<'a> Builder<'a> {
     /// Adds a line end that is there whatever fits, directly in the group
     /// `g`.
     fn line(&mut self, g: u32, to: To, blank: bool) {
-        self.doc.line(to, blank);
+        self.doc.line(g, to, blank);
         if g != NONE {
             self.doc.group_mut(g).breaks = true;
         }
@@ -604,7 +660,7 @@ impl<'a> Builder<'a> {
     /// Adds `comments`, each on a line of its own beginning where `to` says
     /// but one that stands after code. `blanks` keeps the blank lines before
     /// them, but not after an opening bracket (`opened`).
-    fn comments(&mut self, comments: &[Comment], to: To, blanks: bool, opened: bool) {
+    fn comments(&mut self, comments: &[Comment], g: u32, to: To, blanks: bool, opened: bool) {
         let pair = *self.pair();
         if pair.shape == Shape::Hole && !comments.is_empty() {
             self.doc.group_mut(pair.group).must = true;
@@ -613,11 +669,15 @@ impl<'a> Builder<'a> {
         for (i, comment) in comments.iter().enumerate() {
             let own = comment.own || i > 0;
             if own {
-                self.doc.line(to, comment.blank && blanks && !opened);
+                self.doc.line(g, to, comment.blank && blanks && !opened);
                 opened = false;
             }
             let text = &self.text[comment.range.to_usize()];
             self.doc.comment(comment.range.start(), text, own);
+            if !own && opened {
+                // It is on the line of the opening token, so it counts there.
+                self.doc.opened(g);
+            }
         }
     }
 
@@ -645,7 +705,7 @@ impl<'a> Builder<'a> {
                 && !pair.params;
             let bare = pair.either && kind == K::LOWER && self.nodes.len() == pair.depth;
             let open = self.pair();
-            (open.at, open.bare, open.led) = (At::Entry, bare, trivia.sep);
+            (open.at, open.bare) = (At::Entry, bare);
             self.first_entry(&trivia, pair);
             if lambda {
                 self.doc.mark(b';');
@@ -654,6 +714,9 @@ impl<'a> Builder<'a> {
             }
         } else if trivia.sep && pair.at == At::Entry {
             self.next_entry(&trivia, pair, kind);
+            if pair.settles && self.doc.is_broken(pair.group) {
+                self.settle(pair.group);
+            }
         } else {
             self.inside(&trivia, kind, parent);
         }
@@ -669,7 +732,7 @@ impl<'a> Builder<'a> {
         if !trivia.comments.is_empty() {
             let opened = !trivia.comments.iter().any(|c| c.own);
             let blanks = pair.shape == Shape::Brace;
-            self.comments(&trivia.comments, To::Inner, blanks, true);
+            self.comments(&trivia.comments, g, To::Inner, blanks, true);
             self.line(g, To::Inner, trivia.lines > 1 && blanks && !opened);
             return;
         }
@@ -705,12 +768,12 @@ impl<'a> Builder<'a> {
                 }
                 // The `,` stays among the comments where it was.
                 let (before, after) = comments.split_at(trivia.comma);
-                self.comments(before, To::Inner, false, false);
+                self.comments(before, g, To::Inner, false, false);
                 if !before.is_empty() {
                     self.line(g, To::Inner, false);
                 }
                 self.doc.mark(b',');
-                self.comments(after, To::Inner, false, false);
+                self.comments(after, g, To::Inner, false, false);
                 self.line(g, To::Inner, false);
             }
             Sep::Isep | Sep::None if comments.is_empty() => {
@@ -730,7 +793,7 @@ impl<'a> Builder<'a> {
                     self.separator(pair, kind, c)
                 };
                 self.doc.mark(mark);
-                self.comments(comments, To::Inner, true, false);
+                self.comments(comments, g, To::Inner, true, false);
                 self.line(g, To::Inner, trivia.lines > 1);
             }
         }
@@ -773,7 +836,7 @@ impl<'a> Builder<'a> {
             if let Some((comment, others)) = comments.split_first()
                 && !comment.own
             {
-                self.comments(&[*comment], To::Top, false, false);
+                self.comments(&[*comment], NONE, To::Top, false, false);
                 comments = others;
             }
         }
@@ -781,7 +844,7 @@ impl<'a> Builder<'a> {
         let mut opened = first;
         for comment in comments {
             if !opened {
-                self.doc.line(To::Top, comment.blank);
+                self.doc.line(NONE, To::Top, comment.blank);
             }
             opened = false;
             let text = &self.text[comment.range.to_usize()];
@@ -793,7 +856,7 @@ impl<'a> Builder<'a> {
         // A `///` that belonged to no item (§2.3) must not come to stand
         // directly before one, as it would where a `;` between them goes.
         let stray = comments.last().is_some_and(|c| c.doc);
-        self.doc.line(To::Top, trivia.lines > 1 || stray);
+        self.doc.line(NONE, To::Top, trivia.lines > 1 || stray);
     }
 
     fn eof(&mut self) {
@@ -820,11 +883,12 @@ impl<'a> Builder<'a> {
             _ if shapes::stands_out(kind, parent, self.owner(), self.before) => To::Same,
             _ => To::Rest,
         };
-        self.comments(&trivia.comments, to, false, false);
-        self.doc.line(to, false);
-        if let Between::Break(g, _) = between {
-            self.doc.group_mut(g).breaks = true;
-        }
+        let g = match between {
+            Between::Break(g, _) => g,
+            _ => NONE,
+        };
+        self.comments(&trivia.comments, g, to, false, false);
+        self.line(g, to, false);
     }
 
     /// The kind of the node that the innermost one is a child of.
@@ -885,7 +949,8 @@ impl<'a> Builder<'a> {
                 _ if end || empty => 1,
                 n => n.min(2),
             };
-            self.doc.ends(count, end);
+            let from = self.elements.last().filter(|_| end);
+            self.doc.ends(count, from.map(|e| e.markup));
         }
         if let Some(element) = self.elements.last_mut() {
             element.empty = false;
@@ -959,10 +1024,10 @@ impl<'a> Builder<'a> {
         if let Some(tag) = self.tag() {
             self.doc.close(tag);
         }
-        self.doc.step(Op::In);
         let Some(element) = self.elements.last_mut() else {
             return;
         };
+        self.doc.begin_content(element.markup);
         element.content = true;
         if element.keeps {
             self.verbatim = Some(Verbatim::Content(self.nodes.len(), end));
@@ -982,7 +1047,6 @@ impl<'a> Builder<'a> {
             self.child(false);
             self.doc.step(Op::Apart);
             self.doc.text(at, text);
-            self.doc.step(Op::Apart);
             self.after_text();
             return;
         }
@@ -999,7 +1063,7 @@ impl<'a> Builder<'a> {
             }
             if !kept.is_empty() {
                 if ends > 0 {
-                    self.doc.ends(ends, false);
+                    self.doc.ends(ends, None);
                     ends = 0;
                 }
                 let start = at + (kept.as_ptr() as usize - line.as_ptr() as usize) as u32;
@@ -1009,7 +1073,6 @@ impl<'a> Builder<'a> {
             ends += u32::from(ended);
             at += line.len() as u32;
         }
-        self.doc.step(Op::Apart);
         if ends > 0 {
             self.ends = Some(Ends {
                 count: ends,

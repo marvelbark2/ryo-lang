@@ -13,14 +13,15 @@
 //! `check` holds what every formatted text must be, and every test but those of
 //! `same` and `limits` goes through it: the result is lexed and parsed again,
 //! compared with the source, formatted a second time, and its lines are looked
-//! at. `arbitrary` makes the programs.
+//! at. `arbitrary` makes the programs, and `dense` statements in which literals
+//! of several lines stand in brackets and markup.
 //!
 //! `grammar` parses them. It is a grammar of §3 written for these tests alone,
 //! which accepts nothing but what the productions say, over the crate's lexer
 //! and parser core: so a `NEWLINE` stands where §2.9 puts one, and not where a
-//! test expects it. It tells a block from a record by what it needs for these
-//! tests. `productions` compares its trees with those of the crate's own
-//! grammar, where that one reads a text without an error.
+//! test expects it. What a `{` begins it decides by §3.9(1), and by nothing
+//! that the formatter knows. `productions` compares its trees with those of the
+//! crate's own grammar, where that one reads a text without an error.
 
 #![forbid(unsafe_code)]
 
@@ -29,6 +30,7 @@ mod common;
 
 mod arbitrary;
 mod check;
+mod dense;
 mod files;
 mod grammar;
 mod layout;

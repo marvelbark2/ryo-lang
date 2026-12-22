@@ -61,11 +61,67 @@ struct Open {
     held: usize,
     /// Whether its content cannot be written on one line.
     must: bool,
+    /// Whether a line ends in it that breaks it whatever fits: that of a
+    /// comment, or of a pair with two statements, but not one of a literal or
+    /// of markup.
+    hard: bool,
+    /// Whether a line ends directly after its opening token.
+    broken: bool,
+    /// Whether what it holds, but not in a pair that must be broken, is broken
+    /// and need not be.
+    loose: bool,
+}
+
+/// A node with places of its own to break at that is open: operators of one
+/// level, a chain, or a `require`.
+struct Chain {
+    /// How many nodes are open in it, itself included.
+    depth: usize,
+    /// Whether its first token was seen, and the same as of a pair there.
+    begun: bool,
+    line: usize,
+    col: usize,
+    flat: usize,
+    must: bool,
+    /// Whether a line ends at a place of its own.
+    broken: bool,
+    /// How many pairs are open around it, and the same as of a pair there.
+    pairs: usize,
+    loose: bool,
+    /// The widest line that there would be if none ended at a place of its
+    /// own; and where the last of them begins, and that place in `flat`.
+    most: usize,
+    base: usize,
+    mark: usize,
+    /// How deep its lines are, and would be then; and whether a comment ended
+    /// a line in the middle of an operand, after which they are deeper.
+    level: usize,
+    whole: usize,
+    continued: bool,
+}
+
+impl Chain {
+    /// Where a line that is `at` deep would be if none ended at a place of its
+    /// own.
+    fn whole(&self, at: usize) -> usize {
+        (at + 2 * self.whole).saturating_sub(2 * self.level)
+    }
+}
+
+/// Notes that something that need not be broken is, `pairs` deep.
+fn loosen(open: &mut [Open], chains: &mut [Chain]) {
+    let pairs = open.len();
+    if let Some(o) = open.last_mut() {
+        o.loose = true;
+    }
+    for c in chains.iter_mut().rev().take_while(|c| c.pairs == pairs) {
+        c.loose = true;
+    }
 }
 
 /// Checks the lines of a formatted text (ruling D-78, rules 1, 2, 4 to 7 and
 /// 10): how they end, that no blank line is where none may be, that no line
-/// which is too wide has a place left to break at, and that no pair is broken
+/// which is too wide has a place left to break at, and that nothing is broken
 /// which fits on one line. `author` is for a text in which braces may be
 /// broken because its author did.
 pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
@@ -81,27 +137,90 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
     let line_of = |at: u32| starts.partition_point(|s| *s <= at as usize) - 1;
     let width = |text: &str| text.chars().count();
     let widths: Vec<usize> = text.split('\n').map(width).collect();
-    // The lines whose text is as its author wrote it, or that hold text of
-    // markup, beside which nothing needs to fit.
+    // The lines that hold text of markup, beside which nothing needs to fit.
     let mut free = vec![false; starts.len()];
     let mut nodes: Vec<K> = Vec::new();
     let mut open: Vec<Open> = Vec::new();
+    let mut chains: Vec<Chain> = Vec::new();
+    // The elements that are open: the line each begins on, and what
+    // [`Open::hard`] was before of the pair around it.
+    let mut elements: Vec<(usize, bool)> = Vec::new();
     // What could have been broken, and on which line.
     let mut missed: Vec<(usize, String)> = Vec::new();
     // The last token, the line it ends on, whether it closed a call or a
-    // projection and whether it is an operator, and the width of the text if
+    // projection and whether it is an operator, with how many nodes are open
+    // in that one's; where it ends, and the width of the text up to there if
     // nothing were broken.
-    let mut last = (K::EOF, 0, false, false);
+    let mut last = (K::EOF, 0, false, None);
+    let mut last_end = 0;
+    // Whether the last token, but a `,`, closed a pair that is broken.
+    let mut ends_broken = false;
     let mut flat = 0;
+    // The node in which everything is as it is written, and whether that is a
+    // literal and not the content of an element.
     let mut verbatim: Option<usize> = None;
+    let mut literal = false;
+    // The start tags of the elements that keep their blanks.
+    let mut keeping: Vec<usize> = Vec::new();
     for event in root.preorder() {
         let (kind, gap, range) = match event {
             WalkEvent::Enter { kind, .. } => {
+                // One in another of its kind breaks with that.
+                let inner = nodes.last() == Some(&kind)
+                    && (kind != K::POSTFIX || chains.last().is_some_and(|c| !c.begun));
                 nodes.push(kind);
+                if has_breaks(kind) && !inner && verbatim.is_none() {
+                    chains.push(Chain {
+                        depth: nodes.len(),
+                        begun: false,
+                        line: 0,
+                        col: 0,
+                        flat: 0,
+                        must: false,
+                        broken: false,
+                        pairs: open.len(),
+                        loose: false,
+                        most: 0,
+                        base: 0,
+                        mark: 0,
+                        level: 0,
+                        whole: 0,
+                        continued: false,
+                    });
+                }
                 continue;
             }
             WalkEvent::Leave { .. } => {
-                nodes.pop();
+                if let Some(c) = chains.pop_if(|c| c.depth == nodes.len()) {
+                    let rest = text[last_end..].lines().next().map_or(0, width);
+                    let last = c.base + (flat - c.mark) + rest;
+                    // Behind a literal of several lines the closing token of a
+                    // pair can begin further to the right than the chain does.
+                    let whole = !c.must && last.max(c.col + (flat - c.flat) + rest) <= WIDTH;
+                    if c.broken && (whole || !c.loose && c.most.max(last) <= WIDTH) {
+                        let kind = nodes.last();
+                        return Err(format!(
+                            "the {kind:?} that begins on line {} fits on it",
+                            c.line + 1
+                        ));
+                    }
+                    if c.broken || c.loose {
+                        loosen(&mut open, &mut chains);
+                    }
+                    if let Some(around) = chains.last_mut() {
+                        around.must |= c.must;
+                    }
+                }
+                let kind = nodes.pop();
+                if matches!(kind, Some(K::ELEMENT | K::FRAGMENT))
+                    && let Some((line, hard)) = elements.pop()
+                    && line != last.1
+                {
+                    if let Some(o) = open.last_mut() {
+                        o.hard = hard;
+                    }
+                    loosen(&mut open, &mut chains);
+                }
                 if verbatim == Some(nodes.len()) {
                     verbatim = None;
                 }
@@ -112,11 +231,21 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
             } => (kind, gap, range),
         };
         let parent = nodes.last().copied().unwrap_or(K::PROGRAM);
-        let (line, end) = (line_of(range.start()), line_of(range.end()));
+        let line = line_of(range.start());
+        // The line end that a `NEWLINE` stands for is not in its line.
+        let end = if kind == K::NEWLINE {
+            line
+        } else {
+            line_of(range.end())
+        };
         let gap_text = &text[gap.to_usize()];
         let token = &text[range.to_usize()];
         let closes = matches!(kind, K::R_PAREN | K::R_BRACK | K::R_BRACE);
         let mut comments = false;
+        // The width that the comments add to the line before them, and that
+        // of the lines they stand on.
+        let mut beside = 0;
+        let mut own_lines = 0;
         if verbatim.is_none() {
             for piece in trivia_pieces(gap_text, gap.start()) {
                 if matches!(piece.kind, TriviaKind::Comment | TriviaKind::DocComment) {
@@ -124,6 +253,13 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
                     let comment = &text[piece.range.to_usize()];
                     if comment.ends_with([' ', '\t']) {
                         return Err(format!("{comment:?} ends with a blank"));
+                    }
+                    let at = piece.range.start() as usize;
+                    let before = &text[starts[line_of(at as u32)]..at];
+                    if before.trim().is_empty() {
+                        own_lines = own_lines.max(width(before) + width(comment));
+                    } else {
+                        beside = 1 + width(comment);
                     }
                 }
             }
@@ -138,14 +274,19 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
                 return Err(format!("a blank line too many, before {token:?}"));
             }
         }
-        if verbatim.is_none()
-            && (parent == K::TEMPLATE
-                || kind == K::HTML_NAME && matches!(token, "pre" | "textarea"))
+        let inner = verbatim.is_some();
+        if kind == K::HTML_NAME && last.0 == K::TAG_START && keeps_blanks(token) {
+            keeping.push(nodes.len());
+        }
+        let content =
+            keeping.pop_if(|n| *n == nodes.len() && matches!(kind, K::TAG_END | K::TAG_SELF_CLOSE));
+        if verbatim.is_none() && (parent == K::TEMPLATE || content.is_some() && kind == K::TAG_END)
         {
             verbatim = Some(nodes.len() - 1);
+            literal = parent == K::TEMPLATE;
         }
         let own = matches!(kind, K::TEXT | K::RAW_TEXT | K::COMMENT | K::DOC);
-        if own || line != end || verbatim.is_some() {
+        if own || verbatim.is_some() && !literal {
             free[line..=end].fill(true);
         }
 
@@ -158,11 +299,46 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
         let breaks = match kind {
             K::PIPE_PIPE | K::AMP_AMP | K::QUESTION_QUESTION | K::ATTR_NAME => true,
             K::ELSE_KW => matches!(parent, K::REQUIRE_STMT | K::INVARIANT),
-            K::DOT | K::QUESTION_DOT => last.2 && parent == K::POSTFIX,
+            K::DOT | K::QUESTION_DOT => last.2 && matches!(parent, K::POSTFIX | K::PROJ_ENTRY),
             K::DOT_L_BRACE => last.2 && parent == K::PROJECTION,
             _ => false,
         };
-        if (breaks || last.3) && last.1 == line && (!arms || kind == K::ATTR_NAME) {
+        let after = last.3;
+        let ends = gap_text.contains('\n') || last.0 == K::NEWLINE;
+        // What stands between two entries moves nothing in them.
+        let within = !closes && last.0 != K::NEWLINE && open.last().is_none_or(|o| o.held > 0);
+        let innermost = chains.iter().rposition(|c| c.begun);
+        let own = ends && kind != K::ATTR_NAME && (breaks || after.is_some());
+        let of = after.unwrap_or(nodes.len() - usize::from(parent == K::PROJECTION));
+        let of = chains.iter().rposition(|c| own && c.depth <= of);
+        for (i, c) in chains
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, c)| c.begun && ends)
+        {
+            if Some(i) == of {
+                c.level = 1;
+                if !comments {
+                    c.broken = true;
+                    continue;
+                }
+                c.whole = 1;
+            } else if Some(i) == innermost
+                && c.pairs == open.len()
+                && comments
+                && within
+                && !c.continued
+            {
+                c.continued = true;
+                c.level += 1;
+                c.whole += 1;
+            }
+            c.most = c.most.max(c.base + (flat - c.mark) + beside);
+            c.most = c.most.max(c.whole(own_lines));
+            c.base = usize::MAX;
+        }
+        let place = verbatim.is_none() && last.1 == line && (!arms || kind == K::ATTR_NAME);
+        if place && (breaks || after.is_some()) {
             missed.push((line, format!("before {token}")));
         }
 
@@ -171,14 +347,19 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
         let brace = open
             .last()
             .is_some_and(|o| matches!(o.kind, K::L_BRACE | K::DOT_L_BRACE));
-        let broken = gap_text.contains('\n') || last.0 == K::NEWLINE;
-        if broken {
-            let beside = opened || closes;
+        if ends {
+            // A block of one name has a `;` there, or it would be a record.
+            let lone = closes
+                && open
+                    .last()
+                    .is_some_and(|o| o.parent == K::BLOCK && o.held == 1);
             flat += match kind {
-                _ if beside => usize::from(brace),
+                _ if opened || closes => usize::from(brace) + usize::from(lone),
                 _ if last.0 == K::NEWLINE => 2,
                 K::DOT => usize::from(matches!(parent, K::PRIMARY | K::ALT)),
                 K::QUESTION_DOT | K::DOT_L_BRACE | K::TAG_END => 0,
+                // `..<` is one token.
+                K::TAG_START | K::FRAGMENT_START if last.0 == K::DOT_DOT => 1,
                 _ => usize::from(!matches!(last.0, K::DOT_DOT | K::DOT_DOT_LT)),
             };
             if closes && last.0 == K::COMMA {
@@ -192,15 +373,55 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
             flat += width(token);
         }
 
-        let two = last.0 == K::NEWLINE
+        let two = matches!(last.0, K::NEWLINE | K::SEMICOLON)
             && !closes
+            && open.last().is_some_and(|o| o.held > 0)
             && matches!(
                 parent_of_entries(&open),
                 Some(K::BLOCK | K::TRAILING_BLOCK | K::GROUP_DECL | K::CLIENT_DECL)
             );
+        // In markup and in literals the author's line ends stay.
+        let kept = gap_text.contains('\n')
+            && (inner
+                || open.last().is_some_and(|o| o.kind == K::HOLE)
+                || matches!(parent, K::ELEMENT | K::ATTRIBUTE | K::TAG_NAME));
+        if let Some(c) = chains.iter_mut().rfind(|c| c.begun) {
+            c.must |= comments || two || kept;
+        }
+        if matches!(kind, K::TAG_START | K::FRAGMENT_START) {
+            elements.push((line, open.last().is_some_and(|o| o.hard)));
+        }
+        let col = width(&text[starts[line]..range.start() as usize]);
+        for c in &mut chains {
+            if !c.begun {
+                c.begun = true;
+                (c.line, c.col, c.flat) = (line, col, start);
+                (c.base, c.mark) = (col, start);
+            } else if c.base == usize::MAX {
+                (c.base, c.mark) = (c.whole(col), start);
+            }
+            if line != end {
+                let first = token.lines().next().map_or(0, width);
+                c.most = c.most.max(c.base + (start - c.mark) + first);
+                (c.base, c.mark) = (width(token.rsplit('\n').next().unwrap_or("")), flat);
+            }
+        }
+        if let Some(o) = open.last_mut()
+            && o.held == 0
+        {
+            o.broken |= ends;
+        }
+        if let Some(c) = chains.last_mut() {
+            c.must |= line != end;
+        }
         if let Some(o) = open.last_mut() {
-            o.must |= comments || two || line != end;
-            o.held += usize::from(kind != K::NEWLINE);
+            o.must |= comments || two || line != end || kept && o.kind == K::HOLE;
+            o.hard |= comments || two;
+            o.held += usize::from(!matches!(kind, K::NEWLINE | K::SEMICOLON));
+        }
+        let tail = std::mem::take(&mut ends_broken);
+        if kind == K::COMMA {
+            ends_broken = tail;
         }
         let mut called = false;
         if matches!(kind, K::L_PAREN | K::L_BRACK | K::L_BRACE | K::DOT_L_BRACE) {
@@ -208,16 +429,19 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
                 kind,
                 parent,
                 line,
-                col: width(&text[starts[line]..range.start() as usize]),
+                col,
                 flat: start,
                 held: 0,
                 must: false,
+                hard: false,
+                broken: false,
+                loose: false,
             });
         } else if closes {
             let o = open.pop().expect("an open pair");
             let name = format!("{:?} of {:?}", o.kind, o.parent);
             if o.line == line {
-                if o.held > 1 && !matches!(o.parent, K::HOLE | K::MAP_LIT) {
+                if verbatim.is_none() && o.held > 1 && !matches!(o.parent, K::HOLE | K::MAP_LIT) {
                     missed.push((line, format!("in the {name}")));
                 }
             } else if verbatim.is_none()
@@ -231,7 +455,15 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
             }
             if let Some(around) = open.last_mut() {
                 around.must |= o.must || author && brace && o.line != line;
+                around.hard |= o.hard;
             }
+            // A call that a pair at its end keeps closed was to be, and what
+            // is around it broken instead.
+            let tail = o.parent == K::CALL_ARGS && tail;
+            if o.broken && (!o.hard || tail) || o.loose && !o.broken {
+                loosen(&mut open, &mut chains);
+            }
+            ends_broken = o.line != line;
             called = matches!(parent, K::CALL_ARGS | K::TRAILING_BLOCK | K::PROJECTION);
         } else if kind == K::FAT_ARROW
             && parent == K::TRAILING_BLOCK
@@ -239,7 +471,9 @@ pub fn lines(root: &SyntaxNode, author: bool) -> Result<(), String> {
         {
             o.held = 0;
         }
-        last = (kind, end, called, is_operator(kind, parent));
+        let operator = is_operator(kind, parent).then_some(nodes.len());
+        last = (kind, end, called, operator);
+        last_end = range.end() as usize;
     }
     for (line, what) in missed {
         if widths[line] > WIDTH && !free[line] {
@@ -255,18 +489,49 @@ fn parent_of_entries(open: &[Open]) -> Option<K> {
     open.last().map(|o| o.parent)
 }
 
-/// Whether tokens of `kind` are operators of two operands that a line can end
-/// after, and nothing else.
+/// Whether the content of an element of this name is kept as it is.
+fn keeps_blanks(name: &str) -> bool {
+    ["pre", "textarea"]
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// Whether nodes of `kind` have places of their own to break at.
+fn has_breaks(kind: K) -> bool {
+    matches!(
+        kind,
+        K::COALESCE
+            | K::OR_EXPR
+            | K::AND_EXPR
+            | K::COMPARE
+            | K::RANGE
+            | K::ADDITIVE
+            | K::TERM
+            | K::POSTFIX
+            | K::PROJ_ENTRY
+            | K::REQUIRE_STMT
+            | K::INVARIANT
+    )
+}
+
+/// Whether a token of `kind`, a child of a node of kind `parent`, is an
+/// operator of two operands that a line can end after.
 fn is_operator(kind: K, parent: K) -> bool {
-    matches!(parent, K::COMPARE | K::ADDITIVE | K::TERM)
+    matches!(parent, K::COMPARE | K::RANGE | K::ADDITIVE | K::TERM)
         && matches!(
             kind,
             K::EQ_EQ
                 | K::BANG_EQ
+                | K::LT
+                | K::GT
                 | K::LT_EQ
                 | K::GT_EQ
+                | K::IN_KW
                 | K::IS_KW
+                | K::DOT_DOT
+                | K::DOT_DOT_LT
                 | K::PLUS
+                | K::MINUS
                 | K::STAR
                 | K::SLASH
                 | K::PERCENT

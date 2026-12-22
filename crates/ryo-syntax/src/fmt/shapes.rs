@@ -258,8 +258,8 @@ fn has_block(owner: K) -> bool {
 }
 
 /// Whether the braces of a node of kind `parent`, a child of one of kind
-/// `owner`, could hold a block as well as a record by where they stand: then
-/// what they hold decides (§3.9(1)).
+/// `owner`, could hold a block as well as a record by where they stand, for an
+/// operand is expected there: then what they begin with decides (§3.9(1)(f)).
 pub(super) fn is_block_or_record(parent: K, owner: K) -> bool {
     match parent {
         K::BLOCK => !has_block(owner),

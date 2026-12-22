@@ -54,6 +54,8 @@ fn what_formatting_may_change() {
     passes("let a = // b \nc", "let a =\n\n    // b\nc");
     passes("/// a  \nlet a = 1", "/// a\nlet a = 1");
     passes("let a = b(c // d\n)", "let a = b(c, // d\n)");
+    passes("let a = { b }", "let a = {\n  b,\n}");
+    passes("let a = { b; }", "let a = {\n  b\n}");
 }
 
 #[test]
@@ -65,6 +67,10 @@ fn what_formatting_may_change_in_markup() {
     passes(
         "let a = <pre b={<i>c\nd</i>}>e</pre>",
         "let a = <pre b={<i>c\n  d</i>}>e</pre>",
+    );
+    passes(
+        "let a = <p>{ f{b;}+c }<pre d={e+f}>g</pre ></p>",
+        "let a = <p>{f { b } + c}<pre d={e + f}>g</pre></p>",
     );
 }
 
@@ -154,13 +160,18 @@ fn nodes() {
     let found = same(&a, &kinds).expect_err("a difference");
     assert_eq!((found.kind, found.first.start()), (Node, 7));
     // Braces that hold a block, and braces that hold a record.
-    let (block, record) = ("let a = { b }", "let a = { b, }");
-    assert_eq!(
-        same(&parse(block), &parse(record))
-            .expect_err("a difference")
-            .kind,
-        Node
-    );
+    for (block, record) in [
+        ("let a = { b; }", "let a = { b }"),
+        ("let a = {\n  b\n}", "let a = {\n  b,\n}"),
+        ("let a = { ; }", "let a = {}"),
+    ] {
+        assert_eq!(
+            same(&parse(block), &parse(record))
+                .expect_err("a difference")
+                .kind,
+            Node
+        );
+    }
 }
 
 #[test]
@@ -216,7 +227,7 @@ fn comments() {
 
 #[test]
 fn markup_text() {
-    use DifferenceKind::{Text, Token};
+    use DifferenceKind::{Space, Text, Token};
     differs(
         "let a = <p>b c</p>",
         "let a = <p>b  c</p>",
@@ -253,6 +264,67 @@ fn markup_text() {
         "\nc",
         " c",
     );
+    // So does the white space in a tag or a hole, and what separates there;
+    // and in the holes of a literal.
+    for tag in ["pre", "textarea"] {
+        for (first, second, a, b) in [
+            ("{b + c}", "{b  + c}", " ", "  "),
+            ("{b + c}", "{b +\nc}", " ", "\n"),
+            ("{ b}", "{b}", " ", ""),
+            ("{b{ c; }}", "{b{ c }}", "; ", " "),
+            ("{b(c,)}", "{b(c)}", ",", ""),
+            ("{b// c\n}", "{b// c \n}", "// c\n", "// c \n"),
+            ("<i b/>", "<i b />", "", " "),
+            ("<p><i>b</i ></p>", "<p><i>b</i></p>", " ", ""),
+        ] {
+            differs(
+                &format!("let a = <{tag}>{first}</{tag}>"),
+                &format!("let a = <{tag}>{second}</{tag}>"),
+                Space,
+                a,
+                b,
+            );
+        }
+    }
+    for sort in ["", "sql", "sh"] {
+        for (kind, first, second, a, b) in [
+            (Space, "b{c }", "b{c}", " ", ""),
+            (Space, "{b(\"{c}\", d)}", "{b(\"{c}\",\nd)}", " ", "\n"),
+            (Space, "{b{ c; }}", "{b{ c }}", "; ", " "),
+            (Text, "{<p>b\n c</p>}", "{<p>b\nc</p>}", "b\n c", "b\nc"),
+            (Space, "{<pre>b</pre> + c}", "{<pre>b</pre> +c}", " ", ""),
+        ] {
+            differs(
+                &format!("let a = {sort}\"{first}\""),
+                &format!("let a = {sort}\"{second}\""),
+                kind,
+                a,
+                b,
+            );
+        }
+    }
+    let found = same(&parse("let a = \"{b }\""), &parse("let a = \"{b}\""));
+    assert_eq!(
+        found.expect_err("a difference").to_string(),
+        "a run of white space differs: at byte 11 of the first text, at byte 11 of the second"
+    );
+    // A brace that is written in another way is another token.
+    for tag in ["p", "pre"] {
+        differs(
+            &format!("let a = <{tag}>b \\}}</{tag}>"),
+            &format!("let a = <{tag}>b }}</{tag}>"),
+            Text,
+            "b \\}",
+            "b }",
+        );
+    }
+    // What follows one that keeps its blanks does not.
+    for first in ["<pre/>", "<pre></pre>", "<pre>{b }</pre>"] {
+        passes(
+            &format!("let a = <p>{first}<i>{{b }}</i></p>"),
+            &format!("let a = <p>{first}<i>{{b}}</i></p>"),
+        );
+    }
     differs(
         "let a = <p><!-- b --></p>",
         "let a = <p><!--  b --></p>",
@@ -263,7 +335,8 @@ fn markup_text() {
 }
 
 /// What of a tree formatting must not change, by a way of its own: the nodes
-/// and the tokens, and the tokens with the comments between them.
+/// and the tokens, the tokens with the comments between them, and as they are
+/// written the literals with holes and what is in a `pre`.
 #[derive(Debug, Default, PartialEq)]
 struct Facts {
     nodes: Vec<String>,
@@ -274,18 +347,19 @@ impl Facts {
     fn of(root: &SyntaxNode) -> Facts {
         let text = root.full_text();
         let mut facts = Facts::default();
-        // Whether each open node is, or is in, the content of a `pre`.
-        let mut kept = vec![false];
-        let mut name = false;
+        // Whether each open node is a `pre`, and where the outermost literal,
+        // or the content of a `pre`, began.
+        let mut keeps = vec![false];
+        let (mut kept, mut name) = (None, false);
         for event in root.preorder() {
             match event {
                 WalkEvent::Enter { kind, .. } => {
                     facts.nodes.push(format!("{kind:?}["));
-                    kept.push(*kept.last().expect("a node"));
+                    keeps.push(false);
                 }
                 WalkEvent::Leave { .. } => {
                     facts.nodes.push("]".to_owned());
-                    kept.pop();
+                    keeps.pop();
                 }
                 WalkEvent::Token {
                     kind, gap, range, ..
@@ -298,20 +372,32 @@ impl Facts {
                         }
                     }
                     let token = &text[range.to_usize()];
-                    let keeps = *kept.last().expect("a node");
+                    if name && matches!(token, "pre" | "textarea") {
+                        *keeps.last_mut().expect("a node") = true;
+                    }
+                    name = kind == K::TAG_START;
+                    let (depth, at) = (keeps.len(), range.to_usize());
+                    let keeps = keeps.last_mut().expect("a node");
+                    match (kind, kept) {
+                        (K::TAG_END, None) if *keeps => kept = Some((depth, at.end)),
+                        (K::STRING_START | K::SQL_START | K::SH_START, None) => {
+                            kept = Some((depth, at.end));
+                        }
+                        (K::STRING_END | K::END_TAG_START, Some((open, from))) if open == depth => {
+                            facts.tokens.push(text[from..at.start].to_owned());
+                            (*keeps, kept) = (false, None);
+                        }
+                        _ => {}
+                    }
                     let token = match kind {
                         K::NEWLINE | K::SEMICOLON | K::COMMA => continue,
-                        K::TEXT if !keeps => match value(token) {
+                        K::TEXT if kept.is_none() => match value(token) {
                             value if value.is_empty() => continue,
                             value => value,
                         },
                         K::DOC => token.trim_end_matches([' ', '\t']).to_owned(),
                         _ => token.to_owned(),
                     };
-                    if name && kind == K::HTML_NAME && matches!(&token[..], "pre" | "textarea") {
-                        *kept.last_mut().expect("a node") = true;
-                    }
-                    name = kind == K::TAG_START;
                     facts.nodes.push(format!("{kind:?} {token}"));
                     facts.tokens.push(format!("{kind:?} {token}"));
                 }

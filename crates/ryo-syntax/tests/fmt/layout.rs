@@ -350,6 +350,10 @@ fn operators() {
     statement("a==b&&c!=d||e<f??g", "a == b && c != d || e < f ?? g");
     statement("a  ..b", "a..b");
     statement("a ..< b", "a..<b");
+    // These would be read as another token without the space.
+    statement("a .. .b", "a.. .b");
+    statement("a .. <b/>", "a.. <b />");
+    statement("a .. <>b</>", "a.. <>b</>");
     statement("a in b", "a in b");
     statement("a is.b(c)|_", "a is .b(c) | _");
     statement("throw  a(b)", "throw a(b)");
@@ -414,6 +418,12 @@ let a = b.map(x => {
   d(x)
 }).sum()",
     );
+    // A projection is a link of the chain, before and after another.
+    let n = "n".repeat(80);
+    statement(
+        &format!("a.b(c).{{ d, e }}.f.{{ {n} }}.g[h].{{ i }}"),
+        &format!("a.b(c)\n  .{{ d, e }}\n  .f.{{ {n} }}\n  .g[h].{{ i }}"),
+    );
 }
 
 #[test]
@@ -476,6 +486,33 @@ f(
 }
 
 /// A literal of two lines is not on the line that the call begins.
+/// A call stays closed around the pair its last argument ends with if all that
+/// is before it fits, up to the last column.
+#[test]
+fn a_call_closed_around_its_last_argument() {
+    for (width, closed) in [(85, true), (86, false)] {
+        let n = "n".repeat(width);
+        let layout = format(&format!("fn f() {{\ng({n}, a, b => {{ c; d }})\n}}"));
+        let lines = format!("  g({n}, a, b => {{\n    c\n    d\n  }})\n");
+        assert_eq!(layout.contains(&lines), closed, "{layout}");
+        assert_eq!(layout.contains("  g(\n"), !closed, "{layout}");
+    }
+    // An argument before it that is broken does not fit.
+    statement(
+        "f({\na: 1 }, b => { c; d })",
+        "f(\n  {\n    a: 1\n  },\n  b => {\n    c\n    d\n  },\n)",
+    );
+    // Operators around it stay on their line, if what follows the call fits
+    // beside the closers.
+    for (width, closed) in [(84, true), (85, false)] {
+        let n = "n".repeat(width);
+        let layout = format(&format!("fn f() {{\ng(a + {{ b; c }}) catch _ => {n}\n}}"));
+        let lines = format!("  g(a + {{\n    b\n    c\n  }}) catch _ => {n}\n");
+        assert_eq!(layout.contains(&lines), closed, "{layout}");
+        assert_eq!(layout.contains("  g(\n    a + {\n"), !closed, "{layout}");
+    }
+}
+
 #[test]
 fn a_call_after_lines_of_a_literal() {
     gives(
@@ -505,6 +542,17 @@ fn the_width() {
     // Scalar values are counted, not bytes.
     let text = format!("\"{}\"", "é".repeat(name.len() - 2));
     gives(&list(&text), &format!("{}\n", list(&text)));
+    // It is the whole line that counts, not what the list takes of it.
+    for (width, fits) in [(93, true), (94, false)] {
+        let n = "n".repeat(width);
+        let one = format!("fn f() {{\n  [{n}, a]\n  x\n}}\n");
+        assert_eq!(format(&one) == one, fits, "{width}");
+    }
+    // The lines of a literal are measured one by one, without their ends.
+    let n = "n".repeat(90);
+    let one = format!("let a = [\"{n}\r\nb\", c]\n");
+    gives(&one, &one);
+    stay(&["let a = [\"b\nc\", d]\n", "let a = [<p>\n  b\n</p>, d]\n"]);
     let wide = list(&format!("{name}a"));
     gives(&wide, &format!("let a = [\n  {name}a,\n  bbbb,\n]\n"));
 }
@@ -521,8 +569,13 @@ fn trailing_blocks() {
     statement("a { x =>\n b }", "a { x =>\n  b\n}");
     statement("a {\n x => b }", "a { x => b }");
     statement("a {\n b }", "a {\n  b\n}");
-    // Without its `;` the function would be the block's parameters.
+    // The one after a separator does not.
+    statement("a { ;\n b }", "a { b }");
+    statement("a {\n; b }", "a {\n  b\n}");
+    // Without its `;` the function would be the block's parameters, unless it
+    // has some.
     statement("a { ; x => b }", "a { ; x => b }");
+    statement("a { x => ; y => b }", "a { x => y => b }");
 }
 
 #[test]
@@ -546,6 +599,12 @@ f({
 }) catch {
   .b => c
 }",
+    );
+    // As in `matches`, no line begins with the `.` of a chain.
+    let (n, m) = ("n".repeat(48), "m".repeat(48));
+    statement(
+        &format!("a catch {{ _ => b.{n}().{m}().d() }}"),
+        &format!("a catch {{\n  _ => b.{n}().{m}().d()\n}}"),
     );
 }
 
@@ -582,6 +641,46 @@ match a {
     last: \" and the last is \",
   )
 }",
+    );
+    // A call there stays closed around its last argument as elsewhere, however
+    // long that is.
+    statement(
+        "match a { _ => f(b, c => { d; e }), g => f({ h: i }, { j; k; l }) }",
+        "\
+match a {
+  _ => f(b, c => {
+    d
+    e
+  })
+  g => f({ h: i }, {
+    j
+    k
+    l
+  })
+}",
+    );
+    // Nor does a long list in the block at its end open it.
+    let n = "n".repeat(60);
+    statement(
+        &format!("match a {{ _ => f(b => {{ [{n}, {n}, c]; d }}) }}"),
+        &format!(
+            "\
+match a {{
+  _ => f(b => {{
+    [
+      {n},
+      {n},
+      c,
+    ]
+    d
+  }})
+}}"
+        ),
+    );
+    let body = "    b\n".repeat(100);
+    statement(
+        &format!("match a {{ _ => f(b => {{ {body} }}) }}"),
+        &format!("match a {{\n  _ => f(b => {{\n{body}  }})\n}}"),
     );
 }
 
@@ -623,26 +722,63 @@ fn literals() {
     );
 }
 
+/// What a `{` begins where an operand is expected is told by the two tokens
+/// after it (§3.9(1)(f)). After a lone name a `,` or the closer says that it
+/// is a record; a `;` or a line end says that it is a block. So the separator
+/// after the name is added, stays or goes as the layout needs it.
 #[test]
 fn a_name_alone_in_braces() {
-    // Whether braces hold a block or a record is decided by what they begin
-    // with (§3.9(1)), so what stands after a first name stays: a `,` in a
-    // record, a `;` in a block.
-    statement("let a = {b,}", "let a = { b, }");
-    statement("let a = {b;}", "let a = { b; }");
     statement("let a = {b}", "let a = { b }");
-    statement("let a = {;}", "let a = { ; }");
+    statement("let a = {b,}", "let a = { b }");
+    statement("let a = {\nb}", "let a = {\n  b,\n}");
+    statement("let a = {\nb,\n}", "let a = {\n  b,\n}");
+    statement("let a = { // c\nb}", "let a = { // c\n  b,\n}");
+    statement("let a = { b, // c\n}", "let a = {\n  b, // c\n}");
+    statement("let a = {b;}", "let a = { b; }");
+    statement("let a = {;b}", "let a = { b; }");
+    statement("let a = {b\n}", "let a = { b; }");
+    statement("let a = {\nb\n}", "let a = {\n  b\n}");
+    statement("let a = {\n;b;}", "let a = {\n  b\n}");
+    statement("let a = { b // c\n}", "let a = {\n  b // c\n}");
+    // Neither changes into the other when it does not fit.
+    let name = "b".repeat(90);
+    statement(
+        &format!("let a = f({{ {name} }})"),
+        &format!("let a = f({{\n  {name},\n}})"),
+    );
+    statement(
+        &format!("let a = f({{ {name}; }})"),
+        &format!("let a = f({{\n  {name}\n}})"),
+    );
+    // A name before others needs the same `,`, but nothing after the last.
     statement("let a = {\nb,c,d:1}", "let a = {\n  b,\n  c\n  d: 1\n}");
     statement("let a = {\nb;c}", "let a = {\n  b\n  c\n}");
-    // Where only one of them can stand nothing does.
+    // Nothing else in them needs one.
+    statement("let a = {\n...b}", "let a = {\n  ...b\n}");
+    statement("let a = {\nb:c}", "let a = {\n  b: c\n}");
+    statement("let a = {it;}", "let a = { it }");
+    statement("let a = {b.c;}", "let a = { b.c }");
+    // An empty block is one by its `;`.
+    statement("let a = {\n}", "let a = {}");
+    statement("let a = {;}", "let a = { ; }");
+    statement("let a = {\n;\n}", "let a = { ; }");
+    // Where only one of them can stand nothing is added: after a header,
+    // after `with`, and in the block that trails a call or a name.
     gives(
         "get \"/\" with { a, } { b; }",
         "get \"/\" with { a } { b }\n",
     );
     gives(
+        "get \"/\" with {\na } {\nb;}",
+        "get \"/\" with {\n  a\n} {\n  b\n}\n",
+    );
+    gives(
         "get \"/\" with {\na,b } {}",
         "get \"/\" with {\n  a\n  b\n} {}\n",
     );
+    statement("a{b;}", "a { b }");
+    statement("a(){\nb;}", "a() {\n  b\n}");
+    statement("if a{b;}else{;}", "if a { b } else {}");
 }
 
 #[test]
@@ -676,10 +812,24 @@ fn comments() {
     );
     statement("f(a, // a\nb // b\n)", "f(\n  a, // a\n  b, // b\n)");
     statement("f(a // a\n, b)", "f(\n  a // a\n  ,\n  b,\n)");
+    statement("f(a\n, // a\nb)", "f(\n  a, // a\n  b,\n)");
     statement("let a = // a\n1", "let a = // a\n  1");
     statement("let a = b + // b\nc", "let a = b + // b\n  c");
     statement("a.b() // b\n// c\n.c()", "a.b() // b\n  // c\n  .c()");
     statement("if a { b } // b\nelse { c }", "if a { b } // b\nelse { c }");
+    // So does a body, where brackets let one begin a line, but not a block
+    // that is an operand.
+    statement("(if a // b\n{ c })", "(\n  if a // b\n  { c }\n)");
+    statement("(a // b\n{ c })", "(\n  a // b\n  { c }\n)");
+    statement(
+        "(a + // b\n{ c; d })",
+        "(\n  a + // b\n    {\n      c\n      d\n    }\n)",
+    );
+    statement(
+        "a { b } // b\ncatch { _ => c }",
+        "a { b } // b\ncatch { _ => c }",
+    );
+    statement("a() // b\ncatch _ => c", "a() // b\n  catch _ => c");
     gives(
         "type T{a:int,//a\nb:int//b\n}",
         "type T {\n  a: int //a\n  b: int //b\n}\n",
@@ -693,6 +843,215 @@ let a = reserve(
   warehouse,
 ) // the warehouse is the nearest one that has all the lines in stock",
     );
+}
+
+/// A comment ends its line wherever it stands, so the lines of what it is in
+/// are measured one by one, each with its own indentation.
+#[test]
+fn comments_and_the_width() {
+    let (n, m) = ("n".repeat(48), "m".repeat(48));
+    // Without the two levels of its line the second would just fit.
+    statement(
+        &format!("a = b + // c\n{n} + {m}"),
+        &format!("a = b + // c\n  {n} +\n  {m}"),
+    );
+    statement(
+        &format!("a = b.c() // d\n.{}().{}()", &n[2..], &m[2..]),
+        &format!("a = b.c() // d\n  .{}()\n  .{}()", &n[2..], &m[2..]),
+    );
+    // The comment behind a brace is on the line of the brace.
+    for (n, m, open) in [
+        (&n[..43], &m[..43], "{ // c"),
+        (&n[..43], &m[..38], "{ d => // c"),
+    ] {
+        statement(
+            &format!("a = {n} * {m} {open}\nd }}"),
+            &format!("a = {n} *\n  {m} {open}\n    d\n  }}"),
+        );
+    }
+    // So is the `:` of the empty map that holds one.
+    for (width, fits) in [(89, true), (90, false)] {
+        let n = "n".repeat(width);
+        let first = if fits { " " } else { "\n  " };
+        let layout = format(&format!("fn f() {{\na = {n} * [:\n// c\n]\n}}"));
+        assert_eq!(
+            layout.contains(&format!("a = {n} * [:\n")),
+            fits,
+            "{layout}"
+        );
+        assert!(layout.contains(&format!("{n} *{first}")), "{layout}");
+    }
+    // So is a tag that holds one: only its name is on the line it begins on.
+    let n = &"n".repeat(89);
+    statement(
+        &format!("a = {n} + <p b={{[c, // d\n]}}/>"),
+        &format!("a = {n} + <p\n  b={{[\n      c, // d\n  ]}}\n/>"),
+    );
+    // What holds one is broken, so what follows is on the line of its closer.
+    let (n, m) = (&n[..40], &m[..40]);
+    for (open, close) in [("f(", ")"), ("[", "]")] {
+        statement(
+            &format!("a = {open}b, // c\n{n}, {m}{close} + x * y + z"),
+            &format!("a = {open}\n  b, // c\n  {n},\n  {m},\n{close} + x * y + z"),
+        );
+    }
+    // A comment that follows the last argument is not in it.
+    statement("a = f({ b: 1 } // c\n)", "a = f(\n  { b: 1 }, // c\n)");
+    statement("a = f(x => { b } // c\n)", "a = f(\n  x => { b }, // c\n)");
+    // An entry begins in a hole, whatever comment is before it: the line after
+    // one there is a level deeper than the hole.
+    for (width, end) in [(80, " "), (81, "\n          ")] {
+        let n = "n".repeat(width);
+        for (open, close) in [("", ""), ("[", "]")] {
+            statement(
+                &format!("(a // c\n+ {open}<p>{{a // d\n>= {n} && b}}</p>{close})"),
+                &format!(
+                    "(\n  a // c\n    + {open}<p>{{a // d\n          >= {n}{end}&& b\n    }}</p>{close}\n)"
+                ),
+            );
+        }
+    }
+}
+
+/// What follows a literal of several lines begins at the margin, whatever the
+/// level is.
+#[test]
+fn a_block_after_lines_of_a_literal() {
+    let line = "n".repeat(90);
+    gives(
+        &format!("fn f() {{\nif a {{\nb = \"\n{line}\" + g {{ c; d }} + e\n}}\n}}"),
+        &format!(
+            "\
+fn f() {{
+  if a {{
+    b = \"
+{line}\" + g {{
+      c
+      d
+    }} + e
+  }}
+}}
+"
+        ),
+    );
+}
+
+/// What follows a pair that must be broken is on the line of its closer, and
+/// is measured from there: it stays there if the line has room for it, up to
+/// the last column.
+#[test]
+fn what_follows_a_closer() {
+    let on_one = |before: &str, closer: &str, after: &str| {
+        let last = after.lines().next().map_or(0, str::len);
+        let room = 100 - closer.len() - " + ".len() - last;
+        for (width, fits) in [(room, true), (room + 1, false)] {
+            let n = "n".repeat(width);
+            let source = format!("fn f() {{\nif a {{\n{before} + {n}{after}\n}}\n}}");
+            let layout = super::check::format(&source);
+            let after = after.lines().next().unwrap_or_default();
+            let line = format!("\n{closer} + {n}{after}\n");
+            assert_eq!(layout.contains(&line), fits, "{width} in\n{layout}");
+        }
+    };
+    on_one("b = c { d; e }", "    }", "");
+    on_one("b = c(d => { e; f })", "    })", "");
+    on_one("b = c({ // d\ne: 1 })", "    })", "");
+    on_one("b = c(d, // e\nf)", "    )", "");
+    on_one("b = [d, // e\nf]", "    ]", "");
+    on_one("b = (d ?? { e; f })", "    )", "");
+    on_one("b = [: // c\n]", "    ]", "");
+    on_one("b = c { // d\ne => f }", "    }", "");
+    // In a hole the closer stands at the level of the line it opens on.
+    on_one("b = <p>{c { d; e }", "    }", "}</p>");
+    on_one("b = <p>{c(d => { e; f })", "    })", "}</p>");
+    on_one("b = <p>\n{c { d; e }", "      }", "}</p>");
+    on_one("b = <p c={d { e; f }", "      }", " || // g\nh} />");
+    // Braces with nothing but parameters have a closer of their own too, if a
+    // comment broke them.
+    statement("a = b { // c\nd => }", "a = b { // c\n  d =>\n}");
+    statement("a = b { d =>\n}", "a = b { d => }");
+}
+
+/// A line that begins behind a literal is measured from the margin. If a pair
+/// or a tag on it is broken its closer begins a line of its own instead, at
+/// its level, and what follows must fit there too.
+#[test]
+fn a_closer_after_lines_of_a_literal() {
+    // Nine levels deep, so that a closer stands 18 columns to the right.
+    let nest = |source: &str| {
+        let (open, close) = ("if a {\n".repeat(8), "}\n".repeat(8));
+        super::check::format(&format!("fn f() {{\n{open}{source}\n{close}}}"))
+    };
+    let deep = " ".repeat(18);
+    // The tag is broken, for its first attribute holds two statements.
+    for (width, fits) in [(69, true), (70, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!(
+            "b = (<a c={{{{ d; e }}}} f='g\nh' />.{{ i: {n} }}).j"
+        ));
+        let line = format!("\n{deep}/>.{{ i: {n} }}).j\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // The tag is broken for a line that the attribute in it ends on.
+    for (width, fits) in [(77, true), (78, false)] {
+        let (n, m) = ("n".repeat(72), "m".repeat(width));
+        let layout = nest(&format!(
+            "b = <c d={{<e f={{{{ g; h }}}}/> + {n}}} i='j\nk' /> + {m}"
+        ));
+        let line = format!("\n{deep}/> + {m}\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // A line between two literals begins at the margin too.
+    for (width, fits) in [(88, true), (89, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!("b = <p c=\"d\ne\" f={{{n}}} g='h\ni' />"));
+        let line = format!("<p c=\"d\ne\" f={{{n}}} g='h\ni' />\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // What is in the content and whole stays out of it.
+    let n = "n".repeat(70);
+    for text in [
+        "f(m, \"g\nh\")",
+        "f + m + \"g\nh\" + a",
+        "f(\"g\nh\", a + b)",
+        "\"g\nh\" + (a + b)",
+    ] {
+        let layout = nest(&format!("b = <p c={{<>\n{{{text}}}</>}} i={{{n}}}></p>"));
+        let line = format!("\n{deep}b = <p c={{<>\n{deep}    {{{text}}}</>}} i={{{n}}}></p>\n");
+        assert!(layout.contains(&line), "{layout}");
+    }
+    // The author broke the braces.
+    for (width, fits) in [(78, true), (79, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!("b = \"\n\" + c {{\nd }} + {n}"));
+        let line = format!("\n{deep}}} + {n}\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+        // On one line they leave room for more, and get it.
+        let layout = nest(&format!("b = \"\n\" + c {{ d }} + {n}"));
+        let line = format!("\n\" + c {{ d }} + {n}\n");
+        assert!(layout.contains(&line), "{layout}");
+    }
+    // A call, or operators, that break for a line in the content of an
+    // element, which the tag around it does not measure. The one has its
+    // closer, the others their last operand at the beginning of a line.
+    let wide = "m".repeat(95);
+    for (width, fits) in [(62, true), (63, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!(
+            "b = <p c={{<>\n{{f({wide}, \"g\nh\")}}</>}} i={{{n}}}></p>"
+        ));
+        let line = format!("\n{deep}    )}}</>}} i={{{n}}}></p>\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    for (width, fits) in [(58, true), (59, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!(
+            "b = <p c={{<>\nd - {{<script e={{ {wide} }}>\ng\n</script> - {n}}}</>}} h={{i}}></p>"
+        ));
+        let line = format!("\n{deep}{}{n}}}</>}} h={{i}}></p>\n", " ".repeat(8));
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+        assert_eq!(layout.contains(&format!("b = <p\n{deep}  c={{<>")), !fits);
+    }
 }
 
 #[test]
@@ -762,4 +1121,458 @@ fn content() {
 </p>",
     );
     statement("<p>\n{\na\n}\n</p>", "<p>\n  {\n    a\n  }\n</p>");
+    // The text after a hole or a tag is its author's, and nothing before it
+    // is broken to make room for it.
+    let text = "b ".repeat(50);
+    statement(
+        &format!("<p><i f={{g}} h/>{{c(d, e)}} {text}</p>"),
+        &format!("<p><i f={{g}} h />{{c(d, e)}} {text}</p>"),
+    );
+    statement(
+        &format!("<p><i f={{g}} h/>{{c(d, e)}} {text}\nb</p>"),
+        &format!("<p><i f={{g}} h />{{c(d, e)}} {}\n  b</p>", text.trim_end()),
+    );
+    // So are the content of a `pre`, a raw text and a comment.
+    for tag in ["pre", "textarea", "script", "style"] {
+        let element = format!("<{tag} b=\"c\" d={{e(f, g)}}>{text}</{tag}>");
+        statement(&element, &element);
+    }
+    let comment = format!("<p>{{c(d, e)}}<i f={{g}} h /><!-- {text}--></p>");
+    statement(&comment, &comment);
+}
+
+#[test]
+fn what_is_broken_in_an_element() {
+    // What is broken in a hole or an element moves no closer after it: that
+    // stands no deeper than the line that the author began.
+    for (width, b) in [(80, " b"), (95, "\n      b")] {
+        let n = "n".repeat(width);
+        statement(
+            &format!("<p>\n{{{n} + b}}{{c({{ d; e }})}}</p>"),
+            &format!("<p>\n  {{{n} +{b}}}{{c({{\n      d\n      e\n  }})}}</p>"),
+        );
+    }
+    statement(
+        "<p>\na</p>(<p>{b({ c; d })}</p>)",
+        "<p>\n  a</p>(<p>{b({\n      c\n      d\n})}</p>)",
+    );
+    // Nine levels deep, as above.
+    let nest = |source: &str| {
+        let (open, close) = ("if a {\n".repeat(8), "}\n".repeat(8));
+        super::check::format(&format!("fn f() {{\n{open}{source}\n{close}}}"))
+    };
+    let deep = " ".repeat(18);
+    // The last operand of what is broken in a hole begins a line, which what
+    // follows the element is on.
+    let n = "n".repeat(86);
+    for (width, fits) in [(64, true), (65, false)] {
+        let m = "m".repeat(width);
+        let layout = nest(&format!("<p>\n{{{n} == b {{ c; d }} ?? e}}</p> + {m}"));
+        let line = format!("\n{deep}      ?? e}}</p> + {m}\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // A call in the content does not fit a level deeper than it is. So the tag
+    // around it is broken only if it does not fit where it is.
+    for (width, fits) in [(69, true), (70, false)] {
+        let (n, m) = ("n".repeat(66), "m".repeat(width));
+        let layout = nest(&format!(
+            "b = [<p c={{<>\n{{f({m}, \"g\nh\")}}</>}} i={{{n}}}></p>, {n}]"
+        ));
+        let line = format!("\n{deep}      {{f({m}, \"g\nh\")}}</>}} i={{{n}}}></p>,\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+        assert_eq!(layout.contains("<p\n"), !fits, "{layout}");
+    }
+    // The first tag is broken, so the second begins further to the right than
+    // behind the literal in the first, and may not fit.
+    let wide = "n".repeat(75);
+    for (n, m, fits) in [(62, 69, true), (63, 68, true), (63, 69, false)] {
+        let (n, m) = ("n".repeat(n), "m".repeat(m));
+        let layout = nest(&format!(
+            "<p>\n<b c={{{wide} + \"d\ne\"}} />{{f}}<b g={{{n}}} h={{\"i\nj\"}} />{{k}}</p> + {m}"
+        ));
+        assert_eq!(layout.contains(&format!("</p> + {m}\n")), fits, "{layout}");
+    }
+    // The call stays closed around the parentheses, so its line begins with
+    // two closers.
+    for (width, fits) in [(73, true), (74, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!("b = f((a ?? c {{\nd }} ?? \"g\n\")).h() + {n}"));
+        let line = format!("\n{deep})).h() + {n}\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // The author broke the braces, so a line begins with their closer, where the
+    // chain begins behind the literal.
+    for (width, fits) in [(68, true), (69, false)] {
+        let m = "m".repeat(width);
+        let layout = nest(&format!("<p>{{\"g\n\"}}{{f({{\nd }}).b().{m}()}}</p>"));
+        let line = format!("\n{deep}}}).b().{m}()}}</p>\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // The second tag begins behind the last member of a chain that is broken,
+    // and does not fit there.
+    let (k, v) = ("k".repeat(79), "v".repeat(29));
+    for (width, fits) in [(71, true), (72, false)] {
+        let n = "n".repeat(width);
+        let layout = nest(&format!(
+            "<p>\n{{f({k}, \"\nh\").{v}}}<b c={{{v}w}} d={{[e, \"\nh\"]}}/></p> + {n}"
+        ));
+        let line = format!("\n{deep}  /></p> + {n}\n");
+        assert_eq!(layout.contains(&line), fits, "{layout}");
+    }
+    // It cannot stay closed after a line, and has lines of its own then.
+    let (n, m) = ("n".repeat(29), "m".repeat(34));
+    let layout = nest(&format!(
+        "f((\"\nh\"), g(x => {{ ({n}).b().{m}() }}) {{ \"g\n\" }}) + a"
+    ));
+    assert!(layout.contains(&format!("\n{deep}) + a\n")), "{layout}");
+}
+
+#[test]
+fn a_line_has_the_width_that_it_is_printed_with() {
+    // A statement so many levels deep.
+    let nest = |levels: usize, source: &str| {
+        let (open, close) = ("if a {\n".repeat(levels - 1), "}\n".repeat(levels - 1));
+        super::check::format(&format!("fn f() {{\n{open}{source}\n{close}}}"))
+    };
+    let (k, l, v) = ("k".repeat(90), "l".repeat(75), "v".repeat(66));
+    // Each is on one line with what follows it if that ends at column 100, and
+    // breaks before it is any wider.
+    let cases = [
+        // The call stays closed around the parentheses.
+        (
+            format!("<p>\n{{f(({k} + \"g\nh\"))}}</p>"),
+            "    ))}</p>",
+            70,
+        ),
+        // The last operand is a level deeper, and so is what is broken in it.
+        (
+            format!("<p>\n{{{k} ?? ({l} && \"g\nh\")}}</p>"),
+            "        )}</p>",
+            67,
+        ),
+        (
+            format!("<p>\n{{{k} || b % {{ c; d }}() && e}}</p>"),
+            "        }() && e}</p>",
+            60,
+        ),
+        // What is after a hole stands no deeper than the line it began on.
+        (
+            "<p>\n{a + // c\nb}{c({ d; e })}</p>".to_owned(),
+            "    })}</p>",
+            70,
+        ),
+        // Nor deeper than the entry, where operators that ended before the hole
+        // are broken.
+        (
+            format!("{v} % a catch b => <p>{{f({{ d; e }})}}</p>"),
+            "  })}</p>",
+            72,
+        ),
+        (
+            "a % // c\nb catch b => <p>{f({ d; e })}</p>".to_owned(),
+            "  })}</p>",
+            72,
+        ),
+        // The line of the closer is that deep, and not less, where what is
+        // before it begins at the margin.
+        (
+            format!("<p>{{f(<p>\n</p>, {v} + \"{}\nh\")}}</p>", &v[..10]),
+            "  )}</p>",
+            73,
+        ),
+        // The tag does not fit where it begins a line.
+        (
+            format!("<p>{{[<p><p><p>\n<p v={{{v}}} a='\nh'/></p></p></p>]}}</p>"),
+            "            /></p></p></p>]}</p>",
+            49,
+        ),
+    ];
+    for (source, end, most) in cases {
+        for (width, fits) in [(most, true), (most + 1, false)] {
+            let n = "n".repeat(width);
+            let layout = nest(9, &format!("{source} + {n}"));
+            let line = format!("\n{}{end} + {n}\n", " ".repeat(16));
+            assert_eq!(layout.contains(&line), fits, "{layout}");
+        }
+    }
+    // These fit, and are not broken for a line that is never printed.
+    let (k, n) = ("k".repeat(85), "n".repeat(52));
+    for (levels, source, line) in [
+        (1, format!("f({k}, \"g\n\" + c {{ d; e }}).j"), "  ).j"),
+        (
+            1,
+            format!("f({{\nd }}, \"g\n\") - {{ {k}kkkk + \"\nh\" }}"),
+            "  ) - {",
+        ),
+        (
+            11,
+            format!("f((\"g\n\" + c {{\nd }}), {v}kkkk + \"g\n\").j"),
+            "                      ).j",
+        ),
+        (
+            11,
+            format!("<p>\n{{[f({v}kk, \"g\n\")]}}</p> + {n}"),
+            &format!("\")]}}</p> + {n}"),
+        ),
+        (
+            3,
+            format!("<p a=\"\nh\"/> + <p a={{{v}{v}}}>\ntt</p>").replacen(&v, "vvvvvvv", 1),
+            "h\" /> + <p a={vvvvvvvV}>",
+        ),
+        (
+            9,
+            "<p a={f(\"g\n\").b.mmmmmmmmmmmmmmmmmmm()} b={f(a, c {\nd })}/> + nnnnnnnnnnnnnnnnnn"
+                .to_owned(),
+            "                  /> + nnnnnnnnnnnnnnnnnn",
+        ),
+    ] {
+        let layout = nest(levels, &source);
+        let line = format!("\n{line}\n").replace('V', &v);
+        assert!(layout.contains(&line), "{layout}");
+    }
+    // A pair that is broken for its width only is one that its author broke
+    // the second time, which `check` looks at.
+    let n = "n".repeat(29);
+    nest(
+        7,
+        &format!(
+            "(({{\nd }} && \"\nh\") ?? g(x => {{ <p a={{{n}}} b={{x.y().z()}} c={{f(a, b)}}/> }}))"
+        ),
+    );
+}
+
+/// `text` with each letter that a number of two digits follows written so many
+/// times.
+fn spelled(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(|c: char| c.is_ascii_digit()) {
+        let (before, after) = rest.split_at(at);
+        let (count, after) = after.split_at(2);
+        out.push_str(before);
+        let letter = &before[at - 1..];
+        out.push_str(&letter.repeat(count.parse::<usize>().expect("two digits") - 1));
+        rest = after;
+    }
+    out + rest
+}
+
+#[test]
+fn lines_behind_literals_of_several_lines() {
+    // The levels, a statement so deep, and what is before the name for which
+    // `#` stands on its line: that is how it ends if the name has so many
+    // letters, and with one more a line ends before the name.
+    let cases = [
+        // What its author broke counts as one line: `h").b`… is 100 wide then.
+        (
+            2,
+            "f(f(\"g\nh\").b.m31(), g(x => { c {\nd } })).j(#)",
+            ").j(",
+            35,
+        ),
+        (6, "f((\"g\n\"), [c {\nd }]).j(#)", ").j(", 82),
+        (
+            5,
+            "<p a={{\nd }} a=\"g\n\">{c {\nd }}</p> + #",
+            "}}</p> + ",
+            73,
+        ),
+        (
+            7,
+            "f(f(\"g\n\", {\nd }) && f(c {\nd }).b().#())",
+            "}).b().",
+            61,
+        ),
+        (
+            2,
+            "((f({\nd }, \"g\nh\")).b().m24()).b().mm().j(#)",
+            ").b().mm().j(",
+            51,
+        ),
+        (
+            1,
+            "<p a=\"\nh\" b={{\nd }} /> && (\"g\n\" ?? {\nd }) + #",
+            ") + ",
+            86,
+        ),
+        (
+            1,
+            "(<p>{(\"g\nh\" * c {\nd })}</p> ?? <p/>) + #",
+            ")}</p> ?? <p />) + ",
+            69,
+        ),
+        (
+            9,
+            "<p a={f(\"g\n\").b.m19()} b={f(a, x.y().z(), c {\nd })}/> + #",
+            "/> + ",
+            38,
+        ),
+        (9, "[[\"g\nh\"], f(c {\nd }).b().#()]", "}).b().", 62),
+        (
+            1,
+            "({ f((a + \"g\n\" * f(f(a, b), a, c {\nd }))).b().#() })",
+            ")).b().",
+            65,
+        ),
+        (
+            2,
+            "(k86 - (<p a=\"\nh\"><p a=\"g\nh\"/>{c {\nd }}{f(a, b)}</p>).b().m25().b().#())",
+            "}}{f(a, b)}</p>).b().m25().b().",
+            33,
+        ),
+        (
+            10,
+            "<p>\n<p a=\"g\n\"/>{(a && x.ya.z() && c {\nd })}</p> + #",
+            ")}</p> + ",
+            61,
+        ),
+        (
+            1,
+            "f(<p>{f(\"\nh\", {\nd })}</p>, <p a={<p v46/>}/>).j(#)",
+            "} />).j(",
+            16,
+        ),
+        (1, "[{\nd }, \"g\nh\"].m45().j(#)", "].m45().j(", 45),
+        (
+            2,
+            "f((\"g\n\" && c {\nd })).ba.m33() + #",
+            ")).ba.m33() + ",
+            44,
+        ),
+        (
+            9,
+            "f(f((\"g\n\" && c {\nd }), f(n17, n19))).j(#)",
+            ")).j(",
+            38,
+        ),
+        // Here the parentheses are broken, and so are all operators around.
+        (
+            1,
+            "<p>{(\"s05\nt33\" + f(k59, \"\nh\"))}a()</p> + #",
+            ")}a()</p> + ",
+            85,
+        ),
+        // The line itself is 99 or 100 wide.
+        (
+            11,
+            "<p>\n{[f(f(k63, \"\nh\"), g(x => { c {\nd } }))]}</p> + #",
+            "]}</p> + ",
+            66,
+        ),
+        (
+            11,
+            "<p>{\"g\n\"}<p a={v67} b='g\nu07'/></p> + #",
+            "' /></p> + ",
+            82,
+        ),
+        (11, "<p>\n{[f(k68, \"g\n\")]}</p> + #", "\")]}</p> + ", 89),
+        (
+            11,
+            "f((<p>{<p><p>\n\na</p><p>\n</p></p>}</p>).b().m34(), <p/>) + #",
+            "<p />) + ",
+            12,
+        ),
+        (2, "[<p><p>\na</p>{{ d; e }}</p>, # + a]", "}}</p>, ", 83),
+        (
+            8,
+            "<p>{({\nd } ?? f(k52, \"g\nh\"))}</p> + #",
+            ")}</p> + ",
+            75,
+        ),
+        (
+            3,
+            "<p a=\"\nh\"/> + <p a={#}>\ntt</p>",
+            "h\" /> + <p a={",
+            84,
+        ),
+        (
+            1,
+            "f(<p>{(\"g\n\")}</p>, f(#, \"g\nh\"))",
+            "\")}</p>, f(",
+            85,
+        ),
+        (
+            7,
+            "(<p><p>{\"g\nh\"(k78, \"g\nh\")}</p>a={<p a={#}/>}</p> ?? k29 + \"g\n\").j",
+            "(<p><p>{\"g\nh\"(k78, \"g\nh\")}</p>a={<p a={",
+            36,
+        ),
+        // The parentheses are broken only if the second tag must be.
+        (
+            5,
+            "(<p>\n{\"g\nh\"}<p a={#} b={\"\nh\"}/></p> + n75 + \"g\nh\")",
+            "(<p>\n            {\"g\nh\"}<p a={",
+            74,
+        ),
+    ];
+    for (levels, source, before, most) in cases {
+        let (open, close) = ("if a {\n".repeat(levels - 1), "}\n".repeat(levels - 1));
+        let source = spelled(source);
+        for (width, fits) in [(most, true), (most + 1, false)] {
+            let name = "z".repeat(width);
+            let statement = source.replace('#', &name);
+            let layout = super::check::format(&format!("fn f() {{\n{open}{statement}\n{close}}}"));
+            assert_eq!(
+                layout.contains(&format!("{}{name}", spelled(before))),
+                fits,
+                "{layout}"
+            );
+        }
+    }
+}
+
+/// What is broken in a tag before it changes neither what a call does with its
+/// last argument nor what is measured behind the tag.
+#[test]
+fn what_follows_a_broken_tag() {
+    // The call in the attribute stays closed around its argument too.
+    for (width, fits) in [(41, true), (42, false)] {
+        let element = spelled(&format!("<p b=\"\nt43\" c={{n{width}}} />"));
+        let list = if fits {
+            format!("[{element}, d]")
+        } else {
+            format!("[\n    {element},\n    d,\n  ]")
+        };
+        gives(
+            &format!("fn f() {{\nf(<p a={{g({{\nd }})}}/>, [{element}, d]) + a\n}}"),
+            &format!(
+                "\
+fn f() {{
+  f(<p
+    a={{g({{
+        d,
+    }})}}
+  />, {list}) +
+    a
+}}
+"
+            ),
+        );
+    }
+    // The line of the closer of the start tag is 100 wide, or 101; whether
+    // the author broke the block on it does not count.
+    for (width, first) in [
+        (54, "\n                  (<p\n"),
+        (55, "\n                  (\n"),
+    ] {
+        for body in ["{ b.c().m#() }", "{\nb.c().m#() }"] {
+            let body = body.replace('#', &width.to_string());
+            let element = format!("<p a='g\nu44' v=\"s52\nt\">{{g(x => {body})}}</p>");
+            let (open, close) = ("if a {\n".repeat(8), "}\n".repeat(8));
+            let layout = format(&spelled(&format!(
+                "fn f() {{\n{open}({element})\n{close}}}"
+            )));
+            assert!(layout.contains(first), "{layout}");
+        }
+    }
+    // A pair that is broken for sure hides no line that is too wide in it: it
+    // is so however the author wrote the arm on that line.
+    for body in ["{ .b => f(a).b().m49() }", "{\n.b => f(a).b().m49()\n}"] {
+        let element = "<p a=\"g\n\" b={{\nd }}/>";
+        let (open, close) = ("if a {\n".repeat(8), "}\n".repeat(8));
+        let layout = format(&spelled(&format!(
+            "fn f() {{\n{open}(a - (({element} catch {body})))\n{close}}}"
+        )));
+        assert!(layout.contains(" a -\n"), "{layout}");
+    }
 }

@@ -2,14 +2,14 @@
 //! token (§29.2; task T-FE-07).
 //!
 //! [`format()`] gives the text of a parsed file in the layout of ruling D-78,
-//! or a [`Refusal`]. [`same`] compares two trees and names the first
+//! or a [`Refusal`]. [`same()`] compares two trees and names the first
 //! [`Difference`] that formatting must not make. There are no options.
 //!
 //! What a caller does before it writes a file back is
 //!
 //! 1. parse it, and [`format()`] the parse;
 //! 2. parse the result, which must give no error;
-//! 3. call [`same`] with both trees, and write nothing if they differ.
+//! 3. call [`same()`] with both trees, and write nothing if they differ.
 //!
 //! The formatter is meant never to fail steps 2 and 3. They are there because
 //! it writes over the only copy of somebody's work, and they check it with
@@ -54,10 +54,28 @@
 //! - directly in the braces of arms a `.` first on its line begins an arm, so
 //!   no expression there is broken but inside a bracket in it;
 //! - after a comment, where the author has one: that line end was there
-//!   before.
+//!   before;
+//! - in markup where the author has one, and else only in a tag, or in a hole
+//!   as in any other code. Nothing is broken to make room for a text or a
+//!   comment that follows it: such a line is as long as its author wrote it.
 //!
 //! None is made after `return`, before an opening bracket or a unary operator,
 //! or inside `< >`.
+//!
+//! One separator says more than where an entry ends. Braces that stand where an
+//! operand is expected and begin with a lone name are a record if a `,` or the
+//! `}` comes next, and else a block (§3.9(1)(f)); a line end is neither. So
+//!
+//! - a record keeps the `,` after a first name on a line of its own, whether
+//!   more entries follow or not, and drops one after its only name on one
+//!   line: `{ a }`;
+//! - a block of one name keeps or gets a `;` on one line, `{ a; }`, and needs
+//!   none broken;
+//! - the empty block is `{ ; }`, for `{}` is a record.
+//!
+//! After a header, after `with`, and after a name or a `)` on the same line the
+//! braces are what they are whatever they hold (§3.9(1)(a), (b) and (d)), and
+//! none of this applies.
 //!
 //! ## Twice is once
 //!
@@ -67,16 +85,22 @@
 //! a pair may be measured differently because its author broke it: such a pair
 //! counts with the width it has on one line, and only what the text decides
 //! (two statements, a comment, a literal of several lines) makes it count line
-//! by line.
+//! by line. Behind the last line of a literal the width on one line is not
+//! enough to know: `doc` says what it keeps there.
 //!
 //! ## What is allocated
 //!
-//! The steps, the groups and the lines of one item, in vectors that are used
-//! again for the next; the stacks of what is open; the comments between two
+//! The steps, the groups and the lines that are not printed yet, in vectors
+//! that are used again; the stacks of what is open; the comments between two
 //! tokens, in a vector that is used again; and the text that is returned, once
 //! with the length of the source, growing if the layout is longer. Nothing is
-//! allocated for a token. An item as long as the file takes about 20 bytes for
-//! each step and 72 for each group while it is printed.
+//! allocated for a token. A step takes 20 bytes, a group 100 and a line 56.
+//!
+//! What was read is printed before each item, and in an item before each entry
+//! of a pair that is broken whatever follows, if so is all that is around it.
+//! So a body or a list of any length needs the memory of one entry. One long
+//! expression, or a pair in operators or at the end of a call, is printed as a
+//! whole when it ends.
 //!
 //! ## Rejected
 //!

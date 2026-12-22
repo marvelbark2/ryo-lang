@@ -6,6 +6,7 @@ use ryo_syntax::parse::decl;
 
 use super::arbitrary::{Program, choices};
 use super::check::{try_format, try_format_loose};
+use super::dense::Dense;
 use super::grammar;
 
 proptest! {
@@ -31,6 +32,7 @@ proptest! {
         // With comments, blank lines and line ends after braces.
         try_format(&written.varied).map_err(TestCaseError::fail)?;
     }
+
     /// The crate's own grammar builds the same trees, as far as it goes: see
     /// `productions`.
     #[test]
@@ -40,5 +42,19 @@ proptest! {
         if own.diagnostics.is_empty() {
             prop_assert_eq!(own.syntax().debug_dump(), grammar::parse(&text).debug_dump());
         }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 4096,
+        max_shrink_iters: 4000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn literals_of_several_lines(choices in choices(60)) {
+        try_format(&Dense::program(choices.0)).map_err(TestCaseError::fail)?;
     }
 }

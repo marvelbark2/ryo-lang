@@ -4,8 +4,9 @@
 //! what must stay ([`Fact`]); white space, line ends and separators that the
 //! grammar lets a line end or nothing stand for are read over, and only where
 //! one must be between two entries is it remembered that there was one.
-//! Nothing is allocated but the stack of the open nodes, and the value of a
-//! run of markup text whose lines differ.
+//! Nothing is allocated but the stacks of the open nodes and of the start tags
+//! among them that keep white space, and the value of a run of markup text
+//! whose lines differ.
 
 use std::fmt;
 use std::iter::Peekable;
@@ -42,8 +43,12 @@ pub enum DifferenceKind {
     Comment,
     /// Two entries that only one of the trees separates.
     Separator,
-    /// The value (§2.10) of a run of text in markup.
+    /// The value (§2.10) of a run of text in markup, or how it is written but
+    /// for its white space.
     Text,
+    /// The white space between two tokens where it stays as written: in the
+    /// holes of a string literal, and in what is in a `pre` or a `textarea`.
+    Space,
 }
 
 impl fmt::Display for DifferenceKind {
@@ -54,6 +59,7 @@ impl fmt::Display for DifferenceKind {
             DifferenceKind::Comment => "comment",
             DifferenceKind::Separator => "separator",
             DifferenceKind::Text => "markup text",
+            DifferenceKind::Space => "run of white space",
         })
     }
 }
@@ -91,9 +97,11 @@ struct Side<'a> {
     events: Peekable<Preorder<'a>>,
     /// The kinds of the open nodes.
     nodes: Vec<K>,
-    /// How many nodes were open in the outermost `pre` or `textarea`, itself
-    /// included, or 0.
+    /// How many nodes were open in the outermost literal with holes, `pre` or
+    /// `textarea`, itself included, or 0; and whether what is before the last
+    /// token is in one.
     keeps: usize,
+    kept: bool,
     /// Whether the last token begins a tag, whose name comes next.
     named: bool,
     /// How many nodes were open in each `pre` or `textarea` whose start tag
@@ -116,6 +124,7 @@ impl<'a> Side<'a> {
             events: root.preorder().peekable(),
             nodes: Vec::new(),
             keeps: 0,
+            kept: false,
             named: false,
             tags: Vec::new(),
             entry: false,
@@ -165,6 +174,16 @@ impl<'a> Side<'a> {
                         self.tags.push(self.nodes.len());
                     }
                     self.named = kind == K::TAG_START && self.keeps == 0;
+                    self.kept = self.keeps != 0;
+                    match kind {
+                        K::STRING_START | K::SQL_START | K::SH_START if self.keeps == 0 => {
+                            self.keeps = self.nodes.len();
+                        }
+                        K::STRING_END | K::END_TAG_START if self.keeps == self.nodes.len() => {
+                            self.keeps = 0;
+                        }
+                        _ => {}
+                    }
                     if kind == K::TAG_END && self.tags.last() == Some(&self.nodes.len()) {
                         self.keeps = self.nodes.len();
                         self.tags.pop();
@@ -250,8 +269,11 @@ fn trim(text: &str) -> &str {
 /// - `;` and the `,` that a line end can stand for: that two entries are
 ///   separated counts, not by what;
 /// - a `,` after the last entry of a list that may end with one;
-/// - the lines of markup text, which is compared by its value (§2.10), and in
-///   a `pre` or a `textarea` as it is written.
+/// - the lines of markup text, which is compared by its value (§2.10).
+///
+/// In a literal, in a `pre` and in a `textarea` nothing at all may differ, not
+/// even the white space in the holes and the tags there: formatting leaves all
+/// of it as it is written.
 ///
 /// Whoever formats a file parses the result again and calls this with both
 /// trees before the file is written. It takes linear time, and recurses at no
@@ -277,9 +299,16 @@ pub fn same(first: &SyntaxNode, second: &SyntaxNode) -> Result<(), Difference> {
                 if let Some((first, second)) = comments(&a, at.start(), &b, to.start()) {
                     return differ(DifferenceKind::Comment, first, second);
                 }
+                let (from_a, from_b) = (a.end, b.end);
                 (a.end, b.end) = (at.end(), to.end());
                 if k != l {
                     Some(DifferenceKind::Token)
+                } else if a.kept
+                    && let first = TextRange::new(from_a, at.start())
+                    && let second = TextRange::new(from_b, to.start())
+                    && a.slice(first) != b.slice(second)
+                {
+                    return differ(DifferenceKind::Space, first, second);
                 } else {
                     differ_in_text(k, a.slice(at), b.slice(to), a.keeps != 0)
                 }
@@ -322,8 +351,8 @@ fn comments(a: &Side<'_>, to_a: u32, b: &Side<'_>, to_b: u32) -> Option<(TextRan
     }
 }
 
-/// How two tokens of `kind` with these texts differ; `keeps` if they are in a
-/// `pre` or a `textarea`.
+/// How two tokens of `kind` with these texts differ; `keeps` if they are where
+/// everything stays as it is written.
 fn differ_in_text(kind: K, first: &str, second: &str, keeps: bool) -> Option<DifferenceKind> {
     if first == second {
         return None;
@@ -331,12 +360,10 @@ fn differ_in_text(kind: K, first: &str, second: &str, keeps: bool) -> Option<Dif
     let (equal, difference) = match kind {
         K::DOC => (trim(first) == trim(second), DifferenceKind::Comment),
         K::TEXT => {
-            let space = if keeps {
-                TextSpace::Kept
-            } else {
-                TextSpace::Collapsed
-            };
-            let equal = text_value(first, space) == text_value(second, space);
+            // A brace may be written in two ways, and stays as it is.
+            let words = |text| str::split_ascii_whitespace(text);
+            let value = |text| text_value(text, TextSpace::Collapsed);
+            let equal = !keeps && words(first).eq(words(second)) && value(first) == value(second);
             (equal, DifferenceKind::Text)
         }
         _ => (false, DifferenceKind::Token),

@@ -16,6 +16,7 @@ use super::check::{format, try_format, try_format_loose};
 use super::common::decls::{DECLS, all_in_one};
 use super::common::shape_of;
 use super::grammar::{self, parse, try_parse};
+use super::limits::PROGRAM;
 
 /// Programs that hold every production, with no line end after a brace.
 pub const SAMPLES: &[&str] = &[
@@ -50,6 +51,9 @@ pub const SAMPLES: &[&str] = &[
     "let a = b { it.c }; let d = e.f(g) { h, _ => i; j }; let k = l { m => }; let n = o {}",
     "let a = [b, c]; let d = []; let e = [f: g, h: i]; let j = [:]; let k = {}",
     "let a = b({ c: d, e, ...f(g), in: h }); let i = { j; k }; let l = (m)",
+    // Records and blocks of a name alone, and what else stands before a `}`.
+    "let a = { b }; let c = { d; }; let e = { f, g }; let h = { ; }; let i = { j() }; let k = { ...l }",
+    "let a = b({ c }, x => { d; }) ?? [{ e }, { f; }, { g: h }]",
     "let a = if b { c } else if d { e } else { f }; let g = if h { i }",
     "let a = match b { 0 | -1 => c, 1..5 | -2..<-1 => d, \"e\" => f, 'g' | true => h, .i => j, \
      k.L(m, n: [o, ...p]) => q, { r, s: [t] } => u, [...] => v, [] => w, x => y }",
@@ -270,4 +274,9 @@ fn the_trees_are_those_of_the_crate() {
         }
     }
     println!("the crate's grammar reads {read} of {all} texts without an error");
+    // One that has all its parts reads every text.
+    let program = decl::parse(PROGRAM, grammar::file(PROGRAM));
+    if program.diagnostics.is_empty() {
+        assert_eq!(read, all);
+    }
 }
