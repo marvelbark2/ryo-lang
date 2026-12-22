@@ -13,7 +13,7 @@ directory). CI leaves it unset and caches each workspace's `target/`.
 
 | Workflow | Runs | Jobs (`gate.sh` job) |
 |---|---|---|
-| `gate.yml` | every push to `main` and `ryo-1.0`, every pull request, the merge queue | fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes (matrix `vm`, `vm-shadow`, `jit`, `built`), postgres (PostgreSQL 15 and 17), h2spec, and `Gate`, which is green only if all of them are |
+| `gate.yml` | every push to `main` and `ryo-1.0`, every pull request, the merge queue | fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes (matrix `vm`, `vm-shadow`, `jit`, `built`), postgres (PostgreSQL 15 and 17), h2spec, autobahn, and `Gate`, which is green only if all of them are |
 | `legacy.yml` | changes under `legacy/` (and to the files it uses) | the 0.1 suite, through `.github/scripts/legacy-test.sh legacy` |
 | `release.yml` | tags `v0.1.*`; manual runs, which never publish | 0.1.x binaries, SBOM, signatures and image, built from `legacy/`; the image is pushed only after every release job succeeded, on a tag push |
 | `nightly.yml` | a daily `schedule` (see below); manually | fuzz-list and fuzz (a matrix over the targets found), long |
@@ -166,6 +166,23 @@ only in CI). To run it locally, build h2spec yourself and:
 
 ```bash
 H2SPEC=/path/to/h2spec .github/scripts/gate.sh h2spec
+```
+
+## The Autobahn job
+
+`ryo-http`'s WebSocket connection must pass the Autobahn test suite (task
+T-HT-06), all but its sections on compression, which the server does not offer.
+The test `autobahn_passes` in `crates/ryo-http/tests/ws_autobahn.rs` is
+`#[ignore]`d and reads the path of the suite's `wstest` program from
+`AUTOBAHN`; without it, it fails loudly. The job runs the suite from its
+published image, pinned by digest: `AUTOBAHN` names a script of two lines that
+starts `wstest` in that image, on the host's network and with the directory of
+the test's files. `gate.sh autobahn` fails if the test did not run, and the
+test fails if fewer cases ran than the suite has. Nightly long skips the test
+when `AUTOBAHN` is unset. To run it with a `wstest` of your own:
+
+```bash
+AUTOBAHN=/path/to/wstest .github/scripts/gate.sh autobahn
 ```
 
 ## The jobs of the 0.1 `ci.yml`, and where they went

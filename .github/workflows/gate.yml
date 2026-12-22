@@ -238,12 +238,40 @@ jobs:
           echo "H2SPEC=$RUNNER_TEMP/h2spec-bin/h2spec" >> "$GITHUB_ENV"
       - run: .github/scripts/gate.sh h2spec
 
+  autobahn:
+    # ryo-http's WebSocket connection against the Autobahn test suite (T-HT-06).
+    # The suite runs from its published image, 25.10.1, named by digest, so
+    # that what runs is what was chosen. `wstest` below stands for the program
+    # in it: the test hands it files under TMPDIR and an address on loopback.
+    name: WebSocket conformance (Autobahn)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AUTOBAHN_IMAGE: crossbario/autobahn-testsuite@sha256:519915fb568b04c9383f70a1c405ae3ff44ab9e35835b085239c258b6fac3074
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: autobahn
+      - name: Fetch the suite
+        run: |
+          docker pull --quiet "$AUTOBAHN_IMAGE"
+          mkdir -p "$RUNNER_TEMP/autobahn"
+          cat > "$RUNNER_TEMP/wstest" <<'SH'
+          #!/bin/sh
+          exec docker run --rm --network host --volume "$TMPDIR:$TMPDIR" "$AUTOBAHN_IMAGE" wstest "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/wstest"
+          echo "AUTOBAHN=$RUNNER_TEMP/wstest" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/autobahn" >> "$GITHUB_ENV"
+      - run: .github/scripts/gate.sh autobahn
+
   gate:
     # One check to require in branch protection: green only if every job above
     # is green.
     name: Gate
     if: always()
-    needs: [fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes, postgres, h2spec]
+    needs: [fmt, clippy, test, release-profile, layering, unsafe-audit, deny, audit, secrets, miri, modes, postgres, h2spec, autobahn]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

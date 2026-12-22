@@ -28,6 +28,10 @@
 #   h2spec           ryo-http's HTTP/2 conformance test against the h2spec
 #                    binary named by H2SPEC (gate.yml builds it from a pinned
 #                    commit); red unless that test ran and passed
+#   autobahn         ryo-http's WebSocket conformance test against the Autobahn
+#                    suite, its wstest program named by AUTOBAHN (gate.yml takes
+#                    it from the suite's image); red unless that test ran and
+#                    passed
 #   all              fmt clippy test release-profile layering unsafe-audit deny
 #                    audit secrets modes, one after another (not miri, not
 #                    postgres)
@@ -54,8 +58,9 @@
 #   LONG_PROPTEST_CASES  PROPTEST_CASES for the long job (default: 10000)
 #   H2SPEC               the h2spec binary for the h2spec job (required there;
 #                        when unset, the long job skips that one test)
-#   AUTOBAHN             the Autobahn suite's wstest program for the long job
-#                        (when unset, that job skips that one test)
+#   AUTOBAHN             the Autobahn suite's wstest program for the autobahn
+#                        job (required there; when unset, the long job skips
+#                        that one test)
 #   BENCH_OUT            directory for benchmark results (default: a new
 #                        temporary directory, printed at the end)
 #   GITHUB_STEP_SUMMARY  when set (in CI), each job appends its result there
@@ -578,6 +583,19 @@ job_h2spec() {
   note "h2spec: ryo-http's HTTP/2 drivers pass h2spec"
 }
 
+# ryo-http's WebSocket conformance test (T-HT-06). Like h2spec: #[ignore]d, and
+# in need of a program from outside, the Autobahn suite's wstest, named by
+# AUTOBAHN; gate.yml takes it from the suite's image. The name of the one test
+# is given, so that the file's other tests do not count as the suite's run.
+job_autobahn() {
+  [ -n "${AUTOBAHN:-}" ] || die "AUTOBAHN must name the Autobahn suite's wstest program (the autobahn job of gate.yml takes it from the suite's image). The job did not run; this is a failure, never a pass."
+  [ -x "$AUTOBAHN" ] || die "AUTOBAHN=$AUTOBAHN is not an executable file"
+  cargo_test_reported "autobahn (ryo-http)" \
+    cargo test -p ryo-http --locked --test ws_autobahn -- --ignored --exact autobahn_passes --nocapture
+  [ "$TEST_PASSED" -gt 0 ] || die "autobahn: no test ran, so nothing was checked"
+  note "autobahn: ryo-http's WebSocket connection passes the suite"
+}
+
 job_fuzz_list() {
   local list count json
   list=$(fuzz_targets)
@@ -633,9 +651,9 @@ job_long() {
     skip+=(--skip h2spec_passes)
   fi
   if [ -z "${AUTOBAHN:-}" ]; then
-    # ryo-http's Autobahn test needs the suite's wstest program, which no job
-    # installs; it fails loudly without it. Locally, set AUTOBAHN to run it.
-    note "long: skipping ryo-http's autobahn_passes: AUTOBAHN is unset (no job of gate.yml runs it)"
+    # ryo-http's Autobahn test needs the suite's wstest program, which only the
+    # autobahn job of gate.yml fetches; it fails loudly without it.
+    note "long: skipping ryo-http's autobahn_passes: AUTOBAHN is unset (the autobahn job of gate.yml runs it on every push)"
     skip+=(--skip autobahn_passes)
   fi
   PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000} \
@@ -700,6 +718,7 @@ run_job() {
     modes) job_modes "$@" ;;
     postgres) job_postgres "$@" ;;
     h2spec) job_h2spec "$@" ;;
+    autobahn) job_autobahn "$@" ;;
     fuzz-list) job_fuzz_list "$@" ;;
     fuzz) job_fuzz "$@" ;;
     long) job_long "$@" ;;
