@@ -2317,10 +2317,13 @@ dependencies = [
 name = "ryo-sema"
 version = "0.2.0-dev"
 dependencies = [
+ "criterion",
+ "rustc-hash",
  "ryo-base",
  "ryo-plan",
  "ryo-sig",
  "ryo-syntax",
+ "smallvec",
 ]
 
 [[package]]

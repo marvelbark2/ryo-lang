@@ -1,0 +1,98 @@
+// What the reading room keeps.
+
+pub enum Shelf { fiction, science, travel, local }
+
+pub enum Place {
+  shelved(shelf: Shelf, number: int(1..)),
+  lent(until: date),
+  lost
+}
+
+pub type Isbn = str(re"[0-9]+", 13..13)
+
+pub type Address { street: str(1..), town: str = "Rive", note?: str(..200) }
+
+pub type Range<T> {
+  from: T
+  until: T
+  open: bool = false
+}
+
+pub error CardBlocked(card: str, since: date?) -> 403
+
+pub table Reader as "readers" {
+  card: str(4..12) key
+  name: str(1..80)
+  email: str unique as "mail"
+  password: Password
+  address: Address?
+  joined: time = now()
+  staff: bool = false
+  loans: [Loan]
+  subjects: [Subject] via Interest
+}
+
+pub table Book {
+  isbn: Isbn unique
+  title: str(1..200)
+  place: Place = .lost
+  pages: int?
+  price: decimal(0.., scale: 2) = 0
+  copies: [Copy] via book
+  index(title)
+}
+
+pub table Copy {
+  book: Book cascade
+  number: int
+  loans: [Loan]
+  unique(book, number)
+}
+
+pub table Loan {
+  copy: Copy
+  reader: Reader = reader
+  due: date
+  returned: time?
+  renewals: int(0..3) = 0
+  index(reader, due)
+  require renewals == 0 || returned == null else "It has come back"
+  policy read = it.reader == reader || reader.staff
+  policy write = it.reader == reader || reader.staff
+  policy create = it.reader == reader || reader.staff
+}
+
+pub table Fine {
+  loan: Loan cascade
+  amount: decimal(0.., scale: 2)
+  paid: bool = false
+}
+
+pub table Remark {
+  loan: Loan?
+  words: str(1..500)
+}
+
+pub table Subject {
+  name: str unique
+  above: Subject?
+  below: [Subject]
+  readers: [Reader] via Interest
+}
+
+pub table Interest {
+  reader: Reader cascade
+  subject: Subject cascade
+  unique(reader, subject)
+}
+
+pub type BookLine = Book.{ id, title, place }
+
+pub type LoanLine = Loan.{ id, due, renewals, copy.{ number, book.{ title } } }
+
+pub type LoanMade {
+  loan: id<Loan>
+  reader: id<Reader>
+  days: int(1..60) = 14
+  require days != 13 else "Nothing is lent for thirteen days"
+}

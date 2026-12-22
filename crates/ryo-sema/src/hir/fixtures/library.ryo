@@ -1,0 +1,348 @@
+// What the fixtures use of the library. The signatures are those of the
+// manifests in std/sig, one line for each: its parameters and result, the
+// errors it throws, its effects, `prelude` if it is written in Ryo, and its
+// marks. A name that is overloaded has all its overloads, in their order.
+// What a function given to an entry does is not counted. The fields of the
+// types that the compiler defines, and what is written in Ryo, are added.
+
+prelude types
+
+opaque Error data { status: int, name: str, message: str }
+opaque Fault handle { name: str, message: str }
+type FieldError { field: str, code: str, message: str }
+error BadRequest(message: str = "") -> 400
+error Unauthorized(login: Path? = null) -> 401
+error Forbidden(message: str = "") -> 403
+error NotFound(what: str = "") -> 404
+error Conflict(field: str? = null, message: str = "") -> 409
+error UnsupportedMediaType(media: str = "") -> 415
+error Invalid(errors: [FieldError]) -> 422
+error Upstream(service: str, upstream_status: int? = null, message: str = "") -> 502
+error Unavailable(retry_after: duration? = null) -> 503
+error Overflow(what: str = "") -> 503
+error Timeout(what: str = "") -> 504
+enum SameSite { strict, lax, none }
+type Page<T> { items: [T], next: str? }
+enum Sort { asc, desc }
+enum Isolation { serializable, repeatable_read, read_committed }
+enum Engine { postgres }
+type ShResult { status: int, out: bytes, err: bytes }
+
+prelude asset_types
+
+opaque Path data
+
+prelude client_types
+
+opaque Auth handle
+
+prelude config_types
+
+opaque Url data
+
+prelude cron_types
+
+opaque Cron handle
+
+prelude form_types
+
+opaque Form<T> data
+
+prelude identity_types
+
+opaque Password data noencode
+opaque Sessions<U> handle
+
+prelude middleware_types
+
+opaque Rate handle
+
+prelude request_types
+
+opaque Request handle
+opaque Cors handle
+
+prelude response_types
+
+opaque Response handle
+opaque CachePolicy handle
+opaque LinkToken handle
+
+prelude sh_types
+
+opaque Sh handle
+
+prelude socket_types
+
+opaque Socket<In, Out> handle
+
+prelude sql_types
+
+opaque Sql handle
+opaque Database handle
+
+prelude topic_types
+
+opaque Topic<T, K> handle
+opaque Broadcast<T> handle
+
+prelude upload_types
+
+opaque Upload handle
+
+module std.auth
+
+fn sessions<U: table>(u: type<U>, ttl: duration = 14d, single: bool = false, cookie: str = "session") -> Sessions<U> toplevel
+
+module std.cache
+
+fn public(max_age: duration, stale: duration = 0s) -> CachePolicy
+
+prelude client_auth
+
+fn bearer(token: secret) -> Auth
+
+prelude config
+
+fn env<T>(name: str, default: T? = null) -> T does env
+
+module std.cookies
+
+fn set(name: str, value: str, max_age: duration? = null, path: str = "/", http_only: bool = true, secure: bool = true, same_site: SameSite = .lax)
+
+module std.cors
+
+fn allow(origins: [str], methods: [str] = ["GET", "POST", "PUT", "PATCH", "DELETE"], headers: [str] = ["content-type"], credentials: bool = false, max_age: duration = 10m) -> Cors
+
+module std.db
+
+fn open(url: secret, engine: Engine) -> Database waits toplevel
+
+prelude events
+
+fn emit<T: encodable>(e: T) does emit waits
+
+prelude files
+
+fn save(u: Upload, to: str) throws Invalid does fs.write waits
+
+prelude forms
+
+fn Form.empty<T: record>(t: type<T>) -> Form<T>
+fn Field<T>(form: Form<T>, name: str, label: str, type: str = "text", attributes: [{ name: str, value: str? }] = []) -> html
+
+prelude identity
+
+fn Password.hash(s: secret) -> Password waits
+fn verify(p: Password, s: secret) -> bool waits
+fn current<U>(sessions: Sessions<U>) -> U? does db.read waits
+fn login<U>(sessions: Sessions<U>, user: U) does db.write waits
+fn logout<U>(sessions: Sessions<U>) does db.write waits
+
+module std.jobs
+
+fn waiting(job: job) -> int waits test
+fn run_all() waits test
+
+prelude jobs_app
+
+fn enqueue(j: job, ...job) does emit waits
+fn enqueue_in(j: job, delay: duration, ...job) does emit waits
+
+module std.log
+
+fn info<T: encodable>(message: str, data: T? = null) waits
+fn warn<T: encodable>(message: str, data: T? = null) waits
+
+module std.mail
+
+fn queue(to: str, subject: str, body: html | str, cc: [str] = [], bcc: [str] = [], reply_to: str? = null) does emit prelude
+
+// A stand-in: what queued mail becomes is not settled by these fixtures. The
+// member chosen for `body` is one more type argument.
+pub type Letter {
+  to: [str]
+  copies: [str]
+  hidden: [str]
+  answers: str?
+  subject: str
+  body: json
+}
+
+pub fn queue<B: encodable>(to: str, subject: str, body: B, cc: [str] = [], bcc: [str] = [], reply_to: str? = null) {
+  emit(Letter(to: [to], copies: cc, hidden: bcc, answers: reply_to, subject: subject, body: to_json(body)))
+}
+
+prelude markup_json
+
+fn Json<T: encodable>(id: str, value: T) -> html waits
+
+module std.request
+
+fn get<U: table>(path: Path, headers: map<str, str> = [:], as: U? = null) -> TestResponse waits test
+fn post<B: encodable, F: record, U: table>(path: Path, body: B? = null, headers: map<str, str> = [:], as: U? = null, form: F? = null) -> TestResponse waits test
+
+prelude sh
+
+fn run(c: Sh, timeout: duration = 30s, input: bytes? = null) -> ShResult throws NotFound, Timeout does sh waits
+
+prelude sockets
+
+fn each<In, Out>(conn: Socket<In, Out>, body: (In) -> void) waits
+fn close<In, Out>(conn: Socket<In, Out>, code: int = 1000, reason: str = "") waits
+fn send<In, Out>(conn: Socket<In, Out>, x: Out) waits
+fn forward<In, Out>(conn: Socket<In, Out>, s: stream<Out>) waits
+
+module std.storage
+
+fn open(name: str) -> stream<bytes> throws Invalid, NotFound does fs.read waits
+
+prelude streams
+
+fn send<T>(out: Sink<T>, x: T) waits
+
+prelude test
+
+fn expect(cond: bool, message: str = "")
+fn expect_eq<T: data>(actual: T, expected: T) test
+fn expect_throws<E: error>(e: type<E>, body: () -> void) -> E test
+fn freeze_time(t: time) test
+
+prelude test_doubles
+
+fn stub<F>(f: F, body: F) test
+
+prelude test_response
+
+opaque TestResponse handle
+fn status(r: TestResponse) -> int member test
+
+prelude topics
+
+fn topic<T: encodable, K>(t: type<T>, key: type<K>) -> Topic<T, K> toplevel
+fn broadcast<T: encodable>(t: type<T>) -> Broadcast<T> toplevel
+fn publish<T, K>(t: Topic<T, K>, key: K, message: T) does publish waits
+fn publish<T>(b: Broadcast<T>, message: T) does publish waits
+fn subscribe<T, K>(t: Topic<T, K>, key: K) -> stream<T> throws Overflow
+fn subscribe<T>(b: Broadcast<T>) -> stream<T> throws Overflow
+
+prelude turns_app
+
+fn atom<T: data>(initial: T) -> Atom<T> toplevel
+fn get<T>(a: Atom<T>) -> T does state.read
+fn update<T>(a: Atom<T>, f: (T) -> T) -> T does state.write
+
+prelude upload
+
+fn filename(u: Upload) -> str member
+fn media(u: Upload) -> str member
+fn size(u: Upload) -> int member
+
+prelude web_limits
+
+fn rate(n: int, per: duration, key: (() -> str)? = null) -> Rate
+
+prelude web_request
+
+fn method(r: Request) -> str member
+fn path(r: Request) -> str member
+fn header(r: Request, name: str) -> str?
+
+prelude web_response
+
+fn respond<T>(value: T, status: int = 200) -> Response
+fn created<T>(value: T, location: Path? = null) -> Response
+fn no_content() -> Response
+fn redirect(to: Path, status: int = 303) -> Response
+fn redirect(to: Url, status: int = 303) -> Response
+fn text(body: str, status: int = 200) -> Response
+fn text(source: stream<str>, status: int = 200) -> Response
+fn download(source: stream<bytes>, media: str, filename: str? = null) -> Response
+fn with_header(r: Response, name: str, value: str) -> Response
+fn invalid(message: str, field: str = "") -> Invalid
+
+prelude bytes
+
+fn len(b: bytes) -> int
+fn text(b: bytes) -> str throws Invalid
+fn secret(text: str) -> secret
+
+prelude coll
+
+fn len<T>(xs: [T]) -> int
+fn is_empty<T>(xs: [T]) -> bool
+fn first<T>(xs: [T]) -> T?
+fn map<T, U>(xs: [T], f: (T) -> U) -> [U]
+fn filter<T>(xs: [T], f: (T) -> bool) -> [T]
+fn any<T>(xs: [T], f: (T) -> bool) -> bool
+fn sum_of<T, N: number>(xs: [T], f: (T) -> N) -> N
+fn sorted_by<T, K: ordered>(xs: [T], f: (T) -> K, dir: Sort = .asc) -> [T]
+fn parallel_map<T, U>(xs: [T], limit: int = 8, body: (T) -> U) -> [U] waits
+fn len<K: ordered, V>(m: map<K, V>) -> int
+fn is_empty<K: ordered, V>(m: map<K, V>) -> bool
+fn get<K: ordered, V>(m: map<K, V>, k: K, default: V) -> V
+fn filter<K: ordered, V>(m: map<K, V>, f: (K, V) -> bool) -> map<K, V>
+fn push<T>(var xs: [T], x: T)
+fn sort_by<T, K: ordered>(var xs: [T], f: (T) -> K, dir: Sort)
+fn remove<K: ordered, V>(var m: map<K, V>, k: K) -> V?
+
+prelude context
+
+fn with_context<T>(...context, body: () -> T) -> T
+
+prelude held
+
+fn after_commit(body: () -> void)
+fn after_response(body: () -> void)
+
+prelude json
+
+fn to_json<T: encodable>(x: T) -> json waits
+fn decode<T: data>(j: json, t: type<T>) -> T throws Invalid
+fn get(j: json, key: str) -> json?
+
+prelude num
+
+fn min<T: number>(a: T, b: T) -> T
+
+prelude once
+
+fn once(key: str, ttl: duration = 30d, body: () -> void) -> bool does db.write waits
+
+prelude stream
+
+opaque Sink<T> handle
+fn stream<T>(t: type<T>, body: (Sink<T>) -> void) -> stream<T>
+
+prelude sudo
+
+fn sudo<T>(body: () -> T) -> T
+
+prelude text
+
+opaque Regex handle
+fn len(s: str) -> int
+fn is_empty(s: str) -> bool
+fn trim(s: str) -> str
+fn lower(s: str) -> str
+fn contains(s: str, t: str) -> bool
+fn matches(s: str, re: Regex) -> bool
+
+prelude time
+
+fn now() -> time does time
+fn today(zone: str = "UTC") -> date throws Invalid does time
+fn date(t: time, zone: str = "UTC") -> date throws Invalid
+fn at(d: date, hour: int = 0, minute: int = 0, second: int = 0, zone: str = "UTC") -> time throws Invalid
+fn make_date(year: int, month: int, day: int) -> date
+fn add_days(d: date, n: int) -> date
+fn days_until(a: date, b: date) -> int
+fn seconds(x: duration) -> decimal
+
+prelude turns
+
+opaque Atom<T> handle
+
+prelude tx
+
+fn transaction<T>(isolation: Isolation = .serializable, body: () -> T) -> T throws Unavailable waits

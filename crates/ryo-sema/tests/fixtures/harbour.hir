@@ -1,0 +1,2888 @@
+package harbour edition 1
+module `` api.ryo model.ryo reports.ryo
+module `watch` live.ryo
+entry [bytes]len (b: bytes) -> int native
+entry [bytes]text (b: bytes) -> str native
+entry [client_auth]bearer (token: secret) -> Auth native
+entry [coll]any <T>(xs: [[coll]any.T], f: ([coll]any.T) -> bool) -> bool native
+entry [coll]len <T>(xs: [[coll]len.T]) -> int native
+entry [coll]map <T, U>(xs: [[coll]map.T], f: ([coll]map.T) -> [coll]map.U) -> [[coll]map.U] native
+entry [coll]parallel_map <T, U>(xs: [[coll]parallel_map.T], limit: int = default, body: ([coll]parallel_map.T) -> [coll]parallel_map.U) -> [[coll]parallel_map.U] native
+entry [coll]push <T>(xs: var [[coll]push.T], x: [coll]push.T) -> inferred void native
+entry [coll]remove <K: ordered, V>(m: var map<[coll]remove.K, [coll]remove.V>, k: [coll]remove.K) -> [coll]remove.V? native
+entry [coll]sort_by <T, K: ordered>(xs: var [[coll]sort_by.T], f: ([coll]sort_by.T) -> [coll]sort_by.K, dir: Sort) -> inferred void native
+entry [coll]sum_of <T, N: number>(xs: [[coll]sum_of.T], f: ([coll]sum_of.T) -> [coll]sum_of.N) -> [coll]sum_of.N native
+entry [config]env <T>(name: str, default: [config]env.T? = default) -> [config]env.T native
+entry [json]decode <T: data>(j: json, t: type argument 0) -> [json]decode.T native
+entry [sh]run (c: Sh, timeout: duration = default, input: bytes? = default) -> ShResult native
+entry [sockets]close <In, Out>(conn: Socket<[sockets]close.In, [sockets]close.Out>, code: int = default, reason: str = default) -> inferred void native
+entry [sockets]each <In, Out>(conn: Socket<[sockets]each.In, [sockets]each.Out>, body: ([sockets]each.In) -> void) -> inferred void native
+entry [sockets]forward <In, Out>(conn: Socket<[sockets]forward.In, [sockets]forward.Out>, s: stream<[sockets]forward.Out>) -> inferred void native
+entry [sockets]send <In, Out>(conn: Socket<[sockets]send.In, [sockets]send.Out>, x: [sockets]send.Out) -> inferred void native
+entry [stream]stream <T>(t: type argument 0, body: (Sink<[stream]stream.T>) -> void) -> stream<[stream]stream.T> native
+entry [streams]send <T>(out: Sink<[streams]send.T>, x: [streams]send.T) -> inferred void native
+entry [test]expect_eq <T: data>(actual: [test]expect_eq.T, expected: [test]expect_eq.T) -> inferred void native
+entry [test_doubles]stub <F>(f: [test_doubles]stub.F, body: [test_doubles]stub.F) -> inferred void native
+entry [test_response]status (r: TestResponse) -> int native
+entry [text]matches (s: str, re: Regex) -> bool native
+entry [text]trim (s: str) -> str native
+entry [time]at (d: date, hour: int = default, minute: int = default, second: int = default, zone: str = default) -> time native
+entry [time]date (t: time, zone: str = default) -> date native
+entry [time]now () -> time native
+entry [topics]broadcast <T: encodable>(t: type argument 0) -> Broadcast<[topics]broadcast.T> native
+entry [topics]publish <T, K>(t: Topic<[topics]publish.T, [topics]publish.K>, key: [topics]publish.K, message: [topics]publish.T) -> inferred void native
+entry [topics]subscribe <T, K>(t: Topic<[topics]subscribe.T, [topics]subscribe.K>, key: [topics]subscribe.K) -> stream<[topics]subscribe.T> native
+entry [topics]subscribe#1 <T>(b: Broadcast<[topics]subscribe#1.T>) -> stream<[topics]subscribe#1.T> native
+entry [topics]topic <T: encodable, K>(t: type argument 0, key: type argument 1) -> Topic<[topics]topic.T, [topics]topic.K> native
+entry [tx]transaction <T>(isolation: Isolation = default, body: () -> [tx]transaction.T) -> [tx]transaction.T native
+entry [web_request]header (r: Request, name: str) -> str? native
+entry [web_request]method (r: Request) -> str native
+entry [web_response]download (source: stream<bytes>, media: str, filename: str? = default) -> Response native
+entry [web_response]redirect#1 (to: Url, status: int = default) -> Response native
+entry [web_response]respond <T>(value: [web_response]respond.T, status: int = default) -> Response native
+entry std.cors.allow (origins: [str], methods: [str] = default, headers: [str] = default, credentials: bool = default, max_age: duration = default) -> Cors native
+entry std.db.open (url: secret, engine: Engine) -> Database native
+entry std.log.info <T: encodable>(message: str, data: std.log.info.T? = default) -> inferred void native
+entry std.log.warn <T: encodable>(message: str, data: std.log.warn.T? = default) -> inferred void native
+entry std.mail.queue (to: str, subject: str, body: one of html, str, cc: [str] = default, bcc: [str] = default, reply_to: str? = default) -> inferred void prelude without body
+entry std.request.post <B: encodable, F: record, U: table>(path: Path, body: std.request.post.B? = default, headers: map<str, str> = default, as: std.request.post.U? = default, form: std.request.post.F? = default) -> TestResponse native
+entry std.storage.open (name: str) -> stream<bytes> native
+def Error Opaque
+opaque Data encodable { status: int, name: str, message: str }
+part Field(None) status written int
+part Field(None) name written str
+part Field(None) message written str
+def Fault Opaque
+opaque Handle { name: str, message: str }
+part Field(None) name written str
+part Field(None) message written str
+def FieldError Type
+record { field: str, code: str, message: str }
+part Field(None) field written str
+part Field(None) code written str
+part Field(None) message written str
+def BadRequest Error
+error 400 { message: str = BadRequest.message }
+part Field(None) message written str
+part Status
+def Unauthorized Error
+error 401 { login: Path? = Unauthorized.login }
+part Field(None) login written Path?
+part Status
+def Forbidden Error
+error 403 { message: str = Forbidden.message }
+part Field(None) message written str
+part Status
+def NotFound Error
+error 404 { what: str = NotFound.what }
+part Field(None) what written str
+part Status
+def Conflict Error
+error 409 { field: str? = Conflict.field, message: str = Conflict.message }
+part Field(None) field written str?
+part Field(None) message written str
+part Status
+def UnsupportedMediaType Error
+error 415 { media: str = UnsupportedMediaType.media }
+part Field(None) media written str
+part Status
+def Invalid Error
+error 422 { errors: [FieldError] }
+part Field(None) errors written [FieldError]
+part Status
+def Upstream Error
+error 502 { service: str, upstream_status: int? = Upstream.upstream_status, message: str = Upstream.message }
+part Field(None) service written str
+part Field(None) upstream_status written int?
+part Field(None) message written str
+part Status
+def Unavailable Error
+error 503 { retry_after: duration? = Unavailable.retry_after }
+part Field(None) retry_after written duration?
+part Status
+def Overflow Error
+error 503 { what: str = Overflow.what }
+part Field(None) what written str
+part Status
+def Timeout Error
+error 504 { what: str = Timeout.what }
+part Field(None) what written str
+part Status
+def SameSite Enum
+case strict {}
+case lax {}
+case none {}
+part Case strict
+part Case lax
+part Case none
+def Page Type<T>
+record { items: [Page.T], next: str? }
+part TypeParam T
+part Field(None) items written [Page.T]
+part Field(None) next written str?
+def Sort Enum
+case asc {}
+case desc {}
+part Case asc
+part Case desc
+def Isolation Enum
+case serializable {}
+case repeatable_read {}
+case read_committed {}
+part Case serializable
+part Case repeatable_read
+part Case read_committed
+def Engine Enum
+case postgres {}
+part Case postgres
+def ShResult Type
+record { status: int, out: bytes, err: bytes }
+part Field(None) status written int
+part Field(None) out written bytes
+part Field(None) err written bytes
+def Path Opaque
+opaque Data encodable
+def Auth Opaque
+opaque Handle
+def Url Opaque
+opaque Data encodable
+def Cron Opaque
+opaque Handle
+def Form Opaque<T>
+opaque Data encodable
+part TypeParam T
+def Password Opaque
+opaque Data
+def Sessions Opaque<U>
+opaque Handle
+part TypeParam U
+def Rate Opaque
+opaque Handle
+def Request Opaque
+opaque Handle
+def Cors Opaque
+opaque Handle
+def Response Opaque
+opaque Handle
+def CachePolicy Opaque
+opaque Handle
+def LinkToken Opaque
+opaque Handle
+def Sh Opaque
+opaque Handle
+def Socket Opaque<In, Out>
+opaque Handle
+part TypeParam In
+part TypeParam Out
+def Sql Opaque
+opaque Handle
+def Database Opaque
+opaque Handle
+def Topic Opaque<T, K>
+opaque Handle
+part TypeParam T
+part TypeParam K
+def Broadcast Opaque<T>
+opaque Handle
+part TypeParam T
+def Upload Opaque
+opaque Handle
+def std.mail.Letter Type
+record { to: [str], copies: [str], hidden: [str], answers: str?, subject: str, body: json }
+part Field(None) to written [str]
+part Field(None) copies written [str]
+part Field(None) hidden written [str]
+part Field(None) answers written str?
+part Field(None) subject written str
+part Field(None) body written json
+def std.mail.queue Function<B: encodable>(to: str, subject: str, body: std.mail.queue.B, cc: [str] = std.mail.queue.param3, bcc: [str] = std.mail.queue.param4, reply_to: str? = std.mail.queue.param5) -> not inferred
+def TestResponse Opaque
+opaque Handle
+def Sink Opaque<T>
+opaque Handle
+part TypeParam T
+def Regex Opaque
+opaque Handle
+def Atom Opaque<T>
+opaque Handle
+part TypeParam T
+def harbour.use watch Module Use harbour `watch`
+def harbour.use watch~2 Module Use harbour `watch` [harbour.watch.Answer, harbour.watch.Call, harbour.watch.berths, harbour.watch.tide]
+def harbour.office_key Module Let written str : str order 0
+def harbour.office Module Context: bool
+def harbour.Wanted Module Type
+record { mode?: harbour.Mode, deep: bool = harbour.Wanted.deep, size: int(5..60) = harbour.Wanted.size, after: str? }
+part Field(None) mode written harbour.Mode
+part Field(None) deep written bool
+part Field(None) size written int(5..60)
+part Field(None) after written str?
+def harbour.Plan Module Type
+record { ship: str(1..60), eta: time, stay: duration(3600000000us..2592000000000us) = harbour.Plan.stay, crew?: int(0..<500) }
+invariant harbour.Plan.require "No ghosts"
+part Field(None) ship written str(1..60)
+part Field(None) eta written time
+part Field(None) stay written duration(3600000000us..2592000000000us)
+part Field(None) crew written int(0..<500)
+part Invariant
+def harbour.Brief Module Type
+record { ship: str(1..60), eta: time }
+part Field(None) ship written str(1..60)
+part Field(None) eta written time
+def harbour.Report Module Type
+record { ship: str(1..60), eta: time, nights: int = harbour.Report.nights }
+part Spread written harbour.Brief
+part Field(None) nights written int
+def harbour.no_storm Module Function(at: time, limit: float = harbour.no_storm.param1) -> bool
+def harbour.group /api Module Group "/api" with harbour.group /api.cors [harbour.group /api.require, harbour.group /api.get /berths, harbour.group /api.get /visits, harbour.group /api.post /berths/{berth}/visits, harbour.group /api.group /papers, harbour.group /api.patch /berths/{berth}, harbour.group /api.delete /visits/{visit}]
+def harbour.group /api.get /berths Module Route Get "/berths" (wanted: harbour.Wanted from RecordQuery)
+def harbour.group /api.get /visits Module Route Get "/visits" (berth: harbour.Berth from QueryRow, days: [int] from QueryKey)
+def harbour.group /api.post /berths/{berth}/visits Module Route Post "/berths/{berth}/visits" (berth: harbour.Berth from PathRow, plan: harbour.Plan from RecordBody) with harbour.group /api.post /berths/{berth}/visits.idempotent
+def harbour.group /api.group /papers Module Group "/papers" with harbour.group /api.group /papers.transaction [harbour.group /api.group /papers.require, harbour.group /api.group /papers.put /{visit}]
+def harbour.group /api.group /papers.put /{visit} Module Route Put "/{visit}" (visit: harbour.Visit from PathRow, data: stream<bytes> from RawBody) with harbour.group /api.group /papers.put /{visit}.max_body
+def harbour.group /api.patch /berths/{berth} Module Route Patch "/berths/{berth}" (berth: harbour.Berth from PathRow, change: json from JsonBody)
+def harbour.group /api.delete /visits/{visit} Module Route Delete "/visits/{visit}" (visit: harbour.Visit from PathRow)
+def harbour.Notes Module Type
+record { tags: harbour.Tags, sizes?: [decimal(0.5..40.0)](..5) }
+part Field(None) tags written harbour.Tags
+part Field(None) sizes written [decimal(0.5..40.0)](..5)
+def harbour.brief_of Module Function(plan: harbour.Plan) -> harbour.Brief
+def harbour.plan_of Module Function(brief: harbour.Brief) -> harbour.Plan
+def harbour.manned Module Function(plan: harbour.Plan, crew: int(0..<500)) -> harbour.Plan
+def harbour.later_visits Module Function(last: str?) -> inferred Page<{ id: id<harbour.Visit>, ship: str(1..60) }>
+def harbour.report_of Module Function(brief: harbour.Brief, name: str(1..60), nights: int) -> harbour.Report
+def harbour.get /papers/{path...} Module Route Get "/papers/{path...}" (path: str from PathRest) with harbour.get /papers/{path...}.public
+def harbour.get /open/{berth} Module Route Get "/open/{berth}" (berth: harbour.Berth from PathRow, token: LinkToken from LinkToken)
+def harbour.get /tides Module Route Get "/tides" () with harbour.get /tides.public, harbour.get /tides.timeout
+def harbour.get /tides/{day} Module Route Get "/tides/{day}" (day: date from Path) with harbour.get /tides/{day}.public
+def harbour.group /live Module Group "/live" [harbour.group /live.require, harbour.group /live.ws /berths/{berth}]
+def harbour.group /live.ws /berths/{berth} Module Route Ws "/berths/{berth}" (berth: harbour.Berth from PathRow, conn: Socket<harbour.watch.Call, harbour.watch.Answer> from Connection) with harbour.group /live.ws /berths/{berth}.max_body
+def harbour.Mode Public Enum
+case tidal {}
+case dry {}
+part Case tidal
+part Case dry
+def harbour.Tags Public Type
+alias map<str, str>(..20)
+part Alias written map<str, str>(..20)
+def harbour.Berth Public Table
+table key generated
+column name: str unique
+column depth: decimal
+column mode: harbour.Mode = harbour.Berth.mode
+column tags: map<str, str> = harbour.Berth.tags
+relation visits to many harbour.Visit via berth
+part Column name written str
+part Column depth written decimal
+part Column mode written harbour.Mode
+part Column tags written map<str, str>
+part ToMany visits written [harbour.Visit]
+def harbour.Visit Public Table
+table key generated
+column berth: id<harbour.Berth> to one harbour.Berth
+column ship: str(1..60)
+column eta: time
+column stay: duration(3600000000us..2592000000000us) = harbour.Visit.stay
+column nights: int = harbour.Visit.nights
+column left: time?
+column papers: bytes(..1048576)?
+part Column berth written harbour.Berth
+part Column ship written str(1..60)
+part Column eta written time
+part Column stay written duration(3600000000us..2592000000000us)
+part Column nights written int
+part Column left written time?
+part Column papers written bytes(..1048576)?
+def harbour.Tide Public Type
+record { at: time, height: float(-2.0f..20.0f) }
+part Field(None) at written time
+part Field(None) height written float(-2.0f..20.0f)
+def harbour.Storm Public Error
+error 503 {}
+part Status
+def harbour.Full Public Error
+error 409 { berth: str, there: int = harbour.Full.there }
+part Field(None) berth written str
+part Field(None) there written int
+part Status
+def harbour.Slot Module Type
+record { id: str, wide: float }
+part Field(None) id written str
+part Field(None) wide written float
+def harbour.tides Module Client with harbour.tides.timeout, harbour.tides.base, harbour.tides.auth [harbour.tides.release, harbour.tides.at, harbour.tides.reserve]
+def harbour.tides.release Module ClientFn Delete "/ports/{port}/slots/{slot}" (port: str, slot: str) -> inferred void 0 from Path 1 from Path errors: Upstream, Timeout effects: net.idem
+def harbour.tides.at Module ClientFn Get "/ports/{port}/tides" (port: str, day: date) -> [harbour.Tide] 0 from Path 1 from QueryKey with harbour.tides.at.timeout, harbour.tides.at.retries errors: Upstream, Timeout effects: net.read
+def harbour.tides.reserve Module ClientFn Post "/ports/{port}/slots" (port: str, tide: harbour.Tide) -> harbour.Slot 0 from Path 1 from RecordBody with harbour.tides.reserve.idempotent errors: Upstream, Timeout effects: net.idem
+def harbour.use std Module Use library std [Fault, [time]now]
+def harbour.archive_url Module Let written secret : secret order 1
+def harbour.archive Module Let : Database order 2
+def harbour.Row Module Type
+record { day: date, ships: int }
+part Field(None) day written date
+part Field(None) ships written int
+def harbour.recent Module Function(since: date, only: str?) -> [harbour.Row]
+def harbour.tidy Module Job() -> inferred void with harbour.tidy.every, harbour.tidy.transaction
+def harbour.how_many Module Function<T>(rows: query<harbour.how_many.T>) -> int
+def harbour.draw Module Job(name: str) -> inferred void with harbour.draw.queue, harbour.draw.timeout, harbour.draw.transaction
+def harbour.middle Module Function(all: [float]) -> float?
+def harbour.letters Module Function(text: str) -> map<str, int>
+def harbour.third Module Function(all: [float]) -> float
+def harbour.give_back Module Function(slot: harbour.Slot, port: str = harbour.give_back.param1) -> inferred void
+def harbour.Pier Module Type recursive
+record { name: str, beside: [harbour.Pier] }
+part Field(None) name written str
+part Field(None) beside written [harbour.Pier]
+def harbour.piers Module Function(from: harbour.Pier) -> int
+def harbour.by_depth Module Function(all: [{ name: str, depth: decimal }]) -> map<decimal, str>
+def harbour.both Module Function(day: date) -> str
+def harbour.test a ship has a name Module Test "a ship has a name"
+def harbour.watch.Call Public Enum
+case ask { text: str(..200) }
+case count { n: int }
+case list { words: [str] }
+case at { brief: { ship: str, eta: time } }
+case ping {}
+part Case ask
+part Field(Some(0)) text written str(..200)
+part Case count
+part Field(Some(1)) n written int
+part Case list
+part Field(Some(2)) words written [str]
+part Case at
+part Field(Some(3)) brief written { ship: str, eta: time }
+part Case ping
+def harbour.watch.Answer Public Enum
+case told { text: str }
+case came { ship: { ship: str(1..60), eta: time }, at: time = harbour.watch.Answer.case1.at }
+case nothing {}
+case warned { text: str }
+part Case told
+part Field(Some(0)) text written str
+part Case came
+part Field(Some(1)) ship written { ship: str(1..60), eta: time }
+part Field(Some(1)) at written time
+part Case nothing
+part Case warned
+part Field(Some(3)) text written str
+def harbour.watch.berths Public Let : Topic<harbour.watch.Answer, id<harbour.Berth>> order 3
+def harbour.watch.tide Public Let : Broadcast<harbour.Tide> order 4
+def harbour.watch.words Public Function(answer: harbour.watch.Answer) -> str?
+
+body Let harbour.office_key (): str
+slot errors:
+slot effects: env
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [config]env Called
+0 Call Plain library [config]env<str> (0) defaults [1] : str
+1 Literal Str `"OFFICE_KEY"` = "OFFICE_KEY" : str
+
+body Context harbour.office (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: req
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [web_request]header Called
+use harbour.office_key Read
+0 Block 0 value : bool
+1 Binary Eq : bool
+2 Call Dot library [web_request]header (0, 1) : str?
+3 Name context req : Request
+3 Literal Str `"x-office"` = "x-office" : str
+2 Convert 3 nullable : str?
+3 Name let harbour.office_key : str
+
+body Function harbour.no_storm (at#0: time, limit#1: float): bool
+slot errors:
+slot effects: net.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local at#0: time parameter 0
+local limit#1: float parameter 1
+local found#2: [harbour.Tide] let
+local i#3: int for
+local t#4: harbour.Tide for
+use harbour.tides.at Called
+use [time]date Called
+0 Block 2 value : bool
+1 Let
+2 Pattern Bind found#2 : [harbour.Tide]
+2 Catch all : [harbour.Tide]
+3 Call Plain client harbour.tides.at (0, 1) : [harbour.Tide]
+4 Literal Str `"rive"` = "rive" : str
+4 Call Dot library [time]date (0) defaults [1] : date
+5 Local at#0 : time
+3 List 0 : [harbour.Tide]
+1 Expr
+2 For i#3: int, t#4: harbour.Tide over list : void
+3 Local found#2 : [harbour.Tide]
+3 Block 1 value : void
+4 Expr
+5 If : void
+6 Binary Eq : bool
+7 Binary Rem : int
+8 Local i#3 : int
+8 Literal Int `2` = 2 : int
+7 Literal Int `1` = 1 : int
+6 Block 1 no value : <never>
+7 Continue
+4 If : void
+5 Logic Or : bool
+6 Binary Gt : bool
+7 Convert 6 unrefine : float
+8 Field height : float(-2.0f..20.0f)
+9 Local t#4 : harbour.Tide
+7 Local limit#1 : float
+6 Binary Lt : bool
+7 Convert 6 unrefine : float
+8 Field height : float(-2.0f..20.0f)
+9 Local t#4 : harbour.Tide
+7 Unary Neg : float
+8 Local limit#1 : float
+5 Block 1 no value : <never>
+6 Return value
+7 Literal False `false` = false : bool
+1 Literal True `true` = true : bool
+
+body Route harbour.group /api.get /berths (wanted#0: harbour.Wanted): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local wanted#0: harbour.Wanted parameter 0
+local b#1: harbour.Berth lambda parameter 0
+local b#2: harbour.Berth lambda parameter 0
+local b#3: harbour.Berth lambda parameter 0
+local it#4: harbour.Berth it Subject
+use harbour.Berth Read
+0 Block 0 value : Response
+1 ResultConversion Data effects none can_wait false : Response
+2 Operation value .page (after, size) : Page<{ id: id<harbour.Berth>, name: str, depth: decimal }>
+3 Project it#4: harbour.Berth [id, name, depth] : query<{ id: id<harbour.Berth>, name: str, depth: decimal }>
+4 Operation value .order_by (at 0) : query<harbour.Berth>
+5 Operation value .where (at 0) : query<harbour.Berth>
+6 Operation table harbour.Berth .where (at 0) : query<harbour.Berth>
+7 Lambda : (harbour.Berth) -> bool
+8 Lambda 0 (b#1: harbour.Berth): bool captures wanted#0; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+9 Logic Or : bool
+10 Binary Eq : bool
+11 Field mode : harbour.Mode?
+12 Local wanted#0 : harbour.Wanted
+11 Literal Null `null` = null : <null>
+10 Binary Eq : bool
+11 Field mode : harbour.Mode
+12 Local b#1 : harbour.Berth
+11 Narrow : harbour.Mode
+12 Field mode : harbour.Mode?
+13 Local wanted#0 : harbour.Wanted
+6 Lambda : (harbour.Berth) -> bool
+7 Lambda 1 (b#2: harbour.Berth): bool captures wanted#0; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+8 Logic Or : bool
+9 Unary Not : bool
+10 Field deep : bool
+11 Local wanted#0 : harbour.Wanted
+9 Binary Gt : bool
+10 Field depth : decimal
+11 Local b#2 : harbour.Berth
+10 Literal Decimal `9.5` = 9.5 : decimal
+5 Lambda : (harbour.Berth) -> str
+6 Lambda 2 (b#3: harbour.Berth): str; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+7 Field name : str
+8 Local b#3 : harbour.Berth
+4 Field id : id<harbour.Berth>
+5 Local it#4 : harbour.Berth
+4 Field name : str
+5 Local it#4 : harbour.Berth
+4 Field depth : decimal
+5 Local it#4 : harbour.Berth
+3 Field after : str?
+4 Local wanted#0 : harbour.Wanted
+3 Convert 6 unrefine : int
+4 Field size : int(5..60)
+5 Local wanted#0 : harbour.Wanted
+
+body Route harbour.group /api.get /visits (berth#0: harbour.Berth, days#1: [int]): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth, harbour.Visit
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local berth#0: harbour.Berth parameter 0
+local days#1: [int] parameter 1
+local v#2: harbour.Visit lambda parameter 0
+local it#3: harbour.Visit it Subject
+0 Block 0 value : Response
+1 ResultConversion Query effects db.read can_wait true : Response
+2 Project it#3: harbour.Visit [id, ship, eta] : query<{ id: id<harbour.Visit>, ship: str(1..60), eta: time }>
+3 Operation value .where (at 0) : query<harbour.Visit>
+4 Relation visits : query<harbour.Visit>
+5 Local berth#0 : harbour.Berth
+4 Lambda : (harbour.Visit) -> bool
+5 Lambda 0 (v#2: harbour.Visit): bool captures days#1; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Logic And : bool
+7 Binary Eq : bool
+8 Field left : time?
+9 Local v#2 : harbour.Visit
+8 Literal Null `null` = null : <null>
+7 In values : bool
+8 Field nights : int
+9 Local v#2 : harbour.Visit
+8 Local days#1 : [int]
+3 Field id : id<harbour.Visit>
+4 Local it#3 : harbour.Visit
+3 Field ship : str(1..60)
+4 Local it#3 : harbour.Visit
+3 Field eta : time
+4 Local it#3 : harbour.Visit
+
+body Route harbour.group /api.post /berths/{berth}/visits (berth#0: harbour.Berth, plan#1: harbour.Plan): Response
+slot errors: BadRequest, NotFound, UnsupportedMediaType, Invalid, Unavailable, harbour.Storm, harbour.Full
+slot effects: db.read, db.write, publish, net.read, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth, harbour.Visit
+slot tables_written: harbour.Visit
+slot runs_sql: false
+slot can_wait: true
+local berth#0: harbour.Berth parameter 0
+local plan#1: harbour.Plan parameter 1
+local there#2: int let
+local there#3: int pattern
+local visit#4: harbour.Visit let
+local it#5: harbour.Visit it Subject
+use harbour.no_storm Called
+use harbour.Storm Called
+use [tx]transaction Called
+use Isolation Read
+use harbour.Full Called in lambda 0
+use harbour.Visit Read in lambda 0
+use Unavailable Called
+use harbour.Storm Called
+use [topics]publish Called
+use harbour.watch.berths Read
+use harbour.watch.Answer Called
+use harbour.brief_of Called
+0 Block 3 value : Response
+1 Expr
+2 If : void
+3 Unary Not : bool
+4 Call Plain function harbour.no_storm (0) defaults [1] : bool
+5 Field eta : time
+6 Local plan#1 : harbour.Plan
+3 Block 0 value : <never>
+4 Throw : <never>
+5 Call Plain error harbour.Storm () : harbour.Storm
+1 Let
+2 Pattern Bind visit#4 : harbour.Visit
+2 Catch [pattern if => value, pattern => value] : harbour.Visit
+3 Call Plain library [tx]transaction<harbour.Visit> (0, 1) : harbour.Visit
+4 Name case 0 : Isolation
+4 Lambda : () -> harbour.Visit
+5 Lambda 0 (): harbour.Visit captures berth#0, plan#1; errors: Invalid, harbour.Full; effects: db.read, db.write, time; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: harbour.Visit; tables_written: harbour.Visit; runs_sql: false; can_wait: true
+6 Block 2 value : harbour.Visit
+7 Let
+8 Pattern Bind there#2 : int
+8 Operation value .count () : int
+9 Operation value .where (left) : query<harbour.Visit>
+10 Relation visits : query<harbour.Visit>
+11 Local berth#0 : harbour.Berth
+10 Convert 3 nullable : time?
+11 Literal Null `null` = null : <null>
+7 Expr
+8 If : void
+9 In range .. : bool
+10 Local there#2 : int
+10 Literal Int `1` = 1 : int
+10 Literal Int `9` = 9 : int
+9 Block 0 value : <never>
+10 Throw : <never>
+11 Call Plain error harbour.Full (0 labelled, 1 labelled) : harbour.Full
+12 Field name : str
+13 Local berth#0 : harbour.Berth
+12 Local there#2 : int
+7 Operation table harbour.Visit .insert (at 0) : harbour.Visit
+8 Record [berth, ship, eta, stay] : { berth: id<harbour.Berth>, ship: str(1..60), eta: time, stay: duration(3600000000us..2592000000000us) }
+9 Convert 5 row to id : id<harbour.Berth>
+10 Local berth#0 : harbour.Berth
+9 Field ship : str(1..60)
+10 Local plan#1 : harbour.Plan
+9 Field eta : time
+10 Local plan#1 : harbour.Plan
+9 Field stay : duration(3600000000us..2592000000000us)
+10 Local plan#1 : harbour.Plan
+3 Pattern ErrorType harbour.Full [there] : Error
+4 Pattern Bind there#3 : int
+3 Binary Lt : bool
+4 Local there#3 : int
+4 Literal Int `2` = 2 : int
+3 Throw : <never>
+4 Call Plain error Unavailable (0) : Unavailable
+5 Convert 3 nullable : duration?
+6 Literal Duration `1h` = 3600000000us : duration
+3 Pattern ErrorType harbour.Storm [] : Error
+3 Throw : <never>
+4 Call Plain error harbour.Storm () : harbour.Storm
+1 Expr
+2 Call Dot library [topics]publish<harbour.watch.Answer, id<harbour.Berth>> (0, 1, 2) : void
+3 Name let harbour.watch.berths : Topic<harbour.watch.Answer, id<harbour.Berth>>
+3 Convert 5 row to id : id<harbour.Berth>
+4 Local berth#0 : harbour.Berth
+3 Call Plain case 1 (0) defaults [1] : harbour.watch.Answer
+4 Call Plain function harbour.brief_of (0) : harbour.Brief
+5 Local plan#1 : harbour.Plan
+1 ResultConversion Data effects none can_wait false : Response
+2 Project it#5: harbour.Visit [id, eta] : { id: id<harbour.Visit>, eta: time }
+3 Local visit#4 : harbour.Visit
+3 Field id : id<harbour.Visit>
+4 Local it#5 : harbour.Visit
+3 Field eta : time
+4 Local it#5 : harbour.Visit
+
+body Route harbour.group /api.group /papers.put /{visit} (visit#0: harbour.Visit, data#1: stream<bytes>): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Visit
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local visit#0: harbour.Visit parameter 0
+local data#1: stream<bytes> parameter 1
+local size#2: int var
+local part#3: bytes for
+use [bytes]len Called
+use std.log.info Called
+0 Block 2 value : Response
+1 Var size#2: int
+2 Literal Int `0` = 0 : int
+1 Expr
+2 For part#3: bytes over stream : void
+3 Local data#1 : stream<bytes>
+3 Block 1 no value : void
+4 Assign Add [size#2: int]
+5 Call Dot library [bytes]len (0) : int
+6 Local part#3 : bytes
+1 ResultConversion Void effects none can_wait false : Response
+2 Call Plain library std.log.info<int> (0, 1) : void
+3 Literal Str `"papers"` = "papers" : str
+3 Convert 3 nullable : int?
+4 Local size#2 : int
+
+body Route harbour.group /api.patch /berths/{berth} (berth#0: harbour.Berth, change#1: json): Response
+slot errors: BadRequest, NotFound, Conflict, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth
+slot tables_written: harbour.Berth
+slot runs_sql: false
+slot can_wait: true
+local berth#0: harbour.Berth parameter 0
+local change#1: json parameter 1
+local given#2: harbour.Notes let
+local tags#3: harbour.Tags let
+local sizes#4: [decimal(0.5..40.0)](..5)? let
+local more#5: Error let
+local it#6: harbour.Berth it StoredRow
+use [json]decode Called
+use harbour.Notes Read
+use std.log.info Called
+use [coll]len Called
+use harbour.Storm Called
+use std.log.info Called
+use [web_response]respond Called
+0 Block 6 value : Response
+1 Let
+2 Pattern Bind given#2 : harbour.Notes
+2 Call Dot library [json]decode<harbour.Notes> (0, 1 = type harbour.Notes) : harbour.Notes
+3 Local change#1 : json
+1 Let
+2 Pattern Record [tags, sizes] : harbour.Notes
+3 Pattern Bind tags#3 : harbour.Tags
+3 Pattern Bind sizes#4 : [decimal(0.5..40.0)](..5)?
+2 Local given#2 : harbour.Notes
+1 Expr
+2 If : void
+3 Binary Ne : bool
+4 Local sizes#4 : [decimal(0.5..40.0)](..5)?
+4 Literal Null `null` = null : <null>
+3 Block 0 value : void
+4 Call Plain library std.log.info<int> (0, 1) : void
+5 Literal Str `"fenders"` = "fenders" : str
+5 Convert 3 nullable : int?
+6 Call Dot library [coll]len<decimal(0.5..40.0)> (0) : int
+7 Convert 6 unrefine : [decimal(0.5..40.0)]
+8 Narrow : [decimal(0.5..40.0)](..5)
+9 Local sizes#4 : [decimal(0.5..40.0)](..5)?
+1 Let written Error
+2 Pattern Bind more#5 : Error
+2 Convert 9 to Error : Error
+3 Call Plain error harbour.Storm () : harbour.Storm
+1 Expr
+2 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+3 Field message : str
+4 Local more#5 : Error
+1 Expr
+2 Operation value .update (at 0) over it#6: harbour.Berth : harbour.Berth
+3 Local berth#0 : harbour.Berth
+3 Record [tags] : { tags: map<str, str> }
+4 Convert 6 unrefine : map<str, str>
+5 Local tags#3 : harbour.Tags
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]respond<harbour.Notes> (0, 1 labelled) : Response
+3 ResultConversion Data effects none can_wait false : Response
+4 Local given#2 : harbour.Notes
+3 Literal Int `202` = 202 : int
+
+body Route harbour.group /api.delete /visits/{visit} (visit#0: harbour.Visit): Response
+slot errors: NotFound, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Visit
+slot tables_written: harbour.Visit
+slot runs_sql: false
+slot can_wait: true
+local visit#0: harbour.Visit parameter 0
+0 Block 0 value : Response
+1 ResultConversion Void effects none can_wait false : Response
+2 Operation value .delete () : void
+3 Local visit#0 : harbour.Visit
+
+body Function harbour.brief_of (plan#0: harbour.Plan): harbour.Brief
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local plan#0: harbour.Plan parameter 0
+0 Block 0 value : harbour.Brief
+1 Convert 8 record drops [stay, crew] fills [] : harbour.Brief
+2 Local plan#0 : harbour.Plan
+
+body Function harbour.plan_of (brief#0: harbour.Brief): harbour.Plan
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local brief#0: harbour.Brief parameter 0
+0 Block 0 value : harbour.Plan
+1 Convert 7 refine checked : harbour.Plan
+2 Convert 8 record drops [] fills [stay] : { ship: str(1..60), eta: time, stay: duration(3600000000us..2592000000000us) = harbour.Plan.stay, crew?: int(0..<500) }
+3 Local brief#0 : harbour.Brief
+
+body Function harbour.manned (plan#0: harbour.Plan, crew#1: int(0..<500)): harbour.Plan
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local plan#0: harbour.Plan parameter 0
+local crew#1: int(0..<500) parameter 1
+local known#2: harbour.Plan var
+0 Block 2 value : harbour.Plan
+1 Var known#2: harbour.Plan
+2 Local plan#0 : harbour.Plan
+1 Assign [known#2: harbour.Plan .crew: int(0..<500)?]
+2 Convert 3 nullable : int(0..<500)?
+3 Local crew#1 : int(0..<500)
+1 Local known#2 : harbour.Plan
+
+body Function harbour.later_visits (last#0: str?): Page<{ id: id<harbour.Visit>, ship: str(1..60) }>
+slot errors: Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Visit
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local last#0: str? parameter 0
+local v#1: harbour.Visit lambda parameter 0
+local it#2: harbour.Visit it Subject
+use harbour.Visit Read
+0 Block 0 value : Page<{ id: id<harbour.Visit>, ship: str(1..60) }>
+1 Operation value .page (after) : Page<{ id: id<harbour.Visit>, ship: str(1..60) }>
+2 Project it#2: harbour.Visit [id, ship] : query<{ id: id<harbour.Visit>, ship: str(1..60) }>
+3 Operation table harbour.Visit .order_by (at 0) : query<harbour.Visit>
+4 Lambda : (harbour.Visit) -> time
+5 Lambda 0 (v#1: harbour.Visit): time; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Field eta : time
+7 Local v#1 : harbour.Visit
+3 Field id : id<harbour.Visit>
+4 Local it#2 : harbour.Visit
+3 Field ship : str(1..60)
+4 Local it#2 : harbour.Visit
+2 Local last#0 : str?
+
+body Function harbour.report_of (brief#0: harbour.Brief, name#1: str(1..60), nights#2: int): harbour.Report
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local brief#0: harbour.Brief parameter 0
+local name#1: str(1..60) parameter 1
+local nights#2: int parameter 2
+0 Block 0 value : harbour.Report
+1 Record [..., ship, nights] : harbour.Report
+2 Local brief#0 : harbour.Brief
+2 Local name#1 : str(1..60)
+2 Local nights#2 : int
+
+body Route harbour.get /papers/{path...} (path#0: str): Response
+slot errors: NotFound, Invalid
+slot effects: fs.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local path#0: str parameter 0
+use [web_response]download Called
+use std.storage.open Called
+0 Block 0 value : Response
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]download (0, 1) defaults [2] : Response
+3 Call Plain library std.storage.open (0) : stream<bytes>
+4 Local path#0 : str
+3 Literal Str `"application/pdf"` = "application/pdf" : str
+
+body Route harbour.get /open/{berth} (berth#0: harbour.Berth, token#1: LinkToken): Response
+slot errors: Forbidden, NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local berth#0: harbour.Berth parameter 0
+local token#1: LinkToken parameter 1
+use [web_response]redirect#1 Called
+0 Block 0 value : Response
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]redirect#1 (0) defaults [1] : Response
+3 Literal Str `"https://harbour.test/map"` = "https://harbour.test/map" : Url
+
+body Route harbour.get /tides (): Response
+slot errors: Overflow
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [topics]subscribe#1 Called
+use harbour.watch.tide Read
+0 Block 0 value : Response
+1 ResultConversion Stream effects none can_wait false : Response
+2 Call Dot library [topics]subscribe#1<harbour.Tide> (0) : stream<harbour.Tide>
+3 Name let harbour.watch.tide : Broadcast<harbour.Tide>
+
+body Route harbour.get /tides/{day} (day#0: date): Response
+slot errors: NotFound, Invalid, Upstream, Timeout
+slot effects: net.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local day#0: date parameter 0
+local out#1: Sink<harbour.Tide> lambda parameter 0
+local t#2: harbour.Tide for
+use [stream]stream Called
+use harbour.Tide Read
+use harbour.tides.at Called in lambda 0
+use [streams]send Called in lambda 0
+0 Block 0 value : Response
+1 ResultConversion Stream effects none can_wait false : Response
+2 Call Plain library [stream]stream<harbour.Tide> (0 = type harbour.Tide, 1) : stream<harbour.Tide>
+3 Lambda : (Sink<harbour.Tide>) -> void
+4 Lambda 0 (out#1: Sink<harbour.Tide>): void captures day#0; errors: Upstream, Timeout; effects: net.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : void
+6 For t#2: harbour.Tide over list : void
+7 Call Plain client harbour.tides.at (0, 1) : [harbour.Tide]
+8 Literal Str `"rive"` = "rive" : str
+8 Local day#0 : date
+7 Block 0 value : void
+8 Call Dot library [streams]send<harbour.Tide> (0, 1) : void
+9 Local out#1 : Sink<harbour.Tide>
+9 Local t#2 : harbour.Tide
+
+body Route harbour.group /live.ws /berths/{berth} (berth#0: harbour.Berth, conn#1: Socket<harbour.watch.Call, harbour.watch.Answer>): void
+slot errors: NotFound, Invalid, Overflow
+slot effects: db.read, publish
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local berth#0: harbour.Berth parameter 0
+local conn#1: Socket<harbour.watch.Call, harbour.watch.Answer> parameter 1
+local said#2: harbour.watch.Call lambda parameter 0
+local text#3: str(..200) pattern
+local first#4: str pattern
+local rest#5: [str] pattern
+local ship#6: str pattern
+use std.log.info Called
+use [sockets]forward Called
+use [topics]subscribe Called
+use harbour.watch.berths Read
+use [sockets]each Called
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Read in lambda 0
+use [topics]publish Called in lambda 0
+use harbour.watch.berths Read in lambda 0
+use harbour.watch.Answer Called in lambda 0
+use [text]trim Called in lambda 0
+use [sockets]close Called in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Read in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Called in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Read in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Called in lambda 0
+use [coll]len Called in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Called in lambda 0
+use [sockets]send Called in lambda 0
+use harbour.watch.Answer Called in lambda 0
+use [sockets]close Called in lambda 0
+0 Block 2 value : void
+1 Defer
+2 Block 0 value : void
+3 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+4 Literal Str `"the radio is off"` = "the radio is off" : str
+1 Expr
+2 Call Dot library [sockets]forward<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+3 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+3 Call Dot library [topics]subscribe<harbour.watch.Answer, id<harbour.Berth>> (0, 1) : stream<harbour.watch.Answer>
+4 Name let harbour.watch.berths : Topic<harbour.watch.Answer, id<harbour.Berth>>
+4 Convert 5 row to id : id<harbour.Berth>
+5 Local berth#0 : harbour.Berth
+1 Call Dot library [sockets]each<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+2 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+2 Lambda : (harbour.watch.Call) -> void
+3 Lambda 0 (said#2: harbour.watch.Call): void captures berth#0, conn#1; errors:; effects: publish; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+4 Block 0 value : void
+5 Match [pattern => value, pattern => value, pattern => value, pattern => value, pattern => value, pattern => value, pattern => value, pattern => value, pattern => value, pattern => value] : void
+6 Local said#2 : harbour.watch.Call
+6 Pattern Or 2 : harbour.watch.Call
+7 Pattern Case 0 [text] : harbour.watch.Call
+8 Pattern Or 2 : str(..200)
+9 Pattern Literal Str `""` = "" : str(..200)
+9 Pattern Literal Str `"?"` = "?" : str(..200)
+7 Pattern Case 4 [] : harbour.watch.Call
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Name case 2 : harbour.watch.Answer
+6 Pattern Case 0 [text] : harbour.watch.Call
+7 Pattern Bind text#3 : str(..200)
+6 Call Dot library [topics]publish<harbour.watch.Answer, id<harbour.Berth>> (0, 1, 2) : void
+7 Name let harbour.watch.berths : Topic<harbour.watch.Answer, id<harbour.Berth>>
+7 Convert 5 row to id : id<harbour.Berth>
+8 Local berth#0 : harbour.Berth
+7 Call Plain case 0 (0) : harbour.watch.Answer
+8 Call Dot library [text]trim (0) : str
+9 Convert 6 unrefine : str
+10 Local text#3 : str(..200)
+6 Pattern Case 1 [n] : harbour.watch.Call
+7 Pattern Literal -Int `1` = 1 : int
+6 Call Dot library [sockets]close<harbour.watch.Call, harbour.watch.Answer> (0, 1 labelled) defaults [2] : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Literal Int `1000` = 1000 : int
+6 Pattern Case 1 [n] : harbour.watch.Call
+7 Pattern Range Int `1` = 1 ..< Int `10` = 10 : int
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Name case 2 : harbour.watch.Answer
+6 Pattern Case 1 [n] : harbour.watch.Call
+7 Pattern _ : int
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Call Plain case 0 (0) : harbour.watch.Answer
+8 Literal Str `"many"` = "many" : str
+6 Pattern Case 2 [words] : harbour.watch.Call
+7 Pattern List 0 : [str]
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Name case 2 : harbour.watch.Answer
+6 Pattern Case 2 [words] : harbour.watch.Call
+7 Pattern List 2 rest rest#5: [str] : [str]
+8 Pattern Bind first#4 : str
+8 Pattern Literal Str `"stop"` = "stop" : str
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Call Plain case 0 (0) : harbour.watch.Answer
+8 Template Str [hole, ` and ` = " and ", hole] : str
+9 Local first#4 : str
+9 Call Dot library [coll]len<str> (0) : int
+10 Local rest#5 : [str]
+6 Pattern Case 2 [words] : harbour.watch.Call
+7 Pattern List 1 rest : [str]
+8 Pattern _ : str
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Call Plain case 0 (0) : harbour.watch.Answer
+8 Literal Str `"some"` = "some" : str
+6 Pattern Case 3 [brief] : harbour.watch.Call
+7 Pattern Record [ship, eta] : { ship: str, eta: time }
+8 Pattern Bind ship#6 : str
+8 Pattern _ : time
+6 Call Dot library [sockets]send<harbour.watch.Call, harbour.watch.Answer> (0, 1) : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+7 Call Plain case 0 (0) : harbour.watch.Answer
+8 Local ship#6 : str
+6 Pattern _ : harbour.watch.Call
+6 Call Dot library [sockets]close<harbour.watch.Call, harbour.watch.Answer> (0) defaults [1, 2] : void
+7 Local conn#1 : Socket<harbour.watch.Call, harbour.watch.Answer>
+
+body Let harbour.archive_url (): secret
+slot errors:
+slot effects: env
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [config]env Called
+0 Call Plain library [config]env<secret> (0) defaults [1] : secret
+1 Literal Str `"ARCHIVE_URL"` = "ARCHIVE_URL" : str
+
+body Let harbour.archive (): Database
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use std.db.open Called
+use harbour.archive_url Read
+use Engine Read
+0 Call Plain library std.db.open (0, 1 labelled) : Database
+1 Name let harbour.archive_url : secret
+1 Name case 0 : Engine
+
+body Function harbour.recent (since#0: date, only#1: str?): [harbour.Row]
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: true
+slot can_wait: true
+local since#0: date parameter 0
+local only#1: str? parameter 1
+local part#2: Sql let
+use harbour.Row Read
+0 Block 1 value : [harbour.Row]
+1 Let
+2 Pattern Bind part#2 : Sql
+2 If else : Sql
+3 Binary Ne : bool
+4 Local only#1 : str?
+4 Literal Null `null` = null : <null>
+3 Block 0 value : Sql
+4 Template Sql [`and ship = ` = "and ship = ", hole] : Sql
+5 Narrow : str
+6 Local only#1 : str?
+3 Block 0 value : Sql
+4 Literal Sql `sql""` = "" : Sql
+1 Operation value .all (at 0 = type harbour.Row) : [harbour.Row]
+2 Template Sql [`select eta::date as day, count(*) as ships from visit where eta::date > ` = "select eta::date as day, count(*) as ships from visit where eta::date > ", hole, ` ` = " ", hole, ` group by 1` = " group by 1"] : Sql
+3 Local since#0 : date
+3 Local part#2 : Sql
+
+body Job harbour.tidy (): void
+slot errors:
+slot effects: db.read, db.write, emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: harbour.Berth
+slot tables_written:
+slot runs_sql: true
+slot can_wait: true
+local gone#0: int let
+use std.log.info Called
+use harbour.how_many Called
+use harbour.Berth Read
+use std.mail.queue Called
+0 Block 1 value : void
+1 Let
+2 Pattern Bind gone#0 : int
+2 Operation value .run () : int
+3 Literal Sql `sql"delete from visit where false"` = "delete from visit where false" : Sql
+1 If : void
+2 Binary Gt : bool
+3 Local gone#0 : int
+3 Literal Int `0` = 0 : int
+2 Block 1 value : void
+3 Expr
+4 Call Plain library std.log.info<int> (0, 1) : void
+5 Literal RawStr `'tidied'` = "tidied" : str
+5 Convert 3 nullable : int?
+6 Call Plain function harbour.how_many<harbour.Berth> (0) : int
+7 Name table harbour.Berth : query<harbour.Berth>
+3 Call Plain library std.mail.queue choice 2 = str (0, 1, 2) defaults [3, 4, 5] : void
+4 Literal Str `"master@harbour.test"` = "master@harbour.test" : str
+4 Literal Str `"Tidied"` = "Tidied" : str
+4 Template Str [hole, ` visits are gone` = " visits are gone"] : str
+5 Local gone#0 : int
+
+body Function harbour.how_many<harbour.Berth> (rows#0: query<harbour.Berth>): int
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local rows#0: query<harbour.Berth> parameter 0
+0 Block 0 value : int
+1 Operation value .count () : int
+2 Local rows#0 : query<harbour.Berth>
+
+body Job harbour.draw (name#0: str): void
+slot errors: NotFound, Invalid, Upstream, Timeout
+slot effects: sh
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local name#0: str parameter 0
+local made#1: ShResult let
+local kept#2: ShResult let
+local known#3: bool let
+use [sh]run Called
+use Upstream Called
+use [bytes]text Called
+use [sh]run Called
+use [text]matches Called
+0 Block 5 no value : void
+1 Let
+2 Pattern Bind made#1 : ShResult
+2 Call Dot library [sh]run (0, 1 labelled) defaults [2] : ShResult
+3 Template Sh [`plot --title ` = "plot --title ", hole, ` chart.svg` = " chart.svg"] : Sh
+4 Local name#0 : str
+3 Literal Duration `1m` = 60000000us : duration
+1 Expr
+2 If : void
+3 Binary Ne : bool
+4 Field status : int
+5 Local made#1 : ShResult
+4 Literal Int `0` = 0 : int
+3 Block 0 value : <never>
+4 Throw : <never>
+5 Call Plain error Upstream (0, 2 labelled) defaults [1] : Upstream
+6 Literal Str `"plot"` = "plot" : str
+6 Call Dot library [bytes]text (0) : str
+7 Field err : bytes
+8 Local made#1 : ShResult
+1 Let
+2 Pattern Bind kept#2 : ShResult
+2 Call Dot library [sh]run (0) defaults [1, 2] : ShResult
+3 Literal Sh `sh"ls"` = "ls" : Sh
+1 Let
+2 Pattern Bind known#3 : bool
+2 Call Dot library [text]matches (0, 1) : bool
+3 Local name#0 : str
+3 Literal Regex `re"[a-z]+"` = "[a-z]+" : Regex
+1 Require else message
+2 Logic And : bool
+3 Local known#3 : bool
+3 Binary Eq : bool
+4 Field status : int
+5 Local kept#2 : ShResult
+4 Literal Int `0` = 0 : int
+2 Literal Str `"Only small letters"` = "Only small letters" : str
+
+body Function harbour.middle (all#0: [float]): float?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local all#0: [float] parameter 0
+local left#1: [float] var
+local x#2: float lambda parameter 0
+local n#3: int let
+use [coll]sort_by Called
+use Sort Read
+use [coll]len Called
+use [coll]len Called
+use [coll]len Called
+0 Block 4 value : float?
+1 Var left#1: [float]
+2 Local all#0 : [float]
+1 Expr
+2 Update [left#1: [float]] Dot library [coll]sort_by<float, float> (1, 2) : void
+3 Lambda : (float) -> float
+4 Lambda 0 (x#2: float): float; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Local x#2 : float
+3 Name case 0 : Sort
+1 While
+2 Binary Gt : bool
+3 Call Dot library [coll]len<float> (0) : int
+4 Local left#1 : [float]
+3 Literal Int `2` = 2 : int
+2 Block 1 no value : void
+3 Assign [left#1: [float]]
+4 Index range ..< : [float]
+5 Local left#1 : [float]
+5 Literal Int `1` = 1 : int
+5 Binary Sub : int
+6 Call Dot library [coll]len<float> (0) : int
+7 Local left#1 : [float]
+6 Literal Int `1` = 1 : int
+1 Let
+2 Pattern Bind n#3 : int
+2 Call Dot library [coll]len<float> (0) : int
+3 Local left#1 : [float]
+1 If else : float?
+2 Binary Eq : bool
+3 Local n#3 : int
+3 Literal Int `0` = 0 : int
+2 Block 0 value : float?
+3 Convert 3 nullable : float?
+4 Literal Null `null` = null : <null>
+2 Block 0 value : float?
+3 Convert 3 nullable : float?
+4 Binary Div : float
+5 Binary Add : float
+6 Index one : float
+7 Local left#1 : [float]
+7 Literal Int `0` = 0 : int
+6 Index one : float
+7 Local left#1 : [float]
+7 Binary Sub : int
+8 Local n#3 : int
+8 Literal Int `1` = 1 : int
+5 Literal Float `2.0f` = 2.0f : float
+
+body Function harbour.letters (text#0: str): map<str, int>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local text#0: str parameter 0
+local seen#1: map<str, int> var
+local word#2: str for
+local n#3: int for
+local last#4: int? let
+local all#5: [harbour.Slot] var
+local s#6: harbour.Slot lambda parameter 0
+use [coll]remove Called
+use harbour.Slot Called
+use [coll]push Called
+use [coll]any Called
+use [coll]len Called
+use harbour.Mode Called
+0 Block 6 value : map<str, int>
+1 Var seen#1: map<str, int> written map<str, int>
+2 Map 2 : map<str, int>
+3 Literal Str `"a"` = "a" : str
+3 Literal Int `0` = 0 : int
+3 Literal Str `"b"` = "b" : str
+3 Literal Int `0` = 0 : int
+1 Expr
+2 For word#2: str, n#3: int over map : void
+3 Local seen#1 : map<str, int>
+3 Block 2 no value : void
+4 Expr
+5 If : void
+6 Binary Gt : bool
+7 Local n#3 : int
+7 Literal Int `9` = 9 : int
+6 Block 1 no value : <never>
+7 Break
+4 Assign [seen#1: map<str, int> [_]: int]
+5 Local word#2 : str
+5 Binary Add : int
+6 Local n#3 : int
+6 Literal Int `1` = 1 : int
+1 Let
+2 Pattern Bind last#4 : int?
+2 Update [seen#1: map<str, int>] Dot library [coll]remove<str, int> (1) : int?
+3 Literal Str `"b"` = "b" : str
+1 Var all#5: [harbour.Slot]
+2 List 1 : [harbour.Slot]
+3 Call Plain record harbour.Slot (0 labelled, 1 labelled) : harbour.Slot
+4 Local text#0 : str
+4 Literal Float `1f` = 1.0f : float
+1 Assign Mul [all#5: [harbour.Slot] [_]: harbour.Slot .wide: float]
+2 Literal Int `0` = 0 : int
+2 Literal Float `2.0f` = 2.0f : float
+1 Expr
+2 Update [all#5: [harbour.Slot]] Dot library [coll]push<harbour.Slot> (1) : void
+3 Record [id, wide] : harbour.Slot
+4 Literal Str `"z"` = "z" : str
+4 Literal Float `0f` = 0.0f : float
+1 If else : map<str, int>
+2 Logic Or : bool
+3 Logic Or : bool
+4 Call Dot library [coll]any<harbour.Slot> (0, 1) : bool
+5 Local all#5 : [harbour.Slot]
+5 Lambda : (harbour.Slot) -> bool
+6 Lambda 0 (s#6: harbour.Slot): bool; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+7 Binary Ge : bool
+8 Field wide : float
+9 Local s#6 : harbour.Slot
+8 Literal Float `3f` = 3.0f : float
+4 Binary Ne : bool
+5 Call Dot library [coll]len<harbour.Mode> (0) : int
+6 Call Dot cases harbour.Mode () : [harbour.Mode]
+5 Literal Int `2` = 2 : int
+3 Is : bool
+4 Local last#4 : int?
+4 Pattern Literal Int `0` = 0 : int
+2 Block 0 value : map<str, int>
+3 Local seen#1 : map<str, int>
+2 Block 0 value : map<str, int>
+3 Map 0 : map<str, int>
+
+body Function harbour.third (all#0: [float]): float
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local all#0: [float] parameter 0
+local message#1: str pattern
+use std.log.warn Called
+0 Block 0 value : float
+1 Catch [pattern => value] : float
+2 Index one : float
+3 Local all#0 : [float]
+3 Literal Int `2` = 2 : int
+2 Pattern ErrorType Fault [message] : Fault
+3 Pattern Bind message#1 : str
+2 Block 1 value : float
+3 Expr
+4 Call Plain library std.log.warn<<placeholder>> (0) defaults [1] : void
+5 Local message#1 : str
+3 Literal Float `0f` = 0.0f : float
+
+body Function harbour.give_back (slot#0: harbour.Slot, port#1: str): void
+slot errors: any
+slot effects: net.idem
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local slot#0: harbour.Slot parameter 0
+local port#1: str parameter 1
+local e#2: Error catch
+use harbour.tides.release Called
+use std.log.warn Called
+0 Block 0 value : void
+1 Catch all e#2: Error : void
+2 Call Plain client harbour.tides.release (0 labelled, 1 labelled) : void
+3 Local port#1 : str
+3 Field id : str
+4 Local slot#0 : harbour.Slot
+2 Block 1 value : <never>
+3 Expr
+4 Call Plain library std.log.warn<<placeholder>> (0) defaults [1] : void
+5 Field message : str
+6 Local e#2 : Error
+3 Throw : <never>
+4 Local e#2 : Error
+
+body Function harbour.piers (from#0: harbour.Pier): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local from#0: harbour.Pier parameter 0
+local p#1: harbour.Pier lambda parameter 0 written
+use [coll]sum_of Called
+use harbour.piers Called in lambda 0
+0 Block 0 value : int
+1 Binary Add : int
+2 Literal Int `1` = 1 : int
+2 Call Dot library [coll]sum_of<harbour.Pier, int> (0, 1) : int
+3 Field beside : [harbour.Pier]
+4 Local from#0 : harbour.Pier
+3 Lambda : (harbour.Pier) -> int
+4 Lambda 0 (p#1: harbour.Pier): int; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Call Plain function harbour.piers (0) : int
+6 Local p#1 : harbour.Pier
+
+body Function harbour.by_depth (all#0: [{ name: str, depth: decimal }]): map<decimal, str>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local all#0: [{ name: str, depth: decimal }] parameter 0
+local b#1: { name: str, depth: decimal } lambda parameter 0
+local names#2: [str] let
+local found#3: map<decimal, str> var
+local i#4: int for
+local one#5: { name: str, depth: decimal } for
+use [coll]map Called
+use [coll]map Called
+use [text]trim Passed
+0 Block 3 value : map<decimal, str>
+1 Let
+2 Pattern Bind names#2 : [str]
+2 Call Dot library [coll]map<str, str> (0, 1) : [str]
+3 Call Dot library [coll]map<{ name: str, depth: decimal }, str> (0, 1) : [str]
+4 Local all#0 : [{ name: str, depth: decimal }]
+4 Lambda : ({ name: str, depth: decimal }) -> str
+5 Lambda 0 (b#1: { name: str, depth: decimal }): str; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Field name : str
+7 Local b#1 : { name: str, depth: decimal }
+3 Name library [text]trim : (str) -> str
+1 Var found#3: map<decimal, str> written map<decimal, str>
+2 Map 0 : map<decimal, str>
+1 Expr
+2 For i#4: int, one#5: { name: str, depth: decimal } over list : void
+3 Local all#0 : [{ name: str, depth: decimal }]
+3 Block 1 no value : void
+4 Assign [found#3: map<decimal, str> [_]: str]
+5 Field depth : decimal
+6 Local one#5 : { name: str, depth: decimal }
+5 Index one : str
+6 Local names#2 : [str]
+6 Local i#4 : int
+1 Local found#3 : map<decimal, str>
+
+body Function harbour.both (day#0: date): str
+slot errors: Upstream, Timeout
+slot effects: net.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local day#0: date parameter 0
+local near#1: [harbour.Tide] let
+local far#2: [harbour.Tide] let
+local list#3: [harbour.Tide] lambda parameter 0
+local sizes#4: [int] let
+local first#5: int let
+local others#6: [int] let
+local e#7: Error catch
+local mode#8: harbour.Mode let
+local rest#9: int let
+local n#10: int lambda parameter 0
+use harbour.tides.at Called in lambda 0
+use harbour.tides.at Called in lambda 1
+use std.log.info Called in lambda 2
+use [coll]parallel_map Called
+use [coll]len Called in lambda 3
+use harbour.Mode Called
+use std.log.info Called
+use [coll]sum_of Called
+use [coll]len Called
+0 Block 5 value : str
+1 Parallel [pattern = branch, pattern = branch, branch]
+2 Pattern Bind near#1 : [harbour.Tide]
+2 Lambda 0 (): [harbour.Tide] captures day#0; errors: Upstream, Timeout; effects: net.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+3 Call Plain client harbour.tides.at (0, 1) : [harbour.Tide]
+4 Literal Str `"rive"` = "rive" : str
+4 Local day#0 : date
+2 Pattern Bind far#2 : [harbour.Tide]
+2 Lambda 1 (): [harbour.Tide] captures day#0; errors: Upstream, Timeout; effects: net.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+3 Call Plain client harbour.tides.at (0, 1) : [harbour.Tide]
+4 Literal Str `"otter"` = "otter" : str
+4 Local day#0 : date
+2 Lambda 2 (): void; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+3 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+4 Literal Str `"asked"` = "asked" : str
+1 Let
+2 Pattern Bind sizes#4 : [int]
+2 Call Plain library [coll]parallel_map<[harbour.Tide], int> (0, 1 labelled, 2) : [int]
+3 List 2 : [[harbour.Tide]]
+4 Local near#1 : [harbour.Tide]
+4 Local far#2 : [harbour.Tide]
+3 Literal Int `2` = 2 : int
+3 Lambda : ([harbour.Tide]) -> int
+4 Lambda 3 (list#3: [harbour.Tide]): int; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Block 0 value : int
+6 Call Dot library [coll]len<harbour.Tide> (0) : int
+7 Local list#3 : [harbour.Tide]
+1 Let
+2 Pattern List 1 rest others#6: [int] : [int]
+3 Pattern Bind first#5 : int
+2 Local sizes#4 : [int]
+1 Let
+2 Pattern Bind mode#8 : harbour.Mode
+2 Catch all e#7: Error : harbour.Mode
+3 Call Dot parse harbour.Mode (0) : harbour.Mode
+4 Literal Str `"dry"` = "dry" : str
+3 Block 2 no value : <never>
+4 Expr
+5 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+6 Field message : str
+7 Local e#7 : Error
+4 Return value
+5 Literal Str `"none"` = "none" : str
+1 Let
+2 Pattern Bind rest#9 : int
+2 Binary Sub : int
+3 Call Plain convert (0) : int
+4 Literal Decimal `7.0` = 7.0 : decimal
+3 Literal Int `0x1f` = 31 : int
+1 Template Str [hole, ` ` = " ", hole, ` ` = " ", hole, ` ` = " ", hole] : str
+2 Call Dot library [coll]sum_of<int, int> (0, 1) : int
+3 Local sizes#4 : [int]
+3 Lambda : (int) -> int
+4 Lambda 4 (n#10: int): int; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Binary Mul : int
+6 Local n#10 : int
+6 Literal Int `100` = 100 : int
+2 Local mode#8 : harbour.Mode
+2 Local rest#9 : int
+2 Binary Add : int
+3 Local first#5 : int
+3 Call Dot library [coll]len<int> (0) : int
+4 Local others#6 : [int]
+
+body Test harbour.test a ship has a name (): void
+slot errors: Conflict, Invalid, Upstream, Timeout
+slot effects: db.write, net.read, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written: harbour.Berth
+slot runs_sql: false
+slot can_wait: true
+local port#0: str lambda parameter 0
+local day#1: date lambda parameter 1
+local north#2: harbour.Berth let
+local visit#3: { ship: str, eta: time } let
+local r#4: TestResponse let
+use [test_doubles]stub Called
+use harbour.tides.at Passed
+use [time]at Called in lambda 0
+use harbour.Berth Read
+use [time]now Called
+use std.request.post Called
+use harbour.office_key Read
+use [test]expect_eq Called
+use [test_response]status Called
+0 Block 4 value : void
+1 Expr
+2 Call Plain library [test_doubles]stub<(str, date) -> [harbour.Tide]> (0, 1) : void
+3 Name client harbour.tides.at : (str, date) -> [harbour.Tide]
+3 Lambda : (str, date) -> [harbour.Tide]
+4 Lambda 0 (port#0: str, day#1: date): [harbour.Tide]; errors: Invalid; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Block 0 value : [harbour.Tide]
+6 List 1 : [harbour.Tide]
+7 Record [at, height] : harbour.Tide
+8 Call Dot library [time]at (0, 1 labelled) defaults [2, 3, 4] : time
+9 Local day#1 : date
+9 Literal Int `6` = 6 : int
+8 Convert 7 refine proved : float(-2.0f..20.0f)
+9 Literal Float `2f` = 2.0f : float
+1 Let
+2 Pattern Bind north#2 : harbour.Berth
+2 Operation table harbour.Berth .insert (at 0) : harbour.Berth
+3 Record [name, depth] : { name: str, depth: decimal }
+4 Literal Str `"North"` = "North" : str
+4 Literal Decimal `11.5` = 11.5 : decimal
+1 Let
+2 Pattern Bind visit#3 : { ship: str, eta: time }
+2 Record [ship, eta] : { ship: str, eta: time }
+3 Literal Str `""` = "" : str
+3 Call Plain library [time]now () : time
+1 Let
+2 Pattern Bind r#4 : TestResponse
+2 Call Plain library std.request.post<{ ship: str, eta: time }, <placeholder>, <placeholder>> (0, 1, 2 labelled) defaults [3, 4] : TestResponse
+3 Link route harbour.group /api.post /berths/{berth}/visits : Path
+4 Template Str [`/api/berths/` = "/api/berths/", hole, `/visits` = "/visits"] : Path
+5 Field id : id<harbour.Berth>
+6 Local north#2 : harbour.Berth
+3 Convert 3 nullable : { ship: str, eta: time }?
+4 Local visit#3 : { ship: str, eta: time }
+3 Map 1 : map<str, str>
+4 Literal Str `"x-office"` = "x-office" : str
+4 Name let harbour.office_key : str
+1 Call Plain library [test]expect_eq<int> (0, 1) : void
+2 Call Bare library [test_response]status (0) : int
+3 Local r#4 : TestResponse
+2 Literal Int `422` = 422 : int
+
+body Let harbour.watch.berths (): Topic<harbour.watch.Answer, id<harbour.Berth>>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [topics]topic Called
+use harbour.watch.Answer Read
+0 Call Plain library [topics]topic<harbour.watch.Answer, id<harbour.Berth>> (0 = type harbour.watch.Answer, 1 labelled = type id<harbour.Berth>) : Topic<harbour.watch.Answer, id<harbour.Berth>>
+
+body Let harbour.watch.tide (): Broadcast<harbour.Tide>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [topics]broadcast Called
+use harbour.Tide Read
+0 Call Plain library [topics]broadcast<harbour.Tide> (0 = type harbour.Tide) : Broadcast<harbour.Tide>
+
+body Function harbour.watch.words (answer#0: harbour.watch.Answer): str?
+slot errors:
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local answer#0: harbour.watch.Answer parameter 0
+local text#1: str pattern
+local at#2: time pattern
+use [time]now Called
+0 Block 0 value : str?
+1 Match [pattern => value, pattern if => value, pattern => value] : str?
+2 Local answer#0 : harbour.watch.Answer
+2 Pattern Or 2 : harbour.watch.Answer
+3 Pattern Case 0 [text] : harbour.watch.Answer
+4 Pattern Bind text#1 : str
+3 Pattern Case 3 [text] : harbour.watch.Answer
+4 Pattern Bind text#1 : str
+2 Convert 3 nullable : str?
+3 Local text#1 : str
+2 Pattern Case 1 [at] : harbour.watch.Answer
+3 Pattern Bind at#2 : time
+2 Binary Gt : bool
+3 Local at#2 : time
+3 Call Plain library [time]now () : time
+2 Convert 3 nullable : str?
+3 Literal Str `"soon"` = "soon" : str
+2 Pattern _ : harbour.watch.Answer
+2 Convert 3 nullable : str?
+3 Literal Null `null` = null : <null>
+
+body Default BadRequest.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unauthorized.login (): Path?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : Path?
+1 Literal Null `null` = null : <null>
+
+body Default Forbidden.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default NotFound.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Conflict.field (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default Conflict.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default UnsupportedMediaType.media (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Upstream.upstream_status (): int?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : int?
+1 Literal Null `null` = null : <null>
+
+body Default Upstream.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unavailable.retry_after (): duration?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : duration?
+1 Literal Null `null` = null : <null>
+
+body Default Overflow.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Timeout.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default std.mail.queue.param3 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param4 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param5 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default harbour.Wanted.deep (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default harbour.Wanted.size (): int(5..60)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : int(5..60)
+1 Literal Int `30` = 30 : int
+
+body Default harbour.Plan.stay (): duration(3600000000us..2592000000000us)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : duration(3600000000us..2592000000000us)
+1 Literal Duration `12h` = 43200000000us : duration
+
+body Invariant harbour.Plan.require (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Binary Ne : bool
+1 Convert 6 unrefine : str
+2 OwnField ship : str(1..60)
+1 Literal Str `"ghost"` = "ghost" : str
+
+body Default harbour.Report.nights (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1` = 1 : int
+
+body Default harbour.no_storm.param1 (): float
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Float `12.5f` = 12.5f : float
+
+body Option harbour.group /api.cors (): Cors
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use std.cors.allow Called
+0 Call Plain library std.cors.allow (0, 1 labelled) defaults [2, 3, 4] : Cors
+1 List 1 : [str]
+2 Literal Str `"https://harbour.test"` = "https://harbour.test" : str
+1 List 2 : [str]
+2 Literal Str `"GET"` = "GET" : str
+2 Literal Str `"POST"` = "POST" : str
+
+body Guard harbour.group /api.require (): void
+slot errors: Forbidden
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: req, harbour.office
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use harbour.office Read
+0 Block 1 no value : void
+1 Require bare
+2 Name context harbour.office : bool
+
+body Option harbour.group /api.post /berths/{berth}/visits.idempotent (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option harbour.group /api.group /papers.transaction (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Guard harbour.group /api.group /papers.require (): void
+slot errors: Forbidden
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: req, harbour.office
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [web_request]method Called
+use harbour.office Read
+use Forbidden Called
+0 Block 1 no value : void
+1 Require else error
+2 Logic Or : bool
+3 Binary Ne : bool
+4 Call Bare library [web_request]method (0) : str
+5 Name context req : Request
+4 Literal Str `"PUT"` = "PUT" : str
+3 Name context harbour.office : bool
+2 Call Plain error Forbidden (0) : Forbidden
+3 Literal Str `"Papers go to the office"` = "Papers go to the office" : str
+
+body Option harbour.group /api.group /papers.put /{visit}.max_body (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Size `20mb` = 20971520 : int
+
+body Option harbour.get /papers/{path...}.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option harbour.get /tides.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option harbour.get /tides.timeout (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `90s` = 90000000us : duration
+
+body Option harbour.get /tides/{day}.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Guard harbour.group /live.require (): void
+slot errors: Forbidden
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: req, harbour.office
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use harbour.office Read
+0 Block 1 no value : void
+1 Require bare
+2 Name context harbour.office : bool
+
+body Option harbour.group /live.ws /berths/{berth}.max_body (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Size `4kb` = 4096 : int
+
+body Default harbour.Berth.mode (): harbour.Mode
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use harbour.Mode Read
+0 Name case 0 : harbour.Mode
+
+body Default harbour.Berth.tags (): map<str, str>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Map 0 : map<str, str>
+
+body Default harbour.Visit.stay (): duration(3600000000us..2592000000000us)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : duration(3600000000us..2592000000000us)
+1 Literal Duration `12h` = 43200000000us : duration
+
+body Default harbour.Visit.nights (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1` = 1 : int
+
+body Default harbour.Full.there (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1` = 1 : int
+
+body Option harbour.tides.timeout (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `3s` = 3000000us : duration
+
+body Option harbour.tides.base (): Url
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"https://tides.test/v2"` = "https://tides.test/v2" : Url
+
+body Option harbour.tides.auth (): Auth
+slot errors:
+slot effects: env
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [client_auth]bearer Called
+use [config]env Called
+0 Call Plain library [client_auth]bearer (0) : Auth
+1 Call Plain library [config]env<secret> (0) defaults [1] : secret
+2 Literal Str `"TIDES_KEY"` = "TIDES_KEY" : str
+
+body Option harbour.tides.at.timeout (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `1s` = 1000000us : duration
+
+body Option harbour.tides.at.retries (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1` = 1 : int
+
+body Option harbour.tides.reserve.idempotent (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option harbour.tidy.every (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `1h` = 3600000000us : duration
+
+body Option harbour.tidy.transaction (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Option harbour.draw.queue (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"slow"` = "slow" : str
+
+body Option harbour.draw.timeout (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `5m` = 300000000us : duration
+
+body Option harbour.draw.transaction (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default harbour.give_back.param1 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"rive"` = "rive" : str
+
+body Default harbour.watch.Answer.case1.at (): time
+slot errors:
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [time]now Called
+0 Call Plain library [time]now () : time
+
+body Default [coll]parallel_map parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `8` = 8 : int
+
+body Default [config]env parameter 1 (): [config]env.T?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : [config]env.T?
+1 Literal Null `null` = null : <null>
+
+body Default [sh]run parameter 1 (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `30s` = 30000000us : duration
+
+body Default [sh]run parameter 2 (): bytes?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : bytes?
+1 Literal Null `null` = null : <null>
+
+body Default [sockets]close parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1000` = 1000 : int
+
+body Default [sockets]close parameter 2 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default [time]at parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 2 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 3 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 4 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"UTC"` = "UTC" : str
+
+body Default [time]date parameter 1 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"UTC"` = "UTC" : str
+
+body Default [tx]transaction parameter 0 (): Isolation
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use Isolation Read
+0 Name case 0 : Isolation
+
+body Default [web_response]download parameter 2 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default [web_response]redirect#1 parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `303` = 303 : int
+
+body Default [web_response]respond parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `200` = 200 : int
+
+body Default std.cors.allow parameter 1 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 5 : [str]
+1 Literal Str `"GET"` = "GET" : str
+1 Literal Str `"POST"` = "POST" : str
+1 Literal Str `"PUT"` = "PUT" : str
+1 Literal Str `"PATCH"` = "PATCH" : str
+1 Literal Str `"DELETE"` = "DELETE" : str
+
+body Default std.cors.allow parameter 2 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 1 : [str]
+1 Literal Str `"content-type"` = "content-type" : str
+
+body Default std.cors.allow parameter 3 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default std.cors.allow parameter 4 (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `10m` = 600000000us : duration
+
+body Default std.log.info parameter 1 (): std.log.info.T?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.log.info.T?
+1 Literal Null `null` = null : <null>
+
+body Default std.log.warn parameter 1 (): std.log.warn.T?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.log.warn.T?
+1 Literal Null `null` = null : <null>
+
+body Default std.mail.queue parameter 3 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue parameter 4 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue parameter 5 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default std.request.post parameter 1 (): std.request.post.B?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.request.post.B?
+1 Literal Null `null` = null : <null>
+
+body Default std.request.post parameter 2 (): map<str, str>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Map 0 : map<str, str>
+
+body Default std.request.post parameter 3 (): std.request.post.U?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.request.post.U?
+1 Literal Null `null` = null : <null>
+
+body Default std.request.post parameter 4 (): std.request.post.F?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.request.post.F?
+1 Literal Null `null` = null : <null>

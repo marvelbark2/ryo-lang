@@ -1,0 +1,120 @@
+fn Frame(title: str, wide: bool = false, children: html) -> html {
+  <html lang="en">
+    <head>
+      <link rel="stylesheet" href="/assets/room.css">
+      <style>main { margin: 2rem }</style>
+      <title>{title}</title>
+    </head>
+    <body class={if wide { "wide" } else { "slim" }}>
+      <!-- every page has this frame -->
+      <main>{children}</main>
+      <footer>Open until six</footer>
+    </body>
+  </html>
+}
+
+fn Line(book: BookLine) -> html {
+  <li id="b-{book.id}" hidden={book.place is .lost}>
+    <a href="/books/{book.id}">{book.title}</a>
+    {match book.place {
+      .shelved(shelf, number: n) if n > 1 => <b>{shelf}, {n}</b>
+      .shelved => <b>Ask at the desk</b>
+      .lent(until) => <i>Back on {until}</i>
+      .lost => null
+    }}
+  </li>
+}
+
+fn Waiting(card: id<Reader>) -> html {
+  let mine = sudo { Loan.where(reader: card, returned: null).count() }
+  <p>{mine} on loan</p>
+}
+
+fn Facts(book: BookLine) -> html { <Json id="facts-{book.id}" value={book} /> }
+
+fn Drawn(book: BookLine) -> html {
+  <Json id="line-{book.id}" value={{ line: <Line book={book} /> }} />
+}
+
+fn as_facts(book: BookLine) -> json { book.to_json() }
+
+fn as_drawn(book: BookLine) -> json { to_json(<Line book={book} />) }
+
+fn Oops(e: Error) -> html {
+  <Frame title="Something is wrong"><p>{e.message}</p></Frame>
+}
+
+fn timed(asked: Request, rest: () -> Response) -> Response {
+  let start = now()
+  let answer = rest()
+  log.info("{asked.method} {asked.path}")
+  answer.with_header("x-took", str((now() - start).seconds()))
+}
+
+get "/shelves" (shelf: Shelf?, words: str = "", size: int(1..50) = 20) with { public: true, use: [timed] } {
+  let most: int = size
+  let found = Book.where(b => words == "" || b.title.lower().contains(words.lower()))
+    .order_by(b => b.title)
+    .limit(most)
+    .{ ...BookLine }
+    .all()
+  let shown = found.filter { shelf == null || on_shelf(it.place, shelf) }
+  <Frame title="Shelves" wide>
+    <ul>{for book in shown { <Line book={book} /> }}</ul>
+    {if shown.is_empty() { <p>No book like that.</p> }}
+    {if me != null { <Deferred of={Waiting} card={me.id} fallback={<hr>} /> }}
+  </Frame>
+}
+
+fn on_shelf(place: Place, shelf: Shelf) -> bool {
+  place is .shelved(shelf: s) && s == shelf
+}
+
+get "/books/{book}" (book: Book) with { public: true, cache: cache.public(5m) } {
+  let shown = sudo { book.{ title, pages, copies.{ number, out: it.loans.where(returned: null).exists() } } }
+  <Frame title={shown.title}>
+    <>
+      <h1>{shown.title}</h1>
+      {if shown.pages != null { <small>{shown.pages} pages</small> }}
+    </>
+    <ol>{for copy in shown.copies { <li>{copy.number}: {if copy.out { "out" } else { "in" }}</li> }}</ol>
+    <Facts book={book.{ ...BookLine }} />
+    <Drawn book={book.{ ...BookLine }} />
+    <script>document.title += " *"</script>
+  </Frame>
+}
+
+get "/books/{book}/forms" (book: Book) with { public: true } {
+  let line = book.{ ...BookLine }
+  [as_facts(line), as_drawn(line)]
+}
+
+group "/me" with { error_page: Oops } {
+  require me != null
+
+  get "/loans" (from: date = today(), until: date = from.add_days(30)) {
+    let mine = Loan.where(l => l.reader == reader && from <= l.due && l.due <= until)
+    let lines: [LoanLine] = mine
+      .order_by(l => l.due, .desc)
+      .{ id, due, renewals, copy.{ number, book.{ title } } }
+      .all()
+    <Frame title="Loans">
+      <table>
+        {for i, line in lines {
+          <tr data-row={i}><td>{line.copy.book.title}</td><td>{line.due}</td></tr>
+        }}
+      </table>
+    </Frame>
+  }
+
+  post "/loans/{loan}/renew" (loan: Loan in reader.loans) with { timeout: 5s, isolation: .serializable } {
+    if loan.renewals >= 3 { throw invalid("Bring it back first") }
+    loan.update({ renewals: it.renewals + 1, due: loan.due.add_days(14) })
+    redirect("/me/loans")
+  }
+
+  patch "/address" (change: Address) {
+    reader.update({ address: { ...change, town: change.town.trim() } })
+    no_content()
+  }
+}

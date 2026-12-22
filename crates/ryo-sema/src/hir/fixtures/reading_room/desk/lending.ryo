@@ -1,0 +1,130 @@
+use mail.{ queue }
+use catalogue.{ price_of, widest }
+
+private let longest = 60
+
+type NewLoan { copy: id<Copy>, card: str, days: int(1..60) = 14 }
+
+type NewBook = Book.{ isbn, title, pages?, price }
+
+group "/desk" {
+  require reader.staff
+
+  post "/loans" (wanted: NewLoan) {
+    let copy = Copy.get(wanted.copy)
+    let who = Reader.get(Reader.id(wanted.card))
+    let loan = lend(copy, who, days: wanted.days)
+    created(loan.{ id, due }, location: "/desk/loans/{loan.id}")
+  }
+
+  get "/loans/{loan}" (loan: Loan) {
+    if loan.returned != null { redirect("/desk/money") } else { loan.{ id, due, reader.{ name, email } } }
+  }
+
+  post "/loans/{loan}/fines" (loan: Loan, days: int(1..)) {
+    let made = charge(loan, days * 0.25)
+    { fine: made.id, due: due_of(made) }
+  }
+
+  put "/books/{book.isbn}" (book: Book, value: NewBook) {
+    let stored = Book.upsert({ ...value, title: value.title.trim() }, key: b => b.isbn)
+    require stored == book else Conflict("isbn")
+  }
+
+  post "/remarks" (remark: Remark.{ words, loan }) { created(Remark.insert(remark).{ id }) }
+
+  get "/remarks" (due: date) {
+    Remark.where(r => r.loan.due == due).{ words, back: it.loan.returned, card: it.loan.reader.card }
+  }
+
+  delete "/books/{book}" (book: Book) {
+    let { title, copies: n } = book.{ title, copies: it.copies.count() }
+    require n == 0 else Conflict("copies", "There are copies of {title}")
+    book.delete()
+  }
+
+  get "/money" {
+    let day = today()
+    let totals = {
+      dearest: Book.max(b => b.price),
+      mean: Book.where(b => b.price > 0).avg(b => b.price),
+      worth: Copy.sum(c => c.book.price),
+      extra: price_of(Range(from: 1, until: 2)),
+      spread: widest([Range(from: 1, until: 9)], r => r.until - r.from)?.until,
+      span: widest([Range(from: day, until: day)], r => r.from.days_until(r.until))
+    }
+    totals
+  }
+}
+
+fn lend(copy: Copy, to: Reader, days: int = 14) -> Loan {
+  let out = Loan.where(copy: copy, returned: null).first()
+  if out != null {
+    let until = out.due
+    throw CardBlocked(card: to.card, since: until)
+  }
+  let due = today().add_days(min(days, longest))
+  let loan = Loan.insert({ copy, reader: to, due })
+  emit(LoanMade(loan: loan, reader: to, days: days))
+  after_commit { tell(to.email, "Due on {due}") }
+  loan
+}
+
+fn charge(loan: Loan, amount: decimal(0.., scale: 2)) -> Fine { Fine.insert({ loan, amount }) }
+
+fn due_of(fine: Fine) -> date { fine.{ due: it.loan.due }.due }
+
+fn tell(address: str, words: str) {
+  queue(address, "The reading room", words)
+}
+
+job remind(loan: id<Loan>, urgent: bool = false) with { retries: 3, backoff: 1m, unique: 1h, queue: "mail" } {
+  let row = sudo { Loan.find(loan) }
+  if row == null { return }
+  let to = sudo { row.{ reader.{ name, email } } }
+  let subject = if urgent { "Now, please" } else { "Soon" }
+  queue(to.reader.email, subject, <p>Dear {to.reader.name}, it is due on {row.due}.</p>)
+}
+
+job sweep() with { every: cron"0 6 * * *", concurrency: 1 } {
+  sudo {
+    for loan in Loan.where(l => l.returned == null && l.due < today()) {
+      remind.enqueue(loan.id, urgent: true)
+    }
+    for batch in Loan.where(l => l.returned != null).batches(100) {
+      let first = batch.first()
+      if first == null { continue }
+      remind.enqueue_in(1h, first.id)
+    }
+  }
+}
+
+on LoanMade (made) {
+  let who = sudo { Reader.get(made.reader) }
+  with_context(me: who) {
+    if Loan.where(returned: null).count() > 1 { remind(made.loan, urgent: true) }
+  }
+}
+
+fn noted(made: LoanMade) {
+  let ran = once("loan-{made.loan}", 7d) { log.info("lent", { days: made.days }) }
+  if !ran { log.info("counted before") }
+}
+
+on LoanMade with { name: "count" } => noted
+
+test "a copy is lent to one reader" {
+  freeze_time(make_date(2026, 3, 1).at(hour: 9))
+  let tides = Book.insert({ title: "Tides", isbn: "9780000000002", place: Place.shelved(shelf: .science, number: 4) })
+  let copy = Copy.insert({ book: tides, number: 1 })
+  let words = Password.hash(secret("four words are enough"))
+  let mia = Reader.insert({ card: "0042", name: "Mia", password: words, email: "mia@room.test" })
+  let loan = with_context(me: mia) { lend(copy, mia) }
+  expect_eq(loan.renewals, 0)
+  let refused = with_context(me: mia) { expect_throws(CardBlocked, () => lend(copy, mia, days: 3)) }
+  expect(refused.card == "0042")
+  jobs.run_all()
+  expect_eq(jobs.waiting(remind), 0)
+  let page = request.get("/books/{tides.id}")
+  expect_eq(page.status, 200)
+}

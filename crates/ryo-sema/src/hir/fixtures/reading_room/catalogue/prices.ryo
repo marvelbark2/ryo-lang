@@ -1,0 +1,18 @@
+// Prices, for whoever asks.
+
+pub fn price_of(span: Range<int>) -> decimal {
+  var total: decimal = 0
+  for n in span.from..span.until { total += n }
+  if span.open { total * 1.5 } else { total }
+}
+
+pub fn widest<T>(ranges: [Range<T>], size: (Range<T>) -> int) -> Range<T>? {
+  let sorted = ranges.sorted_by(size, .desc)
+  sorted.first()
+}
+
+pub fn names(rows: [Reader.{ name, address }]) -> map<str, [str]> {
+  var found: map<str, [str]> = [:]
+  for row in rows { found[row.name] = [row.address?.street ?? "nowhere"] }
+  found
+}
