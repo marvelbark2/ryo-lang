@@ -37,19 +37,20 @@
 //! the word is final: `get` at the start of an item is a route, whatever
 //! follows it. Nothing else is looked at, no table of names, no later token.
 //! The parser looks one token further in three places only: at a word that
-//! may be a member's name (is there a `:`?), at `pub` in a `group`, and at a
-//! `.` before a `{` ([`super::types`]). So reading is linear, and nothing is
-//! read twice but those tokens.
+//! may be a member's name (is there a `:`?), at `pub` in a `group`, and at
+//! `cached`. Types look at two at most ([`super::types`]). So reading is
+//! linear, and nothing is read twice but those tokens.
 //!
 //! **A missing token is read past, a missing part ends the declaration.**
 //! After a name, a `:` or a closing token that is not there, the rest of the
 //! header is read, and its one report stands. A type after a missing `:` is
 //! read only if it begins with a name, for a bracket there is as likely to
-//! begin something else. Where a type, an expression or
-//! a body is missing the functions after it find the same token, are silent,
-//! and leave it; the list that holds the declaration skips to the end of the
-//! line. A word that is rejected as a whole (`cached`) is skipped with its
-//! declaration, so that nothing in it is judged.
+//! begin something else, and a word that stands before the `:` is put aside.
+//! Where a type, an expression or a body is missing the functions after it
+//! find the same token, are silent, and leave it; the list that holds the
+//! declaration skips to the end of the line. A word that is rejected as a
+//! whole (`cached`) is skipped with its declaration, so that nothing in it is
+//! judged.
 //!
 //! **What the tree keeps.** `pub` on a route, and the handler of a `ws`
 //! route, stay where their accessors look for them: the text is wrong there,
@@ -87,7 +88,7 @@ use super::types::{annotation, at_dot_brace, dot_brace};
 use super::{Parse, Parser, expr, stmt};
 use crate::kinds::{SyntaxKind as K, TokenSet};
 use crate::lex::Lexer;
-use crate::token::TokenSource;
+use crate::token::{LexContext, TokenSource};
 
 /// Parses `text` as the declarations of one file (§3.2); its diagnostics are
 /// in `file`. The tree always holds the whole text.
@@ -198,7 +199,18 @@ fn item<S: TokenSource>(p: &mut Parser<S>) -> bool {
 fn cached<S: TokenSource>(p: &mut Parser<S>) {
     let message = "`cached` is reserved for a later release (1.2)";
     report(p, codes::PAR0006, message);
+    let of_type = p.probe(|p| {
+        p.bump();
+        p.at_word(K::TYPE_KW)
+    });
+    let outer = p.context();
+    if of_type {
+        // This declaration can end in a `>`. Read in `Code` that would be a
+        // comparison, which goes on in the next line.
+        p.set_context(LexContext::Type);
+    }
     skip(p, TokenSet::EMPTY);
+    p.set_context(outer);
 }
 
 /// The declaration that begins with `head`, the word that stands here.

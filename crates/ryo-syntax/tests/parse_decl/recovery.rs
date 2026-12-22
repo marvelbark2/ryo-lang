@@ -62,6 +62,36 @@ fn the_next_declaration_is_read() {
         ("type A { [b: int], c: int }", "G-program", "["),
         ("ws \"/a\" => {}", "R-3.3-4", "=>"),
         ("cached type A {\n  b: int\n}", "R-2.5-P2", "cached"),
+        // The `>` that ends a type leaves no line unfinished (§2.9(2)).
+        ("cached type A = stream<int>", "R-2.5-P2", "cached"),
+        ("pub cached type A = B<C<D>>", "R-2.5-P2", "cached"),
+        // The one that compares does.
+        ("cached let a = b >\n  c", "R-2.5-P2", "cached"),
+        // A name that the lexer rejected is the one type in the parentheses.
+        ("type A = (myType)", "R-2.4-2", "myType"),
+        ("let a: [(myType)?] = 1", "R-2.4-2", "myType"),
+        ("type A = (myType<B>)", "R-2.4-2", "myType"),
+        ("type A = (@)", "R-2.2-T1-1", "@"),
+        ("type A = fn(int, str) -> bool", "R-2.5-1", "fn"),
+        ("type A = fn() -> int", "R-2.5-1", "fn"),
+        // Where the one type is missing no `->` is missed as well.
+        ("type A = (1)", "G-program", "1"),
+        ("type A = (=)?", "G-program", "="),
+        // A word before the `:`, whatever it means elsewhere.
+        ("type A { id id: int }", "G-program", "id"),
+        ("type A { a B: int, c: int }", "G-program", "B"),
+        ("table A { key key: int key }", "G-program", "key"),
+        ("table A { a unique: int unique }", "G-program", "unique"),
+        ("error A(a int: int) -> 400", "G-program", "int"),
+        ("error A(a id: [int]) -> 400", "G-program", "id"),
+        // A string where a verb must stand is not judged as a path.
+        ("client a { fn b() = \"c\" }", "G-program", "\"c\""),
+        ("client a { fn b() = fetch \"c\" }", "G-program", "fetch"),
+        (
+            "client a { fn b() \"c\" = get \"/d\" }",
+            "G-program",
+            "\"c\"",
+        ),
     ] {
         let text = format!("{text}\npub type Last = int\n");
         one_report(FILE, &text, rule, at);
@@ -125,6 +155,152 @@ fn what_is_wrong_stands_in_a_node_of_its_own() {
         "ITEM[ENUM_DECL[ENUM_KW UPPER L_BRACE \
          CASE[LOWER L_PAREN PARAMS[ERROR_TOKEN] R_PAREN] R_BRACE]]",
     );
+    wrong_tree(
+        "type A = (myType)?",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER EQ \
+         TYPE[TYPE_ATOM[L_PAREN ERROR_TOKEN R_PAREN] QUESTION]]]",
+    );
+    // Of two types only a function can be made.
+    wrong_tree(
+        "type A = (myType, int)",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER EQ FN_TYPE[L_PAREN ERROR_TOKEN COMMA LOWER R_PAREN]]]",
+    );
+    wrong_tree(
+        "type A = (myType",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER EQ TYPE_ATOM[L_PAREN ERROR_TOKEN]]]",
+    );
+    wrong_tree(
+        "table A { b: id via myOwner C }",
+        "ITEM[TABLE_DECL[TABLE_KW UPPER L_BRACE \
+         COLUMN[LOWER COLON LOWER COLUMN_MOD[VIA_KW ERROR_TOKEN]] ERROR[UPPER] R_BRACE]]",
+    );
+}
+
+/// What follows a word that is wrong is read as it is after a right one.
+#[test]
+fn a_wrong_word_leaves_what_follows_it() {
+    for (text, shape) in [
+        (
+            "table A { key key: int key }",
+            "TABLE_DECL[TABLE_KW UPPER L_BRACE \
+             COLUMN[LOWER ERROR[LOWER] COLON LOWER KEY_KW] R_BRACE]",
+        ),
+        (
+            "type A = fn(int) -> str",
+            "TYPE_DECL[TYPE_KW UPPER EQ ERROR[FN_KW] \
+             FN_TYPE[L_PAREN LOWER R_PAREN THIN_ARROW LOWER]]",
+        ),
+        // Without a `(` after it the word stands for the name of the type.
+        (
+            "type A = fn<int>",
+            "TYPE_DECL[TYPE_KW UPPER EQ ERROR[FN_KW] NAMED_TYPE[TYPE_ARGS[LT LOWER GT]]]",
+        ),
+        // Before a `.` a word stands for a module.
+        (
+            "type A = _.B<C>",
+            "TYPE_DECL[TYPE_KW UPPER EQ NAMED_TYPE[QUAL_UPPER[ERROR[UNDERSCORE] DOT UPPER] \
+             TYPE_ARGS[LT UPPER GT]]]",
+        ),
+        (
+            "on a.if.B => c",
+            "ON_DECL[ON_KW QUAL_UPPER[LOWER DOT ERROR[IF_KW] DOT UPPER] FAT_ARROW \
+             QUAL_LOWER[LOWER]]",
+        ),
+    ] {
+        wrong_tree(text, &format!("ITEM[{shape}]"));
+        let errors = errors(&parse_file(text));
+        assert_eq!(errors.len(), 1, "{text:?}: {errors:?}");
+    }
+}
+
+/// The arguments, parameters and members after a name that is wrong are
+/// there, and a word of a table begins its declaration unless a `:` follows
+/// it (§3.9(9)).
+#[test]
+fn the_parts_of_what_is_wrong_have_their_nodes() {
+    let parse = parse_file("type A = int(myMin: 1, b: 2)");
+    let args = parse.syntax().descendants();
+    assert_eq!(args.filter(|n| n.kind() == K::REFINE_ARG).count(), 2);
+    // Without a `:` a name that the lexer rejected is the type.
+    wrong_tree(
+        "type A { b myType C, d: E }",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER RECORD_BODY[L_BRACE FIELD[LOWER ERROR_TOKEN] ERROR[UPPER] COMMA \
+         FIELD[LOWER COLON UPPER] R_BRACE]]]",
+    );
+    wrong_tree(
+        "table A { index?: B }",
+        "ITEM[TABLE_DECL[TABLE_KW UPPER L_BRACE INDEX_DECL[INDEX_KW] \
+         ERROR[QUESTION COLON UPPER] R_BRACE]]",
+    );
+}
+
+/// A report says what would be right at its place.
+#[test]
+fn a_report_says_what_was_expected() {
+    for (text, expected) in [
+        ("type A<T", "`>`"),
+        ("type A = B<C", "`>`"),
+        ("error A(b: int", "`)`"),
+        ("use a.{ b", "`}`"),
+        ("type A = B()", "a range, a `re` literal or a name"),
+        ("get \"/a\"", "a block or `=>`"),
+        ("enum A { b() }", "a parameter"),
+        ("client a { fn b() = 1 }", "an HTTP verb"),
+    ] {
+        let parse = parse_file(text);
+        let message = parse.diagnostics[0].message();
+        let begin = format!("expected {expected}");
+        assert!(message.starts_with(&begin), "{text:?}: {message}");
+    }
+    // A `ws` route has no function (§3.3(4)), so none is asked for.
+    let parse = parse_file("ws \"/a\"");
+    assert!(!parse.diagnostics[0].message().contains("=>"));
+}
+
+/// A word is read past only if what follows it is what was meant. Where it
+/// is not, one mistake still names one rule.
+#[test]
+fn a_wrong_word_before_no_type_names_one_rule() {
+    for (text, expected) in [
+        // The type alone is missing.
+        ("get \"/a\"(b: in .c) {}", "R-2.5-1"),
+        ("type A = it.b", "R-2.5-1"),
+        ("type A = _.b", "R-2.4-1"),
+        // The `:` and the word before it have changed places.
+        ("table A { b id: key }", "G-program"),
+        ("get \"/a\"(b str: in d) {}", "G-program"),
+        ("error A(b int:, c: str) -> 400", "G-program"),
+    ] {
+        let found = rules(&parse_file(text));
+        let one = !found.is_empty() && found.iter().all(|r| *r == expected);
+        assert!(one, "{text:?}: {found:?}");
+    }
+    // The parameters of a function type have no names.
+    let found = errors(&parse_file("type A { a: fn(b: int, c: str) -> bool }"));
+    assert_eq!(found[0], ("R-2.5-1", "fn".to_owned()));
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
+/// Where no parameter was read there is no node for the parameters.
+#[test]
+fn parameters_that_are_missing_make_no_node() {
+    for (text, shape) in [
+        (
+            "enum A { b(}",
+            "ENUM_DECL[ENUM_KW UPPER L_BRACE CASE[LOWER L_PAREN] R_BRACE]",
+        ),
+        (
+            "enum A { b()}",
+            "ENUM_DECL[ENUM_KW UPPER L_BRACE CASE[LOWER L_PAREN R_PAREN] R_BRACE]",
+        ),
+        ("error A(", "ERROR_DECL[ERROR_KW UPPER L_PAREN]"),
+        (
+            "group { get \"/\"( }",
+            "GROUP_DECL[GROUP_KW L_BRACE ROUTE_DECL[GET_KW PATH L_PAREN] R_BRACE]",
+        ),
+    ] {
+        wrong_tree(text, &format!("ITEM[{shape}]"));
+    }
 }
 
 /// A text without one of its tokens, or with one twice, is kept whole.

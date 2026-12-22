@@ -148,12 +148,18 @@ fn client_fn<S: TokenSource>(p: &mut Parser<S>) -> bool {
     params(p, K::PARAMS, false);
     result(p);
     expect(p, K::EQ);
-    match word(p, &HTTP_VERBS) {
+    let verb = word(p, &HTTP_VERBS);
+    match verb {
         Some(verb) => p.bump_remap(verb),
         None => wrong_word(p, "an HTTP verb"),
     }
-    path(p);
-    options(p);
+    // Without a verb a string is a path only if it looks like one. Any other
+    // would break the rule of paths too, and that is no second mistake.
+    let next = p.current_range().start() as usize;
+    if verb.is_some() || p.text()[next..].starts_with("\"/") {
+        path(p);
+        options(p);
+    }
     m.complete(p, K::CLIENT_FN);
     true
 }

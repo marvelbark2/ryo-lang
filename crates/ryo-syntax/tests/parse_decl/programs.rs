@@ -8,6 +8,7 @@ use ryo_syntax::SyntaxKind as K;
 use ryo_syntax::ast::{AstElement, AstNode, Declaration, Program};
 use ryo_syntax::lex::Lexer;
 use ryo_syntax::parse::{Parser, decl, recover};
+use ryo_syntax::token::LexContext;
 
 /// The fourteen kinds of declaration (§3.2), each with the word it begins
 /// with, and whether it takes `pub` and `private` (§3.3(1)). Routes stand
@@ -238,6 +239,32 @@ fn the_first_word_decides() {
         (FILE, "table", "G-program"),
         (FILE, "group: int", "G-program"),
     ]);
+}
+
+/// What one declaration asks of the lexer ends with it: the context at the
+/// end of a file is that of its beginning.
+#[test]
+fn no_declaration_leaves_its_context() {
+    for text in [
+        "",
+        "cached type A = B<C>",
+        "cached",
+        "pub cached type",
+        "type A<T> = B<T>",
+        "type A<",
+        "get \"/a\" => b",
+        "get",
+        "group \"/a\" {}",
+        "group {",
+        "client a { fn b() = get \"/c\" }",
+        "client a { fn b() = \"c\" }",
+    ] {
+        let file = SourceDb::new().add("a.ryo", text).expect("a file");
+        let mut p = Parser::new(Lexer::new(text), file, recover::CONFIG);
+        decl::program(&mut p);
+        assert_eq!(p.context(), LexContext::Code, "{text:?}");
+        assert_eq!(p.finish().syntax().full_text(), text);
+    }
 }
 
 /// Each item is built into the tree as it ends (`decl::program`): what the

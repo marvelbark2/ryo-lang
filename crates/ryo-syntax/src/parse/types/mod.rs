@@ -27,15 +27,18 @@
 //! **Silence.** [`super::recover::report`] sees that an error stands only
 //! while no marker was opened since. So nothing is reported about the first
 //! token of a type while its own marker is open: a word that cannot be a type
-//! stands before the node of its suffixes, not in it. That keeps a list of
-//! types that is never closed, which ends only with the file, one report.
+//! stands before the node of its suffixes, not in it. (One that a `.` and an
+//! `UPPER` follow stands for a module, in the node of the name.) That keeps a
+//! list of types that is never closed, which ends only with the file, one
+//! report.
 //!
 //! **Lookahead** is a probe of at most two tokens, and only where the text
-//! leaves something open: at a `LOWER` that is no built-in type's word (a
-//! module, or a mistake?) and at a `.` (that of a name, or of a `.{` with a
-//! space in it?). A built-in type's word is consumed before what follows it
-//! is known, since it is right as a type and as a module. No probe allocates
-//! while fewer than 25 brackets are open and the lexer rejects nothing in it.
+//! leaves something open: at a word that is no type's name (a module, or a
+//! mistake?), at a `.` (that of a name, or of a `.{` with a space in it?), and
+//! at a word that is wrong, before a `(` or a `:` that may begin what is right.
+//! A built-in type's word is consumed before what follows it is known, since
+//! it is right as a type and as a module. No probe allocates while fewer than
+//! 25 brackets are open and the lexer rejects nothing in it.
 //!
 //! ## Rejected alternatives
 //!
@@ -52,7 +55,9 @@
 
 use ryo_base::codes;
 
-use super::recover::{self, List, Sep, close, expect, expected, label, name, nested, stood_in};
+use super::recover::{
+    self, List, Sep, bump_error, close, expect, expected, label, name, nested, stood_in,
+};
 use super::{CompletedMarker, Marker, Parser, expr};
 use crate::ast::{AstElement, Label};
 use crate::kinds::{SyntaxKind as K, TokenSet};
@@ -88,7 +93,8 @@ pub fn ty<S: TokenSource>(p: &mut Parser<S>) -> bool {
 /// A module may be called `id` or `time`: a `LOWER` with a `.` after it
 /// begins a qualified name, a built-in type's word too, unless a `{` follows
 /// the `.` (white space inside `.{`). A reserved word or `_` is reported by
-/// [`super::recover::name`], as a name in the place of an `UPPER`.
+/// [`super::recover::name`], as a name in the place of an `UPPER`, or of a
+/// module's if a `.` and an `UPPER` follow it.
 pub fn type_name<S: TokenSource>(p: &mut Parser<S>) -> bool {
     in_type_context(p, |p| bare_name(p, Names::OfTypes))
 }
@@ -117,14 +123,34 @@ pub(super) fn field<S: TokenSource>(p: &mut Parser<S>) -> bool {
 ///
 /// Without the `:` a type is read all the same where one token is missing:
 /// at a type's name. A bracket there belongs to a member of a form that the
-/// grammar has not, as in `key(a)`, or is a body; and a name that the lexer
-/// rejected was the name, not the type.
+/// grammar has not, as in `key(a)`, or is a body. In `a id: int` the `:` is
+/// there, one word late: that word is put aside, whatever it means elsewhere.
 pub(super) fn annotation<S: TokenSource>(p: &mut Parser<S>) -> bool {
     if expect(p, K::COLON) {
         ty(p);
         return true;
     }
-    !stood_in(p) && (p.at(K::UPPER) || at_builtin(p)) && ty(p)
+    let late = at_name(p)
+        && p.probe(|p| {
+            p.bump();
+            p.eat(K::COLON) && begins_type(p)
+        });
+    if late {
+        bump_error(p);
+        p.bump();
+        ty(p);
+        return true;
+    }
+    (p.at(K::UPPER) || at_builtin(p)) && ty(p)
+}
+
+/// The tokens that begin a type, but for a name in small letters.
+const TYPE_FIRST: TokenSet = TokenSet::new(&[K::UPPER, K::L_PAREN, K::L_BRACK, K::L_BRACE]);
+
+/// Whether a type is likely to begin here. A `LOWER` that is no built-in
+/// type's word does not count: it may be a module's name, or any other.
+fn begins_type<S: TokenSource>(p: &mut Parser<S>) -> bool {
+    p.at_set(TYPE_FIRST) || at_builtin(p)
 }
 
 /// The `=` and the default after a type, if there is one.
@@ -220,9 +246,20 @@ impl Read {
 }
 
 /// `type_atom`, after its marker; `None` if no type begins here.
-fn atom<S: TokenSource>(p: &mut Parser<S>, m: Marker) -> Option<Read> {
+fn atom<S: TokenSource>(p: &mut Parser<S>, mut m: Marker) -> Option<Read> {
     if stood_in(p) {
         return named_type(p, m);
+    }
+    let written_fn = p.at(K::FN_KW)
+        && p.probe(|p| {
+            p.bump();
+            p.eat(K::L_PAREN) && (p.at(K::R_PAREN) || begins_type(p))
+        });
+    if written_fn {
+        // `fn(int) -> str`: the word is the mistake, and the type is there.
+        m.abandon(p);
+        name(p, K::UPPER);
+        m = p.start();
     }
     let kind = match p.current() {
         K::L_BRACK => list_type(p),
@@ -285,18 +322,26 @@ fn dotted_name<S: TokenSource>(p: &mut Parser<S>, m: Marker, names: Names) -> Op
         }
         let module = if consumed {
             at_dot(p, names)
+        } else if p.at(K::LOWER) {
+            p.probe(|p| {
+                p.bump();
+                at_dot(p, names)
+            })
         } else {
-            p.at(K::LOWER)
+            // `_` and a reserved word name no module. They stand for one
+            // where the name of the type is there.
+            !p.at(K::UPPER)
+                && at_name(p)
                 && p.probe(|p| {
                     p.bump();
-                    at_dot(p, names)
+                    p.eat(K::DOT) && p.at(K::UPPER)
                 })
         };
         if !module {
             break consumed;
         }
         if !consumed {
-            p.bump();
+            name(p, K::LOWER);
         }
         p.bump();
         modules = true;
@@ -408,8 +453,12 @@ fn record_type<S: TokenSource>(p: &mut Parser<S>) -> K {
 /// makes it a function type, and so does anything but one type before it.
 fn in_parentheses<S: TokenSource>(p: &mut Parser<S>) -> K {
     let mut types = 0u32;
-    let mut failed = false;
+    let paren = p.current_range();
     p.bump();
+    // What the lexer rejected is consumed already, so in `(myType)` the list
+    // has no element to read. There is one all the same, and it is wrong.
+    let empty = p.at(K::R_PAREN) || p.at_eof();
+    let mut failed = empty && p.current_gap().start() != paren.end();
     recover::list(p, strict(K::R_PAREN, true), |p| {
         let read = ty(p);
         types += u32::from(read);

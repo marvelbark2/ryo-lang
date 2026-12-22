@@ -4,7 +4,9 @@ use crate::common::check::{Rule, assert_files, assert_rules, assert_trees, parse
 use crate::support::{FILE, TY, TYPE, one_report};
 use ryo_syntax::SyntaxKind as K;
 use ryo_syntax::ast::{AstNode, AstToken, Builtin, Declaration, Program, Type};
-use ryo_syntax::parse::types;
+use ryo_syntax::lex::Lexer;
+use ryo_syntax::parse::{Parser, recover, types};
+use ryo_syntax::token::LexContext;
 
 /// The words of `builtin` (§3.4).
 const BUILTINS: [&str; 17] = [
@@ -55,6 +57,65 @@ fn a_name_is_a_type() {
         (TYPE, "myModule.b.C", "R-2.4-2"),
         (TYPE, "MY_TYPE?", "R-2.4-2"),
     ]);
+}
+
+/// The lexer reads what follows a type as the caller asked for it: the
+/// context, the brackets and the depth are the caller's again after each of
+/// the three functions that others call, also when the text is wrong.
+#[test]
+fn the_context_of_the_caller_comes_back() {
+    type Reader<'a> = Parser<Lexer<'a>>;
+    type Seam = fn(&mut Reader) -> bool;
+    let seams: [Seam; 3] = [
+        |p| types::ty(p),
+        |p| types::type_name(p),
+        |p| types::qual_upper(p),
+    ];
+    let file = ryo_base::SourceDb::new().add("a.ryo", "").expect("a file");
+    for text in [
+        "a.B",
+        "map<str, [B]>(1.., c: d > 1)? = 1",
+        "(A, { b?: C }) -> D.{ e? .{ f }, ...G }",
+        "",
+        "= 1",
+        "a.",
+        "if.B",
+        "fn(A) -> B",
+        "map<1, >",
+        "(myType)",
+        "A(..)",
+        "A.{ 1 }",
+        "A. { b }",
+    ] {
+        for open in ["", "(", "[", "{"] {
+            let text = format!("{open}{text}");
+            for context in [
+                LexContext::Code,
+                LexContext::Operand,
+                LexContext::Type,
+                LexContext::Path,
+            ] {
+                for seam in seams {
+                    let mut p = Parser::new(Lexer::new(&text), file, recover::CONFIG);
+                    let root = p.start();
+                    if !open.is_empty() {
+                        p.bump();
+                    }
+                    p.set_context(context);
+                    let (bracket, depth) = (p.innermost_bracket(), p.depth());
+                    seam(&mut p);
+                    let after = (p.context(), p.innermost_bracket(), p.depth());
+                    assert_eq!(after, (context, bracket, depth), "{text:?}");
+                    while !p.at_eof() {
+                        p.bump();
+                    }
+                    p.bump();
+                    root.complete(&mut p, K::PROGRAM);
+                    assert_eq!(p.finish().syntax().full_text(), text);
+                }
+            }
+        }
+    }
 }
 
 /// §3.4: the seventeen words name types where a type stands, and the parser

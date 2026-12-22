@@ -66,10 +66,10 @@ pub(super) fn params<S: TokenSource>(p: &mut Parser<S>, kind: K, needed: bool) {
         return;
     }
     let m = p.start();
-    let any = stood_in(p) || !p.at(K::R_PAREN) && !p.at_eof();
-    if any {
-        recover::list(p, list, |p| param(p, kind == K::ROUTE_PARAMS));
-    }
+    let mut any = stood_in(p);
+    let first = p.current_range().start();
+    recover::list(p, list, |p| param(p, kind == K::ROUTE_PARAMS));
+    any |= p.current_range().start() != first;
     complete_if(p, any, m, kind);
     if needed && !any {
         expected(p, "a parameter");

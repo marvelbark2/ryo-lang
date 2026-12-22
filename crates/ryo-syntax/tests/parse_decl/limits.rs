@@ -157,6 +157,7 @@ fn a_long_row_of_wrong_types_takes_linear_time() {
         ("type A = B<", "C ", ">"),
         ("type A = B<", "C\n", ""),
         ("fn f(", "a ", ") {}"),
+        ("", "type A = (myType)\n", ""),
     ]);
 }
 
@@ -166,6 +167,9 @@ fn a_long_row_of_wrong_members_takes_linear_time() {
         ("type A {", "require ", "}"),
         ("type A {", "b ", "}"),
         ("type A {", "B\n", "}"),
+        ("type A {", "b b: int\n", "}"),
+        ("client a {", "fn b() = \"c\"\n", "}"),
+        ("", "cached type A = B<C>\n", ""),
         ("table A {", "index ", "}"),
         ("table A {", "index\n", "}"),
         ("table A {", "policy a = ", "}"),

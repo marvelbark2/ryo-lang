@@ -1,7 +1,7 @@
 //! The declarations of code (§3.3): `use`, `let`, `fn` and `test`, and the
 //! parameters that they share with others.
 
-use crate::common::check::{assert_files, assert_rules};
+use crate::common::check::{assert_files, assert_rules, parse_file, rules};
 use crate::support::{FILE, one_report, wrong_tree};
 
 /// `use_decl`, `module_path`, `use_name`.
@@ -186,7 +186,16 @@ fn a_component_is_a_function_named_by_an_upper() {
              L_PAREN PARAMS[PARAM[LOWER COLON LIST_TYPE[L_BRACK UPPER R_BRACK]]] R_PAREN \
              BLOCK[L_BRACE R_BRACE]]]",
         ),
+        // In a function `state` is a name as any other (§2.5).
+        (
+            "fn f() { state }",
+            "ITEM[FN_DECL[FN_KW LOWER L_PAREN R_PAREN BLOCK[L_BRACE LOWER R_BRACE]]]",
+        ),
     ]);
+    // In a component it is kept for a later release, and that is the body's.
+    let parse = parse_file("fn F() { state }");
+    assert!(!parse.diagnostics.is_empty());
+    assert!(rules(&parse).iter().all(|r| *r == "R-2.5-P2"));
 }
 
 /// `params` and `param`.

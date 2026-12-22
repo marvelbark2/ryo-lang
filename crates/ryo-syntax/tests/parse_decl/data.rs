@@ -13,6 +13,11 @@ fn a_type_has_a_body_or_a_type() {
             "ITEM[TYPE_DECL[TYPE_KW UPPER TYPE_PARAMS[LT UPPER GT] EQ \
              NAMED_TYPE[LOWER TYPE_ARGS[LT LOWER COMMA UPPER GT]]]]",
         ),
+        // The `>` that ends the parameters and the `=` are two tokens (§2.8(1)).
+        (
+            "type A<T>= T",
+            "ITEM[TYPE_DECL[TYPE_KW UPPER TYPE_PARAMS[LT UPPER GT] EQ UPPER]]",
+        ),
         // After `=` a `{` begins a type; without one it is the body.
         (
             "type A = { b: int }",
@@ -145,6 +150,8 @@ fn an_invariant_has_a_condition_and_a_message() {
     ]);
     // §3.3(5).
     one_report(FILE, "type A { require b else \"{c}\" }", "R-3.3-5", "\"");
+    // One that touches the word before it breaks that rule alone (§2.7).
+    one_report(FILE, "type A { require b else\"{c}\" }", "R-2.7-P4", "\"");
     one_report(
         FILE,
         "table A { b: int, require b else \"{c}\", d: int }",
