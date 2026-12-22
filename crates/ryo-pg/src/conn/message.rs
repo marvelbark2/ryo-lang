@@ -250,12 +250,13 @@ impl<'a> ServerFields<'a> {
         };
         let mut error = DbError::server(code, severity, self.get(b'M').unwrap_or_default());
         type Set = fn(DbError, Cow<'_, str>) -> DbError;
-        let fields: [(u8, Set); 6] = [
+        let fields: [(u8, Set); 7] = [
             (b'D', |e, v| e.with_detail(v)),
             (b'H', |e, v| e.with_hint(v)),
             (b's', |e, v| e.with_schema(v)),
             (b't', |e, v| e.with_table(v)),
             (b'c', |e, v| e.with_column(v)),
+            (b'd', |e, v| e.with_data_type(v)),
             (b'n', |e, v| e.with_constraint(v)),
         ];
         for (field, set) in fields {

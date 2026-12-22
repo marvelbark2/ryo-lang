@@ -242,6 +242,7 @@ struct Fields {
     schema: Option<Box<str>>,
     table: Option<Box<str>>,
     column: Option<Box<str>>,
+    data_type: Option<Box<str>>,
     constraint: Option<Box<str>>,
 }
 
@@ -310,6 +311,13 @@ impl DbError {
         self
     }
 
+    /// Sets the data type name (`d` field); the server sends it, with the
+    /// schema, for a value that a domain does not admit.
+    pub fn with_data_type(mut self, data_type: impl Into<Box<str>>) -> DbError {
+        self.fields.data_type = Some(data_type.into());
+        self
+    }
+
     /// Sets the constraint name (`n` field); the server sends it for unique,
     /// foreign key and check violations, named as §17.8(3) gives.
     pub fn with_constraint(mut self, constraint: impl Into<Box<str>>) -> DbError {
@@ -360,6 +368,11 @@ impl DbError {
     /// The column name, if any.
     pub fn column(&self) -> Option<&str> {
         self.fields.column.as_deref()
+    }
+
+    /// The data type name, if any.
+    pub fn data_type(&self) -> Option<&str> {
+        self.fields.data_type.as_deref()
     }
 
     /// The constraint name, if any.
