@@ -1,0 +1,8 @@
+# with replaces or adds one entry and without takes one out; both give a new
+# map.
+kind = "accept"
+title = "with and without give changed maps and leave the first as it was"
+rules = ["R-26.2-T2-4", "R-6.2-1"]
+
+[expect]
+tests = "pass"

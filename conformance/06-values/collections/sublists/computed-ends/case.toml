@@ -1,0 +1,7 @@
+# A range binds less tightly than + and -, so its ends may be sums.
+kind = "accept"
+title = "the ends of a range in an index may be computed"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

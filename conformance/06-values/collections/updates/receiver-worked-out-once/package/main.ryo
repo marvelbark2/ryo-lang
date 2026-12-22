@@ -1,0 +1,12 @@
+type Tally { rows: [[int]], left: [int] }
+
+fn added(numbers: [int]) -> Tally {
+  var next = numbers
+  var rows = [[1], [2], [3]]
+  rows[next.remove_at(0)].push(9)
+  Tally(rows: rows, left: next)
+}
+
+test "one number is taken" {
+  expect_eq(added([2, 0, 1]), Tally(rows: [[1], [2], [3, 9]], left: [0, 1]))
+}

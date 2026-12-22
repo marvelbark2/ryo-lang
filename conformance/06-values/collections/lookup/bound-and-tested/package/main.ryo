@@ -1,0 +1,9 @@
+fn raised(m: map<str, int>, name: str) -> int {
+  let found = m[name]
+  if found != null { found + 1 } else { 0 }
+}
+
+test "present and missing" {
+  expect_eq(raised(["a": 41], "a"), 42)
+  expect_eq(raised(["a": 41], "b"), 0)
+}

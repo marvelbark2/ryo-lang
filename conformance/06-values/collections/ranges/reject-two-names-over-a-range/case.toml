@@ -1,0 +1,7 @@
+# A range has no index beside its items.
+kind = "reject"
+title = "a loop with two names over a range is a compile error"
+rules = ["R-7.7-T1-3"]
+
+[expect]
+rejected_by = ["R-7.7-T1-3"]

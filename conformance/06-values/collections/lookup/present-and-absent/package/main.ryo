@@ -1,0 +1,17 @@
+fn stock() -> map<str, int> { ["nails": 40, "screws": 0] }
+
+test "a key that is there" {
+  expect_eq(stock()["nails"], 40)
+  expect_eq(stock()["screws"], 0)
+}
+
+test "a key that is not" {
+  expect_eq(stock()["bolts"], null)
+  expect_eq(stock()["Nails"], null)
+  expect_eq(stock()[""], null)
+}
+
+test "an empty map" {
+  let none: map<str, int> = [:]
+  expect_eq(none["nails"], null)
+}

@@ -1,0 +1,8 @@
+# The place of each element, and each repeat of an element, belongs to the
+# list.
+kind = "accept"
+title = "a list literal gives its elements in the order written, repeats included"
+rules = ["R-5.3-1", "R-7.6-4"]
+
+[expect]
+tests = "pass"

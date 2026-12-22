@@ -1,0 +1,17 @@
+fn history() -> [map<int, int>] {
+  var m: map<int, int> = [:]
+  var kept = [m]
+  for i in 0..<100 {
+    m[i * 37 % 100] = i
+    kept.push(m)
+  }
+  kept
+}
+
+test "the size and the last entry of each" {
+  for n, m in history() {
+    expect_eq(m.len(), n)
+    if n > 0 { expect_eq(m[(n - 1) * 37 % 100], n - 1) }
+    expect_eq(m[n * 37 % 100], if n < 100 { null } else { 0 })
+  }
+}

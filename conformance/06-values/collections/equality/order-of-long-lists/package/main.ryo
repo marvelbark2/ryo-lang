@@ -1,0 +1,20 @@
+fn zeros(n: int) -> [int] {
+  var xs: [int] = []
+  for i in 0..<n { xs.push(0) }
+  xs
+}
+
+test "a difference at the last place" {
+  expect(zeros(500) + [-1] < zeros(501))
+  expect(zeros(501) < zeros(500) + [1])
+}
+
+test "a difference before a longer rest" {
+  expect(zeros(499) + [1] > zeros(600))
+}
+
+test "the length" {
+  expect(zeros(500) < zeros(501))
+  expect(zeros(0) < zeros(1))
+  expect(zeros(500) <= zeros(500))
+}

@@ -1,0 +1,9 @@
+# The call gives null for a missing key and for a value that is null; the
+# entry is gone all the same. That a missing key gives null is SFI-61.
+kind = "accept"
+title = "an entry whose value is null can be removed"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-2"]
+issues = ["SFI-61"]
+
+[expect]
+tests = "pass"

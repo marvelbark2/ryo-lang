@@ -1,0 +1,7 @@
+# The value of the next key is replaced before the loop comes to it.
+kind = "accept"
+title = "values assigned inside the loop over a map are not seen by the loop"
+rules = ["R-7.7-2", "R-7.4-2", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

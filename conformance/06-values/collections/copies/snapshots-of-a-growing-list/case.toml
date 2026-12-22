@@ -1,0 +1,8 @@
+# A hundred values of one variable are kept while it is pushed to and its
+# first element is assigned.
+kind = "accept"
+title = "each list kept while a variable grows stays as it was"
+rules = ["R-6.2-1", "R-7.4-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

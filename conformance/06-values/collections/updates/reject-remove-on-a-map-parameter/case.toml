@@ -1,0 +1,7 @@
+# Only a variable can be updated, and the map of the caller must not change.
+kind = "reject"
+title = "remove called on a map parameter is a compile error"
+rules = ["R-6.2-3"]
+
+[expect]
+rejected_by = ["R-6.2-3"]

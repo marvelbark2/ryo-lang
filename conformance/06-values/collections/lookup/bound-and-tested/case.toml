@@ -1,0 +1,8 @@
+# An index is tested by binding it first; the name then has the type of the
+# values.
+kind = "accept"
+title = "a value read from a map can be used once it is known to be there"
+rules = ["R-7.6-5", "R-5.12-T1-1"]
+
+[expect]
+tests = "pass"

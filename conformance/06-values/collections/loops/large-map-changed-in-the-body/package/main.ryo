@@ -1,0 +1,16 @@
+test "five hundred steps" {
+  var m: map<int, int> = [:]
+  for i in 0..<500 { m[i * 211 % 500] = i }
+  var next = 0
+  for k, i in m {
+    expect_eq(k, next)
+    expect_eq(i * 211 % 500, k)
+    m = m.without(499 - k)
+    m[k + 1000] = i
+    next += 1
+  }
+  expect_eq(next, 500)
+  expect_eq(m.len(), 500)
+  expect(!m.has(0))
+  expect(m.has(1499))
+}

@@ -1,0 +1,16 @@
+fn rhymes() -> map<str, str> { ["cat": "hat", "mouse": "house"] }
+
+test "keys" {
+  expect("cat" in rhymes())
+  expect("mouse" in rhymes())
+}
+
+test "values" {
+  expect(!("hat" in rhymes()))
+  expect(!("house" in rhymes()))
+}
+
+test "an empty map" {
+  let none: map<str, str> = [:]
+  expect(!("cat" in none))
+}

@@ -1,0 +1,12 @@
+fn tally(xs: [int?]) -> [int] {
+  var total = 0
+  var missing = 0
+  for x in xs {
+    if x != null { total += x } else { missing += 1 }
+  }
+  [total, missing]
+}
+
+test "values and gaps" {
+  expect_eq(tally([1, null, 0, null, 5]), [6, 2])
+}

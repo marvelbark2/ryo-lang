@@ -1,0 +1,9 @@
+# The list type asks for one element at least, so the variable cannot hold
+# what is left after the last one goes.
+kind = "accept"
+title = "taking the last element of a list type that must hold one is a refinement fault"
+rules = ["R-6.2-3", "R-5.5-T1-6", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"one is left" = "pass"
+"none is left" = { fault = "refinement" }

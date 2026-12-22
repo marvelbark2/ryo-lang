@@ -1,0 +1,23 @@
+fn closed(xs: [int], a: int, b: int) -> [int] { xs[a..b] }
+
+fn half_open(xs: [int], a: int, b: int) -> [int] { xs[a..<b] }
+
+test "before the first element" {
+  expect_eq(half_open([1, 2, 3], 0, 0), [])
+  expect_eq(closed([1, 2, 3], 0, -1), [])
+}
+
+test "between two elements" {
+  expect_eq(half_open([1, 2, 3], 2, 2), [])
+  expect_eq(closed([1, 2, 3], 2, 1), [])
+}
+
+test "behind the last element" {
+  expect_eq(half_open([1, 2, 3], 3, 3), [])
+  expect_eq(closed([1, 2, 3], 3, 2), [])
+}
+
+test "of an empty list" {
+  expect_eq(half_open([], 0, 0), [])
+  expect_eq(closed([], 0, -1), [])
+}

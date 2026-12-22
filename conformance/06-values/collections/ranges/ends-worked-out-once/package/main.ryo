@@ -1,0 +1,23 @@
+fn steps_of_a_moving_end() -> int {
+  var limit = 3
+  var steps = 0
+  for i in 0..<limit {
+    limit += 1
+    steps += 1
+  }
+  steps
+}
+
+fn grown_by_its_length() -> [int] {
+  var xs = [1, 2, 3]
+  for i in 0..<xs.len() { xs.push(xs[i] * 10) }
+  xs
+}
+
+test "a variable as the end" {
+  expect_eq(steps_of_a_moving_end(), 3)
+}
+
+test "the length of a list as the end" {
+  expect_eq(grown_by_its_length(), [1, 2, 3, 10, 20, 30])
+}

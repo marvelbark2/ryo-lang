@@ -1,0 +1,22 @@
+fn turned(numbers: [int?]) -> [int?] {
+  var xs = numbers
+  xs.reverse()
+  xs
+}
+
+test "odd, even, one and none" {
+  expect_eq(turned([1, null, 3, null, null]), [null, null, 3, null, 1])
+  expect_eq(turned([null, 2, 3, 4]), [4, 3, 2, null])
+  expect_eq(turned([null]), [null])
+  expect_eq(turned([]), [])
+}
+
+test "a long list twice" {
+  var xs: [int?] = []
+  for i in 0..<131 {
+    if i % 3 == 0 { xs.push(null) } else { xs.push(i) }
+  }
+  expect_eq(turned(xs)[0], 130)
+  expect_eq(turned(xs)[130], null)
+  expect_eq(turned(turned(xs)), xs)
+}

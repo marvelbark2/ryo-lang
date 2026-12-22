@@ -1,0 +1,8 @@
+# Six hundred entries, of which every second is removed; the calls give the
+# values that were there.
+kind = "accept"
+title = "remove takes entries out of a large map and gives their values"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.3-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Elements of different types take different room; writing one must not
+# touch its neighbours.
+kind = "accept"
+title = "assigning one element leaves the elements beside it alone"
+rules = ["R-7.4-2", "R-7.6-4"]
+
+[expect]
+tests = "pass"

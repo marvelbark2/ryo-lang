@@ -1,0 +1,19 @@
+type Walk { full: [int], taken: [int], left: [int] }
+
+fn turned() -> Walk {
+  var xs: [int] = []
+  for i in 0..<200 { xs.insert(0, i) }
+  let full = xs
+  var taken: [int] = []
+  while !xs.is_empty() { taken.push(xs.remove_at(0)) }
+  xs.push(7)
+  Walk(full: full, taken: taken, left: xs)
+}
+
+test "the last in is the first out" {
+  let walk = turned()
+  expect_eq(walk.full.len(), 200)
+  for i, x in walk.full { expect_eq(x, 199 - i) }
+  expect_eq(walk.taken, walk.full)
+  expect_eq(walk.left, [7])
+}

@@ -1,0 +1,8 @@
+# Null comes before every value, so after sorting all nulls stand together
+# at the front.
+kind = "accept"
+title = "sorting a list of nullable elements gathers the nulls at its start"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.3-T1-13", "R-6.3-3"]
+
+[expect]
+tests = "pass"

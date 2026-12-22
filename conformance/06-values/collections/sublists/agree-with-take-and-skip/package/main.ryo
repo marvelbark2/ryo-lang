@@ -1,0 +1,8 @@
+test "every place of a short list" {
+  let xs = [3, 1, 4, 1, 5, 9]
+  for n in 0..6 {
+    expect_eq(xs[0..<n], xs.take(n))
+    expect_eq(xs[n..<6], xs.skip(n))
+    expect_eq(xs[0..<n] + xs[n..<6], xs)
+  }
+}

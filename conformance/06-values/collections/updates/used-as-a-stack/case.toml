@@ -1,0 +1,8 @@
+# Two hundred elements go in at the front and come out at the front, then
+# the list is used again.
+kind = "accept"
+title = "inserting and removing at the front keeps the others in order"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+tests = "pass"

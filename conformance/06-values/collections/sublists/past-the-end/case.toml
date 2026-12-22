@@ -1,0 +1,12 @@
+# A range is not cut down to what is there, not even an empty one that lies
+# one place too far.
+kind = "accept"
+title = "a range that reaches past the length is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"as far as the list goes" = "pass"
+"two dots up to the length" = { fault = "index" }
+"one more than the length left out" = { fault = "index" }
+"empty behind the length" = { fault = "index" }
+"empty behind the length with two dots" = { fault = "index" }

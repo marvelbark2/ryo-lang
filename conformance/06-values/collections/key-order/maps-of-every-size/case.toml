@@ -1,0 +1,8 @@
+# Sizes on both sides of the powers of two, where a map may change how it is
+# stored. The keys are added far out of order.
+kind = "accept"
+title = "a map of any size gives its keys in ascending order and finds each of them"
+rules = ["R-5.3-2", "R-6.3-3", "R-7.6-5"]
+
+[expect]
+tests = "pass"

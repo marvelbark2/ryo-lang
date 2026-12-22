@@ -1,0 +1,4 @@
+fn none() -> int {
+  let xs = []
+  0
+}

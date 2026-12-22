@@ -1,0 +1,7 @@
+# The body takes out the entry that comes next, or all of them.
+kind = "accept"
+title = "entries removed inside the loop over a map are still visited"
+rules = ["R-7.7-2", "R-6.2-3", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

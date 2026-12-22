@@ -1,0 +1,15 @@
+type Face = int(1..6)
+
+fn turned(i: int, n: int) -> [Face] {
+  var dice: [Face] = [1, 2, 3]
+  dice[i] = n
+  dice
+}
+
+test "inside the range" {
+  expect_eq(turned(1, 6), [1, 6, 3])
+}
+
+test "outside the range" {
+  expect(turned(1, 7).is_empty(), "not reached: the assignment faults")
+}

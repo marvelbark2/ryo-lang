@@ -69,7 +69,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use std::panic::{self, AssertUnwindSafe};
 
 use crate::abi::{Owned, Val};
-use crate::desc::{Body, Thing, TypeDesc};
+use crate::desc::{Body, Kind, Thing, TypeDesc};
 use crate::layout::{HEADER_SIZE, ObjHeader};
 use crate::region::{Inner, Region, RegionHost, registry};
 
@@ -534,10 +534,16 @@ impl fmt::Display for HandleError {
 impl std::error::Error for HandleError {}
 
 /// Whether objects of `desc` are handle objects (their body is this
-/// module's).
+/// module's): those of a stream and of an opaque type that is a handle.
+///
+/// A map with a handle in its values is a handle by its kind of thing
+/// ([`TypeDesc::thing`], §6.1(1)), and its body is its owner's too, but it
+/// is no handle object: it holds references and no resource of its own.
 #[inline]
 pub fn is_handle_desc(desc: &TypeDesc) -> bool {
-    desc.thing() == Thing::Handle && matches!(desc.body(), Body::Owner)
+    desc.thing() == Thing::Handle
+        && matches!(desc.body(), Body::Owner)
+        && !matches!(desc.kind(), Kind::Map { .. })
 }
 
 /// Opens `res` in the host's region and makes the handle object of type

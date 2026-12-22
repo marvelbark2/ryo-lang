@@ -1,0 +1,8 @@
+# The order of a list follows that of its elements, and there null comes
+# first.
+kind = "accept"
+title = "list keys that hold null come before those with a value in its place"
+rules = ["R-5.3-2", "R-6.3-T1-10", "R-6.3-T1-13"]
+
+[expect]
+tests = "pass"

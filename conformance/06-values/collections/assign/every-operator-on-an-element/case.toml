@@ -1,0 +1,8 @@
+# Each operator reads the element, works out the result and writes it back
+# to the same place.
+kind = "accept"
+title = "the operators of assignment work on an element of a list"
+rules = ["R-7.1-4", "R-7.4-2"]
+
+[expect]
+tests = "pass"

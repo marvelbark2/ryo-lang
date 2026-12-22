@@ -1,0 +1,8 @@
+# The keys agree in their first 24 characters, and one is the beginning of
+# all others.
+kind = "accept"
+title = "text keys that differ only near their end are told apart"
+rules = ["R-7.6-5", "R-6.3-T1-4"]
+
+[expect]
+tests = "pass"

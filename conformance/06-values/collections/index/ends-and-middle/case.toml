@@ -1,0 +1,7 @@
+# The first element has index 0, so the last has the length less one.
+kind = "accept"
+title = "an index reads the element at that distance from the start"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

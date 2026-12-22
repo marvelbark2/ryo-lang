@@ -1,0 +1,17 @@
+fn built(first: str, second: str) -> map<str, int> {
+  var m: map<str, int> = [:]
+  m[first] = first.len()
+  m[second] = second.len()
+  m
+}
+
+test "contains and index_of" {
+  let maps = [["z": 1], built("a", "bb")]
+  expect(maps.contains(built("bb", "a")))
+  expect_eq(maps.index_of(built("bb", "a")), 1)
+  expect(!maps.contains(["a": 1]))
+}
+
+test "unique" {
+  expect_eq([built("a", "bb"), ["z": 1], built("bb", "a")].unique(), [["a": 1, "bb": 2], ["z": 1]])
+}

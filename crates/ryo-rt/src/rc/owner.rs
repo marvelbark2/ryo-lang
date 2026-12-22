@@ -19,10 +19,10 @@
 //! # A raw body
 //!
 //! Its owner answers its size and its next reference slot at or after an
-//! offset. A walk keeps the place it has come to as that offset in words,
-//! in the `u32` that indexes the references of any other object. A copy
-//! asks for every slot before it allocates: a hook that panics then leaves
-//! nothing half counted.
+//! offset. A walk keeps the place it has come to as a number of words after
+//! the header, in the `u32` that indexes the references of any other object:
+//! every slot below [`RAW_SLOTS_END`] is in reach. A copy asks for every slot
+//! before it allocates: a hook that panics then leaves nothing half counted.
 
 use core::any::Any;
 use core::ptr::NonNull;
@@ -43,6 +43,23 @@ const BYTES_LEN_OFFSET: usize = HEADER_SIZE + 4;
 const SLOTS_OFFSET: usize = HEADER_SIZE + 8;
 /// The size of a slot.
 const WORD: usize = 8;
+
+/// Where the reference slots of a raw body end at the latest: a walk cannot
+/// go on past a later one, and panics there.
+pub(crate) const RAW_SLOTS_END: usize = HEADER_SIZE + u32::MAX as usize * WORD;
+
+/// The offset from which a walk of a raw body looks for its next slot.
+#[inline]
+fn raw_from(at: u32) -> usize {
+    HEADER_SIZE + at as usize * WORD
+}
+
+/// The place of a walk that has come past the slot at `offset`.
+#[inline]
+fn raw_past(offset: usize) -> u32 {
+    u32::try_from((offset - HEADER_SIZE) / WORD + 1)
+        .expect("a reference slot of a raw body within reach of a walk")
+}
 
 /// The size of a body of `slots` references and `bytes` bytes with its
 /// header, or `None` past what a `u32` of either or one object
@@ -160,14 +177,14 @@ pub(crate) unsafe fn next_slot(
             })
         }
         BodyForm::Raw { next_ref, .. } => {
-            let from = (*at as usize * WORD).max(HEADER_SIZE);
+            let from = raw_from(*at);
             // SAFETY: as in `size`.
             let offset = unsafe { next_ref(obj, from) }?;
             assert!(
                 offset >= from && offset.is_multiple_of(WORD),
                 "a raw body answers the slot {offset} from {from}"
             );
-            *at = u32::try_from(offset / WORD + 1).expect("a body below 32 GiB");
+            *at = raw_past(offset);
             Some(offset)
         }
     }
@@ -217,5 +234,23 @@ pub(crate) unsafe fn next_child(
         if let Some(c) = NonNull::new(unsafe { ref_at(obj, offset) }) {
             return Ok(Some(c));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A walk begins after the header, comes past each slot to the word
+    /// behind it, and reaches the last one that 32 bits can count. One slot
+    /// further it stops with a panic and does not begin again.
+    #[test]
+    fn a_walk_of_a_raw_body_counts_words_after_the_header() {
+        assert_eq!(raw_from(0), HEADER_SIZE);
+        for at in [0, 1, 2, 1 << 20, u32::MAX - 2, u32::MAX - 1] {
+            assert_eq!(raw_past(raw_from(at)), at + 1);
+        }
+        assert_eq!(raw_from(u32::MAX), RAW_SLOTS_END);
+        assert!(panic::catch_unwind(|| raw_past(RAW_SLOTS_END)).is_err());
     }
 }

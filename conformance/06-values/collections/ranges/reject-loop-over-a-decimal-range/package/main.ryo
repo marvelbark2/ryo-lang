@@ -1,0 +1,5 @@
+fn steps() -> int {
+  var n = 0
+  for x in 0.5..2.5 { n += 1 }
+  n
+}

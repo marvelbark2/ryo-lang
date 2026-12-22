@@ -1,0 +1,16 @@
+type Walk { seen: [int], left: map<int, str> }
+
+fn grown() -> Walk {
+  var m = [20: "b", 10: "a"]
+  var seen: [int] = []
+  for k, name in m {
+    m[k + 1] = name
+    m[k - 100] = name
+    seen.push(k)
+  }
+  Walk(seen: seen, left: m)
+}
+
+test "two keys are visited and four are added" {
+  expect_eq(grown(), Walk(seen: [10, 20], left: [-90: "a", -80: "b", 10: "a", 11: "a", 20: "b", 21: "b"]))
+}

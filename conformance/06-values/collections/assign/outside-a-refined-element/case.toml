@@ -1,0 +1,8 @@
+# The elements are held to 1 to 6, so each value assigned to one is checked.
+kind = "accept"
+title = "assigning a number that a refined element cannot hold is a refinement fault"
+rules = ["R-7.4-4", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"inside the range" = "pass"
+"outside the range" = { fault = "refinement" }

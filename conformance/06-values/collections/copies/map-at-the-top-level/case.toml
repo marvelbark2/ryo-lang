@@ -1,0 +1,8 @@
+# The map belongs to the whole program; a function that wants another one
+# changes its own copy.
+kind = "accept"
+title = "a map bound at the top level stays the same through all changes to copies"
+rules = ["R-6.2-1", "R-6.2-2", "R-7.4-3"]
+
+[expect]
+tests = "pass"

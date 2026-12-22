@@ -1,0 +1,17 @@
+fn log_book() -> map<time, str> {
+  [
+    time.parse("2026-03-01T09:00:00.000001Z"): "e",
+    time.parse("1970-01-01T00:00:00Z"): "c",
+    time.parse("2026-03-01T09:00:00Z"): "d",
+    time.parse("0001-01-01T00:00:00Z"): "a",
+    time.parse("1969-12-31T23:59:59.999999Z"): "b",
+  ]
+}
+
+test "the order of the keys" {
+  expect_eq(log_book().values(), ["a", "b", "c", "d", "e"])
+}
+
+test "the same instant with an offset" {
+  expect_eq(log_book()[time.parse("2026-03-01T04:00:00-05:00")], "d")
+}

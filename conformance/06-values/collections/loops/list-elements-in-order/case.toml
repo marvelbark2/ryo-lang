@@ -1,0 +1,7 @@
+# One name takes each element once, from the first to the last.
+kind = "accept"
+title = "a loop over a list visits every element in its order"
+rules = ["R-7.7-T1-1", "R-7.7-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Each time an inner loop begins it takes the list as it is then, while the
+# outer loop keeps its own.
+kind = "accept"
+title = "two nested loops over one list each keep the list they began with"
+rules = ["R-7.7-1", "R-7.7-2"]
+
+[expect]
+tests = "pass"

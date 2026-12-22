@@ -1,0 +1,12 @@
+type Work { done: [int], left: [[int]] }
+
+fn next_row() -> Work {
+  var queue = [[1, 2, 3], [4], [5, 6]]
+  var done: [int] = []
+  for x in queue.remove_at(0) { done.push(x) }
+  Work(done: done, left: queue)
+}
+
+test "one row is taken" {
+  expect_eq(next_row(), Work(done: [1, 2, 3], left: [[4], [5, 6]]))
+}

@@ -1,0 +1,8 @@
+# The index takes a number off a list. Were it worked out for the reading
+# and again for the writing, two would go.
+kind = "accept"
+title = "an assignment with an operator evaluates its place once"
+rules = ["R-7.1-4", "R-7.4-2"]
+
+[expect]
+tests = "pass"

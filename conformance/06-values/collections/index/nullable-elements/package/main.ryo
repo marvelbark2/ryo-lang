@@ -1,0 +1,33 @@
+// null at every third place.
+fn gaps(n: int) -> [int?] {
+  var xs: [int?] = []
+  for i in 0..<n {
+    if i % 3 == 0 { xs.push(null) } else { xs.push(i) }
+  }
+  xs
+}
+
+test "around the first places" {
+  let xs = gaps(200)
+  expect_eq(xs[0], null)
+  expect_eq(xs[1], 1)
+}
+
+test "around 64 and 128" {
+  let xs = gaps(200)
+  expect_eq(xs[62], 62)
+  expect_eq(xs[63], null)
+  expect_eq(xs[64], 64)
+  expect_eq(xs[65], 65)
+  expect_eq(xs[66], null)
+  expect_eq(xs[127], 127)
+  expect_eq(xs[128], 128)
+  expect_eq(xs[129], null)
+}
+
+test "null is not zero" {
+  let xs: [int?] = [0, null, 0]
+  expect_eq(xs[0], 0)
+  expect_eq(xs[1], null)
+  expect_eq(xs[2], 0)
+}

@@ -1,0 +1,23 @@
+fn list_again(n: int) -> [int?] {
+  var xs: [int?] = []
+  for i in 0..<n { xs.push(null) }
+  xs.clear()
+  for i in 0..<3 { xs.push(i) }
+  xs
+}
+
+fn map_again(n: int) -> map<int, str> {
+  var m: map<int, str> = [:]
+  for i in 0..<n { m[i] = "old" }
+  m.clear()
+  m[2] = "new"
+  m
+}
+
+test "after two and after three hundred" {
+  for n in [2, 300] {
+    expect_eq(list_again(n), [0, 1, 2])
+    expect_eq(map_again(n), [2: "new"])
+    expect_eq(map_again(n)[1], null)
+  }
+}

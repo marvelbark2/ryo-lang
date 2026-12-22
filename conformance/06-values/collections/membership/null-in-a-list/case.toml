@@ -1,0 +1,7 @@
+# null is looked for like any element of a list whose elements may be null.
+kind = "accept"
+title = "in finds null in a list that holds it"
+rules = ["R-6.10-T1-18", "R-6.3-T1-13"]
+
+[expect]
+tests = "pass"

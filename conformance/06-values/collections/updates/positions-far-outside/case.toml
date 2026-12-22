@@ -1,0 +1,11 @@
+# A position at an end of int is as far outside as one just past the list,
+# and the sum of it and one is never worked out.
+kind = "accept"
+title = "insert and remove_at at the ends of int are index faults"
+rules = ["R-6.2-3", "R-26.2-P3", "R-9.3-T1-3"]
+
+[expect.tests]
+"insert at the greatest" = { fault = "index" }
+"insert at the least" = { fault = "index" }
+"remove at the greatest" = { fault = "index" }
+"remove at the least" = { fault = "index" }

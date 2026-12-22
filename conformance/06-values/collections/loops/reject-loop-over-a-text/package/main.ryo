@@ -1,0 +1,5 @@
+fn length(word: str) -> int {
+  var n = 0
+  for c in word { n += 1 }
+  n
+}

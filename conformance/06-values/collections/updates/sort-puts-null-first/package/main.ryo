@@ -1,0 +1,20 @@
+fn ordered(numbers: [int?]) -> [int?] {
+  var xs = numbers
+  xs.sort()
+  xs
+}
+
+test "a short list" {
+  expect_eq(ordered([3, null, -5, 0, null]), [null, null, -5, 0, 3])
+}
+
+test "a long list" {
+  var xs: [int?] = []
+  for i in 0..<150 {
+    if i % 3 == 0 { xs.push(null) } else { xs.push(i * 7 % 150) }
+  }
+  let result = ordered(xs)
+  expect_eq(result[49], null)
+  expect_eq(result[50], 1)
+  expect_eq(result[149], 149)
+}

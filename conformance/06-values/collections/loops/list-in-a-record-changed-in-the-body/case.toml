@@ -1,0 +1,8 @@
+# The loop goes over a field of the record, and the body updates that same
+# field.
+kind = "accept"
+title = "updating the field a loop goes over does not change the visit"
+rules = ["R-7.7-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

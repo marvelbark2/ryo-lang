@@ -1,0 +1,7 @@
+# Five hundred entries: at each step one is taken out and one is added.
+kind = "accept"
+title = "a large map that changes inside the loop over it is visited as it was"
+rules = ["R-7.7-2", "R-7.7-T1-2", "R-7.4-3"]
+
+[expect]
+tests = "pass"

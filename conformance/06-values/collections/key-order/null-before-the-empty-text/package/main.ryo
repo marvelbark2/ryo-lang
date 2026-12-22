@@ -1,0 +1,13 @@
+fn notes() -> map<str?, int> { ["a": 3, "": 2, null: 1] }
+
+fn answers() -> map<bool?, int> { [true: 3, null: 1, false: 2] }
+
+test "text" {
+  expect_eq(notes().keys(), [null, "", "a"])
+  expect_eq(notes().values(), [1, 2, 3])
+}
+
+test "bool" {
+  expect_eq(answers().keys(), [null, false, true])
+  expect_eq(answers().values(), [1, 2, 3])
+}

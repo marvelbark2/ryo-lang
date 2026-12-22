@@ -1,0 +1,18 @@
+type Walk { sum: int, left: map<int, int> }
+
+fn thinned() -> Walk {
+  var m: map<int, int> = [:]
+  for i in 0..<600 { m[i * 7 % 600] = i * 7 % 600 * 10 }
+  var sum = 0
+  for i in 0..<300 { sum += m.remove(i * 2) ?? -1000000 }
+  Walk(sum: sum, left: m)
+}
+
+test "the odd keys are left" {
+  let walk = thinned()
+  expect_eq(walk.sum, 897000)
+  expect_eq(walk.left.len(), 300)
+  for i, k in walk.left.keys() { expect_eq(k, i * 2 + 1) }
+  expect_eq(walk.left[301], 3010)
+  expect_eq(walk.left[300], null)
+}

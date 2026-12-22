@@ -1,0 +1,7 @@
+# Not even the ends of such a range lie in it, and asking is no fault.
+kind = "accept"
+title = "no int lies in a range that holds none"
+rules = ["R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

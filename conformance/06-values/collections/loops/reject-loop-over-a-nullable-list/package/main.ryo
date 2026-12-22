@@ -1,0 +1,5 @@
+fn size(xs: [int]?) -> int {
+  var n = 0
+  for x in xs { n += 1 }
+  n
+}

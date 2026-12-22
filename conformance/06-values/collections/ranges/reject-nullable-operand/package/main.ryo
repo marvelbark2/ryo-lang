@@ -1,0 +1,1 @@
+fn is_digit(n: int?) -> bool { n in 0..9 }

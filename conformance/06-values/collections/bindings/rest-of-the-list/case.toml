@@ -1,0 +1,9 @@
+# The rest may be empty, but each name before it needs an element.
+kind = "accept"
+title = "the last name of a list binding can take all remaining elements"
+rules = ["R-7.3-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"three left" = "pass"
+"none left" = "pass"
+"one element for two names" = { fault = "index" }

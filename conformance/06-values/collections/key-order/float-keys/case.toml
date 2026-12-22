@@ -1,0 +1,8 @@
+# Among negative numbers the greater magnitude comes first; the bits of a
+# float run the other way there.
+kind = "accept"
+title = "float keys are in numeric order from minus infinity to infinity"
+rules = ["R-5.3-2", "R-6.3-T1-3", "R-6.3-3"]
+
+[expect]
+tests = "pass"

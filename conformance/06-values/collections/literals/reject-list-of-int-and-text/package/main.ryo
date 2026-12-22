@@ -1,0 +1,4 @@
+fn size_of(n: int, name: str) -> int {
+  let xs = [n, name]
+  2
+}

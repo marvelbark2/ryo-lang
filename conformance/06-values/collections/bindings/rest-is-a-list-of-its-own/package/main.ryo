@@ -1,0 +1,13 @@
+type Lists { whole: [int?], rest: [int?] }
+
+fn split(whole: [int?]) -> Lists {
+  let [first, ...others] = whole
+  var rest = others
+  rest[0] = first
+  rest.push(null)
+  Lists(whole: whole, rest: rest)
+}
+
+test "both lists" {
+  expect_eq(split([1, null, 3]), Lists(whole: [1, null, 3], rest: [1, 3, null]))
+}

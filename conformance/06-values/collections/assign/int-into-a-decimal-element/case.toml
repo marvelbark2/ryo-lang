@@ -1,0 +1,8 @@
+# The value takes the type of the place: an int fits a decimal one, in a
+# list and in a map.
+kind = "accept"
+title = "an int assigned to a decimal element or entry becomes a decimal"
+rules = ["R-7.4-4", "R-5.11-T1-4"]
+
+[expect]
+tests = "pass"

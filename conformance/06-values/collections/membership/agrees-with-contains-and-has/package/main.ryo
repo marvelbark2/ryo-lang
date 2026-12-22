@@ -1,0 +1,15 @@
+test "even numbers below four hundred" {
+  var xs: [int] = []
+  var m: map<int, str> = [:]
+  for i in 0..<200 {
+    xs.push(i * 2)
+    m[i * 2] = "{i}"
+  }
+  for n in -1..401 {
+    let even = n % 2 == 0 && n < 400
+    expect_eq(n in xs, even)
+    expect_eq(xs.contains(n), even)
+    expect_eq(n in m, even)
+    expect_eq(m.has(n), even)
+  }
+}

@@ -1,0 +1,10 @@
+# A range that ends before it begins is a mistake; it gives neither no
+# elements nor the elements in reverse.
+kind = "accept"
+title = "a range that runs backwards is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"two dots" = { fault = "index" }
+"with an excluded end" = { fault = "index" }
+"down to one below zero" = { fault = "index" }

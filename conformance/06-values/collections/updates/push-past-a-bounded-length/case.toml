@@ -1,0 +1,9 @@
+# The list type allows three elements. The fourth push would give the
+# variable a value that its type does not hold.
+kind = "accept"
+title = "pushing past the greatest length a list type allows is a refinement fault"
+rules = ["R-6.2-3", "R-5.5-T1-6", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"up to the bound" = "pass"
+"one more" = { fault = "refinement" }

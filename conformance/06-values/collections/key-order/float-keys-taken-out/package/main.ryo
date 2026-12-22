@@ -1,0 +1,40 @@
+let nan = 0f / 0f
+
+let minus_zero = -1f * 0f
+
+fn readings() -> map<float, int> {
+  var m: map<float, int> = [nan: -1, 0f: 0]
+  var x = 0f
+  for i in 1..100 {
+    x += 0.5f
+    m[x] = i
+    m[-x] = -i
+  }
+  m
+}
+
+fn taken(key: float) -> int? {
+  var m = readings()
+  m.remove(key)
+}
+
+test "their places" {
+  let keys = readings().keys()
+  expect_eq(keys[0], -50f)
+  expect_eq(keys[100], 0f)
+  expect_eq(keys[200], 50f)
+  expect_eq(keys[201], nan)
+}
+
+test "found" {
+  expect_eq(readings().len(), 202)
+  expect_eq(readings()[nan], -1)
+  expect_eq(readings()[minus_zero], 0)
+  expect_eq(readings()[-50f], -100)
+}
+
+test "taken out" {
+  expect_eq(taken(nan), -1)
+  expect_eq(taken(minus_zero), 0)
+  expect_eq(readings().without(nan).without(minus_zero).len(), 200)
+}

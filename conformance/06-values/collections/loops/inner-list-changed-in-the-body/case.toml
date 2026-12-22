@@ -1,0 +1,8 @@
+# The rows the loop hands out are those of the grid as it was, also when the
+# body changes a row it has not reached.
+kind = "accept"
+title = "changing an inner list inside the loop over the outer one does not change the rows visited"
+rules = ["R-7.7-2", "R-7.4-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

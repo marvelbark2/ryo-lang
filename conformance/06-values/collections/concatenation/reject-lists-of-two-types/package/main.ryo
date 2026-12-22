@@ -1,0 +1,1 @@
+fn both(xs: [int], names: [str]) -> int { (xs + names).len() }

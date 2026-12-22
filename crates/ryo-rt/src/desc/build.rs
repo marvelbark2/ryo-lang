@@ -131,7 +131,9 @@ pub enum HooksRefused {
     /// This crate defines the body of its objects: a record, a list, a
     /// closure; or it has none: a scalar, a function type, an enum.
     NotOwned,
-    /// It is a handle, whose objects belong to [`crate::handle`].
+    /// It is a stream or an opaque type that is a handle, whose objects
+    /// belong to [`crate::handle`]. A map with a handle in its values is
+    /// neither, and takes the hooks of maps.
     Handle,
     /// A body of slots and bytes ([`OwnerHooks::slots`]) for a map, whose
     /// header counts its entries, or for a byte string.
@@ -267,13 +269,16 @@ fn check_hooks(kind: &Kind, repr: Repr, thing: Thing, h: &OwnerHooks) -> Result<
     if matches!(repr, Repr::Scalar(_)) {
         return Err(HooksRefused::NotOwned);
     }
-    if thing == Thing::Handle {
-        return Err(HooksRefused::Handle);
-    }
     let data = thing == Thing::Data;
     let (map, bytes) = match kind {
         Kind::Map { .. } => (true, false),
         Kind::Str | Kind::Bytes | Kind::Secret => (false, true),
+        // Asked by the type itself: a map with a handle in its values is of
+        // the thing `Handle` too (§6.1(1)), and its body is a map's.
+        Kind::Stream { .. }
+        | Kind::Opaque {
+            class: OpaqueClass::Handle,
+        } => return Err(HooksRefused::Handle),
         Kind::Json | Kind::Html | Kind::Query { .. } | Kind::Opaque { .. } => (false, false),
         _ => return Err(HooksRefused::NotOwned),
     };
@@ -406,10 +411,11 @@ impl DescBuilder {
     /// Gives descriptor `id`, a built-in one included, the hooks of the
     /// module that owns its objects' bodies, in place of any given before.
     /// [`DescBuilder::build`] checks that the type takes them: an owner body
-    /// that is no handle, or a byte string, for which they say how an object
-    /// with [`crate::layout::BYTES_FLAG`] set is released and copied. They
-    /// are code and no part of the table's data: a table read from an image
-    /// is given them again.
+    /// that is no handle object's ([`crate::handle::is_handle_desc`]), or a
+    /// byte string, for which they say how an object with
+    /// [`crate::layout::BYTES_FLAG`] set is released and copied. They are
+    /// code and no part of the table's data: a table read from an image is
+    /// given them again.
     pub fn set_hooks(&mut self, id: DescId, hooks: &'static OwnerHooks) -> Result<(), DescError> {
         self.entries
             .get_mut(id.index())

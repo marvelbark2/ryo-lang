@@ -1,0 +1,17 @@
+fn halves(start: int) -> [int] {
+  var queue = [start]
+  var seen: [int] = []
+  while !queue.is_empty() {
+    let n = queue.remove_at(0)
+    seen.push(n)
+    if n > 1 {
+      queue.push(n.div(2))
+      queue.push(n - n.div(2))
+    }
+  }
+  seen
+}
+
+test "until the queue is empty" {
+  expect_eq(halves(5), [5, 2, 3, 1, 1, 1, 2, 1, 1])
+}

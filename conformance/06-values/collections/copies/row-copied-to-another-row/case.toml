@@ -1,0 +1,8 @@
+# After the copy the two rows are equal but not one: a change to either is
+# not seen in the other.
+kind = "accept"
+title = "a row assigned to another row is a copy"
+rules = ["R-6.2-1", "R-7.4-2"]
+
+[expect]
+tests = "pass"

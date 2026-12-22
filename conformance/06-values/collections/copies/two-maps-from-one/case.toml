@@ -1,0 +1,8 @@
+# Sizes on both sides of the powers of two; one copy gets an entry, the
+# other loses one.
+kind = "accept"
+title = "two copies of one map change apart"
+rules = ["R-6.2-1", "R-7.4-3", "R-6.2-3"]
+
+[expect]
+tests = "pass"

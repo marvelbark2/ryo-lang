@@ -1,0 +1,19 @@
+fn closed(a: int, b: int) -> [int] { [1, 2, 3][a..b] }
+
+fn half_open(a: int, b: int) -> [int] { [1, 2, 3][a..<b] }
+
+test "up to an element" {
+  expect_eq(closed(-1, 1).len(), 3)
+}
+
+test "both ends below zero" {
+  expect_eq(closed(-2, -1).len(), 2)
+}
+
+test "up to the length" {
+  expect_eq(half_open(-3, 3).len(), 3)
+}
+
+test "empty" {
+  expect_eq(half_open(-1, -1).len(), 0)
+}

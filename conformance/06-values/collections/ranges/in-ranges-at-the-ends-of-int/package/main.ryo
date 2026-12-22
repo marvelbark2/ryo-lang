@@ -1,0 +1,17 @@
+let greatest = 9223372036854775807
+
+let least = -9223372036854775807 - 1
+
+test "the greatest" {
+  expect(greatest in 0..greatest)
+  expect(greatest in greatest..greatest)
+  expect(!(greatest in 0..<greatest))
+  expect(!(least in 0..greatest))
+}
+
+test "the least" {
+  expect(least in least..0)
+  expect(least in least..<greatest)
+  expect(!(least in least + 1..0))
+  expect(!(least in least..<least))
+}

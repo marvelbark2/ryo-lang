@@ -1,0 +1,1 @@
+fn both(a: map<str, int>, b: map<str, int>) -> map<str, int> { a + b }

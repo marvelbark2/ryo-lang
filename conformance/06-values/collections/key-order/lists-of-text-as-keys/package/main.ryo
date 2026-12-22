@@ -1,0 +1,14 @@
+fn paths() -> map<[str], int> {
+  [["ab"]: 5, ["a", "b"]: 3, ["a"]: 2, ["", "ab"]: 1, ["a", "b", ""]: 4, []: 0]
+}
+
+test "each is a key" {
+  expect_eq(paths().len(), 6)
+  expect_eq(paths()[["ab"]], 5)
+  expect_eq(paths()[["a", "b"]], 3)
+  expect_eq(paths()[["", "ab"]], 1)
+}
+
+test "the order of the keys" {
+  expect_eq(paths().values(), [0, 1, 2, 3, 4, 5])
+}

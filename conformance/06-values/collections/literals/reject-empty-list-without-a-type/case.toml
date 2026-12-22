@@ -1,0 +1,8 @@
+# No later use of the name is looked at. Two items refuse it; the one of the
+# lower-numbered section names it.
+kind = "reject"
+title = "a name bound to an empty list literal without a type is a compile error"
+rules = ["R-5.3-3", "R-5.10-4"]
+
+[expect]
+rejected_by = ["R-5.3-3"]

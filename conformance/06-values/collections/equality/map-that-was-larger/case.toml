@@ -1,0 +1,8 @@
+# One of the two maps had two hundred entries before; what it was does not
+# count.
+kind = "accept"
+title = "a map cut down to a few entries equals a map that never had more"
+rules = ["R-6.3-T1-11", "R-6.2-3"]
+
+[expect]
+tests = "pass"

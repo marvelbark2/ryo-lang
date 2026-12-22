@@ -1,0 +1,7 @@
+# Maps are put together with merged, whose name says that one side wins.
+kind = "reject"
+title = "adding two maps is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

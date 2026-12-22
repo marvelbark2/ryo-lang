@@ -1,0 +1,7 @@
+# A range is written where it is used and cannot be kept.
+kind = "reject"
+title = "a range bound to a name is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

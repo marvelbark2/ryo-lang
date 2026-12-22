@@ -1,0 +1,8 @@
+# Asking for a key that is not there is no fault, unlike an index outside a
+# list.
+kind = "accept"
+title = "an index into a map gives the value, or null for a key that is not there"
+rules = ["R-7.6-5"]
+
+[expect]
+tests = "pass"

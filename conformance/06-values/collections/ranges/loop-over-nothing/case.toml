@@ -1,0 +1,8 @@
+# No int lies in such a range, so the body never runs: a range does not
+# count down.
+kind = "accept"
+title = "a loop over a range that holds no int never runs its body"
+rules = ["R-7.7-T1-3", "R-7.7-1", "R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

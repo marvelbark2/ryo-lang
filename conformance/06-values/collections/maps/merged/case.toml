@@ -1,0 +1,7 @@
+# A key that both maps have gets the value of the argument.
+kind = "accept"
+title = "merged takes the value of the other map for a key in both"
+rules = ["R-26.2-T2-4"]
+
+[expect]
+tests = "pass"

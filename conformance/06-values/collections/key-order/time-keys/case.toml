@@ -1,0 +1,8 @@
+# Instants before 1970 come first, two instants a microsecond apart are two
+# keys, and an offset does not make another key.
+kind = "accept"
+title = "time keys are in the order of the instants"
+rules = ["R-5.3-2", "R-6.3-T1-6", "R-7.6-5"]
+
+[expect]
+tests = "pass"

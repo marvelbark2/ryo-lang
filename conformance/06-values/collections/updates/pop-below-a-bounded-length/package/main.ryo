@@ -1,0 +1,16 @@
+type Crew = [str](1..3)
+
+fn dismissed(n: int) -> int {
+  var names: Crew = ["ann", "bo"]
+  var gone: [str?] = []
+  for i in 1..n { gone.push(names.pop()) }
+  gone.len()
+}
+
+test "one is left" {
+  expect_eq(dismissed(1), 1)
+}
+
+test "none is left" {
+  expect_eq(dismissed(2), 2)
+}

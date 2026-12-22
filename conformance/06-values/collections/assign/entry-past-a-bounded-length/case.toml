@@ -1,0 +1,11 @@
+# Assigning an entry gives the variable a new map. One that replaces a value
+# has as many entries as before; one with a new key has too many for the
+# type.
+kind = "accept"
+title = "an entry more than a map type allows is a refinement fault"
+rules = ["R-7.4-2", "R-7.4-3", "R-5.5-T1-6", "R-5.5-T2-3", "R-9.3-T1-4"]
+issues = ["SFI-293"]
+
+[expect.tests]
+"a key that is there" = "pass"
+"a key more" = { fault = "refinement" }

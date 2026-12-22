@@ -1,0 +1,14 @@
+fn numbered(words: [str]) -> [str] {
+  var lines: [str] = []
+  for i, w in words { lines.push("{i}{w}") }
+  lines
+}
+
+test "indexes from zero" {
+  expect_eq(numbered(["c", "a", "b"]), ["0c", "1a", "2b"])
+}
+
+test "the index finds the element" {
+  let xs = [5, 5, 7]
+  for i, x in xs { expect_eq(xs[i], x) }
+}

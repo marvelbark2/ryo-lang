@@ -1,0 +1,6 @@
+fn phones() -> map<str, str?> { ["ann": "555", "bo": null] }
+
+test "present with null, and missing" {
+  expect("bo" in phones())
+  expect(!("cy" in phones()))
+}

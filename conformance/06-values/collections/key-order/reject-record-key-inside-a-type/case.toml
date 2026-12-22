@@ -1,0 +1,8 @@
+# The rule holds wherever a map type is written, here as the element of a
+# list in a field.
+kind = "reject"
+title = "a map with records as keys inside another type is a compile error"
+rules = ["R-5.3-2", "R-6.3-T1-12"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

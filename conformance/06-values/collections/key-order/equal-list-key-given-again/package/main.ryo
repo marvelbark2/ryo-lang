@@ -1,0 +1,32 @@
+let infinity = 1f / 0f
+let negative_zero = -1f * 0f
+
+fn one_over_the_key(m: map<[float], str>) -> float {
+  let [key] = m.keys()
+  let [zero] = key
+  1f / zero
+}
+
+fn assigned(first: float, then: float) -> map<[float], str> {
+  var m: map<[float], str> = [:]
+  m[[first]] = "old"
+  m[[then]] = "new"
+  m
+}
+
+fn two_maps(first: float, then: float) -> map<[float], str> {
+  let m: map<[float], str> = [[first]: "old"]
+  m.merged([[then]: "new"])
+}
+
+test "the entry assigned again" {
+  expect_eq(assigned(0f, negative_zero), [[0f]: "new"])
+  expect_eq(one_over_the_key(assigned(0f, negative_zero)), infinity)
+  expect_eq(one_over_the_key(assigned(negative_zero, 0f)), -infinity)
+}
+
+test "a map merged in" {
+  expect_eq(two_maps(0f, negative_zero), [[0f]: "new"])
+  expect_eq(one_over_the_key(two_maps(0f, negative_zero)), infinity)
+  expect_eq(one_over_the_key(two_maps(negative_zero, 0f)), -infinity)
+}

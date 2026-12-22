@@ -1,0 +1,31 @@
+type Ticket { serial: int, level: int }
+
+fn tickets() -> [Ticket] {
+  var xs: [Ticket] = []
+  for i in 0..<200 { xs.push(Ticket(serial: i, level: i * 7 % 4)) }
+  xs
+}
+
+fn ordered(dir: Sort) -> [Ticket] {
+  var xs = tickets()
+  xs.sort_by((t: Ticket) => t.level, dir)
+  xs
+}
+
+test "ascending" {
+  let xs = ordered(Sort.asc)
+  for i in 1..<200 {
+    let a = xs[i - 1]
+    let b = xs[i]
+    expect(a.level < b.level || (a.level == b.level && a.serial < b.serial))
+  }
+}
+
+test "descending" {
+  let xs = ordered(Sort.desc)
+  for i in 1..<200 {
+    let a = xs[i - 1]
+    let b = xs[i]
+    expect(a.level > b.level || (a.level == b.level && a.serial < b.serial))
+  }
+}

@@ -1,0 +1,8 @@
+# What is added is worked out before the list grows, so it is the list as it
+# was.
+kind = "accept"
+title = "a list can be extended with itself or a part of itself"
+rules = ["R-6.2-3", "R-26.2-P3", "R-6.2-1"]
+
+[expect]
+tests = "pass"

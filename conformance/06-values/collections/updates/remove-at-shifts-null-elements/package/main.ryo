@@ -1,0 +1,21 @@
+fn gap(i: int) -> int? {
+  if i % 3 == 0 { null } else { i }
+}
+
+fn gaps(n: int) -> [int?] {
+  var xs: [int?] = []
+  for i in 0..<n { xs.push(gap(i)) }
+  xs
+}
+
+test "at both ends and around the 64th and the 128th" {
+  let before = gaps(130)
+  for place in [0, 1, 62, 63, 64, 65, 127, 128, 129] {
+    var xs = before
+    let taken = xs.remove_at(place)
+    expect_eq(taken, gap(place))
+    expect_eq(xs.len(), 129)
+    expect_eq(xs.take(place), before.take(place))
+    expect_eq(xs.skip(place), before.skip(place + 1))
+  }
+}

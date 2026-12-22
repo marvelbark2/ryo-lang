@@ -1,0 +1,11 @@
+fn added(x: int, start: [int] = []) -> [int] {
+  var xs = start
+  xs.push(x)
+  xs
+}
+
+test "three calls" {
+  expect_eq(added(1), [1])
+  expect_eq(added(2), [2])
+  expect_eq(added(3, start: [0]), [0, 3])
+}

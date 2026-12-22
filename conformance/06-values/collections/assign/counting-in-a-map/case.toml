@@ -1,0 +1,7 @@
+# Each text is looked up, given a start where it is new, and written back.
+kind = "accept"
+title = "counting with a map adds an entry the first time and replaces it after that"
+rules = ["R-7.4-3", "R-26.2-T2-3", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

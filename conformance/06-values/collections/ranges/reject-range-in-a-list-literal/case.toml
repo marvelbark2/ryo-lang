@@ -1,0 +1,7 @@
+# In some languages this is the list of the numbers 1, 2 and 3.
+kind = "reject"
+title = "a range between the brackets of a list literal is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

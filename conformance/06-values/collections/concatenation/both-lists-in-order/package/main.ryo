@@ -1,0 +1,12 @@
+fn both(xs: [int], ys: [int]) -> [int] { xs + ys }
+
+test "two lists" {
+  expect_eq(both([3, 1], [2, 1]), [3, 1, 2, 1])
+  expect_eq(both([2, 1], [3, 1]), [2, 1, 3, 1])
+}
+
+test "an empty list" {
+  expect_eq(both([], [1, 2]), [1, 2])
+  expect_eq(both([1, 2], []), [1, 2])
+  expect_eq(both([], []), [])
+}

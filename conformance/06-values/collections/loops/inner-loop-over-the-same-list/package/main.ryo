@@ -1,0 +1,19 @@
+type Walk { outer: [int], inner: int, left: [int] }
+
+fn nested() -> Walk {
+  var xs = [1, 2]
+  var outer: [int] = []
+  var inner = 0
+  for a in xs {
+    outer.push(a)
+    for b in xs {
+      xs.push(b + 10)
+      inner += 1
+    }
+  }
+  Walk(outer: outer, inner: inner, left: xs)
+}
+
+test "two and four inner steps" {
+  expect_eq(nested(), Walk(outer: [1, 2], inner: 6, left: [1, 2, 11, 12, 11, 12, 21, 22]))
+}

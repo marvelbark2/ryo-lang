@@ -1,0 +1,18 @@
+fn by_remainder(xs: [int], n: int) -> map<int, [int]> {
+  var groups: map<int, [int]> = [:]
+  for x in xs {
+    let k = x % n
+    groups[k] = groups.get(k, []) + [x]
+  }
+  groups
+}
+
+test "a small list" {
+  expect_eq(by_remainder([5, 3, 8, 6], 3), [0: [3, 6], 2: [5, 8]])
+}
+
+test "against group_by" {
+  var xs: [int] = []
+  for i in 0..<200 { xs.push(i * 37 % 200) }
+  expect_eq(by_remainder(xs, 7), xs.group_by((x: int) => x % 7))
+}

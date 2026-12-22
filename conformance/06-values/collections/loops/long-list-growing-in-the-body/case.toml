@@ -1,0 +1,8 @@
+# Three hundred elements, each of which adds one: the list has to be given
+# more room several times while the loop runs.
+kind = "accept"
+title = "a list that doubles inside the loop over it is visited as it was"
+rules = ["R-7.7-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

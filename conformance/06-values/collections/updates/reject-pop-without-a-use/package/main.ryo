@@ -1,0 +1,5 @@
+fn shortened() -> [int] {
+  var xs = [1, 2]
+  xs.pop()
+  xs
+}

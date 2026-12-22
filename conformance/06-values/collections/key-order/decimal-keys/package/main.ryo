@@ -1,0 +1,17 @@
+fn readings() -> map<decimal, str> {
+  [
+    10.0: "h", 9.99: "g", -0.5: "c", 100.0: "i", -10.25: "a", 0.0: "e2",
+    0.000000000000000001: "e3", 2.5: "f", -0.000000000000000001: "e1", -9.9: "b",
+  ]
+}
+
+test "the order of the keys" {
+  expect_eq(readings().keys(), [
+    -10.25, -9.9, -0.5, -0.000000000000000001, 0.0,
+    0.000000000000000001, 2.5, 9.99, 10.0, 100.0,
+  ])
+}
+
+test "each value goes with its key" {
+  expect_eq(readings().values(), ["a", "b", "c", "e1", "e2", "e3", "f", "g", "h", "i"])
+}

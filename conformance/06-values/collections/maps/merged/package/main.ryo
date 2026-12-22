@@ -1,0 +1,20 @@
+fn multiples(step: int, n: int) -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<n { m[i * step] = step }
+  m
+}
+
+test "small maps" {
+  expect_eq(["a": 1, "b": 2].merged(["b": 20, "c": 30]), ["a": 1, "b": 20, "c": 30])
+  expect_eq(["b": 20, "c": 30].merged(["a": 1, "b": 2]), ["a": 1, "b": 2, "c": 30])
+}
+
+test "with an empty map" {
+  expect_eq(["a": 1].merged([:]), ["a": 1])
+}
+
+test "three hundred and two hundred entries" {
+  let m = multiples(2, 300).merged(multiples(3, 200))
+  expect_eq(m.len(), 400)
+  for k, step in m { expect_eq(step, if k % 3 == 0 { 3 } else { 2 }) }
+}

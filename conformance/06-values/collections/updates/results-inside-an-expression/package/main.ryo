@@ -1,0 +1,20 @@
+type Walk { value: int, left: [int] }
+
+fn difference(numbers: [int]) -> Walk {
+  var xs = numbers
+  let value = xs.remove_at(0) * 100 - xs.remove_at(0) * 10 - xs.len()
+  Walk(value: value, left: xs)
+}
+
+fn in_a_list(numbers: [int]) -> [int?] {
+  var xs = numbers
+  [xs.pop(), xs.remove_at(0), xs.len()]
+}
+
+test "an arithmetic expression" {
+  expect_eq(difference([5, 3, 8]), Walk(value: 469, left: [8]))
+}
+
+test "a list literal" {
+  expect_eq(in_a_list([1, 2, 3, 4]), [4, 1, 2])
+}

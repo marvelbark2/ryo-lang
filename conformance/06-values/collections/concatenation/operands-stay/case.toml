@@ -1,0 +1,8 @@
+# Neither list changes, also where the left one was pushed to and may have
+# room left.
+kind = "accept"
+title = "adding two lists changes neither of them"
+rules = ["R-6.10-T1-6", "R-6.2-1"]
+
+[expect]
+tests = "pass"

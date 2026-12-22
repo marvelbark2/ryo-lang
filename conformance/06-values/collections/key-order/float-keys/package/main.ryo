@@ -1,0 +1,12 @@
+let infinity = 1f / 0f
+
+fn readings() -> map<float, str> {
+  [
+    1f: "one", -1f: "minus one", 0f: "zero", infinity: "infinity", -2.5f: "minus two and a half",
+    1e-300f: "tiny", -infinity: "minus infinity", 1e300f: "huge", -1e-300f: "minus tiny",
+  ]
+}
+
+test "the order of the keys" {
+  expect_eq(readings().keys(), [-infinity, -2.5f, -1f, -1e-300f, 0f, 1e-300f, 1f, 1e300f, infinity])
+}

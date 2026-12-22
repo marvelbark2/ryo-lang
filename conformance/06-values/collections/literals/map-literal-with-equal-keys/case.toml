@@ -1,0 +1,9 @@
+# The two keys are equal only at run time. That the later entry stays is the
+# interim reading of SFI-121.
+kind = "accept"
+title = "of two entries with equal keys in one literal the later stays"
+rules = ["R-5.3-2"]
+issues = ["SFI-121"]
+
+[expect]
+tests = "pass"

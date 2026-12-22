@@ -1,0 +1,8 @@
+# All rows start as copies of one list; in some languages they would then be
+# one row.
+kind = "accept"
+title = "a grid filled with one row has rows that change alone"
+rules = ["R-6.2-1", "R-7.4-2"]
+
+[expect]
+tests = "pass"

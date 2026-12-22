@@ -1,0 +1,13 @@
+fn seats(taken: int, free: int?) -> [int?] {
+  var xs = [taken, free, taken]
+  xs.push(null)
+  xs
+}
+
+test "with a null" {
+  expect_eq(seats(1, null), [1, null, 1, null])
+}
+
+test "with a number" {
+  expect_eq(seats(1, 2), [1, 2, 1, null])
+}

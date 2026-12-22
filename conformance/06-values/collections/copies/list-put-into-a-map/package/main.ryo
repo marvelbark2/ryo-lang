@@ -1,0 +1,16 @@
+type Walk { groups: map<str, [int]>, first: [int] }
+
+fn stored() -> Walk {
+  var xs = [1]
+  var groups: map<str, [int]> = [:]
+  groups["a"] = xs
+  xs.push(2)
+  groups["b"] = xs
+  var first = groups.get("a", [])
+  first.push(3)
+  Walk(groups: groups, first: first)
+}
+
+test "each entry keeps its own" {
+  expect_eq(stored(), Walk(groups: ["a": [1], "b": [1, 2]], first: [1, 3]))
+}

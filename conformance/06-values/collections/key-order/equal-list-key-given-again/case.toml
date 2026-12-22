@@ -1,0 +1,11 @@
+# A list with one zero and a list with the other are the same key. Dividing
+# by the zero of the key that is read back shows which of the two lists the
+# map holds. That a zero inside a list keeps its sign is the interim reading
+# of SFI-122, and that the earlier key stays is that of SFI-289.
+kind = "accept"
+title = "an entry keeps its list key when an equal one brings a new value"
+rules = ["R-6.3-6", "R-6.3-T1-3", "R-6.3-T1-10", "R-7.4-3"]
+issues = ["SFI-122", "SFI-289"]
+
+[expect]
+tests = "pass"

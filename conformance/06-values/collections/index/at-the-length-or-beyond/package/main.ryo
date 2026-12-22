@@ -1,0 +1,25 @@
+fn element(xs: [int], i: int) -> int { xs[i] }
+
+test "one before the length" {
+  expect_eq(element([5, 6, 7], 2), 7)
+}
+
+test "the length" {
+  expect_eq(element([5, 6, 7], 3), 0)
+}
+
+test "the first index of an empty list" {
+  expect_eq(element([], 0), 0)
+}
+
+test "far beyond" {
+  expect_eq(element([5, 6, 7], 1000000), 0)
+}
+
+test "an eighth of the way to two to the power of 64" {
+  expect_eq(element([5, 6, 7], 2305843009213693952), 0)
+}
+
+test "the greatest int" {
+  expect_eq(element([5, 6, 7], 9223372036854775807), 0)
+}

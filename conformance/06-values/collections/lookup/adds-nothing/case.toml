@@ -1,0 +1,7 @@
+# Some languages make an entry when one is asked for.
+kind = "accept"
+title = "reading a key that is not there leaves the map as it was"
+rules = ["R-7.6-5", "R-6.2-1"]
+
+[expect]
+tests = "pass"

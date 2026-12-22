@@ -1,0 +1,19 @@
+fn list_with(n: int) -> [decimal] {
+  var xs = [0.5, 1.5]
+  xs[0] = n
+  xs
+}
+
+fn map_with(n: int) -> map<str, decimal> {
+  var m = ["a": 0.5]
+  m["b"] = n
+  m
+}
+
+test "a list" {
+  expect_eq(list_with(3), [3.0, 1.5])
+}
+
+test "a map" {
+  expect_eq(map_with(3), ["a": 0.5, "b": 3.0])
+}

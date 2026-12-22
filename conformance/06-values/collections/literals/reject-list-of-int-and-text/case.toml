@@ -1,0 +1,7 @@
+# A number and a text have no type in common.
+kind = "reject"
+title = "a list literal of an int and a text is a compile error"
+rules = ["R-5.3-1", "R-5.11-T2-8"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

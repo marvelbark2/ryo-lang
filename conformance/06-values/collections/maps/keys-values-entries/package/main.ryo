@@ -1,0 +1,14 @@
+test "a hundred entries" {
+  var m: map<int, str> = [:]
+  for i in 0..<100 { m[i * 37 % 100 - 50] = "{i}" }
+  let keys = m.keys()
+  let values = m.values()
+  let entries = m.entries()
+  expect_eq([keys.len(), values.len(), entries.len()], [100, 100, 100])
+  for i in 0..<100 {
+    expect_eq(keys[i], i - 50)
+    expect_eq(entries[i].key, keys[i])
+    expect_eq(entries[i].value, values[i])
+    expect_eq(m[keys[i]], values[i])
+  }
+}

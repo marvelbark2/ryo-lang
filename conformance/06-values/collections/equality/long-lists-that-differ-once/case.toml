@@ -1,0 +1,8 @@
+# A thousand elements; the difference is at the start, in the middle, at the
+# end, or in the length.
+kind = "accept"
+title = "two long lists are unequal if they differ at one place"
+rules = ["R-6.3-T1-10"]
+
+[expect]
+tests = "pass"

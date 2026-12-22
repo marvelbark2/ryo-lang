@@ -1,0 +1,8 @@
+# Between two decimals there is no next one, so a loop takes a range of ints
+# only. Two items refuse it; the one of the lower-numbered section names it.
+kind = "reject"
+title = "a loop over a range of decimals is a compile error"
+rules = ["R-6.10-P1", "R-7.7-T1-3"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

@@ -1,0 +1,7 @@
+# A number is no sequence; a range up to it is.
+kind = "reject"
+title = "a loop over an int is a compile error"
+rules = ["R-7.7-1"]
+
+[expect]
+rejected_by = ["R-7.7-1"]

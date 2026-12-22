@@ -1,0 +1,8 @@
+# The positions of the second range count from the start of the first.
+kind = "accept"
+title = "a range applied to a sub-list counts from the start of that sub-list"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"a part of a part" = "pass"
+"past the part but inside the whole" = { fault = "index" }

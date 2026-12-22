@@ -1,0 +1,8 @@
+# A range may be empty at any position up to the length. With two dots its
+# upper end is then one below the lower one.
+kind = "accept"
+title = "an empty range inside a list gives an empty list"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# Nulls move by one place with their neighbours, also across the 64th and
+# the 128th.
+kind = "accept"
+title = "inserting into a list of nullable elements moves the nulls behind it"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-1"]
+
+[expect]
+tests = "pass"

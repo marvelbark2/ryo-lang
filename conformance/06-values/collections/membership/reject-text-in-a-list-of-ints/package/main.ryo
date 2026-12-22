@@ -1,0 +1,1 @@
+fn listed(name: str, ids: [int]) -> bool { name in ids }

@@ -1,0 +1,8 @@
+# The first difference decides, wherever it is; without one the shorter list
+# is the lesser.
+kind = "accept"
+title = "two long lists are ordered by the first place at which they differ"
+rules = ["R-6.3-T1-10"]
+
+[expect]
+tests = "pass"

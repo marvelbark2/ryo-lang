@@ -1,0 +1,18 @@
+enum Month { jan, feb, mar, apr, may, jun, jul, aug, sep, oct, nov, dec }
+
+fn by_name() -> [Month] {
+  [
+    Month.apr, Month.aug, Month.dec, Month.feb, Month.jan, Month.jul,
+    Month.jun, Month.mar, Month.may, Month.nov, Month.oct, Month.sep,
+  ]
+}
+
+test "added in the order of the names" {
+  var days: map<Month, int> = [:]
+  for i, m in by_name() { days[m] = i }
+  expect_eq(days.keys(), [
+    Month.jan, Month.feb, Month.mar, Month.apr, Month.may, Month.jun,
+    Month.jul, Month.aug, Month.sep, Month.oct, Month.nov, Month.dec,
+  ])
+  expect_eq(days.values(), [4, 3, 7, 0, 8, 6, 5, 1, 11, 10, 9, 2])
+}

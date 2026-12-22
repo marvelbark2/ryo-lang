@@ -1,0 +1,8 @@
+# With += the list on the right is read before the variable gets its new
+# value.
+kind = "accept"
+title = "a list variable can be added to itself"
+rules = ["R-6.10-T1-6", "R-7.1-4"]
+
+[expect]
+tests = "pass"

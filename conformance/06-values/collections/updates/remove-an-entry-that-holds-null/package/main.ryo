@@ -1,0 +1,14 @@
+type Walk { first: str?, again: str?, left: map<str, str?> }
+
+fn cleaned() -> Walk {
+  var m: map<str, str?> = ["ann": "555", "bo": null]
+  let first = m.remove("bo")
+  let again = m.remove("bo")
+  Walk(first: first, again: again, left: m)
+}
+
+test "null twice, and one entry left" {
+  expect_eq(cleaned().first, null)
+  expect_eq(cleaned().again, null)
+  expect_eq(cleaned().left.keys(), ["ann"])
+}

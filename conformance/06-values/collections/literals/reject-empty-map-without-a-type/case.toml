@@ -1,0 +1,7 @@
+# As for the empty list, and by the same item.
+kind = "reject"
+title = "a name bound to an empty map literal without a type is a compile error"
+rules = ["R-5.3-3", "R-5.10-4"]
+
+[expect]
+rejected_by = ["R-5.3-3"]

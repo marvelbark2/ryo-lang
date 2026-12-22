@@ -1,0 +1,4 @@
+fn zeros(xs: [int]) -> int {
+  for x in xs { x = 0 }
+  xs.len()
+}

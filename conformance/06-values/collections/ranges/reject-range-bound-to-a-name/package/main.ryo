@@ -1,0 +1,4 @@
+fn days() -> int {
+  let week = 1..7
+  7
+}

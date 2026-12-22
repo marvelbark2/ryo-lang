@@ -1,0 +1,12 @@
+fn around(xs: [int], i: int) -> [int] { xs[i - 1..i + 1] }
+
+fn without_ends(xs: [int]) -> [int] { xs[1..<xs.len() - 1] }
+
+test "the neighbours of an element" {
+  expect_eq(around([1, 2, 3, 4, 5], 2), [2, 3, 4])
+}
+
+test "all but the first and the last" {
+  expect_eq(without_ends([1, 2, 3, 4, 5]), [2, 3, 4])
+  expect_eq(without_ends([1, 2]), [])
+}

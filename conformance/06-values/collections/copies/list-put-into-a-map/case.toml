@@ -1,0 +1,8 @@
+# The entry takes the list as it is at the assignment; what comes out later
+# is a value of its own too.
+kind = "accept"
+title = "a list stored in a map is no longer tied to its variable"
+rules = ["R-6.2-1", "R-7.4-3"]
+
+[expect]
+tests = "pass"

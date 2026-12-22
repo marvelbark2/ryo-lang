@@ -1,0 +1,8 @@
+# What is pushed onto the front part of a list must not land on the element
+# that follows it in the whole.
+kind = "accept"
+title = "pushing onto a sub-list leaves the list it was taken from alone"
+rules = ["R-7.6-4", "R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,22 @@
+type Pair { base: [int], left: [int], right: [int] }
+
+fn grown(n: int) -> Pair {
+  var base: [int] = []
+  for i in 0..<n { base.push(i) }
+  var left = base
+  var right = base
+  left.push(-1)
+  right.push(-2)
+  Pair(base: base, left: left, right: right)
+}
+
+test "lengths from none to forty" {
+  for n in 0..40 {
+    let p = grown(n)
+    expect_eq(p.base.len(), n)
+    expect_eq(p.left[n], -1)
+    expect_eq(p.right[n], -2)
+    expect_eq(p.left.take(n), p.base)
+    expect_eq(p.right.take(n), p.base)
+  }
+}

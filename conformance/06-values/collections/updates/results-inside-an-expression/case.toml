@@ -1,0 +1,8 @@
+# Each call takes the element that is first at that moment, and the calls
+# run from left to right.
+kind = "accept"
+title = "updating calls inside one expression act one after the other"
+rules = ["R-7.1-1", "R-6.2-3", "R-26.2-P3"]
+
+[expect]
+tests = "pass"

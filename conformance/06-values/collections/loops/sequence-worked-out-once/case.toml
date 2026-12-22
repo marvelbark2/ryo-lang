@@ -1,0 +1,8 @@
+# The sequence takes the first row out of the queue. If it were worked out
+# for each item, more rows would go.
+kind = "accept"
+title = "the sequence of a loop is evaluated once"
+rules = ["R-7.7-1", "R-7.1-5"]
+
+[expect]
+tests = "pass"

@@ -123,6 +123,7 @@ use core::fmt;
 
 pub use copy::copy_out;
 pub(crate) use release::release_raw;
+pub(crate) use unique::stable_order;
 pub use unique::{Unique, UniqueMut};
 
 use crate::abi::{Fault, FaultKind, NativeCx, Owned, WriteError};

@@ -1,0 +1,25 @@
+type Box { rows: [[int]] }
+
+fn box() -> Box { Box(rows: [[1, 2], [3, 4, 5]]) }
+
+fn numbers() -> [int] { [10, 20, 30] }
+
+test "a call" {
+  expect_eq(numbers()[1], 20)
+}
+
+test "a field and an element" {
+  expect_eq(box().rows[1][2], 5)
+}
+
+test "a sub-list" {
+  expect_eq(numbers()[1..2][1], 30)
+}
+
+test "a literal" {
+  expect_eq([7, 8, 9][2], 9)
+}
+
+test "a sum in parentheses" {
+  expect_eq((numbers() + [40])[3], 40)
+}

@@ -1,0 +1,3 @@
+fn cleaned(m: map<str, int>) -> int? {
+  m.remove("a")
+}

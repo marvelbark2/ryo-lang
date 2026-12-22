@@ -1,0 +1,8 @@
+# Each call faults and the fault is caught where the variable lives, so what
+# it holds afterwards can be read.
+kind = "accept"
+title = "an updating call that faults leaves its list as it was"
+rules = ["R-6.2-3", "R-26.2-P3", "R-9.3-T1-3", "R-9.3-T1-4", "R-9.4-2"]
+
+[expect]
+tests = "pass"

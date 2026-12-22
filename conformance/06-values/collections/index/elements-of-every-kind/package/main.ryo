@@ -1,0 +1,45 @@
+type Item { name: str, price: decimal, sold: bool }
+
+enum Mark { none, note(text: str) }
+
+test "bools" {
+  let xs = [true, false, false, true, true]
+  expect_eq([xs[4], xs[3], xs[2], xs[1], xs[0]], [true, true, false, false, true])
+}
+
+test "decimals" {
+  let xs = [1.5, -170000000000000000000.25, 0.000000000000000001]
+  expect_eq(xs[0], 1.5)
+  expect_eq(xs[1], -170000000000000000000.25)
+  expect_eq(xs[2], 0.000000000000000001)
+}
+
+test "floats" {
+  let xs = [1.5f, -2.25f, 1e300f]
+  expect_eq(xs[2], 1e300f)
+  expect_eq(xs[1], -2.25f)
+}
+
+test "texts" {
+  let xs = ["", "a text that is longer than any number", "z"]
+  expect_eq(xs[1], "a text that is longer than any number")
+  expect_eq(xs[2], "z")
+  expect_eq(xs[0], "")
+}
+
+test "records" {
+  let xs = [Item(name: "a", price: 1.0, sold: false), Item(name: "b", price: 2.5, sold: true)]
+  expect_eq(xs[1], Item(name: "b", price: 2.5, sold: true))
+  expect_eq(xs[0].name, "a")
+}
+
+test "cases with and without fields" {
+  let xs = [Mark.note(text: "x"), Mark.none, Mark.note(text: "y")]
+  expect_eq(xs[2], Mark.note(text: "y"))
+  expect_eq(xs[1], Mark.none)
+}
+
+test "lists and maps" {
+  let xs = [["a": [1, 2]], ["b": [3]]]
+  expect_eq(xs[1]["b"], [3])
+}

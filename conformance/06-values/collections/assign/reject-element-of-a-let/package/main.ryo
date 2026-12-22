@@ -1,0 +1,5 @@
+fn changed() -> [int] {
+  let xs = [1, 2]
+  xs[0] = 5
+  xs
+}

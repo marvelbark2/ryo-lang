@@ -1,0 +1,8 @@
+# Both begin with the same elements, and each then gets a different next
+# one. If they shared their room the second push would overwrite the first.
+kind = "accept"
+title = "two copies of one list grow apart"
+rules = ["R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

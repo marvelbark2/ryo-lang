@@ -1,0 +1,8 @@
+# Room left over from a longer list, or from being the middle of one, is no
+# part of the value.
+kind = "accept"
+title = "lists with the same elements are equal whatever they were before"
+rules = ["R-6.3-T1-10", "R-6.2-3", "R-7.6-4"]
+
+[expect]
+tests = "pass"

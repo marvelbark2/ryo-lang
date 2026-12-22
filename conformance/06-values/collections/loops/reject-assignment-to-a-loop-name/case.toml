@@ -1,0 +1,8 @@
+# The name a loop binds is no variable. Two items refuse it; the one of the
+# lower-numbered section names it.
+kind = "reject"
+title = "assigning the name that a loop binds is a compile error"
+rules = ["R-7.4-1", "R-7.7-6"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

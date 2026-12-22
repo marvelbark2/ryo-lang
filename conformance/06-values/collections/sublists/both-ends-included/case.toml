@@ -1,0 +1,7 @@
+# The element at the upper end belongs to a range with two dots.
+kind = "accept"
+title = "a range with two dots takes the elements at both its ends"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

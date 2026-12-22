@@ -1,0 +1,8 @@
+# The body overwrites the element that comes next; the loop still gives what
+# was there when it began.
+kind = "accept"
+title = "assigning elements of the list inside the loop does not change what it visits"
+rules = ["R-7.7-2", "R-7.4-2"]
+
+[expect]
+tests = "pass"

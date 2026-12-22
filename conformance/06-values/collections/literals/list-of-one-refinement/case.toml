@@ -1,0 +1,9 @@
+# Where every element has the same refined type the list has it too, so what
+# is pushed is checked.
+kind = "accept"
+title = "elements of one refined type make a list of that type"
+rules = ["R-5.3-1", "R-5.11-T2-5", "R-5.5-T2-3", "R-9.3-T1-4"]
+
+[expect.tests]
+"a number inside the range" = "pass"
+"a number outside the range" = { fault = "refinement" }

@@ -1,0 +1,31 @@
+let greatest = 9223372036854775807
+
+let least = -9223372036854775807 - 1
+
+fn closed(a: int, b: int) -> [int] { [1, 2, 3][a..b] }
+
+fn half_open(a: int, b: int) -> [int] { [1, 2, 3][a..<b] }
+
+test "two dots to the greatest" {
+  expect_eq(closed(0, greatest).len(), 0)
+}
+
+test "to the greatest, left out" {
+  expect_eq(half_open(0, greatest).len(), 0)
+}
+
+test "both ends the greatest" {
+  expect_eq(closed(greatest, greatest).len(), 0)
+}
+
+test "from the least" {
+  expect_eq(closed(least, 1).len(), 0)
+}
+
+test "to the least" {
+  expect_eq(closed(0, least).len(), 0)
+}
+
+test "from the least to the greatest" {
+  expect_eq(half_open(least, greatest).len(), 0)
+}

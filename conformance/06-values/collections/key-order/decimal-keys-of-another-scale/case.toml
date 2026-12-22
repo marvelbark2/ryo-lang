@@ -1,0 +1,8 @@
+# Trailing zeros are no part of a number, so the second spelling reaches the
+# entry of the first.
+kind = "accept"
+title = "one decimal written with more places is the same key"
+rules = ["R-5.3-2", "R-6.3-T1-2", "R-7.4-3", "R-7.6-5"]
+
+[expect]
+tests = "pass"

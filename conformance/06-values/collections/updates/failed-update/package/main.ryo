@@ -1,0 +1,23 @@
+type Face = int(1..6)
+
+fn after_insert() -> [int] {
+  var xs = [1, 2, 3]
+  xs.insert(5, 9) catch { Fault => {} }
+  xs.push(4)
+  xs
+}
+
+fn after_push(n: int) -> [Face] {
+  var dice: [Face] = [1, 2]
+  dice.push(n) catch { Fault => {} }
+  dice.push(6)
+  dice
+}
+
+test "insert outside the list" {
+  expect_eq(after_insert(), [1, 2, 3, 4])
+}
+
+test "push of a value the elements cannot have" {
+  expect_eq(after_push(7), [1, 2, 6])
+}

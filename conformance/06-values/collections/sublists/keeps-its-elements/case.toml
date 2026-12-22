@@ -1,0 +1,8 @@
+# A sub-list is a value of its own: assigning to, adding to and emptying the
+# variable it came from does not reach it.
+kind = "accept"
+title = "a sub-list does not follow the variable it was taken from"
+rules = ["R-7.6-4", "R-6.2-1"]
+
+[expect]
+tests = "pass"

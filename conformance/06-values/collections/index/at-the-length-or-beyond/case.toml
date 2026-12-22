@@ -1,0 +1,13 @@
+# There is no element at the length itself, nor at a position so great that
+# a multiple of it is no int.
+kind = "accept"
+title = "an index at the length or beyond it is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"one before the length" = "pass"
+"the length" = { fault = "index" }
+"the first index of an empty list" = { fault = "index" }
+"far beyond" = { fault = "index" }
+"an eighth of the way to two to the power of 64" = { fault = "index" }
+"the greatest int" = { fault = "index" }

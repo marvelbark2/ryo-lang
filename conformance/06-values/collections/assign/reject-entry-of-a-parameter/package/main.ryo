@@ -1,0 +1,4 @@
+fn stocked(m: map<str, int>) -> map<str, int> {
+  m["tea"] = 5
+  m
+}

@@ -1,0 +1,20 @@
+fn doubled(numbers: [int]) -> [int] {
+  var xs = numbers
+  xs.extend(xs)
+  xs
+}
+
+fn with_its_tail(numbers: [int]) -> [int] {
+  var xs = numbers
+  xs.extend(xs[1..<xs.len()])
+  xs
+}
+
+test "itself" {
+  expect_eq(doubled([1, 2, 3]), [1, 2, 3, 1, 2, 3])
+  expect_eq(doubled([]), [])
+}
+
+test "all but the first" {
+  expect_eq(with_its_tail([1, 2, 3]), [1, 2, 3, 2, 3])
+}

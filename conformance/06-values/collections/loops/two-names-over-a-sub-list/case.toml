@@ -1,0 +1,8 @@
+# The index is the place in the list the loop goes over, not in the one it
+# was cut from.
+kind = "accept"
+title = "the index of a loop over a sub-list begins at zero"
+rules = ["R-7.7-T1-1", "R-7.6-4"]
+
+[expect]
+tests = "pass"

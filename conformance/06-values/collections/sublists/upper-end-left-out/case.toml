@@ -1,0 +1,8 @@
+# With a < behind the dots the range stops before the element at its upper
+# end.
+kind = "accept"
+title = "a range with an excluded end stops before it"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

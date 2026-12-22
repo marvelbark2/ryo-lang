@@ -1,0 +1,7 @@
+# Every third number is a key; the numbers between them are not.
+kind = "accept"
+title = "a large map finds each of its keys and none beside them"
+rules = ["R-7.6-5", "R-5.3-2"]
+
+[expect]
+tests = "pass"

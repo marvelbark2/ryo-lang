@@ -1,0 +1,12 @@
+fn written() -> [int] { [3, 1, 3, 2] }
+
+test "every element stands where it was written" {
+  expect_eq(written()[0], 3)
+  expect_eq(written()[1], 1)
+  expect_eq(written()[2], 3)
+  expect_eq(written()[3], 2)
+}
+
+test "repeats count" {
+  expect_eq(written().len(), 4)
+}

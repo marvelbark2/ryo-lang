@@ -1,0 +1,17 @@
+fn prices() -> map<decimal, int> {
+  var m: map<decimal, int> = [:]
+  for i in 0..<100 { m[i / 100] = i }
+  m[0.250000] = -25
+  m[0.5 * 1.0] = -50
+  m
+}
+
+test "no entry is added" {
+  expect_eq(prices().len(), 100)
+}
+
+test "the entries are replaced" {
+  expect_eq(prices()[0.25], -25)
+  expect_eq(prices()[0.50], -50)
+  expect_eq(prices()[0.990], 99)
+}

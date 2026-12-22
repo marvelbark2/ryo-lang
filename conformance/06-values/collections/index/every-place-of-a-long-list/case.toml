@@ -1,0 +1,8 @@
+# A list that grew one element at a time to a thousand still holds each at
+# its own index.
+kind = "accept"
+title = "each element of a long list is found at its index"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

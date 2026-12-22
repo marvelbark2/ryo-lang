@@ -1,0 +1,7 @@
+# The element has the type the list was made with.
+kind = "reject"
+title = "assigning a text to an element of a list of ints is a compile error"
+rules = ["R-7.4-4", "R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

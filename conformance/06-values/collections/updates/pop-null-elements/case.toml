@@ -1,0 +1,10 @@
+# A null at the end is an element: it is taken out like any other. The
+# result alone does not tell it from that of an empty list, which is the
+# interim reading of SFI-51.
+kind = "accept"
+title = "pop takes a null element out of a list of nullable elements"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-1"]
+issues = ["SFI-51"]
+
+[expect]
+tests = "pass"

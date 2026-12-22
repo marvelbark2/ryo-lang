@@ -1,0 +1,16 @@
+fn in_closed(x: int) -> bool { x in 2..5 }
+
+fn in_half_open(x: int) -> bool { x in 2..<5 }
+
+test "two dots" {
+  expect_eq([in_closed(1), in_closed(2), in_closed(3), in_closed(5), in_closed(6)], [false, true, true, true, false])
+}
+
+test "with the end left out" {
+  expect_eq([in_half_open(1), in_half_open(2), in_half_open(4), in_half_open(5)], [false, true, true, false])
+}
+
+test "negative ends" {
+  expect(-3 in -5..-1)
+  expect(!(0 in -5..-1))
+}

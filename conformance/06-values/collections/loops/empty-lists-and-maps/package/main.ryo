@@ -1,0 +1,15 @@
+fn runs(xs: [int], m: map<str, int>) -> int {
+  var n = 0
+  for x in xs { n += 1 }
+  for i, x in xs { n += 1 }
+  for k, v in m { n += 1 }
+  n
+}
+
+test "nothing to visit" {
+  expect_eq(runs([], [:]), 0)
+}
+
+test "one of each" {
+  expect_eq(runs([5], ["a": 5]), 3)
+}

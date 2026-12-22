@@ -1,0 +1,18 @@
+fn history() -> [[int]] {
+  var xs = [0]
+  var kept: [[int]] = []
+  for i in 1..100 {
+    kept.push(xs)
+    xs[0] = i
+    xs.push(i)
+  }
+  kept
+}
+
+test "the size, the first and the last element of each" {
+  for n, xs in history() {
+    expect_eq(xs.len(), n + 1)
+    expect_eq(xs[0], n)
+    expect_eq(xs[n], n)
+  }
+}

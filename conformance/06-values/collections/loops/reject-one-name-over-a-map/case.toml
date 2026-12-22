@@ -1,0 +1,7 @@
+# An entry is a key and a value, and there is no one item to bind.
+kind = "reject"
+title = "a loop with one name over a map is a compile error"
+rules = ["R-7.7-T1-2"]
+
+[expect]
+rejected_by = ["R-7.7-T1-2"]

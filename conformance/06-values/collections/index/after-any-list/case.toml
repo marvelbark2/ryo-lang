@@ -1,0 +1,8 @@
+# The list may be the result of a call, a field, an element, a sub-list or a
+# literal.
+kind = "accept"
+title = "an index can follow any expression that gives a list"
+rules = ["R-7.6-4"]
+
+[expect]
+tests = "pass"

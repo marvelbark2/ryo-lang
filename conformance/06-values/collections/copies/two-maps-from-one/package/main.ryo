@@ -1,0 +1,21 @@
+fn doubles(n: int) -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<n { m[i] = i * 2 }
+  m
+}
+
+test "one gains and one loses" {
+  for n in [1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 200] {
+    let base = doubles(n)
+    var more = base
+    var fewer = base
+    more[n] = -1
+    more[0] = -2
+    let taken = fewer.remove(n - 1)
+    expect_eq(taken, (n - 1) * 2)
+    expect_eq(base, doubles(n))
+    expect_eq(more.len(), n + 1)
+    expect_eq(more[0], -2)
+    expect_eq(fewer, doubles(n - 1))
+  }
+}

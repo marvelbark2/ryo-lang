@@ -1,0 +1,13 @@
+fn counted(words: [str]) -> map<str, int> {
+  var counts: map<str, int> = [:]
+  for w in words { counts[w] = counts.get(w, 0) + 1 }
+  counts
+}
+
+test "three words, six times" {
+  expect_eq(counted(["b", "a", "b", "c", "b", "a"]), ["a": 2, "b": 3, "c": 1])
+}
+
+test "no words" {
+  expect_eq(counted([]).len(), 0)
+}

@@ -1,0 +1,8 @@
+# The value is known while compiling, so the check does not wait for the
+# program to run.
+kind = "reject"
+title = "assigning a literal outside the range of a refined element is a compile error"
+rules = ["R-7.4-4", "R-5.5-T2-1"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

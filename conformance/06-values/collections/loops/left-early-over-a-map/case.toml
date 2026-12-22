@@ -1,0 +1,8 @@
+# The loop stops at the first entry that fits, which is the one with the
+# least key.
+kind = "accept"
+title = "a loop over a map can be left at its first entries"
+rules = ["R-7.7-4", "R-7.7-T1-2", "R-7.10-1"]
+
+[expect]
+tests = "pass"

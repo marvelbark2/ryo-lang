@@ -1,0 +1,15 @@
+fn closed(a: int, b: int) -> [int] { [1, 2, 3, 4][a..b] }
+
+fn half_open(a: int, b: int) -> [int] { [1, 2, 3, 4][a..<b] }
+
+test "two dots" {
+  expect_eq(closed(2, 0).len(), 0)
+}
+
+test "with an excluded end" {
+  expect_eq(half_open(2, 1).len(), 0)
+}
+
+test "down to one below zero" {
+  expect_eq(closed(1, -1).len(), 0)
+}

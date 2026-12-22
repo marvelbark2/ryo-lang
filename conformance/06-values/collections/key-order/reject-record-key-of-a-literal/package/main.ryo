@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+fn size(p: Point) -> int {
+  let names = [p: "here"]
+  1
+}

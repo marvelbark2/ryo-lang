@@ -1,0 +1,8 @@
+# The name is null for a null element, and a test on it narrows it, as for
+# any name that cannot be assigned.
+kind = "accept"
+title = "a loop visits null elements too, and its name can be narrowed"
+rules = ["R-7.7-T1-1", "R-7.7-6", "R-5.12-T1-1"]
+
+[expect]
+tests = "pass"
