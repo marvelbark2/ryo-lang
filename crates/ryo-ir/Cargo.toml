@@ -11,6 +11,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ryo-base = { workspace = true }
 ryo-sema = { workspace = true }
 ryo-sql = { workspace = true }
 ryo-plan = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+# For the sources of the examples, which its parser must take.
+ryo-syntax = { workspace = true }
+
+# The size of the image of a program of 50,000 lines, and the time to write
+# and to read it (criterion).
+[[bench]]
+name = "image"
+harness = false

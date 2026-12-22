@@ -2224,9 +2224,14 @@ dependencies = [
 name = "ryo-ir"
 version = "0.2.0-dev"
 dependencies = [
+ "criterion",
+ "proptest",
+ "ryo-base",
  "ryo-plan",
  "ryo-sema",
  "ryo-sql",
+ "ryo-syntax",
+ "sha2 0.10.9",
 ]
 
 [[package]]
