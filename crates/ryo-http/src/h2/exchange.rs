@@ -2,8 +2,8 @@
 //! handler or refused, and the answer written with flow control.
 
 use std::cell::Cell;
-use std::future::poll_fn;
-use std::pin::pin;
+use std::future::{Future, poll_fn};
+use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::{Context, Poll};
 use std::time::Instant;
@@ -13,12 +13,14 @@ use h2::server::SendResponse;
 use h2::{Reason, RecvStream, SendStream};
 
 use super::body::{Gone, Interim, Source, Stream};
+use super::live::StreamHandle;
 use crate::api::{
     Body, ConnectionInfo, ConnectionLimits, Handler, HeadError, HeadParts, HeaderField, Headers,
     Refusal, RefusalCause, Request, RequestHead, Response, ResponseBody, SendFailure, SendNotice,
-    Signals, Upgrade, UpgradeOffer, UpgradeProtocol, Upgraded, Version,
+    Upgrade, UpgradeOffer, UpgradeProtocol, Upgraded, Version,
 };
 use crate::limits::{ConnectionConfig, Pump, Timer, check_field, date_value};
+use crate::shutdown::{CancelledFuture, Drain};
 
 /// What every exchange of one connection shares with the connection.
 pub(crate) struct Shared<'a, H> {
@@ -27,6 +29,27 @@ pub(crate) struct Shared<'a, H> {
     pub(crate) handler: &'a H,
     /// Streams reset by the client whose handlers have not finished.
     pub(crate) resets: Cell<u32>,
+    /// The worker's drain, when the connection is served on one.
+    pub(crate) drain: Option<Drain>,
+}
+
+/// The end of a drain's grace period, as a response being written sees it:
+/// nothing more is written then. Each exchange waits for it with a waker of
+/// its own, since each is polled by its own in the connection's set. Without
+/// a drain it never comes: the connection drops its exchanges instead.
+struct Over(Option<CancelledFuture>);
+
+impl Over {
+    fn of<H>(shared: &Shared<'_, H>) -> Over {
+        Over(shared.drain.as_ref().map(Drain::cancelled))
+    }
+
+    fn poll(&mut self, cx: &mut Context<'_>) -> bool {
+        match &mut self.0 {
+            Some(cancelled) => Pin::new(cancelled).poll(cx).is_ready(),
+            None => false,
+        }
+    }
 }
 
 /// The extended `CONNECT` of a stream, read from its head.
@@ -182,7 +205,7 @@ pub(crate) async fn exchange<H: Handler>(
     shared: &Shared<'_, H>,
     request: http::Request<RecvStream>,
     mut respond: SendResponse<Bytes>,
-    signals: Rc<Signals>,
+    events: StreamHandle,
 ) {
     let info = shared.info;
     let config = shared.config;
@@ -195,7 +218,7 @@ pub(crate) async fn exchange<H: Handler>(
     };
     let suppress = parts.method == http::Method::HEAD;
     let refusal = |cause: RefusalCause| {
-        Refusal::new(cause, info, Some(Version::Http2), signals.events())
+        Refusal::new(cause, info, Some(Version::Http2), events.events())
             .with_request(method, target)
     };
 
@@ -205,7 +228,7 @@ pub(crate) async fn exchange<H: Handler>(
     // are not.
     if head_size(&parts, method, target) > u64::from(limits.head_bytes) {
         let r = refusal(RefusalCause::HeadTooLarge);
-        return refused(shared, r, suppress, respond, &signals).await;
+        return refused(shared, r, suppress, respond, &events).await;
     }
 
     // The fields, as the contract's view of them, counted as HTTP/1.1 would
@@ -213,7 +236,7 @@ pub(crate) async fn exchange<H: Handler>(
     // (which the h2 crate has turned into the URI) as its `Host` line.
     if field_count(&parts) > limits.headers as usize {
         let r = refusal(RefusalCause::TooManyHeaders);
-        return refused(shared, r, suppress, respond, &signals).await;
+        return refused(shared, r, suppress, respond, &events).await;
     }
     // A cookie in crumbs reaches the handler as the one field HTTP/1.1
     // carries, in the place of its first crumb. Joined after both checks, so
@@ -234,7 +257,7 @@ pub(crate) async fn exchange<H: Handler>(
             Ok(f) => fields.push(f),
             Err(e) => {
                 let r = refusal(RefusalCause::Malformed).with_error(HeadError::Header(e));
-                return refused(shared, r, suppress, respond, &signals).await;
+                return refused(shared, r, suppress, respond, &events).await;
             }
         }
     }
@@ -315,7 +338,7 @@ pub(crate) async fn exchange<H: Handler>(
             if let Some(e) = refuse.error {
                 r = r.with_error(e);
             }
-            return refused(shared, r, suppress, respond, &signals).await;
+            return refused(shared, r, suppress, respond, &events).await;
         }
     };
 
@@ -344,13 +367,13 @@ pub(crate) async fn exchange<H: Handler>(
         }
         Connect::No => (None, None),
     };
-    let request = match Request::new(head, body, signals.events(), upgrade) {
+    let request = match Request::new(head, body, events.events(), upgrade) {
         Ok(r) => r,
         Err(e) => {
             let r = refusal(RefusalCause::Malformed)
                 .with_headers(headers)
                 .with_error(e);
-            return refused(shared, r, suppress, respond, &signals).await;
+            return refused(shared, r, suppress, respond, &events).await;
         }
     };
 
@@ -364,7 +387,7 @@ pub(crate) async fn exchange<H: Handler>(
             *res.status_mut() = http::StatusCode::CONTINUE;
             let _ = respond.send_informational(res);
         }
-        watch_reset(cx, &mut respond, &mut reset, shared, &signals);
+        watch_reset(cx, &mut respond, &mut reset, shared, &events);
         fut.as_mut().poll(cx)
     })
     .await;
@@ -384,7 +407,7 @@ pub(crate) async fn exchange<H: Handler>(
         offer: offer.as_ref(),
         recv: kept,
     };
-    answer_with(shared, response, respond, &signals, ctx).await;
+    answer_with(shared, response, respond, &events, ctx).await;
 }
 
 /// Notices the client's reset of the stream while its handler runs: the
@@ -395,11 +418,11 @@ fn watch_reset<H>(
     respond: &mut SendResponse<Bytes>,
     reset: &mut bool,
     shared: &Shared<'_, H>,
-    signals: &Signals,
+    events: &StreamHandle,
 ) {
     if !*reset && respond.poll_reset(cx).is_ready() {
         *reset = true;
-        signals.close();
+        events.close();
         shared.resets.set(shared.resets.get() + 1);
     }
 }
@@ -411,12 +434,12 @@ async fn refused<H: Handler>(
     refusal: Refusal<'_>,
     suppress: bool,
     mut respond: SendResponse<Bytes>,
-    signals: &Rc<Signals>,
+    events: &StreamHandle,
 ) {
     let mut fut = pin!(shared.handler.refuse(refusal));
     let mut reset = false;
     let answer = poll_fn(|cx| {
-        watch_reset(cx, &mut respond, &mut reset, shared, signals);
+        watch_reset(cx, &mut respond, &mut reset, shared, events);
         fut.as_mut().poll(cx)
     })
     .await;
@@ -430,7 +453,7 @@ async fn refused<H: Handler>(
                 offer: None,
                 recv: None,
             };
-            answer_with(shared, response, respond, signals, ctx).await;
+            answer_with(shared, response, respond, events, ctx).await;
         }
         None => respond.send_reset(Reason::CANCEL),
     }
@@ -449,6 +472,8 @@ struct Ctx<'o> {
 enum Fail {
     PeerGone,
     Timeout,
+    /// The grace period is over.
+    Grace,
 }
 
 /// Writes a response by obligations 3, 4, 7 and 8 of the crate root.
@@ -456,11 +481,18 @@ async fn answer_with<H>(
     shared: &Shared<'_, H>,
     response: Response,
     mut respond: SendResponse<Bytes>,
-    signals: &Rc<Signals>,
+    events: &StreamHandle,
     ctx: Ctx<'_>,
 ) {
     let limits = shared.config.limits();
     let (head, body, notice) = response.into_parts();
+    let mut over = Over::of(shared);
+    if poll_fn(|cx| Poll::Ready(over.poll(cx))).await {
+        // Cancelled while the handler ran: not answered (§11.5(4)).
+        notice.fail(false, 0, SendFailure::Shutdown);
+        respond.send_reset(Reason::CANCEL);
+        return;
+    }
     let (body, accepted) = match body {
         ResponseBody::Upgrade(a) => {
             if !ctx.offer.is_some_and(|o| o.answers(&a)) {
@@ -516,7 +548,7 @@ async fn answer_with<H>(
             recv,
             send,
             limits.send_buffer as usize,
-            signals.clone(),
+            events.clone(),
             gone.clone(),
         );
         a.complete(Upgraded::new(stream));
@@ -547,6 +579,9 @@ async fn answer_with<H>(
     let mut sent = 0u64;
     loop {
         let next = poll_fn(|cx| {
+            if over.poll(cx) {
+                return Poll::Ready(Err(Fail::Grace));
+            }
             if send.poll_reset(cx).is_ready() {
                 return Poll::Ready(Err(Fail::PeerGone));
             }
@@ -554,11 +589,12 @@ async fn answer_with<H>(
         })
         .await;
         match next {
-            Err(f) => return failed(&mut send, notice, sent, f, signals),
+            Err(f) => return failed(&mut send, notice, sent, f, events),
             Ok(Some(Ok(chunk))) => {
                 let n = chunk.len() as u64;
-                if let Err(f) = write(&mut send, chunk, &mut timer, limits.send_timeout).await {
-                    return failed(&mut send, notice, sent, f, signals);
+                let wrote = write(&mut send, chunk, &mut timer, limits.send_timeout, &mut over);
+                if let Err(f) = wrote.await {
+                    return failed(&mut send, notice, sent, f, events);
                 }
                 sent += n;
             }
@@ -573,35 +609,49 @@ async fn answer_with<H>(
     }
     match send.send_data(Bytes::new(), true) {
         Ok(()) => notice.complete(sent),
-        Err(_) => failed(&mut send, notice, sent, Fail::PeerGone, signals),
+        Err(_) => failed(&mut send, notice, sent, Fail::PeerGone, events),
     }
 }
 
-fn failed(send: &mut SendStream<Bytes>, notice: SendNotice, sent: u64, f: Fail, signals: &Signals) {
+fn failed(
+    send: &mut SendStream<Bytes>,
+    notice: SendNotice,
+    sent: u64,
+    f: Fail,
+    events: &StreamHandle,
+) {
     match f {
         Fail::PeerGone => {
-            signals.close();
+            events.close();
             notice.fail(true, sent, SendFailure::PeerGone);
         }
         Fail::Timeout => {
             send.send_reset(Reason::CANCEL);
             notice.fail(true, sent, SendFailure::Timeout);
         }
+        Fail::Grace => {
+            send.send_reset(Reason::CANCEL);
+            notice.fail(true, sent, SendFailure::Shutdown);
+        }
     }
 }
 
 /// Hands `chunk` to the stream as flow control grants capacity, failing
-/// after `send_timeout` without any.
+/// after `send_timeout` without any, or once the grace period is over.
 async fn write(
     send: &mut SendStream<Bytes>,
     mut chunk: Bytes,
     timer: &mut Timer,
     send_timeout: std::time::Duration,
+    over: &mut Over,
 ) -> Result<(), Fail> {
     while !chunk.is_empty() {
         send.reserve_capacity(chunk.len());
         let granted = poll_fn(|cx| {
             loop {
+                if over.poll(cx) {
+                    return Poll::Ready(Err(Fail::Grace));
+                }
                 if send.poll_reset(cx).is_ready() {
                     return Poll::Ready(Err(Fail::PeerGone));
                 }

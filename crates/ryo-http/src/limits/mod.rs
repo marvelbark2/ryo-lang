@@ -24,7 +24,7 @@
 //! | `head_timeout` | 10 s | From a request's first byte (blank lines before it included) to its empty line | From the first byte of a `HEADERS` frame to the last byte of the frame that ends the field block; also the connection preface and the first `SETTINGS` | HTTP/1.1: refused, [`RefusalCause::HeadTimeout`], connection closed after the answer. HTTP/2: no stream exists to answer on, so the connection is closed |
 //! | `idle_timeout` | 60 s | No request in progress | No stream in progress | Closed without an answer (HTTP/2: `GOAWAY` with `NO_ERROR` first) |
 //! | `read_timeout` | 30 s | Each wait for the next body bytes | The same, for `DATA` | The body fails with [`BodyError::Timeout`](crate::api::BodyError::Timeout); the handler answers |
-//! | `send_timeout` | 30 s | No response byte accepted by the socket | No send capacity granted to the stream | [`SendFailure::Timeout`](crate::api::SendFailure::Timeout). HTTP/1.1 closes; HTTP/2 resets the stream (`CANCEL`) |
+//! | `send_timeout` | 30 s | No response byte accepted by the socket | No send capacity granted to the stream. After the last exchange of a connection that a shutdown closes: no byte accepted by the socket, no window given back and no `PING` acknowledged | [`SendFailure::Timeout`](crate::api::SendFailure::Timeout). HTTP/1.1 closes; HTTP/2 resets the stream (`CANCEL`). A connection that a shutdown closes ends: as [`ConnectionEnd::SendTimeout`] while bytes are still to be written, and otherwise [`LINGER`] later, as [`ConnectionEnd::Shutdown`] |
 //! | `send_buffer` | 64 KiB | A stream is polled for its next chunk once the one before is written; files are read in blocks of at most this size | The h2 crate's per-stream send buffer; a stream is polled again once the buffer is below it | Back-pressure, never a failure |
 //! | `unread_drain` | 64 KiB | Unread request body discarded after the response to keep the connection | Not used: the h2 crate ends the stream with `RST_STREAM(NO_ERROR)` | Past it, the connection closes after the response (`connection: close` when known in advance) |
 //! | `streams` | 100 | Not used | `SETTINGS_MAX_CONCURRENT_STREAMS` | The h2 crate refuses the stream (`REFUSED_STREAM`) |
@@ -99,7 +99,9 @@
 //!
 //! | Bound | Value | Why |
 //! |---|---|---|
-//! | [`LINGER`] | 2 s | After the last response of an HTTP/1.1 connection that closes, the write side is shut and arriving bytes are discarded for at most this long (and at most `unread_drain` bytes), so that unread request bytes do not make the kernel reset the connection before the client has read the response (RFC 9112 §9.6) |
+//! | [`LINGER`] | 2 s | After the last response of an HTTP/1.1 connection that closes, the write side is shut and arriving bytes are discarded for at most this long (and at most `unread_drain` bytes), so that unread request bytes do not make the kernel reset the connection before the client has read the response (RFC 9112 §9.6). HTTP/2: what a closing connection gives its client to acknowledge the `PING` or to close, after a shutdown beyond the time that reading its responses may take; and how long after the `GOAWAY` of a shutdown new streams are served, those read later without the `PING` acknowledged being reset with `REFUSED_STREAM` (module [`h2`](crate::h2), section Closing) |
+//! | Slowest reader | 2 KiB/s | HTTP/2: how fast a client is taken to read, at the least, when a connection that a shutdown closes reckons how long to wait for it. Once the kernel has the last byte, nothing but time tells a slow client from one that has stopped reading |
+//! | One turn's reading | 64 KiB, or 32 reads | HTTP/2: after how much one turn of a connection's loop stops reading, until the worker's other tasks have had their turn, so that a client that sends without a pause holds up neither the exchanges, nor the timers behind these limits, nor what is to be written |
 //! | [`CHUNK_LINE_MAX`] | 4 KiB | Longest chunk-size line, extensions included, and longest trailer line, of a chunked request body |
 //! | [`BODY_READ`] | 64 KiB | Most bytes read from an HTTP/1.1 socket at once while a body is read: the size of the chunks the handler receives |
 //!
@@ -140,6 +142,11 @@ use crate::api::{ConnectionLimits, LimitsError, RefusalCause, TrustedProxies};
 
 /// How long an HTTP/1.1 connection that closes after a response keeps
 /// discarding what the client still sends, after shutting its write side.
+///
+/// Over HTTP/2, how long a closing connection waits for its client, after a
+/// shutdown beyond the time that reading its responses may take; and how
+/// long after the `GOAWAY` of a shutdown new streams are served (module
+/// [`h2`](crate::h2), section Closing).
 pub const LINGER: Duration = Duration::from_secs(2);
 
 /// Longest chunk-size line (with extensions) and longest trailer line of a
@@ -240,8 +247,11 @@ pub enum ConnectionEnd {
     /// Shutdown began; the connection closed between exchanges or after the
     /// last one.
     Shutdown,
-    /// Shutdown's grace period ended with exchanges still in progress; they
-    /// were abandoned.
+    /// Shutdown's grace period ended with exchanges still in progress, or,
+    /// over HTTP/2, while the client might still have to read part of a
+    /// response that was incomplete when stopping began, or to a request
+    /// accepted after that. On a worker's drain the exchanges were cancelled
+    /// and left to unwind; without one they were abandoned.
     GraceExpired,
     /// The socket failed.
     Io(io::ErrorKind),

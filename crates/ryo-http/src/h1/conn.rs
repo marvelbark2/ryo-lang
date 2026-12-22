@@ -22,10 +22,11 @@ use super::upgrade::Stream;
 use super::write::{self, Framing, Out, Plan};
 use crate::api::{
     Body, ConnectionInfo, Events, Handler, HeadError, HeadParts, Headers, Method, PackedField,
-    Refusal, RefusalCause, Request, RequestHead, Response, ResponseBody, SendFailure, Signals,
-    Status, Upgrade, UpgradeOffer, UpgradeProtocol, Upgraded, Version,
+    Refusal, RefusalCause, Request, RequestHead, Response, ResponseBody, SendFailure, Status,
+    Upgrade, UpgradeOffer, UpgradeProtocol, Upgraded, Version,
 };
 use crate::limits::{ConnectionConfig, ConnectionEnd, LINGER, Pump, Timer};
+use crate::shutdown::{Handle, Lifecycle};
 
 /// How much the connection reads ahead, beyond what a body reader takes,
 /// while a served exchange is in progress, to see the client leave. The
@@ -62,6 +63,7 @@ const INDEX_KEPT: usize = 32;
 enum Fail {
     PeerGone,
     Timeout,
+    /// The grace period is over: nothing more is written.
     Grace,
 }
 
@@ -133,10 +135,9 @@ pub(crate) struct Conn<'a, IO, H> {
     info: &'a ConnectionInfo,
     config: &'a ConnectionConfig,
     handler: &'a H,
-    shutdown: Pin<Box<dyn Future<Output = Instant> + 'a>>,
-    /// The end of the grace period, once shutdown has begun.
-    stopping: Option<Instant>,
-    grace: Timer,
+    /// How shutdown reaches the connection, and where its exchanges' events
+    /// come from.
+    life: Lifecycle<'a>,
     /// The current phase's timer: idle, head, send, drain or linger.
     timer: Timer,
     index: Vec<PackedField>,
@@ -160,16 +161,14 @@ where
         info: &'a ConnectionInfo,
         config: &'a ConnectionConfig,
         handler: &'a H,
-        shutdown: Pin<Box<dyn Future<Output = Instant> + 'a>>,
+        life: Lifecycle<'a>,
     ) -> Conn<'a, IO, H> {
         Conn {
             wire: Wire::new(io, prefix),
             info,
             config,
             handler,
-            shutdown,
-            stopping: None,
-            grace: Timer::new(),
+            life,
             timer: Timer::new(),
             index: Vec::new(),
             peer_gone: false,
@@ -190,11 +189,18 @@ where
 
     async fn serve_all(&mut self) -> ConnectionEnd {
         loop {
-            if self.stopping.is_some() {
+            // On a drain, a request that has already arrived when stopping
+            // begins is still served, with `connection: close`; `idle` looks
+            // for one. Without a drain the connection closes here.
+            if self.life.is_stopping() && self.life.guard().is_none() {
+                self.goodbye().await;
                 return ConnectionEnd::Shutdown;
             }
             let buffered = with_wire(&self.wire, |w| !w.rbuf.is_empty());
             if !buffered && let Some(end) = self.idle().await {
+                if !matches!(end, ConnectionEnd::Io(_)) {
+                    self.goodbye().await;
+                }
                 return end;
             }
             let head = match self.read_head().await {
@@ -207,26 +213,11 @@ where
         }
     }
 
-    /// Notes the beginning of shutdown; `Some` the first time.
-    fn poll_shutdown(&mut self, cx: &mut Context<'_>) -> Option<Instant> {
-        if self.stopping.is_some() {
-            return None;
-        }
-        match self.shutdown.as_mut().poll(cx) {
-            Poll::Ready(deadline) => {
-                self.stopping = Some(deadline);
-                self.grace.arm(deadline);
-                Some(deadline)
-            }
-            Poll::Pending => None,
-        }
-    }
-
     /// Reads ahead while an exchange is in progress, to see the client go
     /// away; closes the exchange when it does. A served exchange keeps what
     /// is read, up to [`WATCH`] bytes; a refusal discards it, as much as the
     /// client sends, [`DISCARD_PER_POLL`] bytes at a time.
-    fn poll_watch(&mut self, cx: &mut Context<'_>, signals: &Signals) {
+    fn poll_watch(&mut self, cx: &mut Context<'_>, events: &Handle) {
         if self.peer_gone {
             return;
         }
@@ -245,7 +236,7 @@ where
             match read {
                 Poll::Ready(Ok(0)) | Poll::Ready(Err(_)) => {
                     self.peer_gone = true;
-                    signals.close();
+                    events.close();
                     return;
                 }
                 Poll::Ready(Ok(n)) if refusing => {
@@ -264,41 +255,52 @@ where
 
     /// What every phase of an exchange watches: shutdown (passed on to the
     /// exchange), the end of the grace period, and the client leaving.
-    fn poll_guard(&mut self, cx: &mut Context<'_>, signals: &Signals) -> Option<Fail> {
-        if let Some(deadline) = self.poll_shutdown(cx) {
-            signals.shutdown(deadline);
+    fn poll_guard(&mut self, cx: &mut Context<'_>, events: &Handle) -> Option<Fail> {
+        if let Some(deadline) = self.life.poll_stopping(cx) {
+            events.shutdown(deadline);
         }
-        if self.grace.poll_expired(cx).is_ready() {
+        if self.life.poll_over(cx).is_ready() {
             return Some(Fail::Grace);
         }
-        self.poll_watch(cx, signals);
+        self.poll_watch(cx, events);
         None
     }
 
+    /// Whether what follows an exchange (discarding its body, lingering) is
+    /// cut short because a drain's grace period is over.
+    fn poll_cut(&mut self, cx: &mut Context<'_>) -> bool {
+        self.life.unwinds() && {
+            self.life.poll_stopping(cx);
+            self.life.poll_over(cx).is_ready()
+        }
+    }
+
     /// Waits for the next request's first bytes, holding no read buffer.
+    /// Stopping ends the wait, once a last look at the socket has found no
+    /// request that had already arrived.
     async fn idle(&mut self) -> Option<ConnectionEnd> {
         with_wire(&self.wire, Wire::release_if_empty);
         self.timer
             .arm(Instant::now() + self.config.limits().idle_timeout);
-        let end = poll_fn(|cx| {
-            if self.poll_shutdown(cx).is_some() {
-                return Poll::Ready(Some(ConnectionEnd::Shutdown));
+        let first = poll_fn(|cx| {
+            if self.life.poll_stopping(cx).is_some() {
+                return Poll::Ready(None);
             }
             if self.timer.poll_expired(cx).is_ready() {
-                return Poll::Ready(Some(ConnectionEnd::IdleTimeout));
+                return Poll::Ready(Some(Err(ConnectionEnd::IdleTimeout)));
             }
-            with_wire(&self.wire, |w| {
-                w.poll_fill(Party::Conn, cx, INITIAL_BUFFER, INITIAL_BUFFER)
-            })
-            .map(|r| match r {
-                Ok(0) => Some(ConnectionEnd::Closed),
-                Ok(_) => None,
-                Err(e) => Some(ConnectionEnd::Io(e.kind())),
-            })
+            first_bytes(&self.wire, cx).map(Some)
         })
         .await;
         self.timer.disarm();
-        end
+        let first = match first {
+            Some(first) => first,
+            None => {
+                let late = self.life.last_look(|cx| first_bytes(&self.wire, cx));
+                late.await.unwrap_or(Err(ConnectionEnd::Shutdown))
+            }
+        };
+        first.err()
     }
 
     /// Reads a head to its empty line, within `head_bytes` and
@@ -310,8 +312,8 @@ where
         self.timer.arm(Instant::now() + limits.head_timeout);
         let mut from = 0usize;
         let read = poll_fn(|cx| {
-            self.poll_shutdown(cx);
-            if self.grace.poll_expired(cx).is_ready() {
+            self.life.poll_stopping(cx);
+            if self.life.poll_over(cx).is_ready() {
                 return Poll::Ready(HeadRead::End(ConnectionEnd::GraceExpired));
             }
             loop {
@@ -343,15 +345,6 @@ where
         }
     }
 
-    /// A new exchange's events, told of a shutdown already begun.
-    fn signals(&self) -> Signals {
-        let (signals, _) = Signals::new();
-        if let Some(deadline) = self.stopping {
-            signals.shutdown(deadline);
-        }
-        signals
-    }
-
     /// Refuses a head that was not read to its end (too large, or too
     /// slow): its request line is offered if a whole, well-formed one
     /// arrived, so that a refused `HEAD` gets no body (obligation 4), and
@@ -363,46 +356,54 @@ where
             w.take(n)
         });
         let line = parse::partial_line(&bytes);
-        let signals = self.signals();
-        let mut refusal = Refusal::new(cause, self.info, line.map(|l| l.version), signals.events());
+        let events = self.life.open();
+        let mut refusal = Refusal::new(cause, self.info, line.map(|l| l.version), events.events());
         if let Some(line) = line {
             refusal = refusal.with_request(line.method, line.target);
         }
-        self.refused(refusal, signals).await
+        self.refused(refusal, events).await
     }
 
     /// Refuses a head with a bare line feed, offering its request line if
     /// that much is well formed.
     async fn refuse_bare_lf(&mut self, bytes: Bytes) -> ConnectionEnd {
         let line = parse::partial_line(&bytes);
-        let signals = self.signals();
+        let events = self.life.open();
         let mut refusal = Refusal::new(
             RefusalCause::Malformed,
             self.info,
             line.map(|l| l.version),
-            signals.events(),
+            events.events(),
         );
         if let Some(line) = line {
             refusal = refusal.with_request(line.method, line.target);
         }
-        self.refused(refusal, signals).await
+        self.refused(refusal, events).await
     }
 
     /// Runs the handler's future to its end, watching the client and
-    /// shutdown; `Err` when the grace period ends first.
+    /// shutdown; `Err` when the connection ends with it. When the grace
+    /// period is over first, the drain has closed the exchange's events and
+    /// the handler is still polled while it unwinds (obligation 6); without
+    /// a drain it is abandoned. A response it returns by then goes to
+    /// [`Conn::respond`], which reports it unwritten.
     async fn run_handler<F>(
         &mut self,
         mut fut: Pin<&mut F>,
-        signals: &Signals,
+        events: &Handle,
     ) -> Result<Option<Response>, ConnectionEnd>
     where
         F: Future<Output = Option<Response>> + ?Sized,
     {
         poll_fn(|cx| {
-            if self.poll_guard(cx, signals).is_some() {
+            let over = self.poll_guard(cx, events).is_some();
+            if over && !self.life.unwinds() {
                 return Poll::Ready(Err(ConnectionEnd::GraceExpired));
             }
-            fut.as_mut().poll(cx).map(Ok)
+            fut.as_mut().poll(cx).map(|answer| match answer {
+                None if over => Err(ConnectionEnd::GraceExpired),
+                answer => Ok(answer),
+            })
         })
         .await
     }
@@ -412,14 +413,14 @@ where
     /// leaving reaches the refusal however much it sent (obligation 6): the
     /// discarding lasts as long as the refusal, its answer and the linger
     /// that follows, and holds no more memory than the read buffer.
-    async fn refused(&mut self, refusal: Refusal<'_>, signals: Signals) -> ConnectionEnd {
+    async fn refused(&mut self, refusal: Refusal<'_>, events: Handle) -> ConnectionEnd {
         self.refusing = true;
         let cause = refusal.cause;
         let version = refusal.version;
         let suppress = refusal.method.map(Method::parse) == Some(Method::Head);
         let handler = self.handler;
         let mut fut = Box::pin(handler.refuse(refusal));
-        let answer = self.run_handler(fut.as_mut(), &signals).await;
+        let answer = self.run_handler(fut.as_mut(), &events).await;
         drop(fut);
         let refused_end = match cause {
             RefusalCause::HeadTimeout => ConnectionEnd::HeadTimeout,
@@ -438,9 +439,9 @@ where
             offer: None,
             key: None,
         };
-        match self.respond(response, &signals, ctx).await {
+        match self.respond(response, &events, ctx).await {
             Respond::Done { .. } => {
-                drop(signals);
+                drop(events);
                 self.linger().await;
                 refused_end
             }
@@ -470,7 +471,7 @@ where
         let info = self.info;
         let config = self.config;
         let limits = config.limits();
-        let signals = self.signals();
+        let events = self.life.open();
         let line = match parse::head(head, index, limits.headers) {
             Ok(line) => line,
             Err(e) => {
@@ -490,20 +491,20 @@ where
                         Some((l.method, l.target)),
                     ),
                 };
-                let mut refusal = Refusal::new(cause, info, version, signals.events());
+                let mut refusal = Refusal::new(cause, info, version, events.events());
                 if let Some((method, target)) = request {
                     refusal = refusal.with_request(method, target);
                 }
-                return Some(self.refused(refusal, signals).await);
+                return Some(self.refused(refusal, events).await);
             }
         };
         let version = line.version;
-        let refuse = |cause, read, headers, error, signals: &Signals| {
-            refusal(cause, info, line, read, headers, error, signals.events())
+        let refuse = |cause, read, headers, error, events: &Handle| {
+            refusal(cause, info, line, read, headers, error, events.events())
         };
         let Ok(headers) = Headers::from_packed(head, index) else {
-            let r = refuse(RefusalCause::Malformed, Read::Line, None, None, &signals);
-            return Some(self.refused(r, signals).await);
+            let r = refuse(RefusalCause::Malformed, Read::Line, None, None, &events);
+            return Some(self.refused(r, events).await);
         };
         let malformed = |error: Option<HeadError>| (RefusalCause::Malformed, error);
         let method = Method::parse(line.method);
@@ -550,8 +551,8 @@ where
         let (request_head, framing, ws) = match checked {
             Ok(x) => x,
             Err((cause, error)) => {
-                let r = refuse(cause, Read::Headers, Some(headers), error, &signals);
-                return Some(self.refused(r, signals).await);
+                let r = refuse(cause, Read::Headers, Some(headers), error, &events);
+                return Some(self.refused(r, events).await);
             }
         };
         let persists = message::persists(headers, version);
@@ -564,7 +565,7 @@ where
             }
             None => (None, None),
         };
-        let request = match Request::new(request_head, body, signals.events(), upgrade) {
+        let request = match Request::new(request_head, body, events.events(), upgrade) {
             Ok(r) => r,
             Err(e) => {
                 let r = refuse(
@@ -572,14 +573,14 @@ where
                     Read::Headers,
                     Some(headers),
                     Some(e),
-                    &signals,
+                    &events,
                 );
-                return Some(self.refused(r, signals).await);
+                return Some(self.refused(r, events).await);
             }
         };
         let handler = self.handler;
         let mut fut = Box::pin(handler.serve(request));
-        let answer = self.run_handler(fut.as_mut(), &signals).await;
+        let answer = self.run_handler(fut.as_mut(), &events).await;
         drop(fut);
         let response = match answer {
             Err(end) => return Some(end),
@@ -602,7 +603,7 @@ where
             offer: offer.as_ref(),
             key: ws,
         };
-        let outcome = self.respond(response, &signals, ctx).await;
+        let outcome = self.respond(response, &events, ctx).await;
         // The exchange is over: a body kept past it reads nothing more.
         with_wire(&self.wire, |w| {
             w.generation += 1;
@@ -610,7 +611,7 @@ where
         });
         match outcome {
             Respond::Done { close } => {
-                drop(signals);
+                drop(events);
                 if close {
                     self.linger().await;
                     return Some(self.closed_end());
@@ -627,7 +628,7 @@ where
                     self.closed_end()
                 })
             }
-            Respond::Upgraded => Some(self.upgraded(signals).await),
+            Respond::Upgraded => Some(self.upgraded(events).await),
             Respond::Rejected | Respond::Aborted => Some(ConnectionEnd::Finished),
             Respond::End(end) => Some(end),
         }
@@ -635,7 +636,7 @@ where
 
     /// Why a connection that closes after a complete exchange ended.
     fn closed_end(&self) -> ConnectionEnd {
-        if self.stopping.is_some() {
+        if self.life.is_stopping() {
             ConnectionEnd::Shutdown
         } else {
             ConnectionEnd::Finished
@@ -679,7 +680,7 @@ where
     }
 
     /// Writes a response by obligations 3, 4, 7 and 8 of the crate root.
-    async fn respond(&mut self, response: Response, signals: &Signals, ctx: Ctx<'_>) -> Respond {
+    async fn respond(&mut self, response: Response, events: &Handle, ctx: Ctx<'_>) -> Respond {
         let limits = self.config.limits();
         let (head, body, notice) = response.into_parts();
         let (body, accepted) = match body {
@@ -697,7 +698,7 @@ where
             notice.fail(false, 0, SendFailure::PeerGone);
             return Respond::End(ConnectionEnd::PeerGone);
         }
-        if let Err(f) = self.finish_interim(signals).await {
+        if let Err(f) = self.finish_interim(events).await {
             notice.fail(false, 0, f.cause());
             return Respond::End(f.end());
         }
@@ -714,7 +715,7 @@ where
             (wanted, unread)
         });
         let mut close = ctx.close
-            || self.stopping.is_some()
+            || self.life.is_stopping()
             || wanted
             || unread > u64::from(limits.unread_drain);
         if accepted.is_some() {
@@ -725,7 +726,7 @@ where
                 (b"sec-websocket-accept", &accept),
             ];
             return self
-                .write_upgrade(head.headers(), &fields, accepted, notice, signals)
+                .write_upgrade(head.headers(), &fields, accepted, notice, events)
                 .await;
         }
         let status = head.status();
@@ -770,7 +771,7 @@ where
         }
         let mut out = Out::new();
         out.bytes(Bytes::from(buf));
-        if let Err(f) = self.write_out(&mut out, signals).await {
+        if let Err(f) = self.write_out(&mut out, events).await {
             notice.fail(false, 0, f.cause());
             return Respond::End(f.end());
         }
@@ -782,7 +783,7 @@ where
         let mut pump = Pump::new(body, limits.send_buffer as usize);
         loop {
             let next = poll_fn(|cx| {
-                if let Some(f) = self.poll_guard(cx, signals) {
+                if let Some(f) = self.poll_guard(cx, events) {
                     return Poll::Ready(Err(f));
                 }
                 // The client's departure is seen beside the producer, so a
@@ -805,7 +806,7 @@ where
                     } else {
                         out.bytes(chunk);
                     }
-                    if let Err(f) = self.write_out(&mut out, signals).await {
+                    if let Err(f) = self.write_out(&mut out, events).await {
                         notice.fail(true, sent, f.cause());
                         return Respond::End(f.end());
                     }
@@ -822,7 +823,7 @@ where
         }
         if chunked {
             out.last_chunk();
-            if let Err(f) = self.write_out(&mut out, signals).await {
+            if let Err(f) = self.write_out(&mut out, events).await {
                 notice.fail(true, sent, f.cause());
                 return Respond::End(f.end());
             }
@@ -838,7 +839,7 @@ where
         fields: &[(&[u8], &[u8])],
         accepted: Option<crate::api::UpgradeAccepted>,
         notice: crate::api::SendNotice,
-        signals: &Signals,
+        events: &Handle,
     ) -> Respond {
         let plan = Plan {
             status: Status::SWITCHING_PROTOCOLS,
@@ -854,7 +855,7 @@ where
         }
         let mut out = Out::new();
         out.bytes(Bytes::from(buf));
-        if let Err(f) = self.write_out(&mut out, signals).await {
+        if let Err(f) = self.write_out(&mut out, events).await {
             notice.fail(false, 0, f.cause());
             return Respond::End(f.end());
         }
@@ -868,7 +869,7 @@ where
     }
 
     /// Finishes a `100 Continue` that a body reader began to write.
-    async fn finish_interim(&mut self, signals: &Signals) -> Result<(), Fail> {
+    async fn finish_interim(&mut self, events: &Handle) -> Result<(), Fail> {
         let writing = with_wire(&self.wire, |w| matches!(w.interim, Interim::Writing(_)));
         if !writing {
             return Ok(());
@@ -876,7 +877,7 @@ where
         let send_timeout = self.config.limits().send_timeout;
         self.timer.arm(Instant::now() + send_timeout);
         let r = poll_fn(|cx| {
-            if let Some(f) = self.poll_guard(cx, signals) {
+            if let Some(f) = self.poll_guard(cx, events) {
                 return Poll::Ready(Err(f));
             }
             match with_wire(&self.wire, |w| w.poll_interim(cx)) {
@@ -895,12 +896,12 @@ where
 
     /// Writes `out` and flushes, failing after `send_timeout` without
     /// progress.
-    async fn write_out(&mut self, out: &mut Out, signals: &Signals) -> Result<(), Fail> {
+    async fn write_out(&mut self, out: &mut Out, events: &Handle) -> Result<(), Fail> {
         let send_timeout = self.config.limits().send_timeout;
         self.timer.disarm();
         let r = poll_fn(|cx| {
             loop {
-                if let Some(f) = self.poll_guard(cx, signals) {
+                if let Some(f) = self.poll_guard(cx, events) {
                     return Poll::Ready(Err(f));
                 }
                 let step = with_wire(&self.wire, |w| match out.poll_write(&mut w.io, cx) {
@@ -912,7 +913,7 @@ where
                     Poll::Ready(Ok(_)) => self.timer.disarm(),
                     Poll::Ready(Err(_)) => {
                         self.peer_gone = true;
-                        signals.close();
+                        events.close();
                         return Poll::Ready(Err(Fail::PeerGone));
                     }
                     Poll::Pending => {
@@ -945,9 +946,8 @@ where
         self.timer.arm(Instant::now() + limits.read_timeout);
         let ok = poll_fn(|cx| {
             loop {
-                self.poll_shutdown(cx);
-                if self.grace.poll_expired(cx).is_ready() || self.timer.poll_expired(cx).is_ready()
-                {
+                self.life.poll_stopping(cx);
+                if self.life.poll_over(cx).is_ready() || self.timer.poll_expired(cx).is_ready() {
                     return Poll::Ready(false);
                 }
                 match with_wire(&self.wire, |w| w.poll_body(Party::Conn, cx)) {
@@ -969,6 +969,20 @@ where
         ok
     }
 
+    /// Shuts the write side, within [`LINGER`], which the timer keeps
+    /// counting: whether it was shut. Over TLS this tells the client that
+    /// nothing was cut off (RFC 9112 §9.8).
+    async fn goodbye(&mut self) -> bool {
+        self.timer.arm(Instant::now() + LINGER);
+        poll_fn(|cx| {
+            if self.timer.poll_expired(cx).is_ready() || self.poll_cut(cx) {
+                return Poll::Ready(false);
+            }
+            with_wire(&self.wire, |w| Pin::new(&mut w.io).poll_shutdown(cx)).map(|r| r.is_ok())
+        })
+        .await
+    }
+
     /// Closes after a response: shuts the write side, then discards what the
     /// client still sends for at most [`LINGER`] and `unread_drain` bytes,
     /// so that unread bytes do not make the kernel reset the connection
@@ -978,18 +992,10 @@ where
             return;
         }
         let mut left = self.config.limits().unread_drain as usize;
-        self.timer.arm(Instant::now() + LINGER);
-        let shut = poll_fn(|cx| {
-            if self.timer.poll_expired(cx).is_ready() {
-                return Poll::Ready(false);
-            }
-            with_wire(&self.wire, |w| Pin::new(&mut w.io).poll_shutdown(cx)).map(|r| r.is_ok())
-        })
-        .await;
-        if shut && left > 0 {
+        if self.goodbye().await && left > 0 {
             poll_fn(|cx| {
                 loop {
-                    if self.timer.poll_expired(cx).is_ready() {
+                    if self.timer.poll_expired(cx).is_ready() || self.poll_cut(cx) {
                         return Poll::Ready(());
                     }
                     let r = with_wire(&self.wire, |w| {
@@ -1012,9 +1018,11 @@ where
 
     /// Keeps an upgraded exchange's events until its stream ends: shutdown
     /// and the client's departure still reach the handler (obligation 6).
-    async fn upgraded(&mut self, signals: Signals) -> ConnectionEnd {
+    /// On a drain that lasts past the grace period, while whoever holds the
+    /// stream unwinds.
+    async fn upgraded(&mut self, events: Handle) -> ConnectionEnd {
         poll_fn(|cx| {
-            if self.poll_guard(cx, &signals).is_some() {
+            if self.poll_guard(cx, &events).is_some() && !self.life.unwinds() {
                 return Poll::Ready(ConnectionEnd::GraceExpired);
             }
             if Rc::strong_count(&self.wire) == 1 {
@@ -1026,6 +1034,21 @@ where
         })
         .await
     }
+}
+
+/// The first bytes of the next request on an idle connection.
+fn first_bytes<IO>(wire: &Shared<IO>, cx: &mut Context<'_>) -> Poll<Result<(), ConnectionEnd>>
+where
+    IO: AsyncRead + AsyncWrite + Unpin,
+{
+    with_wire(wire, |w| {
+        w.poll_fill(Party::Conn, cx, INITIAL_BUFFER, INITIAL_BUFFER)
+    })
+    .map(|read| match read {
+        Ok(0) => Err(ConnectionEnd::Closed),
+        Ok(_) => Ok(()),
+        Err(e) => Err(ConnectionEnd::Io(e.kind())),
+    })
 }
 
 /// One step of reading a head: skip blank lines before it, then look for

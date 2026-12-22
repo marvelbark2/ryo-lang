@@ -11,6 +11,10 @@
 //! goes to [`crate::h2::serve_cleartext`] instead, which looks at the first
 //! bytes and hands HTTP/1.1 here.
 //!
+//! A server runs its connections with [`serve_drained`], on the worker's
+//! drain ([`crate::shutdown`]); [`serve`] is for a caller without one. The
+//! two differ only in how shutdown reaches the connection (obligation 6).
+//!
 //! # What the driver does, by the obligations of the crate root
 //!
 //! 1. **Step 1 of §12.5.** The head is read within `head_bytes` and
@@ -73,8 +77,21 @@
 //!    a point the specification leaves open (reported as an SF candidate);
 //!    the alternative would watch for a failed write instead.
 //!    Shutdown is passed to the exchange in progress, whose response then
-//!    closes the connection; an idle connection closes at once. At the end
-//!    of the grace period whatever runs is abandoned.
+//!    closes the connection; an idle connection closes at once. Whenever
+//!    an idle connection is closed its write side is shut first, which over
+//!    TLS tells the client that nothing was cut off (RFC 9112 §9.8).
+//!    - *On a drain* ([`serve_drained`]) every exchange, refusals and
+//!      upgrades included, is opened by the drain, which tells it of the
+//!      deadline and of cancellation. A request that had already arrived on
+//!      an idle connection when stopping began is served first, with
+//!      `connection: close`. Once the grace period is over nothing more is
+//!      written (a response under way ends abruptly, reported as
+//!      [`SendFailure::Shutdown`](crate::api::SendFailure::Shutdown)), and
+//!      the handler is polled to its end while it unwinds (§11.5(3)); an
+//!      upgraded connection lasts until its stream is dropped. Only the
+//!      worker, leaving at the end of its unwind allowance, abandons them.
+//!    - *Without one* ([`serve`]) nobody waits for the connection past the
+//!      grace period, so whatever still runs then is abandoned.
 //! 7. **Delivery** is reported through [`SendNotice`] once the last byte is
 //!    handed to the socket, or on failure; a stream that fails part way
 //!    closes the connection without the last chunk.
@@ -159,21 +176,23 @@ mod upgrade;
 mod write;
 
 use std::future::Future;
-use std::pin::Pin;
 use std::time::Instant;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::api::{ConnectionInfo, Handler};
 use crate::limits::{ConnectionConfig, ConnectionEnd};
+use crate::shutdown::{ConnectionGuard, Lifecycle};
 
 /// Serves one HTTP/1.1 connection until it ends, and says why it ended.
 ///
 /// `shutdown` completes, with the end of the grace period, when the server
 /// begins to stop (§11.8): an idle connection then closes at once, and the
 /// exchange in progress is told and closes the connection after its
-/// response. The future returned is not `Send`: it runs on the worker that
-/// accepted the connection (D5).
+/// response. What still runs when the grace period is over is abandoned; on
+/// a worker with a drain, [`serve_drained`] lets it unwind instead. The
+/// future returned is not `Send`: it runs on the worker that accepted the
+/// connection (D5).
 ///
 /// ```no_run
 /// use std::future::pending;
@@ -201,23 +220,63 @@ where
     IO: AsyncRead + AsyncWrite + Unpin + 'static,
     H: Handler,
 {
-    serve_with_prefix(io, &[], conn, config, handler, Box::pin(shutdown))
+    serve_with_prefix(io, &[], conn, config, handler, Lifecycle::own(shutdown))
 }
 
-/// [`serve`], for a connection whose first bytes, `prefix`, were already
-/// read from `io` (to tell HTTP/1.1 from HTTP/2), and whose shutdown signal
-/// may already have been polled.
+/// Serves one HTTP/1.1 connection on its worker's drain until it ends, and
+/// says why it ended: [`serve`], with shutdown as [`crate::shutdown`] runs
+/// it (obligation 6 of the module).
+///
+/// `guard` counts the connection until the future completes. When stopping
+/// begins an idle connection closes, after any request that had already
+/// arrived; the exchange in progress runs on and closes the connection. Once
+/// the grace period is over no answer is written, and the future completes
+/// when the handler has unwound.
+///
+/// ```no_run
+/// use ryo_http::api::{ConnectionInfo, Handler};
+/// use ryo_http::limits::ConnectionConfig;
+/// use ryo_http::shutdown::ConnectionGuard;
+///
+/// async fn after_accept(
+///     socket: tokio::net::TcpStream,
+///     info: &ConnectionInfo,
+///     handler: &impl Handler,
+///     guard: ConnectionGuard,
+/// ) {
+///     let config = ConnectionConfig::default();
+///     let end = ryo_http::h1::serve_drained(socket, info, &config, handler, guard).await;
+///     println!("{end}");
+/// }
+/// ```
+pub fn serve_drained<'a, IO, H>(
+    io: IO,
+    conn: &'a ConnectionInfo,
+    config: &'a ConnectionConfig,
+    handler: &'a H,
+    guard: ConnectionGuard,
+) -> impl Future<Output = ConnectionEnd> + 'a
+where
+    IO: AsyncRead + AsyncWrite + Unpin + 'static,
+    H: Handler,
+{
+    serve_with_prefix(io, &[], conn, config, handler, Lifecycle::drained(guard))
+}
+
+/// Serves a connection whose first bytes, `prefix`, were already read from
+/// `io` (to tell HTTP/1.1 from HTTP/2), and which may already have heard of
+/// a shutdown.
 pub(crate) fn serve_with_prefix<'a, IO, H>(
     io: IO,
     prefix: &[u8],
     conn: &'a ConnectionInfo,
     config: &'a ConnectionConfig,
     handler: &'a H,
-    shutdown: Pin<Box<dyn Future<Output = Instant> + 'a>>,
+    life: Lifecycle<'a>,
 ) -> impl Future<Output = ConnectionEnd> + 'a
 where
     IO: AsyncRead + AsyncWrite + Unpin + 'static,
     H: Handler,
 {
-    conn::Conn::new(io, prefix, conn, config, handler, shutdown).run()
+    conn::Conn::new(io, prefix, conn, config, handler, life).run()
 }

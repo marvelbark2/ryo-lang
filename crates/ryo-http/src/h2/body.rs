@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use h2::{Reason, RecvStream, SendStream};
 
-use crate::api::{BodyError, BodySource, Signals, UpgradedIo};
+use super::live::StreamHandle;
+use crate::api::{BodyError, BodySource, UpgradedIo};
 use crate::limits::Timer;
 
 /// The `100 Continue` of one exchange, asked for by the body's first poll
@@ -164,7 +165,7 @@ pub(crate) struct Stream {
     queued: usize,
     limit: usize,
     shut: bool,
-    signals: Rc<Signals>,
+    events: StreamHandle,
     gone: Rc<Gone>,
 }
 
@@ -173,7 +174,7 @@ impl Stream {
         recv: RecvStream,
         send: SendStream<Bytes>,
         limit: usize,
-        signals: Rc<Signals>,
+        events: StreamHandle,
         gone: Rc<Gone>,
     ) -> Stream {
         Stream {
@@ -183,14 +184,14 @@ impl Stream {
             queued: 0,
             limit,
             shut: false,
-            signals,
+            events,
             gone,
         }
     }
 
     fn failed(&self, e: h2::Error) -> io::Error {
         // A reset or the connection's end: the client has gone.
-        self.signals.close();
+        self.events.close();
         io::Error::other(e)
     }
 
@@ -219,7 +220,7 @@ impl Stream {
                 }
                 Some(Err(e)) => return Poll::Ready(Err(self.failed(e))),
                 None => {
-                    self.signals.close();
+                    self.events.close();
                     return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
                 }
             }

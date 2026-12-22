@@ -28,10 +28,19 @@ futures-util = { workspace = true }
 memchr = { workspace = true }
 sha1 = { workspace = true }
 base64 = { workspace = true }
+# Listeners, TLS and shutdown (T-HT-02): rustls and tokio-rustls for TLS,
+# rustix for the listen backlog and socket options, subtle to compare the
+# operational listener's token in constant time.
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
+subtle = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 criterion = { workspace = true }
+rcgen = { workspace = true }
+tempfile = { workspace = true }
 
 [[bench]]
 name = "protocols"
@@ -39,4 +48,8 @@ harness = false
 
 [[bench]]
 name = "idle_memory"
+harness = false
+
+[[bench]]
+name = "tls_handshake"
 harness = false

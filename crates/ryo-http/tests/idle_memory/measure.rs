@@ -28,9 +28,11 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -38,6 +40,8 @@ use ryo_http::api::{
     ConnectionInfo, Handler, HeaderList, Refusal, Request, Response, Scheme, Status,
 };
 use ryo_http::limits::ConnectionConfig;
+use ryo_http::listen::{ListenConfig, Listeners};
+use ryo_http::shutdown::{ProcessShutdown, ShutdownConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The global allocator of a measurement: `System`, with what each counted
@@ -176,10 +180,20 @@ impl Handler for Hello {
     }
 }
 
+/// How a measured server runs its connections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Path {
+    /// The protocol's driver alone, without a drain.
+    Driver,
+    /// As in production: [`ryo_http::listen::serve`] on a worker's drain.
+    Drain,
+}
+
 /// Starts a counted server thread, which makes its handler; its address
 /// and its counter.
 fn server<H: Handler + 'static>(
     proto: Proto,
+    path: Path,
     handler: impl FnOnce() -> H + Send + 'static,
 ) -> (SocketAddr, &'static Counter) {
     let counter = Counter::leaked();
@@ -192,6 +206,9 @@ fn server<H: Handler + 'static>(
             .unwrap();
         let local = tokio::task::LocalSet::new();
         local.block_on(&rt, async move {
+            if path == Path::Drain {
+                return worker(tx, Rc::new(handler())).await;
+            }
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             tx.send(addr).unwrap();
@@ -218,6 +235,25 @@ fn server<H: Handler + 'static>(
         });
     });
     (rx.recv().unwrap(), counter)
+}
+
+/// Serves on a listener and a drain of the crate's own, for ever; sends the
+/// address to `at`. The first bytes tell the protocol.
+async fn worker<H: Handler + 'static>(at: Sender<SocketAddr>, handler: Rc<H>) {
+    let config = ListenConfig::new("127.0.0.1:0".parse().unwrap(), NonZeroUsize::MIN);
+    let listeners = Listeners::bind(&config).unwrap();
+    at.send(listeners.local_addr()).unwrap();
+    let worker = ProcessShutdown::new(ShutdownConfig::default()).worker();
+    for listener in listeners.into_workers() {
+        let handler = handler.clone();
+        tokio::task::spawn_local(listener.accept_loop(worker.drain(), move |accepted| {
+            let handler = handler.clone();
+            tokio::task::spawn_local(async move {
+                ryo_http::listen::serve(accepted, None, &*handler).await
+            });
+        }));
+    }
+    worker.run().await;
 }
 
 /// A client connection, held open while the server is measured.
@@ -292,7 +328,21 @@ impl std::fmt::Display for Idle {
 /// What an idle keep-alive connection holds on the server, averaged over
 /// `n` connections.
 pub fn idle(proto: Proto, n: usize) -> Idle {
-    let (addr, counter) = server(proto, || Hello);
+    idle_over(proto, Path::Driver, n)
+}
+
+/// [`idle`] on the path a server takes in production: accepted by the
+/// crate's listener and served on its worker's drain.
+#[allow(
+    dead_code,
+    reason = "the bench of the same name measures the drivers alone"
+)]
+pub fn idle_on_a_drain(proto: Proto, n: usize) -> Idle {
+    idle_over(proto, Path::Drain, n)
+}
+
+fn idle_over(proto: Proto, path: Path, n: usize) -> Idle {
+    let (addr, counter) = server(proto, path, || Hello);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -374,7 +424,7 @@ pub fn flooded_refusal(bytes: usize) -> Flood {
     let refusing = Arc::new(AtomicBool::new(false));
     let left = Arc::new(AtomicBool::new(false));
     let (r, l) = (refusing.clone(), left.clone());
-    let (addr, counter) = server(Proto::H1, move || Suspended {
+    let (addr, counter) = server(Proto::H1, Path::Driver, move || Suspended {
         refusing: r,
         left: l,
     });
