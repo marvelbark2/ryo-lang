@@ -87,6 +87,25 @@ fn markup_ends_before_every_suffix_and_separator() {
     }
 }
 
+/// What is no markup is left where it stands (law 2), and so is the state.
+#[test]
+fn what_is_no_markup_is_not_consumed() {
+    rules(&["G-markup"]);
+    for text in ["a", "", "{a}", "\"a\"", ") <p/>"] {
+        for ctx in CONTEXTS {
+            parse_as(text, |p| {
+                p.set_context(ctx);
+                let outer = state(p);
+                assert!(!MARKUP(p), "{text:?}");
+                assert_eq!(state(p), outer, "{text:?}");
+                p.set_context(Code);
+                assert_eq!(p.current_range().start(), 0, "{text:?}");
+                false
+            });
+        }
+    }
+}
+
 /// Also with a mistake inside, the context and the depth are the caller's,
 /// and so is the bracket unless one inside was never closed.
 #[test]

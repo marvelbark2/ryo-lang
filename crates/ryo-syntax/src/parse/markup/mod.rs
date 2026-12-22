@@ -55,14 +55,19 @@
 //! **Names.** A dotted name is judged as a whole: if it does not end in an
 //! `UPPER`, that is its one mistake, whatever is wrong before its last dot.
 //! It is judged in the start tag alone. In the end tag it is only compared,
-//! so that `<ui.card></ui.card>` is reported once.
+//! so that `<ui.card></ui.card>` is reported once. If the lexer rejects any
+//! part of a name in an end tag, that is the one mistake of the name: it is
+//! not reported too that the name is another's, or that `</>` belongs there.
+//! What is wrong in the tag after its name is a mistake of its own.
 //!
-//! **Cost.** Each token is consumed once, and read twice only where a probe
+//! **Cost.** Each token is consumed once, and read again only where a probe
 //! looks at it first: the `</` and the name of an end tag, and the name of a
-//! component. Nothing is allocated for well-formed markup but what the core
-//! allocates: its buffers as they grow, and a copy of its brackets for a
-//! probe where more than 24 are open. Messages are allocated, also one that
-//! turns out not to be needed because an error stands already.
+//! component. For an end tag that does not fit its name is read again, once
+//! or twice (`is_rejected`), and the lines before an element are counted only
+//! if the file ends in it. Nothing is allocated for well-formed markup but
+//! what the core allocates: its buffers as they grow, and a copy of its
+//! brackets for a probe where more than 24 are open. Messages are allocated,
+//! also one that turns out not to be needed because an error stands already.
 //!
 //! ## Rejected alternatives
 //!
@@ -94,7 +99,7 @@ use super::recover::{
 use super::{Parser, expr, stmt};
 use crate::ast::{AstElement, Label};
 use crate::kinds::{SyntaxKind as K, TokenSet};
-use crate::lex::is_void_element;
+use crate::lex::{Lexer, is_void_element};
 use crate::token::{LexContext, TokenFlags, TokenSource};
 
 /// `markup` (§3.7), at its `TAG_START` or `FRAGMENT_START`, which the lexer
@@ -371,13 +376,23 @@ fn end_tag<S: TokenSource>(p: &mut Parser<S>, start: TextRange) -> bool {
             bump_error(p);
             return true;
         }
-        _ => {
+        K::EOF => {
+            // This reads the text from its start. It is done once at most,
+            // for a file ends in one innermost element.
             let before = &p.text().as_bytes()[..start.start() as usize];
             let line = 1 + before.iter().filter(|b| **b == b'\n').count();
             let name = echo(p, start);
             let message =
                 format!("the file ends in `<{name}>`, open since line {line}: write `</{name}>`");
             report(p, codes::PMK0001, message);
+            return false;
+        }
+        _ => {
+            // The closing token of a bracket around the markup. What stopped
+            // before it has reported that, so this is silent: it only makes
+            // sure that an error stands.
+            let end = format!("`</{}>`", echo(p, start));
+            expected(p, &end);
             return false;
         }
     }
@@ -405,14 +420,7 @@ fn end_name<S: TokenSource>(p: &mut Parser<S>, start: TextRange) -> bool {
     if text[start.to_usize()] == text[end.to_usize()] {
         return true;
     }
-    // A name that the lexer rejected has its report.
-    let rejected = p
-        .diagnostics
-        .iter()
-        .rev()
-        .take_while(|d| d.span().start() >= end.start())
-        .any(|d| d.span().start() < end.end());
-    if !rejected {
+    if !is_rejected(p, end) {
         let (start, name) = (echo(p, start), echo(p, end));
         let message =
             format!("`<{start}>` is open here: it ends with `</{start}>`, not `</{name}>`");
@@ -421,13 +429,66 @@ fn end_name<S: TokenSource>(p: &mut Parser<S>, start: TextRange) -> bool {
     false
 }
 
+/// Whether the lexer rejects something in the name at `name` of an end tag,
+/// whose tokens are consumed, and so has reported it.
+///
+/// The parser core keeps to itself what the lexer said of a token, and
+/// [`report`] knows it of the current token alone, not of an earlier part of
+/// a dotted name. So the lexer reads the name once more: once for each tag
+/// that does not fit.
+fn is_rejected<S: TokenSource>(p: &mut Parser<S>, name: TextRange) -> bool {
+    let begun = &p.text()[name.to_usize()];
+    let (empty, dot) = (begun.is_empty(), begun.ends_with('.'));
+    let mut end = name.end();
+    if empty || dot {
+        // What the lexer rejects where a part of the name belongs, after the
+        // `</` or directly after a dot, is an `ERROR_TOKEN`: it is consumed,
+        // but it is in none of the tokens of the name.
+        let to = p.current_gap().start();
+        let rest = &p.text()[TextRange::new(end, to).to_usize()];
+        if empty || !rest.starts_with([' ', '\t', '\r', '\n']) {
+            end = to;
+        }
+    }
+    let name = TextRange::new(name.start(), end);
+    let tag = format!("<></{}", &p.text()[name.to_usize()]);
+    let mut lexer = Lexer::new(&tag);
+    loop {
+        let token = lexer.next_token(LexContext::Operand);
+        if !token.errors.is_empty() {
+            return true;
+        }
+        if token.kind == K::EOF {
+            return false;
+        }
+    }
+}
+
+/// For a probe at a `</`: whether the lexer rejects the name after it.
+fn rejects_name<S: TokenSource>(p: &mut Parser<S>) -> bool {
+    let start = p.current_range().end();
+    let mut end = start;
+    p.bump();
+    while is_name(p.current()) || p.at(K::DOT) {
+        end = p.current_range().end();
+        p.bump();
+    }
+    is_rejected(p, TextRange::new(start, end))
+}
+
 /// The `</>` of a fragment; whether there is one, or a tag in its place.
 fn fragment_end<S: TokenSource>(p: &mut Parser<S>) -> bool {
     if p.eat(K::FRAGMENT_END) {
         return true;
     }
-    expected(p, &K::FRAGMENT_END.to_string());
-    if !p.at(K::END_TAG_START) {
+    let is_tag = p.at(K::END_TAG_START);
+    // The whole tag is one mistake. If the lexer has reported its name, only
+    // what is wrong after that is left, as in the end tag of an element.
+    let rejected = is_tag && p.probe(rejects_name);
+    if !rejected {
+        expected(p, &K::FRAGMENT_END.to_string());
+    }
+    if !is_tag {
         return false;
     }
     let m = p.start();
@@ -436,7 +497,12 @@ fn fragment_end<S: TokenSource>(p: &mut Parser<S>) -> bool {
     while is_name(p.current()) || p.at(K::DOT) {
         p.bump();
     }
-    let closed = !outer_end_tag(p) && matches!(rest_of_tag(p), K::TAG_END | K::TAG_SELF_CLOSE);
+    let closed = !outer_end_tag(p) && {
+        if rejected && !p.at(K::TAG_END) {
+            expected(p, &K::TAG_END.to_string());
+        }
+        matches!(rest_of_tag(p), K::TAG_END | K::TAG_SELF_CLOSE)
+    };
     m.complete(p, K::ERROR);
     closed
 }

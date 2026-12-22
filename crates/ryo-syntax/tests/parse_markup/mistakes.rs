@@ -174,6 +174,14 @@ fn an_end_tag_without_a_name_or_of_a_fragment_ends_what_is_open() {
              FRAGMENT[FRAGMENT_START TEXT ERROR[END_TAG_START LOWER DOT UPPER TAG_END]] TEXT \
              END_TAG_START HTML_NAME TAG_END]",
         ),
+        // With a `/>` the tag ends the fragment too.
+        (
+            "<div><>a</p/>it's</div>",
+            ("G-program", "</"),
+            "ELEMENT[TAG_START HTML_NAME TAG_END \
+             FRAGMENT[FRAGMENT_START TEXT ERROR[END_TAG_START HTML_NAME TAG_SELF_CLOSE]] TEXT \
+             END_TAG_START HTML_NAME TAG_END]",
+        ),
         (
             "<div><>a</ >it's</div>",
             ("G-program", "</"),
@@ -248,6 +256,12 @@ fn the_end_tag_of_a_void_element_closes_nothing() {
             "ELEMENT[TAG_START HTML_NAME TAG_END ELEMENT[TAG_START HTML_NAME TAG_END TEXT \
              ERROR[END_TAG_START HTML_NAME TAG_SELF_CLOSE]] TEXT END_TAG_START HTML_NAME TAG_END]",
         ),
+        (
+            "<div><>a</br/>it's</div>",
+            ("R-2.10-P8", "br"),
+            "ELEMENT[TAG_START HTML_NAME TAG_END FRAGMENT[FRAGMENT_START TEXT \
+             ERROR[END_TAG_START HTML_NAME TAG_SELF_CLOSE]] TEXT END_TAG_START HTML_NAME TAG_END]",
+        ),
     ]);
     // Each is a mistake of its own, on a page of several lines.
     reported(&[
@@ -260,6 +274,11 @@ fn the_end_tag_of_a_void_element_closes_nothing() {
         // The start tag of a void element is none, so this one has a name
         // that differs.
         ("<><b><br></b><i></b>it's</>", &[("R-3.7-2", "b")]),
+        // A component is no void element, whatever its name.
+        ("<><Br>it's</Br>it's</>", &[]),
+        ("<><br.Hr>it's</br.Hr>it's</>", &[]),
+        ("<><p>it's</Br>it's</>", &[("R-3.7-2", "Br")]),
+        ("<><p>it's</br.Hr>it's</>", &[("R-3.7-2", "br.Hr")]),
     ]);
 }
 
@@ -464,6 +483,66 @@ fn what_the_lexer_rejected_is_not_reported_again() {
         ("<p>a < b</p>", &[("R-2.10-T1-7", "<")]),
         // The string took the rest of the file, and the end of the tag.
         ("<div><p a=\"b>c</p></div>", &[("R-2.7-P1", "\"")]),
+    ]);
+}
+
+/// A name in an end tag is wrong for one reason: if the lexer rejects any
+/// part of it, it is not reported too that the name is another's, or that
+/// `</>` belongs there.
+#[test]
+fn a_name_that_the_lexer_rejected_in_an_end_tag_is_one_mistake() {
+    rules(&["R-3.7-2", "R-2.10-1", "R-2.2-T1-3", "G-fragment"]);
+    for (name, error) in [
+        ("b_c", ("R-2.10-1", "b_c")),
+        ("1b", ("R-2.2-T1-3", "1b")),
+        ("^", ("R-2.2-T1-3", "^")),
+        (" ^ ", ("R-2.2-T1-3", "^")),
+        ("/ ", ("R-2.2-T1-3", "/")),
+        // The part before the first dot, one between two, and the last.
+        ("aB.C", ("R-2.10-1", "aB")),
+        ("a.bC.D", ("R-2.10-1", "bC")),
+        ("a.B_c", ("R-2.10-1", "B_c")),
+        // After the last dot stands no token that the grammar sees.
+        ("a.1b", ("R-2.2-T1-3", "1b")),
+        ("a.^", ("R-2.2-T1-3", "^")),
+    ] {
+        for start in ["p", "ui.Card", ""] {
+            let text = format!("<div><{start}>it's</{name}>it's {{a}}</div>");
+            reported(&[(&text, &[error])]);
+        }
+    }
+    // What is wrong after such a name is one more mistake, as after any other.
+    let name = ("R-2.10-1", "b_c");
+    for start in ["p", "ui.Card", ""] {
+        for (rest, error) in [
+            (" d>it's", ("G-program", "d")),
+            (" d='e' {f}/>it's", ("G-program", "d")),
+            ("/>it's", ("G-program", "/>")),
+            ("^>it's", ("R-2.2-T1-3", "^")),
+        ] {
+            let text = format!("<div><{start}>it's</b_c{rest}</div>");
+            reported(&[(&text, &[name, error])]);
+        }
+        let text = format!("<{start}>it's</b_c");
+        reported(&[(&text, &[name, ("G-program", "")])]);
+        // Where no name stands, the rejected text is the one mistake.
+        let text = format!("<div><{start}>it's</^ d>it's</div>");
+        reported(&[(&text, &[("R-2.2-T1-3", "^")])]);
+        // After the end tag of an outer element nothing is judged.
+        let text = format!("<b_c><{start}>it's</b_c d>it's");
+        reported(&[(&text, &[name, name])]);
+    }
+    // What is rejected after a name is no part of it. White space ends a name,
+    // also after a dot.
+    reported(&[
+        ("<p>a</b. ^>", &[("R-3.7-2", "b."), ("R-2.2-T1-3", "^")]),
+        ("<>a</b.\n^>", &[("G-program", "</"), ("R-2.2-T1-3", "^")]),
+        ("<p>a</b^>", &[("R-3.7-2", "b"), ("R-2.2-T1-3", "^")]),
+        ("<>a</b^>", &[("G-program", "</"), ("R-2.2-T1-3", "^")]),
+        (
+            "<>a</ui.Card ^>",
+            &[("G-program", "</"), ("R-2.2-T1-3", "^")],
+        ),
     ]);
 }
 
