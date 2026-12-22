@@ -5,14 +5,15 @@
 mod ws_support;
 
 use std::cell::{Cell, RefCell};
+use std::future::Future;
 use std::rc::Rc;
-use std::task::Poll;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
 use ryo_http::ws::{
-    Close, CloseCause, CloseCode, CloseError, Config, EndCause, MESSAGE_COST, Message, OUTBOX_MAX,
-    SendError, Socket, UNREAD_MAX,
+    Close, CloseCause, CloseCode, CloseError, Config, EndCause, Finished, MESSAGE_COST, Message,
+    OUTBOX_MAX, SendError, Socket, UNREAD_MAX,
 };
 use tokio::time::{Instant, advance, sleep};
 use ws_support::*;
@@ -39,7 +40,7 @@ fn over(cause: EndCause, code: u16) -> (EndCause, u16, String) {
 
 /// The messages that can be taken now, and whether the end was reached.
 fn take(socket: &Socket) -> (Vec<Message>, bool) {
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut cx = Context::from_waker(std::task::Waker::noop());
     let mut messages = Vec::new();
     loop {
         match socket.poll_message(&mut cx) {
@@ -156,6 +157,27 @@ fn a_long_message_goes_out_in_fragments_with_pongs_between_them() {
             .collect();
         assert_eq!(joined, long);
         assert_eq!(*data[last + 1], Frame::text("after"));
+    });
+}
+
+#[test]
+fn a_pong_does_not_wait_behind_everything_queued() {
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        client.read(false);
+        for _ in 0..100 {
+            socket.send(binary([1; 5_000])).unwrap();
+        }
+        settle().await;
+        client.send(frame(PING, b"p"));
+        settle().await;
+        client.read(true);
+        settle().await;
+        // Three of them went out as one chunk, and then the pong.
+        let frames = client.frames();
+        assert_eq!(frames.len(), 101);
+        let pong = frames.iter().position(|f| f.op == PONG);
+        assert_eq!(pong, Some(3));
     });
 }
 
@@ -325,6 +347,32 @@ fn a_thread_that_was_busy_does_not_find_its_clients_silent() {
 }
 
 #[test]
+fn an_answer_that_another_task_has_yet_to_bring_in_still_counts() {
+    // As over HTTP/2, where the driver's task reads for the connection's: it
+    // was woken for the pong, and its turn comes after the timer's.
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        sleep(secs(31)).await;
+        let client = Rc::new(client);
+        let answered = Rc::new(tokio::sync::Notify::new());
+        tokio::task::spawn_local({
+            let (client, answered) = (client.clone(), answered.clone());
+            async move {
+                answered.notified().await;
+                client.send(frame(PONG, b""));
+            }
+        });
+        settle().await;
+        // The thread stands still past the end of the client's time. The
+        // timers are looked at first, then the driver is woken.
+        advance(secs(120)).await;
+        answered.notify_one();
+        settle().await;
+        assert_eq!(socket.end(), None);
+    });
+}
+
+#[test]
 fn the_periods_are_the_configurations() {
     paused(async {
         let mut config = config();
@@ -340,6 +388,58 @@ fn the_periods_are_the_configurations() {
         let (client, socket, _connection) = start(config);
         sleep(secs(3600)).await;
         assert_eq!((client.frames(), socket.end()), (vec![], None));
+    });
+}
+
+#[test]
+fn a_last_look_is_taken_each_time_the_client_has_time_anew() {
+    paused(async {
+        let (client, socket, connection) = open(config());
+        let mut connection = std::pin::pin!(connection);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        let mut poll = || assert!(connection.as_mut().poll(&mut cx).is_pending());
+        client.read(false);
+        socket.send(text("in the way")).unwrap();
+        poll();
+        // The ping is due, and is not taken in time. In the turn before the
+        // last look the client takes it: its time begins again.
+        advance(secs(31)).await;
+        poll();
+        advance(secs(31)).await;
+        poll();
+        client.read(true);
+        poll();
+        assert_eq!(
+            client.frames(),
+            [Frame::text("in the way"), Frame::new(PING, "")]
+        );
+        // When that is up too, its answer is brought in a turn too late for
+        // the first look.
+        advance(secs(31)).await;
+        poll();
+        assert_eq!(socket.end(), None);
+        client.send(frame(PONG, b""));
+        poll();
+        assert_eq!((client.unread(), socket.end()), (0, None));
+    });
+}
+
+#[test]
+fn a_period_of_nothing_is_the_shortest_there_is() {
+    // Whether the client is read from or not, the thread goes on.
+    paused(async {
+        for unread in [0, 70] {
+            let mut config = config();
+            config.ping_after = Duration::ZERO;
+            let (client, socket, _connection) = start(config);
+            for _ in 0..unread {
+                client.send(frame(BIN, &[1; 1000]));
+            }
+            sleep(Duration::from_millis(100)).await;
+            assert_eq!(socket.end(), None);
+            let pings = client.frames().len();
+            assert!((1..=100).contains(&pings), "{pings} pings");
+        }
     });
 }
 
@@ -360,14 +460,11 @@ fn a_slow_handler_stops_the_reading_and_the_client_is_not_blamed() {
         // As many as it takes to reach the bound, and no more.
         let read = 1000 - client.unread() / chunk.len();
         assert_eq!(read, UNREAD_MAX.div_ceil(1000 + MESSAGE_COST));
-        // Ten minutes of nothing: the client may well have answered.
-        sleep(secs(600)).await;
+        // Ten minutes of nothing: the client may well have answered, behind
+        // the rest. It is pinged all the same, for the sake of the write.
+        sleep(secs(605)).await;
         assert_eq!(socket.end(), None);
-        assert_eq!(
-            client.frames(),
-            [],
-            "a ping would be answered behind the rest"
-        );
+        assert_eq!(client.frames(), vec![Frame::new(PING, ""); 20]);
         // Every message is there, in order, as the handler takes them.
         for _ in 0..1000 {
             assert_eq!(socket.message().await, Some(binary([7; 1000])));
@@ -383,6 +480,156 @@ fn a_slow_handler_stops_the_reading_and_the_client_is_not_blamed() {
             "it took {waited:?}"
         );
         assert_eq!(ending(&socket), over(EndCause::Unanswered, 1006));
+    });
+}
+
+#[test]
+fn a_silent_client_does_not_outstay_a_slow_handler() {
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        // Enough to stop the reading, and nothing after it.
+        for _ in 0..62 {
+            client.send(frame(BIN, &[1; 1000]));
+        }
+        settle().await;
+        // The handler takes one, not enough to start it again, and answers:
+        // the connection is polled between the two bounds.
+        socket.message().await.unwrap();
+        socket.send(text("answer")).unwrap();
+        settle().await;
+        assert_eq!(client.frames(), [Frame::text("answer")]);
+        for _ in 0..61 {
+            socket.message().await.unwrap();
+        }
+        let caught_up = Instant::now();
+        assert_eq!(socket.message().await, None);
+        let waited = caught_up.elapsed();
+        assert!(
+            waited >= secs(60) && waited < secs(61),
+            "it took {waited:?}"
+        );
+        assert_eq!(client.frames(), [Frame::new(PING, "")]);
+        assert_eq!(ending(&socket), over(EndCause::Unanswered, 1006));
+    });
+}
+
+#[test]
+fn a_client_has_the_whole_of_its_time_once_it_is_read_from_again() {
+    paused(async {
+        // The reading stops at once and starts again after `stopped` seconds;
+        // the pings that go out meanwhile, and when the next does.
+        for (stopped, meanwhile) in [(20, 0), (55, 1)] {
+            let (client, socket, _connection) = start(config());
+            for _ in 0..62 {
+                client.send(frame(BIN, &[1; 1000]));
+            }
+            sleep(secs(stopped)).await;
+            let pings = vec![Frame::new(PING, ""); meanwhile];
+            assert_eq!(client.frames(), pings, "{stopped}");
+            assert_eq!(take(&socket).0.len(), 62);
+            // Neither the ping that was due before nor the end of an answer's
+            // time that began before.
+            sleep(secs(29)).await;
+            assert_eq!(client.frames(), [], "{stopped}");
+            assert_eq!(socket.end(), None, "{stopped}");
+            sleep(secs(2)).await;
+            if meanwhile == 0 {
+                assert_eq!(client.frames(), [Frame::new(PING, "")]);
+            } else {
+                assert_eq!(ending(&socket), over(EndCause::Unanswered, 1006));
+            }
+        }
+    });
+}
+
+#[test]
+fn the_pings_of_a_stall_keep_their_own_period() {
+    // Whether an answer has less time than that or more.
+    paused(async {
+        for pong_within in [secs(3), secs(50)] {
+            let mut config = config();
+            config.ping_after = secs(10);
+            config.pong_within = pong_within;
+            let (client, socket, _connection) = start(config);
+            for _ in 0..70 {
+                client.send(frame(BIN, &[1; 1000]));
+            }
+            sleep(secs(125)).await;
+            assert_eq!(client.frames(), vec![Frame::new(PING, ""); 12]);
+            assert_eq!(socket.end(), None);
+        }
+    });
+}
+
+#[test]
+fn the_pings_of_a_stall_do_not_pile_up_on_a_client_that_does_not_read() {
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        client.read(false);
+        for _ in 0..70 {
+            client.send(frame(BIN, &[1; 1000]));
+        }
+        // Neither side reads: that may last.
+        sleep(secs(3600)).await;
+        assert_eq!(socket.end(), None);
+        client.read(true);
+        settle().await;
+        assert_eq!(client.frames(), [Frame::new(PING, "")]);
+    });
+}
+
+#[test]
+fn a_close_does_not_wait_for_a_handler_that_takes_nothing() {
+    // The client's answer lies behind the messages that stopped the reading.
+    paused(async {
+        for shutdown in [false, true] {
+            let started = Instant::now();
+            let (client, socket, connection) = start(config());
+            for _ in 0..100 {
+                client.send(frame(BIN, &[1; 1000]));
+            }
+            settle().await;
+            assert!(client.unread() > 0);
+            if shutdown {
+                let deadline = std::time::Instant::now() + secs(30);
+                client.signals.shutdown(deadline);
+            } else {
+                socket.close(normal());
+            }
+            settle().await;
+            let code = if shutdown { 1001 } else { 1000 };
+            assert_eq!(client.frames(), [Frame::close(code, "")]);
+            client.send(close_frame(code, ""));
+            client.end();
+            assert!(connection.await.unwrap().clean);
+            assert!(started.elapsed() < secs(1));
+        }
+    });
+}
+
+#[test]
+fn a_client_that_left_behind_unread_messages_is_found_out_by_a_ping() {
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        for _ in 0..100 {
+            client.send(frame(BIN, &[1; 1000]));
+        }
+        settle().await;
+        assert!(client.unread() > 0);
+        // The end of its stream lies where nobody reads, and no event of the
+        // driver's tells of it.
+        client.fail();
+        let left = Instant::now();
+        socket.events().closed().await;
+        let waited = left.elapsed();
+        assert!(waited < secs(31), "it took {waited:?}");
+        // How it ended is known when the handler has made room to read on.
+        assert_eq!(socket.end(), None);
+        for _ in 0..100 {
+            assert_eq!(socket.message().await, Some(binary([1; 1000])));
+        }
+        assert_eq!(socket.message().await, None);
+        assert_eq!(ending(&socket), over(EndCause::Lost, 1006));
     });
 }
 
@@ -509,18 +756,48 @@ fn a_burst_of_any_length_passes_to_a_client_that_reads() {
 #[test]
 fn a_burst_passes_though_the_task_has_used_its_budget_up() {
     paused(async {
-        // tokio makes a task that has done much look idle to its transport.
+        // tokio makes a transport look full to a task that has done much.
         let (client, socket, _connection) = start(config());
         settle().await;
-        while tokio::task::coop::has_budget_remaining() {
-            tokio::task::coop::consume_budget().await;
-            let _ = tokio::sync::Semaphore::new(1).acquire().await;
-        }
-        for i in 0..1000 {
-            assert_eq!(socket.send(text("x")), Ok(()), "{i}");
-        }
+        std::future::poll_fn(|cx| {
+            use_budget_up(cx);
+            // More than the transport holds before it must write.
+            let message = binary([1; 1000]);
+            for i in 0..1000 {
+                assert_eq!(socket.send(message.clone()), Ok(()), "{i}");
+            }
+            Poll::Ready(())
+        })
+        .await;
         settle().await;
         assert_eq!(client.frames().len(), 1000);
+    });
+}
+
+/// As a handler does that is polled in the connection's task, before it.
+fn use_budget_up(cx: &mut Context<'_>) {
+    while let Poll::Ready(budget) = tokio::task::coop::poll_proceed(cx) {
+        budget.made_progress();
+    }
+}
+
+#[test]
+fn a_connection_reads_and_writes_though_the_task_has_used_its_budget_up() {
+    paused(async {
+        let (client, socket, connection) = open(config());
+        let mut connection = std::pin::pin!(connection);
+        client.send(frame(PING, b"there?"));
+        socket.send(text("news")).unwrap();
+        std::future::poll_fn(|cx| {
+            use_budget_up(cx);
+            assert!(connection.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(
+            client.frames(),
+            [Frame::new(PONG, "there?"), Frame::text("news")]
+        );
     });
 }
 
@@ -763,12 +1040,13 @@ fn an_answer_that_does_not_come_is_awaited_for_a_time() {
 #[test]
 fn a_close_nobody_takes_is_given_up() {
     paused(async {
-        let started = Instant::now();
         let (client, socket, connection) = start(config());
         client.read(false);
         socket.send(text("in the way")).unwrap();
-        settle().await;
+        // The time begins with the close, not with what went before it.
+        sleep(secs(25)).await;
         socket.close(normal());
+        let started = Instant::now();
         let finished = connection.await.unwrap();
         assert!(!finished.clean && client.dropped());
         let waited = started.elapsed();
@@ -776,6 +1054,62 @@ fn a_close_nobody_takes_is_given_up() {
             waited >= secs(10) && waited < secs(11),
             "it took {waited:?}"
         );
+    });
+}
+
+#[test]
+fn a_close_waits_for_the_last_fragment_of_a_long_message() {
+    paused(async {
+        let (client, socket, _connection) = start(config());
+        client.read(false);
+        socket.send(text("first")).unwrap();
+        settle().await;
+        socket.send(binary(vec![1; 40_000])).unwrap();
+        socket.close(normal());
+        settle().await;
+        client.read(true);
+        settle().await;
+        let frames = client.frames();
+        let kinds: Vec<_> = frames.iter().map(|f| (f.op, f.fin)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (TEXT, true),
+                (BIN, false),
+                (CONT, false),
+                (CONT, true),
+                (CLOSE, true)
+            ]
+        );
+        assert_eq!(
+            frames.iter().map(|f| f.payload.len()).sum::<usize>(),
+            5 + 40_000 + 2
+        );
+    });
+}
+
+#[test]
+fn a_client_that_closes_while_the_servers_close_waits_is_told_nothing_more() {
+    paused(async {
+        let (client, socket, connection) = start(config());
+        client.read(false);
+        for _ in 0..10 {
+            socket.send(binary(vec![1; 40_000])).unwrap();
+        }
+        settle().await;
+        socket.close(normal());
+        settle().await;
+        client.send(close_frame(1001, ""));
+        settle().await;
+        client.read(true);
+        settle().await;
+        client.end();
+        assert!(connection.await.unwrap().clean);
+        // What the transport held already, and the server's Close.
+        let mut frames = client.frames();
+        assert_eq!(frames.pop(), Some(Frame::close(1000, "")));
+        let sent: usize = frames.iter().map(|f| f.payload.len()).sum();
+        assert!(sent < 40_000, "{sent} bytes were sent to it");
     });
 }
 
@@ -826,6 +1160,25 @@ fn a_client_that_floods_a_closing_connection_is_read_so_far_and_no_farther() {
             "{read} bytes were read"
         );
         assert!(started.elapsed() < secs(1));
+
+        // One that does not read, so that the Close cannot go out.
+        let (client, socket, connection) = start(config());
+        client.read(false);
+        socket.send(text("in the way")).unwrap();
+        settle().await;
+        socket.close(normal());
+        for _ in 0..1000 {
+            client.send(chunk.clone());
+        }
+        sleep(secs(9)).await;
+        assert!(!connection.is_finished());
+        let read = 1000 * chunk.len() - client.unread();
+        assert!(
+            read >= 16 << 20 && read <= (16 << 20) + chunk.len(),
+            "{read} bytes were read"
+        );
+        assert!(!connection.await.unwrap().clean);
+        assert!(client.dropped() && started.elapsed() < secs(11));
     });
 }
 
@@ -1039,14 +1392,31 @@ fn a_connection_that_fails_is_lost() {
 fn an_exchange_that_closes_with_a_silent_stream_does_not_last() {
     // A driver that has given the exchange up, whatever its stream says.
     paused(async {
-        let started = Instant::now();
-        let (client, socket, connection) = start(config());
-        settle().await;
-        client.signals.close();
-        settle().await;
-        assert!(socket.events().is_closed());
-        assert_eq!(connection.await.unwrap().end.cause(), EndCause::Lost);
-        assert!(started.elapsed() < secs(11));
+        for speaks in [false, true] {
+            let (client, socket, connection) = start(config());
+            sleep(secs(25)).await;
+            client.signals.close();
+            settle().await;
+            let closed = Instant::now();
+            assert!(socket.events().is_closed());
+            // What the client said last has its time to come, counted from
+            // here.
+            sleep(secs(9)).await;
+            assert_eq!(socket.end(), None);
+            if speaks {
+                client.send(close_frame(1001, ""));
+                settle().await;
+                assert_eq!(ending(&socket), over(EndCause::Client, 1001));
+                client.end();
+            }
+            let cause = if speaks {
+                EndCause::Client
+            } else {
+                EndCause::Lost
+            };
+            assert_eq!(connection.await.unwrap().end.cause(), cause);
+            assert!(closed.elapsed() < secs(11));
+        }
     });
 }
 
@@ -1059,6 +1429,155 @@ fn a_connection_dropped_is_lost_to_its_handler() {
         assert!(client.dropped() && events.is_closed());
         assert_eq!(socket.message().await, None);
         assert_eq!(ending(&socket), over(EndCause::Lost, 1006));
+    });
+}
+
+/// Counts how often it is woken.
+#[derive(Default)]
+struct Wakes(std::sync::atomic::AtomicUsize);
+
+impl std::task::Wake for Wakes {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_connection_that_is_over_wakes_nobody() {
+    // The handler goes on in the same task, with the socket in its hands:
+    // a timer left behind would poll it for nothing.
+    paused(async {
+        let wakes = std::sync::Arc::new(Wakes::default());
+        let count = || wakes.0.load(std::sync::atomic::Ordering::Relaxed);
+        let waker = std::task::Waker::from(wakes.clone());
+        let mut cx = Context::from_waker(&waker);
+        for leaves in [false, true] {
+            let (client, socket, connection) = open(config());
+            let mut connection = std::pin::pin!(connection);
+            assert!(connection.as_mut().poll(&mut cx).is_pending());
+            if leaves {
+                client.fail();
+            } else {
+                client.send(close_frame(1000, ""));
+                client.end();
+            }
+            assert!(connection.as_mut().poll(&mut cx).is_ready());
+            let before = count();
+            advance(secs(3600)).await;
+            settle().await;
+            assert_eq!(count(), before);
+            drop(socket);
+        }
+    });
+}
+
+/// Where a connection stands when a half of it is dropped.
+#[derive(Clone, Copy, Debug)]
+enum At {
+    /// Not polled yet.
+    Fresh,
+    Open,
+    /// Not reading, for the handler's sake.
+    Stalled,
+    /// Its messages wait for a client that does not read.
+    Queued,
+    /// The server's Close waits behind them.
+    Closing,
+    /// The client's Close is awaited.
+    Waiting,
+    /// The client's end of the stream is awaited.
+    Lingering,
+    /// The client is gone, and its last messages wait for the handler.
+    Left,
+    Over,
+}
+
+async fn bring(at: At) -> (Client, Socket, tokio::task::JoinHandle<Finished>) {
+    let (client, socket, connection) = start(config());
+    if matches!(at, At::Fresh) {
+        return (client, socket, connection);
+    }
+    settle().await;
+    match at {
+        At::Fresh | At::Open => {}
+        At::Stalled => client.send(frame(BIN, &[1; 1000]).repeat(200)),
+        At::Queued | At::Closing => {
+            client.read(false);
+            for _ in 0..100 {
+                socket.send(binary([1; 10_000])).unwrap();
+            }
+        }
+        At::Waiting | At::Lingering => {}
+        At::Left => {
+            client.send(frame(BIN, &[1; 1000]).repeat(200));
+            settle().await;
+            client.fail();
+            client.signals.close();
+        }
+        At::Over => {
+            client.send(close_frame(1000, ""));
+            client.end();
+        }
+    }
+    if matches!(at, At::Closing | At::Waiting | At::Lingering) {
+        settle().await;
+        socket.close(normal());
+    }
+    if matches!(at, At::Lingering) {
+        client.send(close_frame(1000, ""));
+    }
+    settle().await;
+    assert_eq!(connection.is_finished(), matches!(at, At::Over), "{at:?}");
+    (client, socket, connection)
+}
+
+#[test]
+fn either_half_may_go_first_wherever_the_connection_stands() {
+    paused(async {
+        for at in [
+            At::Fresh,
+            At::Open,
+            At::Stalled,
+            At::Queued,
+            At::Closing,
+            At::Waiting,
+            At::Lingering,
+            At::Left,
+            At::Over,
+        ] {
+            // The handler first. The connection ends by itself, within its
+            // bounds, though the client does nothing for it.
+            let (client, socket, connection) = bring(at).await;
+            let (events, before) = (socket.events(), socket.end());
+            drop(socket);
+            let started = Instant::now();
+            let finished = connection.await.unwrap();
+            assert!(started.elapsed() < secs(33), "{at:?}");
+            assert!(client.dropped() && events.is_closed(), "{at:?}");
+            let left = EndCause::Server(CloseCause::Failed);
+            let cause = before.map_or(left, |end| end.cause());
+            assert_eq!(finished.end.cause(), cause, "{at:?}");
+
+            // The connection first. The transport goes with it, and what is
+            // left of the socket says so.
+            let (client, socket, connection) = bring(at).await;
+            let before = socket.end();
+            connection.abort();
+            settle().await;
+            assert!(client.dropped(), "{at:?}");
+            let end = socket.end().expect("the connection has ended");
+            match before {
+                Some(before) => assert_eq!(end, before, "{at:?}"),
+                None => {
+                    assert_eq!(end.cause(), EndCause::Lost, "{at:?}");
+                    assert!(socket.events().is_closed(), "{at:?}");
+                }
+            }
+            while socket.message().await.is_some() {}
+            assert_eq!(socket.send(text("late")), Err(SendError::Closed), "{at:?}");
+            socket.close(normal());
+            assert_eq!(socket.end(), Some(end), "{at:?}");
+        }
     });
 }
 
@@ -1139,7 +1658,7 @@ fn a_waker_that_comes_back_at_once_finds_the_socket_free() {
         let socket = Rc::new(socket);
         SOCKET.set(Some(socket.clone()));
         let waker = std::task::Waker::from(std::sync::Arc::new(Reenter));
-        let mut cx = std::task::Context::from_waker(&waker);
+        let mut cx = Context::from_waker(&waker);
         assert!(socket.poll_message(&mut cx).is_pending());
         client.send(frame(TEXT, b"hello"));
         let connection = tokio::task::spawn_local(connection);

@@ -52,6 +52,10 @@ const BREACH_HELD: u8 = 2;
 /// How long the client's end of the stream is awaited after the server's.
 const LINGER: Duration = Duration::from_secs(2);
 
+/// The shortest time between two pings, a tick of tokio's clock: with less,
+/// one could follow another within one poll, without end.
+const PING_AFTER_MIN: Duration = Duration::from_millis(1);
+
 /// How far the closing handshake has come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
@@ -139,14 +143,16 @@ pub(super) struct Wire {
     probe: Option<Probe>,
     /// The time for an answer is up; one more look is taken.
     suspected: bool,
-    sleep: Pin<Box<Sleep>>,
+    /// `None` once done: a timer that is left would wake the handler's task.
+    sleep: Option<Pin<Box<Sleep>>>,
     /// When `sleep` ends. Never later than the deadline in force; an earlier
     /// one is moved only when it is met, so that traffic costs no timer.
     armed: Instant,
 }
 
 impl Wire {
-    pub(super) fn new(io: Upgraded, events: Events, config: Config) -> Wire {
+    pub(super) fn new(io: Upgraded, events: Events, mut config: Config) -> Wire {
+        config.ping_after = config.ping_after.max(PING_AFTER_MIN);
         let now = Instant::now();
         // A period too long for the clock is one that never ends.
         let armed = now.checked_add(config.ping_after).unwrap_or(now);
@@ -175,7 +181,7 @@ impl Wire {
             ping_due: false,
             probe: None,
             suspected: false,
-            sleep: Box::pin(tokio::time::sleep_until(armed)),
+            sleep: Some(Box::pin(tokio::time::sleep_until(armed))),
             armed,
         }
     }
@@ -337,7 +343,8 @@ impl Wire {
                 // Nothing follows the server's own Close.
                 if self.stage <= Stage::Closing {
                     if self.out.len() > PONGS_MAX {
-                        self.out.clear();
+                        // With its buffer, which would outlast the flood.
+                        self.out = BytesMut::new();
                     }
                     encode_pong(payload, &mut self.out);
                 }
@@ -508,6 +515,7 @@ impl Wire {
         {
             probe.since = now;
             probe.out = !self.ping_due;
+            self.suspected = false;
         }
         if self.stage == Stage::Sent {
             self.stage = Stage::Waiting;
@@ -564,13 +572,15 @@ impl Wire {
         }
     }
 
-    /// When the wait in progress is up. `None` while there is none: a
-    /// client that is not being read from owes nothing.
+    /// When the wait in progress is up; `None` while there is none.
     fn deadline(&self) -> Option<Instant> {
         let (since, within) = match self.stage {
-            Stage::Open if self.stalled => return None,
+            // The client's last bytes wait for the handler.
+            Stage::Open if self.gone && self.stalled => return None,
             Stage::Open if self.gone => (self.since, self.config.close_within),
             Stage::Open => match self.probe {
+                // Not an answer's time but the next ping's.
+                Some(probe) if self.stalled => (probe.since, self.config.ping_after),
                 Some(probe) => (probe.since, self.config.pong_within),
                 None => (self.heard, self.config.ping_after),
             },
@@ -593,7 +603,9 @@ impl Wire {
         if deadline < self.armed {
             self.arm(deadline);
         }
-        while self.sleep.as_mut().poll(cx).is_ready() {
+        while let Some(sleep) = &mut self.sleep
+            && sleep.as_mut().poll(cx).is_ready()
+        {
             if self.armed >= deadline {
                 return true;
             }
@@ -604,7 +616,9 @@ impl Wire {
 
     fn arm(&mut self, deadline: Instant) {
         self.armed = deadline;
-        self.sleep.as_mut().reset(deadline);
+        if let Some(sleep) = &mut self.sleep {
+            sleep.as_mut().reset(deadline);
+        }
     }
 
     /// What follows from a wait that is over. Whether there is anything to
@@ -615,8 +629,12 @@ impl Wire {
                 self.ended = true;
                 inner.leave(End::abnormal(EndCause::Lost));
             }
-            Stage::Open if self.probe.is_none() => {
-                self.ping_due = true;
+            // A client that is not being read from is sent one ping after
+            // another and owes no answer: that writing fails is all there is
+            // to tell that it has left. A ping that the transport has not
+            // taken yet stands for the next.
+            Stage::Open if self.stalled || self.probe.is_none() => {
+                self.ping_due |= self.probe.is_none_or(|probe| probe.out);
                 self.probe = Some(Probe {
                     out: false,
                     since: now,
@@ -645,6 +663,7 @@ impl Wire {
     fn finish(&mut self) {
         self.stage = Stage::Done;
         self.io = None;
+        self.sleep = None;
         self.input = Bytes::new();
         self.out = BytesMut::new();
         self.fragments = None;

@@ -191,11 +191,15 @@ impl Inner {
         drop(queued);
     }
 
-    /// Whether to stop reading, because the handler has enough to do. Notes
-    /// it, so that the handler starts the reading again.
+    /// Whether to stop reading, because the handler has enough to do. It
+    /// holds until [`Socket::poll_message`] has made room, which also wakes
+    /// the connection: to end here for less, because the connection happened
+    /// to be polled, would leave it with nobody to wake it.
     pub(super) fn stall(&self) -> bool {
         let mut s = self.shared.borrow_mut();
-        s.stalled = s.end.is_none() && s.unread >= UNREAD_MAX;
+        if s.end.is_none() && s.unread >= UNREAD_MAX {
+            s.stalled = true;
+        }
         s.stalled
     }
 
@@ -351,8 +355,9 @@ impl Socket {
     ///
     /// When [`OUTBOX_MAX`] messages are waiting, they are first offered to
     /// the transport, here and now. So a burst of any length passes as long
-    /// as the network takes it, and only a client that does not read makes
-    /// one message too many: the connection then ends with
+    /// as the transport takes it. One message too many, for a client that
+    /// does not read or for more at once than the transport has room for
+    /// (see the module's documentation), ends the connection with
     /// [`CloseCause::Overflow`], the messages waiting are given up, and this
     /// one with them.
     pub fn send(&self, message: Message) -> Result<(), SendError> {

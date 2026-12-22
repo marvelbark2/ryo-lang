@@ -27,7 +27,7 @@
 //! | reads the request's body | Yes; the body fails too | Yes; the body fails too |
 //! | streams its response | Yes; the stream is dropped | Yes; the stream is dropped |
 //! | refuses the request | Yes, however much is unread | Yes |
-//! | holds an open socket | Yes, while the socket is read (below) | Yes, while the socket is read (below) |
+//! | holds an open socket | Yes, while the socket is read; else by a ping (below) | Yes, while the socket is read; else by a ping (below) |
 //!
 //! Over HTTP/1.1 the end of the client's byte stream counts as its
 //! departure, though it may have shut only its sending side (see `h1`,
@@ -43,11 +43,18 @@
 //!   above. Over HTTP/2 the loss of the connection is seen all the same, but
 //!   the reset of the socket's stream only when something is read or written:
 //!   the driver asks an accepted stream for its state at no other time. Both
-//!   are seen when the handler takes its messages or sends one.
+//!   are seen when the handler has taken what the client sent before, or sends
+//!   something itself, and without the handler's help when a ping of the
+//!   socket's cannot be written. One goes out for every 30 seconds in which
+//!   nothing is read; the first after a client has closed its HTTP/1.1
+//!   connection may still be taken by the kernel, so this can last a minute.
 //! - **A client that vanishes without a word**: a machine that loses its
 //!   power or its network. Over HTTP/2 the driver's own pings find out
 //!   (`ping_interval`, `ping_timeout`); so do those of an open socket, over
-//!   either protocol, within a minute (§16.4(12)). Over HTTP/1.1 a request in
+//!   either protocol, within a minute (§16.4(12)). While the reading of the
+//!   socket has stopped, no answer can be expected: over HTTP/1.1 it is then
+//!   the kernel that gives the connection up, on Linux about a quarter of an
+//!   hour after the first ping it could not deliver. Over HTTP/1.1 a request in
 //!   progress has nothing of the kind; its response fails when the client
 //!   does not take it (`send_timeout`), and a turn that writes nothing ends
 //!   by its own deadline (§12.8).

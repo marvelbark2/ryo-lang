@@ -19,7 +19,7 @@ use ryo_http::api::{
     Status, StreamError,
 };
 use ryo_http::ws::{Config, EndCause, SendError, UNREAD_MAX};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use ws_support::net::*;
 use ws_support::*;
@@ -232,6 +232,10 @@ fn a_departure_is_seen_whatever_the_handler_is_at() {
 // ---------------------------------------------------------------------------
 // Open sockets
 
+/// Seen sooner than this, a departure was seen without a ping's help, which
+/// goes out after 30 seconds; and a loaded machine has time enough.
+const BEFORE_A_PING: Duration = Duration::from_secs(15);
+
 /// Opens a socket whose handler does not come back for its messages, leaves
 /// as `leaving` says, and gives how long it took the handler to be told.
 async fn leave_a_socket(proto: Proto, leaving: Leaving, words: &[u8]) -> (Duration, Rc<Route>) {
@@ -295,7 +299,7 @@ fn a_departure_is_seen_by_the_handler_of_an_open_socket() {
             (Proto::H2, Leaving::ResetsStream),
         ] {
             let (took, route) = leave_a_socket(proto, leaving, b"").await;
-            assert!(took < secs(1), "{proto:?}, {leaving:?}: {took:?}");
+            assert!(took < BEFORE_A_PING, "{proto:?}, {leaving:?}: {took:?}");
             let finished = route.finished.borrow()[0].clone();
             assert_eq!(
                 (finished.end.cause(), finished.end.code()),
@@ -314,7 +318,7 @@ fn a_departure_behind_unread_messages_is_seen_too() {
         for proto in BOTH {
             let words = frame(TEXT, b"never read by a busy handler").repeat(500);
             let (took, _) = leave_a_socket(proto, Leaving::Closes, &words).await;
-            assert!(took < secs(1), "{proto:?}: {took:?}");
+            assert!(took < BEFORE_A_PING, "{proto:?}: {took:?}");
         }
     });
 }
@@ -335,20 +339,87 @@ fn stalled(result: &Rc<RefCell<Option<Result<(), SendError>>>>, go: &Rc<Cell<boo
     })
 }
 
-async fn connected(addr: SocketAddr, unread: usize) -> H2Stream {
-    let mut c = upgrade_h2(addr).await;
+/// Sends `unread` bytes of messages: no more than the kernel holds of them
+/// for a server that has stopped reading.
+async fn say(io: &mut (impl AsyncWrite + Unpin), unread: usize) {
     let message = frame(BIN, &[0; 1000]);
     for _ in 0..unread.div_ceil(message.len()) {
-        c.write_all(&message).await.unwrap();
+        within("room for a message", io.write_all(&message))
+            .await
+            .unwrap();
     }
+}
+
+async fn connected(addr: SocketAddr, unread: usize) -> H2Stream {
+    let mut c = upgrade_h2(addr).await;
+    say(&mut c, unread).await;
     c
+}
+
+#[test]
+fn a_departure_behind_more_than_is_read_is_seen_by_the_next_pings() {
+    // The handler has more than enough to do and does not come back for it,
+    // so that nobody reads as far as the client's end. The pings go on.
+    run(async {
+        for (proto, leaving) in [
+            (Proto::H1, Leaving::Closes),
+            (Proto::H1, Leaving::Reset),
+            (Proto::H2, Leaving::Closes),
+            (Proto::H2, Leaving::ResetsStream),
+        ] {
+            let mut config = Config::new(1 << 20);
+            config.ping_after = Duration::from_millis(100);
+            let opened = Rc::new(RefCell::new(None));
+            let route = {
+                let opened = opened.clone();
+                Route::new(config, move |socket| {
+                    let opened = opened.clone();
+                    async move {
+                        let events = socket.events();
+                        *opened.borrow_mut() = Some(socket);
+                        events.closed().await;
+                        opened.take();
+                    }
+                })
+            };
+            let what = format!("the handler to be told: {proto:?}, {leaving:?}");
+            let server = serve(proto, &route).await;
+            match proto {
+                Proto::H1 => {
+                    let mut c = upgrade_h1(server.addr).await;
+                    say(&mut c, 3 * UNREAD_MAX).await;
+                    // It is there and waits: that alone is no reason to let
+                    // it go, however long it lasts.
+                    let (frames, _) = read_n(&mut c, 5).await;
+                    assert!(frames.iter().all(|f| *f == Frame::new(PING, "")));
+                    if leaving == Leaving::Reset {
+                        c.set_zero_linger().unwrap();
+                    }
+                }
+                Proto::H2 => {
+                    let mut c = connected(server.addr, 2 * UNREAD_MAX).await;
+                    let (frames, _) = read_n(&mut c, 5).await;
+                    assert!(frames.iter().all(|f| *f == Frame::new(PING, "")));
+                    if leaving == Leaving::ResetsStream {
+                        c.send.send_reset(h2::Reason::CANCEL);
+                    } else {
+                        c.connection.abort();
+                    }
+                    until(&what, || opened.borrow().is_none()).await;
+                }
+            }
+            until(&what, || opened.borrow().is_none()).await;
+            let finished = route.ended(1).await;
+            assert!(!finished.clean, "{proto:?}, {leaving:?}");
+        }
+    });
 }
 
 #[test]
 fn over_http2_the_reset_of_a_socket_nobody_reads_is_seen_by_the_next_write() {
     // The known exception (module `disconnect`): with the reading stopped
-    // for a slow handler, nothing asks the stream whether it was reset.
-    // Seen at the latest when something is sent.
+    // for a slow handler, nothing asks the stream whether it was reset, until
+    // something is sent: here by the handler, else by the next ping.
     run(async {
         let result = Rc::new(RefCell::new(None));
         let go = Rc::new(Cell::new(false));

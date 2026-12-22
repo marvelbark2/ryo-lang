@@ -142,17 +142,20 @@ fn the_server_pings_a_silent_client_and_drops_one_that_does_not_answer() {
         for proto in BOTH {
             let mut config = config();
             config.ping_after = Duration::from_millis(50);
-            config.pong_within = Duration::from_millis(300);
             let route = Route::echo(config);
             let server = serve(proto, &route).await;
-            // Tungstenite answers while it is polled.
+            // Tungstenite answers while it is polled. A second ping goes out
+            // only when the first was answered.
             let mut c = tungstenite(&server).await;
             for _ in 0..5 {
                 let m = within("a ping", c.next()).await.unwrap().unwrap();
                 assert_eq!(m, Theirs::Ping(Vec::new().into()), "{proto:?}");
             }
             assert!(route.finished.borrow().is_empty());
-            // This one is read from, and says nothing.
+            // Another is read from, and says nothing.
+            config.pong_within = Duration::from_millis(100);
+            let route = Route::echo(config);
+            let server = serve(proto, &route).await;
             let mut silent = upgrade(&server).await;
             let (frames, flow) = read_n(&mut silent, 2).await;
             assert_eq!(frames, [Frame::new(PING, "")], "no Close follows");
@@ -160,7 +163,6 @@ fn the_server_pings_a_silent_client_and_drops_one_that_does_not_answer() {
             let finished = route.ended(1).await;
             assert_eq!(finished.end.cause(), EndCause::Unanswered, "{proto:?}");
             assert_eq!(finished.end.code(), 1006);
-            drop(c);
         }
     });
 }
@@ -307,18 +309,113 @@ fn shutdown_closes_open_sockets_with_1001() {
     });
 }
 
+/// What an open socket is at when the server shuts down.
+#[derive(Clone, Copy, Debug)]
+enum At {
+    /// Its handler waits for a message.
+    Idle,
+    /// Its client is in the middle of a message.
+    Receiving,
+    /// Its handler does not take what the client sends, which waits unread.
+    Stalled,
+    /// Its client has not read what the handler sent.
+    Sending,
+    /// Its handler has closed it, and the client has not answered.
+    Closing,
+}
+
+#[test]
+fn shutdown_reaches_a_socket_whatever_it_is_at() {
+    run(async {
+        for proto in BOTH {
+            for at in [
+                At::Idle,
+                At::Receiving,
+                At::Stalled,
+                At::Sending,
+                At::Closing,
+            ] {
+                let what = format!("{proto:?}, {at:?}");
+                let ready = Rc::new(Cell::new(false));
+                let told = Rc::new(Cell::new(None));
+                let route = {
+                    let (ready, told) = (ready.clone(), told.clone());
+                    Route::new(config(), move |socket| {
+                        let (ready, told) = (ready.clone(), told.clone());
+                        async move {
+                            let events = socket.events();
+                            match at {
+                                At::Sending => {
+                                    for _ in 0..200 {
+                                        socket.send(binary([1; 10_000])).unwrap();
+                                    }
+                                }
+                                At::Closing => {
+                                    socket
+                                        .close(Close::new(CloseCause::Finished(CloseCode::NORMAL)));
+                                }
+                                _ => {}
+                            }
+                            ready.set(true);
+                            // A turn at something else than its messages.
+                            told.set(Some(events.shutdown().await));
+                            if !matches!(at, At::Closing) {
+                                assert!(!events.is_closed());
+                            }
+                            assert_eq!(socket.message().await, None);
+                        }
+                    })
+                };
+                let server = serve(proto, &route).await;
+                let mut c = upgrade(&server).await;
+                match at {
+                    At::Receiving => c.write_all(&unfinished(BIN, &[1; 50_000])).await.unwrap(),
+                    At::Stalled => c
+                        .write_all(&frame(BIN, &[1; 1000]).repeat(120))
+                        .await
+                        .unwrap(),
+                    _ => {}
+                }
+                until(&what, || ready.get()).await;
+                // What was written has arrived by then, or a slow machine
+                // tests an easier case.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let deadline = Instant::now() + secs(30);
+                server.shutdown(deadline);
+                until(&what, || told.get().is_some()).await;
+                assert_eq!(told.get(), Some(deadline), "{what}");
+                // The client reads all that was sent before the Close, and
+                // answers it.
+                let (cause, code) = match at {
+                    At::Closing => (CloseCause::Finished(CloseCode::NORMAL), 1000),
+                    _ => (CloseCause::Shutdown, 1001),
+                };
+                let (mut frames, _) = read_to_close(&mut c).await;
+                assert_eq!(frames.pop(), Some(Frame::close(code, "")), "{what}");
+                let sent = if matches!(at, At::Sending) { 200 } else { 0 };
+                assert_eq!(frames, vec![Frame::new(BIN, [1; 10_000]); sent], "{what}");
+                c.write_all(&close_frame(code, "")).await.unwrap();
+                let (_, flow) = read_n(&mut c, 1).await;
+                assert_eq!(flow, Flow::Ended, "{what}");
+                drop(c);
+                let finished = route.ended(1).await;
+                assert_eq!(finished.end.cause(), EndCause::Server(cause), "{what}");
+                assert!(finished.clean, "{what}");
+            }
+        }
+    });
+}
+
 #[test]
 fn a_client_that_does_not_read_is_closed_with_1013_and_no_memory_is_spent_on_it() {
     run(async {
         for proto in BOTH {
             let sent = Rc::new(Cell::new(0usize));
-            let mut config = config();
-            // The client reads the Close and does not answer it.
-            config.close_within = secs(1);
+            let over = Rc::new(Cell::new(false));
             let route = {
-                let sent = sent.clone();
-                Route::new(config, move |socket| {
-                    let sent = sent.clone();
+                let (sent, over) = (sent.clone(), over.clone());
+                Route::new(config(), move |socket| {
+                    let (sent, over) = (sent.clone(), over.clone());
                     async move {
                         // A topic that does not stop.
                         let message = binary(vec![0; 10_000]);
@@ -334,17 +431,17 @@ fn a_client_that_does_not_read_is_closed_with_1013_and_no_memory_is_spent_on_it(
                         }
                         assert_eq!(socket.end().unwrap().code(), 1013);
                         assert!(socket.events().is_closed());
+                        over.set(true);
                     }
                 })
             };
             let server = serve(proto, &route).await;
             let mut c = upgrade(&server).await;
-            until("the overflow", || {
-                sent.get() > OUTBOX_MAX && !route.exchanges.borrow().is_empty()
-            })
-            .await;
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            // It reads at last: messages that were under way, then why.
+            until("the overflow", || over.get()).await;
+            // It answers a Close it has yet to read, so that nothing waits
+            // for its answer; then it reads at last: messages that were under
+            // way, and why.
+            c.write_all(&close_frame(1013, "")).await.unwrap();
             let (frames, flow) = read_n(&mut c, usize::MAX).await;
             assert_eq!(flow, Flow::Ended, "{proto:?}");
             assert_eq!(frames.last(), Some(&Frame::close(1013, "")), "{proto:?}");

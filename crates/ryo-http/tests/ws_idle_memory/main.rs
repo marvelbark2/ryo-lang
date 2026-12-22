@@ -49,10 +49,16 @@ fn frame(first: u8, payload: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_sockets_own_part_is_small_and_is_so_again_after_use() {
-    // 64 KiB of small messages; then large ones, up to the limit.
+    // 64 KiB of small messages; then large ones, up to the limit; then pings
+    // in bursts that are answered in full, that overflow the room for pongs,
+    // and that do so and leave a single pong.
+    let ping = frame(0x89, &[b'p'; 125]);
     for (chunk, times) in [
         (frame(0x81, &[b'm'; 32]).repeat(10), 173),
         (frame(0x82, &vec![0; 1 << 20]), 3),
+        (ping.repeat(8), 100),
+        (ping.repeat(500), 10),
+        (ping.repeat(34), 1),
     ] {
         let alone = measure::alone(chunk, times, true);
         println!("a socket's own part: {alone:?}");
@@ -85,4 +91,9 @@ fn a_client_can_make_it_hold_only_what_the_module_states() {
     let endless = measure::alone(endless, 1, true);
     println!("a message of one-byte fragments: {endless:?}");
     assert!(endless.peak <= limit as isize + rest, "{endless:?}");
+    // Pings in one piece, as many as a poll reads: 4 KiB of pongs and the one
+    // that passes them, in a buffer that doubles as it grows.
+    let pings = measure::alone(frame(0x89, &[b'p'; 125]).repeat(500), 100, true);
+    println!("pings of 125 bytes: {pings:?}");
+    assert!(pings.peak <= 8 * 1024 + rest, "{pings:?}");
 }

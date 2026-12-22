@@ -393,3 +393,21 @@ pub async fn read_n(io: &mut (impl AsyncRead + Unpin), n: usize) -> (Vec<super::
     }
     (frames, Flow::Open)
 }
+
+/// Reads the server's frames up to its Close, after which it sends nothing,
+/// or as far as they go.
+pub async fn read_to_close(io: &mut (impl AsyncRead + Unpin)) -> (Vec<super::Frame>, Flow) {
+    let mut bytes = Vec::new();
+    let mut frames = Vec::new();
+    while !frames.iter().any(|f: &super::Frame| f.op == super::CLOSE) {
+        let read = within("the server's Close", io.read_buf(&mut bytes)).await;
+        frames.extend(super::read_frames(&mut bytes));
+        match read {
+            Ok(0) => return (frames, Flow::Ended),
+            Ok(_) => {}
+            Err(_) => return (frames, Flow::Reset),
+        }
+    }
+    assert!(bytes.is_empty(), "something follows the Close");
+    (frames, Flow::Open)
+}

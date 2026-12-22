@@ -88,8 +88,11 @@
 //! turn: closing a TCP connection with bytes unread resets it, and the reset
 //! can overtake the Close. What arrives meanwhile is read and discarded.
 //! Every wait is bounded: [`Config::close_within`] (10 seconds) for the
-//! network to take anything at all, as long again for the client's Close, 2
-//! seconds for its end of the stream, and 16 MiB discarded in all. After a
+//! transport to take what it holds, as long again for the client's Close, 2
+//! seconds for its end of the stream, and 16 MiB discarded in all. What the
+//! transport holds is one chunk of about 16 KiB, or up to its `send_buffer`
+//! and a chunk after a burst; it does not say how far it has come with it,
+//! so a client that takes less than that in 10 seconds is given up. After a
 //! breach that leaves the framing unknown the client's Close could not be
 //! recognised, so it is not waited for.
 //!
@@ -115,11 +118,17 @@
 //! sending slows. Its pong may then lie behind bytes nobody reads. The two
 //! are told apart by who stopped: the answer is timed only while a read is
 //! pending at the transport, that is while everything that has arrived has
-//! been looked at. While reading is stopped no ping goes out and no time
-//! counts; when the handler has taken half of what waited, reading starts
-//! again and the client has the whole of its time anew. The cost is that a
-//! client that vanishes meanwhile is noticed only when reading resumes,
-//! unless the driver sees it leave.
+//! been looked at. While reading is stopped a ping still goes out every
+//! [`Config::ping_after`], and no answer is expected: to write is then the
+//! one way to learn that the client has left. If it has closed or reset the
+//! connection, a ping fails, over HTTP/1.1 the second at the latest, and the
+//! socket's events close; if it has vanished without a word, the kernel
+//! gives the connection up after its own time, on Linux about a quarter of an
+//! hour. When the handler has taken half of what waited, reading starts again
+//! and the client has the whole of its time anew. So no ping is due for a
+//! handler that is slow but steady, which makes room more often than that: it
+//! learns of a departure when it has worked its way through what the client
+//! sent before, or when it sends something.
 //!
 //! # Limits and memory
 //!
@@ -136,7 +145,10 @@
 //! them to the transport itself before it counts one too many, so a turn's
 //! commit may send thousands to a client that reads, though the connection
 //! has no chance to run in between; what bounds it then is what the kernel
-//! and the driver take at once.
+//! and the driver take at once: over HTTP/1.1 what fits in the socket's send
+//! buffer, over HTTP/2, whose frames another task writes, about twice the
+//! `send_buffer` (64 KiB). A longer burst ends with 1013 although the client
+//! reads, unless the sender lets the thread's other tasks run meanwhile.
 //!
 //! **Allocation.** Each message received is one allocation of its size (more
 //! while a long one grows). Sending small messages allocates nothing in the
@@ -196,7 +208,7 @@ pub struct Config {
     /// the route's `max_body` (§16.4(11)).
     pub max_message: usize,
     /// How long the client may be silent before it is sent a ping (§16.4(12)):
-    /// 30 seconds.
+    /// 30 seconds. Less than a millisecond counts as one.
     pub ping_after: Duration,
     /// How long it then has to answer (§16.4(12)): 30 seconds.
     pub pong_within: Duration,

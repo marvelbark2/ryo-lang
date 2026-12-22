@@ -1,12 +1,11 @@
 //! A whole connection, its client, its handler and its clock driven by the
 //! input. Whatever happens in whatever order: what the client receives is
 //! well-formed, with one Close at most and nothing after it; the ending is
-//! decided once; messages arrive in order; no wait lasts for ever, and the
-//! transport is let go of at the end.
+//! decided once; messages arrive in order; no wait lasts for ever, whichever
+//! wake-up it hangs on, and the transport is let go of at the end.
 
 #![no_main]
 
-use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
@@ -14,7 +13,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use libfuzzer_sys::fuzz_target;
-use ryo_http::ws::{self, Close, CloseCause, Config, End, Message, Text};
+use ryo_http::ws::{self, Close, CloseCause, Config, End, EndCause, Message, Text};
 
 #[allow(dead_code, reason = "a part of what the tests use")]
 #[path = "../../../crates/ryo-http/tests/ws_support/memory.rs"]
@@ -80,8 +79,13 @@ async fn drive(data: &[u8]) {
     config.close_within = Duration::from_secs(5);
     let (socket, connection) = ws::open(io, events, config);
     let mut socket = Some(socket);
-    let mut connection = pin!(connection);
-    let mut cx = Context::from_waker(Waker::noop());
+    let mut connection = Box::pin(connection);
+    // A new connection is to be polled once; then it says itself when.
+    let woken = Arc::new(Woken(AtomicBool::new(true)));
+    let waker = Waker::from(woken.clone());
+    let mut cx = Context::from_waker(&waker);
+    // The handler is polled at every step, woken or not.
+    let mut handler = Context::from_waker(Waker::noop());
     let mut received = Received::default();
     let mut finished = None;
     let mut decided: Option<End> = None;
@@ -124,7 +128,7 @@ async fn drive(data: &[u8]) {
             11 | 12 => {
                 for _ in 0..step & 0x1f {
                     let Some(s) = &socket else { break };
-                    match s.poll_message(&mut cx) {
+                    match s.poll_message(&mut handler) {
                         Poll::Ready(Some(message)) => {
                             if let Some(n) = message.as_bytes().strip_prefix(b"#")
                                 && let Ok(n) = n.try_into().map(u32::from_be_bytes)
@@ -161,17 +165,30 @@ async fn drive(data: &[u8]) {
                         s.close(Close::with_reason(CloseCause::Denied, "no").unwrap());
                     }
                 }
+                // The connection is dropped before its time.
+                2 if step & 0x0c == 0 => {
+                    drop(connection);
+                    assert!(c.dropped());
+                    if let Some(s) = &socket {
+                        while let Poll::Ready(Some(_)) = s.poll_message(&mut handler) {}
+                        let end = s.end().unwrap();
+                        let expected = decided.as_ref().map_or(EndCause::Lost, End::cause);
+                        assert_eq!(end.cause(), expected);
+                        assert!(s.send(Message::Text(Text::from("late"))).is_err());
+                    }
+                    return;
+                }
                 _ => {}
             },
             _ => tokio::time::advance(Duration::from_secs(u64::from(step & 0x0f) * 4)).await,
         }
         // Whether the connection runs between two steps is the input's too.
-        if step & 1 == 0
-            && finished.is_none()
-            && let Poll::Ready(f) = connection.as_mut().poll(&mut cx)
-        {
-            assert!(c.dropped());
-            finished = Some(f);
+        if step & 1 == 0 && finished.is_none() {
+            woken.0.store(false, Ordering::Relaxed);
+            if let Poll::Ready(f) = connection.as_mut().poll(&mut cx) {
+                assert!(c.dropped());
+                finished = Some(f);
+            }
         }
         received.check(c.frames());
         if let Some(end) = socket.as_ref().and_then(|s| s.end()) {
@@ -180,14 +197,16 @@ async fn drive(data: &[u8]) {
     }
 
     // The handler takes what there is, and the client says nothing more: it
-    // is over within the time that all the waits together take. The clock
-    // moves only when the connection rests, which means that nothing woke it
-    // and that polling it all the same changes nothing: a waker it lost would
-    // show there, and one it calls for nothing would keep it from resting.
+    // is over within the time that all the waits together take. From here on
+    // it is polled only when it was woken, and the clock moves when nothing
+    // wakes it any more: with a wake-up lost it would never end, and one for
+    // nothing would keep it from resting. In every other run it is polled at
+    // rest all the same, which must change nothing; not in all of them, for
+    // such a poll can make up for a wake-up that was lost.
     let c = client.take().unwrap();
-    let woken = Arc::new(Woken(AtomicBool::new(true)));
-    let waker = Waker::from(woken.clone());
-    let mut cx = Context::from_waker(&waker);
+    if let Some(s) = &socket {
+        while let Poll::Ready(Some(_)) = s.poll_message(&mut handler) {}
+    }
     let mut waited = 0;
     while finished.is_none() {
         assert!(waited < 100, "it does not end");
@@ -199,11 +218,11 @@ async fn drive(data: &[u8]) {
             if let Poll::Ready(f) = connection.as_mut().poll(&mut cx) {
                 finished = Some(f);
             } else if let Some(s) = &socket {
-                while let Poll::Ready(Some(_)) = s.poll_message(&mut cx) {}
+                while let Poll::Ready(Some(_)) = s.poll_message(&mut handler) {}
             }
         }
         received.check(c.frames());
-        if finished.is_none() {
+        if finished.is_none() && data.len() % 2 == 0 {
             let state = || (c.unread(), c.finished(), socket.as_ref().map(|s| s.end()));
             let before = state();
             assert!(connection.as_mut().poll(&mut cx).is_pending());
@@ -217,9 +236,9 @@ async fn drive(data: &[u8]) {
     assert!(c.dropped());
     received.check(c.frames());
     if let Some(s) = &socket {
-        while let Poll::Ready(Some(_)) = s.poll_message(&mut cx) {}
+        while let Poll::Ready(Some(_)) = s.poll_message(&mut handler) {}
         assert_eq!(s.end().as_ref(), Some(&finished.end));
-        assert!(s.poll_message(&mut cx).is_ready());
+        assert!(s.poll_message(&mut handler).is_ready());
         assert!(s.send(Message::Text(Text::from("late"))).is_err());
     }
     if let Some(end) = decided {

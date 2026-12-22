@@ -6,10 +6,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
 use std::rc::Rc;
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll, Waker, ready};
 
 use bytes::Bytes;
 use ryo_http::api::{Events, Signals, Upgraded, UpgradedIo};
+use tokio::task::coop::poll_proceed;
 
 // ---------------------------------------------------------------------------
 // Frames by hand
@@ -159,10 +160,15 @@ pub const SEND_BUFFER: usize = 64 * 1024;
 
 struct Memory(Rc<RefCell<Pipe>>);
 
+/// Reads and writes take from the task's budget as those of tokio's sockets
+/// do: with it used up, a transport full of bytes looks silent, and one with
+/// room looks full.
 impl UpgradedIo for Memory {
     fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<io::Result<Bytes>>> {
+        let budget = ready!(poll_proceed(cx));
         let mut p = self.0.borrow_mut();
         if let Some(chunk) = p.input.pop_front() {
+            budget.made_progress();
             return Poll::Ready(Some(Ok(chunk)));
         }
         if p.broken {
@@ -203,7 +209,9 @@ impl UpgradedIo for Memory {
             p.writer = Some(cx.waker().clone());
             return Poll::Pending;
         }
-        while let Some(chunk) = p.queued.pop_front() {
+        while !p.queued.is_empty() {
+            ready!(poll_proceed(cx)).made_progress();
+            let chunk = p.queued.pop_front().unwrap();
             p.written.extend_from_slice(&chunk);
         }
         Poll::Ready(Ok(()))
