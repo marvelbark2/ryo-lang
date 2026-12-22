@@ -450,7 +450,15 @@ where
     /// persists.
     async fn exchange(&mut self, head: Bytes) -> Option<ConnectionEnd> {
         let mut index = std::mem::take(&mut self.index);
-        let end = self.exchange_inner(&head, &mut index).await;
+        let mut upgraded = None;
+        let end = self.exchange_inner(&head, &mut index, &mut upgraded).await;
+        if let Some(events) = upgraded {
+            // An upgraded connection may last for days, and reads no other
+            // request: it holds neither its head, with the block that was
+            // read into, nor the index.
+            drop((head, index));
+            return Some(self.upgraded(events).await);
+        }
         index.clear();
         if index.capacity() > INDEX_KEPT {
             index = Vec::new();
@@ -459,10 +467,13 @@ where
         end
     }
 
+    /// [`Conn::exchange`] while the head is needed. An exchange that was
+    /// upgraded goes on: its events are left in `upgraded`.
     async fn exchange_inner(
         &mut self,
         head: &Bytes,
         index: &mut Vec<PackedField>,
+        upgraded: &mut Option<Handle>,
     ) -> Option<ConnectionEnd> {
         let info = self.info;
         let config = self.config;
@@ -624,7 +635,10 @@ where
                     self.closed_end()
                 })
             }
-            Respond::Upgraded => Some(self.upgraded(events).await),
+            Respond::Upgraded => {
+                *upgraded = Some(events);
+                Some(ConnectionEnd::Upgraded)
+            }
             Respond::Rejected | Respond::Aborted => Some(ConnectionEnd::Finished),
             Respond::End(end) => Some(end),
         }

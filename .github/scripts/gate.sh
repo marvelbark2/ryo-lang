@@ -54,6 +54,8 @@
 #   LONG_PROPTEST_CASES  PROPTEST_CASES for the long job (default: 10000)
 #   H2SPEC               the h2spec binary for the h2spec job (required there;
 #                        when unset, the long job skips that one test)
+#   AUTOBAHN             the Autobahn suite's wstest program for the long job
+#                        (when unset, that job skips that one test)
 #   BENCH_OUT            directory for benchmark results (default: a new
 #                        temporary directory, printed at the end)
 #   GITHUB_STEP_SUMMARY  when set (in CI), each job appends its result there
@@ -627,6 +629,12 @@ job_long() {
     # job of gate.yml builds (decision D-37(6)); it fails loudly without it.
     note "long: skipping ryo-http's h2spec_passes: H2SPEC is unset (the h2spec job of gate.yml runs it on every push)"
     skip+=(--skip h2spec_passes)
+  fi
+  if [ -z "${AUTOBAHN:-}" ]; then
+    # ryo-http's Autobahn test needs the suite's wstest program, which no job
+    # installs; it fails loudly without it. Locally, set AUTOBAHN to run it.
+    note "long: skipping ryo-http's autobahn_passes: AUTOBAHN is unset (no job of gate.yml runs it)"
+    skip+=(--skip autobahn_passes)
   fi
   PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000} \
     cargo_test_reported "long (PROPTEST_CASES=${LONG_PROPTEST_CASES:-10000}, including #[ignore]d tests)" \

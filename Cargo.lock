@@ -2206,12 +2206,14 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
+ "serde_json",
  "sha1",
  "smallvec",
  "subtle",
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "zstd",
 ]
 

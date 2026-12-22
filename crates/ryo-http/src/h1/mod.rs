@@ -124,6 +124,13 @@
 //! timer. The bench and the test `idle_memory` measure what an idle
 //! keep-alive connection holds.
 //!
+//! An upgraded connection lets the head of its request go, and what was read
+//! with it. It holds no read buffer until the first message, and after that
+//! one of 4 KiB, which small messages use again and again. While more than
+//! that arrives at once it reads 64 KiB at a time; the large buffer goes when
+//! the socket has nothing more and all of it was taken. The bench `ws_idle`
+//! and the test `ws_idle_memory` measure what an idle WebSocket holds.
+//!
 //! # Design notes, and the alternatives rejected
 //!
 //! - **An offset-recording parser of its own, not hyper.** hyper answers its

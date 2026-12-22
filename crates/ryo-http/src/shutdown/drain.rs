@@ -176,8 +176,8 @@ impl Drain {
 
     /// Opens an exchange: the driver keeps the [`Exchange`] for as long as
     /// the exchange lasts (obligation 6 of the crate root: until its future
-    /// completes, and for an accepted upgrade until the upgraded connection
-    /// closes) and hands the [`Events`] to the handler in its request or
+    /// completes, and for an accepted upgrade until the upgraded stream is
+    /// dropped) and hands the [`Events`] to the handler in its request or
     /// refusal.
     ///
     /// The drain owns the exchange's [`Signals`], so that shutdown reaches

@@ -161,8 +161,12 @@ where
         config,
         handler,
         resets: Cell::new(0),
+        upgraded: Cell::new(0),
         drain: life.guard().map(|g| g.drain().clone()),
     };
+    // As many as may be open, and as many again that the client has left: it
+    // may leave all it has at once and open the next before those unwind.
+    let most_upgraded = limits.streams.saturating_mul(2);
     let mut exchanges: FuturesUnordered<Pin<Box<dyn Future<Output = ()> + '_>>> =
         FuturesUnordered::new();
 
@@ -265,8 +269,11 @@ where
             let now = Instant::now();
 
             // More streams reset by the client than `pending_resets` whose
-            // handlers still unwind: the connection is closed.
-            if !aborted && shared.resets.get() > limits.pending_resets {
+            // handlers still unwind, or too many upgraded ones that it has
+            // left behind: the connection is closed.
+            let flood = shared.resets.get() > limits.pending_resets
+                || shared.upgraded.get() > most_upgraded;
+            if !aborted && flood {
                 aborted = true;
                 end = Some(ConnectionEnd::ResetFlood);
                 c.abrupt_shutdown(Reason::ENHANCE_YOUR_CALM);

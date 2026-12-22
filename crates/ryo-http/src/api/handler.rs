@@ -191,8 +191,10 @@ impl<'r> Refusal<'r> {
 ///    transaction rolls back) while it still borrows the head, then yields
 ///    `None` or a response the driver discards. In HTTP/2 and HTTP/3 the
 ///    reset stream counts toward `ConnectionLimits::pending_resets` until
-///    then. A driver drops an unfinished future only when the process stops,
-///    after the shutdown grace period (§11.8(4)) has passed.
+///    then. An upgraded stream counts for as long as it is held, against
+///    twice `ConnectionLimits::streams`. A driver drops an unfinished future
+///    only when the process stops, after the shutdown grace period
+///    (§11.8(4)) has passed.
 /// 4. On shutdown (§11.8) the driver signals every live exchange's
 ///    [`Events`] with the end of the grace period, keeps serving the
 ///    exchanges in progress until then, and closes connections after it.

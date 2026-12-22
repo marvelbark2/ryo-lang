@@ -47,7 +47,9 @@ pub struct ConnectionLimits {
     /// response to stay open; past this it closes.
     pub unread_drain: u32,
     /// Most concurrent streams of an HTTP/2 or HTTP/3 connection
-    /// (`SETTINGS_MAX_CONCURRENT_STREAMS`).
+    /// (`SETTINGS_MAX_CONCURRENT_STREAMS`). Over HTTP/2, twice as many
+    /// upgraded streams may be held at once, those the client has left
+    /// included; past that the connection is closed.
     pub streams: u32,
     /// Initial receive window of each HTTP/2 stream, in bytes: how much body a
     /// client may send ahead of the handler's reading.

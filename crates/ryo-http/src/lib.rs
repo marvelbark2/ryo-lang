@@ -114,12 +114,14 @@
 //!    still borrows the head, so it needs no copy of it. Abandon a future
 //!    only when the process stops after the grace period. In HTTP/2 and
 //!    HTTP/3, count the reset streams still unwinding on a connection
-//!    against `pending_resets`. All of this applies to `refuse` and the
-//!    [`api::Refusal::events`] of a refused request, from the moment the
-//!    refusal is handed over. For an accepted upgrade the exchange lasts
-//!    until the upgraded connection closes: keep its `Signals`, and close
-//!    and signal them, until then, so that shutdown (§11.8(3)) and the
-//!    client's departure reach an open socket.
+//!    against `pending_resets`. Count the upgraded streams that somebody
+//!    still holds apart from those, open or left by the client, and close the
+//!    connection the same way when they pass twice `streams`. All of this
+//!    applies to `refuse` and the [`api::Refusal::events`] of a refused
+//!    request, from the moment the refusal is handed over. For an accepted
+//!    upgrade the exchange lasts until the upgraded stream is dropped: keep
+//!    its `Signals`, and close and signal them, until then, so that shutdown
+//!    (§11.8(3)) and the client's departure reach an open socket.
 //! 7. Report delivery through [`api::SendNotice`] once the body is written or
 //!    has failed; a stream that fails part-way ends the response abruptly
 //!    (HTTP/1.1: close without the last chunk; HTTP/2: `RST_STREAM`), never
