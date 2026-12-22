@@ -1,0 +1,11 @@
+test "keys upward, each with its square" {
+  var m: map<int, int> = [:]
+  for i in 0..<400 { m[399 - i] = (399 - i) * (399 - i) }
+  var next = 0
+  for k, v in m {
+    expect_eq(k, next)
+    expect_eq(v, k * k)
+    next += 1
+  }
+  expect_eq(next, 400)
+}

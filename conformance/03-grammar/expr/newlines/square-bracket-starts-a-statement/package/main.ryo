@@ -1,0 +1,8 @@
+fn last_line() -> [int] {
+  let xs = [7, 8, 9]
+  [0]
+}
+
+test "the last line is a list and no index" {
+  expect_eq(last_line(), [0])
+}

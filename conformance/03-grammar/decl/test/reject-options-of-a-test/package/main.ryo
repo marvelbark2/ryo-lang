@@ -1,0 +1,1 @@
+test "addition" with { timeout: 5s } { expect_eq(1 + 1, 2) }

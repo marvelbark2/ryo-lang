@@ -1,0 +1,7 @@
+# The mistake is at 2:25: the word while.
+kind = "reject"
+title = "a while is a statement and no argument"
+rules = ["G-statement", "G-arg", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a computed text that does not match the pattern of its column is a fault"
+rules = ["R-5.5-T2-3", "R-5.5-T1-4", "R-17.2-6", "R-9.3-T1-4"]
+needs = ["database"]
+
+[expect.tests]
+"two capitals" = "pass"
+"small letters" = { fault = "refinement" }
+"a line end after a match" = { fault = "refinement" }

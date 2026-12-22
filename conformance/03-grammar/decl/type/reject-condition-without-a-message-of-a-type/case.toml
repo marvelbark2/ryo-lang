@@ -1,0 +1,7 @@
+# The mistake is at 4:24: the line end after the condition.
+kind = "reject"
+title = "a condition on the fields needs a message"
+rules = ["G-invariant", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# Each list is taken out of the map, made longer and put back.
+kind = "accept"
+title = "lists collected in a map by hand are those of group_by"
+rules = ["R-7.4-3", "R-26.2-T2-3", "R-26.2-T1-13"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field named by a reserved word can be bound to another name"
+rules = ["G-bind_field", "R-2.5-1"]
+
+[expect]
+tests = "pass"

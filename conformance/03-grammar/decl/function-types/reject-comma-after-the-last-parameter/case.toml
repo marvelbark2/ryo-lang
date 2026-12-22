@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the closing parenthesis.
+kind = "reject"
+title = "no comma stands after the last parameter of a function type"
+rules = ["G-fn_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

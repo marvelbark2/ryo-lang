@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element of a list may be a lambda"
+rules = ["R-3.9-5", "R-3.9-4", "G-list_lit"]
+
+[expect]
+tests = "pass"

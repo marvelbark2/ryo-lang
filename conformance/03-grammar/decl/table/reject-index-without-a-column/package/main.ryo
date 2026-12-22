@@ -1,0 +1,4 @@
+table Plant {
+  bed: int
+  index()
+}

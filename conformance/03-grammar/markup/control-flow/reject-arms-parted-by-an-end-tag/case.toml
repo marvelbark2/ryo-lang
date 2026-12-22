@@ -1,0 +1,7 @@
+# The mistake is at 1:58: the second pattern.
+kind = "reject"
+title = "an end tag before the next arm takes no comma's place"
+rules = ["G-hole", "G-match_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

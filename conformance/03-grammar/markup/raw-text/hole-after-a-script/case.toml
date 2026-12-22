@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after the end tag of a script, elements and holes are read again"
+rules = ["R-2.10-P7", "G-content", "R-3.7-3"]
+
+[expect]
+tests = "pass"

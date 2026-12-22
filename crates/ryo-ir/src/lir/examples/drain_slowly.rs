@@ -21,12 +21,13 @@ fn drain_slowly(items: [str], price: decimal, pause: duration) -> str {
   var last: int? = null
   while true {
     let item = left.remove_at(0) catch {
-      Fault => return \"{total} for {last ?? 0}, {left.len()} left\"
+      Fault => { break }
     }
     total += price
     last = item.len()
     sleep(pause)
   }
+  \"{total} for {last ?? 0}, {left.len()} left\"
 }
 ";
 
@@ -98,9 +99,9 @@ pub fn example() -> Example {
     f.push(Inst::SignalCheck {
         mode: CheckMode::Deliver,
     });
-    // The arm still reads `left`, so the call is given a count of its own.
-    // Without a `catch` it would be given the only one, and the list would be
-    // changed in place.
+    // A failed call leads out of the loop, where `left` is still read, so it
+    // is given a count of its own. Without a `catch` it would be given the
+    // only one, and the list would be changed in place.
     f.push(Inst::Retain {
         dst: given,
         src: left,
@@ -199,6 +200,7 @@ pub fn example() -> Example {
     f.ret(&[result]);
 
     f.start(rethrow);
+    f.at(kit.at("^left.remove_at"));
     f.push(Inst::Rethrow { failure });
     kit.define(id, f);
 
@@ -295,7 +297,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "from_nullable",
-                at: (6, 36),
+                at: (12, 16),
                 handler: None,
                 writes: &[7],
                 owned: &[3],
@@ -303,7 +305,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "text_build",
-                at: (6, 22),
+                at: (12, 2),
                 handler: None,
                 writes: &[14],
                 owned: &[3],
@@ -311,7 +313,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "rethrow",
-                at: (6, 22),
+                at: (5, 15),
                 handler: None,
                 writes: &[],
                 owned: &[3],

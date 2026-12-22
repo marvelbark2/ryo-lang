@@ -1,0 +1,3 @@
+fn menu() -> [str] { ["soup", "bread"] }
+
+group "/kitchen" with { public: true } => menu

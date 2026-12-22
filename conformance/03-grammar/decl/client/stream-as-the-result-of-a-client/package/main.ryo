@@ -1,0 +1,6 @@
+type Step { road: str, metres: int }
+
+client maps with { base: "https://maps.example" } {
+  fn follow(route: str) -> stream<Step> = get "/routes/{route}/steps"
+  fn tiles(zoom: int) -> stream<bytes> = get "/tiles/{zoom}"
+}

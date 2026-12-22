@@ -1,0 +1,8 @@
+# The mistake is at 1:27: the start of the comment.
+kind = "reject"
+title = "a comment in text must be closed"
+rules = ["R-2.10-T1-3"]
+issues = ["SFI-131"]
+
+[expect]
+rejected_by = ["R-2.10-T1-3"]

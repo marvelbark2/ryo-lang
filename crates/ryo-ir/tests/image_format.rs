@@ -64,10 +64,10 @@ fn a_file_of_another_kind_or_version_is_refused() {
     assert_eq!((e.at, e.kind), (0, E::NotAnImage));
     assert_eq!(refused(b"").kind, E::NotAnImage);
     let mut other = bytes.clone();
-    other[8..12].copy_from_slice(&2u32.to_le_bytes());
+    other[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
     // The version is told before the hash is looked at.
     let e = refused(&other);
-    assert_eq!((e.at, e.kind), (8, E::Version { found: 2 }));
+    assert_eq!((e.at, e.kind), (8, E::Version { found: VERSION + 1 }));
     let mut damaged = bytes.clone();
     damaged[200] ^= 1;
     let e = refused(&damaged);
@@ -116,6 +116,25 @@ fn nothing_stands_after_the_end() {
             (end as u64, Some(*s), E::Trailing)
         );
     }
+}
+
+/// Nor after the last part of a function, whose length is stated.
+#[test]
+fn nothing_stands_after_a_function() {
+    let mut image = ImageBuilder::new([0; 32]);
+    image.add_file("a.ryo");
+    gives(&mut image, &[], None);
+    let bytes = image.finish().unwrap().to_bytes();
+    let mut t = Taken::of(&bytes);
+    let start = t.start(Section::Functions);
+    let code = t.section(Section::Functions);
+    // The number of functions, and the length of the only one.
+    assert_eq!((code[0], usize::from(code[1])), (1, code.len() - 2));
+    code[1] += 1;
+    code.push(0);
+    let e = refused(&t.bytes());
+    assert_eq!((e.section, e.kind), (Some(Section::Functions), E::Trailing));
+    assert!(e.at >= start as u64);
 }
 
 #[test]
@@ -242,6 +261,15 @@ fn a_type_fits_what_it_names() {
         (Section::Types, 14)
     );
     assert_eq!(types(vec![case(INT, 0)]), (Section::Types, 13));
+    // The enum has another one of this number.
+    assert_eq!(
+        types(vec![cases(&[second]), case(first, 0), case(first, 0)]),
+        (Section::Types, 15)
+    );
+    // A built-in type has its own id and no other.
+    for kind in [Kind::Bool, Kind::Int, Kind::Html, Kind::AnyError] {
+        assert_eq!(types(vec![kind]), (Section::Types, 13));
+    }
     let closure = Kind::Closure {
         function: STR,
         captures: [].into(),
@@ -272,6 +300,77 @@ fn a_type_fits_what_it_names() {
         }),
         (Section::Types, 13)
     );
+}
+
+/// What a reserved type will be is known to nobody, so a function that uses
+/// it is refused; and once it is defined, it is taken for what it is.
+#[test]
+fn a_function_uses_defined_types() {
+    let status = |b: &ImageBuilder, t: TypeId| {
+        let sig = Signature::direct([Param::borrowed(t)], [TyRef::of(INT)]);
+        let mut f = FuncBuilder::new(b, "f", FuncKind::Added, Pos::new(SourceId(0), 0, 0), sig);
+        let (error, dst) = (f.param(0), f.plain(INT));
+        f.push(Inst::ErrorStatus { dst, error });
+        f.push(Inst::Return {
+            values: List::of(&[dst]),
+        });
+        f.finish(b)
+    };
+    let error = Kind::Error {
+        status: 404,
+        fields: [].into(),
+        default_message: "bad".into(),
+    };
+    let color = Kind::PlainEnum {
+        cases: ["red".into()].into(),
+    };
+    for (kind, taken) in [(error, true), (color, false)] {
+        let mut b = ImageBuilder::new([0; 32]);
+        b.add_file("a.ryo");
+        let t = b.reserve_type();
+        // One that names it is no more known than it is.
+        let list = b.add_type("[t]", Kind::List { elem: TyRef::of(t) });
+        assert!(b.types().get(t).is_none() && b.types().repr(t).is_none());
+        assert!(!b.types().is_data(list) && !b.types().accepts(TypeId::ERROR, t));
+        assert!(status(&b, t).is_err());
+        b.define_type(t, "t", kind);
+        assert!(b.types().is_data(list));
+        assert_eq!(status(&b, t).is_ok(), taken);
+    }
+}
+
+/// A function has to do with its own types only. A lambda is finished while
+/// types of the function around it are still open, and what it compares can
+/// be recursive.
+#[test]
+fn a_function_does_not_ask_for_types_of_others() {
+    let mut b = ImageBuilder::new([0; 32]);
+    b.add_file("a.ryo");
+    let around = b.reserve_type();
+    let tree = b.reserve_type();
+    let elem = TyRef::of(tree);
+    let below = b.add_type("[Tree]", Kind::List { elem });
+    let fields = [FieldDecl::new("name", STR), FieldDecl::new("below", below)];
+    let row_of = None;
+    let fields = fields.into();
+    b.define_type(tree, "Tree", Kind::Record { fields, row_of });
+    let elem = TyRef::of(around);
+    let waits = b.add_type("[?]", Kind::List { elem });
+    let equal = |b: &ImageBuilder, t: TypeId| {
+        let sig = Signature::direct([Param::borrowed(t); 2], [TyRef::of(TypeId::BOOL)]);
+        let pos = Pos::new(SourceId(0), 0, 0);
+        let mut f = FuncBuilder::new(b, "f", FuncKind::Function, pos, sig);
+        let (a, c, dst) = (f.param(0), f.param(1), f.plain(TypeId::BOOL));
+        f.push(Inst::Eq { dst, a, b: c });
+        f.push(Inst::Return {
+            values: List::of(&[dst]),
+        });
+        f.finish(b).is_ok()
+    };
+    assert!(equal(&b, tree) && equal(&b, below));
+    assert!(!equal(&b, waits));
+    b.define_type(around, "around", Kind::List { elem: tree.into() });
+    assert!(equal(&b, waits));
 }
 
 #[test]
@@ -332,6 +431,39 @@ fn a_constant_is_a_value_of_its_type() {
     wrong(of(TypeId(15)), ConstValue::Object([Some(str), None].into()));
     wrong(of(INT), ConstValue::Function(FuncId(0)));
     wrong(of(INT), ConstValue::FromNumber(0));
+    // A later one is refused also where its type fits.
+    let ints = Kind::List {
+        elem: TyRef::of(INT),
+    };
+    let later = structure(|b| {
+        let ty = b.add_type("[int]", ints);
+        b.add_constant(Constant::new(ty, ConstValue::List([ConstId(1)].into())));
+        b.add_constant(Constant::new(INT, ConstValue::Int(5)));
+    });
+    assert_eq!(later, (Section::Constants, 0));
+    // A key stands once in a map. Equal ones that are two constants are not
+    // seen here.
+    let map = |keys: [i64; 2]| {
+        with(|b| {
+            let kind = Kind::Map {
+                key: TyRef::of(INT),
+                value: TyRef::of(INT),
+            };
+            let ty = b.add_type("map<int, int>", kind);
+            let [a, c] = keys.map(|n| b.add_constant(Constant::new(INT, ConstValue::Int(n))));
+            b.add_constant(Constant::new(ty, ConstValue::Map([(a, a), (c, a)].into())));
+        })
+    };
+    assert!(map([1, 2]).is_ok());
+    let e = map([1, 1]).expect_err("a key stands twice");
+    assert_eq!(
+        (e.section, e.entry, e.kind),
+        (
+            Section::Constants,
+            1,
+            E::Structure("a map with one key twice")
+        )
+    );
     let (_, n, kind) = unfit(|b| {
         b.add_constant(Constant::new(TypeId(99), ConstValue::Null));
     });
@@ -407,6 +539,38 @@ fn a_let_and_a_context_have_a_function_that_gives_them() {
             let f = gives(b, &int, Some(k));
             b.add_let("a", of(STR), f);
         }),
+        (Section::Lets, 0)
+    );
+    // Its type may be wider than that of the function, and not narrower.
+    let error = |b: &mut ImageBuilder, declared: fn(TypeId) -> TypeId, given: TypeId| {
+        let kind = Kind::Error {
+            status: 404,
+            fields: [].into(),
+            default_message: "bad".into(),
+        };
+        let own = b.add_type("Bad", kind);
+        let k = b.add_constant(Constant::new(own, ConstValue::Object([].into())));
+        let id = b.declare(Signature::direct([], [of(given)]));
+        let pos = Pos::new(SourceId(0), 0, 0);
+        let sig = b.signature(id).unwrap().clone();
+        let mut f = FuncBuilder::new(b, "f", FuncKind::Added, pos, sig);
+        let (from, dst) = (f.lasting(own), f.owned(given));
+        f.push(Inst::Const {
+            dst: from,
+            value: k,
+        });
+        f.push(Inst::Retain { dst, src: from });
+        f.push(Inst::Return {
+            values: List::of(&[dst]),
+        });
+        let f = f.finish(b).unwrap();
+        b.define(id, f);
+        b.add_let("a", of(declared(own)), id);
+    };
+    let bad = TypeId(13);
+    assert!(with(|b| error(b, |_| TypeId::ERROR, bad)).is_ok());
+    assert_eq!(
+        structure(|b| error(b, |own| own, TypeId::ERROR)),
         (Section::Lets, 0)
     );
     assert_eq!(

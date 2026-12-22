@@ -1,0 +1,8 @@
+# The mistake is at 1:33: the colon, where a first key is missing (its place by §3.9(5); a parser
+# may report the entry after it).
+kind = "reject"
+title = "a colon first in square brackets stands alone"
+rules = ["R-3.9-5", "G-map_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

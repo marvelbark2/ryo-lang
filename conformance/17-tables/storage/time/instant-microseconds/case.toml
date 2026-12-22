@@ -1,0 +1,8 @@
+# All but the first lie outside what 64 bits of nanoseconds hold.
+kind = "accept"
+title = "all six digits of a second are kept, near and far from today"
+rules = ["R-17.8-T1-7", "R-6.8-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

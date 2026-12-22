@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null in one column moves no value of the columns beside it"
+rules = ["R-17.8-2", "R-17.6-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

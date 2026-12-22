@@ -1,0 +1,7 @@
+# The mistake is at 2:26: the second field.
+kind = "reject"
+title = "two fields of a projection on one line need a comma"
+rules = ["G-type_proj", "G-isep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

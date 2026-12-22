@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the question mark.
+kind = "reject"
+title = "a parameter is not optional by a question mark"
+rules = ["G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an underscore and a name match everything"
+rules = ["G-pattern", "G-alt"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 2:11: the second comma.
+kind = "reject"
+title = "a loop has at most two names"
+rules = ["G-for_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

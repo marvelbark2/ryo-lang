@@ -1,0 +1,8 @@
+# Two ranges of int have only int in common, so the list takes numbers that
+# lie in neither.
+kind = "accept"
+title = "elements of two refined types make a list of their base type"
+rules = ["R-5.3-1", "R-5.11-T2-5"]
+
+[expect]
+tests = "pass"

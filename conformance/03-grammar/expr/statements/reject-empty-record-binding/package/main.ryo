@@ -1,0 +1,4 @@
+fn one() -> int {
+  let {} = { size: 1 }
+  1
+}

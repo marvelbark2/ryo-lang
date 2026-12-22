@@ -1,0 +1,17 @@
+table Label { body: str }
+
+fn kept(body: str) -> str {
+  let made = Label.insert({ body: body })
+  Label.get(made.id).body
+}
+
+test "the first and the last" {
+  expect_eq(kept("\u{10000}"), "\u{10000}")
+  expect_eq(kept("\u{10ffff}"), "\u{10ffff}")
+}
+
+test "a picture made of several characters" {
+  let family = "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}"
+  expect_eq(kept(family), family)
+  expect_eq(kept(family).len(), 5)
+}

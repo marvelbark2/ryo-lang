@@ -1,0 +1,4 @@
+type Branch {
+  then: str,
+  else: str
+}

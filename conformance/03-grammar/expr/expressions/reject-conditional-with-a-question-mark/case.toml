@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the question mark.
+kind = "reject"
+title = "there is no conditional operator with a question mark"
+rules = ["G-expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

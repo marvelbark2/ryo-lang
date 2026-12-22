@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a tagged literal for a query is an operand"
+rules = ["G-literal"]
+needs = ["database"]

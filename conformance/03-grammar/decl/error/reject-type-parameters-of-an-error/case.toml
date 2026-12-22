@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the angle bracket.
+kind = "reject"
+title = "an error has no type parameters"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

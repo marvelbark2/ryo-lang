@@ -1,0 +1,3 @@
+fn size(xs: [int]) -> int { xs.len() }
+
+fn week() -> int { size(1..7) }

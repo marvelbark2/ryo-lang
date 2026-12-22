@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a refinement may follow the name of a declared type"
+rules = ["G-named_type", "G-refinement"]

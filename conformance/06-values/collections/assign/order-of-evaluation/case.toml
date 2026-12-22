@@ -1,0 +1,9 @@
+# Every part takes the next number from one list, so the result shows in
+# which order they were worked out: the place first, from left to right,
+# then the value.
+kind = "accept"
+title = "the indexes of a place are evaluated from the left and before the value assigned"
+rules = ["R-7.1-4", "R-7.4-2"]
+
+[expect]
+tests = "pass"

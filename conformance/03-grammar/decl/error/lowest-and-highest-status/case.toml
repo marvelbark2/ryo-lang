@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the status of an error runs from 400 to 599"
+rules = ["R-3.3-3", "G-error_decl"]

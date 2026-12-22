@@ -1,0 +1,8 @@
+# The second backslash belongs to the quote behind it, so the file ends inside
+# the pattern.
+kind = "reject"
+title = "two backslashes before the last quote of a pattern leave it open"
+rules = ["R-2.7-T2-3"]
+
+[expect]
+rejected_by = ["R-2.7-T2-3"]

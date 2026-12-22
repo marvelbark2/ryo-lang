@@ -1,0 +1,3 @@
+table Label { body: str(..3) }
+
+test "not reached" { Label.insert({ body: "abcd" }) }

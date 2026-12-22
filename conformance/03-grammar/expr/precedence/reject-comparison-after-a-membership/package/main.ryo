@@ -1,0 +1,1 @@
+fn same_side(n: int, inside: bool) -> bool { n in 1..4 == inside }

@@ -1,0 +1,9 @@
+fn sizes() -> map<str, [int]> { ["a": [1, 2, 3], "b": []] }
+
+fn size_of(name: str) -> int { sizes()[name]?.len() ?? -1 }
+
+test "present, empty and missing" {
+  expect_eq(size_of("a"), 3)
+  expect_eq(size_of("b"), 0)
+  expect_eq(size_of("c"), -1)
+}

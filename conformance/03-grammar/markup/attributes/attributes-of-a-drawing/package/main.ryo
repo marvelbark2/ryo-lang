@@ -1,0 +1,11 @@
+test "a wave and a dot" {
+  let x = 12
+  let icon = <svg viewBox="0 0 24 24" role="img" aria-label="Wave">
+    <path d="M2 12h20" stroke-width="2" fill="none" />
+    <circle cx={x} cy="4" r="1.5"/>
+  </svg>
+  expect_eq(
+    render(icon),
+    '<svg viewBox="0 0 24 24" role="img" aria-label="Wave"><path d="M2 12h20" stroke-width="2" fill="none"></path><circle cx="12" cy="4" r="1.5"></circle></svg>'
+  )
+}

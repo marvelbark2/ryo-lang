@@ -1,0 +1,9 @@
+fn Icon(name: str) -> html { <i class="icon-{name}"/> }
+
+test "three tags" {
+  let parts = <><img alt="" src="https://cdn.example.com/a/"/><Icon name='cart'/><meter value={3}/></>
+  expect_eq(
+    render(parts),
+    '<img alt="" src="https://cdn.example.com/a/"><i class="icon-cart"></i><meter value="3"></meter>'
+  )
+}

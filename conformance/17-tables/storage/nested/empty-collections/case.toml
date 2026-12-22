@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an empty list and an empty map are values and not null"
+rules = ["R-17.8-T1-12", "R-17.8-2", "R-24.3-T1-10", "R-24.3-T1-11"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

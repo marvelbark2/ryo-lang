@@ -1,0 +1,7 @@
+# The mistake is at 1:24: the parenthesis.
+kind = "reject"
+title = "the status of an error stands after its fields"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

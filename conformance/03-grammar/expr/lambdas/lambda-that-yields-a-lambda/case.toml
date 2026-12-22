@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the value of a lambda may be a lambda"
+rules = ["R-3.9-4", "G-lambda"]
+
+[expect]
+tests = "pass"

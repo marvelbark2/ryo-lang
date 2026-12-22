@@ -1,0 +1,1 @@
+job sweep() with { every: 6h, timeout: 1m } { log.info("sweeping the stage") }

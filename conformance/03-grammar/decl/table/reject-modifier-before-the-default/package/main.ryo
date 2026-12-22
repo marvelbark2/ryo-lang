@@ -1,0 +1,1 @@
+table Plant { label: str unique = "none" }

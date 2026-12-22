@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a hole holds a whole expression with all its suffixes"
+rules = ["G-hole"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,14 @@
+enum Side { left(by: int), right(by: int), up }
+
+fn move(s: Side) -> int {
+  match s {
+    .left(by) | .right(by) => by
+    .up => 0
+  }
+}
+fn code(s: str?) -> int { match s { "a" | "b" | null => 1, _ => 2 } }
+
+test "alternatives with and without names" {
+  expect_eq([move(.left(by: 3)), move(.right(by: 4)), move(.up)], [3, 4, 0])
+  expect_eq([code("a"), code("b"), code(null), code("c")], [1, 1, 1, 2])
+}

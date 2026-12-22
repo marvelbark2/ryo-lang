@@ -1,0 +1,7 @@
+fn neither(a: bool, b: bool) -> bool { !a && b }
+fn unless(a: bool, b: bool) -> bool { !a || b }
+
+test "the second operand is not turned" {
+  expect_eq([neither(false, false), neither(false, true)], [false, true])
+  expect_eq([unless(true, true), unless(true, false)], [true, false])
+}

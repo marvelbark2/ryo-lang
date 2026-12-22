@@ -1,0 +1,8 @@
+test "a statement below an element" {
+  let bold = <b>go</b>
+  let rule = <hr>
+  let size = 2
+  expect_eq(render(bold), "<b>go</b>")
+  expect_eq(render(rule), "<hr>")
+  expect_eq(size, 2)
+}

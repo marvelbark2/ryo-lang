@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a loop in a hole may have two names"
+rules = ["G-hole", "G-for_stmt"]
+
+[expect]
+tests = "pass"

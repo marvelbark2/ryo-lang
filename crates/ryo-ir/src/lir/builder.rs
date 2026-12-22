@@ -15,16 +15,21 @@
 //!   written, and none is when the function returns. The owned registers
 //!   that are full are the same on all edges into a block.
 //! - **Borrows.** While a borrowed register is still to be read, its owner
-//!   is full, and is not moved or updated. An instruction does not move or
-//!   update what another of its operands reads or borrows from.
+//!   is full, and is not moved, updated or written. An instruction does not
+//!   move or update what another of its operands reads or borrows from. The
+//!   handler of a site that updates an owner may read registers that borrowed
+//!   from it earlier: an update that fails has changed nothing
+//!   ([`super::inst`]). A handler that fills an owner anew may not: the
+//!   unwinding has released the value that they borrowed from.
 //! - **Handlers.** The entry of a handler is entered by failures alone. What
 //!   it reads is full at every site that can fail into it. `rollback` is the
 //!   first instruction of a catch handler, and of nothing else.
 //!
 //!   Which owned registers stay full on the way to a handler
 //!   ([`Function::kept`]) is not said by lowering but found here: those that
-//!   its code reads, and those that another edge brings, full, to a block
-//!   that the code comes to. Everything else is released before the entry.
+//!   its code uses, those from which it reads or fills something borrowed,
+//!   and those that another edge brings, full, to a block that the code
+//!   comes to. Everything else is released before the entry.
 //!   The second kind is there for deferred code: `defer close(x)` has `x`
 //!   full where the call ends well, so its handler keeps `x` too, and both
 //!   go on together.
@@ -43,13 +48,19 @@
 //! # How, and what it costs
 //!
 //! One backward pass over the blocks finds which registers are read later,
-//! repeated for loops until nothing changes. One forward pass then follows
-//! the owned registers, block by block, and writes the maps. The sets of the
-//! blocks share their equal parts, so the work grows with the code and not
-//! with its square, also for a function of a hundred thousand blocks. If
-//! the forward pass refuses a function with handlers, two more passes look
-//! for what the handlers must keep besides what they read, and it is made
-//! again.
+//! repeated for loops until nothing changes, and in a function with handlers
+//! a second one which owned registers have to be full. One forward pass then
+//! follows the owned registers, block by block, and writes the maps. The
+//! sets of the blocks share their equal parts, and no operand is compared
+//! with every other one, so the work grows with the code and not with its
+//! square, also for a function of a hundred thousand blocks, for one of as
+//! many handlers and for an instruction of as many operands
+//! (`tests/lir_growth.rs`). If the forward pass refuses a function with
+//! handlers, what they must keep besides what they ask for is looked for, and
+//! it is made again. Both searches go on from what has changed alone, so
+//! handlers that each make the next one keep something cost no more than
+//! others; and each handler knows where every class of failure goes that
+//! comes to it, so how deep they are nested does not count either.
 //!
 //! ## Alternatives rejected
 //!
@@ -72,11 +83,12 @@
 //!   the copies on each edge would have to be made by both back ends.
 
 use core::fmt;
+use std::collections::{BTreeSet, HashMap};
 
 use super::abi::{FailureClass, Pass};
 use super::func::{
-    Block, FuncKind, Function, Handler, HandlerKind, Inlined, MAX_PARAMS, MAX_REGS, MAX_RESULTS,
-    Parts, Pos, Signature, Site,
+    Block, FuncKind, Function, Handler, HandlerKind, Inlined, MAX_REGS, MAX_RESULTS, Parts, Pos,
+    Signature, Site,
 };
 use super::id::{BlockId, FuncId, HandlerId, InlineId, Reg, TypeId};
 use super::inst::{Inst, Op, Role};
@@ -106,7 +118,8 @@ pub struct BuildError {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum BuildErrorKind {
-    /// More than [`MAX_PARAMS`] parameters.
+    /// More parameters than a function can have
+    /// ([`Signature::params_fit`]).
     TooManyParams,
     /// More than [`MAX_RESULTS`] results.
     TooManyResults,
@@ -132,20 +145,21 @@ pub enum BuildErrorKind {
     Empty(Reg),
     /// The owned register is written while it is full.
     Full(Reg),
-    /// The register is written twice by one instruction.
+    /// The register is written twice by one instruction, or updated and
+    /// written: which value it then has is not said.
     Twice(Reg),
     /// The owned register is still full when the function returns.
     LostCount(Reg),
     /// The owned register is full on one edge into the block and empty on
-    /// another.
+    /// another, and no handler that keeps it would mend that.
     EdgesDisagree {
         /// The block.
         block: BlockId,
         /// The register.
         reg: Reg,
     },
-    /// The owner is moved or updated while the borrowed register is still to
-    /// be read, or is read by the same instruction.
+    /// The owner is moved, updated or written while the borrowed register is
+    /// still to be read, or is read by the same instruction.
     Borrowed {
         /// The owned register.
         owner: Reg,
@@ -161,7 +175,9 @@ pub enum BuildErrorKind {
         /// The register that names it.
         by: Reg,
     },
-    /// A handler reads the register, which is empty when this site fails.
+    /// A handler reads the register, which is empty when this site fails;
+    /// or, at the entry of the handler, one that borrows from what the
+    /// register of its failure held before, which is released then.
     EmptyInHandler {
         /// The handler.
         handler: HandlerId,
@@ -191,11 +207,46 @@ impl fmt::Display for BuildError {
     }
 }
 
+impl BuildErrorKind {
+    /// The register that is full or empty where it should not be, or whose
+    /// value is still needed.
+    fn reg(&self) -> Option<Reg> {
+        use BuildErrorKind as K;
+        match *self {
+            K::Register(r, _)
+            | K::Empty(r)
+            | K::Full(r)
+            | K::Twice(r)
+            | K::LostCount(r)
+            | K::MovedAndRead(r)
+            | K::EdgesDisagree { reg: r, .. }
+            | K::EmptyInHandler { reg: r, .. }
+            | K::Borrowed { owner: r, .. }
+            | K::NoOwner { owner: r, .. } => Some(r),
+            K::TooManyParams
+            | K::TooManyResults
+            | K::TooLarge
+            | K::Rule(_)
+            | K::AfterEnd
+            | K::Unfinished(_)
+            | K::NoBlock(_)
+            | K::NoHandler(_)
+            | K::ToStart
+            | K::WaitInDirect
+            | K::FailureRegister(_)
+            | K::SharedEntry(_)
+            | K::IntoHandler(_)
+            | K::Rollback
+            | K::NoCheck(_) => None,
+        }
+    }
+}
+
 impl fmt::Display for BuildErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use BuildErrorKind as K;
         match self {
-            K::TooManyParams => write!(f, "more than {MAX_PARAMS} parameters"),
+            K::TooManyParams => f.write_str("too many parameters"),
             K::TooManyResults => write!(f, "more than {MAX_RESULTS} results"),
             K::TooLarge => f.write_str("too large"),
             K::Register(r, _) => write!(f, "{r} cannot be declared so"),
@@ -233,6 +284,14 @@ impl fmt::Display for BuildErrorKind {
 
 impl std::error::Error for BuildError {}
 
+/// The classes of failures that handlers take. A kind of handler that takes
+/// one of them takes those before it too.
+const CLASSES: [FailureClass; 3] = [
+    FailureClass::Error,
+    FailureClass::Fault,
+    FailureClass::Signal,
+];
+
 /// A block as it was given.
 #[derive(Clone, Debug, Default)]
 struct Draft {
@@ -265,6 +324,9 @@ pub struct FuncBuilder {
     regs: Vec<RegDecl>,
     blocks: Vec<Draft>,
     handlers: Vec<Handler>,
+    /// For each handler, where a failure of each of [`CLASSES`] goes that
+    /// comes to it: to itself, or to the next one outwards that takes it.
+    takers: Vec<[Option<HandlerId>; 3]>,
     inlined: Vec<Inlined>,
     current: BlockId,
     protected: Option<HandlerId>,
@@ -306,6 +368,7 @@ impl FuncBuilder {
             regs,
             blocks: vec![Draft::default()],
             handlers: Vec::new(),
+            takers: Vec::new(),
             inlined: Vec::new(),
             current: BlockId(0),
             protected: None,
@@ -389,13 +452,23 @@ impl FuncBuilder {
         if entry.index() >= self.blocks.len() {
             self.fail(None, BuildErrorKind::NoBlock(entry));
         }
+        let id = HandlerId(self.handlers.len() as u32);
+        let around = outer.and_then(|o| self.takers.get(o.index()));
+        let around = around.copied().unwrap_or_default();
+        self.takers.push(std::array::from_fn(|i| {
+            if kind.takes(CLASSES[i]) {
+                Some(id)
+            } else {
+                around[i]
+            }
+        }));
         self.handlers.push(Handler {
             kind,
             entry,
             failure,
             outer,
         });
-        HandlerId(self.handlers.len() as u32 - 1)
+        id
     }
 
     /// The sites that follow fail to this handler; `None` for the caller.
@@ -447,6 +520,28 @@ impl FuncBuilder {
         self.error.get_or_insert((place, kind));
     }
 
+    /// Calls `f` with each handler that a site can fail into, once, the inner
+    /// ones first. `handler` is that of the site.
+    fn failure_targets(
+        &self,
+        handler: Option<HandlerId>,
+        raises: Raises,
+        mut f: impl FnMut(HandlerId),
+    ) {
+        let Some(h) = handler else { return };
+        let raised = [raises.error, raises.fault, raises.signal];
+        let takers = self.takers[h.index()].iter().zip(raised);
+        // Whoever takes a class takes those before it too, so each of the
+        // three goes as far out as the one before it, or farther.
+        let mut last = None;
+        for (taker, raised) in takers {
+            if raised && *taker != last {
+                taker.iter().for_each(|h| f(*h));
+                last = *taker;
+            }
+        }
+    }
+
     /// Checks the function and computes its tables. `env` is the image that
     /// it becomes a part of: everything that its code names is there.
     pub fn finish(mut self, env: &impl Env) -> Result<Function, BuildError> {
@@ -467,7 +562,7 @@ impl FuncBuilder {
     fn build(&self, env: &impl Env) -> Result<Function, Error> {
         use BuildErrorKind as K;
         let whole = |k: K| (None, k);
-        if self.sig.params.len() > MAX_PARAMS {
+        if !self.sig.params_fit(env.types()) {
             return Err(whole(K::TooManyParams));
         }
         if self.sig.results.len() > MAX_RESULTS {
@@ -585,7 +680,7 @@ type Error = (Option<(BlockId, u32)>, BuildErrorKind);
 
 /// The blocks that are reached, and the edges between them.
 struct Graph {
-    /// The blocks that are reached, in the order in which they were made.
+    /// The blocks that are reached, by their numbers.
     order: Vec<BlockId>,
     /// The place of each block in `order`.
     new: Vec<Option<u32>>,
@@ -595,37 +690,6 @@ struct Graph {
     preds: Vec<Vec<BlockId>>,
     /// The handler that begins at a block.
     entry_of: Vec<Option<HandlerId>>,
-}
-
-/// Calls `f` with each handler that a site can fail into: along the chain
-/// from its own outwards, those that take a class of failure that none
-/// before them took.
-fn failure_targets(
-    handlers: &[Handler],
-    mut next: Option<HandlerId>,
-    raises: Raises,
-    mut f: impl FnMut(HandlerId),
-) {
-    let mut left = raises;
-    while left.any()
-        && let Some(h) = next
-    {
-        let handler = &handlers[h.index()];
-        let takes = Raises {
-            error: left.error && handler.kind.takes(FailureClass::Error),
-            fault: left.fault && handler.kind.takes(FailureClass::Fault),
-            signal: left.signal && handler.kind.takes(FailureClass::Signal),
-        };
-        if takes.any() {
-            f(h);
-        }
-        left = Raises {
-            error: left.error && !takes.error,
-            fault: left.fault && !takes.fault,
-            signal: left.signal && !takes.signal,
-        };
-        next = handler.outer;
-    }
 }
 
 impl Graph {
@@ -725,7 +789,7 @@ impl Graph {
                 bad.get_or_insert((place, kind));
             });
             if info.is_site() {
-                failure_targets(&f.handlers, d.sites[site].0, info.raises, |h| {
+                f.failure_targets(d.sites[site].0, info.raises, |h| {
                     edges.push(f.handlers[h.index()].entry);
                 });
                 site += 1;
@@ -784,7 +848,7 @@ impl Graph {
                 inst.for_each_successor(|to| out.push(to));
                 let info = inst.info();
                 if info.is_site() {
-                    failure_targets(&f.handlers, d.sites[site].0, info.raises, |h| {
+                    f.failure_targets(d.sites[site].0, info.raises, |h| {
                         out.push(f.handlers[h.index()].entry);
                     });
                     site += 1;
@@ -832,8 +896,8 @@ impl Graph {
 struct Live {
     /// At the start of each block.
     before: Vec<RegSet>,
-    /// What a handler needs to find: what its entry reads later, the owners
-    /// of what is borrowed among that, and not the register of its failure.
+    /// What each handler reads later, but the register of its failure, which
+    /// it is given.
     handlers: Vec<RegSet>,
 }
 
@@ -893,22 +957,19 @@ impl Live {
             place[b.index()] = i;
         }
         let mut effects = Effects::default();
-        let mut work: std::collections::BTreeSet<usize> = (0..graph.post.len()).collect();
+        let mut work: BTreeSet<usize> = (0..graph.post.len()).collect();
         while let Some(i) = work.pop_first() {
             let b = graph.post[i];
             let before = live.block(f, b, &mut effects, |_, _| {});
-            if live.before[b.index()].first_difference(&before).is_none() {
+            // It only grows from one time to the next, so what is new says
+            // all, and the search for it stops at the first register.
+            if before.first_missing(&live.before[b.index()]).is_none() {
                 continue;
             }
             if let Some(h) = graph.entry_of[b.index()] {
-                let mut needs = before.clone();
-                before.for_each(&mut |r| {
-                    if let Hold::Borrowed(Some(o)) = f.regs[r.index()].hold {
-                        needs.insert(o);
-                    }
-                });
-                needs.remove(f.handlers[h.index()].failure);
-                live.handlers[h.index()] = needs;
+                let mut reads = before.clone();
+                reads.remove(f.handlers[h.index()].failure);
+                live.handlers[h.index()] = reads;
             }
             live.before[b.index()] = before;
             work.extend(graph.preds[b.index()].iter().map(|p| place[p.index()]));
@@ -948,7 +1009,7 @@ impl Live {
             let info = inst.info();
             if info.is_site() {
                 site -= 1;
-                failure_targets(&f.handlers, d.sites[site].0, info.raises, |h| {
+                f.failure_targets(d.sites[site].0, info.raises, |h| {
                     live.add_all(&self.handlers[h.index()]);
                 });
             }
@@ -972,12 +1033,83 @@ struct Maps {
     kept: Vec<Option<RegSet>>,
 }
 
+/// Which registers borrow from each owned one.
+struct Borrowers {
+    of: Vec<Vec<Reg>>,
+    /// Once more as sets, for the owners that have many.
+    many: HashMap<Reg, RegSet>,
+}
+
+impl Borrowers {
+    /// Up to so many are asked for one by one.
+    const FEW: usize = 64;
+
+    fn new(f: &FuncBuilder) -> Borrowers {
+        let mut of = vec![Vec::new(); f.regs.len()];
+        for (i, r) in f.regs.iter().enumerate() {
+            if let Hold::Borrowed(Some(o)) = r.hold {
+                of[o.index()].push(Reg(i as u32));
+            }
+        }
+        let many = of.iter().enumerate().filter(|(_, by)| by.len() > Self::FEW);
+        let many = many.map(|(o, by)| {
+            let mut set = RegSet::new(f.regs.len());
+            by.iter().for_each(|r| set.insert(*r));
+            (Reg(o as u32), set)
+        });
+        Borrowers {
+            many: many.collect(),
+            of,
+        }
+    }
+
+    /// The first register that borrows from `owner` and is in `live`.
+    fn first(&self, owner: Reg, live: &RegSet) -> Option<Reg> {
+        match self.many.get(&owner) {
+            Some(by) => by.first_common(live),
+            None => self.of[owner.index()]
+                .iter()
+                .copied()
+                .find(|r| live.has(*r)),
+        }
+    }
+}
+
+/// What the operands of one instruction have done with each register so
+/// far. An instruction can name as many registers as it likes, so they are
+/// not compared with each other.
+struct Named {
+    /// For each register, the last instruction that read it, that changed it
+    /// and that wrote it.
+    read: Vec<u32>,
+    changed: Vec<u32>,
+    written: Vec<u32>,
+    /// The last instruction that read a register borrowed from this one, and
+    /// the register.
+    lent: Vec<(u32, Reg)>,
+    /// The number of the instruction. One function has fewer than 2³²: each
+    /// takes a byte.
+    now: u32,
+}
+
+impl Named {
+    fn new(registers: usize) -> Named {
+        Named {
+            read: vec![0; registers],
+            changed: vec![0; registers],
+            written: vec![0; registers],
+            lent: vec![(0, Reg(0)); registers],
+            now: 0,
+        }
+    }
+}
+
 /// The forward pass: which owned registers are full.
 struct Forward<'f> {
     f: &'f FuncBuilder,
     live: &'f Live,
-    /// The registers that borrow from each owned one.
-    borrowers: &'f [Vec<Reg>],
+    borrowers: &'f Borrowers,
+    named: Named,
     /// The owned registers that are full at the start of each block, once an
     /// edge into it was seen.
     full: Vec<Option<RegSet>>,
@@ -986,10 +1118,13 @@ struct Forward<'f> {
 
 impl<'f> Forward<'f> {
     fn run(f: &'f FuncBuilder, graph: &Graph, live: &'f Live) -> Result<Maps, Error> {
-        let mut borrowers = vec![Vec::new(); f.regs.len()];
-        for (i, r) in f.regs.iter().enumerate() {
-            if let Hold::Borrowed(Some(o)) = r.hold {
-                borrowers[o.index()].push(Reg(i as u32));
+        let borrowers = Borrowers::new(f);
+        for h in &f.handlers {
+            // Unwinding releases what this register held before.
+            if let Some(reg) = borrowers.first(h.failure, &live.before[h.entry.index()]) {
+                let handler = graph.entry_of[h.entry.index()].unwrap_or(HandlerId(0));
+                let kind = BuildErrorKind::EmptyInHandler { handler, reg };
+                return Err((Some((h.entry, 0)), kind));
             }
         }
         let empty = RegSet::new(f.regs.len());
@@ -1009,15 +1144,19 @@ impl<'f> Forward<'f> {
             return Err(empty_read(f, r));
         }
 
-        let kept = live.handlers.iter().map(|needs| owned_of(f, needs));
-        let kept: Vec<RegSet> = kept.collect();
-        let first = Forward::pass(f, graph, live, &borrowers, &start, &kept);
-        if first.is_ok() || f.handlers.is_empty() {
-            return first;
-        }
-        let kept = expected(f, graph, live, &start, kept);
-        // If that does not help, the handlers were not what is wrong.
-        Forward::pass(f, graph, live, &borrowers, &start, &kept).or(first)
+        let mut wanted = Wanted::of(f, graph);
+        let pass = |kept: &[RegSet]| Forward::pass(f, graph, live, &borrowers, &start, kept);
+        let first = match pass(&wanted.kept) {
+            Err(first) if !f.handlers.is_empty() => first,
+            maps => return maps,
+        };
+        wanted.agree(&start);
+        pass(&wanted.kept).map_err(|second| match first.1 {
+            // The handlers agree about this register now, and something else
+            // is wrong.
+            BuildErrorKind::EdgesDisagree { reg, .. } if second.1.reg() != Some(reg) => second,
+            _ => first,
+        })
     }
 
     /// Goes through the function once, with what each handler keeps.
@@ -1025,7 +1164,7 @@ impl<'f> Forward<'f> {
         f: &'f FuncBuilder,
         graph: &Graph,
         live: &'f Live,
-        borrowers: &'f [Vec<Reg>],
+        borrowers: &'f Borrowers,
         start: &RegSet,
         kept: &[RegSet],
     ) -> Result<Maps, Error> {
@@ -1033,6 +1172,7 @@ impl<'f> Forward<'f> {
             f,
             live,
             borrowers,
+            named: Named::new(f.regs.len()),
             full: vec![None; f.blocks.len()],
             work: vec![BlockId(0)],
         };
@@ -1058,22 +1198,6 @@ impl<'f> Forward<'f> {
             maps.sites[b.index()] = sites;
         }
         Ok(maps)
-    }
-
-    /// A register that borrows from `owner` and is in `live`.
-    fn borrower(&self, owner: Reg, live: &RegSet) -> Option<Reg> {
-        let by = &self.borrowers[owner.index()];
-        // Few registers borrow from one owner, or few are alive.
-        if by.len() <= 64 {
-            return by.iter().copied().find(|r| live.has(*r));
-        }
-        let mut found = None;
-        live.for_each(&mut |r| {
-            if self.f.regs[r.index()].hold == Hold::Borrowed(Some(owner)) {
-                found.get_or_insert(r);
-            }
-        });
-        found
     }
 
     fn block(
@@ -1104,41 +1228,23 @@ impl<'f> Forward<'f> {
                     return Err(bad(K::Empty(r)));
                 }
             }
-            // What is changed is read by no other operand.
-            for (n, &r) in effects.moves.iter().chain(&effects.updates).enumerate() {
-                if hold(r) != Hold::Owned {
-                    continue;
-                }
-                let twice = effects.moves.iter().chain(&effects.updates).skip(n + 1);
-                if effects.reads.contains(&r) || twice.clone().any(|x| *x == r) {
-                    return Err(bad(K::MovedAndRead(r)));
-                }
-                let by = effects
-                    .reads
-                    .iter()
-                    .copied()
-                    .find(|x| hold(*x) == Hold::Borrowed(Some(r)))
-                    .or_else(|| self.borrower(r, &after[i]));
-                if let Some(by) = by {
-                    return Err(bad(K::Borrowed { owner: r, by }));
-                }
-            }
+            self.apart(effects, &after[i]).map_err(bad)?;
             effects.moves.iter().for_each(|r| full.remove(*r));
 
             if info.is_site() {
                 let handler = d.sites[sites.len()].0;
                 let mut on_failure = RegSet::new(f.regs.len());
                 let mut missing = None;
-                failure_targets(&f.handlers, handler, info.raises, |h| {
-                    let needs = &live.handlers[h.index()];
-                    on_failure.add_all(needs);
+                f.failure_targets(handler, info.raises, |h| {
+                    let reads = &live.handlers[h.index()];
+                    on_failure.add_all(reads);
                     if missing.is_some() {
                         return;
                     }
                     let owned = kept[h.index()]
                         .as_ref()
                         .and_then(|k| k.first_missing(&full));
-                    let written = effects.writes.iter().copied().find(|r| needs.has(*r));
+                    let written = effects.writes.iter().copied().find(|r| reads.has(*r));
                     missing = owned
                         .or(written)
                         .map(|reg| K::EmptyInHandler { handler: h, reg });
@@ -1158,7 +1264,8 @@ impl<'f> Forward<'f> {
                 });
             }
 
-            self.write(&effects.writes, &mut full).map_err(bad)?;
+            self.write(&effects.writes, &after[i], &mut full)
+                .map_err(bad)?;
             if !info.ends {
                 continue;
             }
@@ -1173,7 +1280,9 @@ impl<'f> Forward<'f> {
                 if result.is_ok() {
                     let mut full = full.clone();
                     if std::mem::take(&mut first) {
-                        result = self.write(&effects.on_first, &mut full).map_err(bad);
+                        let after = &live.before[to.index()];
+                        let write = self.write(&effects.on_first, after, &mut full);
+                        result = write.map_err(bad);
                     }
                     if result.is_ok() {
                         result = self.edge(to, full).map_err(bad);
@@ -1185,16 +1294,64 @@ impl<'f> Forward<'f> {
         Ok(sites)
     }
 
-    /// Fills the registers that an instruction writes.
-    fn write(&self, writes: &[Reg], full: &mut RegSet) -> Result<(), BuildErrorKind> {
+    /// Whether what the instruction changes is named by no other operand of
+    /// it: a register that it moves or updates is not read too, nor is one
+    /// that borrows from it, now or later (`after`).
+    fn apart(&mut self, effects: &Effects, after: &RegSet) -> Result<(), BuildErrorKind> {
         use BuildErrorKind as K;
-        for (n, &r) in writes.iter().enumerate() {
-            if writes[..n].contains(&r) {
+        let regs = &self.f.regs;
+        let named = &mut self.named;
+        named.now += 1;
+        let now = named.now;
+        for &r in &effects.reads {
+            named.read[r.index()] = now;
+            if let Hold::Borrowed(Some(o)) = regs[r.index()].hold
+                && named.lent[o.index()].0 != now
+            {
+                named.lent[o.index()] = (now, r);
+            }
+        }
+        for &r in effects.moves.iter().chain(&effects.updates) {
+            let changed = std::mem::replace(&mut named.changed[r.index()], now);
+            if regs[r.index()].hold != Hold::Owned {
+                continue;
+            }
+            if named.read[r.index()] == now || changed == now {
+                return Err(K::MovedAndRead(r));
+            }
+            let (read, by) = named.lent[r.index()];
+            let by = (read == now).then_some(by);
+            if let Some(by) = by.or_else(|| self.borrowers.first(r, after)) {
+                return Err(K::Borrowed { owner: r, by });
+            }
+        }
+        Ok(())
+    }
+
+    /// Fills the registers that an instruction writes, on one edge or on
+    /// all. `after` is what is read later there. A register among it that
+    /// borrows from an owner written here was filled before, from what the
+    /// owner held then: no instruction gives a count and a part of it.
+    fn write(
+        &mut self,
+        writes: &[Reg],
+        after: &RegSet,
+        full: &mut RegSet,
+    ) -> Result<(), BuildErrorKind> {
+        use BuildErrorKind as K;
+        let now = self.named.now;
+        for &r in writes {
+            let moved = self.f.regs[r.index()].hold == Hold::Owned;
+            let updated = self.named.changed[r.index()] == now && !moved;
+            if std::mem::replace(&mut self.named.written[r.index()], now) == now || updated {
                 return Err(K::Twice(r));
             }
             if self.f.regs[r.index()].hold == Hold::Owned {
                 if full.has(r) {
                     return Err(K::Full(r));
+                }
+                if let Some(by) = self.borrowers.first(r, after) {
+                    return Err(K::Borrowed { owner: r, by });
                 }
                 full.insert(r);
             }
@@ -1243,7 +1400,7 @@ fn empty_read(f: &FuncBuilder, r: Reg) -> Error {
             }
             let info = inst.info();
             if info.is_site() {
-                failure_targets(&f.handlers, d.sites[site].0, info.raises, |h| {
+                f.failure_targets(d.sites[site].0, info.raises, |h| {
                     work.push(f.handlers[h.index()].entry);
                 });
                 site += 1;
@@ -1263,108 +1420,207 @@ fn empty_read(f: &FuncBuilder, r: Reg) -> Error {
     (None, BuildErrorKind::Empty(r))
 }
 
-/// The owned registers of a set.
-fn owned_of(f: &FuncBuilder, set: &RegSet) -> RegSet {
-    let mut owned = RegSet::new(f.regs.len());
-    set.for_each(&mut |r| {
-        if f.regs[r.index()].hold == Hold::Owned {
-            owned.insert(r);
-        }
-    });
-    owned
+/// Which owned registers have to be full.
+///
+/// Backwards from where they are needed: an owned register is wanted where
+/// it is used later, where something borrowed from it is read or filled
+/// later, and at a site whose handler keeps it. What is wanted at the entry
+/// of a handler is what the handler keeps. The sets only grow, and a block is
+/// looked at again only when one that it goes to or fails into wants more.
+struct Wanted<'f> {
+    f: &'f FuncBuilder,
+    graph: &'f Graph,
+    /// The place of each block in [`Graph::post`].
+    place: Vec<usize>,
+    /// At the start of each block.
+    before: Vec<RegSet>,
+    /// By each handler. The register of its failure, which it is given, is
+    /// not among them.
+    kept: Vec<RegSet>,
+    /// The blocks to look at again, by their places.
+    work: BTreeSet<usize>,
 }
 
-/// What each handler keeps if all edges are to agree: beside what its code
-/// reads, every register that is full, by some other edge, at a block that
-/// this code comes to. A register that a handler keeps can make another one
-/// keep it, so it asks until nothing changes; the sets only grow.
-fn expected(
-    f: &FuncBuilder,
-    graph: &Graph,
-    live: &Live,
-    start: &RegSet,
-    mut kept: Vec<RegSet>,
-) -> Vec<RegSet> {
-    let empty = RegSet::new(f.regs.len());
-    let owned = |r: &Reg| f.regs[r.index()].hold == Hold::Owned;
-    let mut effects = Effects::default();
-    loop {
-        // What is full at the start of a block, by any edge.
-        let mut full = vec![empty.clone(); f.blocks.len()];
+impl<'f> Wanted<'f> {
+    /// What the code asks for. A function without handlers keeps nothing.
+    fn of(f: &'f FuncBuilder, graph: &'f Graph) -> Wanted<'f> {
+        let empty = RegSet::new(f.regs.len());
+        let mut wanted = Wanted {
+            f,
+            graph,
+            place: vec![0; f.blocks.len()],
+            before: vec![empty.clone(); f.blocks.len()],
+            kept: vec![empty; f.handlers.len()],
+            work: BTreeSet::new(),
+        };
+        if f.handlers.is_empty() {
+            return wanted;
+        }
+        for (i, b) in graph.post.iter().enumerate() {
+            wanted.place[b.index()] = i;
+        }
+        wanted.work.extend(0..graph.post.len());
+        let mut effects = Effects::default();
+        while let Some(i) = wanted.work.pop_first() {
+            wanted.look_at(graph.post[i], &mut effects);
+        }
+        wanted
+    }
+
+    /// Adds what is wanted for all edges into a block to agree: every
+    /// register that is full there by some edge. A register that a handler
+    /// keeps can so make another one keep it.
+    ///
+    /// What is full goes forwards from the start and from the handlers, and
+    /// what is wanted goes backwards. Each goes on from what the other has
+    /// changed: what is full first, and then one block that wants, the last
+    /// one in the order of the code. So a long block with the sites of many
+    /// handlers waits until these agree with each other.
+    fn agree(&mut self, start: &RegSet) {
+        let (f, graph) = (self.f, self.graph);
+        let mut full = vec![RegSet::new(f.regs.len()); f.blocks.len()];
         full[0] = start.clone();
-        for (h, kept) in f.handlers.iter().zip(&kept) {
-            full[h.entry.index()] = kept.clone();
-            full[h.entry.index()].insert(h.failure);
+        for h in 0..f.handlers.len() {
+            self.fill_entry(HandlerId(h as u32), &mut full);
         }
-        let mut work: Vec<BlockId> = graph.order.iter().rev().copied().collect();
-        while let Some(b) = work.pop() {
-            let mut now = full[b.index()].clone();
-            for (_, inst) in f.blocks[b.index()].insts() {
-                effects.of(&inst, &f.regs);
-                effects.moves.iter().for_each(|r| now.remove(*r));
-                let writes = effects.writes.iter().filter(|r| owned(r));
-                writes.for_each(|r| now.insert(*r));
-                let mut first = true;
-                inst.for_each_successor(|to| {
-                    let mut now = now.clone();
-                    if std::mem::take(&mut first) {
-                        let writes = effects.on_first.iter().filter(|r| owned(r));
-                        writes.for_each(|r| now.insert(*r));
-                    }
+        // By the places of the blocks: the first in the code is the last.
+        let mut ahead: BTreeSet<usize> = (0..graph.post.len()).collect();
+        let mut effects = Effects::default();
+        loop {
+            if let Some(i) = ahead.pop_last() {
+                let b = graph.post[i];
+                let now = full[b.index()].clone();
+                self.flow(b, now, &mut effects, |wanted, to, now| {
                     if now.first_missing(&full[to.index()]).is_some() {
-                        full[to.index()].add_all(&now);
-                        work.push(to);
+                        full[to.index()].add_all(now);
+                        ahead.insert(wanted.place[to.index()]);
+                        wanted.want(to, now);
                     }
                 });
-            }
-        }
-        // What is to be full there: that, and what is read.
-        let mut wanted = full;
-        for b in &graph.order {
-            wanted[b.index()].add_all(&owned_of(f, &live.before[b.index()]));
-        }
-        let mut work = graph.order.clone();
-        while let Some(b) = work.pop() {
-            let d = &f.blocks[b.index()];
-            let mut now = empty.clone();
-            let mut site = d.sites.len();
-            for (_, inst) in d.insts().rev() {
-                effects.of(&inst, &f.regs);
-                let mut first = true;
-                inst.for_each_successor(|to| {
-                    let mut to = wanted[to.index()].clone();
-                    if std::mem::take(&mut first) {
-                        effects.on_first.iter().for_each(|r| to.remove(*r));
-                    }
-                    now.add_all(&to);
-                });
-                effects.writes.iter().for_each(|r| now.remove(*r));
-                let info = inst.info();
-                if info.is_site() {
-                    site -= 1;
-                    failure_targets(&f.handlers, d.sites[site].0, info.raises, |h| {
-                        now.add_all(&kept[h.index()]);
-                    });
+            } else if let Some(i) = self.work.pop_first() {
+                let b = graph.post[i];
+                if let Some(h) = self.look_at(b, &mut effects) {
+                    self.fill_entry(h, &mut full);
+                    ahead.insert(i);
                 }
-                effects.uses().filter(owned).for_each(|r| now.insert(r));
-            }
-            if now.first_missing(&wanted[b.index()]).is_some() {
-                wanted[b.index()].add_all(&now);
-                work.extend(&graph.preds[b.index()]);
+            } else {
+                return;
             }
         }
-        let mut done = true;
-        for (h, kept) in f.handlers.iter().zip(&mut kept) {
-            let mut wanted = wanted[h.entry.index()].clone();
-            wanted.remove(h.failure);
-            if wanted.first_missing(kept).is_some() {
-                kept.add_all(&wanted);
-                done = false;
+    }
+
+    /// At the entry of a handler what it keeps is full, and its failure.
+    fn fill_entry(&self, h: HandlerId, full: &mut [RegSet]) {
+        let handler = &self.f.handlers[h.index()];
+        let entry = &mut full[handler.entry.index()];
+        *entry = self.kept[h.index()].clone();
+        entry.insert(handler.failure);
+    }
+
+    /// Follows the owned registers that are full through a block, and gives
+    /// those that are full on each edge out of it.
+    fn flow(
+        &mut self,
+        b: BlockId,
+        mut now: RegSet,
+        effects: &mut Effects,
+        mut edge: impl FnMut(&mut Self, BlockId, &RegSet),
+    ) {
+        let f = self.f;
+        let owned = |r: &&Reg| f.regs[r.index()].hold == Hold::Owned;
+        for (_, inst) in f.blocks[b.index()].insts() {
+            effects.of(&inst, &f.regs);
+            effects.moves.iter().for_each(|r| now.remove(*r));
+            let writes = effects.writes.iter().filter(owned);
+            writes.for_each(|r| now.insert(*r));
+            let mut first = true;
+            inst.for_each_successor(|to| {
+                if std::mem::take(&mut first) && !effects.on_first.is_empty() {
+                    let mut now = now.clone();
+                    let writes = effects.on_first.iter().filter(owned);
+                    writes.for_each(|r| now.insert(*r));
+                    edge(self, to, &now);
+                } else {
+                    edge(self, to, &now);
+                }
+            });
+        }
+    }
+
+    /// Works out what is wanted at the start of a block once more. If a
+    /// handler then keeps more than before, it gives that.
+    fn look_at(&mut self, b: BlockId, effects: &mut Effects) -> Option<HandlerId> {
+        let now = self.block(b, effects);
+        self.want(b, &now)
+    }
+
+    /// Adds registers to what is wanted at the start of a block. If a
+    /// handler then keeps more than before, it gives that.
+    fn want(&mut self, b: BlockId, more: &RegSet) -> Option<HandlerId> {
+        let before = &mut self.before[b.index()];
+        more.first_missing(before)?;
+        before.add_all(more);
+        let handler = self.graph.entry_of[b.index()];
+        if let Some(h) = handler {
+            let mut kept = before.clone();
+            kept.remove(self.f.handlers[h.index()].failure);
+            kept.first_missing(&self.kept[h.index()])?;
+            self.kept[h.index()] = kept;
+        }
+        let preds = &self.graph.preds[b.index()];
+        self.work
+            .extend(preds.iter().map(|p| self.place[p.index()]));
+        handler
+    }
+
+    /// Goes through a block from its end, and gives what is wanted at its
+    /// start.
+    fn block(&self, b: BlockId, effects: &mut Effects) -> RegSet {
+        /// Undoes the writes: before them the registers are not wanted, but
+        /// the owners of those that borrow are. What borrows from an owner
+        /// that is written, and is read later, is refused by the forward pass.
+        fn undo(regs: &[RegDecl], writes: &[Reg], now: &mut RegSet) {
+            for r in writes {
+                if let Hold::Borrowed(Some(o)) = regs[r.index()].hold {
+                    now.insert(o);
+                }
+            }
+            writes.iter().for_each(|r| now.remove(*r));
+        }
+        let f = self.f;
+        let d = &f.blocks[b.index()];
+        let mut now = RegSet::new(f.regs.len());
+        let mut site = d.sites.len();
+        for (_, inst) in d.insts().rev() {
+            effects.of(&inst, &f.regs);
+            let mut first = true;
+            inst.for_each_successor(|to| {
+                let to = &self.before[to.index()];
+                if std::mem::take(&mut first) && !effects.on_first.is_empty() {
+                    let mut to = to.clone();
+                    undo(&f.regs, &effects.on_first, &mut to);
+                    now.add_all(&to);
+                } else {
+                    now.add_all(to);
+                }
+            });
+            undo(&f.regs, &effects.writes, &mut now);
+            let info = inst.info();
+            if info.is_site() {
+                site -= 1;
+                f.failure_targets(d.sites[site].0, info.raises, |h| {
+                    now.add_all(&self.kept[h.index()]);
+                });
+            }
+            for r in effects.uses() {
+                match f.regs[r.index()].hold {
+                    Hold::Owned => now.insert(r),
+                    Hold::Borrowed(Some(o)) => now.insert(o),
+                    Hold::Plain | Hold::Borrowed(None) => {}
+                }
             }
         }
-        if done {
-            return kept;
-        }
+        now
     }
 }
 

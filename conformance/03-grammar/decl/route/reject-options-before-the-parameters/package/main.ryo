@@ -1,0 +1,1 @@
+get "/flights" with { public: true } (year: int = 1) { 1 }

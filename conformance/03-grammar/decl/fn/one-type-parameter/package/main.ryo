@@ -1,0 +1,1 @@
+fn second<T>(xs: [T]) -> T? { xs.skip(1).first() }

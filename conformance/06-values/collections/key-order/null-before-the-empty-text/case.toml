@@ -1,0 +1,7 @@
+# null and the empty text are two keys, and so are null and false.
+kind = "accept"
+title = "a null key comes before the least value of its type"
+rules = ["R-5.3-2", "R-6.3-T1-13", "R-6.3-3"]
+
+[expect]
+tests = "pass"

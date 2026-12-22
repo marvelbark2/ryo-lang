@@ -1,0 +1,7 @@
+# The mistake is at 1:8: the dot.
+kind = "reject"
+title = "a function is declared by its bare name"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

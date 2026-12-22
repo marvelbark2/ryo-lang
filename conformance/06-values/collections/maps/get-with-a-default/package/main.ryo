@@ -1,0 +1,7 @@
+fn phones() -> map<str, str?> { ["ann": "555", "bo": null] }
+
+test "present, null and missing" {
+  expect_eq(phones().get("ann", "none"), "555")
+  expect_eq(phones().get("bo", "none"), null)
+  expect_eq(phones().get("cy", "none"), "none")
+}

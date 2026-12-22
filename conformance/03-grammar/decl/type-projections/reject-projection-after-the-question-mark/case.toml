@@ -1,0 +1,7 @@
+# The mistake is at 3:19: the dot and the brace.
+kind = "reject"
+title = "a projection stands before the question mark of a nullable type"
+rules = ["G-type", "G-type_proj", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

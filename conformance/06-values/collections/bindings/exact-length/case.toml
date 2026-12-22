@@ -1,0 +1,11 @@
+# Without a rest the pattern names every element, so the list must have
+# exactly as many.
+kind = "accept"
+title = "a list bound to names must have as many elements as names"
+rules = ["R-7.3-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"two elements" = "pass"
+"one element" = { fault = "index" }
+"three elements" = { fault = "index" }
+"no elements" = { fault = "index" }

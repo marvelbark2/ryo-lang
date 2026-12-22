@@ -1,0 +1,4 @@
+type Docked { ship: str }
+type Sailed { ship: str }
+
+on Docked, Sailed (e) { log.info("a ship") }

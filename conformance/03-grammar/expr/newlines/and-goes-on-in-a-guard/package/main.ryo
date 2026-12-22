@@ -1,0 +1,11 @@
+fn kind(n: int) -> str {
+  match n {
+    k if k > 2
+      && k < 6 => "middle"
+    _ => "edge"
+  }
+}
+
+test "a guard on two lines" {
+  expect_eq([kind(1), kind(4), kind(8)], ["edge", "middle", "edge"])
+}

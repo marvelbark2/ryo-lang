@@ -1,0 +1,29 @@
+fn worked_over() -> [int] {
+  var xs = [10, 10, 10, 10]
+  xs[0] += 3
+  xs[1] -= 3
+  xs[2] *= 3
+  xs[3] %= 3
+  xs
+}
+
+fn divided() -> [decimal] {
+  var xs = [1.0, 1.0]
+  xs[1] /= 4
+  xs
+}
+
+fn joined() -> [[str]] {
+  var rows = [["a"], ["b"]]
+  rows[1] += ["c", "d"]
+  rows
+}
+
+test "numbers" {
+  expect_eq(worked_over(), [13, 7, 30, 1])
+  expect_eq(divided(), [1.0, 0.25])
+}
+
+test "a list that is an element" {
+  expect_eq(joined(), [["a"], ["b", "c", "d"]])
+}

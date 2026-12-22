@@ -1,0 +1,11 @@
+enum Pay { card(last: str), cash }
+
+fn digits(p: Pay) -> str {
+  require p is .card(last) else Conflict()
+  last
+}
+
+test "the name is there after the statement" {
+  expect_eq(digits(.card(last: "42")), "42")
+  expect_throws(Conflict) { digits(.cash) }
+}

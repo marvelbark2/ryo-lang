@@ -1,0 +1,3 @@
+type Counted<T> { items: [T], total: int }
+type Basket { ...Counted<str>, owner: str }
+type Label { ...Basket.{ owner }, printed: bool }

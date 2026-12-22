@@ -1,0 +1,16 @@
+type Entry { number: int, note: str?, size: int?, words: [str]? }
+
+table Slip { number: int key, note: str?, size: int?, words: [str]? }
+
+test "null first, in the middle and last" {
+  let entries: [Entry] = [
+    { number: 1, note: null, size: 1, words: null },
+    { number: 2, note: "b", size: null, words: [] },
+    { number: 3, note: null, size: null, words: ["c"] }
+  ]
+  expect_eq(Slip.insert_many(entries), 3)
+  let slips = Slip.all()
+  expect_eq(slips.map(s => s.note), [null, "b", null])
+  expect_eq(slips.map(s => s.size), [1, null, null])
+  expect_eq(slips.map(s => s.words), [null, [], ["c"]])
+}

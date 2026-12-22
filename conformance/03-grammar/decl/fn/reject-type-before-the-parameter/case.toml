@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the second name.
+kind = "reject"
+title = "the name of a parameter stands before its type"
+rules = ["G-param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

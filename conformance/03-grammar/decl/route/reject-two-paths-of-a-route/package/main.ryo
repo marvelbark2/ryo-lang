@@ -1,0 +1,1 @@
+get "/hours" "/times" with { public: true } { "nine to five" }

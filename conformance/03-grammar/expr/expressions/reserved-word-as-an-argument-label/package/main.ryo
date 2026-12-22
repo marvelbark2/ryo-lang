@@ -1,0 +1,6 @@
+type Span { in: int, match: int }
+
+test "the labels in and match" {
+  let s = Span(in: 4, match: 5)
+  expect_eq([s.in, s.match], [4, 5])
+}

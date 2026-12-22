@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter of a route may have a default"
+rules = ["G-route_param"]

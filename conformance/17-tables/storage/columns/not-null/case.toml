@@ -1,0 +1,7 @@
+kind = "accept"
+title = "only a nullable type makes a column that takes null"
+rules = ["R-17.8-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

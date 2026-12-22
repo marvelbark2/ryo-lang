@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the name that begins no declaration.
+kind = "reject"
+title = "a file holds no assignments"
+rules = ["R-3.2-P1", "G-declaration", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

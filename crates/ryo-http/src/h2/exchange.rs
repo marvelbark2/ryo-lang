@@ -12,7 +12,7 @@ use bytes::Bytes;
 use h2::server::SendResponse;
 use h2::{Reason, RecvStream, SendStream};
 
-use super::body::{Gone, Interim, Source, Stream};
+use super::body::{Interim, Source, Stream};
 use super::live::StreamHandle;
 use crate::api::{
     Body, ConnectionInfo, ConnectionLimits, Handler, HeadError, HeadParts, HeaderField, Headers,
@@ -29,6 +29,9 @@ pub(crate) struct Shared<'a, H> {
     pub(crate) handler: &'a H,
     /// Streams reset by the client whose handlers have not finished.
     pub(crate) resets: Cell<u32>,
+    /// Upgraded streams somebody still holds, whether they are open or the
+    /// client has left them.
+    pub(crate) upgraded: Cell<u32>,
     /// The worker's drain, when the connection is served on one.
     pub(crate) drain: Option<Drain>,
 }
@@ -543,19 +546,16 @@ async fn answer_with<H>(
                 return;
             }
         };
-        let gone = Rc::new(Gone::default());
-        let stream = Stream::new(
-            recv,
-            send,
-            limits.send_buffer as usize,
-            events.clone(),
-            gone.clone(),
-        );
+        let (stream, mut watch) =
+            Stream::new(recv, send, limits.send_buffer as usize, events.clone());
         a.complete(Upgraded::new(stream));
         notice.complete(0);
         // The stream counts as in progress until the upgraded stream ends,
-        // and its events reach it until then (obligation 8).
-        poll_fn(|cx| gone.poll(cx)).await;
+        // and its events reach it until then (obligation 8), a reset by the
+        // client among them, whether or not anything is read or written.
+        shared.upgraded.set(shared.upgraded.get() + 1);
+        poll_fn(|cx| watch.poll(cx, events)).await;
+        shared.upgraded.set(shared.upgraded.get() - 1);
         return;
     }
     drop(ctx.recv);
@@ -713,6 +713,7 @@ impl<H> std::fmt::Debug for Shared<'_, H> {
         f.debug_struct("Shared")
             .field("conn", &self.info.id)
             .field("resets", &self.resets.get())
+            .field("upgraded", &self.upgraded.get())
             .finish()
     }
 }

@@ -1,0 +1,7 @@
+enum Parcel {
+  box(
+    width: int,
+    height: int = 10,
+  )
+  letter(stamped: bool = true)
+}

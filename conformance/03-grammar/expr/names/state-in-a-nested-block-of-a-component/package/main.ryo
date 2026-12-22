@@ -1,0 +1,12 @@
+fn Counter(n: int) -> html {
+  let shown = {
+    var state = n
+    state += 1
+    state
+  }
+  <b>{shown}</b>
+}
+
+test "the block computes the number" {
+  expect_eq(render(<Counter n={4}/>), "<b>5</b>")
+}

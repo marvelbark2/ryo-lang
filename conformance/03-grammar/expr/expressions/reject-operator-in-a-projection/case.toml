@@ -1,0 +1,7 @@
+# The mistake is at 3:33: the plus.
+kind = "reject"
+title = "the short form of a projection entry holds suffixes and no operator"
+rules = ["G-proj_entry", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

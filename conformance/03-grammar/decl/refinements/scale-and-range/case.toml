@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma separates the parts of a refinement, in any order"
+rules = ["G-refinement", "G-refine_arg"]

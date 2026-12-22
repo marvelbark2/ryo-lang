@@ -1,0 +1,4 @@
+table Slot {
+  shelf: int
+  index shelf
+}

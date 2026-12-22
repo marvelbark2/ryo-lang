@@ -6,9 +6,9 @@ A call that throws, and a `catch` with arms.
   text, which is borrowed, is retained first. The compiler of `share` can put
   that on the way that fails.
 - The `catch` is the handler `h0`. No instruction enters it: the site of the
-  call names it. One of its arms names `Fault`, so it takes faults too
-  (§9.4(3)); a signal passes it by.
-- The arms are tried in order: `failure_kind` tells an error from a fault,
+  call names it. It takes faults too, since an arm asks for them (§9.4(3)); a
+  signal passes it by.
+- Each arm is a test, and the first that holds is taken: `failure_kind` tells an error from a fault,
   `is_type` one error from another. The error is borrowed from the failure,
   which stays in `r2` until an arm has matched.
 - If no arm matches, `rethrow` goes on with the same failure and the position

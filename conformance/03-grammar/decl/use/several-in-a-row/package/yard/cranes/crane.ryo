@@ -1,0 +1,2 @@
+pub type Crane { reach: int }
+pub fn tallest() -> int { 60 }

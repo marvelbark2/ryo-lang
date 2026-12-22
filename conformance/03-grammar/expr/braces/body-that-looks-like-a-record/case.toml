@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the braces of a function around one name are its body and no record"
+rules = ["R-3.9-1a", "R-3.9-1f", "G-block"]
+
+[expect]
+tests = "pass"

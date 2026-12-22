@@ -1,0 +1,7 @@
+# The mistake is at 3:60: the end tag.
+kind = "reject"
+title = "the end tag of an img is wrong, and the lines after it are read as before"
+rules = ["R-2.10-P8"]
+
+[expect]
+rejected_by = ["R-2.10-P8"]

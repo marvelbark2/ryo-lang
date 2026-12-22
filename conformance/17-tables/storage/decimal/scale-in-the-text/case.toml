@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a decimal with a scale comes back with all of its places"
+rules = ["R-17.8-T1-3", "R-24.2-T1-3", "R-5.5-T1-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

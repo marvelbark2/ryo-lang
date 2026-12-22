@@ -10,22 +10,25 @@
 //! registers that are in fact full with the map, and at the end of a run
 //! every count must have been given back.
 //!
-//! It knows the instructions that the examples use and stops at any other.
+//! It knows the instructions that the examples and the small functions at the
+//! end of this file use, and stops at any other.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 
-use ryo_ir::image::{ConstValue, Image};
+use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
 use ryo_ir::lir::abi::{Entry, FailureClass, FaultKind, SignalKind, Status};
 use ryo_ir::lir::budget::{Budget, Pending, Slow};
+use ryo_ir::lir::builder::FuncBuilder;
 use ryo_ir::lir::examples::{self, End, Example, Fails, Run, Wait};
 use ryo_ir::lir::frame::{CALLER_WORD, FrameLayout, FrameSite, SITE_WORD};
-use ryo_ir::lir::func::{Function, Pos};
-use ryo_ir::lir::id::{BlockId, FuncId, Reg, SiteId, TypeId};
-use ryo_ir::lir::inst::{Inst, Role};
-use ryo_ir::lir::operand::{FieldInit, Step, TextPart};
+use ryo_ir::lir::func::{FuncKind, Function, HandlerKind, Pos, Signature};
+use ryo_ir::lir::id::{BlockId, ConstId, FuncId, Reg, SiteId, SourceId, TypeId};
+use ryo_ir::lir::inst::{Inst, Op, Role};
+use ryo_ir::lir::operand::{FieldInit, Operand, Step, TextPart};
 use ryo_ir::lir::reg::{Hold, RegType};
 use ryo_ir::lir::ty::{Kind, Repr, TyRef, TypeTable};
+use ryo_ir::lir::wire::List;
 
 /// What stands in a register that is empty.
 const JUNK: u64 = 0xDEAD_DEAD_DEAD_DEAD;
@@ -102,6 +105,8 @@ struct Ways {
     /// The number of the site, of all that are executed, that fails with a
     /// fault, whatever it would do.
     fault_at: Option<u64>,
+    /// How many entries a map can have.
+    entries: usize,
 }
 
 const PLAIN: Ways = Ways {
@@ -109,6 +114,7 @@ const PLAIN: Ways = Ways {
     parallel_waits: false,
     signal_at: None,
     fault_at: None,
+    entries: usize::MAX,
 };
 
 /// How a `parallel` ended whose function waits for it.
@@ -140,6 +146,20 @@ struct Task {
     caller_of_failed: u64,
     marks: Vec<u64>,
     next_mark: u64,
+    /// The mark that a `release_savepoint` or a `rollback` under way ends.
+    /// The runtime keeps it during a wait: the code does not read it again.
+    ending: Option<u64>,
+    /// How many objects were copied because others held them too.
+    copies: u32,
+}
+
+/// The fault for a place outside a list or `bytes`.
+fn outside(proved: bool) -> FaultKind {
+    if proved {
+        FaultKind::Internal
+    } else {
+        FaultKind::Index
+    }
 }
 
 /// How an instruction went.
@@ -223,6 +243,8 @@ impl<'a> Machine<'a> {
                 caller_of_failed: 0,
                 marks: Vec::new(),
                 next_mark: 0,
+                ending: None,
+                copies: 0,
             },
             trace: None,
         };
@@ -379,6 +401,7 @@ impl<'a> Machine<'a> {
         }
         let Cell { ty, data, .. } = self.cell(w).clone();
         let copy = self.alloc(ty, data);
+        self.task.copies += 1;
         self.release(w);
         copy
     }
@@ -885,16 +908,18 @@ impl<'a> Machine<'a> {
     fn finish_effect(&mut self, frame: u64, site: SiteId) {
         let f = self.function(frame);
         let inst = f.instr(f.site(site).unwrap().at).unwrap().inst;
-        let mark = match inst {
-            Inst::ReleaseSavepoint { mark } | Inst::Rollback { mark, .. } => mark,
+        let newest = match inst {
+            Inst::ReleaseSavepoint { .. } => true,
+            // A fault that an inner `catch` let pass has left its mark.
+            Inst::Rollback { .. } => false,
             _ => return,
         };
-        // The mark is not read after a wait, so the runtime has it.
-        if self.frame(frame).full[mark.index()] {
-            let word = self.get(frame, mark)[0];
-            assert_eq!(self.task.marks.last(), Some(&word));
-        }
-        self.task.marks.pop().expect("a mark");
+        let mark = self.task.ending.take().expect("a mark that ends");
+        let marks = &mut self.task.marks;
+        let at = marks.iter().position(|m| *m == mark);
+        let at = at.expect("a savepoint that has not ended");
+        assert!(!newest || at + 1 == marks.len());
+        marks.truncate(at);
     }
 
     /// One instruction. `w` is what the registers held before it.
@@ -913,7 +938,13 @@ impl<'a> Machine<'a> {
         let v = |r: Reg| &w[r.index()];
         let int = |r: Reg| v(r)[0] as i64;
         let at = || f.site(site.unwrap()).unwrap().pos;
-        let fault = |m: &mut Self, kind| m.raise(What::Fault(kind), at());
+        let fault = |m: &mut Self, kind| {
+            // The table says which ones an instruction raises itself.
+            let info = inst.info();
+            let is_stated = info.calls || info.op == Op::Fault || info.faults.contains(&kind);
+            assert!(is_stated, "{inst} does not end with {kind:?}");
+            m.raise(What::Fault(kind), at())
+        };
         let choose = |yes: bool, a: BlockId, b: BlockId| Went::To(if yes { a } else { b });
         macro_rules! int_op {
             ($dst:expr, $value:expr, $kind:ident) => {
@@ -1104,12 +1135,17 @@ impl<'a> Machine<'a> {
                 assert_eq!(self.cell(v(value.reg)[0]).ty, ty);
                 self.set(frame, dst, v(value.reg));
             }
-            Inst::ListGet { dst, list, index } => {
+            Inst::ListGet {
+                dst,
+                list,
+                index,
+                proved,
+            } => {
                 let items = self.items(v(list));
                 let item = usize::try_from(int(index)).ok().and_then(|i| items.get(i));
                 match item.cloned() {
                     Some(words) => self.set(frame, dst, &words),
-                    None => return fault(self, FaultKind::Index),
+                    None => return fault(self, outside(proved)),
                 }
             }
             Inst::ListAppend { list, value } => {
@@ -1138,8 +1174,36 @@ impl<'a> Machine<'a> {
             }
             Inst::Store { root, path, value } => {
                 let path: Vec<Step> = path.iter().collect();
-                let word = self.store(v(root)[0], &path, w, v(value));
+                if let Err(kind) = self.look(v(root)[0], &path, w) {
+                    let value = v(value)[0];
+                    if self.moves(f, inst, "value") {
+                        self.release(value);
+                    }
+                    return fault(self, kind);
+                }
+                let (word, old) = self.store(v(root)[0], &path, w, v(value));
+                if let Some(old) = old.filter(|_| self.moves(f, inst, "value")) {
+                    self.release(old[0]);
+                }
                 self.update(frame, root, word);
+            }
+            Inst::Exchange {
+                dst,
+                root,
+                path,
+                value,
+            } => {
+                let path: Vec<Step> = path.iter().collect();
+                if let Err(kind) = self.look(v(root)[0], &path, w) {
+                    let value = v(value)[0];
+                    if self.moves(f, inst, "value") {
+                        self.release(value);
+                    }
+                    return fault(self, kind);
+                }
+                let (word, old) = self.store(v(root)[0], &path, w, v(value));
+                self.update(frame, root, word);
+                self.set(frame, dst, &old.expect("no function has an absent field"));
             }
             Inst::ListNext {
                 item,
@@ -1331,6 +1395,11 @@ impl<'a> Machine<'a> {
                 self.set(frame, dst, &[mark]);
             }
             Inst::ReleaseSavepoint { .. } | Inst::Rollback { .. } => {
+                let mark = match *inst {
+                    Inst::ReleaseSavepoint { mark } | Inst::Rollback { mark, .. } => mark,
+                    _ => unreachable!(),
+                };
+                self.task.ending = Some(v(mark)[0]);
                 if self.waits_here(frame, site.unwrap()) {
                     return self.wait(frame, false);
                 }
@@ -1417,45 +1486,84 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// Stores through a path, and copies the shared objects on the way.
-    /// Takes a count of the root and gives one of the new one.
-    fn store(&mut self, root: u64, path: &[Step], w: &[Words], value: &Words) -> u64 {
+    /// Whether the operand `name` is of a register whose count is taken.
+    fn moves(&self, f: &Function, inst: &Inst<'_>, name: &str) -> bool {
+        match inst.operand(name) {
+            Some(Operand::Reg(r)) => f.reg(r).unwrap().hold == Hold::Owned,
+            other => panic!("a register and not {other:?}"),
+        }
+    }
+
+    /// Walks a path to its end and changes nothing: why a store through it
+    /// fails, if it does.
+    fn look(&self, root: u64, path: &[Step], w: &[Words]) -> Result<(), FaultKind> {
+        let mut at = root;
+        for (i, step) in path.iter().enumerate() {
+            let last = i + 1 == path.len();
+            if at == 0 {
+                return Err(FaultKind::Internal);
+            }
+            let part = match (*step, &self.cell(at).data) {
+                (Step::Case(ty), _) if self.cell(at).ty == ty => continue,
+                (Step::Case(_), _) => return Err(FaultKind::Internal),
+                (Step::Field(f), Data::Object(fields)) => fields[f.index()].clone(),
+                (Step::Index { at, proved }, Data::List(items)) => {
+                    let i = usize::try_from(w[at.index()][0] as i64).ok();
+                    let item = i.and_then(|i| items.get(i));
+                    Some(item.ok_or(outside(proved))?.clone())
+                }
+                (Step::Key(r), Data::Map(entries)) if last => {
+                    let wanted = self.key(&w[r.index()]);
+                    let is_new = !entries.iter().any(|(k, _)| self.key(k) == wanted);
+                    let full = entries.len() >= self.task.ways.entries;
+                    if is_new && full {
+                        return Err(FaultKind::Overflow);
+                    }
+                    return Ok(());
+                }
+                (step, data) => panic!("no place at {step:?} in {data:?}"),
+            };
+            if !last {
+                at = part.map_or(0, |w| w[0]);
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores through a path that was looked at, and copies the shared
+    /// objects on the way. Takes a count of the root and gives one of the
+    /// new one, and what was in the place.
+    fn store(
+        &mut self,
+        root: u64,
+        path: &[Step],
+        w: &[Words],
+        value: &Words,
+    ) -> (u64, Option<Words>) {
         let (step, rest) = path.split_first().expect("a step");
         if let Step::Case(ty) = step {
             assert_eq!(self.cell(root).ty, *ty);
             return self.store(root, rest, w, value);
         }
         let word = self.unshared(root);
-        let ty = self.cell(word).ty;
-        let (old, counted) = match (*step, self.types().kind(ty)) {
-            (Step::Field(f), _) => {
-                let Data::Object(fields) = &self.cell(word).data else {
-                    panic!("fields");
-                };
-                let of = self.types().fields(ty)[f.index()].ty;
-                (fields[f.index()].clone(), self.is_reference(of))
+        let old = match (*step, &self.cell(word).data) {
+            (Step::Field(f), Data::Object(fields)) => fields[f.index()].clone(),
+            (Step::Index { at, .. }, Data::List(items)) => {
+                Some(items[w[at.index()][0] as usize].clone())
             }
-            (Step::Index(r), Some(Kind::List { elem })) => {
-                let i = w[r.index()][0] as usize;
-                let elem = self.is_reference(*elem);
-                (Some(self.items(&[word])[i].clone()), elem)
-            }
-            (Step::Key(r), Some(Kind::Map { value: v, .. })) => {
-                assert!(rest.is_empty());
+            (Step::Key(r), Data::Map(entries)) => {
                 let wanted = self.key(&w[r.index()]);
-                let mut entries = self.entries(&[word]).iter();
+                let mut entries = entries.iter();
                 let old = entries.find(|(k, _)| self.key(k) == wanted);
-                (old.map(|(_, v)| v.clone()), self.is_reference(*v))
+                old.map(|(_, v)| v.clone())
             }
             other => panic!("no place at {other:?}"),
         };
-        let new = if rest.is_empty() {
-            if counted && let Some(old) = &old {
-                self.release(old[0]);
-            }
-            value.clone()
+        let (new, old) = if rest.is_empty() {
+            (value.clone(), old)
         } else {
-            vec![self.store(old.unwrap()[0], rest, w, value)]
+            let (word, old) = self.store(old.unwrap()[0], rest, w, value);
+            (vec![word], old)
         };
         let key = match step {
             Step::Key(r) => Some((w[r.index()].clone(), self.key(&w[r.index()]))),
@@ -1467,7 +1575,9 @@ impl<'a> Machine<'a> {
         });
         match (&mut self.cell_mut(word).data, *step) {
             (Data::Object(fields), Step::Field(f)) => fields[f.index()] = Some(new),
-            (Data::List(items), Step::Index(r)) => items[w[r.index()][0] as usize] = new,
+            (Data::List(items), Step::Index { at, .. }) => {
+                items[w[at.index()][0] as usize] = new;
+            }
             (Data::Map(entries), Step::Key(_)) => match place.unwrap() {
                 Ok(i) => entries[i].1 = new,
                 Err(i) => {
@@ -1479,7 +1589,7 @@ impl<'a> Machine<'a> {
             },
             other => panic!("no place at {other:?}"),
         }
-        word
+        (word, old)
     }
 
     fn log(&mut self, w: u64) {
@@ -1698,6 +1808,434 @@ fn only_what_an_example_needs_is_in_it() {
             "{}",
             e.name
         );
+    }
+}
+
+// ---- small functions beside the examples ----
+
+/// A program of one function, and what its tests name.
+struct Small {
+    image: Image,
+    entry: FuncId,
+}
+
+const STR: TypeId = TypeId::STR;
+const INT: TypeId = TypeId::INT;
+/// `[str]`, `[[str]]`, `map<str, int>`, a list of such maps, and the
+/// constants: a text, 0, 1, `false`, an empty list, another text and a map
+/// with one entry.
+const WORDS: TypeId = TypeId(13);
+const GROUPS: TypeId = TypeId(14);
+const COUNTS: TypeId = TypeId(15);
+const TABLES: TypeId = TypeId(16);
+const K_TEXT: ConstId = ConstId(0);
+const K_0: ConstId = ConstId(1);
+const K_1: ConstId = ConstId(2);
+const K_NO: ConstId = ConstId(3);
+const K_EMPTY: ConstId = ConstId(4);
+const K_OTHER: ConstId = ConstId(5);
+const K_COUNTS: ConstId = ConstId(6);
+
+/// A suspending function without parameters that gives an `int`.
+fn small(write: impl FnOnce(&mut FuncBuilder)) -> Small {
+    let mut b = ImageBuilder::new([0; 32]);
+    b.add_file("src/main.ryo");
+    let words = Kind::List {
+        elem: TyRef::of(STR),
+    };
+    assert_eq!(b.add_type("[str]", words), WORDS);
+    let groups = Kind::List {
+        elem: TyRef::of(WORDS),
+    };
+    assert_eq!(b.add_type("[[str]]", groups), GROUPS);
+    let counts = Kind::Map {
+        key: TyRef::of(STR),
+        value: TyRef::of(INT),
+    };
+    assert_eq!(b.add_type("map<str, int>", counts), COUNTS);
+    let tables = Kind::List {
+        elem: TyRef::of(COUNTS),
+    };
+    assert_eq!(b.add_type("[map<str, int>]", tables), TABLES);
+    for (ty, value) in [
+        (STR, ConstValue::Str("four".into())),
+        (INT, ConstValue::Int(0)),
+        (INT, ConstValue::Int(1)),
+        (TypeId::BOOL, ConstValue::Bool(false)),
+        (WORDS, ConstValue::List([].into())),
+        (STR, ConstValue::Str("other".into())),
+        (COUNTS, ConstValue::Map([(K_TEXT, K_1)].into())),
+    ] {
+        b.add_constant(Constant::new(ty, value));
+    }
+    let sig = Signature::suspending([], [TyRef::of(INT)]);
+    let entry = b.declare(sig.clone());
+    let pos = Pos::new(SourceId(0), 0, 0);
+    let mut f = FuncBuilder::new(&b, "small", FuncKind::Function, pos, sig);
+    write(&mut f);
+    let f = f.finish(&b).unwrap_or_else(|e| panic!("{e}"));
+    b.define(entry, f);
+    let image = b.finish().unwrap_or_else(|e| panic!("{e}"));
+    Small { image, entry }
+}
+
+impl Small {
+    /// Runs it, gives its number and how many objects it copied, and checks
+    /// that nothing is left.
+    fn run(&self, ways: Ways) -> (i64, u32) {
+        let run = Run {
+            about: "small",
+            args: vec![],
+            end: End::Done(vec![]),
+            waits: vec![],
+            logged: vec![],
+        };
+        let ended = start(&self.image, self.entry, &run, ways, false);
+        let copies = ended.m.task.copies;
+        assert!(ended.m.task.marks.is_empty(), "{:?}", ended.m.task.marks);
+        let Ok(results) = &ended.end else {
+            panic!("it fails");
+        };
+        let n = results[0][0] as i64;
+        ended.close(self.entry, "small");
+        (n, copies)
+    }
+}
+
+fn constant(f: &mut FuncBuilder, ty: TypeId, value: ConstId) -> Reg {
+    let dst = if ty == STR || ty == WORDS {
+        f.lasting(ty)
+    } else {
+        f.plain(ty)
+    };
+    f.push(Inst::Const { dst, value });
+    dst
+}
+
+/// Ends the function with its number.
+fn give(f: &mut FuncBuilder, n: Reg) {
+    f.push(Inst::Return {
+        values: List::of(&[n]),
+    });
+}
+
+fn text(f: &mut FuncBuilder) -> Reg {
+    let (dst, src) = (f.owned(STR), constant(f, STR, K_TEXT));
+    f.push(Inst::Retain { dst, src });
+    dst
+}
+
+/// An inner `catch` that takes no fault lets one pass. Its mark is left
+/// behind, and the rollback of the outer one ends both.
+#[test]
+fn a_rollback_ends_the_savepoints_begun_after_its_own() {
+    let small = small(|f| {
+        let (outer, inner) = (f.plain(RegType::Mark), f.plain(RegType::Mark));
+        let (failure, other) = (f.owned(RegType::Failure), f.owned(RegType::Failure));
+        let (caught, passed) = (f.block(), f.block());
+        let all = f.handler(HandlerKind::Catch { faults: true }, caught, failure, None);
+        let errors = HandlerKind::Catch { faults: false };
+        let errors = f.handler(errors, passed, other, Some(all));
+        let no = constant(f, TypeId::BOOL, K_NO);
+        f.push(Inst::Savepoint { dst: outer });
+        f.protect(Some(all));
+        f.push(Inst::Savepoint { dst: inner });
+        f.protect(Some(errors));
+        f.push(Inst::Check {
+            cond: no,
+            message: K_TEXT,
+        });
+        // An error would come here: that is what the handler is for.
+        let message = constant(f, STR, K_TEXT);
+        f.push(Inst::Fault {
+            kind: FaultKind::Internal,
+            message,
+        });
+        f.protect(None);
+        for (entry, mark, failure, value) in
+            [(caught, outer, failure, K_1), (passed, inner, other, K_0)]
+        {
+            f.start(entry);
+            f.push(Inst::Rollback { mark, failure });
+            f.push(Inst::Release { value: failure });
+            let n = constant(f, INT, value);
+            give(f, n);
+        }
+    });
+    assert_eq!(small.run(PLAIN), (1, 0));
+}
+
+/// A list grows by an element, which can fail, and the handler reads what was
+/// borrowed from the list before: the update that failed has left the very
+/// list in place.
+#[test]
+fn a_handler_reads_what_was_borrowed_before_an_update_failed() {
+    let small = small(|f| {
+        let failure = f.owned(RegType::Failure);
+        let caught = f.block();
+        let h = f.handler(HandlerKind::Catch { faults: true }, caught, failure, None);
+        let list = f.owned(WORDS);
+        let (first, second) = (text(f), text(f));
+        f.push(Inst::NewList {
+            dst: list,
+            items: List::of(&[first]),
+        });
+        let (zero, item) = (constant(f, INT, K_0), f.borrowed(STR, list));
+        f.push(Inst::ListGet {
+            dst: item,
+            list,
+            index: zero,
+            proved: false,
+        });
+        f.protect(Some(h));
+        f.push(Inst::ListAppend {
+            list,
+            value: second,
+        });
+        f.protect(None);
+        f.push(Inst::Release { value: list });
+        give(f, zero);
+        f.start(caught);
+        f.push(Inst::Release { value: failure });
+        let n = f.plain(INT);
+        f.push(Inst::Len {
+            dst: n,
+            value: item,
+        });
+        f.push(Inst::Release { value: list });
+        give(f, n);
+    });
+    assert_eq!(small.run(PLAIN), (0, 0));
+    // The second site is the update.
+    let ways = Ways {
+        fault_at: Some(2),
+        ..PLAIN
+    };
+    assert_eq!(small.run(ways), (4, 0));
+    let f = small.image.function(small.entry).unwrap();
+    let list = f
+        .regs()
+        .iter()
+        .position(|d| d.hold == Hold::Owned && d.ty == RegType::from(WORDS));
+    assert_eq!(f.kept().to_vec(0), [Reg(list.unwrap() as u32)]);
+}
+
+/// `tables[0]["other"] = 1` where the map has one entry and `tables` is held
+/// twice. If the map is full, that is found before a level is copied: the
+/// handler reads the map through the very list that it was borrowed from.
+#[test]
+fn a_full_map_is_found_before_anything_is_copied() {
+    let small = small(|f| {
+        let failure = f.owned(RegType::Failure);
+        let caught = f.block();
+        let h = f.handler(HandlerKind::Catch { faults: true }, caught, failure, None);
+        let (counts, tables, twice) = (f.owned(COUNTS), f.owned(TABLES), f.owned(TABLES));
+        let (zero, one) = (constant(f, INT, K_0), constant(f, INT, K_1));
+        let one_entry = f.lasting(COUNTS);
+        f.push(Inst::Const {
+            dst: one_entry,
+            value: K_COUNTS,
+        });
+        f.push(Inst::Retain {
+            dst: counts,
+            src: one_entry,
+        });
+        f.push(Inst::NewList {
+            dst: tables,
+            items: List::of(&[counts]),
+        });
+        f.push(Inst::Retain {
+            dst: twice,
+            src: tables,
+        });
+        let (before, n) = (f.borrowed(COUNTS, tables), f.plain(INT));
+        f.push(Inst::ListGet {
+            dst: before,
+            list: tables,
+            index: zero,
+            proved: true,
+        });
+        let other = constant(f, STR, K_OTHER);
+        f.protect(Some(h));
+        f.push(Inst::Store {
+            root: tables,
+            path: List::of(&[
+                Step::Index {
+                    at: zero,
+                    proved: true,
+                },
+                Step::Key(other),
+            ]),
+            value: one,
+        });
+        f.protect(None);
+        f.push(Inst::Release { value: tables });
+        f.push(Inst::Release { value: twice });
+        give(f, zero);
+        f.start(caught);
+        f.push(Inst::Release { value: failure });
+        f.push(Inst::Release { value: twice });
+        f.push(Inst::Len {
+            dst: n,
+            value: before,
+        });
+        f.push(Inst::Release { value: tables });
+        give(f, n);
+    });
+    // The list and the map are copied where the entry is added.
+    assert_eq!(
+        small.run(Ways {
+            entries: 2,
+            ..PLAIN
+        }),
+        (0, 2)
+    );
+    assert_eq!(
+        small.run(Ways {
+            entries: 1,
+            ..PLAIN
+        }),
+        (1, 0)
+    );
+}
+
+/// `groups[0].push(text)` twice, the list taken out of its place or copied
+/// out of it.
+fn push_in_place(taken_out: bool) -> Small {
+    small(|f| {
+        let (groups, words, first) = (f.owned(GROUPS), f.owned(WORDS), text(f));
+        f.push(Inst::NewList {
+            dst: words,
+            items: List::of(&[first]),
+        });
+        f.push(Inst::NewList {
+            dst: groups,
+            items: List::of(&[words]),
+        });
+        let at = constant(f, INT, K_0);
+        let place = [Step::Index { at, proved: false }];
+        let path = List::of(&place);
+        for _ in 0..2 {
+            let list = f.owned(WORDS);
+            if taken_out {
+                let (empty, none) = (f.owned(WORDS), constant(f, WORDS, K_EMPTY));
+                f.push(Inst::Retain {
+                    dst: empty,
+                    src: none,
+                });
+                f.push(Inst::Exchange {
+                    dst: list,
+                    root: groups,
+                    path,
+                    value: empty,
+                });
+            } else {
+                let there = f.borrowed(WORDS, groups);
+                f.push(Inst::ListGet {
+                    dst: there,
+                    list: groups,
+                    index: at,
+                    proved: false,
+                });
+                f.push(Inst::Retain {
+                    dst: list,
+                    src: there,
+                });
+            }
+            let value = text(f);
+            f.push(Inst::ListAppend { list, value });
+            f.push(Inst::Store {
+                root: groups,
+                path,
+                value: list,
+            });
+        }
+        let (there, n) = (f.borrowed(WORDS, groups), f.plain(INT));
+        f.push(Inst::ListGet {
+            dst: there,
+            list: groups,
+            index: at,
+            proved: true,
+        });
+        f.push(Inst::Len {
+            dst: n,
+            value: there,
+        });
+        f.push(Inst::Release { value: groups });
+        give(f, n);
+    })
+}
+
+/// An updating call on an element: with the list taken out of its place it
+/// is changed as it is, and with a count of its own it is copied each time.
+/// Whichever site fails, nothing is left.
+#[test]
+fn a_list_taken_out_of_its_place_is_not_copied() {
+    assert_eq!(push_in_place(true).run(PLAIN), (3, 0));
+    assert_eq!(push_in_place(false).run(PLAIN), (3, 2));
+    for taken_out in [true, false] {
+        let small = push_in_place(taken_out);
+        let run = Run {
+            about: "small",
+            args: vec![],
+            end: End::Done(vec![]),
+            waits: vec![],
+            logged: vec![],
+        };
+        let sites = start(&small.image, small.entry, &run, PLAIN, false)
+            .m
+            .task
+            .sites;
+        assert_eq!(sites, 7);
+        for at in 1..=sites {
+            let ways = Ways {
+                fault_at: Some(at),
+                ..PLAIN
+            };
+            let ended = start(&small.image, small.entry, &run, ways, false);
+            assert!(ended.end.is_err());
+            ended.close(small.entry, "small");
+        }
+    }
+}
+
+/// A place that was wrongly said to be proved is a defect of the code, and
+/// not what the program did.
+#[test]
+fn a_wrong_proof_is_the_fault_internal() {
+    for proved in [false, true] {
+        let small = small(|f| {
+            let (list, at) = (f.owned(WORDS), constant(f, INT, K_1));
+            let first = text(f);
+            f.push(Inst::NewList {
+                dst: list,
+                items: List::of(&[first]),
+            });
+            let value = text(f);
+            f.push(Inst::Store {
+                root: list,
+                path: List::of(&[Step::Index { at, proved }]),
+                value,
+            });
+            f.push(Inst::Release { value: list });
+            give(f, at);
+        });
+        let expected = if proved {
+            FaultKind::Internal
+        } else {
+            FaultKind::Index
+        };
+        let run = Run {
+            about: "small",
+            args: vec![],
+            end: End::Failed(Fails::Fault {
+                kind: expected,
+                at: Pos::new(SourceId(0), 0, 0),
+            }),
+            waits: vec![],
+            logged: vec![],
+        };
+        check(&small.image, small.entry, &run, PLAIN, false);
     }
 }
 

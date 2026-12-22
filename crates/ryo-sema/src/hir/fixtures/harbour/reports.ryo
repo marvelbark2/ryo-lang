@@ -1,0 +1,98 @@
+use std.{ Fault, now }
+
+let archive_url: secret = env("ARCHIVE_URL")
+
+let archive = db.open(archive_url, engine: .postgres)
+
+type Row { day: date, ships: int }
+
+fn recent(since: date, only: str?) -> [Row] {
+  let part = if only != null { sql"and ship = {only}" } else { sql"" }
+  sql"select eta::date as day, count(*) as ships from visit where eta::date > {since} {part} group by 1".all(Row)
+}
+
+job tidy() with { every: 1h, transaction: false } {
+  let gone = sql"delete from visit where false".run()
+  if gone > 0 {
+    log.info('tidied', how_many(Berth))
+    mail.queue("master@harbour.test", "Tidied", "{gone} visits are gone")
+  }
+}
+
+fn how_many<T>(rows: query<T>) -> int { rows.count() }
+
+job draw(name: str) with { queue: "slow", timeout: 5m, transaction: false } {
+  let made = sh"plot --title {name} chart.svg".run(timeout: 1m)
+  if made.status != 0 { throw Upstream("plot", message: made.err.text()) }
+  let kept = sh"ls".run()
+  let known = name.matches(re"[a-z]+")
+  require known && kept.status == 0 else "Only small letters"
+}
+
+fn middle(all: [float]) -> float? {
+  var left = all
+  left.sort_by(x => x, .asc)
+  while left.len() > 2 { left = left[1..<left.len() - 1] }
+  let n = left.len()
+  if n == 0 { null } else { (left[0] + left[n - 1]) / 2.0f }
+}
+
+fn letters(text: str) -> map<str, int> {
+  var seen: map<str, int> = ["a": 0, "b": 0]
+  for word, n in seen {
+    if n > 9 { break }
+    seen[word] = n + 1
+  }
+  let last = seen.remove("b")
+  var all = [Slot(id: text, wide: 1f)]
+  all[0].wide *= 2.0f
+  all.push({ id: "z", wide: 0f })
+  if all.any(s => s.wide >= 3f) || Mode.cases().len() != 2 || last is 0 { seen } else { [:] }
+}
+
+fn third(all: [float]) -> float {
+  all[2] catch {
+    Fault(message) => { log.warn(message)
+      0f }
+  }
+}
+
+fn give_back(slot: Slot, port: str = "rive") {
+  tides.release(port: port, slot: slot.id) catch e => {
+    log.warn(e.message)
+    throw e
+  }
+}
+
+type Pier { name: str, beside: [Pier] }
+
+fn piers(from: Pier) -> int { 1 + from.beside.sum_of((p: Pier) => piers(p)) }
+
+fn by_depth(all: [Berth.{ name, depth }]) -> map<decimal, str> {
+  let names = all.map(b => b.name).map(trim)
+  var found: map<decimal, str> = [:]
+  for i, one in all { found[one.depth] = names[i] }
+  found
+}
+
+fn both(day: date) -> str {
+  parallel {
+    let near = tides.at("rive", day)
+    let far = tides.at("otter", day)
+    log.info("asked")
+  }
+  let sizes = parallel_map([near, far], limit: 2) { list => list.len() }
+  let [first, ...others] = sizes
+  let mode = Mode.parse("dry") catch e => { log.info(e.message)
+    return "none" }
+  let rest = int(7.0) - 0x1f
+  "{sizes.sum_of(n => n * 100)} {mode} {rest} {first + others.len()}"
+}
+
+test "a ship has a name" {
+  stub(tides.at) { port, day => [{ at: day.at(hour: 6), height: 2f }] }
+  let north = Berth.insert({ name: "North", depth: 11.5 })
+  let visit = { ship: "", eta: now() }
+  let r = request.post("/api/berths/{north.id}/visits", visit, headers: ["x-office": office_key])
+  expect_eq(r.status, 422)
+}

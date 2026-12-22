@@ -1,0 +1,8 @@
+# The mistake is at 4:10: the line end after the last name.
+kind = "reject"
+title = "a line end after the last name of a binding in braces is an error"
+rules = ["G-binding", "R-2.9-1", "R-2.9-4", "G-program"]
+issues = ["SFI-161"]
+
+[expect]
+rejected_by = ["G-program"]

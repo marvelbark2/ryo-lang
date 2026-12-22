@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the start of the tag, to which no closing bracket belongs.
+kind = "reject"
+title = "a start tag needs its closing bracket"
+rules = ["G-element", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

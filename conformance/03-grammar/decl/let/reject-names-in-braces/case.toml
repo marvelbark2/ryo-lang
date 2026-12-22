@@ -1,0 +1,7 @@
+# The mistake is at 5:5: the brace.
+kind = "reject"
+title = "a let of a file does not take a record apart"
+rules = ["G-let_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

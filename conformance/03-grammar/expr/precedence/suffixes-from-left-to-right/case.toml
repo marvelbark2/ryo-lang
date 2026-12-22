@@ -1,0 +1,6 @@
+kind = "accept"
+title = "suffixes apply to everything before them"
+rules = ["R-3.10-T1-11", "G-postfix", "G-suffix"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+test { expect_eq(1, 1) }

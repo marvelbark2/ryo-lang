@@ -1,0 +1,17 @@
+fn parcels() -> map<str, int> {
+  var m: map<str, int> = ["warehouse-north-shelf-no": -1]
+  for i in 0..<300 { m["warehouse-north-shelf-no-{i}"] = i }
+  m
+}
+
+test "each is found" {
+  let m = parcels()
+  expect_eq(m.len(), 301)
+  for i in 0..<300 { expect_eq(m["warehouse-north-shelf-no-{i}"], i) }
+}
+
+test "the common beginning is a key of its own" {
+  expect_eq(parcels()["warehouse-north-shelf-no"], -1)
+  expect_eq(parcels()["warehouse-north-shelf-no-"], null)
+  expect_eq(parcels()["warehouse-north-shelf-no-300"], null)
+}

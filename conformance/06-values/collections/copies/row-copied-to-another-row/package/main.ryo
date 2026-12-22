@@ -1,0 +1,22 @@
+fn copied() -> [[int]] {
+  var grid = [[1, 2], [3, 4], [5, 6]]
+  grid[2] = grid[0]
+  grid[0][0] = 10
+  grid[2][1] = 20
+  grid
+}
+
+fn holding_itself() -> [[int]] {
+  var grid = [[1], [2]]
+  grid.push(grid[0])
+  grid[0].extend(grid[1])
+  grid
+}
+
+test "a row over a row" {
+  expect_eq(copied(), [[10, 2], [3, 4], [1, 20]])
+}
+
+test "a row added at the end" {
+  expect_eq(holding_itself(), [[1, 2], [2], [1]])
+}

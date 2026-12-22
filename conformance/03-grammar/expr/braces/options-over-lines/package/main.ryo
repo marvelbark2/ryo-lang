@@ -1,0 +1,6 @@
+get "/status" with {
+  public: true
+  timeout: 5s
+} {
+  "up"
+}

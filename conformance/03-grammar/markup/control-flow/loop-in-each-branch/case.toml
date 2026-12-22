@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a loop may be the last statement of a branch"
+rules = ["G-hole", "G-for_stmt", "G-if_expr"]
+issues = ["SFI-249"]
+
+[expect]
+tests = "pass"

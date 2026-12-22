@@ -1,0 +1,1 @@
+fn Total(sum: int) -> html { <p>Total {sum}</p class="sum"> }

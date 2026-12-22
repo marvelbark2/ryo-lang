@@ -1,0 +1,10 @@
+fn next(n: int) -> int {
+  match n {
+    0 => 100
+    k => k + 1
+  }
+}
+
+test "the arm binds the subject" {
+  expect_eq([next(0), next(6)], [100, 7])
+}

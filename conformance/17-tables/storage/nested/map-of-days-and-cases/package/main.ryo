@@ -1,0 +1,14 @@
+enum Level { low, medium, high }
+
+table Bag { by_day: map<date, int>, by_level: map<Level, str> }
+
+test "two maps" {
+  let made = Bag.insert({
+    by_day: [make_date(2024, 2, 29): 1, make_date(987, 1, 2): 2],
+    by_level: [Level.high: "h", Level.low: "l", Level.medium: "m"]
+  })
+  let bag = Bag.get(made.id)
+  expect_eq(bag.by_day.keys(), [make_date(987, 1, 2), make_date(2024, 2, 29)])
+  expect_eq(bag.by_level.keys(), [Level.low, Level.medium, Level.high])
+  expect_eq(bag.by_level[Level.high], "h")
+}

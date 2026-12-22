@@ -1,0 +1,10 @@
+fn receipt(code: str) -> html {
+  <>
+    <h2>Order {code}</h2>
+    It is on its way.
+  </>
+}
+
+test "an element and a text" {
+  expect_eq(render(receipt("K7")), "<h2>Order K7</h2>It is on its way.")
+}

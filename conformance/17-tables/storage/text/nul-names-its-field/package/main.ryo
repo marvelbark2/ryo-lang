@@ -1,0 +1,8 @@
+table Parcel { sender: str, note: str? as "remark", contents: str = "" }
+
+test "a nullable field among others" {
+  let e = expect_throws(Invalid) { Parcel.insert({ sender: "Ada", note: "a\u{0}b", contents: "tea" }) }
+  expect_eq(e.errors.len(), 1)
+  expect_eq(e.errors[0].field, "note")
+  expect_eq(e.errors[0].code, "pattern")
+}

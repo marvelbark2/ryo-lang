@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a group may have a path and no options"
+rules = ["G-group_decl"]

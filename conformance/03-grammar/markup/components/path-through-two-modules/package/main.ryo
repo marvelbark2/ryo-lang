@@ -1,0 +1,5 @@
+get "/find" with { public: true } {
+  <ui.Page title="Find">
+    <ui.forms.TextBox name="q" />
+  </ui.Page>
+}

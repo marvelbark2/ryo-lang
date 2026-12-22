@@ -1,0 +1,7 @@
+table Counter { value: int }
+
+pub fn store() -> void {
+  Counter.insert({ value: 9223372036854775807 })
+  Counter.insert({ value: -9223372036854775807 - 1 })
+  Counter.insert({ value: 0 })
+}

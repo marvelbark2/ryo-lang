@@ -1,0 +1,12 @@
+table Region { code: str key }
+
+table Shelf { number: int key }
+
+table Depot { region: Region, shelf: Shelf? }
+
+pub fn store() -> void {
+  let north = Region.insert({ code: "N 1" })
+  let shelf = Shelf.insert({ number: -7 })
+  Depot.insert({ region: north, shelf: shelf })
+  Depot.insert({ region: north })
+}

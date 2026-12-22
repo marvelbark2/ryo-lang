@@ -1,0 +1,7 @@
+# The mistake is at 3:32: the name after the dots.
+kind = "reject"
+title = "after the three dots of a projection of a type stands a type"
+rules = ["G-tproj", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

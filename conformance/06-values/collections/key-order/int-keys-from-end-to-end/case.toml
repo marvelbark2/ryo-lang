@@ -1,0 +1,8 @@
+# Negative numbers come first, and numbers that differ only beyond 32 or 53
+# bits are different keys.
+kind = "accept"
+title = "int keys are in numeric order over the whole range of int"
+rules = ["R-5.3-2", "R-6.3-T1-2", "R-6.3-3"]
+
+[expect]
+tests = "pass"

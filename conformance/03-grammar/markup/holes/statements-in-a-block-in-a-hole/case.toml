@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a block in a hole ends its statements at semicolons and at line ends"
+rules = ["G-hole", "R-2.9-1", "R-3.9-1f"]
+
+[expect]
+tests = "pass"

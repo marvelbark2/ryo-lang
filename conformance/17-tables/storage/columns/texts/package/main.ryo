@@ -1,0 +1,33 @@
+enum Phase { waiting, left }
+
+table Sample {
+  label: str
+  short: str(..8)
+  code: str(re"[A-Z]+")?
+  token: secret
+  door: Password
+  phase: Phase
+}
+
+fn type_of(column: str) -> str? {
+  sql"
+    select format_type(a.atttypid, a.atttypmod)
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+fn collation_of(column: str) -> str? {
+  sql"
+    select c.collname::text
+    from pg_attribute a join pg_collation c on c.oid = a.attcollation
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "six columns" {
+  for column in ["label", "short", "code", "token", "door", "phase"] {
+    expect_eq(type_of(column), "text")
+    expect_eq(collation_of(column), "C")
+  }
+}

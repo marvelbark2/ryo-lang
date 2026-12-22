@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 use ryo_ir::image::Image;
 use ryo_ir::lir::abi::FailureClass;
+use ryo_ir::lir::builder::BuildErrorKind;
 use ryo_ir::lir::examples;
 use ryo_ir::lir::func::{Function, Signature};
 use ryo_ir::lir::id::{BlockId, HandlerId, Reg, SiteId};
@@ -20,6 +21,8 @@ use ryo_ir::lir::ty::{Kind, TypeTable};
 
 #[path = "lir_gen.rs"]
 mod programs;
+
+use programs::{Borrows, Stmt};
 
 /// The words of a register, said again from the rule: one for a reference
 /// and for each scalar but `decimal` and a UUID, which have two; one more
@@ -71,21 +74,34 @@ struct Step<'a> {
     handlers: BTreeSet<HandlerId>,
 }
 
+/// How the code comes from one instruction to another.
+#[derive(Clone, Copy)]
+enum By {
+    /// The first is done, and goes on by the edge on which `WriteOnFirst`
+    /// writes, or by another one.
+    Going { first: bool },
+    /// The first fails into a handler, whose register for that is this one.
+    Failing { failure: Reg },
+}
+
 struct Code<'a> {
     f: &'a Function,
     steps: Vec<Step<'a>>,
+    /// From where the code comes to each point.
+    before: Vec<Vec<(Point, By)>>,
     /// The first instruction of each block.
     starts: Vec<Point>,
     /// What each handler keeps.
     kept: Vec<BTreeSet<Reg>>,
 }
 
-/// What an instruction does with one register: whether it reads it, whether
-/// it takes it away, and on which of its edges it writes it.
+/// What an instruction does with one register: whether it reads it, takes it
+/// away or changes what is in it, and on which of its edges it writes it.
 #[derive(Clone, Copy, Default)]
 struct Does {
     reads: bool,
     moves: bool,
+    updates: bool,
     writes: bool,
     writes_on_first: bool,
 }
@@ -100,7 +116,11 @@ fn effects(f: &Function, inst: &Inst<'_>) -> Vec<(Reg, Does)> {
         });
         let d = &mut all[i].1;
         match role {
-            Role::Read | Role::Update => d.reads = true,
+            Role::Read => d.reads = true,
+            Role::Update => {
+                d.reads = true;
+                d.updates = true;
+            }
             Role::Take => {
                 d.reads = true;
                 d.moves |= f.reg(r).unwrap().hold == Hold::Owned;
@@ -128,16 +148,6 @@ fn handlers(f: &Function, s: SiteId, inst: &Inst<'_>) -> BTreeSet<HandlerId> {
     classes
         .filter_map(|(_, class)| f.handler_for(s, class))
         .collect()
-}
-
-/// A set of points.
-struct Seen(Vec<bool>);
-
-impl Seen {
-    /// Whether it is new.
-    fn insert(&mut self, at: Point) -> bool {
-        !std::mem::replace(&mut self.0[at], true)
-    }
 }
 
 /// The states, empty or full, in which a way comes to each point.
@@ -171,14 +181,21 @@ impl<'a> Code<'a> {
             f,
             steps: steps.collect(),
             starts: starts.clone(),
+            before: Vec::new(),
             kept: Vec::new(),
         };
+        code.before = vec![Vec::new(); code.steps.len()];
+        for (at, step) in code.steps.iter().enumerate() {
+            for &(to, first) in &step.next {
+                code.before[to].push((at, By::Going { first }));
+            }
+            for h in &step.handlers {
+                let (entry, failure) = code.entry(*h);
+                code.before[entry].push((at, By::Failing { failure }));
+            }
+        }
         code.find_kept();
         code
-    }
-
-    fn seen(&self) -> Seen {
-        Seen(vec![false; self.steps.len()])
     }
 
     fn does(&self, at: Point, r: Reg) -> Does {
@@ -192,27 +209,31 @@ impl<'a> Code<'a> {
     }
 
     /// The owned registers that each handler keeps: those that its code
-    /// reads, and those that come full to a place that it comes to with the
+    /// needs, and those that come full to a place that it comes to with the
     /// register as it was. The second rule can add to itself, so it is asked
     /// until it adds nothing.
     fn find_kept(&mut self) {
         let owned = self.owned();
         let all = (0..self.f.handlers().len()).map(|h| HandlerId(h as u32));
         let all: Vec<HandlerId> = all.collect();
-        for &h in &all {
-            let (entry, failure) = self.entry(h);
-            let reads = |r: &Reg| *r != failure && self.read_from(vec![entry], *r);
-            self.kept
-                .push(owned.iter().copied().filter(reads).collect());
+        self.kept = vec![BTreeSet::new(); all.len()];
+        for &r in &owned {
+            let needed = self.needed_from(r);
+            for &h in &all {
+                let (entry, failure) = self.entry(h);
+                if failure != r && needed[entry] {
+                    self.kept[h.index()].insert(r);
+                }
+            }
         }
         loop {
             let mut more = Vec::new();
             for &r in &owned {
-                let states = self.states(r);
+                let untouched = self.untouched_from(r, &self.states(r));
                 for &h in &all {
                     let (entry, failure) = self.entry(h);
                     let kept = failure == r || self.kept[h.index()].contains(&r);
-                    if !kept && self.untouched_from(entry, r, &states) {
+                    if !kept && untouched[entry] {
                         more.push((h, r));
                     }
                 }
@@ -226,30 +247,41 @@ impl<'a> Code<'a> {
         }
     }
 
-    /// Whether some way from a point comes to the start of a block to which
-    /// `r` can come full, or to a site that fails to a handler which keeps
-    /// `r`, with nothing done to `r` before it.
-    fn untouched_from(&self, from: Point, r: Reg, states: &States) -> bool {
-        let mut seen = self.seen();
-        let mut open = vec![from];
+    /// From which points some way comes to one of `ends`, over steps that
+    /// `passes` lets it take. It is found against the way.
+    fn ways_to(
+        &self,
+        ends: impl Fn(Point) -> bool,
+        passes: impl Fn(Point, By) -> bool,
+    ) -> Vec<bool> {
+        let mut found = vec![false; self.steps.len()];
+        let mut open: Vec<Point> = (0..found.len()).filter(|at| ends(*at)).collect();
         while let Some(at) = open.pop() {
-            if !seen.insert(at) {
-                continue;
-            }
-            let step = &self.steps[at];
-            let kept = |h: &HandlerId| self.kept[h.index()].contains(&r);
-            let starts = self.starts.binary_search(&at).is_ok();
-            if starts && states[at][1] || step.handlers.iter().any(kept) {
-                return true;
-            }
-            let d = self.does(at, r);
-            for &(to, first) in &step.next {
-                if !(d.reads || d.writes || first && d.writes_on_first) {
-                    open.push(to);
-                }
+            if !std::mem::replace(&mut found[at], true) {
+                let before = self.before[at].iter();
+                let before = before.filter(|(from, by)| passes(*from, *by));
+                open.extend(before.map(|(from, _)| *from));
             }
         }
-        false
+        found
+    }
+
+    /// For each point, whether some way from there comes to the start of a
+    /// block to which `r` can come full, or to a site that fails to a handler
+    /// which keeps `r`, with nothing done to `r` before it.
+    fn untouched_from(&self, r: Reg, states: &States) -> Vec<bool> {
+        let kept = |h: &HandlerId| self.kept[h.index()].contains(&r);
+        let ends = |at: Point| {
+            let starts = self.starts.binary_search(&at).is_ok();
+            starts && states[at][1] || self.steps[at].handlers.iter().any(kept)
+        };
+        self.ways_to(ends, |from, by| {
+            let d = self.does(from, r);
+            match by {
+                By::Going { first } => !(d.reads || d.writes || first && d.writes_on_first),
+                By::Failing { .. } => false,
+            }
+        })
     }
 
     fn states(&self, r: Reg) -> States {
@@ -273,31 +305,35 @@ impl<'a> Code<'a> {
         seen
     }
 
-    /// Whether `r` is read on some way from these points before something
-    /// else is in it.
-    fn read_from(&self, from: Vec<Point>, r: Reg) -> bool {
-        let mut seen = self.seen();
-        let mut open = from;
-        while let Some(at) = open.pop() {
-            if !seen.insert(at) {
-                continue;
+    /// Whether what is in `r` before an instruction is there after it too.
+    fn leaves(&self, at: Point, by: By, r: Reg) -> bool {
+        let d = self.does(at, r);
+        !d.writes
+            && match by {
+                By::Going { first } => !(first && d.writes_on_first),
+                // What failed has written nothing, and what it would have
+                // written is empty.
+                By::Failing { failure } => failure != r,
             }
-            let d = self.does(at, r);
-            if d.reads {
-                return true;
-            }
-            for &(to, first) in &self.steps[at].next {
-                if !(d.writes || first && d.writes_on_first) {
-                    open.push(to);
-                }
-            }
-            // What failed has written nothing, and left its destinations
-            // empty: there is nothing to read then.
-            if !d.writes {
-                open.extend(self.entered(at, r));
-            }
-        }
-        false
+    }
+
+    /// For each point, whether `r` is read on some way from there before
+    /// something else is in it.
+    fn read_from(&self, r: Reg) -> Vec<bool> {
+        let reads = |at| self.does(at, r).reads;
+        self.ways_to(reads, |from, by| self.leaves(from, by, r))
+    }
+
+    /// For each point, whether the owned register `r` has to be full there:
+    /// on some way from there, before something else is in it, it is used, or
+    /// something that borrows from it is read or filled.
+    fn needed_from(&self, r: Reg) -> Vec<bool> {
+        let borrows = |x: Reg| self.f.reg(x).unwrap().hold == Hold::Borrowed(Some(r));
+        let needs = |at: Point| {
+            let does = &self.steps[at].does;
+            self.does(at, r).reads || does.iter().any(|(x, _)| borrows(*x))
+        };
+        self.ways_to(needs, |from, by| self.leaves(from, by, r))
     }
 
     /// The entries of the handlers of a point, but not those whose failure
@@ -328,6 +364,34 @@ impl<'a> Code<'a> {
         full.collect()
     }
 
+    /// Checks that nothing which borrows from the owned register `r` is read
+    /// after `r` has changed: after it was given away, updated or filled, or
+    /// at the entry of a handler that does not keep it. An update that fails
+    /// has changed nothing.
+    fn check_borrows(&self, r: Reg, read: &[Vec<bool>]) {
+        let regs = self.f.regs().iter().enumerate();
+        let borrows = regs.filter(|(_, d)| d.hold == Hold::Borrowed(Some(r)));
+        for x in borrows.map(|(i, _)| Reg(i as u32)) {
+            let read = &read[x.index()];
+            for (at, step) in self.steps.iter().enumerate() {
+                let d = self.does(at, r);
+                for &(to, first) in &step.next {
+                    let own = self.does(at, x);
+                    let filled = own.writes || first && own.writes_on_first;
+                    let changed = d.moves || d.updates || d.writes || first && d.writes_on_first;
+                    let gone = changed && !filled && read[to];
+                    assert!(!gone, "{x} is read after {at}, where {r} changes");
+                }
+                for h in &step.handlers {
+                    let (entry, failure) = self.entry(*h);
+                    let kept = failure != r && self.kept[h.index()].contains(&r);
+                    let gone = !kept && read[entry];
+                    assert!(!gone, "{x} is read in {h}, which does not keep {r}");
+                }
+            }
+        }
+    }
+
     fn owned(&self) -> Vec<Reg> {
         let regs = self.f.regs().iter().enumerate();
         let owned = regs.filter(|(_, d)| d.hold == Hold::Owned);
@@ -353,6 +417,8 @@ fn check_function(image: &Image, f: &Function) {
     let full: Vec<_> = owned.iter().map(|r| code.full(*r)).collect();
     let all = (0..f.regs().len()).map(|r| Reg(r as u32));
     let all: Vec<Reg> = all.collect();
+    let read: Vec<_> = all.iter().map(|r| code.read_from(*r)).collect();
+    owned.iter().for_each(|r| code.check_borrows(*r, &read));
     for (h, _) in f.handlers().iter().enumerate() {
         let kept: Vec<Reg> = code.kept[h].iter().copied().collect();
         assert_eq!(f.kept().to_vec(h), kept, "{name} h{h}");
@@ -372,9 +438,9 @@ fn check_function(image: &Image, f: &Function) {
         let Some(w) = wait else { continue };
         // Read after it, however it ends.
         let later = all.iter().copied().filter(|r| {
-            let mut from: Vec<Point> = step.next.iter().map(|(to, _)| *to).collect();
-            from.extend(code.entered(at, *r));
-            !code.does(at, *r).writes && code.read_from(from, *r)
+            let mut to: Vec<Point> = step.next.iter().map(|(to, _)| *to).collect();
+            to.extend(code.entered(at, *r));
+            !code.does(at, *r).writes && to.iter().any(|to| read[r.index()][*to])
         });
         let later: Vec<Reg> = later.collect();
         assert_eq!(f.live().to_vec(w as usize), later, "{name} {s}");
@@ -399,6 +465,21 @@ fn the_maps_of_any_program_are_right() {
             .functions()
             .iter()
             .for_each(|f| check_function(image, f));
+    });
+}
+
+/// A handler that fills an owner anew and then reads what was borrowed from
+/// the earlier value is refused, whatever stands after it. It stands at the
+/// start of a function, where it is reached.
+#[test]
+fn a_program_that_reads_what_is_gone_is_refused() {
+    programs::for_each_program(|p, _| {
+        let mut p = p.clone();
+        let n = p.len() as u8;
+        let wrong = Stmt::Renew(0, 2, n, n.is_multiple_of(2), Borrows::Not);
+        p[0].body.insert(0, wrong);
+        let e = programs::try_image(&p).expect_err("it is refused");
+        assert!(matches!(e.kind, BuildErrorKind::Borrowed { .. }), "{e}");
     });
 }
 

@@ -1,0 +1,15 @@
+table Bag { words: [str](1..3) }
+
+fn kept(n: int) -> int {
+  let made = Bag.insert({ words: ["a", "b", "c", "d"].take(n) })
+  Bag.get(made.id).words.len()
+}
+
+test "one and three" {
+  expect_eq(kept(1), 1)
+  expect_eq(kept(3), 3)
+}
+
+test "none" { expect(kept(0) == 9, "not reached: too short") }
+
+test "four" { expect(kept(4) == 9, "not reached: too long") }

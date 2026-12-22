@@ -1,0 +1,1 @@
+pub fn Page(title: str, children: html) -> html { <main><h1>{title}</h1>{children}</main> }

@@ -1,0 +1,7 @@
+# The mistake is at 2:10: the arrow.
+kind = "reject"
+title = "a function of a client keeps its parentheses"
+rules = ["G-client_fn", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,46 @@
+# Fuzz targets of the WebSocket connection (T-HT-06), a package and a
+# workspace of its own. Run one with
+#
+#   cargo +nightly fuzz run --fuzz-dir fuzz/ws frames
+#
+# or, as CI does, with `.github/scripts/gate.sh fuzz fuzz/ws:frames`.
+[package]
+name = "ryo-fuzz-ws"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ryo-http = { path = "../../crates/ryo-http" }
+bytes = "1"
+tokio = { version = "1", features = ["rt", "time", "test-util"] }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "round_trip"
+path = "fuzz_targets/round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connection"
+path = "fuzz_targets/connection.rs"
+test = false
+doc = false
+bench = false

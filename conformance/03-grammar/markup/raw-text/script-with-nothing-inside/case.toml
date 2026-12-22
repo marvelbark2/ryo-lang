@@ -1,0 +1,6 @@
+kind = "accept"
+title = "raw text may be empty, and what follows the end tag is text again"
+rules = ["R-2.10-P7", "G-content"]
+
+[expect]
+tests = "pass"

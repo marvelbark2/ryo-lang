@@ -1,0 +1,7 @@
+# Two hundred even numbers, asked for among four hundred.
+kind = "accept"
+title = "in answers as contains does for a list and as has does for a map"
+rules = ["R-6.10-T1-18", "R-26.2-T1-3", "R-26.2-T2-1"]
+
+[expect]
+tests = "pass"

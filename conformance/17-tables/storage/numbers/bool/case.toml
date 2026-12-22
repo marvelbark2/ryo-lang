@@ -1,0 +1,7 @@
+kind = "accept"
+title = "true and false come back as they were stored"
+rules = ["R-17.8-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

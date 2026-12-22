@@ -1,0 +1,9 @@
+table Vault { door: Password }
+
+test "after reading it back" {
+  let made = Vault.insert({ door: Password.hash(secret("open sesame")) })
+  let door = Vault.get(made.id).door
+  expect(door == made.door)
+  expect(door.verify(secret("open sesame")))
+  expect(!door.verify(secret("open sesam")))
+}

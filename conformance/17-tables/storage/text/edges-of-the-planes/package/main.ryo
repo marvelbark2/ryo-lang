@@ -1,0 +1,15 @@
+table Label { body: str }
+
+fn kept(body: str) -> str {
+  let made = Label.insert({ body: body })
+  Label.get(made.id).body
+}
+
+test "on both sides of the gap" { expect_eq(kept("\u{d7ff}\u{e000}"), "\u{d7ff}\u{e000}") }
+
+test "the last of the first plane" { expect_eq(kept("\u{fffd}\u{fffe}\u{ffff}"), "\u{fffd}\u{fffe}\u{ffff}") }
+
+test "U+FEFF in front of a letter" {
+  expect_eq(kept("\u{feff}a"), "\u{feff}a")
+  expect_eq(kept("\u{feff}a").len(), 2)
+}

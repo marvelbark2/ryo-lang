@@ -1,0 +1,7 @@
+# The mistake is at 1:67: the end tag of the list, met while the item is open.
+kind = "reject"
+title = "the brace that ends a loop does not end an element in it"
+rules = ["G-element", "G-for_stmt", "R-3.7-2"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

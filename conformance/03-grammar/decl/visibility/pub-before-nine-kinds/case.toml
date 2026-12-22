@@ -1,0 +1,4 @@
+kind = "accept"
+title = "nine kinds of declaration may be marked pub"
+rules = ["R-3.3-1", "G-item"]
+needs = ["database"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the arrow.
+kind = "reject"
+title = "a colon and no arrow stands before the type of a context"
+rules = ["G-context_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

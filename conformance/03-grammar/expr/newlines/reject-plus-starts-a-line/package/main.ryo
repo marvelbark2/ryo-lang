@@ -1,0 +1,5 @@
+fn total(a: int, b: int) -> int {
+  let sum = a
+    + b
+  sum
+}

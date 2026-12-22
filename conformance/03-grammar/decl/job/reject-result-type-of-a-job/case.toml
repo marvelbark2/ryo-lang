@@ -1,0 +1,8 @@
+# The mistake is at 1:13: the arrow.
+kind = "reject"
+title = "a job has no result type"
+rules = ["G-job_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

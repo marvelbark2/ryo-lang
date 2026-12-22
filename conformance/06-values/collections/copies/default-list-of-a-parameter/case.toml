@@ -1,0 +1,8 @@
+# Every call that leaves the argument out begins with an empty list,
+# whatever the calls before it did.
+kind = "accept"
+title = "a default list is not kept from one call to the next"
+rules = ["R-6.2-1", "R-6.2-3"]
+
+[expect]
+tests = "pass"

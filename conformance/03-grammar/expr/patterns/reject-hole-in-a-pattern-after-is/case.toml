@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the string.
+kind = "reject"
+title = "the text after is is fixed too"
+rules = ["R-3.8-P1", "G-pat_literal"]
+
+[expect]
+rejected_by = ["R-3.8-P1"]

@@ -1,0 +1,23 @@
+let greatest = 9223372036854775807
+
+fn closed(a: int, b: int) -> [int] {
+  var seen: [int] = []
+  for i in a..b { seen.push(i) }
+  seen
+}
+
+fn half_open(a: int, b: int) -> [int] {
+  var seen: [int] = []
+  for i in a..<b { seen.push(i) }
+  seen
+}
+
+test "with the upper end" {
+  expect_eq(closed(greatest - 2, greatest), [greatest - 2, greatest - 1, greatest])
+  expect_eq(closed(greatest, greatest), [greatest])
+}
+
+test "without the upper end" {
+  expect_eq(half_open(greatest - 2, greatest), [greatest - 2, greatest - 1])
+  expect_eq(half_open(greatest, greatest), [])
+}

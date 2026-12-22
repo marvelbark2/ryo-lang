@@ -1,0 +1,7 @@
+kind = "accept"
+title = "constraints and indexes have names made from the stored names of their table and columns"
+rules = ["R-17.8-3", "R-17.8-T2-1", "R-17.8-T2-2", "R-17.8-T2-3", "R-17.8-T2-4", "R-17.8-T2-5", "R-17.8-T2-6"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

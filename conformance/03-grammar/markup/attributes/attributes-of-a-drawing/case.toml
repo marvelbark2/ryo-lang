@@ -1,0 +1,6 @@
+kind = "accept"
+title = "names with capitals and dashes on elements closed by a slash"
+rules = ["G-ATTR_NAME", "G-attribute"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma may stand after the last name of a use"
+rules = ["G-use_decl"]

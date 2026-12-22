@@ -1,0 +1,7 @@
+# The mistake is at 1:50: the line end after the options.
+kind = "reject"
+title = "a client needs its braces"
+rules = ["G-client_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

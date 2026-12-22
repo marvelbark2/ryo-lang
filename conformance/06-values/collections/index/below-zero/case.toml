@@ -1,0 +1,10 @@
+# A negative index does not count from the end.
+kind = "accept"
+title = "a negative index is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"one below zero" = { fault = "index" }
+"the length below zero" = { fault = "index" }
+"one below zero in an empty list" = { fault = "index" }
+"the least int" = { fault = "index" }

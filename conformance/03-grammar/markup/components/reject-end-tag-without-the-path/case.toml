@@ -1,0 +1,7 @@
+# The mistake is at 1:52: the end tag, which lacks the module.
+kind = "reject"
+title = "the end tag repeats the path of the start tag"
+rules = ["G-tag_name", "R-3.7-2"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

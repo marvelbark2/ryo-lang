@@ -1,0 +1,5 @@
+table Plant {
+  name: str,
+  bed: int,
+  index(bed),
+}

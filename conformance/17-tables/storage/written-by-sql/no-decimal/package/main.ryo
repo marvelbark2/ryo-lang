@@ -1,0 +1,13 @@
+table Gauge { number: int key, amount: decimal }
+
+fn read_back() -> decimal { Gauge.get(Gauge.id(1)).amount }
+
+test "a number" {
+  sql"insert into gauge (number, amount) values (1, 1)".run()
+  expect_eq(read_back(), 1)
+}
+
+test "NaN" {
+  sql"insert into gauge (number, amount) values (1, 'NaN')".run()
+  expect(read_back() == 0, "not reached: the value cannot be read")
+}

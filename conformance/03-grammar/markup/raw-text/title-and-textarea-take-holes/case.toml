@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the content of title and textarea is no raw text"
+rules = ["R-3.7-3", "G-content"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,91 @@
+enum Phase { waiting, left }
+
+enum Route { letter, parcel(weight: decimal) }
+
+type Size { width: int }
+
+table Crate { label: str }
+
+table Slip {
+  number: int key
+  flag: bool?
+  size: int?
+  amount: decimal?
+  price: decimal(scale: 2)?
+  share: float?
+  label: str?
+  token: secret?
+  data: bytes?
+  seen: time?
+  day: date?
+  wait: duration?
+  phase: Phase?
+  route: Route?
+  extra: json?
+  area: Size?
+  words: [str]?
+  counts: map<str, int>?
+  crate: Crate?
+}
+
+fn mark(there: bool) -> str { if there { "x" } else { "." } }
+
+fn filled(s: Slip) -> str {
+  [
+    mark(s.flag != null),
+    mark(s.size != null),
+    mark(s.amount != null),
+    mark(s.price != null),
+    mark(s.share != null),
+    mark(s.label != null),
+    mark(s.token != null),
+    mark(s.data != null),
+    mark(s.seen != null),
+    mark(s.day != null),
+    mark(s.wait != null),
+    mark(s.phase != null),
+    mark(s.route != null),
+    mark(s.extra != null),
+    mark(s.area != null),
+    mark(s.words != null),
+    mark(s.counts != null),
+    mark(s.crate != null)
+  ].join("")
+}
+
+test "every second column" {
+  let crate = Crate.insert({ label: "a" })
+  Slip.insert({
+    number: 1,
+    flag: false,
+    amount: 0,
+    share: 0f,
+    token: secret("a"),
+    seen: time.parse("2000-01-01T00:00:00Z"),
+    wait: 0s,
+    route: .parcel(weight: 2),
+    area: Size(width: 0),
+    counts: [:]
+  })
+  Slip.insert({
+    number: 2,
+    size: 0,
+    price: 1.5,
+    label: "",
+    data: from_hex("00"),
+    day: make_date(2000, 1, 1),
+    phase: .left,
+    extra: parse_json("[]"),
+    words: [],
+    crate: crate
+  })
+  let first = Slip.get(Slip.id(1))
+  let second = Slip.get(Slip.id(2))
+  expect_eq(filled(first), "x.x.x.x.x.x.x.x.x.")
+  expect_eq(filled(second), ".x.x.x.x.x.x.x.x.x")
+  expect_eq(first.amount, 0)
+  expect_eq(first.route, Route.parcel(weight: 2))
+  expect_eq(second.price, 1.5)
+  expect_eq(second.day, make_date(2000, 1, 1))
+  expect_eq(second.crate, crate.id)
+}

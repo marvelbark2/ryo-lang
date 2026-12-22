@@ -1,0 +1,13 @@
+test "the same sum twice" {
+  let price = 3
+  let row = <tr>
+    <td>{{ let net = price * 4; net + 1 }}</td>
+    <td>{
+      {
+        let net = price * 4
+        net + 1
+      }
+    }</td>
+  </tr>
+  expect_eq(render(row), "<tr><td>13</td><td>13</td></tr>")
+}

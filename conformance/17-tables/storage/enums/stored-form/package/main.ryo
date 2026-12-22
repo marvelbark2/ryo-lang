@@ -1,0 +1,8 @@
+enum Phase { waiting, boarding, gate_closed }
+
+table Flight { phase: Phase, former: Phase? }
+
+pub fn store() -> void {
+  Flight.insert({ phase: .waiting })
+  Flight.insert({ phase: .gate_closed, former: .boarding })
+}

@@ -1,0 +1,13 @@
+fn Board(note: str) -> html {
+  <main>
+    <script>if (a < b) { open("<p>", `${a}`); }</script>
+    <p>{note}</p>
+  </main>
+}
+
+test "raw text ends where the script ends" {
+  expect_eq(
+    render(<Board note="ready" />),
+    '<main><script>if (a < b) { open("<p>", `${a}`); }</script><p>ready</p></main>'
+  )
+}

@@ -1,0 +1,7 @@
+# The mistake is at 4:32: the arrow.
+kind = "reject"
+title = "a capitalised name is no parameter of a block"
+rules = ["R-3.9-2", "G-block_params", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

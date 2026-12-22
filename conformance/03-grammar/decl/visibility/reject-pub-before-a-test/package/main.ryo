@@ -1,0 +1,1 @@
+pub test "one" { expect_eq(1, 1) }

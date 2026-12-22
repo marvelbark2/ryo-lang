@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the else, which belongs to the if only before a brace or an if.
+kind = "reject"
+title = "the branch after else needs braces"
+rules = ["R-3.9-1a", "G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "after in may stand a query with calls"
+rules = ["G-route_param", "G-coalesce"]
+needs = ["database"]

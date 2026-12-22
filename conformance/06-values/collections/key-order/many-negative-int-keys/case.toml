@@ -1,0 +1,7 @@
+# A thousand keys on both sides of zero.
+kind = "accept"
+title = "negative and positive int keys run upward through zero"
+rules = ["R-5.3-2", "R-6.3-T1-2", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

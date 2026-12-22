@@ -1,0 +1,7 @@
+fn wingbeats(n: int) -> stream<int> {
+  stream(int) { out =>
+    for beat in 1..n { out.send(beat) }
+  }
+}
+
+get "/wingbeats" (n: int(1..50) = 10) with { public: true } { wingbeats(n) }

@@ -1,0 +1,8 @@
+# break ends the loop directly around it only, and continue goes on with
+# that loop's next item.
+kind = "accept"
+title = "break and continue act on the inner of two loops over lists"
+rules = ["R-7.7-4", "R-7.7-T1-1"]
+
+[expect]
+tests = "pass"

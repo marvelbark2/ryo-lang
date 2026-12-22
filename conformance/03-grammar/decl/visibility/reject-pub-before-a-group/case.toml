@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the word pub.
+kind = "reject"
+title = "a group cannot be public by the word pub"
+rules = ["R-3.3-1"]
+
+[expect]
+rejected_by = ["R-3.3-1"]

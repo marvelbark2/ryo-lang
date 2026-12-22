@@ -1,0 +1,6 @@
+table Blob { data: bytes }
+
+pub fn kept(data: bytes) -> bytes {
+  let made = Blob.insert({ data: data })
+  Blob.get(made.id).data
+}

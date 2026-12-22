@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a group and a job take options in braces too"
+rules = ["R-3.9-1b"]
+needs = ["database"]

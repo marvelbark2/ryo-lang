@@ -13,7 +13,7 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
 use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
 use ryo_ir::lir::abi::{CallTypes, FaultKind, NativeDecl, NativeParam, ResultShape, ValueOf};
-use ryo_ir::lir::builder::FuncBuilder;
+use ryo_ir::lir::builder::{BuildError, FuncBuilder};
 use ryo_ir::lir::func::{FuncKind, HandlerKind, Param, Pos, Signature};
 use ryo_ir::lir::id::{BlockId, ConstId, FieldId, FuncId, NativeId, Reg, SourceId, TypeId};
 use ryo_ir::lir::inst::Inst;
@@ -37,6 +37,15 @@ pub enum Stmt {
     Store(u8, bool),
     /// `ints[a] = names[ints[b]].len()`
     Index(u8, u8),
+    /// `names.push(texts[c])`, after an element was borrowed from the list,
+    /// `names[ints[b]]`. If it fails, a handler reads the element,
+    /// `ints[a] = item.len()`, and goes on or fails too
+    Grow(u8, u8, u8, bool),
+    /// `item = own[ints[b]]`, where `own` is one more name of the list, and
+    /// `ints[c] * ints[c]`. If that fails, a handler gives `own` the list
+    /// anew, reads `ints[a] = item.len()`, and goes on or fails too. It
+    /// borrows `item` anew before that, or the program is wrong
+    Renew(u8, u8, u8, bool, Borrows),
     If(u8, u8, Vec<Stmt>, Vec<Stmt>),
     While(u8, u8, Vec<Stmt>),
     /// `for name in names`
@@ -54,6 +63,14 @@ pub enum Stmt {
     Return(u8),
     Throw(u8),
     Fault,
+}
+
+/// Whether a handler borrows anew from an owner that it has filled anew.
+/// Only [`Borrows::Anew`] is ever made at random.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Borrows {
+    Anew,
+    Not,
 }
 
 /// A function: whether it can wait, whether it takes its text as its own,
@@ -77,6 +94,9 @@ fn stmt() -> impl Strategy<Value = Stmt> {
         2 => n().prop_map(Push),
         2 => (n(), any::<bool>()).prop_map(|(a, b)| Store(a, b)),
         2 => (n(), n()).prop_map(|(a, b)| Index(a, b)),
+        2 => (n(), n(), n(), any::<bool>()).prop_map(|(a, b, c, d)| Grow(a, b, c, d)),
+        2 => (n(), n(), n(), any::<bool>())
+            .prop_map(|(a, b, c, d)| Renew(a, b, c, d, Borrows::Anew)),
         3 => (n(), n()).prop_map(|(a, b)| Call(a, b)),
         2 => Just(Sleep),
         1 => Just(Break),
@@ -108,8 +128,9 @@ pub fn program() -> impl Strategy<Value = Program> {
     vec(func, 1..4)
 }
 
-/// Calls `f` with many programs and their images, on four threads. One that
-/// fails is made smaller and shown.
+/// Calls `f` with 400 programs and their images, on four threads. One that
+/// fails is made smaller and shown. A program has a few hundred statements
+/// at most, so this takes seconds, also without optimisation.
 pub fn for_each_program(f: impl Fn(&Program, &Image) + Sync) {
     let run = || {
         let config = Config {
@@ -149,6 +170,11 @@ struct Names {
 
 /// The image of a program.
 pub fn image(p: &Program) -> Image {
+    try_image(p).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The image of a program, or why one of its functions is refused.
+pub fn try_image(p: &Program) -> Result<Image, BuildError> {
     let mut b = ImageBuilder::new([7; 32]);
     let str = TyRef::of(TypeId::STR);
     let file = b.add_file("src/program.ryo");
@@ -215,10 +241,10 @@ pub fn image(p: &Program) -> Image {
         let pos = Pos::new(file, i as u32, 3);
         let f = FuncBuilder::new(&b, format!("f{i}"), kind, pos, sig.clone());
         let f = Lower::run(f, &names, func);
-        let f = f.finish(&b).unwrap_or_else(|e| panic!("{e}"));
+        let f = f.finish(&b)?;
         b.define(*id, f);
     }
-    b.finish().unwrap_or_else(|e| panic!("{e}"))
+    Ok(b.finish().unwrap_or_else(|e| panic!("{e}")))
 }
 
 /// What a scope holds that is given back when it is left, and where `break`
@@ -479,11 +505,97 @@ impl Lower<'_> {
                     dst: item,
                     list: self.names,
                     index: self.int(*at),
+                    proved: false,
                 });
                 self.push(Inst::Len {
                     dst: self.int(*dst),
                     value: item,
                 });
+            }
+            Stmt::Grow(dst, at, text, goes_on) => {
+                let item = self.f.borrowed(TypeId::STR, self.names);
+                self.push(Inst::ListGet {
+                    dst: item,
+                    list: self.names,
+                    index: self.int(*at),
+                    proved: false,
+                });
+                let value = self.copy_of(self.text(*text));
+                let [entry, join] = [(); 2].map(|()| self.f.block());
+                let failure = self.f.owned(RegType::Failure);
+                let kind = HandlerKind::Catch { faults: true };
+                let around = self.handler;
+                let h = self.f.handler(kind, entry, failure, around);
+                self.protect(Some(h));
+                let list = self.names;
+                self.push(Inst::ListAppend { list, value });
+                self.protect(around);
+                self.jump(join);
+                self.f.start(entry);
+                self.push(Inst::Len {
+                    dst: self.int(*dst),
+                    value: item,
+                });
+                if *goes_on {
+                    self.release(failure);
+                    self.jump(join);
+                } else {
+                    self.push(Inst::Rethrow { failure });
+                }
+                self.f.start(join);
+            }
+            Stmt::Renew(dst, at, number, goes_on, borrows) => {
+                let own = self.f.owned(self.n.list);
+                let item = self.f.borrowed(TypeId::STR, own);
+                let fill = Inst::Retain {
+                    dst: own,
+                    src: self.names,
+                };
+                let index = self.int(*at);
+                let get = Inst::ListGet {
+                    dst: item,
+                    list: own,
+                    index,
+                    proved: false,
+                };
+                self.push(fill);
+                self.push(get);
+                let [entry, join] = [(); 2].map(|()| self.f.block());
+                let failure = self.f.owned(RegType::Failure);
+                let kind = HandlerKind::Catch { faults: true };
+                let around = self.handler;
+                let h = self.f.handler(kind, entry, failure, around);
+                self.protect(Some(h));
+                let new = self.f.plain(TypeId::INT);
+                let n = self.int(*number);
+                self.push(Inst::IntMul {
+                    dst: new,
+                    a: n,
+                    b: n,
+                });
+                self.protect(around);
+                self.push(Inst::Len {
+                    dst: self.int(*dst),
+                    value: item,
+                });
+                self.jump(join);
+                self.f.start(entry);
+                self.push(fill);
+                if *borrows == Borrows::Anew {
+                    self.push(get);
+                }
+                self.push(Inst::Len {
+                    dst: self.int(*dst),
+                    value: item,
+                });
+                if *goes_on {
+                    self.release(failure);
+                    self.jump(join);
+                } else {
+                    self.push(Inst::Rethrow { failure });
+                }
+                self.f.start(join);
+                self.release(own);
             }
             Stmt::If(a, b, yes, no) => {
                 let cond = self.less(*a, *b);

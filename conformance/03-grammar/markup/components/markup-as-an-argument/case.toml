@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an attribute of a component may hold an element, with content beside it"
+rules = ["G-hole", "G-attribute"]
+
+[expect]
+tests = "pass"

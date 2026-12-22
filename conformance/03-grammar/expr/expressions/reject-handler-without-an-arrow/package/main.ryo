@@ -1,0 +1,9 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn safe(n: int) -> int {
+  let zero = 0
+  (small(n) catch zero)
+}

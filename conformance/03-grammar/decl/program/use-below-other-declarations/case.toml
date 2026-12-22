@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a use may stand below other declarations"
+rules = ["R-3.2-P1", "G-program", "G-declaration"]

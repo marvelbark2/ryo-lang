@@ -1,0 +1,5 @@
+type Docked { ship: str }
+
+fn write_down(d: Docked) { log.info(d.ship) }
+
+on Docked (d) => write_down

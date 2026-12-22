@@ -1,0 +1,4 @@
+fn pick() -> int {
+  let n = (1; 2)
+  n
+}

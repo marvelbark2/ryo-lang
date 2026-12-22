@@ -1,0 +1,7 @@
+kind = "reject"
+title = "markup cannot be the type of a column"
+rules = ["R-17.2-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-17.2-1"]

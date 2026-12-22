@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the colon.
+kind = "reject"
+title = "an arrow and no colon stands before the result"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,12 @@
+fn listed(x: int?, xs: [int?]) -> bool { x in xs }
+
+test "null" {
+  expect(listed(null, [1, null]))
+  expect(!listed(null, [1, 0]))
+  expect(!listed(null, []))
+}
+
+test "a number beside null" {
+  expect(listed(0, [null, 0]))
+  expect(!listed(0, [null, 1]))
+}

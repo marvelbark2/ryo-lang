@@ -1,0 +1,11 @@
+table Slip { number: int key, rank: int?, note: str? }
+
+test "numbers and texts" {
+  Slip.insert({ number: 1, rank: 0, note: "" })
+  Slip.insert({ number: 2 })
+  Slip.insert({ number: 3, rank: -5, note: "a" })
+  expect_eq(Slip.order_by(s => s.rank).all().map(s => s.number), [2, 3, 1])
+  expect_eq(Slip.order_by(s => s.rank, .desc).all().map(s => s.number), [1, 3, 2])
+  expect_eq(Slip.order_by(s => s.note).all().map(s => s.number), [2, 1, 3])
+  expect_eq(Slip.order_by(s => s.note, .desc).all().map(s => s.number), [3, 1, 2])
+}

@@ -1,0 +1,3 @@
+table Price { amount: decimal(scale: 2) }
+
+test "not reached" { Price.insert({ amount: 19.999 }) }

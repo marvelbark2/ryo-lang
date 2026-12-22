@@ -1,0 +1,6 @@
+kind = "accept"
+title = "any number of blank lines and comments separate two statements once"
+rules = ["R-2.9-4", "R-2.9-P6", "G-block"]
+
+[expect]
+tests = "pass"

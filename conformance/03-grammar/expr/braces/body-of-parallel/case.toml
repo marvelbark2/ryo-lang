@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace after parallel is a block, whose bindings stay in scope after it"
+rules = ["R-3.9-1a", "G-parallel_stmt"]
+
+[expect]
+tests = "pass"

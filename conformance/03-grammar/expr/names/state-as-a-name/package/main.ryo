@@ -1,0 +1,10 @@
+fn count_up() -> int {
+  var state = 1
+  state += 1
+  state
+}
+
+test "a variable of that name" {
+  let r = { state: count_up() }
+  expect_eq(r.state, 2)
+}

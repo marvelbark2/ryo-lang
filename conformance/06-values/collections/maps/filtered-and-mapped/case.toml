@@ -1,0 +1,9 @@
+# filter is given the key and the value, map_values the value alone, which
+# is the reading of SFI-171.
+kind = "accept"
+title = "filter and map_values keep each value with its key"
+rules = ["R-26.2-T2-5"]
+issues = ["SFI-171"]
+
+[expect]
+tests = "pass"

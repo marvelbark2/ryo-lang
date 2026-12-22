@@ -1,0 +1,10 @@
+table Gauge { number: int key, value: float }
+
+let infinity = 1f / 0f
+
+test "seven values" {
+  let values = [infinity, 0f / 0f, -1f, 5e-324f, -infinity, 0f, 1e300f]
+  for i, value in values { Gauge.insert({ number: i, value: value }) }
+  expect_eq(Gauge.order_by(g => g.value).all().map(g => g.number), [4, 2, 5, 3, 6, 0, 1])
+  expect_eq(Gauge.where(g => g.value > 0f).count(), 4)
+}

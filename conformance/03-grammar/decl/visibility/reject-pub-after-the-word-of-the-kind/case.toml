@@ -1,0 +1,7 @@
+# The mistake is at 1:8: the name after pub.
+kind = "reject"
+title = "the word pub stands before the kind and not after it"
+rules = ["G-item", "G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

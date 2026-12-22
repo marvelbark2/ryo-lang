@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the word const.
+kind = "reject"
+title = "a word of no kind of declaration begins none"
+rules = ["R-3.2-P1", "G-declaration", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the word let.
+kind = "reject"
+title = "a group holds no let"
+rules = ["G-group_member", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

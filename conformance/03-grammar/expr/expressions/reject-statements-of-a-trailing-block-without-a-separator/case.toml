@@ -1,0 +1,7 @@
+# The mistake is at 1:53: the second statement.
+kind = "reject"
+title = "two statements on one line of a trailing block need a separator"
+rules = ["G-trailing_block", "G-postfix", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

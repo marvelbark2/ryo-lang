@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a table may declare no column"
+rules = ["G-table_decl"]
+needs = ["database"]

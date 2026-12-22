@@ -1,0 +1,5 @@
+fn size(m: map<str, int>) -> int {
+  var n = 0
+  for entry in m { n += 1 }
+  n
+}

@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the arrow.
+kind = "reject"
+title = "the arrow of a lambda is not the arrow of a function type"
+rules = ["G-fn_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

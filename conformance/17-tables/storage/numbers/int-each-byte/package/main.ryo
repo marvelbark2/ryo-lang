@@ -1,0 +1,20 @@
+table Counter { value: int }
+
+fn kept(value: int) -> int {
+  let made = Counter.insert({ value: value })
+  Counter.get(made.id).value
+}
+
+test "eight different bytes" {
+  expect_eq(kept(0x0102030405060708), 0x0102030405060708)
+  expect_eq(kept(-0x0102030405060708), -0x0102030405060708)
+}
+
+test "past thirty-two bits" {
+  for n in [2147483647, 2147483648, -2147483648, -2147483649, 4294967296] { expect_eq(kept(n), n) }
+}
+
+test "past what a float holds exactly" {
+  expect_eq(kept(9007199254740993), 9007199254740993)
+  expect_eq(kept(-9007199254740993), -9007199254740993)
+}

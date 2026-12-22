@@ -1,0 +1,5 @@
+table Plant {
+  name: str
+  shown: bool = true
+  policy read = it.shown
+}

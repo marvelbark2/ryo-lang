@@ -1,0 +1,8 @@
+fn last_line(ready: bool) -> bool {
+  let same = ready
+  !same
+}
+
+test "the last line turns the value round" {
+  expect_eq([last_line(true), last_line(false)], [false, true])
+}

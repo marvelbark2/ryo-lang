@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a difference binds tighter than the range operator after it"
+rules = ["R-3.10-T1-7", "R-3.10-T1-8", "G-range", "G-additive"]
+
+[expect]
+tests = "pass"

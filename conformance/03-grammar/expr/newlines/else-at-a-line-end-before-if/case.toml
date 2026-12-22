@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an else at a line end goes on with an if on the next line"
+rules = ["R-2.9-2", "R-2.9-T1-5", "G-if_expr"]
+
+[expect]
+tests = "pass"

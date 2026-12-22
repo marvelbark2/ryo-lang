@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a null inside a record stays beside the values around it"
+rules = ["R-17.8-T1-12", "R-24.3-T1-13", "R-6.3-T1-13"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

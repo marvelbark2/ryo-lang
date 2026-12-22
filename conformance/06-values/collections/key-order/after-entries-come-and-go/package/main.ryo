@@ -1,0 +1,23 @@
+fn worked_over() -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<300 { m[i * 7 % 300] = 1 }
+  for i in 0..<100 { m = m.without(i * 3) }
+  for i in 0..<50 { m[294 - i * 6] = 2 }
+  m
+}
+
+fn expected() -> [int] {
+  var keys: [int] = []
+  for k in 0..<300 {
+    if k % 3 != 0 || k % 6 == 0 { keys.push(k) }
+  }
+  keys
+}
+
+test "the order of the keys" {
+  expect_eq(worked_over().keys(), expected())
+}
+
+test "each value goes with its key" {
+  for k, v in worked_over() { expect_eq(v, if k % 6 == 0 { 2 } else { 1 }) }
+}

@@ -1,0 +1,1 @@
+fn twice(make: () -> int) -> int { make() + make() }

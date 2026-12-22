@@ -1,0 +1,12 @@
+fn characters(text: str) -> int? { sql"select char_length({text})::bigint".scalar(int) }
+
+fn octets(text: str) -> int? { sql"select octet_length({text})::bigint".scalar(int) }
+
+test "the setting" { expect_eq(sql"select current_setting('client_encoding')".scalar(str), "UTF8") }
+
+test "characters and bytes as the server counts them" {
+  expect_eq(characters("aé€😀"), 4)
+  expect_eq(octets("aé€😀"), 10)
+}
+
+test "characters that the server makes" { expect_eq(sql"select chr(233) || chr(128512)".scalar(str), "é😀") }

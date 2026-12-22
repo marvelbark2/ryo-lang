@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component called Link, Input or Br has content and an end tag"
+rules = ["R-2.10-1", "R-2.10-P8", "R-3.7-1"]
+
+[expect]
+tests = "pass"

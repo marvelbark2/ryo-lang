@@ -1,0 +1,6 @@
+type Settings { size: int = 1, loud: bool = false }
+
+test "a record of defaults" {
+  let s: Settings = {}
+  expect_eq(s.size, 1)
+}

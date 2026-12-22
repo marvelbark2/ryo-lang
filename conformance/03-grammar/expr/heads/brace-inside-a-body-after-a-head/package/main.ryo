@@ -1,0 +1,8 @@
+test "a trailing block in the body of a loop" {
+  var rounds = 0
+  while rounds < 2 {
+    let xs = [1, 2, 3].filter { it > 1 }
+    rounds += xs.len()
+  }
+  expect_eq(rounds, 2)
+}

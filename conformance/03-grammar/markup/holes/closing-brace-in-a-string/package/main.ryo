@@ -1,0 +1,3 @@
+test "three strings with a brace" {
+  expect_eq(render(<code title={"\}"}>{'}'}{"}"}</code>), '<code title="}">}}</code>')
+}

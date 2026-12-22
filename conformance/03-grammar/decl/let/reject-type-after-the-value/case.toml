@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the colon.
+kind = "reject"
+title = "the type of a let stands before its value"
+rules = ["G-let_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

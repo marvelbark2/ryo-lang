@@ -1,0 +1,5 @@
+group "/kitchen" with { public: true } {
+  ws "/bell" (conn: Socket<str, str>) {
+    conn.each { word => conn.send(word.upper()) }
+  }
+}

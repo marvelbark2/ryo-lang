@@ -1,0 +1,18 @@
+type Shelf { stock: map<str, [int]>, tags: [str] }
+
+fn shelf(first: str, second: str) -> Shelf {
+  var stock: map<str, [int]> = [:]
+  stock[first] = [first.len()]
+  stock[second] = [second.len()]
+  Shelf(stock: stock, tags: ["x", "y"])
+}
+
+test "the same entries in another order" {
+  expect(shelf("a", "bb") == shelf("bb", "a"))
+}
+
+test "a list inside the map differs" {
+  var other = shelf("a", "bb")
+  other.stock["a"] = [1, 1]
+  expect(shelf("a", "bb") != other)
+}

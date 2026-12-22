@@ -1,0 +1,9 @@
+kind = "accept"
+title = "the length of a bytes column counts bytes"
+rules = ["R-5.5-T1-5", "R-17.2-6", "R-5.5-T2-3"]
+needs = ["database"]
+
+[expect.tests]
+"two and four" = "pass"
+"one" = { fault = "refinement" }
+"five" = { fault = "refinement" }

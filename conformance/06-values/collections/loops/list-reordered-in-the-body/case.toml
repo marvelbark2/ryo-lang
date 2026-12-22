@@ -1,0 +1,8 @@
+# Reversing and sorting give the variable a new list; the loop goes on with
+# the old one.
+kind = "accept"
+title = "sorting or reversing the list inside the loop does not change the order of the visit"
+rules = ["R-7.7-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

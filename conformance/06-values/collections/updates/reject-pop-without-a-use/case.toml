@@ -1,0 +1,9 @@
+# The call gives the element, and a value that no one takes is a mistake.
+# SFI-65 holds this for updating calls too.
+kind = "reject"
+title = "an updating call that gives a value cannot stand alone as a statement"
+rules = ["R-7.2-4", "R-6.2-3"]
+issues = ["SFI-65"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

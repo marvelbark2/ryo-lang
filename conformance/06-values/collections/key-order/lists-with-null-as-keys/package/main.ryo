@@ -1,0 +1,7 @@
+fn ways() -> map<[int?], str> {
+  [[0]: "d", [null, 5]: "c", []: "a", [-9]: "e", [null]: "b"]
+}
+
+test "the order of the keys" {
+  expect_eq(ways().values(), ["a", "b", "c", "e", "d"])
+}

@@ -1,0 +1,15 @@
+table Bag { sizes: [int] }
+
+fn kept(size: int) -> [int] {
+  let made = Bag.insert({ sizes: [size] })
+  Bag.get(made.id).sizes
+}
+
+test "the ends of the range" {
+  expect_eq(kept(9007199254740991), [9007199254740991])
+  expect_eq(kept(-9007199254740991), [-9007199254740991])
+}
+
+test "one more" { expect(kept(9007199254740992).is_empty(), "not reached: the insert faults") }
+
+test "one less" { expect(kept(-9007199254740992).is_empty(), "not reached: the insert faults") }

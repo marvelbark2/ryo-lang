@@ -181,7 +181,7 @@ pub enum Access {
 /// What an instruction writes, if it has a count.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Gives {
-    /// A count of its own: the register is owned.
+    /// One count, which the register then holds: it is owned.
     Count,
     /// Something that lives as long as what this operand holds: the register
     /// is borrowed, from the same owner.
@@ -205,7 +205,7 @@ pub enum TypeRule {
     There,
     /// Any register, of the language or not.
     Any,
-    /// A value whose type is a reference.
+    /// A value that is one reference.
     Reference,
     /// This built-in type, without `null`.
     Is(TypeId),
@@ -238,8 +238,10 @@ pub enum TypeRule {
     /// The nullable form of a scalar type, or of `str` or an `id`: a type
     /// with a text form that is read.
     Parsed,
-    /// Constant `str`s, and values of a scalar type, `str` or an `id`,
-    /// without `null`. Places are given for a `decimal` only.
+    /// Constant `str`s, and values that have a text form, without `null`: of
+    /// a scalar type, of `str` or an `id`, or of an opaque type that is data,
+    /// may leave the program, and is not compared in constant time. Places
+    /// are given for a `decimal` only.
     TextParts,
     /// `str`, `bytes` or a list, without `null`.
     Joined,
@@ -298,8 +300,19 @@ pub enum TypeRule {
     PathIn(&'static str),
     /// The same, ending at a field that may be absent.
     PathToOptional(&'static str),
+    /// The same, ending at a field or an element, and not at an entry of a
+    /// map.
+    PathToHeld(&'static str),
     /// The type of the place that this path leads to.
     PlaceAt {
+        /// The register it starts from.
+        root: &'static str,
+        /// The path.
+        path: &'static str,
+    },
+    /// What reading that place gives: its type, or for a field that may be
+    /// absent the nullable form of it.
+    PlaceRead {
         /// The register it starts from.
         root: &'static str,
         /// The path.

@@ -1,0 +1,3 @@
+fn walk(xs: [int]) {
+  for (i, x) in xs { log.info("{i}") }
+}

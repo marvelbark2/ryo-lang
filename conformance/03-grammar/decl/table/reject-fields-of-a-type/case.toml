@@ -1,0 +1,8 @@
+# The mistake is at 2:26: the dots.
+kind = "reject"
+title = "a table does not take the fields of a type"
+rules = ["G-table_member", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

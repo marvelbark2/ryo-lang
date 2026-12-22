@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a hole an else may begin a line, after a block that ends with an element"
+rules = ["G-hole", "G-if_expr", "R-2.9-1"]
+
+[expect]
+tests = "pass"

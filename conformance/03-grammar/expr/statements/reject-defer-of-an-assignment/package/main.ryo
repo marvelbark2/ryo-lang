@@ -1,0 +1,5 @@
+fn walk() -> int {
+  var n = 1
+  defer n = 2
+  n
+}

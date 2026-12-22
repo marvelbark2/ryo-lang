@@ -1,0 +1,7 @@
+# The mistake is at 2:28: the plus (its place by §3.9(4); a parser may report the arrow).
+kind = "reject"
+title = "parentheses with an arrow after them hold names only"
+rules = ["R-3.9-4", "G-lambda_param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,8 @@
+fn maybe(n: int) -> int? {
+  if n > 9 { throw NotFound("maybe") }
+  if n % 2 == 0 { n } else { null }
+}
+
+fn safe(n: int) -> int {
+  maybe(n) catch { NotFound => null } ?? 2
+}

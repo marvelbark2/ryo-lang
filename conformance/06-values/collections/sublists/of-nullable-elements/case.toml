@@ -1,0 +1,8 @@
+# Wherever a sub-list starts, each of its elements is null exactly if the
+# element it was taken from is.
+kind = "accept"
+title = "null elements keep their places in a sub-list"
+rules = ["R-7.6-4", "R-5.2-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pattern may be a number with or without a minus"
+rules = ["G-pat_literal"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,23 @@
+table Wait { length: duration }
+
+fn kept(length: duration) -> duration {
+  let made = Wait.insert({ length: length })
+  Wait.get(made.id).length
+}
+
+fn tick() -> duration { 1ms / 1000 }
+
+fn longest() -> duration { 9_223_372_036_854_775ms + tick() * 807 }
+
+test "the longest" {
+  expect_eq(kept(longest()), longest())
+  expect_eq("{kept(longest())}", "PT2562047788H54.775807S")
+}
+
+test "the most negative" { expect_eq(kept(-longest() - tick()), -longest() - tick()) }
+
+test "one microsecond and none" {
+  expect_eq(kept(tick()), tick())
+  expect_eq(kept(-tick()), -tick())
+  expect_eq(kept(0s), 0s)
+}

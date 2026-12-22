@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the second let.
+kind = "reject"
+title = "two declarations on one line need a semicolon"
+rules = ["G-program", "G-sep"]
+
+[expect]
+rejected_by = ["G-program"]

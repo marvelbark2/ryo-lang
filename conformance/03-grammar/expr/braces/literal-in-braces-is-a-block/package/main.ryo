@@ -1,0 +1,8 @@
+test "three blocks" {
+  let a = { 7 }
+  let b = { "x" }
+  let c = { [1, 2] }
+  expect_eq(a, 7)
+  expect_eq(b, "x")
+  expect_eq(c.len(), 2)
+}

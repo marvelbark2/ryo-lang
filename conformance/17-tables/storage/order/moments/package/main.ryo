@@ -1,0 +1,12 @@
+table Stop { reached: time unique, day: date unique }
+
+let moments = ["0987-01-01T00:00:00Z", "1969-12-31T23:59:59.999999Z", "1970-01-01T00:00:00Z", "1999-12-31T23:59:59Z", "2000-01-01T00:00:00.000001Z", "9999-12-31T00:00:00Z"]
+
+test "six moments" {
+  for text in moments.reversed() {
+    let reached = time.parse(text)
+    Stop.insert({ reached: reached, day: reached.date() })
+  }
+  expect_eq(Stop.order_by(s => s.reached).all().map(s => s.reached), moments.map(m => time.parse(m)))
+  expect_eq(Stop.order_by(s => s.day).all().map(s => s.reached), moments.map(m => time.parse(m)))
+}

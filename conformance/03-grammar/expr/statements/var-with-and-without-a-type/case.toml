@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a variable may state its type"
+rules = ["G-var_stmt"]
+
+[expect]
+tests = "pass"

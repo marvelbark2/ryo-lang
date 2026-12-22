@@ -1,0 +1,4 @@
+test "one name" {
+  let ys = [1, 2].map { x => x * 10 }
+  expect_eq(ys, [10, 20])
+}

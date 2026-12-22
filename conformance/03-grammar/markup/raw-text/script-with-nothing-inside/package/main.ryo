@@ -1,0 +1,4 @@
+test "a script by address" {
+  let parts = <><script src="https://cdn.example.com/chart.js" defer></script>Loading {1 + 1} charts</>
+  expect_eq(render(parts), '<script src="https://cdn.example.com/chart.js" defer></script>Loading 2 charts')
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "outside a component the word state is a name"
+rules = ["R-2.5-P2", "R-2.5-3", "G-assign_stmt"]
+
+[expect]
+tests = "pass"

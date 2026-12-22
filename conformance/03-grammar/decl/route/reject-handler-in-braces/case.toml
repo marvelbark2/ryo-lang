@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the brace.
+kind = "reject"
+title = "no arrow stands before the body of a route"
+rules = ["G-route_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

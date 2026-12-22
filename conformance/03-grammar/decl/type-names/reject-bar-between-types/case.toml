@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the bar.
+kind = "reject"
+title = "there is no type that is one of two"
+rules = ["G-type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

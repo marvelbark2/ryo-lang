@@ -1,0 +1,8 @@
+# The width of the range from the least to the greatest int is no int
+# either.
+kind = "accept"
+title = "a loop can begin at the least int"
+rules = ["R-7.7-T1-3", "R-7.7-4"]
+
+[expect]
+tests = "pass"

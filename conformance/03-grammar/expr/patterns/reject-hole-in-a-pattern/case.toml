@@ -1,0 +1,7 @@
+# The mistake is at 1:44: the string.
+kind = "reject"
+title = "the text of a pattern is fixed, so it cannot contain a name in braces"
+rules = ["R-3.8-P1", "G-pat_literal"]
+
+[expect]
+rejected_by = ["R-3.8-P1"]

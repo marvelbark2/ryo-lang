@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route may have neither parameters nor options"
+rules = ["G-route_decl"]

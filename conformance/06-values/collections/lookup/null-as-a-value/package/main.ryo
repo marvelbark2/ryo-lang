@@ -1,0 +1,12 @@
+fn phones() -> map<str, str?> { ["ann": "555", "bo": null] }
+
+test "the index gives null for both" {
+  expect_eq(phones()["bo"], null)
+  expect_eq(phones()["cy"], null)
+  expect_eq(phones()["ann"], "555")
+}
+
+test "has tells them apart" {
+  expect(phones().has("bo"))
+  expect(!phones().has("cy"))
+}

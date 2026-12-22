@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the word as and a string give a table its stored name"
+rules = ["G-table_decl", "R-3.3-5"]
+needs = ["database"]

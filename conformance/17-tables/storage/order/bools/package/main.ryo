@@ -1,0 +1,7 @@
+table Switch { number: int key, lit: bool }
+
+test "by the bool, then by the key" {
+  for i, lit in [true, false, true, false] { Switch.insert({ number: i, lit: lit }) }
+  expect_eq(Switch.order_by(s => s.lit).all().map(s => s.number), [1, 3, 0, 2])
+  expect_eq(Switch.order_by(s => s.lit, .desc).all().map(s => s.number), [0, 2, 1, 3])
+}

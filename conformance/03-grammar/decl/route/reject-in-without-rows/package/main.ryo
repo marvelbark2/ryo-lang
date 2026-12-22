@@ -1,0 +1,3 @@
+table Bird { name: str }
+
+get "/birds/{bird}" (bird: Bird in) with { public: true } { 1 }

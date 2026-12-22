@@ -50,8 +50,10 @@
 //!    stream window) and the chunk in flight: well under the 64 MiB that
 //!    T-HT-04 must prove, whatever the upload's size.
 //! 6. **Retry.** None: a streaming route says `transaction: false`
-//!    (§12.4(8)). A buffered route keeps its body for §19.3(3) by keeping the
-//!    chunks themselves: a list of `Bytes`, not a second contiguous copy
+//!    (§12.4(8)). A buffered route keeps its body for §19.3(3) as one contiguous
+//!    buffer ([`Kept`](crate::body::Kept)), which its decoder reads and each
+//!    run shares: a body that arrived as one chunk is that chunk, and the
+//!    chunks of a longer one are copied into the buffer once, as they arrive
 //!    (T-HT-04).
 //!
 //! # Walk-through 2: a 10-byte JSON response

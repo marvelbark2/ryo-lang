@@ -1,0 +1,6 @@
+test "three attributes" {
+  let word = "menu"
+  let link = <a class = "nav" id= "home" title =
+    {word}>Home</a>
+  expect_eq(render(link), '<a class="nav" id="home" title="menu">Home</a>')
+}

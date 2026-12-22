@@ -1,0 +1,8 @@
+enum Lock { opened(gate: int), closed(gate: int) }
+
+on Lock (change) {
+  match change {
+    .opened(gate) => log.info("gate {gate} is open")
+    .closed(gate) => log.info("gate {gate} is shut")
+  }
+}

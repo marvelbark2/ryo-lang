@@ -1,0 +1,7 @@
+# The mistake is at 4:30: the raw string.
+kind = "reject"
+title = "the message of a condition stands in double quotes"
+rules = ["G-invariant", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

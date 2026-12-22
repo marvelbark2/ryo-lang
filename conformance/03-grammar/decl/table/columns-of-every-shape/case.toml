@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the type of a column may be a list, a record, a map or a refinement"
+rules = ["G-column", "G-type"]
+needs = ["database"]

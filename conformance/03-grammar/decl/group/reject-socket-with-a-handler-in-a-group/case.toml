@@ -1,0 +1,7 @@
+# The mistake is at 4:14: the arrow.
+kind = "reject"
+title = "a socket route inside a group has a body and no handler"
+rules = ["G-group_member", "G-route_decl", "R-3.3-4"]
+
+[expect]
+rejected_by = ["R-3.3-4"]

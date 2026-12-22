@@ -1,0 +1,10 @@
+fn Chip(label: str, tone: str, wide: bool = false) -> html { <b class={tone} hidden={wide}>{label}</b> }
+
+test "three attributes and two" {
+  let shown = <p><Chip	label="New"
+
+    tone="red"		wide
+  /><hr	id="end"
+    class="thin"></p>
+  expect_eq(render(shown), '<p><b class="red" hidden>New</b><hr id="end" class="thin"></p>')
+}

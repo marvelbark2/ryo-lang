@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an update puts null in a column and a value back"
+rules = ["R-17.8-2", "R-18.9-1", "R-17.5-T1-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

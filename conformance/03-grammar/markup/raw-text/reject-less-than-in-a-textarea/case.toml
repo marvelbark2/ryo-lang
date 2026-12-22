@@ -1,0 +1,7 @@
+# The mistake is at 1:50: the less-than sign.
+kind = "reject"
+title = "a textarea holds text, where a script would hold raw text"
+rules = ["R-3.7-3", "G-content", "R-2.10-T1-7"]
+
+[expect]
+rejected_by = ["R-2.10-T1-7"]

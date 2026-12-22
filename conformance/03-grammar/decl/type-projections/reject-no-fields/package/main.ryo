@@ -1,0 +1,2 @@
+type Song { title: str, seconds: int }
+type Card = Song.{}

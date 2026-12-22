@@ -1,0 +1,6 @@
+kind = "accept"
+title = "commas and line ends part elements in lists, maps and records"
+rules = ["G-markup", "G-list_lit", "G-map_lit", "G-record_lit"]
+
+[expect]
+tests = "pass"

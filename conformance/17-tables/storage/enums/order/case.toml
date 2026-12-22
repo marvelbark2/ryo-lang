@@ -1,0 +1,8 @@
+# By the alphabet it would be extreme, high, low, medium.
+kind = "accept"
+title = "a plain enum is ordered by its declaration, although it is stored as text"
+rules = ["R-17.8-5", "R-18.2-2", "R-6.3-T1-8", "R-18.4-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# The database reads most of these names as its own words unless they are quoted.
+kind = "accept"
+title = "tables and columns may have names that are words of SQL"
+rules = ["R-17.8-1", "R-17.2-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

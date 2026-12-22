@@ -1,0 +1,24 @@
+table Quay { label: str }
+
+table TugBoat as "harbour_craft" { number: int key as "id", horse_power: int as "power", home: Quay as "moored_at" }
+
+table DryDock { berth_2: int, tug: TugBoat, spare_tug: TugBoat? }
+
+fn columns_of(stored: str) -> str? {
+  sql"
+    select string_agg(a.attname::text, ' ' order by a.attname)
+    from pg_class t
+    join pg_attribute a on a.attrelid = t.oid
+    where t.relname::text = {stored} and t.relkind = 'r' and pg_table_is_visible(t.oid)
+      and a.attnum > 0 and not a.attisdropped
+  ".scalar(str)
+}
+
+test "derived names" {
+  expect_eq(columns_of("dry_dock"), "berth_2 id spare_tug_id tug_id")
+}
+
+test "names given by hand" {
+  expect_eq(columns_of("harbour_craft"), "id moored_at power")
+  expect_eq(columns_of("tug_boat"), null)
+}

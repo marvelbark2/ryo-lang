@@ -12,6 +12,11 @@ pub struct ImageError {
     /// The byte in the file at which reading stopped. For an entry that was
     /// read and is wrong in itself, where its section begins, or for a
     /// function where it begins.
+    ///
+    /// The bytes of a plan, and those of the sections that are bytes to this
+    /// crate, are read by their owners, who are given these bytes and not
+    /// the file. In an error of theirs this counts from the first byte that
+    /// they were given: for a plan, from the start of the entry.
     pub at: u64,
     /// The section, if the fault is inside one.
     pub section: Option<Section>,

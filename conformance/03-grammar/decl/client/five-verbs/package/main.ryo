@@ -1,0 +1,9 @@
+type Pin { x: decimal, y: decimal }
+
+client maps with { base: "https://maps.example" } {
+  fn find(code: str) -> Pin? = get "/pins/{code}"
+  fn add(input: Pin) -> Pin = post "/pins"
+  fn replace(code: str, input: Pin) -> Pin = put "/pins/{code}"
+  fn shift(code: str, input: Pin.{ x?, y? }) -> Pin = patch "/pins/{code}"
+  fn remove(code: str) = delete "/pins/{code}"
+}

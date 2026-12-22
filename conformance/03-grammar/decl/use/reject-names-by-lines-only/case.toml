@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the line end after the first name.
+kind = "reject"
+title = "a line end does not separate the names of a use"
+rules = ["G-use_decl", "R-2.9-4", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

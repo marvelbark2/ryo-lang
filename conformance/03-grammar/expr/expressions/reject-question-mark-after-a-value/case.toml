@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the question mark.
+kind = "reject"
+title = "a question mark alone is no suffix"
+rules = ["G-suffix", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

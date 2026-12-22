@@ -1,0 +1,5 @@
+type Box { size: int }
+fn change(box: Box?) {
+  var b = box
+  b?.size = 2
+}

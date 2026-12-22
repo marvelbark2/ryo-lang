@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in the string of a handler a backslash keeps a brace from opening a hole"
+rules = ["R-2.10-3", "R-2.7-T1-2"]
+
+[expect]
+tests = "pass"

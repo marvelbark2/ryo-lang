@@ -1,0 +1,10 @@
+fn word(n: int, ready: bool) -> str {
+  match n {
+    k if ready => "go {k}"
+    _ => "wait"
+  }
+}
+
+test "the guard is one name" {
+  expect_eq([word(1, true), word(1, false)], ["go 1", "wait"])
+}

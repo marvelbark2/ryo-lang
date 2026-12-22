@@ -1,0 +1,10 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "the status of the error" {
+  let a = small(50) catch e => e.status
+  let b = small(50) catch _ => 1
+  expect_eq([a, b], [404, 1])
+}

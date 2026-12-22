@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an index and a field bind tighter than the sign before them"
+rules = ["R-3.10-T1-10", "R-3.10-T1-11", "G-postfix"]
+
+[expect]
+tests = "pass"

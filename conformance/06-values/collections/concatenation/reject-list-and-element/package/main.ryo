@@ -1,0 +1,1 @@
+fn longer(xs: [int], x: int) -> [int] { xs + x }

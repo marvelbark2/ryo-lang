@@ -3,10 +3,7 @@
 //! [`super::check::assert_rules`], and the forms that nest, for
 //! [`super::check::assert_depth`].
 //!
-//! The tables of a task hold before the other tasks have landed and after.
-//! `JOINT_*` need more than one, so the commit that merges them runs those.
-//! The integrator owns this file: a row that seems wrong is reported, not
-//! edited.
+//! `JOINT_*` need the grammar of more than one task; `tests/seams` runs those.
 
 // The closures in `Read` hold for a text of any lifetime; the bare functions
 // do not.
@@ -244,7 +241,7 @@ pub const EXPR_NESTS: &[Nest] = &[
     nest(BLOCK, "", "{ parallel ", "{ a }", " }"),
 ];
 
-/// Where a `<` is an operator and where it begins markup (§3.9(2)), for
+/// Where a `<` is an operator and where it begins markup (§3.9(6)), for
 /// [`super::check::assert_trees`]. Run by `tests/parse_expr` (T-FE-04).
 pub const LESS_OR_MARKUP: &[(Rule, &str, &str)] = &[
     (|p| expr::expr(p), "a < b", "COMPARE[LOWER LT LOWER]"),
@@ -402,6 +399,60 @@ pub const JOINT_MISTAKES: &[(Read, &str, &str)] = &[
     (FILE, "let a = getUser(b)\nlet c = 1\n", "R-2.4-2"),
 ];
 
+/// Files that need the right function at a call from one part to another: with
+/// the one named beside each text in its place, the text is refused.
+pub const JOINT_FILES: &[(&str, &str)] = &[
+    // The value of an attribute and the content of a hole are any expression,
+    // a lambda and a `catch` included; `coalesce` reads neither.
+    (
+        "fn F() { <a @click={() => b}/> }",
+        "ITEM[FN_DECL[FN_KW UPPER L_PAREN R_PAREN BLOCK[L_BRACE ELEMENT[TAG_START HTML_NAME \
+         ATTRIBUTE[ATTR_NAME EQ HOLE[L_BRACE LAMBDA[LAMBDA_HEAD[L_PAREN R_PAREN] FAT_ARROW LOWER] \
+         R_BRACE]] TAG_SELF_CLOSE] R_BRACE]]]",
+    ),
+    (
+        "fn F() { <p>{a catch b => c}</p> }",
+        "ITEM[FN_DECL[FN_KW UPPER L_PAREN R_PAREN BLOCK[L_BRACE ELEMENT[TAG_START HTML_NAME TAG_END \
+         HOLE[L_BRACE CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]] R_BRACE] \
+         END_TAG_START HTML_NAME TAG_END] R_BRACE]]]",
+    ),
+    // So are the value of a `let`, a default and the argument of a
+    // refinement, and the condition of an invariant and of a policy.
+    (
+        "let a = b catch c => d",
+        "ITEM[LET_DECL[LET_KW LOWER EQ CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]]]]",
+    ),
+    (
+        "type A { a: int = b catch c => d, require a catch b => c else \"d\" }",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER RECORD_BODY[L_BRACE FIELD[LOWER COLON LOWER EQ \
+         CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]]] COMMA \
+         INVARIANT[REQUIRE_KW CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]] \
+         ELSE_KW STRING] R_BRACE]]]",
+    ),
+    (
+        "type A = int(min: a catch b => c)",
+        "ITEM[TYPE_DECL[TYPE_KW UPPER EQ NAMED_TYPE[LOWER REFINEMENT[L_PAREN REFINE_ARG[LOWER COLON \
+         CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]]] R_PAREN]]]]",
+    ),
+    (
+        "table A { a: int key, policy read = b catch c => d }",
+        "ITEM[TABLE_DECL[TABLE_KW UPPER L_BRACE COLUMN[LOWER COLON LOWER KEY_KW] COMMA \
+         POLICY_DECL[POLICY_KW LOWER EQ CATCH_EXPR[LOWER CATCH_KW HANDLER[LOWER FAT_ARROW LOWER]]] \
+         R_BRACE]]",
+    ),
+    // `state` is a name in every body but a component's, whose own function
+    // `component_body` is.
+    (
+        "test \"a\" { state = 1 }",
+        "ITEM[TEST_DECL[TEST_KW STRING BLOCK[L_BRACE ASSIGN_STMT[LOWER EQ INT] R_BRACE]]]",
+    ),
+    (
+        "fn f() { let a = { state = 1 } }",
+        "ITEM[FN_DECL[FN_KW LOWER L_PAREN R_PAREN BLOCK[L_BRACE LET_STMT[LET_KW LOWER EQ \
+         BLOCK[L_BRACE ASSIGN_STMT[LOWER EQ INT] R_BRACE]] R_BRACE]]]",
+    ),
+];
+
 /// Where an `ERROR` node stands in the tree of a mistake that a rule names,
 /// each as the whole tree of the text.
 pub const JOINT_SHAPES: &[(Read, &str, &str)] = &[
@@ -422,6 +473,14 @@ pub const JOINT_SHAPES: &[(Read, &str, &str)] = &[
         "<p>a<br></br>b</p>",
         "PROGRAM[ELEMENT[TAG_START HTML_NAME TAG_END TEXT \
          ELEMENT[TAG_START HTML_NAME TAG_END] ERROR[END_TAG_START HTML_NAME TAG_END] TEXT \
+         END_TAG_START HTML_NAME TAG_END] EOF]",
+    ),
+    // The rejected name is the value of the hole, so no loop begins after it.
+    (
+        MARKUP,
+        "<p>{myVar for a in b {}}</p>",
+        "PROGRAM[ELEMENT[TAG_START HTML_NAME TAG_END HOLE[L_BRACE ERROR_TOKEN \
+         ERROR[FOR_KW LOWER IN_KW LOWER L_BRACE R_BRACE] R_BRACE] \
          END_TAG_START HTML_NAME TAG_END] EOF]",
     ),
 ];

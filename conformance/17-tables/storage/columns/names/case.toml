@@ -1,0 +1,9 @@
+# Only a table's name and a relation are changed on the way to the database;
+# a name given by hand is taken as it stands.
+kind = "accept"
+title = "hand-written SQL finds each table and column under one name that can be foretold"
+rules = ["R-17.8-1", "R-17.2-T2-4", "R-17.4-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

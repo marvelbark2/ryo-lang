@@ -1,0 +1,3 @@
+type Song { title: str, seconds: int }
+
+fn longest(songs: [Song.{ title, seconds }]) -> Song.{ title, seconds }? { songs.max_by(s => s.seconds) }

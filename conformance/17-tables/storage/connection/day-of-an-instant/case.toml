@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the database takes the day of an instant in UTC"
+rules = ["R-17.8-6", "R-17.8-T1-7", "R-17.8-T1-8"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# The mistake is at 1:7: the name.
+kind = "reject"
+title = "the name of a table begins with a capital"
+rules = ["G-table_decl", "R-2.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

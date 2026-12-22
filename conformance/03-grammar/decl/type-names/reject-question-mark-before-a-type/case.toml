@@ -1,0 +1,7 @@
+# The mistake is at 1:15: the question mark.
+kind = "reject"
+title = "the question mark of a nullable type stands after it"
+rules = ["G-type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,5 @@
+context visitor: str {
+  let given = req.header("x-visitor") ?? ""
+  if given.is_empty() { return "nobody" }
+  given.trim()
+}

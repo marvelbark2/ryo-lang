@@ -1,0 +1,7 @@
+# The mistake is at 3:13: the compound operator.
+kind = "reject"
+title = "a binding does not hold a compound assignment"
+rules = ["R-3.9-7", "G-let_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

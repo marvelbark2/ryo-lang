@@ -1,0 +1,8 @@
+# The mistake is at 1:19: the question mark.
+kind = "reject"
+title = "a column is not optional by a question mark after its name"
+rules = ["G-column", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

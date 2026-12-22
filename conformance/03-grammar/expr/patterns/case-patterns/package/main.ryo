@@ -1,0 +1,16 @@
+enum Pay { card(last: str, year: int), bill(days: int), cash }
+
+fn text_of(p: Pay) -> str {
+  match p {
+    .card(last, year: 2030) => "new {last}"
+    .card(year: y,) => "card {y}"
+    .bill() => "bill"
+    .cash => "cash"
+  }
+}
+
+test "a name, a literal, a new name and no field" {
+  expect_eq(text_of(.card(last: "42", year: 2030)), "new 42")
+  expect_eq(text_of(.card(last: "42", year: 2031)), "card 2031")
+  expect_eq([text_of(.bill(days: 3)), text_of(.cash)], ["bill", "cash"])
+}

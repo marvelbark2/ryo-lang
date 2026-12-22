@@ -1,0 +1,9 @@
+table Crate { label: str }
+
+fn stored(label: str) -> str? { sql"select id::text from crate where label = {label}".scalar(str) }
+
+test "the digits of the version and of the variant" {
+  Crate.insert({ label: "a" })
+  let text = stored("a") ?? ""
+  expect(text.matches(re"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"), text)
+}

@@ -1,0 +1,7 @@
+# The mistake is at 1:24: the dots.
+kind = "reject"
+title = "two dots and not three stand between the bounds"
+rules = ["G-range_spec", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

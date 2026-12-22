@@ -1,0 +1,13 @@
+fn cell(grid: [[int]], row: int, column: int) -> int { grid[row][column] }
+
+test "both inside" {
+  expect_eq(cell([[1], [2, 3]], 1, 1), 3)
+}
+
+test "the column fits the other row only" {
+  expect_eq(cell([[1], [2, 3]], 0, 1), 0)
+}
+
+test "the row does not exist" {
+  expect_eq(cell([[1], [2, 3]], 2, 0), 0)
+}

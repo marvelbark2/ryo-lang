@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the opening bracket.
+kind = "reject"
+title = "the square brackets of a list stand around its type"
+rules = ["G-list_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

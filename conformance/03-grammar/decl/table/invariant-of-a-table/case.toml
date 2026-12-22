@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a table may state a condition on its columns"
+rules = ["G-invariant", "G-table_member"]
+needs = ["database"]

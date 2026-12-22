@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a default of the current time is stored to the microsecond that the program saw"
+rules = ["R-17.2-2", "R-17.8-T1-7", "R-29.6-T1-5", "R-17.5-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

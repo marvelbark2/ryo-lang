@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a guard of a group may name its error after else"
+rules = ["G-group_member", "G-require_stmt"]

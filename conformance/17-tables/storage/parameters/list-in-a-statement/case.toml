@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a list in a statement written by hand is one array"
+rules = ["R-20.1-2", "R-17.8-T1-7", "R-17.8-T1-10", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

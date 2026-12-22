@@ -1,0 +1,11 @@
+type Line { share: decimal(scale: 2), rate: decimal, at: time, wait: duration, raw: bytes, note: str?, mark?: str }
+
+table Bag { line: Line, words: [str], counts: map<int, bool> }
+
+pub fn store() -> void {
+  Bag.insert({
+    line: Line(share: 19.9, rate: 19.90, at: time.parse("2026-03-01T09:00:00Z"), wait: 90m, raw: from_hex("00ff"), note: null),
+    words: ["b", "a"],
+    counts: [10: true, 2: false]
+  })
+}

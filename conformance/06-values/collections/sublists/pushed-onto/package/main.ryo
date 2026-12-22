@@ -1,0 +1,23 @@
+type Lists { whole: [int], part: [int] }
+
+fn pushed() -> Lists {
+  let whole = [1, 2, 3, 4]
+  var part = whole[0..<2]
+  part.push(99)
+  Lists(whole: whole, part: part)
+}
+
+fn assigned() -> Lists {
+  let whole = [1, 2, 3, 4]
+  var part = whole[1..2]
+  part[0] = 99
+  Lists(whole: whole, part: part)
+}
+
+test "a push" {
+  expect_eq(pushed(), Lists(whole: [1, 2, 3, 4], part: [1, 2, 99]))
+}
+
+test "an assignment" {
+  expect_eq(assigned(), Lists(whole: [1, 2, 3, 4], part: [99, 3]))
+}

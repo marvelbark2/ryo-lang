@@ -1,0 +1,7 @@
+# An element is added with push, or as a list of one.
+kind = "reject"
+title = "adding an int to a list of ints is a compile error"
+rules = ["R-6.10-T1-6", "R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

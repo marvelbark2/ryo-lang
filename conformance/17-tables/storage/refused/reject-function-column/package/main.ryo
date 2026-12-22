@@ -1,0 +1,1 @@
+table Rule { name: str, test: (int) -> bool }

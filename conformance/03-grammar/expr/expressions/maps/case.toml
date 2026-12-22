@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a map may be empty and may end with a comma"
+rules = ["G-map_lit", "G-map_entry"]
+
+[expect]
+tests = "pass"

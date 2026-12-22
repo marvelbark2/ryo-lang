@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the type of a context may be nullable"
+rules = ["G-context_decl", "G-type"]

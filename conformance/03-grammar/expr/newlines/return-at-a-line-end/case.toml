@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a return at a line end takes nothing from the next line"
+rules = ["R-2.9-4", "R-2.9-P5", "G-return_stmt"]
+
+[expect]
+tests = "pass"

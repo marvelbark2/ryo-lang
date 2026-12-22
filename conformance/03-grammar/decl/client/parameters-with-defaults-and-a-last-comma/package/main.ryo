@@ -1,0 +1,6 @@
+client maps with { base: "https://maps.example" } {
+  fn near(
+    place: str,
+    metres: int = 500,
+  ) -> [str] = get "/near"
+}

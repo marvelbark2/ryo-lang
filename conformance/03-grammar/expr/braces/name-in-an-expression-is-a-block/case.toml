@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name with an operator, a dot or an argument after it begins a block"
+rules = ["R-3.9-1f", "G-block", "G-primary"]
+
+[expect]
+tests = "pass"

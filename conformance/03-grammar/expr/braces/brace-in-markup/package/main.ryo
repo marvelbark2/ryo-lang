@@ -1,0 +1,5 @@
+test "a hole in the text and one in a tag" {
+  let n = 4
+  let shown = <p id={"n{n}"}>{n} left</p>
+  expect_eq(render(shown), "<p id=\"n4\">4 left</p>")
+}

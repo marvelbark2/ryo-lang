@@ -1,0 +1,9 @@
+test "all elements, and the first with the rest" {
+  let [a, b] = [1, 2]
+  let [first, ...others] = [3, 4, 5]
+  let [only] = [6]
+  let [last, ...none] = [7]
+  expect_eq([a, b, first, only, last], [1, 2, 3, 6, 7])
+  expect_eq(others, [4, 5])
+  expect_eq(none, [])
+}

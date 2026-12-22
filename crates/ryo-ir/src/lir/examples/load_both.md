@@ -19,7 +19,7 @@
 error Unnamed -> 400
 
 fn load(name: str) -> str {
-  require name != "" else Unnamed
+  require name != "" else Unnamed()
   "<{name}>"
 }
 

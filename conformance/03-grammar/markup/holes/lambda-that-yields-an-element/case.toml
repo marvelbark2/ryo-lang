@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element that ends a lambda is followed by the parenthesis of the call"
+rules = ["G-hole", "G-lambda"]
+
+[expect]
+tests = "pass"

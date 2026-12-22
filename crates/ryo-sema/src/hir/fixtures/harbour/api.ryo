@@ -1,0 +1,134 @@
+use watch
+use watch.{ Answer, Call, berths, tide }
+
+let office_key: str = env("OFFICE_KEY")
+
+context office: bool { req.header("x-office") == office_key }
+
+type Wanted { mode?: Mode, deep: bool = false, size: int(5..60) = 30, after: str? }
+
+type Plan {
+  ship: str(1..60)
+  eta: time
+  stay: duration(1h..30d) = 12h
+  crew?: int(0..<500)
+  require ship != "ghost" else "No ghosts"
+}
+
+type Brief { ship: str(1..60), eta: time }
+
+type Report { ...Brief, nights: int = 1 }
+
+fn no_storm(at: time, limit: float = 12.5f) -> bool {
+  let found = tides.at("rive", at.date()) catch _ => []
+  for i, t in found {
+    if i % 2 == 1 { continue }
+    if t.height > limit || t.height < -limit { return false }
+  }
+  true
+}
+
+group "/api" with { cors: cors.allow(["https://harbour.test"], methods: ["GET", "POST"]) } {
+  require office
+
+  get "/berths" (wanted: Wanted) {
+    Berth.where(b => wanted.mode == null || b.mode == wanted.mode)
+      .where(b => !wanted.deep || b.depth > 9.5)
+      .order_by(b => b.name)
+      .{ id, name, depth }
+      .page(after: wanted.after, size: wanted.size)
+  }
+
+  get "/visits" (berth: Berth, days: [int]) {
+    berth.visits.where(v => v.left == null && v.nights in days).{ id, ship, eta }
+  }
+
+  post "/berths/{berth}/visits" (berth: Berth, plan: Plan) with { idempotent: true } {
+    if !no_storm(plan.eta) { throw Storm() }
+    let visit = transaction(.serializable) {
+      let there = berth.visits.where(left: null).count()
+      if there in 1..9 { throw Full(berth: berth.name, there: there) }
+      Visit.insert({ berth, ship: plan.ship, eta: plan.eta, stay: plan.stay })
+    } catch {
+      Full(there) if there < 2 => throw Unavailable(1h)
+      Storm => throw Storm()
+    }
+    berths.publish(berth, .came(brief_of(plan)))
+    visit.{ id, eta }
+  }
+
+  group "/papers" with { transaction: false } {
+    require req.method != "PUT" || office else Forbidden("Papers go to the office")
+
+    put "/{visit}" (visit: Visit, data: stream<bytes>) with { max_body: 20mb } {
+      var size = 0
+      for part in data { size += part.len() }
+      log.info("papers", size)
+    }
+  }
+
+  patch "/berths/{berth}" (berth: Berth, change: json) {
+    let given = change.decode(Notes)
+    let { tags, sizes } = given
+    if sizes != null { log.info("fenders", sizes.len()) }
+    let more: Error = Storm()
+    log.info(more.message)
+    berth.update({ tags })
+    respond(given, status: 202)
+  }
+
+  delete "/visits/{visit}" (visit: Visit) { visit.delete() }
+}
+
+type Notes { tags: Tags, sizes?: [decimal(0.5..40.0)](..5) }
+
+fn brief_of(plan: Plan) -> Brief { plan }
+
+fn plan_of(brief: Brief) -> Plan { brief }
+
+fn manned(plan: Plan, crew: int(0..<500)) -> Plan {
+  var known = plan
+  known.crew = crew
+  known
+}
+
+fn later_visits(last: str?) { Visit.order_by(v => v.eta).{ id, ship }.page(after: last) }
+
+fn report_of(brief: Brief, name: str(1..60), nights: int) -> Report { { ...brief, ship: name, nights } }
+
+get "/papers/{path...}" (path: str) with { public: true } {
+  download(storage.open(path), "application/pdf")
+}
+
+get "/open/{berth}" (berth: Berth, token: LinkToken) { redirect("https://harbour.test/map") }
+
+get "/tides" with { public: true, timeout: 90s } { tide.subscribe() }
+
+get "/tides/{day}" (day: date) with { public: true } {
+  stream(Tide) { out =>
+    for t in tides.at("rive", day) { out.send(t) }
+  }
+}
+
+group "/live" {
+  require office
+
+  ws "/berths/{berth}" (berth: Berth, conn: Socket<Call, Answer>) with { max_body: 4kb } {
+    defer { log.info("the radio is off") }
+    conn.forward(berths.subscribe(berth))
+    conn.each { said =>
+      match said {
+        .ask(text: "" | "?") | .ping => conn.send(.nothing)
+        .ask(text) => berths.publish(berth, .told(text.trim()))
+        .count(n: -1) => conn.close(code: 1000)
+        .count(n: 1..<10) => conn.send(.nothing)
+        .count(n: _) => conn.send(.told("many"))
+        .list(words: []) => conn.send(.nothing)
+        .list(words: [first, "stop", ...rest]) => conn.send(.told("{first} and {rest.len()}"))
+        .list(words: [_, ...]) => conn.send(.told("some"))
+        .at(brief: { ship, eta: _ }) => conn.send(.told(ship))
+        _ => conn.close()
+      }
+    }
+  }
+}

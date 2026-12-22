@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function without parameters may state its result"
+rules = ["G-fn_decl"]

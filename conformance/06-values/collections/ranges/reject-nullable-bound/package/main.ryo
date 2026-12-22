@@ -1,0 +1,1 @@
+fn allowed(n: int, most: int?) -> bool { n in 1..most }

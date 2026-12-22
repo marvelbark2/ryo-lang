@@ -1,0 +1,3 @@
+table Bird { name: str, tame: bool }
+
+get "/birds/{bird}" (bird: Bird in Bird.where(b => b.tame) catch e => Bird) with { public: true } { 1 }

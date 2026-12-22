@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the entries of a record end with a comma or a line"
+rules = ["G-record_lit", "G-rec_entry"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 4:5: the comma, where an entry is missing.
+kind = "reject"
+title = "a comma on the next line of a record comes after a separator already"
+rules = ["R-2.9-3", "R-2.9-4", "G-record_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

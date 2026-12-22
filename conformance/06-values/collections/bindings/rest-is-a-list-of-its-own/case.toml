@@ -1,0 +1,7 @@
+# The rest is put into a variable and changed; the list it came from stays.
+kind = "accept"
+title = "changing the rest of a binding leaves the list alone"
+rules = ["R-7.3-4", "R-6.2-1"]
+
+[expect]
+tests = "pass"

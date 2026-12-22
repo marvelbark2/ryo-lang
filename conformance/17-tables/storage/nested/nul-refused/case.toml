@@ -1,0 +1,9 @@
+# Which path the error names, the column or the element in it, is left open here.
+kind = "accept"
+title = "U+0000 inside a list, a record or a map is refused as in a text column"
+rules = ["R-17.8-7", "R-17.8-T1-12", "R-24.6-T1-5"]
+issues = ["SFI-192"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

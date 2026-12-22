@@ -1,0 +1,1 @@
+fn Greeting(name: str) -> html { <b>{name.trim(); name}</b> }

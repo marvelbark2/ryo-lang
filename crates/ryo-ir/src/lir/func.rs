@@ -21,11 +21,14 @@
 //!   instruction, after it moved its operands and before it writes. When it
 //!   fails, or when a task that waits at it is dropped, these are what has to
 //!   be released.
-//! - [`Function::live`], for a site that can wait: the registers that are
-//!   full during the wait and read after it, on either way on. Together with
-//!   the owned ones they are what the frame must hold before the function
-//!   returns [`super::abi::Status::Waiting`], and what it reads back when it
-//!   is entered again.
+//! - [`Function::live`], for a site that can wait: exactly the registers
+//!   that are full during the wait and read after it before they are written
+//!   again, by the code that goes on or by a handler to which this site or a
+//!   later one can fail. An owned register that is only released later, or
+//!   that is only there because something borrows from it, is in the first
+//!   map alone. So the two *together* are what the frame must hold before
+//!   the function returns [`super::abi::Status::Waiting`], and what it reads
+//!   back when it is entered again.
 //!
 //! The destinations of a site are those of its instruction
 //! ([`Function::instr`] at [`Site::at`]): stating them twice would allow the
@@ -39,7 +42,7 @@
 //!
 //! 1. From the site's handler outwards, take the first one that
 //!    [takes](HandlerKind::takes) this class of failure.
-//! 2. Release the registers of the site's owned map that are not among the
+//! 2. Release what the site's owned map names and is not among the
 //!    handler's [kept](Function::kept) ones, in ascending order.
 //! 3. Write the failure to the handler's register and go to its entry.
 //! 4. If there is none, release all of the map and return
@@ -89,12 +92,13 @@ use super::id::{BlockId, FuncId, HandlerId, InlineId, Reg, SiteId, SourceId, Typ
 use super::inst::Inst;
 use super::limits::{Counts, Limits, index};
 use super::reg::{Hold, RegDecl, RegType};
-use super::sets::RegSets;
-use super::ty::TyRef;
+use super::sets::{Members, RegSets};
+use super::ty::{Kind, TyRef, TypeTable};
 use super::wire::{Bytes, Malformed, Wire, put_int, put_text, put_uint};
 
-/// The most parameters of a function: those that the language allows
-/// (§1.4), and the function object of a closure's body.
+/// The most parameters of the body of a closure: those that the language
+/// allows (§1.4), and the function object, which comes first. Any other
+/// function has one less ([`Signature::params_fit`]).
 pub const MAX_PARAMS: usize = 256;
 
 /// The most results of a function: an updated receiver and a value.
@@ -165,6 +169,14 @@ impl Signature {
             ..Signature::direct(params, results)
         }
     }
+
+    /// Whether a function can have so many parameters: [`MAX_PARAMS`] if the
+    /// first is a function object, and one less if it is not.
+    pub fn params_fit(&self, types: &TypeTable) -> bool {
+        let object = self.params.first().and_then(|p| types.kind(p.ty.ty));
+        let object = matches!(object, Some(Kind::Closure { .. }));
+        self.params.len() <= MAX_PARAMS - usize::from(!object)
+    }
 }
 
 /// What a function is, for a trace and a log.
@@ -172,9 +184,9 @@ impl Signature {
 pub enum FuncKind {
     /// A declared function.
     Function,
-    /// A lambda or a trailing block.
+    /// A lambda, also one that is written as the block after a call.
     Lambda,
-    /// The initialiser of a top-level `let`.
+    /// What computes a top-level `let`.
     Let,
     /// The body of a context.
     Context,
@@ -477,6 +489,11 @@ impl Function {
 
     /// The handler to which a failure of this class at site `s` goes; `None`
     /// for the caller.
+    ///
+    /// It asks one handler after the other, from that of the site outwards.
+    /// Whoever asks for all sites of a function keeps the answers for each
+    /// handler: a handler has that of the one around it for every class that
+    /// it does not take.
     pub fn handler_for(&self, s: SiteId, class: FailureClass) -> Option<HandlerId> {
         let mut next = self.site(s)?.handler;
         while let Some(h) = next {
@@ -675,11 +692,10 @@ impl Function {
         let mut delta = PosDelta::START;
         let pos = delta.get(b)?;
 
+        // The counts are compared with the limits by `check`. Here a count
+        // is only not believed before its entries were read.
         let n = b.uint()?;
         let suspending = n & 1 == 1;
-        if n >> 1 > MAX_PARAMS as u64 {
-            return Err(BadFunction::Order("number of parameters"));
-        }
         let params = (0..n >> 1)
             .map(|_| {
                 Ok(Param {
@@ -689,17 +705,11 @@ impl Function {
             })
             .collect::<Result<Box<[Param]>, Malformed>>()?;
         let n = b.byte()?;
-        if usize::from(n) > MAX_RESULTS {
-            return Err(BadFunction::Order("number of results"));
-        }
         let results = (0..n)
             .map(|_| TyRef::get(b))
             .collect::<Result<Box<[TyRef]>, Malformed>>()?;
 
         let n = b.count()?;
-        if n > MAX_REGS || n < params.len() {
-            return Err(BadFunction::Order("number of registers"));
-        }
         let regs = (0..n)
             .map(|_| RegDecl::get(b))
             .collect::<Result<Box<[RegDecl]>, Malformed>>()?;
@@ -716,7 +726,8 @@ impl Function {
         let n_blocks = b.uint()?;
         let n = b.count()?;
         let code: Box<[u8]> = b.take(n)?.into();
-        if n_blocks > n as u64 || n_blocks == 0 || n > u32::MAX as usize {
+        // Each has an instruction, of a byte at least.
+        if n_blocks > n as u64 {
             return Err(BadFunction::Order("number of blocks"));
         }
 
@@ -746,10 +757,9 @@ impl Function {
             return Err(BadFunction::Order("number of sites that wait"));
         }
 
-        let is_owned = |r: Reg| regs.get(r.index()).is_some_and(|d| d.hold == Hold::Owned);
-        let owned = RegSets::read(b, sites.len(), is_owned)?;
-        let live = RegSets::read(b, waits as usize, |r| r.index() < regs.len())?;
-        let kept = RegSets::read(b, handlers.len(), is_owned)?;
+        let owned = RegSets::read(b, sites.len())?;
+        let live = RegSets::read(b, waits as usize)?;
+        let kept = RegSets::read(b, handlers.len())?;
         let empty = Block { start: 0, site: 0 };
         Ok(Function(Parts {
             name,
@@ -772,17 +782,50 @@ impl Function {
         }))
     }
 
-    /// Checks that every index in it is in range, and notes where the blocks
-    /// and sites are, so that nothing can fail afterwards.
-    pub(crate) fn check(&mut self, counts: &Counts) -> Result<(), BadFunction> {
-        self.check_tables(counts)?;
-        self.check_code(counts)
+    /// Checks the form of a function, whoever made it: a file, the builder
+    /// or a pass. Afterwards it can be walked, laid out and unwound, and
+    /// none of that can fail. It looks at
+    ///
+    /// - the limits: parameters ([`Signature::params_fit`]), results,
+    ///   registers, 4 GiB of code;
+    /// - every index: types, functions and what else the image has, files,
+    ///   blocks, registers, handlers, inlined calls. An outer handler and the
+    ///   call around an inlined call come before what names them;
+    /// - the code: every instruction is one, every block ends with one that
+    ///   ends it, there is a block, and there are as many blocks, sites and
+    ///   sites that wait as the tables say. It notes where they are;
+    /// - the first registers: they are the parameters, by type;
+    /// - the maps: a set for each site, for each site that waits and for each
+    ///   handler, packed in their one form; owned registers alone in the
+    ///   first and last, and declared ones in the other.
+    ///
+    /// It does not look at what the rules of [`super::rules`] and the flow
+    /// ask for: the types and holds of operands, the hold of a parameter,
+    /// the declaration of a register, what is full where, whether the maps
+    /// are right, blocks that are not reached. The builder answers for its
+    /// own functions, and the verifier for any.
+    pub(crate) fn check(&mut self, counts: &Counts, types: &TypeTable) -> Result<(), BadFunction> {
+        self.check_tables(counts, types)?;
+        self.check_code(counts)?;
+        self.check_maps()
     }
 
-    fn check_tables(&self, counts: &Counts) -> Result<(), BadFunction> {
+    fn check_tables(&self, counts: &Counts, types: &TypeTable) -> Result<(), BadFunction> {
         let p = &self.0;
-        // No list here is longer than the code, or than the 32 bits of an
-        // index into it.
+        let ensure = |ok: bool, what| ok.then_some(()).ok_or(BadFunction::Order(what));
+        p.sig
+            .params
+            .iter()
+            .try_for_each(|x| index("type", x.ty.ty.0, counts.types))?;
+        ensure(p.sig.params_fit(types), "number of parameters")?;
+        ensure(p.sig.results.len() <= MAX_RESULTS, "number of results")?;
+        let regs = p.sig.params.len()..=MAX_REGS;
+        ensure(regs.contains(&p.regs.len()), "number of registers")?;
+        ensure(u32::try_from(p.code.len()).is_ok(), "length of the code")?;
+        ensure(!p.blocks.is_empty(), "number of blocks")?;
+        // An index has 32 bits.
+        let handlers = u32::try_from(p.handlers.len()).ok();
+        let handlers = handlers.ok_or(BadFunction::Order("number of handlers"))?;
         let regs = p.regs.len() as u32;
         let ty = |t: TypeId| index("type", t.0, counts.types);
         let position = |x: &Pos, inlined: usize| {
@@ -820,7 +863,7 @@ impl Function {
         }
         for s in &p.sites {
             if let Some(h) = s.handler {
-                index("handler", h.0, p.handlers.len() as u32)?;
+                index("handler", h.0, handlers)?;
             }
             position(&s.pos, p.inlined.len())?;
         }
@@ -881,11 +924,162 @@ impl Function {
         }
         Ok(())
     }
+
+    /// Checks the maps against the sites, the handlers and the registers.
+    fn check_maps(&mut self) -> Result<(), BadFunction> {
+        let p = &mut self.0;
+        if p.owned.len() != p.sites.len() {
+            return Err(BadFunction::Order("number of sets of owned registers"));
+        }
+        if p.kept.len() != p.handlers.len() {
+            return Err(BadFunction::Order("number of sets of kept registers"));
+        }
+        let regs = &p.regs;
+        let is_owned = |r: Reg| regs.get(r.index()).is_some_and(|d| d.hold == Hold::Owned);
+        let mut members = Members::new(regs.len());
+        p.owned.check(&mut members, is_owned)?;
+        p.live.check(&mut members, |r| r.index() < regs.len())?;
+        p.kept.check(&mut members, is_owned)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::{ConstValue, Constant, ImageBuilder};
+    use crate::lir::builder::FuncBuilder;
+    use crate::lir::rules::Env;
+    use crate::lir::sets::{RegSet, RegSetsWriter};
+    use crate::lir::wire::List;
+
+    fn sets(registers: usize, of: &[&[u32]]) -> RegSets {
+        let empty = RegSet::new(registers);
+        let mut w = RegSetsWriter::new(&empty);
+        for regs in of {
+            let mut set = empty.clone();
+            regs.iter().for_each(|r| set.insert(Reg(*r)));
+            w.push(&set);
+        }
+        w.finish()
+    }
+
+    /// A function that is wrong in one thing, as a pass could make it, is
+    /// refused by the one check that a file goes through too.
+    #[test]
+    fn the_form_of_a_function_is_checked_whoever_made_it() {
+        let mut env = ImageBuilder::new([0; 32]);
+        env.add_file("a.ryo");
+        env.add_constant(Constant::new(TypeId::STR, ConstValue::Str("no".into())));
+        let list = Kind::List {
+            elem: TyRef::of(TypeId::STR),
+        };
+        let list = env.add_type("[str]", list);
+        let sig = Signature::suspending([Param::borrowed(TypeId::STR)], []);
+        let pos = Pos::new(SourceId(0), 0, 0);
+        let mut b = FuncBuilder::new(&env, "f", FuncKind::Function, pos, sig);
+        // r1 is owned, and full at a check that waits inside two handlers.
+        let text = b.owned(TypeId::STR);
+        let (one, two) = (b.owned(RegType::Failure), b.owned(RegType::Failure));
+        let (outer, inner) = (b.block(), b.block());
+        let outer_id = b.handler(HandlerKind::Cleanup, outer, one, None);
+        let inner_id = b.handler(HandlerKind::Cleanup, inner, two, Some(outer_id));
+        b.push(Inst::Retain {
+            dst: text,
+            src: Reg(0),
+        });
+        b.protect(Some(inner_id));
+        b.push(Inst::SignalCheck {
+            mode: crate::lir::operand::CheckMode::Deliver,
+        });
+        b.protect(None);
+        b.push(Inst::Release { value: text });
+        b.push(Inst::Return {
+            values: List::EMPTY,
+        });
+        b.start(inner);
+        b.protect(Some(outer_id));
+        b.push(Inst::Rethrow { failure: two });
+        b.start(outer);
+        b.protect(None);
+        b.push(Inst::Rethrow { failure: one });
+        let f = b.finish(&env).unwrap_or_else(|e| panic!("{e}"));
+        let counts = Counts {
+            files: 1,
+            types: env.types().len() as u32,
+            ..Counts::default()
+        };
+        let check = |change: &dyn Fn(&mut Parts)| {
+            let mut parts = f.0.clone();
+            change(&mut parts);
+            Function::from_parts(parts).check(&counts, env.types())
+        };
+        let refused = |what| Err(BadFunction::Order(what));
+        assert_eq!(check(&|_| {}), Ok(()));
+
+        // The limits. As many registers as cannot be need 5 GiB, so that
+        // limit is not tried.
+        let int = Param::borrowed(TypeId::INT);
+        let many = |n| move |p: &mut Parts| p.sig.params = vec![int; n].into();
+        assert_eq!(check(&many(256)), refused("number of parameters"));
+        assert_eq!(check(&many(255)), refused("number of registers"));
+        let results = |p: &mut Parts| p.sig.results = [TyRef::of(TypeId::INT); 3].into();
+        assert_eq!(check(&results), refused("number of results"));
+        let none = |p: &mut Parts| p.regs = [].into();
+        assert_eq!(check(&none), refused("number of registers"));
+        let empty = |p: &mut Parts| (p.blocks, p.code) = ([].into(), [].into());
+        assert_eq!(check(&empty), refused("number of blocks"));
+
+        // The parameters are the first registers.
+        let other = |p: &mut Parts| p.sig.params = [Param::borrowed(list)].into();
+        assert_eq!(check(&other), refused("type of a parameter's register"));
+        // What a register, a handler and an inlined call name.
+        let owner = |p: &mut Parts| p.regs[1].hold = Hold::Borrowed(Some(Reg(4)));
+        assert_eq!(check(&owner), Err(BadFunction::Index("register", 4)));
+        let itself = |p: &mut Parts| p.handlers[1].outer = Some(HandlerId(1));
+        assert_eq!(check(&itself), Err(BadFunction::Index("handler", 1)));
+        let later = |p: &mut Parts| p.handlers[0].outer = Some(HandlerId(1));
+        assert_eq!(check(&later), Err(BadFunction::Index("handler", 1)));
+        let call = Inlined {
+            func: FuncId(0),
+            call: Pos {
+                inlined: Some(InlineId(0)),
+                ..pos
+            },
+        };
+        let mut with = counts;
+        with.funcs = 1;
+        let mut parts = f.0.clone();
+        parts.inlined = [call].into();
+        assert_eq!(
+            Function::from_parts(parts).check(&with, env.types()),
+            Err(BadFunction::Index("inlined call", 0))
+        );
+
+        // The maps. There are two rethrows after the site that waits.
+        let regs = f.regs().len();
+        assert_eq!((f.owned().len(), f.live().len(), f.kept().len()), (3, 1, 2));
+        let owned = |p: &mut Parts| p.owned = sets(regs, &[&[1], &[]]);
+        assert_eq!(check(&owned), refused("number of sets of owned registers"));
+        let live = |p: &mut Parts| p.live = sets(regs, &[]);
+        assert_eq!(check(&live), refused("number of sites that wait"));
+        let kept = |p: &mut Parts| p.kept = sets(regs, &[&[]]);
+        assert_eq!(check(&kept), refused("number of sets of kept registers"));
+        let register = |found| {
+            Err(BadFunction::Malformed(Malformed::BadCase {
+                what: "register of a map",
+                found,
+            }))
+        };
+        let owned = |p: &mut Parts| p.owned = sets(regs, &[&[0], &[], &[]]);
+        assert_eq!(check(&owned), register(0));
+        let kept = |p: &mut Parts| p.kept = sets(regs, &[&[], &[0]]);
+        assert_eq!(check(&kept), register(0));
+        let live = |p: &mut Parts| p.live = sets(5, &[&[4]]);
+        assert_eq!(check(&live), register(4));
+        // A register that is not owned may be read after the wait.
+        assert_eq!(check(&|p| p.live = sets(regs, &[&[0]])), Ok(()));
+    }
 
     #[test]
     fn positions_come_back_and_have_one_form() {

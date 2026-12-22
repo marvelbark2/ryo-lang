@@ -1,0 +1,3 @@
+group "/kitchen" with { public: true, timeout: 5s } {
+  get "/menu" { ["soup", "bread"] }
+}

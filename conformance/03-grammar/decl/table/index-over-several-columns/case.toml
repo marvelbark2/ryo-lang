@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comma separates the columns of an index"
+rules = ["G-index_decl"]
+needs = ["database"]

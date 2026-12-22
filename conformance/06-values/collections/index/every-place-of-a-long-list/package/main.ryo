@@ -1,0 +1,10 @@
+fn squares(n: int) -> [int] {
+  var xs: [int] = []
+  for i in 0..<n { xs.push(i * i) }
+  xs
+}
+
+test "a thousand places" {
+  let xs = squares(1000)
+  for i in 0..<1000 { expect_eq(xs[i], i * i) }
+}

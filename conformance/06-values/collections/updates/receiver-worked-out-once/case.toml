@@ -1,0 +1,8 @@
+# The index in the receiver takes a number off a list; a second reading
+# would take another one.
+kind = "accept"
+title = "the path an updating call works on is evaluated once"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+tests = "pass"

@@ -176,7 +176,10 @@ mod tests {
                 Param::borrowed(TyRef::nullable(TypeId::DECIMAL)),
                 Param::borrowed(TypeId::STR),
             ],
-            [TyRef::of(TypeId::STR), TyRef::nullable(TypeId::INT)],
+            [
+                TyRef::nullable(TypeId::DECIMAL),
+                TyRef::nullable(TypeId::INT),
+            ],
         );
         let params = [
             plain(TyRef::nullable(TypeId::DECIMAL)),
@@ -198,22 +201,22 @@ mod tests {
         let f = FrameLayout::of(&types, &sig, &regs).unwrap();
         assert_eq!(
             (f.result(0), f.result(1), f.result(2)),
-            (Some(2), Some(3), None)
+            (Some(2), Some(5), None)
         );
         let at: Vec<_> = (0..7).map(|r| f.reg(Reg(r))).collect();
         assert_eq!(
             at,
             [
-                Some(5),
-                Some(8),
-                Some(9),
+                Some(7),
+                Some(10),
                 Some(11),
-                Some(12),
+                Some(13),
                 Some(14),
+                Some(16),
                 None
             ]
         );
-        assert_eq!(f.words(), 15);
+        assert_eq!(f.words(), 17);
         // What the caller computes from the signature.
         let c = FrameLayout::of(&types, &sig, &params).unwrap();
         assert_eq!(
@@ -232,5 +235,11 @@ mod tests {
             };
             assert_eq!(FrameSite::from_word(w.word()), w);
         }
+        // Which half is which is part of the contract.
+        let w = FrameSite {
+            func: FuncId(7),
+            site: SiteId(9),
+        };
+        assert_eq!(w.word(), 0x9_0000_0007);
     }
 }

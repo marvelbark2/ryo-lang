@@ -1,0 +1,5 @@
+fn same(n: int) -> int { n }
+fn change() -> int {
+  var a = 1
+  same(a = 2) + a
+}

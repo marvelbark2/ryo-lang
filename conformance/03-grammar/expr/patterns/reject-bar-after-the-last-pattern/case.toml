@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the arrow.
+kind = "reject"
+title = "a bar needs a pattern after it"
+rules = ["G-pattern", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

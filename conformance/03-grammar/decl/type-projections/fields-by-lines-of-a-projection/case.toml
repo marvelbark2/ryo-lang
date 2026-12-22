@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a line end separates the fields of a projection of a type"
+rules = ["G-type_proj", "G-isep"]

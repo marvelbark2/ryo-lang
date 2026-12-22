@@ -1,0 +1,5 @@
+table Permit {
+  require: str
+  days: int
+  require days >= 1 else "a permit lasts a day"
+}

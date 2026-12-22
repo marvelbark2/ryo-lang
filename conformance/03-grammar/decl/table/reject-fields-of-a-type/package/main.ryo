@@ -1,0 +1,2 @@
+type Size { height: int, width: int }
+table Plant { name: str, ...Size }

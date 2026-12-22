@@ -1,0 +1,32 @@
+fn taken_then_assigned() -> [str] {
+  var xs = ["a", "b", "c"]
+  let part = xs[0..1]
+  xs[0] = "z"
+  part
+}
+
+fn taken_then_pushed() -> [str] {
+  var xs = ["a", "b"]
+  let part = xs[0..1]
+  xs.push("c")
+  part
+}
+
+fn taken_then_cleared() -> [str] {
+  var xs = ["a", "b", "c"]
+  let part = xs[1..2]
+  xs.clear()
+  part
+}
+
+test "an element is assigned" {
+  expect_eq(taken_then_assigned(), ["a", "b"])
+}
+
+test "an element is added" {
+  expect_eq(taken_then_pushed(), ["a", "b"])
+}
+
+test "the list is emptied" {
+  expect_eq(taken_then_cleared(), ["b", "c"])
+}

@@ -1,0 +1,5 @@
+table Bird { name: str, tame: bool }
+
+get "/tame/{bird}" (bird: Bird in Bird.where(b => b.tame).order_by(b => b.name)) with { public: true } {
+  bird.{ name }
+}

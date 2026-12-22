@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pattern may name fields of a record"
+rules = ["G-alt", "G-field_pat"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn Offer() -> html { <p><b>Sale ends <i>today</b></i></p> }

@@ -1,0 +1,4 @@
+fn counts() -> map<str, int>
+{
+  ["a": 1]
+}

@@ -1,0 +1,13 @@
+table Doc { body: json? }
+
+test "JSON null" {
+  let made = Doc.insert({ body: parse_json("null") })
+  expect(Doc.get(made.id).body != null)
+  expect_eq(Doc.where(d => d.body == null).count(), 0)
+}
+
+test "no value" {
+  let made = Doc.insert({ body: null })
+  expect(Doc.get(made.id).body == null)
+  expect_eq(Doc.where(d => d.body == null).count(), 1)
+}

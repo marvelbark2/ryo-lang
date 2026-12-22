@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element closed by a slash is the element with nothing in it"
+rules = ["G-element", "R-3.7-1"]
+
+[expect]
+tests = "pass"

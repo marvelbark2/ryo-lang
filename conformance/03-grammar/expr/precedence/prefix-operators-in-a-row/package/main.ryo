@@ -1,0 +1,6 @@
+test "two signs and three exclamation marks" {
+  let n = 5
+  let ready = true
+  expect_eq(- -n, 5)
+  expect_eq(!!!ready, false)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "lines of text with a hole among them are read as one line"
+rules = ["R-2.10-P5", "R-2.10-4", "R-2.10-7", "G-child"]
+
+[expect]
+tests = "pass"

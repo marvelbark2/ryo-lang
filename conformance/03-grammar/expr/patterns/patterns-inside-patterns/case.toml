@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field and an element may hold any pattern"
+rules = ["G-field_pat", "G-list_pats", "G-pattern"]
+
+[expect]
+tests = "pass"

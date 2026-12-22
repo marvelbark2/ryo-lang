@@ -1,0 +1,7 @@
+# The mistake is at 2:8: the three dots.
+kind = "reject"
+title = "a binding in square brackets does not begin with the rest"
+rules = ["G-binding", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

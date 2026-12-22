@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+test "one field of two points" {
+  let ps = [Point(x: 1, y: 2), Point(x: 3, y: 4)]
+  expect_eq(ps.{ y }, [{ y: 2 }, { y: 4 }])
+}

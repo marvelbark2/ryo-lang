@@ -1,0 +1,27 @@
+fn seen_while_reversing() -> [int] {
+  var xs = [3, 1, 2]
+  var seen: [int] = []
+  for x in xs {
+    xs.reverse()
+    seen.push(x)
+  }
+  seen
+}
+
+fn seen_while_sorting() -> [int] {
+  var xs = [3, 1, 2]
+  var seen: [int] = []
+  for x in xs {
+    xs.sort()
+    seen.push(x)
+  }
+  seen
+}
+
+test "reversed at each step" {
+  expect_eq(seen_while_reversing(), [3, 1, 2])
+}
+
+test "sorted at each step" {
+  expect_eq(seen_while_sorting(), [3, 1, 2])
+}

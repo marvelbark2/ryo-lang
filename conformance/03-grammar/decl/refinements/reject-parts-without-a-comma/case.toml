@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the name.
+kind = "reject"
+title = "a comma separates the parts of a refinement"
+rules = ["G-refinement", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

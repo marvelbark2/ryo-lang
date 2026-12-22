@@ -1,0 +1,12 @@
+fn element(xs: [str], i: int) -> str { xs[i] }
+
+test "the first, one between and the last" {
+  let xs = ["a", "b", "c", "d"]
+  expect_eq(element(xs, 0), "a")
+  expect_eq(element(xs, 2), "c")
+  expect_eq(element(xs, xs.len() - 1), "d")
+}
+
+test "the only element" {
+  expect_eq(element(["z"], 0), "z")
+}

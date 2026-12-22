@@ -1,0 +1,15 @@
+type Shelf = map<str, int>(0..2)
+
+fn stocked(name: str) -> Shelf {
+  var m: Shelf = ["ant": 1, "bee": 2]
+  m[name] = 7
+  m
+}
+
+test "a key that is there" {
+  expect_eq(stocked("bee"), ["ant": 1, "bee": 7])
+}
+
+test "a key more" {
+  expect_eq(stocked("cat").len(), 3)
+}

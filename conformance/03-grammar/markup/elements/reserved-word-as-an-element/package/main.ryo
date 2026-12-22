@@ -1,0 +1,4 @@
+test "var is an element" {
+  let x = 7
+  expect_eq(render(<p>Solve for <var>x</var>, not {x}.</p>), "<p>Solve for <var>x</var>, not 7.</p>")
+}

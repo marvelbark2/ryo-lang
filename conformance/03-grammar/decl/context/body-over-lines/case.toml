@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the body of a context may hold statements"
+rules = ["G-context_decl", "G-block"]

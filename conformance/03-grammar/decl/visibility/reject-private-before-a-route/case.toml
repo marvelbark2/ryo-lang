@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the word private.
+kind = "reject"
+title = "a route cannot be private"
+rules = ["R-3.3-1"]
+
+[expect]
+rejected_by = ["R-3.3-1"]

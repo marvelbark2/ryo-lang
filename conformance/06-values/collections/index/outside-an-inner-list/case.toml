@@ -1,0 +1,9 @@
+# Each index of a chain is held against the list it is applied to.
+kind = "accept"
+title = "an index inside the outer list can still be outside the inner one"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"both inside" = "pass"
+"the column fits the other row only" = { fault = "index" }
+"the row does not exist" = { fault = "index" }

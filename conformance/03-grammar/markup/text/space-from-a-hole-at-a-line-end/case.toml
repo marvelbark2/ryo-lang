@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a hole that holds a space keeps two lines of text apart"
+rules = ["G-child", "R-2.10-P5", "R-2.10-4", "R-2.10-5", "R-2.10-6"]
+
+[expect]
+tests = "pass"

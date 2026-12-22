@@ -1,0 +1,7 @@
+# The mistake is at 2:26: the underscore.
+kind = "reject"
+title = "an underscore labels no argument"
+rules = ["G-arg", "R-2.4-1"]
+
+[expect]
+rejected_by = ["R-2.4-1"]

@@ -1,0 +1,1 @@
+fn two(xs: [int]) -> bool { match xs { [a, b,] => a == b, _ => false } }

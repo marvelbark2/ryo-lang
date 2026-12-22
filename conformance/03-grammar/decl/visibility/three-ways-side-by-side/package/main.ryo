@@ -1,0 +1,3 @@
+private let step = 5
+let start = 10
+pub fn third() -> int { start + 2 * step }

@@ -1,0 +1,8 @@
+# Where the values are nullable the result cannot say which of the two it
+# is; has can.
+kind = "accept"
+title = "a key whose value is null and a missing key both read as null"
+rules = ["R-7.6-5", "R-5.2-2", "R-26.2-T2-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the record after with may stand on several lines"
+rules = ["R-3.9-1b", "G-record_lit"]

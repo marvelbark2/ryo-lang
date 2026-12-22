@@ -1,0 +1,19 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn refuse() -> int {
+  throw
+    Conflict()
+}
+
+test "each of the three words at a line end" {
+  let a = if small(3) == 4 { 1 } else
+    { 2 }
+  let b = small(50) catch
+    _ => 6
+  expect_eq(a, 2)
+  expect_eq(b, 6)
+  expect_throws(Conflict) { refuse() }
+}

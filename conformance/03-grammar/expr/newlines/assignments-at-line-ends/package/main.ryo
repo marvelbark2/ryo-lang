@@ -1,0 +1,20 @@
+test "seven assignments over two lines each" {
+  var n =
+    5
+  n +=
+    7
+  n -=
+    2
+  n *=
+    3
+  n %=
+    8
+  expect_eq(n, 6)
+  n =
+    1
+  var d = 9.0
+  d /=
+    2
+  expect_eq(n, 1)
+  expect_eq(d, 4.5)
+}

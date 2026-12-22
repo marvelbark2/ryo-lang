@@ -1,0 +1,6 @@
+kind = "accept"
+title = "inside parentheses a trailing block may start on the next line"
+rules = ["R-2.9-1", "R-3.9-8", "R-3.9-1d"]
+
+[expect]
+tests = "pass"

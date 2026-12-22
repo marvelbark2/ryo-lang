@@ -1,0 +1,42 @@
+type Basket { items: [str] }
+
+fn size(xs: [str]) -> int { xs.len() }
+
+fn nothing() -> [str] { [] }
+
+fn emptied(words: [str]) -> [str] {
+  var xs = words
+  xs = []
+  xs
+}
+
+fn chosen(words: [str], all: bool) -> [str] {
+  if all { words } else { [] }
+}
+
+test "an argument" {
+  expect_eq(size([]), 0)
+}
+
+test "a result" {
+  expect_eq(nothing() + ["a"], ["a"])
+}
+
+test "a field" {
+  expect_eq(Basket(items: []).items, nothing())
+}
+
+test "an assignment" {
+  expect_eq(emptied(["a", "b"]), nothing())
+}
+
+test "a branch" {
+  expect_eq(chosen(["a"], false), nothing())
+}
+
+test "an element of a list of lists" {
+  let rows: [[int]] = [[], [1], []]
+  expect_eq(rows.len(), 3)
+  expect_eq(rows[1].len(), 1)
+  expect_eq(rows[2].len(), 0)
+}

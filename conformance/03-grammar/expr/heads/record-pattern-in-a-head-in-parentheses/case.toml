@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in parentheses a head may hold a record pattern"
+rules = ["R-3.9-3", "G-alt"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# Four hundred entries, added from the greatest key down.
+kind = "accept"
+title = "a loop over a map gives each key with its own value, least key first"
+rules = ["R-7.7-T1-2", "R-5.3-2"]
+
+[expect]
+tests = "pass"

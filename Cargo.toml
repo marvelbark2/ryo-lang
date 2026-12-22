@@ -12,6 +12,7 @@ members = [
   "crates/ryo-base",
   "crates/ryo-syntax",
   "crates/ryo-sig",
+  "crates/ryo-plan",
   "crates/ryo-sema",
   "crates/ryo-sql",
   "crates/ryo-ir",
@@ -65,6 +66,7 @@ unimplemented = "deny"
 ryo-base = { path = "crates/ryo-base" }
 ryo-syntax = { path = "crates/ryo-syntax" }
 ryo-sig = { path = "crates/ryo-sig" }
+ryo-plan = { path = "crates/ryo-plan" }
 ryo-sema = { path = "crates/ryo-sema" }
 ryo-sql = { path = "crates/ryo-sql" }
 ryo-ir = { path = "crates/ryo-ir" }
@@ -112,9 +114,14 @@ rustls = { version = "0.23", features = ["aws_lc_rs", "std", "tls12"] }
 # rustls-pemfile is unmaintained (RUSTSEC-2025-0134).
 tokio-rustls = "0.26"
 tokio-tungstenite = "0.26"
-flate2 = "1"
+# Coding response bodies (ryo-http). flate2's default backend, miniz_oxide,
+# would be built beside zlib-rs and never used; `runtime_detection` lets
+# zlib-rs use the vector instructions of the processor it runs on. zstd's
+# defaults are its dictionary builder, decoders for the formats before 1.0
+# and output into arrays.
+flate2 = { version = "1", default-features = false, features = ["runtime_detection", "zlib-rs"] }
 brotli = "7"
-zstd = "0.13"
+zstd = { version = "0.13", default-features = false }
 # PostgreSQL (ryo-pg); SP-2 decides between the client and the protocol crate
 tokio-postgres = "0.7"
 postgres-protocol = "0.6"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a range between two bounds may refine a type"
+rules = ["G-refinement", "G-range_spec"]

@@ -1,0 +1,6 @@
+test "two calls on two lines" {
+  let s = " ab "
+    .trim()
+    .upper()
+  expect_eq(s, "AB")
+}

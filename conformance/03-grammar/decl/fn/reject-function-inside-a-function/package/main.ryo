@@ -1,0 +1,4 @@
+fn outer() -> int {
+  fn inner() -> int { 1 }
+  2
+}

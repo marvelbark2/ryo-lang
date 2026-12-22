@@ -1,0 +1,7 @@
+# The mistake is at 2:14: the dots.
+kind = "reject"
+title = "an enum does not take the cases of another"
+rules = ["G-case", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

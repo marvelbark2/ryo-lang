@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the type.
+kind = "reject"
+title = "a colon stands between a field and its type"
+rules = ["G-field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "outside a header the word with is a name, and braces after it are a trailing block"
+rules = ["R-3.9-1b", "R-3.9-1d", "R-2.5-2"]
+
+[expect]
+tests = "pass"

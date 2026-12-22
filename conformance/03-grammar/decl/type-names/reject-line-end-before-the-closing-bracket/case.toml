@@ -1,0 +1,8 @@
+# The mistake is at 2:22: the line end after the last argument.
+kind = "reject"
+title = "the closing angle bracket stands on the line of the last argument"
+rules = ["G-type_args", "R-2.9-4", "G-program"]
+issues = ["SFI-196"]
+
+[expect]
+rejected_by = ["G-program"]

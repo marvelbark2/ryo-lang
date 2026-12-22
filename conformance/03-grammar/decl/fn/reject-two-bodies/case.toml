@@ -1,0 +1,7 @@
+# The mistake is at 1:33: the second brace.
+kind = "reject"
+title = "a function has one body"
+rules = ["G-fn_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

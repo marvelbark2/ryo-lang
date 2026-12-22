@@ -1,0 +1,8 @@
+# The first name is the index, counted from zero, and the second the
+# element.
+kind = "accept"
+title = "a loop with two names over a list gives index and element"
+rules = ["R-7.7-T1-1"]
+
+[expect]
+tests = "pass"

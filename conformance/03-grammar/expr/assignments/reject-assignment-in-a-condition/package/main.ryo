@@ -1,0 +1,4 @@
+fn pick() -> int {
+  var a = 1
+  if a = 2 { 1 } else { a }
+}

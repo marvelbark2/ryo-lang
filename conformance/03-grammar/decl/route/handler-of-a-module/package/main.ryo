@@ -1,0 +1,2 @@
+get "/hours" with { public: true } => desk.hours
+get "/rules" with { public: true } => desk.rules.all

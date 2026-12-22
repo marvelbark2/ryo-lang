@@ -1,0 +1,7 @@
+# There is no list that could hold the elements of both.
+kind = "reject"
+title = "adding a list of texts to a list of ints is a compile error"
+rules = ["R-6.10-T1-6", "R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

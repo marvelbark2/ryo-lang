@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a binding in braces may state the type of the whole"
+rules = ["G-binding", "G-let_stmt"]
+
+[expect]
+tests = "pass"

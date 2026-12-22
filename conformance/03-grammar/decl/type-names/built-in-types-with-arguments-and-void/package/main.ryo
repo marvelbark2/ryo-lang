@@ -1,0 +1,6 @@
+table Keeper { name: str, active: bool }
+
+fn on_duty() -> query<Keeper> { Keeper.where(k => k.active) }
+fn floors() -> map<str, int> { ["hall": 0, "tower": 4] }
+fn bell(times: int) -> stream<str> { stream(str) { out => for i in 1..times { out.send("ding {i}") } } }
+fn remark(text: str) -> void { log.info(text) }

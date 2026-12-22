@@ -1,0 +1,9 @@
+table Stop { reached: time, pause: duration }
+
+test "by a value of the program and by a column" {
+  let stop = Stop.insert({ reached: time.parse("2024-02-28T23:59:59.999999Z"), pause: 36h })
+  let moved = stop.update({ reached: it.reached + 1ms / 1000 })
+  expect_eq("{moved.reached}", "2024-02-29T00:00:00.000000Z")
+  let again = moved.update({ reached: it.reached + it.pause })
+  expect_eq("{again.reached}", "2024-03-01T12:00:00.000000Z")
+}

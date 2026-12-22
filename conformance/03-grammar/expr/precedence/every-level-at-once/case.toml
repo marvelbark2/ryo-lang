@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an expression with an operator of each binary level groups by the levels"
+rules = ["R-3.10-P1", "R-3.10-P2", "G-expr"]
+
+[expect]
+tests = "pass"

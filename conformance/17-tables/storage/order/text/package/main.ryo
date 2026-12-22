@@ -1,0 +1,15 @@
+table Word { text: str unique }
+
+let sorted_words = ["", " ", "1", "10", "9", "A", "B", "Z", "_", "a", "a\u{1}", "a ", "ab", "b", "e\u{301}", "z", "\u{e9}", "\u{e000}", "\u{fffd}", "\u{10000}", "😀"]
+
+test "stored in another order" {
+  for i, text in sorted_words {
+    if i % 2 == 1 { Word.insert({ text: text }) }
+  }
+  for i, text in sorted_words.reversed() {
+    if i % 2 == 0 { Word.insert({ text: text }) }
+  }
+  expect_eq(Word.count(), 21)
+  expect_eq(Word.order_by(w => w.text).all().map(w => w.text), sorted_words)
+  expect_eq(Word.order_by(w => w.text, .desc).all().map(w => w.text), sorted_words.reversed())
+}

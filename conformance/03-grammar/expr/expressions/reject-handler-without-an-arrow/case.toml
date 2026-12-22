@@ -1,0 +1,7 @@
+# The mistake is at 8:23: the closing parenthesis, where the arrow is missing.
+kind = "reject"
+title = "a name after catch needs an arrow after it"
+rules = ["G-handler", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

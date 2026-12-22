@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the underscore.
+kind = "reject"
+title = "the name of a loop is no underscore"
+rules = ["G-for_stmt", "R-2.4-1"]
+
+[expect]
+rejected_by = ["R-2.4-1"]

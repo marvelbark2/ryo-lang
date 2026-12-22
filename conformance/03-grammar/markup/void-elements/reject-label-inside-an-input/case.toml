@@ -1,0 +1,7 @@
+# The mistake is at 1:62: the end tag.
+kind = "reject"
+title = "an input holds no text and so has no end tag"
+rules = ["G-element", "R-2.10-P8"]
+
+[expect]
+rejected_by = ["R-2.10-P8"]

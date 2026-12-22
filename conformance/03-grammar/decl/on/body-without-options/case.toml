@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a handler of an event may be a name in parentheses and a body"
+rules = ["G-on_decl"]
+needs = ["database"]

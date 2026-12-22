@@ -1,0 +1,7 @@
+# The mistake is at 1:84: the second fn.
+kind = "reject"
+title = "two functions of a client on one line need a semicolon"
+rules = ["G-client_decl", "G-sep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

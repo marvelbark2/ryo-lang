@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a unique column compares numbers and not the way they were written"
+rules = ["R-17.6-2", "R-6.3-T1-2", "R-6.3-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

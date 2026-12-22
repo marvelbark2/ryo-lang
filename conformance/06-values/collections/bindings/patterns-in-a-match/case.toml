@@ -1,0 +1,8 @@
+# The first arm that fits is taken: by length, by the first element, and
+# then by what is left.
+kind = "accept"
+title = "list patterns in a match choose by length and by elements"
+rules = ["R-7.9-T1-10", "R-7.8-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+fn stock() -> map<str, int> { ["d": 1, "a": 4, "c": 3, "b": 2] }
+
+test "by key and value" {
+  expect_eq(stock().filter((name: str, n: int) => name > "a" && n > 1), ["b": 2, "c": 3])
+  expect_eq(stock().filter((name: str, n: int) => n > 9).len(), 0)
+}
+
+test "to another type" {
+  expect_eq(stock().map_values((n: int) => "{n * 10}"), ["a": "40", "b": "20", "c": "30", "d": "10"])
+}

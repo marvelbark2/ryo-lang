@@ -1,0 +1,16 @@
+fn worked_over() -> [int?] {
+  var xs: [int?] = []
+  for i in 0..<130 { xs.push(i) }
+  xs[63] = null
+  xs[64] = null
+  xs[65] = null
+  xs[64] = 0
+  xs
+}
+
+test "only those elements change" {
+  let xs = worked_over()
+  expect_eq(xs[62..66], [62, null, 0, null, 66])
+  expect_eq(xs.count((x: int?) => x == null), 2)
+  expect_eq(xs.len(), 130)
+}

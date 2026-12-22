@@ -22,7 +22,7 @@ fn store_or_skip(names: [str]) -> int {
   var stored = 0
   for name in names {
     store(name) catch {
-      Taken => continue
+      Taken => { continue }
     }
     stored += 1
   }
@@ -45,7 +45,7 @@ pub fn example() -> Example {
         Kind::Error {
             status: 409,
             fields: [FieldDecl::new("user", TypeId::STR)].into(),
-            default_message: "Taken".into(),
+            default_message: "taken".into(),
         },
     );
     let store_sig = Signature::direct([Param::borrowed(TypeId::STR)], []);

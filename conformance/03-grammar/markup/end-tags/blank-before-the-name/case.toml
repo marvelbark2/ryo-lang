@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a blank may stand between the slash and the name of an end tag"
+rules = ["G-element", "R-2.10-T1-2", "R-2.1-4"]
+issues = ["SFI-109"]
+
+[expect]
+tests = "pass"

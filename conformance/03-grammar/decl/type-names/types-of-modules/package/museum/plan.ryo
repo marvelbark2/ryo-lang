@@ -1,0 +1,1 @@
+pub type Plan { rooms: [museum.wings.Room] }

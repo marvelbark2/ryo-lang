@@ -19,10 +19,9 @@
 - While a cleanup runs, the failure is in `r29`. If a deferred call fails too,
   a handler inside the first (`h1`, `h3`, `h5`, `h7`) joins the two. The first
   goes on and the second is logged (§9.6(5)).
-- If a deferred expression fails on a normal exit, its failure propagates, and
-  the registrations that are left still run: `s21` fails to `h4`, `s12` to
-  `h0`, `s13` to the caller. That the rest runs in this case is an interim
-  reading.
+- If a deferred expression fails on a normal exit, the exit goes on with its
+  failure, and what is still registered runs (§9.6(1), §9.6(5)): `s21` fails
+  to `h4`, `s12` to `h0`, `s13` to the caller.
 - Each handler keeps the registers that its code reads. What a site holds
   beside them is released on the way: `r15` at `s21`, or `r19` at `s15`.
 
@@ -184,7 +183,7 @@ b29:
   s16  signal_check hold
   s17  r10 = int_sub r9, r7
        r9 = copy r10
-  s18  r11 = list_get r5, r9
+  s18  r11 = list_get r5, r9, proved=false
   s19  r12 = as_type r11, t16                             ; deferred.close
        r13 = field_get r12, .0
        r14 = field_get r12, .1
@@ -201,7 +200,7 @@ b31:
   s24  signal_check hold
   s25  r10 = int_sub r9, r7
        r9 = copy r10
-  s26  r11 = list_get r5, r9
+  s26  r11 = list_get r5, r9, proved=false
   s27  r12 = as_type r11, t16                             ; deferred.close
        r13 = field_get r12, .0
        r14 = field_get r12, .1
@@ -370,7 +369,7 @@ f1 b24  r8 = lt r6, r9                                r8 = true
 f1 b29  signal_check hold
         r10 = int_sub r9, r7                          r10 = 1
         r9 = copy r10                                 r9 = 1
-        r11 = list_get r5, r9                         r11 = deferred.close(label: "a!", part: 2)
+        r11 = list_get r5, r9, proved=false           r11 = deferred.close(label: "a!", part: 2)
         r12 = as_type r11, t16                        r12 = deferred.close(label: "a!", part: 2)
         r13 = field_get r12, .0                       r13 = "a!"
         r14 = field_get r12, .1                       r14 = 2
@@ -386,7 +385,7 @@ f1 b24  r8 = lt r6, r9                                r8 = true
 f1 b29  signal_check hold
         r10 = int_sub r9, r7                          r10 = 0
         r9 = copy r10                                 r9 = 0
-        r11 = list_get r5, r9                         r11 = deferred.close(label: "a!", part: 1)
+        r11 = list_get r5, r9, proved=false           r11 = deferred.close(label: "a!", part: 1)
         r12 = as_type r11, t16                        r12 = deferred.close(label: "a!", part: 1)
         r13 = field_get r12, .0                       r13 = "a!"
         r14 = field_get r12, .1                       r14 = 1

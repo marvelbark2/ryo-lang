@@ -1,0 +1,7 @@
+# The mistake is at 8:15: the line end after the supposed pattern, where its arrow is missing.
+kind = "reject"
+title = "in the arms of a catch a call that starts with a dot on the next line is read as a pattern"
+rules = ["R-2.9-3", "G-handler", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

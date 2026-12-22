@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the verb and the path may stand on the line below the equals sign"
+rules = ["G-client_fn", "R-2.9-2"]

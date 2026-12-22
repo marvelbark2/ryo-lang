@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs find a duration as a count of microseconds"
+rules = ["R-17.8-T1-9", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "wait", rows = [{ length = "1500000" }, { length = "-3600000000" }, { length = "2592000000000" }, { length = "1" }] }

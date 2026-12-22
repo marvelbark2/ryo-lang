@@ -1,0 +1,3 @@
+client maps with { base: "https://maps.example" } {
+  fn first<T>(xs: [str]) -> int = get "/first"
+}

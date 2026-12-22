@@ -1,0 +1,9 @@
+test "three lines after the names" {
+  let ys = [1, 2].map { x =>
+    let ten = x * 10
+    ten + 1
+  }
+  let zs = [3].map { x => let y = x + 1; y * 2 }
+  expect_eq(ys, [11, 21])
+  expect_eq(zs, [8])
+}

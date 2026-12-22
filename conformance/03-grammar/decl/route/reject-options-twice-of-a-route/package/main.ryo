@@ -1,0 +1,1 @@
+get "/hours" with { public: true } with { timeout: 2s } { "nine to five" }

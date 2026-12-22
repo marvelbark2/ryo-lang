@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the parenthesis.
+kind = "reject"
+title = "a client has no parameters"
+rules = ["G-client_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

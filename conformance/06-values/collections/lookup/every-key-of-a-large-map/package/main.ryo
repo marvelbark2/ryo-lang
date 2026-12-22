@@ -1,0 +1,19 @@
+// The multiples of three below 3027, in a scattered order: 1009 is a prime.
+fn thirds() -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<1009 {
+    let k = i * 611 % 1009
+    m[k * 3] = k
+  }
+  m
+}
+
+test "a thousand keys" {
+  let m = thirds()
+  expect_eq(m.len(), 1009)
+  for k in 0..<1009 {
+    expect_eq(m[k * 3], k)
+    expect_eq(m[k * 3 + 1], null)
+    expect_eq(m[k * 3 - 1], null)
+  }
+}

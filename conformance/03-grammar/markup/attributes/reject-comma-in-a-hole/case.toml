@@ -1,0 +1,7 @@
+# The mistake is at 1:58: the comma.
+kind = "reject"
+title = "the hole of an attribute holds one value"
+rules = ["G-attribute", "G-hole", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

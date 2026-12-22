@@ -1,0 +1,9 @@
+fn size(n: int) -> str {
+  if n < 3 { "small" } else
+  if n < 6 { "medium" } else
+  { "large" }
+}
+
+test "three sizes" {
+  expect_eq([size(1), size(4), size(9)], ["small", "medium", "large"])
+}

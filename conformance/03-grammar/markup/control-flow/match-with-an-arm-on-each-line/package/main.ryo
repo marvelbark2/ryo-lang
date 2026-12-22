@@ -1,0 +1,15 @@
+enum Stage { waiting, baking, done(at: int) }
+
+fn Status(stage: Stage) -> html {
+  <p>{match stage {
+    .waiting  => <i>Waiting</i>
+    .baking   => <b>In the oven</b>
+    .done(at) => <>Ready at {at}</>
+  }}</p>
+}
+
+test "three arms" {
+  expect_eq(render(<Status stage={.waiting} />), "<p><i>Waiting</i></p>")
+  expect_eq(render(<Status stage={.baking} />), "<p><b>In the oven</b></p>")
+  expect_eq(render(<Status stage={.done(at: 7)} />), "<p>Ready at 7</p>")
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the names that scripts in the browser give to events are names of attributes"
+rules = ["G-ATTR_NAME", "G-attribute"]
+
+[expect]
+tests = "pass"

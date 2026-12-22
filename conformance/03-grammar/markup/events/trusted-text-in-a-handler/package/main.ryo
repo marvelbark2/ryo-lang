@@ -1,0 +1,5 @@
+fn Pick(id: int) -> html { <button onclick={raw("pick({id})")}>Pick</button> }
+
+test "the number is in the text" {
+  expect_eq(render(<Pick id={4} />), '<button onclick="pick(4)">Pick</button>')
+}

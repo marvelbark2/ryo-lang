@@ -72,7 +72,7 @@ pub enum SignalKind {
     Retry,
 }
 
-/// The kinds of fault (§9.2).
+/// The kinds of fault (§9.3(2)).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum FaultKind {
     /// `overflow`.
@@ -177,7 +177,7 @@ impl TypeArg {
         }
     }
 
-    /// The nullable form of type argument `index`.
+    /// Type argument `index`, with `null` beside its values.
     pub const fn nullable(index: u8) -> TypeArg {
         TypeArg {
             index,
@@ -310,7 +310,8 @@ pub enum ResultShape {
     Arg(TypeArg),
     /// The updated receiver alone.
     Receiver,
-    /// The updated receiver and a value. Such a native never waits.
+    /// The receiver as it is now, and one more value. Such a native never
+    /// waits.
     ReceiverAnd(ValueOf),
 }
 

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comma separates the columns of a table"
+rules = ["G-table_decl", "G-isep"]
+needs = ["database"]

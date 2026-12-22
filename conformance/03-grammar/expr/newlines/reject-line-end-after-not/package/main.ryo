@@ -1,0 +1,5 @@
+fn turned(ready: bool) -> bool {
+  let off = !
+    ready
+  off
+}

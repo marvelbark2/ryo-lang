@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a hole may hold a lambda, whose body reaches to the end of the hole"
+rules = ["G-hole", "G-attribute", "G-lambda", "R-3.9-1h"]
+
+[expect]
+tests = "pass"

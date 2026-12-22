@@ -1,0 +1,4 @@
+fn Greeting() -> html {
+  <p title="Hello { // the name comes later
+  }!">Hello</p>
+}

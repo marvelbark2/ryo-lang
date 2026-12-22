@@ -1,0 +1,7 @@
+# The mistake is at 2:9: the name of the sequence.
+kind = "reject"
+title = "the word in stands between the names and the sequence"
+rules = ["G-for_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

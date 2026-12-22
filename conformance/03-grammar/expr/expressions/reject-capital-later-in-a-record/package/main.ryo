@@ -1,0 +1,4 @@
+fn size() -> int {
+  let r = { a: 1, Name: 2 }
+  r.a
+}

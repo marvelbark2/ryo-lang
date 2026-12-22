@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter may have a default after its type"
+rules = ["G-param"]

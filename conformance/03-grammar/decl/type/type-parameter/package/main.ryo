@@ -1,0 +1,3 @@
+type Tray<T> { items: [T], label: str }
+
+fn labels(trays: [Tray<int>]) -> [str] { trays.map(t => t.label) }

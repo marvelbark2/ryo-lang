@@ -1,0 +1,10 @@
+# A negative lower end is outside the list, whatever the upper end is.
+kind = "accept"
+title = "a sub-list that would begin below zero is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"up to an element" = { fault = "index" }
+"both ends below zero" = { fault = "index" }
+"up to the length" = { fault = "index" }
+"empty" = { fault = "index" }

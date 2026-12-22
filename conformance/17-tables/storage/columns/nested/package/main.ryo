@@ -1,0 +1,25 @@
+enum Route { letter, parcel(weight: decimal) }
+
+type Size { width: int }
+
+table Sample {
+  extra: json
+  route: Route
+  area: Size
+  words: [str]
+  few: [int](..3)?
+  counts: map<str, int>
+  grid: [[Size]]
+}
+
+fn type_of(column: str) -> str? {
+  sql"
+    select format_type(a.atttypid, a.atttypmod)
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "seven columns" {
+  for column in ["extra", "route", "area", "words", "few", "counts", "grid"] { expect_eq(type_of(column), "jsonb") }
+}

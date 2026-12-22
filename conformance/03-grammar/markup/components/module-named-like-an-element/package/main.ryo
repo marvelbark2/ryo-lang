@@ -1,0 +1,4 @@
+test "nav is an element and a module" {
+  let menu = <nav><nav.Item label="Home" /></nav>
+  expect_eq(render(menu), "<nav><a>Home</a></nav>")
+}

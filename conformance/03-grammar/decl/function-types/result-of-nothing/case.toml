@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function type may yield nothing"
+rules = ["G-fn_type", "G-builtin"]

@@ -26,7 +26,7 @@ use super::inst::Inst;
 use super::operand::{FieldInit, Operand, Step, TextPart};
 use super::reg::{Hold, RegDecl, RegType, Use};
 use super::table::{Access, Gives, OperandInfo, TypeRule};
-use super::ty::{FieldDecl, Kind, Repr, Ret, TyRef, TypeTable};
+use super::ty::{FieldDecl, Kind, OpaqueClass, Repr, Ret, TyRef, TypeTable};
 use super::wire::List;
 
 /// What code refers to: the image that it is part of, finished or being
@@ -333,12 +333,20 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
             }
             Operand::Path(path) => {
                 let root = match self.info.rule {
-                    TypeRule::PathIn(root) | TypeRule::PathToOptional(root) => root,
+                    TypeRule::PathIn(root)
+                    | TypeRule::PathToOptional(root)
+                    | TypeRule::PathToHeld(root) => root,
                     _ => return Err(self.broken()),
                 };
                 let end = self.walk(self.named_reg(root)?, path)?;
-                if let TypeRule::PathToOptional(_) = self.info.rule {
-                    self.ensure(end.field.is_some_and(|f| f.optional))?;
+                match self.info.rule {
+                    TypeRule::PathToOptional(_) => {
+                        self.ensure(end.field.is_some_and(|f| f.optional))?;
+                    }
+                    TypeRule::PathToHeld(_) => {
+                        self.ensure(!matches!(path.iter().last(), Some(Step::Key(_))))?;
+                    }
+                    _ => {}
                 }
             }
             Operand::Branches(bs) => {
@@ -444,7 +452,7 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
             },
             TypeRule::Parsed => {
                 let t = self.value(r)?;
-                self.ensure(t.nullable && self.has_text(t.ty))
+                self.ensure(t.nullable && self.is_read(t.ty))
             }
             TypeRule::Joined => self.ensure(matches!(
                 self.kind(r)?,
@@ -486,13 +494,19 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                     | Kind::Case { .. }
                     | Kind::Error { .. }
             )),
-            TypeRule::PlaceAt { root, path } => match self.named(path)? {
-                Operand::Path(p) => {
-                    let end = self.walk(self.named_reg(root)?, p)?;
-                    self.flows(r, end.ty)
-                }
-                _ => Err(self.broken()),
-            },
+            TypeRule::PlaceAt { root, path } | TypeRule::PlaceRead { root, path } => {
+                let Operand::Path(p) = self.named(path)? else {
+                    return Err(self.broken());
+                };
+                let end = self.walk(self.named_reg(root)?, p)?;
+                self.flows(
+                    r,
+                    match (self.info.rule, end.field) {
+                        (TypeRule::PlaceRead { .. }, Some(f)) => f.read(),
+                        _ => end.ty,
+                    },
+                )
+            }
             TypeRule::Enum => self.ensure(matches!(
                 self.kind(r)?,
                 Kind::PlainEnum { .. } | Kind::Enum { .. }
@@ -541,6 +555,7 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
             | TypeRule::OptionalFieldIn(_)
             | TypeRule::PathIn(_)
             | TypeRule::PathToOptional(_)
+            | TypeRule::PathToHeld(_)
             | TypeRule::MemberOf(_)
             | TypeRule::ParamsOf(_)
             | TypeRule::ResultsOf(_)
@@ -656,20 +671,40 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                     expected += 1;
                     let Some(u) = args.next() else { continue };
                     self.argument(u, p.pass, ty)?;
-                    if let ValueOf::Slot(SlotType::Open { nullable }) = p.ty {
-                        let t = self.value(u.reg)?;
-                        let repr = self.types().repr(t.ty).ok_or(Broken::Missing)?;
-                        self.ensure(t.nullable == nullable && repr == Repr::Ref)?;
+                    let given = self.value(u.reg)?;
+                    if let ValueOf::Slot(open @ SlotType::Open { .. }) = p.ty {
+                        self.ensure(self.is_open(open, given))?;
                     }
-                    if p.form == ParamForm::Receiver {
-                        let r = t.result.ok_or(self.broken())?;
-                        self.ensure(self.types().same_type(r, self.value(u.reg)?.ty))?;
-                    }
+                    let kind = self.kind_of(given.ty)?;
+                    self.ensure(match p.form {
+                        ParamForm::Receiver => {
+                            let r = t.result.ok_or(self.broken())?;
+                            self.types().same_type(r, given.ty)
+                        }
+                        ParamForm::Block => {
+                            matches!(kind, Kind::Function { .. } | Kind::Closure { .. })
+                        }
+                        ParamForm::Job => matches!(kind, Kind::Str),
+                        ParamForm::JobArgs | ParamForm::Contexts => {
+                            matches!(kind, Kind::Record { .. })
+                        }
+                        // The object of a choice says which member it is of,
+                        // and the declaration does not name them.
+                        ParamForm::Ordinary | ParamForm::Choice | ParamForm::TypeArg => true,
+                    })?;
                 }
                 count(expected, us.len())
             }
             _ => Err(self.broken()),
         }
+    }
+
+    /// Whether a value of this type is in a slot whose type the declaration
+    /// leaves open: such a slot is a reference, and says whether it can be
+    /// `null`.
+    fn is_open(&self, slot: SlotType, t: TyRef) -> bool {
+        matches!(slot, SlotType::Open { nullable } if nullable == t.nullable)
+            && self.types().repr(t.ty) == Some(Repr::Ref)
     }
 
     /// An argument for a parameter that is passed so and has this type, if
@@ -702,14 +737,23 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                     None => true,
                     Some(n) => n <= 18 && matches!(self.kind_of(t.ty)?, Kind::Decimal),
                 };
-                self.ensure(!t.nullable && places && self.has_text(t.ty))
+                let opaque = matches!(
+                    self.kind_of(t.ty)?,
+                    Kind::Opaque {
+                        class: OpaqueClass::Data {
+                            encodable: true,
+                            constant_time: false,
+                        },
+                    }
+                );
+                self.ensure(!t.nullable && places && (opaque || self.is_read(t.ty)))
             }
         }
     }
 
-    /// Whether a type has a text form that code writes and reads: a scalar,
-    /// `str` or an `id`.
-    fn has_text(&self, t: TypeId) -> bool {
+    /// Whether `parse` reads values of a type: of a scalar one, of `str` or
+    /// of an `id`. An opaque type is read by a function of its owner.
+    fn is_read(&self, t: TypeId) -> bool {
         matches!(self.types().repr(t), Some(Repr::Scalar(_)))
             || matches!(self.types().kind(t), Some(Kind::Str | Kind::Id { .. }))
     }
@@ -825,8 +869,10 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                     ResultShape::Value(SlotType::Fixed(u)) => {
                         same(t.result, u) && t.value.is_none()
                     }
-                    ResultShape::Value(SlotType::Open { .. }) => {
-                        t.result.is_some() && t.value.is_none()
+                    ResultShape::Value(open @ SlotType::Open { nullable }) => {
+                        t.value.is_none()
+                            && t.result
+                                .is_some_and(|ty| self.is_open(open, TyRef { ty, nullable }))
                     }
                     ResultShape::Arg(a) => {
                         t.value.is_none()
@@ -844,8 +890,8 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                                 (ValueOf::Slot(SlotType::Fixed(u)), Some(v)) => {
                                     same_ret(v, Ret::Value(u))
                                 }
-                                (ValueOf::Slot(SlotType::Open { nullable }), Some(v)) => {
-                                    v.value().is_some_and(|v| v.nullable == nullable)
+                                (ValueOf::Slot(open @ SlotType::Open { .. }), Some(v)) => {
+                                    v.value().is_some_and(|v| self.is_open(open, v))
                                 }
                                 (ValueOf::Arg(a), Some(v)) => {
                                     a.resolve(t.type_args).is_some_and(|a| same_ret(v, a))
@@ -940,7 +986,7 @@ impl<'x, 'a, E: Env + ?Sized> Check<'_, 'x, 'a, E> {
                         field: Some(f),
                     }
                 }
-                (Step::Index(r), Kind::List { elem }) => {
+                (Step::Index { at: r, .. }, Kind::List { elem }) => {
                     self.ensure(self.value(r)? == TyRef::of(TypeId::INT))?;
                     Place {
                         ty: *elem,

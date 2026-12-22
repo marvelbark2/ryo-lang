@@ -1,0 +1,7 @@
+# The mistake is at 3:3: the closing brace.
+kind = "reject"
+title = "a block does not end inside an open parenthesis"
+rules = ["G-block", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

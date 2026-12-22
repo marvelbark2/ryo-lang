@@ -1,0 +1,791 @@
+package leftovers edition 1
+module `` main.ryo
+entry [coll]len <T>(xs: [[coll]len.T]) -> int native
+entry [coll]map <T, U>(xs: [[coll]map.T], f: ([coll]map.T) -> [coll]map.U) -> [[coll]map.U] native
+entry [text]len (s: str) -> int native
+entry [text]trim (s: str) -> str native
+def Error Opaque
+opaque Data encodable { status: int, name: str, message: str }
+part Field(None) status written int
+part Field(None) name written str
+part Field(None) message written str
+def Fault Opaque
+opaque Handle { name: str, message: str }
+part Field(None) name written str
+part Field(None) message written str
+def FieldError Type
+record { field: str, code: str, message: str }
+part Field(None) field written str
+part Field(None) code written str
+part Field(None) message written str
+def BadRequest Error
+error 400 { message: str = BadRequest.message }
+part Field(None) message written str
+part Status
+def Unauthorized Error
+error 401 { login: Path? = Unauthorized.login }
+part Field(None) login written Path?
+part Status
+def Forbidden Error
+error 403 { message: str = Forbidden.message }
+part Field(None) message written str
+part Status
+def NotFound Error
+error 404 { what: str = NotFound.what }
+part Field(None) what written str
+part Status
+def Conflict Error
+error 409 { field: str? = Conflict.field, message: str = Conflict.message }
+part Field(None) field written str?
+part Field(None) message written str
+part Status
+def UnsupportedMediaType Error
+error 415 { media: str = UnsupportedMediaType.media }
+part Field(None) media written str
+part Status
+def Invalid Error
+error 422 { errors: [FieldError] }
+part Field(None) errors written [FieldError]
+part Status
+def Upstream Error
+error 502 { service: str, upstream_status: int? = Upstream.upstream_status, message: str = Upstream.message }
+part Field(None) service written str
+part Field(None) upstream_status written int?
+part Field(None) message written str
+part Status
+def Unavailable Error
+error 503 { retry_after: duration? = Unavailable.retry_after }
+part Field(None) retry_after written duration?
+part Status
+def Overflow Error
+error 503 { what: str = Overflow.what }
+part Field(None) what written str
+part Status
+def Timeout Error
+error 504 { what: str = Timeout.what }
+part Field(None) what written str
+part Status
+def SameSite Enum
+case strict {}
+case lax {}
+case none {}
+part Case strict
+part Case lax
+part Case none
+def Page Type<T>
+record { items: [Page.T], next: str? }
+part TypeParam T
+part Field(None) items written [Page.T]
+part Field(None) next written str?
+def Sort Enum
+case asc {}
+case desc {}
+part Case asc
+part Case desc
+def Isolation Enum
+case serializable {}
+case repeatable_read {}
+case read_committed {}
+part Case serializable
+part Case repeatable_read
+part Case read_committed
+def Engine Enum
+case postgres {}
+part Case postgres
+def ShResult Type
+record { status: int, out: bytes, err: bytes }
+part Field(None) status written int
+part Field(None) out written bytes
+part Field(None) err written bytes
+def Path Opaque
+opaque Data encodable
+def Auth Opaque
+opaque Handle
+def Url Opaque
+opaque Data encodable
+def Cron Opaque
+opaque Handle
+def Form Opaque<T>
+opaque Data encodable
+part TypeParam T
+def Password Opaque
+opaque Data
+def Sessions Opaque<U>
+opaque Handle
+part TypeParam U
+def Rate Opaque
+opaque Handle
+def Request Opaque
+opaque Handle
+def Cors Opaque
+opaque Handle
+def Response Opaque
+opaque Handle
+def CachePolicy Opaque
+opaque Handle
+def LinkToken Opaque
+opaque Handle
+def Sh Opaque
+opaque Handle
+def Socket Opaque<In, Out>
+opaque Handle
+part TypeParam In
+part TypeParam Out
+def Sql Opaque
+opaque Handle
+def Database Opaque
+opaque Handle
+def Topic Opaque<T, K>
+opaque Handle
+part TypeParam T
+part TypeParam K
+def Broadcast Opaque<T>
+opaque Handle
+part TypeParam T
+def Upload Opaque
+opaque Handle
+def std.mail.Letter Type
+record { to: [str], copies: [str], hidden: [str], answers: str?, subject: str, body: json }
+part Field(None) to written [str]
+part Field(None) copies written [str]
+part Field(None) hidden written [str]
+part Field(None) answers written str?
+part Field(None) subject written str
+part Field(None) body written json
+def std.mail.queue Function<B: encodable>(to: str, subject: str, body: std.mail.queue.B, cc: [str] = std.mail.queue.param3, bcc: [str] = std.mail.queue.param4, reply_to: str? = std.mail.queue.param5) -> not inferred
+def TestResponse Opaque
+opaque Handle
+def Sink Opaque<T>
+opaque Handle
+part TypeParam T
+def Regex Opaque
+opaque Handle
+def Atom Opaque<T>
+opaque Handle
+part TypeParam T
+def leftovers.use nowhere Module Use <error>
+def leftovers.use log Module Use library std.log [<error>]
+def leftovers.Chain Module Type<T> recursive
+record { item: leftovers.Chain.T, next: leftovers.Chain<leftovers.Chain.T>? }
+part TypeParam T
+part Field(None) item written leftovers.Chain.T
+part Field(None) next written leftovers.Chain<leftovers.Chain.T>?
+def leftovers.Tree Module Type recursive
+alias { name: str, below: [leftovers.Tree] }
+part Alias written { name: str, below: [leftovers.Tree] }
+def leftovers.Maybe Module Enum<T>
+case some { value: leftovers.Maybe.T }
+case none {}
+part TypeParam T
+part Case some
+part Field(Some(0)) value written leftovers.Maybe.T
+part Case none
+def leftovers.Edges Module Type
+record { small: int(..0), big: decimal(1.5..), soon: duration(..<300000000us), word: str(2..<9), few: [int](1..), price: decimal(scale: 3), gone: <error>, when: secret?, odd: map<decimal, bool> }
+part Field(None) small written int(..0)
+part Field(None) big written decimal(1.5..)
+part Field(None) soon written duration(..<300000000us)
+part Field(None) word written str(2..<9)
+part Field(None) few written [int](1..)
+part Field(None) price written decimal(scale: 3)
+part Field(None) gone written <error>
+part Field(None) when written secret?
+part Field(None) odd written map<decimal, bool>
+def leftovers.Thing Module Table
+table key generated
+column name: str
+column inside: id<leftovers.Thing>? to one leftovers.Thing
+relation holds to many leftovers.Thing via inside
+part Column name written str
+part Column inside written leftovers.Thing?
+part ToMany holds written [leftovers.Thing]
+def leftovers.Word Module Table
+table key text
+column text: str
+part Column text written str
+def leftovers.keep Module Function(text: str) -> leftovers.Word
+def leftovers.hold Module Function(name: str) -> leftovers.Thing
+def leftovers.front Module Function() -> str
+def leftovers.get / Module Route Get "/" () with leftovers.get /.public => leftovers.front
+def leftovers.get /lost Module Route Get "/lost" () with leftovers.get /lost.public => <error>
+def leftovers.broken Module Let : <error> order 0
+def leftovers.guess Module Function(a: <error>, b: leftovers.Chain<int>) -> int
+def leftovers.same Module Function<T>(x: leftovers.same.T) -> not inferred
+def leftovers.twice Module Function() -> bool
+def leftovers.shape Module Function(word: str, loud: bool) -> str
+def leftovers.front_of Module Function(word: str) -> str
+def leftovers.size_of Module Function<T>(q: query<leftovers.size_of.T>) -> int
+def leftovers.unwrap Module Function(x: leftovers.Maybe<leftovers.Tree>, y: leftovers.Tree) -> str?
+def leftovers.as_long Module Function(xs: [int(1..9)](1..5)) -> [int](1..5)
+def leftovers.shorter Module Function(xs: [int(1..9)](1..5)) -> [int](1..3)
+
+body Function leftovers.keep (text#0: str): leftovers.Word
+slot errors: Conflict, Invalid
+slot effects: db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written: leftovers.Word
+slot runs_sql: false
+slot can_wait: true
+local text#0: str parameter 0
+use leftovers.Word Read
+0 Block 0 value : leftovers.Word
+1 Operation table leftovers.Word .insert (at 0) : leftovers.Word
+2 Record [text] : { text: str }
+3 Local text#0 : str
+
+body Function leftovers.hold (name#0: str): leftovers.Thing
+slot errors: Invalid
+slot effects: db.write, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written: leftovers.Thing
+slot runs_sql: false
+slot can_wait: true
+local name#0: str parameter 0
+use leftovers.Thing Read
+0 Block 0 value : leftovers.Thing
+1 Operation table leftovers.Thing .insert (at 0) : leftovers.Thing
+2 Record [name] : { name: str }
+3 Local name#0 : str
+
+body Function leftovers.front (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Block 0 value : str
+1 Literal Str `"here"` = "here" : str
+
+body Route leftovers.get / (): Response
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use leftovers.front Called
+0 ResultConversion Data effects none can_wait false : Response
+1 Call Plain function leftovers.front () : str
+
+body Route leftovers.get /lost (): Response
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Error 0 : <error>
+
+body Let leftovers.broken (): <error>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Error 2 : <error>
+1 Error 0 : <error>
+1 Literal Int `1` = 1 : int
+
+body Function leftovers.guess (a#0: <error>, b#1: leftovers.Chain<int>): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local a#0: <error> parameter 0
+local b#1: leftovers.Chain<int> parameter 1
+local c#2: <error> let
+local d#3: leftovers.Chain<int> var
+0 Block 4 value : int
+1 Let
+2 Pattern Bind c#2 : <error>
+2 Error 2 : <error>
+3 Error 1 : <error>
+4 Local a#0 : <error>
+3 Error 2 : <error>
+4 Error 0 : <error>
+4 Field item : int
+5 Local b#1 : leftovers.Chain<int>
+1 Var d#3: leftovers.Chain<int>
+2 Local b#1 : leftovers.Chain<int>
+1 Assign [d#3: leftovers.Chain<int> <error>: <error>]
+2 Literal Int `2` = 2 : int
+1 Assign [<error>: <error>]
+2 Literal Int `3` = 3 : int
+1 Match [pattern => value, pattern => value] : int
+2 Local a#0 : <error>
+2 Pattern Error 0 : <error>
+2 Literal Int `1` = 1 : int
+2 Pattern _ : <error>
+2 Literal Int `2` = 2 : int
+
+body Function leftovers.same<int> (x#0: int): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local x#0: int parameter 0
+0 Block 0 value : int
+1 Local x#0 : int
+
+body Function leftovers.same<str> (x#0: str): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local x#0: str parameter 0
+0 Block 0 value : str
+1 Local x#0 : str
+
+body Function leftovers.twice (): bool
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: leftovers.Thing
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local one#0: int let
+local word#1: str let
+local all#2: query<leftovers.Thing> let
+local clean#3: [str] let
+use leftovers.same Called
+use leftovers.same Called
+use leftovers.Thing Read
+use [coll]map Called
+use [text]trim Passed
+use leftovers.size_of Called
+use [coll]len Called
+use [text]len Called
+0 Block 4 value : bool
+1 Let
+2 Pattern Bind one#0 : int
+2 Call Plain function leftovers.same<int> (0) : int
+3 Literal Int `1` = 1 : int
+1 Let
+2 Pattern Bind word#1 : str
+2 Call Plain function leftovers.same<str> (0) : str
+3 Literal Str `"a"` = "a" : str
+1 Let
+2 Pattern Bind all#2 : query<leftovers.Thing>
+2 Name table leftovers.Thing : query<leftovers.Thing>
+1 Let
+2 Pattern Bind clean#3 : [str]
+2 Call Dot library [coll]map<str, str> (0, 1) : [str]
+3 List 1 : [str]
+4 Literal Str `" a "` = " a " : str
+3 Name library [text]trim : (str) -> str
+1 Logic And : bool
+2 Binary Eq : bool
+3 Call Plain function leftovers.size_of<leftovers.Thing> (0) : int
+4 Local all#2 : query<leftovers.Thing>
+3 Local one#0 : int
+2 Binary Eq : bool
+3 Call Dot library [coll]len<str> (0) : int
+4 Local clean#3 : [str]
+3 Call Dot library [text]len (0) : int
+4 Local word#1 : str
+
+body Function leftovers.shape (word#0: str, loud#1: bool): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local word#0: str parameter 0
+local loud#1: bool parameter 1
+local change#2: (str) -> str let
+use [text]trim Passed
+use leftovers.front_of Passed
+0 Block 1 value : str
+1 Let
+2 Pattern Bind change#2 : (str) -> str
+2 If else : (str) -> str
+3 Local loud#1 : bool
+3 Block 0 value : (str) -> str
+4 Name library [text]trim : (str) -> str
+3 Block 0 value : (str) -> str
+4 Name function leftovers.front_of : (str) -> str
+1 Call Plain value (at 0) : str
+2 Local change#2 : (str) -> str
+2 Local word#0 : str
+
+body Function leftovers.front_of (word#0: str): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local word#0: str parameter 0
+0 Block 0 value : str
+1 Local word#0 : str
+
+body Function leftovers.size_of<leftovers.Thing> (q#0: query<leftovers.Thing>): int
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local q#0: query<leftovers.Thing> parameter 0
+0 Block 0 value : int
+1 Operation value .count () : int
+2 Local q#0 : query<leftovers.Thing>
+
+body Function leftovers.unwrap (x#0: leftovers.Maybe<leftovers.Tree>, y#1: leftovers.Tree): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local x#0: leftovers.Maybe<leftovers.Tree> parameter 0
+local y#1: leftovers.Tree parameter 1
+local known#2: str let
+local value#3: leftovers.Tree pattern
+0 Block 1 value : str?
+1 Let
+2 Pattern Record [name] : leftovers.Tree
+3 Pattern Bind known#2 : str
+2 Local y#1 : leftovers.Tree
+1 Match [pattern => value, pattern => value] : str?
+2 Local x#0 : leftovers.Maybe<leftovers.Tree>
+2 Pattern Case 0 [value] : leftovers.Maybe<leftovers.Tree>
+3 Pattern Bind value#3 : leftovers.Tree
+2 Convert 3 nullable : str?
+3 Field name : str
+4 Local value#3 : leftovers.Tree
+2 Pattern Case 1 [] : leftovers.Maybe<leftovers.Tree>
+2 If else : str?
+3 Binary Eq : bool
+4 Local known#2 : str
+4 Literal Str `""` = "" : str
+3 Block 0 value : str?
+4 Convert 3 nullable : str?
+5 Literal Null `null` = null : <null>
+3 Block 0 value : str?
+4 Convert 3 nullable : str?
+5 Local known#2 : str
+
+body Function leftovers.as_long (xs#0: [int(1..9)](1..5)): [int](1..5)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local xs#0: [int(1..9)](1..5) parameter 0
+0 Block 0 value : [int](1..5)
+1 Convert 6 unrefine : [int](1..5)
+2 Local xs#0 : [int(1..9)](1..5)
+
+body Function leftovers.shorter (xs#0: [int(1..9)](1..5)): [int](1..3)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local xs#0: [int(1..9)](1..5) parameter 0
+0 Block 0 value : [int](1..3)
+1 Convert 7 refine checked : [int](1..3)
+2 Convert 6 unrefine : [int]
+3 Local xs#0 : [int(1..9)](1..5)
+
+body Default BadRequest.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unauthorized.login (): Path?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : Path?
+1 Literal Null `null` = null : <null>
+
+body Default Forbidden.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default NotFound.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Conflict.field (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default Conflict.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default UnsupportedMediaType.media (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Upstream.upstream_status (): int?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : int?
+1 Literal Null `null` = null : <null>
+
+body Default Upstream.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unavailable.retry_after (): duration?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : duration?
+1 Literal Null `null` = null : <null>
+
+body Default Overflow.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Timeout.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default std.mail.queue.param3 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param4 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param5 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Option leftovers.get /.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option leftovers.get /lost.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool

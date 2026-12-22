@@ -1,0 +1,1 @@
+type Stock { reserved: int(..99), label: str(..40) }

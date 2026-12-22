@@ -1,0 +1,6 @@
+type Size { width: int, height: int }
+type Window {
+  ...Size
+  panes: int
+}
+type Door { swing: str, ...Size, lock: bool }

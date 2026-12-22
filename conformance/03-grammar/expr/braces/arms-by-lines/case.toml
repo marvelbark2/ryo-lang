@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the arms after catch may stand on lines of their own"
+rules = ["R-3.9-1c", "G-handler"]
+
+[expect]
+tests = "pass"

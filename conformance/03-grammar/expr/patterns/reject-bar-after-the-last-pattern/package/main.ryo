@@ -1,0 +1,1 @@
+fn low(n: int) -> bool { match n { 1 | => true, _ => false } }

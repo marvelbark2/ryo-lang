@@ -1,0 +1,7 @@
+# A key is in the map whatever its value is, null included.
+kind = "accept"
+title = "in finds a key whose value is null"
+rules = ["R-6.10-T1-18", "R-7.6-5"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,26 @@
+let greatest = 9223372036854775807
+
+let least = -9223372036854775807 - 1
+
+test "three steps" {
+  var seen: [int] = []
+  for i in least..least + 2 { seen.push(i) }
+  expect_eq(seen, [least, least + 1, least + 2])
+}
+
+test "the first steps of the widest range" {
+  var seen: [int] = []
+  for i in least..greatest {
+    seen.push(i)
+    if seen.len() == 3 { break }
+  }
+  expect_eq(seen, [least, least + 1, least + 2])
+}
+
+test "an upper end that is the least" {
+  var n = 0
+  for i in least..<least { n += 1 }
+  expect_eq(n, 0)
+  for i in least..least { n += 1 }
+  expect_eq(n, 1)
+}

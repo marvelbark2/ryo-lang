@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a type may have no field"
+rules = ["G-type_decl", "G-record_body"]

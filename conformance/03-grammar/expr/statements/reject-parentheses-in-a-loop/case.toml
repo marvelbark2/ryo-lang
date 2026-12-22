@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the parenthesis.
+kind = "reject"
+title = "the two names of a loop stand without parentheses"
+rules = ["G-for_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

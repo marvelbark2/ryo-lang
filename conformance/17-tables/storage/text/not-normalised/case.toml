@@ -1,0 +1,9 @@
+# A letter with its accent, and the letter followed by the accent. The column
+# is unique, and takes both.
+kind = "accept"
+title = "two spellings of one accented letter stay two texts"
+rules = ["R-17.8-T1-5", "R-6.7-2", "R-6.7-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

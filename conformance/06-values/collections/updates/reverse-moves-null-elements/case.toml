@@ -1,0 +1,8 @@
+# A list of an odd and one of an even length; in the odd one the middle
+# stays.
+kind = "accept"
+title = "reversing a list of nullable elements takes the nulls along"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-1"]
+
+[expect]
+tests = "pass"

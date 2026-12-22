@@ -1,0 +1,8 @@
+# The mistake is at 3:3: the closing brace, where the value is missing.
+kind = "reject"
+title = "a comment does not fill a hole in text"
+rules = ["G-hole", "R-2.3-1", "G-program"]
+issues = ["SFI-246"]
+
+[expect]
+rejected_by = ["G-program"]

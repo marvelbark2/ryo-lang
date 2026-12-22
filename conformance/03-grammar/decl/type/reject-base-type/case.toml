@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the colon.
+kind = "reject"
+title = "a type has no base type"
+rules = ["G-type_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

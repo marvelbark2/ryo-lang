@@ -1,0 +1,5 @@
+fn size() -> int {
+  let q = { c: 1 }
+  let r = { a: 1, q.c }
+  r.a
+}

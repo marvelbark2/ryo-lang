@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a closing brace that touches the end of a hole is text"
+rules = ["R-2.10-T1-6", "R-2.10-T1-4"]
+
+[expect]
+tests = "pass"

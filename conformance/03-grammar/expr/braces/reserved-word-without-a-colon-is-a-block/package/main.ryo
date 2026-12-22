@@ -1,0 +1,8 @@
+fn pick(ready: bool) -> int {
+  let n = { if ready { 1 } else { 2 } }
+  n + 10
+}
+
+test "braces around an if" {
+  expect_eq([pick(true), pick(false)], [11, 12])
+}

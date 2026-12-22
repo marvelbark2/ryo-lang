@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the number where the block has to begin.
+kind = "reject"
+title = "the branch of an if needs braces"
+rules = ["R-3.9-1a", "G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

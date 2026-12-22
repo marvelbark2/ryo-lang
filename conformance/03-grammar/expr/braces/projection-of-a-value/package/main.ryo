@@ -1,0 +1,6 @@
+type Room { name: str, floor: int, beds: int }
+
+test "two of three fields" {
+  let r = Room(name: "blue", floor: 2, beds: 3)
+  expect_eq(r.{ name, beds }, { name: "blue", beds: 3 })
+}

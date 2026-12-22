@@ -1,0 +1,7 @@
+kind = "accept"
+title = "decimals inside a list keep all of their digits"
+rules = ["R-17.8-T1-12", "R-24.3-T1-3", "R-6.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

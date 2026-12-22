@@ -1,0 +1,17 @@
+fn shortened() -> [int?] {
+  var xs: [int?] = [1, null, 3, null, 5]
+  let last = xs.remove_at(4)
+  let fourth = xs.remove_at(3)
+  if last == 5 && fourth == null { xs } else { [] }
+}
+
+fn cut() -> [int?] {
+  let xs: [int?] = [null, 1, null, 3, null]
+  xs[1..3]
+}
+
+test "each other and a literal" {
+  expect(shortened() == cut())
+  expect_eq(shortened(), [1, null, 3])
+  expect_eq(cut(), [1, null, 3])
+}

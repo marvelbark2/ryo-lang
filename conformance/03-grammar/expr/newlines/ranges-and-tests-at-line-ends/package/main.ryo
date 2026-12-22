@@ -1,0 +1,12 @@
+test "ranges and tests over lines" {
+  let n = 3
+  let gap: int? = null
+  let a = n in
+    1 ..
+    3
+  let b = n in 1 ..<
+    3
+  let c = gap is
+    null
+  expect_eq([a, b, c], [true, false, true])
+}

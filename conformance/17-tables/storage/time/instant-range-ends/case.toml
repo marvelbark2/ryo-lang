@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the first and the last instant come back from their column"
+rules = ["R-17.8-T1-7", "R-6.8-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

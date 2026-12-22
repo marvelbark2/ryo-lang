@@ -1,0 +1,7 @@
+# The list is emptied from its end, asked once more, and grows from nothing.
+kind = "accept"
+title = "a list popped until it is empty can be used again"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+tests = "pass"

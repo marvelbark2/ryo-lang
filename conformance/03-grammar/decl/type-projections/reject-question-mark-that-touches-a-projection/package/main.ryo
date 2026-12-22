@@ -1,0 +1,3 @@
+type Band { name: str, town: str }
+type Song { title: str, band: Band }
+type Card = Song.{ title, band?.{ name } }

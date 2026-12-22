@@ -1,0 +1,15 @@
+# The text shows the order in which the entries are kept: 9 before 10, and
+# not as they were added.
+kind = "vectors"
+title = "the JSON of a map has its entries in the order of the keys"
+rules = ["R-24.3-T1-11", "R-5.3-2"]
+
+[[vector]]
+name = "a literal"
+call = "literal"
+returns = { json = '{"-1":"a","9":"b","10":"c"}' }
+
+[[vector]]
+name = "the same entries by assignment"
+call = "assigned"
+agrees_with = "literal"

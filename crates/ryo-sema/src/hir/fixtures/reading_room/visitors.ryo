@@ -1,0 +1,55 @@
+// Who is in the room. A reader holds the card to the box at the door, which
+// asks for the words that go with it; at a desk these can be changed.
+
+get "/door" with { public: true } { text("Hold your card to the box beside the door.") }
+
+type Knock { card: str(4..12), words: secret }
+
+let misses = atom({ count: 0, door: "front" })
+
+post "/door" (knock: Knock) with { public: true, transaction: false, rate_limit: rate(10, 1m) } {
+  let holder = sudo { Reader.find(Reader.id(knock.card)) }
+  require holder != null else NotFound("card")
+  let opens = holder.password.verify(knock.words)
+  misses.update(m => { ...m, count: if opens { 0 } else { m.count + 1 } })
+  require opens else Unauthorized()
+  visits.login(holder)
+  cookies.set("lamp", "on", same_site: .strict)
+  { name: holder.name, staff: holder.staff }
+}
+
+let visits = auth.sessions(Reader, ttl: 30d)
+
+pub context reader: Reader { me ?? throw Unauthorized(login: "/door") }
+
+pub context me: Reader? { visits.current() }
+
+group "/card" {
+  require me != null
+
+  delete "/visit" { visits.logout() }
+
+  post "/words" (change: Change) with { invalid: NewWords } {
+    require reader.password.verify(change.old) else invalid("These are not the words", "old")
+    let to = reader.email
+    reader.update({ password: Password.hash(change.new) })
+    after_response { mail.queue(to, "Your card", "Its words have changed.") }
+    redirect("/me/loans")
+  }
+
+  get "/words" { NewWords(Form.empty(Change)) }
+}
+
+type Change { old: secret, new: secret }
+
+fn NewWords(form: Form<Change>) -> html {
+  let hint = "four or more"
+  <Frame title="Your card">
+    <h2>Choose other words</h2>
+    <form id="words" action="/card/words" method="post">
+      <Field name="new" label="New words" form={form} type="password" placeholder={hint} />
+      <Field name="old" label="The words so far" form={form} type="password" />
+      <p>They count from your next visit. <button autofocus disabled={false}>Change them</button></p>
+    </form>
+  </Frame>
+}

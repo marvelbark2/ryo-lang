@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a type a closing angle bracket does not join with an equals sign"
+rules = ["R-3.9-6", "R-2.8-1", "G-let_stmt"]
+
+[expect]
+tests = "pass"

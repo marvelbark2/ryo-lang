@@ -1,0 +1,1 @@
+pub fn Item(label: str) -> html { <a>{label}</a> }

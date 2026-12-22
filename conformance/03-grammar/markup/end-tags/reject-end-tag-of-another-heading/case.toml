@@ -1,0 +1,7 @@
+# The mistake is at 1:48: the end tag.
+kind = "reject"
+title = "a heading ends with its own level"
+rules = ["G-element", "R-3.7-2"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

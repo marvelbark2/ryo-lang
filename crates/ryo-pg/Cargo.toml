@@ -10,11 +10,23 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# The contract (`api`, task T-PG-01) depends on nothing in the workspace and
-# on no third-party crate: its public types are std only. The connection
-# loop of T-PG-02 adds `postgres-protocol` here (decision of spike SP-2, in
-# the crate documentation).
+# No crate of the workspace, and none of these in the contract (`api`), whose
+# public types are std only. The rest is for the connections:
+# `postgres-protocol` encodes the frontend messages and runs SCRAM and MD5
+# (chosen by the spike SP-2, in the crate documentation); tokio has the
+# sockets and timers; rustls and tokio-rustls the TLS; smallvec keeps what a
+# short flight expects inline.
 [dependencies]
+bytes = { workspace = true }
+postgres-protocol = { workspace = true }
+rustls = { workspace = true }
+smallvec = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+
+# The effective user, for a URL that names none, and TCP keepalive.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["net"] }
 
 # The spike SP-2 and the contract's live tests (`tests/sp2/`) talk to a real
 # server: `tokio-postgres` for one side of the comparison and to parse the
@@ -24,3 +36,18 @@ bytes = { workspace = true }
 postgres-protocol = { workspace = true }
 tokio = { workspace = true }
 tokio-postgres = { workspace = true }
+# T-PG-02: the server side of SCRAM in the scripted server (base64, hmac,
+# sha2), its certificates (rcgen), socket directories (tempfile), an exact
+# model of `numeric` (num-bigint), generated values and the benches.
+base64 = { workspace = true }
+criterion = { workspace = true }
+hmac = { workspace = true }
+num-bigint = { workspace = true }
+proptest = { workspace = true }
+rcgen = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "codecs"
+harness = false

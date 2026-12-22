@@ -1,0 +1,13 @@
+fn first_above(m: map<str, int>, limit: int) -> str {
+  for name, n in m {
+    if n > limit { return name }
+  }
+  "none"
+}
+
+test "the least key with a greater value" {
+  let m = ["d": 9, "b": 1, "c": 7, "a": 3]
+  expect_eq(first_above(m, 2), "a")
+  expect_eq(first_above(m, 3), "c")
+  expect_eq(first_above(m, 9), "none")
+}

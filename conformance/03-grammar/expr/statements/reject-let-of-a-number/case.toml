@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the number.
+kind = "reject"
+title = "a number is no binding"
+rules = ["G-binding", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

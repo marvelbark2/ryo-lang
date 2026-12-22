@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the least and the greatest int come back from their column"
+rules = ["R-17.8-T1-2", "R-6.4-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

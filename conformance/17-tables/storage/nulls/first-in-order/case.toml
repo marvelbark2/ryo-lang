@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null stands before every value in ascending order and after them in descending"
+rules = ["R-18.2-2", "R-6.3-T1-13", "R-18.2-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

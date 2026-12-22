@@ -1,0 +1,2 @@
+fn call(f: (int) -> int) -> int { f(1) }
+fn two() -> int { call { x: int => x + 1 } }

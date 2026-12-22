@@ -1,0 +1,8 @@
+# A record is equal field by field, and a field that is a map or a list by
+# its content.
+kind = "accept"
+title = "records that hold equal maps and lists are equal"
+rules = ["R-6.3-T1-12", "R-6.3-T1-11", "R-6.3-T1-10"]
+
+[expect]
+tests = "pass"

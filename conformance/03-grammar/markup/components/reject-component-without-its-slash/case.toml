@@ -1,0 +1,7 @@
+# The mistake is at 3:23: the start tag, to which no end tag belongs.
+kind = "reject"
+title = "a component without content needs a slash or an end tag"
+rules = ["G-element", "R-3.7-1"]
+
+[expect]
+rejected_by = ["R-3.7-1"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:20: the dot.
+kind = "reject"
+title = "the short form of a record entry is one name"
+rules = ["G-rec_entry", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

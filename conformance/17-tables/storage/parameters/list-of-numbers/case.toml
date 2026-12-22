@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a list of ints or decimals reaches the database whole, also when it is empty"
+rules = ["R-18.4-T1-7", "R-6.10-T1-18", "R-17.8-T1-2", "R-17.8-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

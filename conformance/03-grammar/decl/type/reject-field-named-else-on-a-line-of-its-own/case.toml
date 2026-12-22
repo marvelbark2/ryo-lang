@@ -1,0 +1,8 @@
+# The mistake is at 3:3: the word else.
+kind = "reject"
+title = "without a comma before it a line that begins with else goes on with the field above"
+rules = ["G-field", "G-label", "R-2.9-3", "G-program"]
+issues = ["SFI-237"]
+
+[expect]
+rejected_by = ["G-program"]

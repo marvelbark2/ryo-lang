@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the component that hands data to a script is written like any other"
+rules = ["G-element", "G-hole"]

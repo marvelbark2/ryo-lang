@@ -1,0 +1,7 @@
+# The mistake is at 2:19: the hole.
+kind = "reject"
+title = "a comment does not fill the hole of a string"
+rules = ["R-2.10-3", "R-2.3-1", "R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

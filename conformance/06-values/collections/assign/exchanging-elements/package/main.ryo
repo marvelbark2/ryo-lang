@@ -1,0 +1,26 @@
+fn by_hand(numbers: [int]) -> [int] {
+  var xs = numbers
+  for i in 1..<xs.len() {
+    var j = i
+    while j > 0 && xs[j - 1] > xs[j] {
+      let kept = xs[j]
+      xs[j] = xs[j - 1]
+      xs[j - 1] = kept
+      j -= 1
+    }
+  }
+  xs
+}
+
+test "a hundred numbers, some twice" {
+  var xs: [int] = []
+  for i in 0..<100 { xs.push(i * 37 % 101 - 50) }
+  xs += [0, -50, 49]
+  let result = by_hand(xs)
+  expect_eq(result, xs.sorted())
+  expect_eq(result.len(), 103)
+}
+
+test "one number" {
+  expect_eq(by_hand([4]), [4])
+}

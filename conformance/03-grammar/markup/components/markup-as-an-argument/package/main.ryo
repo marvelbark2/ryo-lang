@@ -1,0 +1,9 @@
+fn Dialog(foot: html, children: html) -> html { <div role="dialog">{children}<footer>{foot}</footer></div> }
+
+test "a button in the foot" {
+  let shown = <Dialog foot={<button type="button">Close</button>}>Saved.</Dialog>
+  expect_eq(
+    render(shown),
+    '<div role="dialog">Saved.<footer><button type="button">Close</button></footer></div>'
+  )
+}

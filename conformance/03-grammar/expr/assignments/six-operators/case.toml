@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name and one of the six assignment operators begin an assignment"
+rules = ["R-3.9-7", "G-assign_stmt", "G-assign_op"]
+
+[expect]
+tests = "pass"

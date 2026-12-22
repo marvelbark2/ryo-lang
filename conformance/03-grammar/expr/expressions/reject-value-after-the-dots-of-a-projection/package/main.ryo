@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+fn row(p: Point) -> int {
+  let other = { z: 1 }
+  p.{ x, ...other }.x
+}

@@ -1,0 +1,5 @@
+test "two and three" {
+  let a = 2
+  let b = 3
+  expect_eq([-a + b, a - -b, a + -b * 2], [1, 5, -4])
+}

@@ -1,0 +1,20 @@
+# Inside markup a for gives the markup of each item; over a map that is in
+# the order of the keys, whatever order the entries were added in.
+kind = "vectors"
+title = "a loop in markup writes its items in the order of the list or of the keys"
+rules = ["R-7.7-5", "R-14.4-2", "R-7.7-T1-1", "R-7.7-T1-2"]
+
+[[vector]]
+name = "a map"
+call = "from_a_map"
+returns = { html = "<ul><li>ant=1</li><li>bee=2</li><li>tea=3</li></ul>" }
+
+[[vector]]
+name = "a list with its indexes"
+call = "from_a_list"
+returns = { html = "<ol><li>0=tea</li><li>1=ant</li></ol>" }
+
+[[vector]]
+name = "no items"
+call = "from_nothing"
+returns = { html = "<ol></ol>" }

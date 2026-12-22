@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+fn first_size() -> int {
+  let r = { Point: 1 }
+  1
+}

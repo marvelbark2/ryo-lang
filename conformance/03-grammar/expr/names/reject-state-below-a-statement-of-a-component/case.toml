@@ -1,0 +1,7 @@
+# The mistake is at 3:3: the word state.
+kind = "reject"
+title = "directly in a component the word state begins no later statement either"
+rules = ["R-2.5-P2", "G-statement"]
+
+[expect]
+rejected_by = ["R-2.5-P2"]

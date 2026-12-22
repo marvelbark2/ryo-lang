@@ -449,6 +449,14 @@ impl<'a, 'r> UniqueMut<'a, 'r> {
         }
     }
 
+    /// The place itself, which holds a non-null address for `'a`: for the
+    /// typed handles of [`crate::coll`], which check a list's type once and
+    /// not at each push.
+    #[inline]
+    pub(crate) fn into_place(self) -> NonNull<*mut ObjHeader> {
+        self.place
+    }
+
     /// The object's descriptor, as an entry of `cx`'s table.
     fn desc_in(&self, cx: &NativeCx<'_, 'r>) -> Result<&'r TypeDesc, UpdateError> {
         let descs = cx.descs();
@@ -858,28 +866,37 @@ impl<'a, 'r> UniqueMut<'a, 'r> {
         cx: &mut NativeCx<'_, 'r>,
         mut cmp: impl FnMut(&mut NativeCx<'_, 'r>, Item<'_>, Item<'_>) -> Result<Ordering, E>,
     ) -> Result<(), E> {
+        self.list_in(cx)?;
+        let order = stable_order(self.val(), |a, b| cmp(cx, a, b))?;
+        // SAFETY: `order` is a permutation of the list's indices.
+        Ok(unsafe { self.reorder(cx, &order) }?)
+    }
+
+    /// Puts the elements in another order: element `k` becomes the one that
+    /// was element `order[k]`. For [`UniqueMut::sort_by`], and for
+    /// [`crate::coll`], which finds the order of scalars and strings by
+    /// other means than comparing two elements at a time. An order that
+    /// leaves every element where it is changes nothing and copies nothing.
+    ///
+    /// # Safety
+    ///
+    /// `order` is a permutation of the indices of the list.
+    pub(crate) unsafe fn reorder(
+        &mut self,
+        cx: &mut NativeCx<'_, 'r>,
+        order: &[u32],
+    ) -> Result<(), UpdateError> {
         let (_, l) = self.list_in(cx)?;
-        let len = self.len_of();
-        if len < 2 {
-            return Ok(());
-        }
-        let order = {
-            let v = self.val();
-            stable_order(len, |a, b| {
-                let x = v.list_get(a as usize).expect("an element below the length");
-                let y = v.list_get(b as usize).expect("an element below the length");
-                cmp(cx, x, y)
-            })?
-        };
-        if order.iter().enumerate().all(|(k, &i)| k == i as usize) {
+        debug_assert_eq!(order.len(), self.len_of());
+        // A permutation that ascends is the one that moves nothing.
+        if order.is_sorted() {
             return Ok(());
         }
         self.own(cx, 0)?;
         let obj = self.obj();
-        // SAFETY: `obj` is a list held once, `order` a permutation of its
-        // indices (`stable_order` only moves indices); elements move as
-        // bytes, counts with them.
-        unsafe { permute(obj, l, list_cap(obj), &order) };
+        // SAFETY: `obj` is a list held once, and `order` as stated; elements
+        // move as bytes, counts with them.
+        unsafe { permute(obj, l, list_cap(obj), order) };
         Ok(())
     }
 
@@ -1110,9 +1127,9 @@ impl<'a, 'r> UniqueMut<'a, 'r> {
 /// merges them.
 const RUN: usize = 16;
 
-/// The indices `0..len` in a stable order by `cmp`, which compares the
-/// elements at two indices: a bottom-up merge sort that stops at `cmp`'s
-/// first error. Equal elements keep their order (a merge takes from the
+/// The indices of the list `xs` in a stable order by `cmp`, which compares
+/// two elements: a bottom-up merge sort that stops at `cmp`'s first error.
+/// Nothing for an object that is no list. Equal elements keep their order (a merge takes from the
 /// left run unless the right element is strictly less). Whatever `cmp`
 /// answers, the result is a permutation of `0..len`: indices are only
 /// swapped or moved, and every loop ends by its bounds, not by the
@@ -1123,11 +1140,17 @@ const RUN: usize = 16;
 /// The library's `slice::sort_by` is not used: it may panic on an order
 /// that is not total, and after an error there is no consistent answer to
 /// give it for the comparisons it still makes.
-fn stable_order<E>(
-    len: usize,
-    mut cmp: impl FnMut(u32, u32) -> Result<Ordering, E>,
+pub(crate) fn stable_order<E>(
+    xs: Val<'_>,
+    mut cmp: impl FnMut(Item<'_>, Item<'_>) -> Result<Ordering, E>,
 ) -> Result<Vec<u32>, E> {
+    let len = xs.list_len().unwrap_or(0);
     debug_assert!(len <= MAX_LEN as usize);
+    let at = |i: u32| {
+        xs.list_get(i as usize)
+            .expect("an element below the length")
+    };
+    let mut cmp = |a: u32, b: u32| cmp(at(a), at(b));
     let mut a: Vec<u32> = (0..len as u32).collect();
     for start in (0..len).step_by(RUN) {
         let end = (start + RUN).min(len);

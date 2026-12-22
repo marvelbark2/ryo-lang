@@ -1,0 +1,8 @@
+# The database has no check for a pattern, and reading does not look again.
+kind = "accept"
+title = "a text that breaks its pattern is read all the same when another program stored it"
+rules = ["R-24.5-1", "R-17.2-6"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

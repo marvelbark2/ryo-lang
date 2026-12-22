@@ -27,7 +27,7 @@
 //! | `send_timeout` | 30 s | No response byte accepted by the socket | No send capacity granted to the stream. After the last exchange of a connection that a shutdown closes: no byte accepted by the socket, no window given back and no `PING` acknowledged | [`SendFailure::Timeout`](crate::api::SendFailure::Timeout). HTTP/1.1 closes; HTTP/2 resets the stream (`CANCEL`). A connection that a shutdown closes ends: as [`ConnectionEnd::SendTimeout`] while bytes are still to be written, and otherwise [`LINGER`] later, as [`ConnectionEnd::Shutdown`] |
 //! | `send_buffer` | 64 KiB | A stream is polled for its next chunk once the one before is written; files are read in blocks of at most this size | The h2 crate's per-stream send buffer; a stream is polled again once the buffer is below it | Back-pressure, never a failure |
 //! | `unread_drain` | 64 KiB | Unread request body discarded after the response to keep the connection | Not used: the h2 crate ends the stream with `RST_STREAM(NO_ERROR)` | Past it, the connection closes after the response (`connection: close` when known in advance) |
-//! | `streams` | 100 | Not used | `SETTINGS_MAX_CONCURRENT_STREAMS` | The h2 crate refuses the stream (`REFUSED_STREAM`) |
+//! | `streams` | 100 | Not used | `SETTINGS_MAX_CONCURRENT_STREAMS` | The h2 crate refuses the stream (`REFUSED_STREAM`). Upgraded streams still held, those the client has left included: at most twice this; past it `GOAWAY(ENHANCE_YOUR_CALM)`, [`ConnectionEnd::ResetFlood`] |
 //! | `stream_window` | 256 KiB | Not used | `SETTINGS_INITIAL_WINDOW_SIZE`; window is given back as the handler takes chunks | Flow control, never a failure |
 //! | `connection_window` | 1 MiB | Not used | The connection's receive window | Flow control, never a failure |
 //! | `ping_interval` | 30 s | Not used | A `PING` once no frame has arrived for this long | |
@@ -232,7 +232,8 @@ pub enum ConnectionEnd {
     /// connection error.
     ProtocolError,
     /// HTTP/2: the client reset more than `pending_resets` streams whose
-    /// handlers had not finished (the driver's own count).
+    /// handlers had not finished, or left more upgraded streams behind than
+    /// twice `streams` allows (the driver's own counts).
     ResetFlood,
     /// HTTP/2: one of the h2 crate's own guards closed the connection with
     /// `GOAWAY(ENHANCE_YOUR_CALM)`: more than `pending_resets` streams reset
@@ -268,7 +269,7 @@ impl fmt::Display for ConnectionEnd {
             Self::PeerGone => f.write_str("the client went away during an exchange"),
             Self::SendTimeout => f.write_str("send timeout"),
             Self::ProtocolError => f.write_str("protocol error"),
-            Self::ResetFlood => f.write_str("too many reset streams"),
+            Self::ResetFlood => f.write_str("too many streams left behind"),
             Self::Abuse => f.write_str("closed by the HTTP/2 library's abuse guard"),
             Self::PingTimeout => f.write_str("ping timeout"),
             Self::Upgraded => f.write_str("upgraded connection ended"),

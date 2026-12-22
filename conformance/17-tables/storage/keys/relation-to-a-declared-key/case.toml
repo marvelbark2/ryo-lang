@@ -1,0 +1,11 @@
+kind = "script"
+title = "a relation to a table whose key is declared is stored as that key"
+rules = ["R-17.8-T1-11", "R-17.8-1", "R-17.4-3"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "depot", rows = [{ region_id = "N 1", shelf_id = "-7" }, { region_id = "N 1", shelf_id = { null = true } }] }

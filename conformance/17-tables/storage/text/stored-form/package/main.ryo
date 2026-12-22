@@ -1,0 +1,6 @@
+table Vault { label: str, token: secret }
+
+pub fn store() -> void {
+  Vault.insert({ label: "Zoë's \"box\"", token: secret("a\\b") })
+  Vault.insert({ label: "", token: secret("😀") })
+}

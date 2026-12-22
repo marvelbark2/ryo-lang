@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double question mark after the value of a handler belongs to the handler"
+rules = ["R-3.10-T1-2", "R-3.10-T1-3", "G-handler"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+pub use rates.{ day_rate }
+
+fn week() -> int { 7 * day_rate }

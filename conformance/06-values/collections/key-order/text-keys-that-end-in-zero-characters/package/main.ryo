@@ -1,0 +1,12 @@
+fn names() -> map<str, int> {
+  ["b": 6, "a\u{0}": 3, "": 0, "a": 2, "a\u{0}\u{0}": 4, "\u{0}": 1, "aa": 5]
+}
+
+test "the order of the keys" {
+  expect_eq(names().values(), [0, 1, 2, 3, 4, 5, 6])
+}
+
+test "lookups" {
+  expect_eq(names()["a"], 2)
+  expect_eq(names()["a\u{0}"], 3)
+}

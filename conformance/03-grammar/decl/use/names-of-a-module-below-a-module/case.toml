@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the path before the braces may have several parts"
+rules = ["G-use_decl", "G-module_path"]

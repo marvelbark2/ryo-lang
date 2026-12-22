@@ -1,0 +1,5 @@
+test "a local of that name" {
+  let with: (() -> int) -> int = f => f() + 1
+  let n = with { 4 }
+  expect_eq(n, 5)
+}

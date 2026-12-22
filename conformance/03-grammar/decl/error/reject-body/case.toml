@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the brace.
+kind = "reject"
+title = "an error has no body"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

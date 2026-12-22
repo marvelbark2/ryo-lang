@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a line end separates the cases of an enum"
+rules = ["G-enum_decl", "G-isep"]

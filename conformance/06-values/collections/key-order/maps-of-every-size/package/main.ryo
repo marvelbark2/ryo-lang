@@ -1,0 +1,25 @@
+// The keys 0 to n - 1, each once, in a scattered order: 1009 is a prime.
+fn scattered(n: int) -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<1009 {
+    let k = i * 611 % 1009
+    if k < n { m[k] = k * 2 }
+  }
+  m
+}
+
+fn counted(n: int) -> [int] {
+  var xs: [int] = []
+  for i in 0..<n { xs.push(i) }
+  xs
+}
+
+test "keys, values and lookups" {
+  for n in [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1000] {
+    let m = scattered(n)
+    expect_eq(m.len(), n)
+    expect_eq(m.keys(), counted(n))
+    for k in 0..<n { expect_eq(m[k], k * 2) }
+    expect_eq(m[n], null)
+  }
+}

@@ -1,0 +1,6 @@
+test "a field called in" {
+  var r = { in: 1, match: 2 }
+  r.in = 5
+  r.match += 1
+  expect_eq([r.in, r.match], [5, 3])
+}

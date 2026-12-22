@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the second operator.
+kind = "reject"
+title = "an operator that is no sign cannot follow another"
+rules = ["G-term", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

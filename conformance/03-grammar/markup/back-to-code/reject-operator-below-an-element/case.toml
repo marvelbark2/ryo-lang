@@ -1,0 +1,7 @@
+# The mistake is at 4:3: the operator.
+kind = "reject"
+title = "a line that begins with a comparison does not go on with the element above it"
+rules = ["R-2.9-4", "G-markup", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

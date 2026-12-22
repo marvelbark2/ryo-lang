@@ -1,0 +1,6 @@
+kind = "accept"
+title = "angle brackets after names in a call are two comparisons"
+rules = ["R-3.9-6", "G-compare"]
+
+[expect]
+tests = "pass"

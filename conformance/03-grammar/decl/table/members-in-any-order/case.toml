@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the members of a table may stand in any order"
+rules = ["G-table_decl", "G-table_member"]
+needs = ["database"]

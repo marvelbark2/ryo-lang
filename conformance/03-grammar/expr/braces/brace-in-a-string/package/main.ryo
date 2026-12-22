@@ -1,0 +1,4 @@
+test "two holes" {
+  let a = 2
+  expect_eq("{a} and {a + 1}", "2 and 3")
+}

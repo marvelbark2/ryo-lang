@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an if in a hole needs no second branch"
+rules = ["G-hole", "G-if_expr"]
+
+[expect]
+tests = "pass"

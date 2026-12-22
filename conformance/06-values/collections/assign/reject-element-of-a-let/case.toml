@@ -1,0 +1,8 @@
+# An element is a part of the value the name stands for, and that name was
+# bound for good.
+kind = "reject"
+title = "assigning an element of a list bound with let is a compile error"
+rules = ["R-6.2-2", "R-7.4-1"]
+
+[expect]
+rejected_by = ["R-6.2-2"]

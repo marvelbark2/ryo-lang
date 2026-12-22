@@ -1,0 +1,8 @@
+type Song { ring: int, notes: str }
+
+let songs = topic(Song, key: int)
+
+ws "/songs/{ring}" (ring: int, conn: Socket<str, Song>) with { public: true, timeout: 10s } {
+  conn.forward(songs.subscribe(ring))
+  conn.each { notes => songs.publish(ring, Song(ring: ring, notes: notes)) }
+}

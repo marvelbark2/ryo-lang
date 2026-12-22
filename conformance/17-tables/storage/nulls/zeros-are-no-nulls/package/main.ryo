@@ -1,0 +1,84 @@
+enum Phase { waiting, left }
+
+enum Route { letter, parcel(weight: decimal) }
+
+type Size { width: int }
+
+table Crate { label: str }
+
+table Slip {
+  number: int key
+  flag: bool?
+  size: int?
+  amount: decimal?
+  price: decimal(scale: 2)?
+  share: float?
+  label: str?
+  token: secret?
+  data: bytes?
+  seen: time?
+  day: date?
+  wait: duration?
+  phase: Phase?
+  route: Route?
+  extra: json?
+  area: Size?
+  words: [str]?
+  counts: map<str, int>?
+  crate: Crate?
+}
+
+fn mark(there: bool) -> str { if there { "x" } else { "." } }
+
+fn filled(s: Slip) -> str {
+  [
+    mark(s.flag != null),
+    mark(s.size != null),
+    mark(s.amount != null),
+    mark(s.price != null),
+    mark(s.share != null),
+    mark(s.label != null),
+    mark(s.token != null),
+    mark(s.data != null),
+    mark(s.seen != null),
+    mark(s.day != null),
+    mark(s.wait != null),
+    mark(s.phase != null),
+    mark(s.route != null),
+    mark(s.extra != null),
+    mark(s.area != null),
+    mark(s.words != null),
+    mark(s.counts != null),
+    mark(s.crate != null)
+  ].join("")
+}
+
+test "a value in each column" {
+  let crate = Crate.insert({ label: "" })
+  Slip.insert({
+    number: 1,
+    flag: false,
+    size: 0,
+    amount: 0,
+    price: 1.5,
+    share: 0f,
+    label: "",
+    token: secret("a"),
+    data: from_hex("00"),
+    seen: time.parse("2000-01-01T00:00:00Z"),
+    day: make_date(2000, 1, 1),
+    wait: 0s,
+    phase: .left,
+    route: .parcel(weight: 2),
+    extra: parse_json("[]"),
+    area: Size(width: 0),
+    words: [],
+    counts: [:],
+    crate: crate
+  })
+  let slip = Slip.get(Slip.id(1))
+  expect_eq(filled(slip), "x".repeat(18))
+  expect_eq(slip.flag, false)
+  expect_eq(slip.size, 0)
+  expect_eq(slip.label, "")
+}

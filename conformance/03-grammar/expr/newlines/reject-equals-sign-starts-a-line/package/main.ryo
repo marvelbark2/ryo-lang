@@ -1,0 +1,5 @@
+fn five() -> int {
+  let n
+    = 5
+  n
+}

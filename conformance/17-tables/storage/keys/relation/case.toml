@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a relation comes back as the id of the other row, or as null"
+rules = ["R-17.8-T1-10", "R-17.2-T1-2", "R-17.3-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an arrow or a colon at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-3", "G-lambda", "G-let_stmt"]
+
+[expect]
+tests = "pass"

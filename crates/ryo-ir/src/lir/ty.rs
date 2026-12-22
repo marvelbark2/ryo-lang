@@ -13,9 +13,17 @@
 //! functions made from them. Two entries of a [`TypeTable`] may therefore be
 //! one type, each with the order of fields in which it was written.
 //! [`TypeTable::same_type`] and [`TypeTable::accepts`] go by the type and not
-//! by the entry, by the same rules as `DescTable` does for objects. The two
-//! are computed from the entries when first asked for, and are no part of an
-//! image.
+//! by the entry, by the same rules as `DescTable` does for objects. What they
+//! need is worked out when it is first asked for, and from then on with each
+//! entry that is added (`same.rs`); it is no part of an image.
+//!
+//! A type can be reserved, and defined later, so that two types can name each
+//! other. Until then there is no type of its id. Of a type that names it,
+//! itself or through others, it is known only that it is itself: it is not
+//! data, has no order, and is equal to no other one. So types are defined
+//! before the functions that use them are built. For all other types it makes
+//! no difference that one is reserved: a function that has nothing to do with
+//! it can be built, whatever its own types are.
 //!
 //! A nominal type has exactly one entry: an enum, each case, an error, an
 //! instance of an opaque type, the environment of a closure.
@@ -27,11 +35,12 @@
 //! not said here: loads and stores name a field, and the runtime knows where
 //! it lies.
 
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::OnceLock;
 
 use super::id::{PlanId, TypeId};
+use super::same::{Fact, Same};
 
 /// The number of built-in types, at the ids below it.
 pub const BUILTIN_TYPES: u32 = 13;
@@ -162,8 +171,8 @@ impl FieldDecl {
         }
     }
 
-    /// The type that reading it gives: an absent field reads as `null`
-    /// (§5.4(3)).
+    /// The type that reading it gives. It can be null if the field can be
+    /// absent (§5.4(3)).
     pub fn read(&self) -> TyRef {
         TyRef {
             ty: self.ty.ty,
@@ -172,7 +181,8 @@ impl FieldDecl {
     }
 }
 
-/// What a function type or a type argument says of a result.
+/// What a call gives back, as the type of a function or an argument for a
+/// type parameter states it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Ret {
     /// `void`: no value.
@@ -335,6 +345,38 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The id of the built-in type that has this kind, if one has it.
+    pub fn builtin(&self) -> Option<TypeId> {
+        Some(match self {
+            Kind::Bool => TypeId::BOOL,
+            Kind::Int => TypeId::INT,
+            Kind::Decimal => TypeId::DECIMAL,
+            Kind::Float => TypeId::FLOAT,
+            Kind::Str => TypeId::STR,
+            Kind::Bytes => TypeId::BYTES,
+            Kind::Time => TypeId::TIME,
+            Kind::Date => TypeId::DATE,
+            Kind::Duration => TypeId::DURATION,
+            Kind::Json => TypeId::JSON,
+            Kind::Html => TypeId::HTML,
+            Kind::Secret => TypeId::SECRET,
+            Kind::AnyError => TypeId::ERROR,
+            Kind::List { .. }
+            | Kind::Map { .. }
+            | Kind::Record { .. }
+            | Kind::PlainEnum { .. }
+            | Kind::Enum { .. }
+            | Kind::Case { .. }
+            | Kind::Error { .. }
+            | Kind::Function { .. }
+            | Kind::Closure { .. }
+            | Kind::Id { .. }
+            | Kind::Query { .. }
+            | Kind::Stream { .. }
+            | Kind::Opaque { .. } => return None,
+        })
+    }
+
     /// The fields of a record, a row, a case or an error, or the captures of
     /// a closure; none for any other kind.
     pub fn fields(&self) -> &[FieldDecl] {
@@ -426,7 +468,7 @@ pub enum ScalarKind {
         /// How many cases there are.
         cases: u32,
     },
-    /// `decimal`: a signed 128-bit count of 10⁻¹⁸.
+    /// `decimal`: so many times 10⁻¹⁸, in 128 bits with a sign.
     Decimal,
     /// A generated key: a UUID as a 128-bit number.
     Uuid,
@@ -561,55 +603,89 @@ pub struct TypeEntry {
 #[derive(Clone, Default)]
 pub struct TypeTable {
     entries: Vec<TypeEntry>,
-    derived: OnceLock<Derived>,
-}
-
-/// What follows from the entries together.
-#[derive(Clone, Debug)]
-struct Derived {
-    /// Equal exactly for the entries of one type.
-    classes: Vec<u32>,
-    data: Vec<bool>,
-    comparable: Vec<bool>,
-    ordered: Vec<bool>,
+    /// The ids that are taken and not defined. What stands at their places
+    /// in `entries` is nothing, and nobody is given it.
+    reserved: BTreeSet<TypeId>,
+    /// What follows from the entries, once somebody asked for it.
+    same: OnceLock<Same>,
 }
 
 impl TypeTable {
     /// The table that holds the built-in types.
     pub fn new() -> TypeTable {
-        TypeTable {
-            entries: BUILTINS
-                .into_iter()
-                .map(|(name, kind)| TypeEntry {
-                    name: name.into(),
-                    kind,
-                    codecs: Codecs::default(),
-                })
-                .collect(),
-            derived: OnceLock::new(),
-        }
+        let entries = BUILTINS.into_iter().map(|(name, kind)| TypeEntry {
+            name: name.into(),
+            kind,
+            codecs: Codecs::default(),
+        });
+        TypeTable::from_entries(entries.collect())
     }
 
     pub(crate) fn from_entries(entries: Vec<TypeEntry>) -> TypeTable {
         TypeTable {
             entries,
-            derived: OnceLock::new(),
+            ..TypeTable::default()
         }
     }
 
     pub(crate) fn push(&mut self, entry: TypeEntry) -> TypeId {
         let id = TypeId(self.entries.len() as u32);
         self.entries.push(entry);
-        self.derived = OnceLock::new();
+        self.defined(id);
         id
     }
 
-    pub(crate) fn entry_mut(&mut self, id: TypeId) -> Option<&mut TypeEntry> {
-        self.derived = OnceLock::new();
-        self.entries.get_mut(id.index())
+    /// Takes the next id for a type that is defined later. Until then there
+    /// is no type of this id.
+    pub(crate) fn reserve(&mut self) -> TypeId {
+        let id = TypeId(self.entries.len() as u32);
+        self.reserved.insert(id);
+        self.entries.push(TypeEntry {
+            name: "".into(),
+            kind: Kind::AnyError,
+            codecs: Codecs::default(),
+        });
+        id
     }
 
-    /// How many types there are.
+    /// Says what a reserved type is; `false` if it is not reserved. It keeps
+    /// the codecs that it was given before.
+    pub(crate) fn define(&mut self, id: TypeId, name: impl Into<Box<str>>, kind: Kind) -> bool {
+        if !self.reserved.remove(&id) {
+            return false;
+        }
+        let entry = &mut self.entries[id.index()];
+        (entry.name, entry.kind) = (name.into(), kind);
+        self.defined(id);
+        true
+    }
+
+    /// The first type that is reserved and not defined.
+    pub(crate) fn undefined(&self) -> Option<TypeId> {
+        self.reserved.first().copied()
+    }
+
+    /// Fills a slot for the codec of a type, a reserved one too; `false` if
+    /// there is none of this id. Nothing else follows from a codec.
+    pub(crate) fn set_codec(&mut self, id: TypeId, f: Format, d: Direction, p: PlanId) -> bool {
+        let entry = self.entries.get_mut(id.index());
+        entry.map(|e| e.codecs.set(f, d, p)).is_some()
+    }
+
+    /// Works out what follows from one more type, if somebody has asked
+    /// before.
+    fn defined(&mut self, id: TypeId) {
+        if let Some(same) = self.same.get_mut() {
+            same.add(&self.entries, id.0);
+        }
+    }
+
+    fn same(&self) -> &Same {
+        self.same
+            .get_or_init(|| Same::of(&self.entries, |t| !self.reserved.contains(&t)))
+    }
+
+    /// How many ids there are, those of reserved types too.
     #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -621,9 +697,12 @@ impl TypeTable {
         self.entries.is_empty()
     }
 
-    /// The entry of a type.
+    /// The entry of a type; none for one that is reserved and not defined.
     #[inline]
     pub fn get(&self, id: TypeId) -> Option<&TypeEntry> {
+        if self.reserved.contains(&id) {
+            return None;
+        }
         self.entries.get(id.index())
     }
 
@@ -634,11 +713,9 @@ impl TypeTable {
     }
 
     /// The entries, in the order of their ids.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (TypeId, &TypeEntry)> + '_ {
-        self.entries
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (TypeId(i as u32), e))
+    pub fn iter(&self) -> impl Iterator<Item = (TypeId, &TypeEntry)> + '_ {
+        let ids = (0..self.entries.len()).map(|i| TypeId(i as u32));
+        ids.filter_map(|t| self.get(t).map(|e| (t, e)))
     }
 
     /// The fields of a type ([`Kind::fields`]).
@@ -697,21 +774,19 @@ impl TypeTable {
         })
     }
 
-    /// Whether `a` and `b` are one type (this module's notes).
+    /// Whether `a` and `b` are one type (this module's notes). A type that
+    /// names one that is still reserved, itself or through others, is only
+    /// itself.
     pub fn same_type(&self, a: TypeId, b: TypeId) -> bool {
         if a == b {
             return self.get(a).is_some();
         }
-        let c = &self.derived().classes;
-        match (c.get(a.index()), c.get(b.index())) {
-            (Some(a), Some(b)) => a == b,
-            _ => false,
-        }
+        self.same().is_one(a, b)
     }
 
     /// Whether a value of type `given` may be held where the type is
     /// `declared`, with no conversion: the rule of
-    /// `ryo_rt::desc::DescTable::accepts`. That is a value of the same type,
+    /// `ryo_rt::desc::DescTable::accepts`. It takes a value of the same type,
     /// of a case of the enum, of a closure of the function type, of the
     /// declared key of an `id`, and of any error type where the type is
     /// `Error`.
@@ -746,25 +821,23 @@ impl TypeTable {
         declared.nullable == given.nullable && self.accepts(declared.ty, given.ty)
     }
 
-    /// Whether the values of a type are data, which has equality (§6.1).
+    /// Whether the values of a type are data, which has equality (§6.1). The
+    /// answer is no, as it is to the two questions below, for a type that
+    /// names one that is still reserved, itself or through others.
     pub fn is_data(&self, id: TypeId) -> bool {
-        self.derived().data.get(id.index()) == Some(&true)
+        self.same().has(id, Fact::Data)
     }
 
     /// Whether a type is data of which no part has the type `Error`. Only
     /// comparing a value of that type can find, when it runs, a field that
     /// is no data.
     pub fn is_comparable(&self, id: TypeId) -> bool {
-        self.derived().comparable.get(id.index()) == Some(&true)
+        self.same().has(id, Fact::Comparable)
     }
 
     /// Whether a type has an order (§6.3).
     pub fn is_ordered(&self, id: TypeId) -> bool {
-        self.derived().ordered.get(id.index()) == Some(&true)
-    }
-
-    fn derived(&self) -> &Derived {
-        self.derived.get_or_init(|| Derived::of(&self.entries))
+        self.same().has(id, Fact::Ordered)
     }
 }
 
@@ -772,7 +845,7 @@ impl TypeTable {
 /// no difference.
 impl PartialEq for TypeTable {
     fn eq(&self, other: &TypeTable) -> bool {
-        self.entries == other.entries
+        self.entries == other.entries && self.reserved == other.reserved
     }
 }
 
@@ -782,221 +855,4 @@ impl fmt::Debug for TypeTable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(&self.entries).finish()
     }
-}
-
-/// What two entries of one type have in common apart from the types they
-/// name.
-#[derive(PartialEq, Eq, Hash)]
-enum Shape<'a> {
-    /// Only itself.
-    Nominal(usize),
-    /// A built-in type, by its id.
-    Leaf(u32),
-    Id(&'a str, bool),
-    List(bool),
-    Map(bool, bool),
-    /// The table of a row, and the fields by name.
-    Record(Option<&'a str>, Vec<(&'a str, bool, bool)>),
-    Function(Vec<bool>, u8, bool),
-    Query(bool),
-    Stream(bool),
-}
-
-/// An entry's shape, and the types it names in the order of the shape.
-fn shape_of(i: usize, kind: &Kind) -> (Shape<'_>, Vec<TypeId>) {
-    let leaf = |t: TypeId| (Shape::Leaf(t.0), Vec::new());
-    match kind {
-        Kind::Bool => leaf(TypeId::BOOL),
-        Kind::Int => leaf(TypeId::INT),
-        Kind::Decimal => leaf(TypeId::DECIMAL),
-        Kind::Float => leaf(TypeId::FLOAT),
-        Kind::Str => leaf(TypeId::STR),
-        Kind::Bytes => leaf(TypeId::BYTES),
-        Kind::Time => leaf(TypeId::TIME),
-        Kind::Date => leaf(TypeId::DATE),
-        Kind::Duration => leaf(TypeId::DURATION),
-        Kind::Json => leaf(TypeId::JSON),
-        Kind::Html => leaf(TypeId::HTML),
-        Kind::Secret => leaf(TypeId::SECRET),
-        Kind::AnyError => leaf(TypeId::ERROR),
-        Kind::Id { table, key } => match key {
-            IdKey::Generated => (Shape::Id(table, true), Vec::new()),
-            IdKey::Declared(k) => (Shape::Id(table, false), vec![*k]),
-        },
-        Kind::List { elem } => (Shape::List(elem.nullable), vec![elem.ty]),
-        Kind::Map { key, value } => (
-            Shape::Map(key.nullable, value.nullable),
-            vec![key.ty, value.ty],
-        ),
-        Kind::Record { fields, row_of } => {
-            let mut by_name: Vec<&FieldDecl> = fields.iter().collect();
-            by_name.sort_by(|a, b| a.name.cmp(&b.name));
-            (
-                Shape::Record(
-                    row_of.as_deref(),
-                    by_name
-                        .iter()
-                        .map(|f| (&*f.name, f.ty.nullable, f.optional))
-                        .collect(),
-                ),
-                by_name.iter().map(|f| f.ty.ty).collect(),
-            )
-        }
-        Kind::Function { params, result } => {
-            let mut parts: Vec<TypeId> = params.iter().map(|p| p.ty).collect();
-            let (case, nullable) = match result {
-                Ret::Void => (0, false),
-                Ret::Never => (1, false),
-                Ret::Value(t) => {
-                    parts.push(t.ty);
-                    (2, t.nullable)
-                }
-            };
-            let params = params.iter().map(|p| p.nullable).collect();
-            (Shape::Function(params, case, nullable), parts)
-        }
-        Kind::Query { row } => (Shape::Query(row.nullable), vec![row.ty]),
-        Kind::Stream { item } => (Shape::Stream(item.nullable), vec![item.ty]),
-        Kind::Enum { .. }
-        | Kind::Case { .. }
-        | Kind::Error { .. }
-        | Kind::PlainEnum { .. }
-        | Kind::Opaque { .. }
-        | Kind::Closure { .. } => (Shape::Nominal(i), Vec::new()),
-    }
-}
-
-/// Numbers keys by their first occurrence, so that the numbers depend on the
-/// order of the keys and not on a hash.
-fn number<K: std::hash::Hash + Eq>(keys: impl Iterator<Item = K>) -> (Vec<u32>, usize) {
-    let mut seen: HashMap<K, u32> = HashMap::new();
-    let numbers = keys
-        .map(|k| {
-            let next = seen.len() as u32;
-            *seen.entry(k).or_insert(next)
-        })
-        .collect();
-    (numbers, seen.len())
-}
-
-impl Derived {
-    fn of(entries: &[TypeEntry]) -> Derived {
-        Derived {
-            classes: classes(entries),
-            data: data(entries, |_| true),
-            comparable: data(entries, |k| *k != Kind::AnyError),
-            ordered: ordered(entries),
-        }
-    }
-}
-
-/// The coarsest partition in which the entries of a class have one shape and
-/// name types of the same classes, found by splitting: recursive types need
-/// no unfolding. A type that no entry has is of a class of its own.
-fn classes(entries: &[TypeEntry]) -> Vec<u32> {
-    let (shapes, parts): (Vec<Shape<'_>>, Vec<Vec<TypeId>>) = entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| shape_of(i, &e.kind))
-        .unzip();
-    let (mut classes, mut count) = number(shapes.iter());
-    loop {
-        let (next, next_count) = number((0..entries.len()).map(|i| {
-            let mut key = Vec::with_capacity(parts[i].len() + 1);
-            key.push(classes[i]);
-            key.extend(
-                parts[i]
-                    .iter()
-                    .map(|p| classes.get(p.index()).copied().unwrap_or(u32::MAX)),
-            );
-            key
-        }));
-        if next_count == count {
-            return next;
-        }
-        (classes, count) = (next, next_count);
-    }
-}
-
-/// Which types are data: a type made of parts is if every part is (§6.1(1)).
-/// `also` is asked of every type and part besides.
-fn data(entries: &[TypeEntry], also: fn(&Kind) -> bool) -> Vec<bool> {
-    let own = |k: &Kind| match k {
-        Kind::Function { .. } | Kind::Closure { .. } | Kind::Query { .. } | Kind::Stream { .. } => {
-            false
-        }
-        Kind::Opaque { class } => matches!(class, OpaqueClass::Data { .. }),
-        _ => true,
-    };
-    narrow(
-        entries,
-        |k| own(k) && also(k),
-        |k, f| match k {
-            Kind::List { .. }
-            | Kind::Map { .. }
-            | Kind::Record { .. }
-            | Kind::Error { .. }
-            | Kind::Enum { .. } => k.for_each_type(f),
-            Kind::Case { fields, .. } => fields.iter().for_each(|x| f(x.ty.ty)),
-            _ => {}
-        },
-    )
-}
-
-/// Which types have an order (§6.3(3)).
-fn ordered(entries: &[TypeEntry]) -> Vec<bool> {
-    let own = |k: &Kind| {
-        matches!(
-            k,
-            Kind::Bool
-                | Kind::Int
-                | Kind::Decimal
-                | Kind::Float
-                | Kind::Str
-                | Kind::Bytes
-                | Kind::Time
-                | Kind::Date
-                | Kind::Duration
-                | Kind::PlainEnum { .. }
-                | Kind::Id { .. }
-                | Kind::List { .. }
-        )
-    };
-    narrow(entries, own, |k, f| {
-        if let Kind::List { elem } = k {
-            f(elem.ty);
-        }
-    })
-}
-
-/// The largest set of types that have the property `own` and whose `parts`
-/// are all in the set.
-fn narrow(
-    entries: &[TypeEntry],
-    own: impl Fn(&Kind) -> bool,
-    parts: impl Fn(&Kind, &mut dyn FnMut(TypeId)),
-) -> Vec<bool> {
-    let mut has: Vec<bool> = entries.iter().map(|e| own(&e.kind)).collect();
-    // Who names a type, so that each type that leaves is passed on once.
-    let mut named_by: Vec<Vec<u32>> = vec![Vec::new(); entries.len()];
-    let mut out: Vec<usize> = Vec::new();
-    for (i, e) in entries.iter().enumerate() {
-        let mut lost = !has[i];
-        parts(&e.kind, &mut |p| match named_by.get_mut(p.index()) {
-            Some(by) => by.push(i as u32),
-            None => lost = true,
-        });
-        if lost {
-            has[i] = false;
-            out.push(i);
-        }
-    }
-    while let Some(i) = out.pop() {
-        for &j in &named_by[i] {
-            if std::mem::replace(&mut has[j as usize], false) {
-                out.push(j as usize);
-            }
-        }
-    }
-    has
 }

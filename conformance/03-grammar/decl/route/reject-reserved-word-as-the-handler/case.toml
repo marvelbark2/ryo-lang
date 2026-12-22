@@ -1,0 +1,7 @@
+# The mistake is at 1:44: the reserved word.
+kind = "reject"
+title = "a reserved word behind a dot names no handler"
+rules = ["G-qual_lower", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

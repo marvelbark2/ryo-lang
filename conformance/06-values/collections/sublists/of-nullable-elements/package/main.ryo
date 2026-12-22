@@ -1,0 +1,18 @@
+fn gap(i: int) -> int? {
+  if i % 3 == 0 { null } else { i }
+}
+
+fn gaps(n: int) -> [int?] {
+  var xs: [int?] = []
+  for i in 0..<n { xs.push(gap(i)) }
+  xs
+}
+
+test "from every start up to 70" {
+  let xs = gaps(140)
+  for start in 0..70 {
+    let part = xs[start..start + 66]
+    expect_eq(part.len(), 67)
+    for i, x in part { expect_eq(x, gap(start + i)) }
+  }
+}

@@ -1,0 +1,33 @@
+table Sample {
+  flag: bool
+  size: int
+  small: int(1..9)
+  amount: decimal
+  positive: decimal(0..)
+  whole: decimal(scale: 0)
+  cents: decimal(0.., scale: 2)
+  finest: decimal(scale: 18)?
+  share: float
+  wait: duration
+}
+
+fn type_of(column: str) -> str? {
+  sql"
+    select format_type(a.atttypid, a.atttypmod)
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(str)
+}
+
+test "ten columns" {
+  expect_eq(type_of("flag"), "boolean")
+  expect_eq(type_of("size"), "bigint")
+  expect_eq(type_of("small"), "bigint")
+  expect_eq(type_of("amount"), "numeric(39,18)")
+  expect_eq(type_of("positive"), "numeric(39,18)")
+  expect_eq(type_of("whole"), "numeric(21,0)")
+  expect_eq(type_of("cents"), "numeric(23,2)")
+  expect_eq(type_of("finest"), "numeric(39,18)")
+  expect_eq(type_of("share"), "double precision")
+  expect_eq(type_of("wait"), "bigint")
+}

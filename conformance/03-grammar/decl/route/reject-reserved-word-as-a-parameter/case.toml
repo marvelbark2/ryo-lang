@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the reserved word.
+kind = "reject"
+title = "a parameter of a route has no reserved word as its name"
+rules = ["G-route_param", "R-2.5-1"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

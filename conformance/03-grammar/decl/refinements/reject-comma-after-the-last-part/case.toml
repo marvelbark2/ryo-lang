@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the closing parenthesis.
+kind = "reject"
+title = "no comma stands after the last part of a refinement"
+rules = ["G-refinement", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

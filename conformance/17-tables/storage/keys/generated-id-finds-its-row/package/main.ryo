@@ -1,0 +1,9 @@
+table Crate { label: str }
+
+test "three rows" {
+  let made = ["a", "b", "c"].map(label => Crate.insert({ label: label }))
+  for crate in made {
+    expect_eq(Crate.get(crate.id), crate)
+    expect_eq(Crate.get(Crate.id("{crate.id}")).label, crate.label)
+  }
+}

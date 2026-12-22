@@ -1,0 +1,7 @@
+# The mistake is at 1:6: the raw string.
+kind = "reject"
+title = "the name of a test stands in double quotes"
+rules = ["G-test_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

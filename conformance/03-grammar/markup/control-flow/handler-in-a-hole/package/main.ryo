@@ -1,0 +1,11 @@
+fn sky(town: str) -> str {
+  if town == "Rome" { return "sunny" }
+  throw NotFound("town")
+}
+
+fn Sky(town: str) -> html { <p>{town}: {sky(town) catch _ => "unknown"}.</p> }
+
+test "a town that is known and one that is not" {
+  expect_eq(render(<Sky town="Rome" />), "<p>Rome: sunny.</p>")
+  expect_eq(render(<Sky town="Atlantis" />), "<p>Atlantis: unknown.</p>")
+}

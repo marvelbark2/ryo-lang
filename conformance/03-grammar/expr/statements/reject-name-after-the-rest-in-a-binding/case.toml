@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the comma after the rest.
+kind = "reject"
+title = "nothing follows the rest of a list binding"
+rules = ["G-binding", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "break and continue are statements of a loop"
+rules = ["G-statement", "G-while_stmt", "G-for_stmt"]
+
+[expect]
+tests = "pass"

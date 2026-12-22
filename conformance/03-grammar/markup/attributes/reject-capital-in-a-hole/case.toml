@@ -1,0 +1,7 @@
+# The mistake is at 1:65: the name.
+kind = "reject"
+title = "a name in the hole of an attribute follows the rules for names"
+rules = ["R-2.2-P2", "R-2.10-3", "R-2.4-2"]
+
+[expect]
+rejected_by = ["R-2.4-2"]

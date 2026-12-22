@@ -1,0 +1,1 @@
+fn adder(step: int) -> (int) -> int { n => n + step }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a return takes an expression of any level"
+rules = ["G-return_stmt"]
+
+[expect]
+tests = "pass"

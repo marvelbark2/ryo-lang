@@ -1,0 +1,7 @@
+# The mistake is at 2:35: the equals sign.
+kind = "reject"
+title = "a field of a projection of a type has no default"
+rules = ["G-tproj", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

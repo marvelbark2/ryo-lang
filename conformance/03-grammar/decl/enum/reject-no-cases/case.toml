@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the closing brace.
+kind = "reject"
+title = "an enum needs a case"
+rules = ["G-enum_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

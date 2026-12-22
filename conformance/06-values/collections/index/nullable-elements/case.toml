@@ -1,0 +1,8 @@
+# Whether an element is null belongs to its own place, also past the 64th
+# and the 128th.
+kind = "accept"
+title = "an index tells a null element from its neighbours"
+rules = ["R-7.6-4", "R-5.2-1"]
+
+[expect]
+tests = "pass"

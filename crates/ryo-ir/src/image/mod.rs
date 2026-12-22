@@ -248,7 +248,7 @@ impl Parts {
                 .try_for_each(|(_, _, p)| there("plan", p.0, counts.plans))
         })?;
         each(Section::Functions, self.functions.iter_mut(), |f| {
-            f.check(&counts).map_err(write::bad_function)
+            f.check(&counts, &self.types).map_err(write::bad_function)
         })?;
         let mut known = 0;
         each(Section::Constants, self.consts.iter(), |k| {
@@ -335,6 +335,11 @@ fn check_type(types: &TypeTable, t: TypeId, kind: &Kind) -> Result<(), ImageErro
         }
     });
     result?;
+    if kind.builtin().is_some_and(|own| own != t) {
+        return Err(ImageErrorKind::Structure(
+            "a built-in type under an id that is not its own",
+        ));
+    }
     let ok = match kind {
         Kind::Enum { cases } => cases.iter().enumerate().all(|(i, c)| {
             matches!(types.kind(*c), Some(Kind::Case { parent, index, .. })
@@ -411,7 +416,7 @@ impl Image {
         self.0.consts.get(k.index())
     }
 
-    /// The top-level `let`s, in the order in which they are evaluated.
+    /// The top-level `let`s. The load evaluates them in this order.
     pub fn lets(&self) -> &[LetEntry] {
         &self.0.lets
     }

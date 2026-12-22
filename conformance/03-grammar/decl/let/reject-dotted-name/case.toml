@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the dot.
+kind = "reject"
+title = "a let binds a name and no field"
+rules = ["G-let_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

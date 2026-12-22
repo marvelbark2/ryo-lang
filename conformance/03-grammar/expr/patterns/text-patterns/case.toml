@@ -1,0 +1,6 @@
+kind = "accept"
+title = "double and single quotes both make a pattern"
+rules = ["G-pat_literal", "R-3.8-P1"]
+
+[expect]
+tests = "pass"

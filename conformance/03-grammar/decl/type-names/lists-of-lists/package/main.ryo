@@ -1,0 +1,2 @@
+fn seats(rows: [[int]]) -> int { rows.sum_of(row => row.len()) }
+fn plans() -> [[[str]]] { [] }

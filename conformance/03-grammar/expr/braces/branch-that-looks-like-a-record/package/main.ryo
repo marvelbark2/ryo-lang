@@ -1,0 +1,7 @@
+fn larger(a: int, b: int) -> int {
+  if a > b { a } else { b }
+}
+
+test "a branch yields the value of the name" {
+  expect_eq([larger(2, 5), larger(7, 5)], [5, 7])
+}

@@ -1,0 +1,9 @@
+enum Pay { card(last: str), cash }
+
+fn known(p: Pay) -> bool { p is .card(last) && last == "42" }
+fn long(p: Pay) -> int { if p is .card(last) && last.len() > 2 { last.len() } else { 0 } }
+
+test "a name used beside its pattern" {
+  expect_eq([known(.card(last: "42")), known(.card(last: "4")), known(.cash)], [true, false, false])
+  expect_eq([long(.card(last: "4242")), long(.cash)], [4, 0])
+}

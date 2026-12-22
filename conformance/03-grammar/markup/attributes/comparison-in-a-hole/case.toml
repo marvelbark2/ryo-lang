@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in the hole of an attribute the angle brackets compare and end no tag"
+rules = ["G-hole", "R-2.2-P2", "R-3.9-6"]
+
+[expect]
+tests = "pass"

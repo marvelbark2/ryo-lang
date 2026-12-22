@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the less-than sign.
+kind = "reject"
+title = "a less-than sign directly before a hole is an error"
+rules = ["R-2.10-T1-7"]
+
+[expect]
+rejected_by = ["R-2.10-T1-7"]

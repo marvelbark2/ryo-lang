@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an element a semicolon parts statements, while in text it is a sign"
+rules = ["G-markup", "R-2.9-P7"]
+
+[expect]
+tests = "pass"

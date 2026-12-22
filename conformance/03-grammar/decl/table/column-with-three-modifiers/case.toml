@@ -1,0 +1,4 @@
+kind = "accept"
+title = "several modifiers may follow one column"
+rules = ["G-column", "G-column_mod"]
+needs = ["database"]

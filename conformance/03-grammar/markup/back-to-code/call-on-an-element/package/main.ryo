@@ -1,0 +1,8 @@
+test "two calls" {
+  let short = <b>hi</b>.render().len()
+  let long = <p>hi</p>
+    .render()
+    .upper()
+  expect_eq(short, 9)
+  expect_eq(long, "<P>HI</P>")
+}

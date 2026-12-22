@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the value of a let may stand on several lines"
+rules = ["G-let_decl", "R-2.9-1"]

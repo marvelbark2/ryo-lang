@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a job states its parameters like a function"
+rules = ["G-job_decl", "G-params"]
+needs = ["database"]

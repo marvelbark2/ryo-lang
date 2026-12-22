@@ -1,0 +1,6 @@
+kind = "accept"
+title = "arguments may have labels and end with a comma"
+rules = ["G-call_args", "G-arg"]
+
+[expect]
+tests = "pass"

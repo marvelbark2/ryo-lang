@@ -19,7 +19,7 @@ function.
 # Source
 
 ```ryo
-fn twice(f: fn(int) -> int, x: int) -> int {
+fn twice(f: (int) -> int, x: int) -> int {
   f(f(x))
 }
 
@@ -38,7 +38,7 @@ fn make_and_call(base: int, rate: decimal, limit: decimal?) -> int {
 # The code
 
 ```text
-f0 twice (r0: fn(int) -> int, r1: int) -> int, suspending
+f0 twice (r0: (int) -> int, r1: int) -> int, suspending
 b0:
   s0   r2 = call_value r0, (r1)
   s1   r3 = call_value r0, (r2)
@@ -95,7 +95,7 @@ f0 twice: 7 words
   @0   the caller's frame
   @1   function and site
   @2   result 0: int
-  @3   r0   fn(int) -> int lasting
+  @3   r0   (int) -> int lasting
   @4   r1   int
   @5   r2   int
   @6   r3   int

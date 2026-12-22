@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after else, catch or throw at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-5", "G-if_expr", "G-catch_expr", "G-unary"]
+
+[expect]
+tests = "pass"

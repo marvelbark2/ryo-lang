@@ -1,0 +1,17 @@
+type Walk { taken: [int?], left: [int?] }
+
+fn popped(times: int) -> Walk {
+  var xs: [int?] = [1, null, 3, null]
+  var taken: [int?] = []
+  for i in 1..times { taken.push(xs.pop()) }
+  Walk(taken: taken, left: xs)
+}
+
+test "a null and then a value" {
+  expect_eq(popped(1), Walk(taken: [null], left: [1, null, 3]))
+  expect_eq(popped(2), Walk(taken: [null, 3], left: [1, null]))
+}
+
+test "once more than there are elements" {
+  expect_eq(popped(5), Walk(taken: [null, 3, null, 1, null], left: []))
+}

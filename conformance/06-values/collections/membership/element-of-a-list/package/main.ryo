@@ -1,0 +1,15 @@
+fn listed(name: str, names: [str]) -> bool { name in names }
+
+test "first, last and missing" {
+  expect(listed("a", ["a", "b", "c"]))
+  expect(listed("c", ["a", "b", "c"]))
+  expect(!listed("d", ["a", "b", "c"]))
+}
+
+test "a part of an element is no element" {
+  expect(!listed("a", ["ab", "ba"]))
+}
+
+test "an empty list" {
+  expect(!listed("", []))
+}

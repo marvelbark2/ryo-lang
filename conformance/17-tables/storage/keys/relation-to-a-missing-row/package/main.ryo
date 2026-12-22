@@ -1,0 +1,14 @@
+table Region { code: str key }
+
+table Depot { label: str, region: Region, spare: Region? }
+
+test "in the required relation" {
+  let e = expect_throws(Invalid) { Depot.insert({ label: "a", region: Region.id("ZZ") }) }
+  expect_eq(e.errors.map(x => "{x.field} {x.code}"), ["region not_found"])
+}
+
+test "in the nullable relation" {
+  let north = Region.insert({ code: "N" })
+  let e = expect_throws(Invalid) { Depot.insert({ label: "a", region: north, spare: Region.id("ZZ") }) }
+  expect_eq(e.errors.map(x => "{x.field} {x.code}"), ["spare not_found"])
+}

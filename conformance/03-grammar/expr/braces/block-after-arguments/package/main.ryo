@@ -1,0 +1,6 @@
+fn times(n: int, f: (int) -> int) -> int { f(n) * 10 }
+
+test "one argument in parentheses and one in braces" {
+  let n = times(3) { it + 1 }
+  expect_eq(n, 40)
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:15: the capitalised name.
+kind = "reject"
+title = "the fields of a binding begin with a small letter"
+rules = ["G-bind_field", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

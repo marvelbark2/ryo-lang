@@ -1,0 +1,14 @@
+type Sums { base: [int], first: [int], second: [int] }
+
+fn sums() -> Sums {
+  var base = [1]
+  base.push(2)
+  base.push(3)
+  let first = base + [10]
+  let second = base + [20, 21]
+  Sums(base: base, first: first, second: second)
+}
+
+test "two sums from one list" {
+  expect_eq(sums(), Sums(base: [1, 2, 3], first: [1, 2, 3, 10], second: [1, 2, 3, 20, 21]))
+}

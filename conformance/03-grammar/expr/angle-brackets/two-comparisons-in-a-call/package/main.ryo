@@ -1,0 +1,9 @@
+fn both(p: bool, q: bool) -> [bool] { [p, q] }
+
+test "two arguments" {
+  let a = 1
+  let b = 2
+  let c = 3
+  expect_eq(both(a < b, c > (a)), [true, true])
+  expect_eq(both(b < a, a > (c)), [false, false])
+}

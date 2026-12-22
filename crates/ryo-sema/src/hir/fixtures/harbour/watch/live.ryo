@@ -1,0 +1,26 @@
+pub enum Call {
+  ask(text: str(..200)),
+  count(n: int),
+  list(words: [str]),
+  at(brief: { ship: str, eta: time }),
+  ping
+}
+
+pub enum Answer {
+  told(text: str),
+  came(ship: { ship: str(1..60), eta: time }, at: time = now()),
+  nothing,
+  warned(text: str)
+}
+
+pub let berths = topic(Answer, key: Berth)
+
+pub let tide = broadcast(Tide)
+
+pub fn words(answer: Answer) -> str? {
+  match answer {
+    .told(text) | .warned(text) => text
+    .came(at) if at > now() => "soon"
+    _ => null
+  }
+}

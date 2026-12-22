@@ -1,0 +1,6 @@
+table Region { number: int key, sign: str(re"[A-Z]{2}") }
+
+test "small letters" {
+  sql"insert into region (number, sign) values (1, 'oslo')".run()
+  expect_eq(Region.get(Region.id(1)).sign, "oslo")
+}

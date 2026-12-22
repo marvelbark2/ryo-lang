@@ -1,0 +1,7 @@
+fn word(n: int) -> str {
+  match n { 1 => "one", _ => "many" }
+}
+
+test "the subject is a name" {
+  expect_eq([word(1), word(2)], ["one", "many"])
+}

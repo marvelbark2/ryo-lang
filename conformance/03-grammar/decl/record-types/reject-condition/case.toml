@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the name after require.
+kind = "reject"
+title = "a record type holds no condition on its fields"
+rules = ["G-record_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

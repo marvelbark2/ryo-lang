@@ -508,8 +508,8 @@ pub enum Direction {
     Decode,
 }
 
-/// A codec plan: an index into the image's codec plan table, whose format
-/// is T-IR-06's and whose interpreter is T-CD-01's.
+/// A codec plan: an index into the image's plans, of one that is a codec
+/// program. Its format is T-IR-06's (`ryo-plan`), its interpreter T-CD-01's.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct CodecPlanId(pub u32);
 

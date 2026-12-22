@@ -1,0 +1,8 @@
+# Two maps built in different orders are one value to the functions that
+# compare elements.
+kind = "accept"
+title = "lists of maps are searched by the entries of the maps"
+rules = ["R-6.3-T1-11", "R-26.2-T1-3", "R-26.2-T1-11"]
+
+[expect]
+tests = "pass"

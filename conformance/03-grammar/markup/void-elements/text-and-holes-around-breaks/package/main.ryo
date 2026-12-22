@@ -1,0 +1,10 @@
+fn Address(street: str, town: str) -> html {
+  <p>Donau<wbr>dampf<wbr/>schiff{street}<br>{town}<br />UK</p>
+}
+
+test "nothing is added and nothing is lost" {
+  expect_eq(
+    render(<Address street="1 Quay" town="Hull" />),
+    "<p>Donau<wbr>dampf<wbr>schiff1 Quay<br>Hull<br>UK</p>"
+  )
+}

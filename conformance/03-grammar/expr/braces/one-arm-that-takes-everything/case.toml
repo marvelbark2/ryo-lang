@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name with an arrow in the braces after catch is an arm and no parameter of a block"
+rules = ["R-3.9-1c", "R-3.9-2", "G-handler"]
+
+[expect]
+tests = "pass"

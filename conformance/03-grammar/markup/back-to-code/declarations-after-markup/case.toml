@@ -1,0 +1,3 @@
+kind = "accept"
+title = "routes, functions and values follow a body that ends with an element"
+rules = ["G-markup", "G-program"]

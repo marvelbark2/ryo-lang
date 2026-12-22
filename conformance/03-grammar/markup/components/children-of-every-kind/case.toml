@@ -1,0 +1,6 @@
+kind = "accept"
+title = "text, an element, a hole, a comment and a component may stand between the tags of a component"
+rules = ["G-element", "G-content", "G-child"]
+
+[expect]
+tests = "pass"

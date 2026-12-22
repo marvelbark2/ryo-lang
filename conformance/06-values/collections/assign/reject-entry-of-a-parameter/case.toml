@@ -1,0 +1,8 @@
+# A function that wants to change a map it was given copies it into a
+# variable first.
+kind = "reject"
+title = "assigning an entry of a map parameter is a compile error"
+rules = ["R-7.4-1", "R-7.4-3"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

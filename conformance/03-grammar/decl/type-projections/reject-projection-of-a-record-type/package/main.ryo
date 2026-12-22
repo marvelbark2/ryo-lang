@@ -1,0 +1,1 @@
+type Card = { title: str, seconds: int }.{ title }

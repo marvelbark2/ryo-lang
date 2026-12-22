@@ -1,0 +1,7 @@
+type Face = int(1..6)
+
+fn turned(dice: [Face]) -> [Face] {
+  var own = dice
+  own[0] = 7
+  own
+}

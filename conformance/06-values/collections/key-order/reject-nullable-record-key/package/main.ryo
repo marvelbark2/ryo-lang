@@ -1,0 +1,3 @@
+type Point { x: int, y: int }
+
+fn size(names: map<Point?, str>) -> int { names.len() }

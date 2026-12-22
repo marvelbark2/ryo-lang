@@ -1,0 +1,7 @@
+# The mistake is at 2:23: the line end after the type.
+kind = "reject"
+title = "after the bracket that closes type arguments the line has ended"
+rules = ["R-2.9-2", "R-2.9-4", "G-let_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

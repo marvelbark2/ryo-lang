@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a minus at a line end goes on when it is a sign too"
+rules = ["R-2.9-2", "R-2.9-T1-1", "G-unary"]
+
+[expect]
+tests = "pass"

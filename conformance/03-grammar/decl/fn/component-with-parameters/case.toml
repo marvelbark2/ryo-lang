@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a component states its parameters like any function"
+rules = ["R-3.3-2", "G-fn_decl", "G-params"]

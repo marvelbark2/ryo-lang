@@ -1,0 +1,12 @@
+# What the error is does not matter here, only that the row is not stored.
+kind = "accept"
+title = "another program cannot store a value that the column's range, length or cases leave out"
+rules = ["R-17.2-6", "R-17.8-P1"]
+needs = ["database"]
+
+[expect.tests]
+"at the limits" = "pass"
+"a number above its range" = "fail"
+"a number below its range" = "fail"
+"a text of too many characters" = "fail"
+"a word that is no case" = "fail"

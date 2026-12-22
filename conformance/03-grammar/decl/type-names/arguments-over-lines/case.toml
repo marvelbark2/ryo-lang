@@ -1,0 +1,3 @@
+kind = "accept"
+title = "after a comma the arguments of a type may go on below"
+rules = ["G-type_args", "R-2.9-2"]

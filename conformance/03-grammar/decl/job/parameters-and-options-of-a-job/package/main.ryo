@@ -1,0 +1,6 @@
+job tune(
+  piano: str,
+  keys: int
+) with { retries: 3, unique: 1h } {
+  log.info("{piano} has {keys} keys")
+}

@@ -1,0 +1,12 @@
+fn grid(size: int) -> [[int]] {
+  var row: [int] = []
+  for i in 0..<size { row.push(0) }
+  var rows: [[int]] = []
+  for i in 0..<size { rows.push(row) }
+  for i in 0..<size { rows[i][i] = 1 }
+  rows
+}
+
+test "a diagonal" {
+  expect_eq(grid(3), [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an update with U+0000 is refused and leaves the row as it was"
+rules = ["R-17.8-7", "R-18.9-5", "R-19.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

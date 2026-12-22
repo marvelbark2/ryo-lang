@@ -1,0 +1,8 @@
+# The database orders the members of an object by length first.
+kind = "accept"
+title = "a map comes back in the order of its keys as texts"
+rules = ["R-17.8-T1-12", "R-24.3-T1-11", "R-5.3-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

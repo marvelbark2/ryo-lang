@@ -1,0 +1,5 @@
+table Plant {
+  name: str
+  height: int
+  watered: time?
+}

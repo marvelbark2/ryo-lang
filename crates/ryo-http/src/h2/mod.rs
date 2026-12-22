@@ -68,11 +68,17 @@
 //!    closes the exchange's events; the handler's future is still polled to
 //!    its end. Streams reset by the client while their handlers still run
 //!    count against `pending_resets`; past it the connection is closed with
-//!    `GOAWAY(ENHANCE_YOUR_CALM)` ([`ConnectionEnd::ResetFlood`]). The same
-//!    GOAWAY sent by one of the h2 crate's own guards ends the connection as
-//!    [`ConnectionEnd::Abuse`]. Shutdown sends `GOAWAY`; streams the client
-//!    opens before it has read that are served, and told, for [`LINGER`],
-//!    and later ones reset with `REFUSED_STREAM` (see *Closing* below).
+//!    `GOAWAY(ENHANCE_YOUR_CALM)` ([`ConnectionEnd::ResetFlood`]). Upgraded
+//!    streams have a bound of their own, with the same end: twice `streams`
+//!    of them may be held at once, those the client has left included, by a
+//!    reset or in good order. For a client that goes from one page to the
+//!    next leaves all it has open at once, up to `streams`, and opens as many
+//!    again before the first have unwound, which is no flood. The same GOAWAY
+//!    sent by one of the h2 crate's own guards ends the connection as
+//!    [`ConnectionEnd::Abuse`]. Shutdown sends `GOAWAY`;
+//!    streams the client opens before it has read that are served, and told,
+//!    for [`LINGER`], and later ones reset with `REFUSED_STREAM` (see
+//!    *Closing* below).
 //!    - *On a drain* ([`serve_drained`], [`serve_cleartext_drained`]) every
 //!      exchange, refusals and upgrades included, is opened by the drain,
 //!      which tells it of the deadline and of cancellation. Once the grace
@@ -99,6 +105,9 @@
 //!    written as `200`, and the stream's DATA frames become the [`Upgraded`]
 //!    stream, which keeps the exchange's events until it ends; any other is
 //!    rejected without writing and the stream reset with `INTERNAL_ERROR`.
+//!    The exchange goes on asking for the stream's state itself, so that the
+//!    client's reset closes its events at once, though nothing is read from
+//!    the stream or written to it.
 //!
 //! # Connection-wide limits
 //!
@@ -111,7 +120,8 @@
 //! `END_HEADERS`, watched as bytes are read), `ping_interval` and
 //! `ping_timeout` (a `PING` once nothing has arrived for the interval), and
 //! `pending_resets` (also the h2 crate's limit on reset streams not yet
-//! accepted, against rapid resets).
+//! accepted, against rapid resets), and twice `streams` for the upgraded
+//! streams somebody still holds (obligation 6).
 //!
 //! A client may send frames faster than they are handled. One turn of the
 //! connection's loop therefore stops reading once it has read 64 KiB, or 32

@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs find bytes as those bytes"
+rules = ["R-17.8-T1-6", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "blob", rows = [{ data = '\x00ff5c' }, { data = '\xc3a9' }, { data = '\x' }] }

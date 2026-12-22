@@ -1,0 +1,7 @@
+# The mistake is at 2:20: the dot and the brace.
+kind = "reject"
+title = "the type of a list takes no projection"
+rules = ["G-list_type", "G-type_proj", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

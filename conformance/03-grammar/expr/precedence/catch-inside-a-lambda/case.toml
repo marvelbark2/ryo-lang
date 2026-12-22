@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a catch after the body of a lambda belongs to the body"
+rules = ["R-3.10-T1-1", "R-3.10-T1-2", "G-lambda"]
+
+[expect]
+tests = "pass"

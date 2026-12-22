@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a job may have neither parameters nor options"
+rules = ["G-job_decl"]
+needs = ["database"]

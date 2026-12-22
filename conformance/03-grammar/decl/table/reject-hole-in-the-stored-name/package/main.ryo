@@ -1,0 +1,3 @@
+let place = "greenhouse"
+
+table Plant as "{place}_plants" { name: str }

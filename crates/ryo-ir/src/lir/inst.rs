@@ -12,7 +12,8 @@
 //! - All operands are read before anything is written. A destination may be
 //!   a register that the instruction also reads, or moves.
 //! - An instruction that fails has written nothing: its destinations are
-//!   empty, its moved operands are gone, and what it updates is as it was.
+//!   empty and its moved operands are gone. What it updates is untouched
+//!   (below).
 //! - What an instruction reads or writes is one value: the words of a
 //!   register always go together.
 //! - A field is named by its place in the static type of the register. The
@@ -20,6 +21,46 @@
 //!   in another order ([`super::ty`]). All entries of one type are laid out
 //!   alike, so a back end takes the offset of the field from the static
 //!   type, and never looks at the object for it.
+//!
+//! # Updates that fail
+//!
+//! `store`, `set_absent`, `exchange` and `list_append` change the value of a
+//! register, and each can fail. If one does, the register holds the very
+//! object that it held before, and nothing in that object has changed. A
+//! handler may therefore go on reading what was borrowed from it earlier.
+//! After an update that was done, such a borrow has ended, and the builder
+//! refuses a read of it.
+//!
+//! One more instruction updates a register and can fail: `reader_next`. The
+//! reader is then still in its register, and its release closes it. A call
+//! updates nothing: it takes its receiver by a move and gives the new one as
+//! a result, so one that fails has used it up (the notes of [`super`]).
+//!
+//! Who executes an update has to look before it copies. Along a path each
+//! level that others hold too is replaced by a copy, one level after the
+//! other, and with the first copy the register's count of the old object is
+//! gone. If the last level then turned out to be the wrong place, the old
+//! object might live on by nobody's count, while a handler still reads from
+//! it. So the whole path is walked first, down to its end, for every fault
+//! that the instruction can have, a map that can take no further entry among
+//! them; only then is the first level copied. The methods of the runtime's
+//! collections look before they change, each for its own level, which is not
+//! enough for a path of several.
+//!
+//! # Places that are proved
+//!
+//! `list_get`, `bytes_get` and a step to an element say whether the index
+//! was *proved* to be inside. Lowering never says so. A pass of the optimiser
+//! does, where a check that every way to the instruction has passed leaves no
+//! other possibility. The instruction stays a site with the same maps, and
+//! for an index that is inside it does the same.
+//!
+//! An executor that looks all the same, as the interpreter does, ends with
+//! the fault `internal` if the index is outside, and never with `index`: the
+//! proof was wrong, and running the program with and without the pass shows
+//! it. The native tier may leave the comparison out. It then relies on the
+//! proof as it relies on the maps, but this is the one statement in a function
+//! that nobody can check by reading it.
 //!
 //! # Why the operands are typed
 //!
@@ -724,8 +765,8 @@ instructions! {
         a: Reg => Read, Is(TypeId::FLOAT);
     }
 
-    /// Reads a text as a value of the type of `dst`, in its text form: `null`
-    /// if it is none. A refinement of the type, and what is thrown then, are
+    /// The value of `dst`'s type whose text form this text is, or `null` if
+    /// it is none. A refinement of the type, and what is thrown then, are
     /// instructions that follow.
     Parse = "parse", Conversion, PLAIN, [] {
         /// The value, or `null`.
@@ -762,8 +803,12 @@ instructions! {
     // ---- text ----
 
     /// Builds a `str` from its parts, in order. The registers hold values
-    /// that were evaluated before, so nothing but the length can fail.
-    TextBuild = "text_build", Text, FAULTS, [Overflow] {
+    /// that were evaluated before, so nothing but the length can fail. The
+    /// text of a value of an opaque type (a `Path`, a `Url`) is what the
+    /// owner of the type writes for it in the format of texts; `internal` is
+    /// for an owner that has none, which the checker does not let through
+    /// (§7.11(2)).
+    TextBuild = "text_build", Text, FAULTS, [Overflow, Internal] {
         /// The `str`.
         dst: Reg => Write(Count), Is(TypeId::STR);
         /// The parts.
@@ -873,9 +918,10 @@ instructions! {
     /// Replaces what is at the end of a path in the value of `root`:
     /// `a.b[i].c = value`. Levels whose count is the only one are changed in
     /// place, and shared ones are copied, from the first shared one on.
-    /// `index` for a place outside a list; `internal` for a step through a
-    /// `null` or into another case.
-    Store = "store", Data, FAULTS, [Index, Internal] {
+    /// `index` for a place outside a list; `overflow` for a new entry of a
+    /// map that has as many as a map can have; `internal` for a step through
+    /// a `null` or into another case, and for a place wrongly proved.
+    Store = "store", Data, FAULTS, [Index, Overflow, Internal] {
         /// The value that is changed.
         root: Reg => Update, Places;
         /// The steps to the place, at least one.
@@ -893,14 +939,17 @@ instructions! {
         path: List<'a, Step> => Read, PathToOptional("root");
     }
 
-    /// `list[index]`.
-    ListGet = "list_get", Data, FAULTS, [Index] {
+    /// `list[index]`. `index` for a place outside, or `internal` where it
+    /// was said to be proved.
+    ListGet = "list_get", Data, FAULTS, [Index, Internal] {
         /// The element.
         dst: Reg => Write(PartOf("list")), ElemOf("list");
         /// The list.
         list: Reg => Read, List;
         /// The place, from 0.
         index: Reg => Read, Is(TypeId::INT);
+        /// Whether a pass has proved that the place is there.
+        proved: bool => Name, There;
     }
 
     /// `list[from..to]`, or `list[from..<to]` where `inclusive` is false.
@@ -1273,7 +1322,9 @@ instructions! {
         mark: Reg => Read, Mark;
     }
 
-    /// Takes back what was done since a savepoint. It is the first
+    /// Takes back what was done since a savepoint, and ends it. Those begun
+    /// after it and not ended end with it: a fault that an inner `catch` does
+    /// not take leaves the mark of that `catch` behind. It is the first
     /// instruction of a catch handler, before any arm is tried. If it fails
     /// itself, it logs `failure` and its own failure goes on (interim).
     Rollback = "rollback", Savepoints, WAITS, [] {
@@ -1316,6 +1367,55 @@ instructions! {
     Return = "return", Control, GOES, [] {
         /// The results.
         values: List<'a, Reg> => Take, Returned;
+    }
+
+    // ---- bytes ----
+
+    /// `bytes[index]`, a number from 0 to 255 (§7.6(6)). It fails as
+    /// [`Inst::ListGet`] does.
+    BytesGet = "bytes_get", Data, FAULTS, [Index, Internal] {
+        /// The byte.
+        dst: Reg => Write(Count), Is(TypeId::INT);
+        /// The bytes.
+        bytes: Reg => Read, Is(TypeId::BYTES);
+        /// The place, from 0.
+        index: Reg => Read, Is(TypeId::INT);
+        /// Whether a pass has proved that the place is there.
+        proved: bool => Name, There;
+    }
+
+    /// `bytes[from..to]`, or `bytes[from..<to]` where `inclusive` is false,
+    /// within the bounds of [`Inst::ListSlice`].
+    BytesSlice = "bytes_slice", Data, FAULTS, [Index] {
+        /// The bytes between.
+        dst: Reg => Write(Count), Is(TypeId::BYTES);
+        /// The bytes.
+        bytes: Reg => Read, Is(TypeId::BYTES);
+        /// The first place.
+        from: Reg => Read, Is(TypeId::INT);
+        /// The last place, or the one after it.
+        to: Reg => Read, Is(TypeId::INT);
+        /// Whether `to` is the last place.
+        inclusive: bool => Name, There;
+    }
+
+    // ---- data, once more ----
+
+    /// Puts a value at the end of a path, as [`Inst::Store`] does, and takes
+    /// out what was there, with the count that the place had: no count
+    /// changes, so an object that nobody else holds can be changed in place
+    /// afterwards. The updating calls on a field or an element are written
+    /// with it (the notes of [`super`]).
+    Exchange = "exchange", Data, FAULTS, [Index, Internal] {
+        /// What was there: `null` for a field that was absent.
+        dst: Reg => Write(Count), PlaceRead { root: "root", path: "path" };
+        /// The value that is changed.
+        root: Reg => Update, Places;
+        /// The steps to the place, at least one. An entry of a map is no
+        /// such place: it may be missing.
+        path: List<'a, Step> => Read, PathToHeld("root");
+        /// What goes there. A field that was absent is present then.
+        value: Reg => Take, PlaceAt { root: "root", path: "path" };
     }
 }
 
@@ -1411,7 +1511,7 @@ impl<'a> Inst<'a> {
                 }),
                 Operand::Path(ps) => ps.iter().for_each(|p| match p {
                     Step::Field(_) | Step::Case(_) => {}
-                    Step::Index(r) | Step::Key(r) => f(r, role, info),
+                    Step::Index { at: r, .. } | Step::Key(r) => f(r, role, info),
                 }),
                 Operand::Branches(bs) => bs.iter().for_each(|b| f(b.body, role, info)),
                 Operand::Block(_)

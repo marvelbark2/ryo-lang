@@ -1,0 +1,47 @@
+kind = "vectors"
+title = "characters that mean something to SQL are only characters in a text"
+rules = ["R-17.8-T1-5", "R-6.7-1"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "a single quote"
+input = { text = "it's" }
+returns = { json = "\"it's\"" }
+
+[[vector]]
+name = "quotes that would end a literal"
+input = { text = "'); drop table label; --" }
+returns = { json = "\"'); drop table label; --\"" }
+
+[[vector]]
+name = "double quotes"
+input = { text = 'say "so"' }
+returns = { json = '"say \"so\""' }
+
+[[vector]]
+name = "a backslash and a letter"
+input = { text = 'a\nb' }
+returns = { json = '"a\\nb"' }
+
+[[vector]]
+name = "a backslash at the end"
+input = { text = 'a\' }
+returns = { json = '"a\\"' }
+
+[[vector]]
+name = "a dollar and a digit"
+input = { text = "$1 $$ $tag$" }
+returns = { json = '"$1 $$ $tag$"' }
+
+[[vector]]
+name = "signs of a pattern"
+input = { text = "100% _a" }
+returns = { json = '"100% _a"' }
+
+[[vector]]
+name = "braces and commas"
+input = { text = '{a,"b",NULL}' }
+returns = { json = '"{a,\"b\",NULL}"' }

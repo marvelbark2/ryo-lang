@@ -1,0 +1,9 @@
+group "/house" with { public: true } {
+  group "/kitchen" {
+    group with { timeout: 2s } {
+      get "/soup" { 1 }
+    }
+    get "/bread" { 2 }
+  }
+  get "/rooms" { 5 }
+}

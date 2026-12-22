@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the parenthesis.
+kind = "reject"
+title = "a job needs a name"
+rules = ["G-job_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

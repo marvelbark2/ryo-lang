@@ -1,0 +1,6 @@
+kind = "accept"
+title = "semicolons and line ends may follow each other in any number"
+rules = ["R-2.9-P6", "R-2.9-P7", "G-block"]
+
+[expect]
+tests = "pass"

@@ -1,4 +1,4 @@
-A `catch` inside a transaction is a savepoint (§9.4(5)).
+A `catch` whose operand can be taken back when it fails (§9.4(5)).
 
 - `savepoint` gives a mark. If the operand of the `catch` ends well,
   `release_savepoint` ends it. If it fails, `rollback` is the first
@@ -12,8 +12,8 @@ A `catch` inside a transaction is a savepoint (§9.4(5)).
 - Each of the three can wait, so each is a site with a map of what is read
   after it. The runs let the first `rollback` wait, or a `savepoint` and a
   `release_savepoint`, and once a signal comes while it waits.
-- A failure of one of the three goes to the next outer handler, here to the
-  caller, and not to this `catch` (interim). If `rollback` fails, the runtime
+- A failure of one of the three is none of this `catch`: the handler around
+  it takes it, which here is the caller (interim). If `rollback` fails, the runtime
   logs the failure that was caught, and its own goes on.
 - The `continue` in the arm is a jump to the step of the loop.
 
@@ -30,7 +30,7 @@ fn store_or_skip(names: [str]) -> int {
   var stored = 0
   for name in names {
     store(name) catch {
-      Taken => continue
+      Taken => { continue }
     }
     stored += 1
   }

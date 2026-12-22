@@ -1,0 +1,1 @@
+type Step { name: str, run: (str) -> str, checks: [(str) -> bool] }

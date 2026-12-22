@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an exclamation mark turns only the operand after it"
+rules = ["R-3.10-T1-10", "R-3.10-T1-5", "G-unary"]
+
+[expect]
+tests = "pass"

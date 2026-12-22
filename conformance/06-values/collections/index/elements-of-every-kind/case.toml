@@ -1,0 +1,8 @@
+# Elements of different types take different room in a list; each is read
+# whole and from its own place.
+kind = "accept"
+title = "an index reads elements of any type"
+rules = ["R-7.6-4", "R-5.3-1"]
+
+[expect]
+tests = "pass"

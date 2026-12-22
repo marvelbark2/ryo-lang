@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the body of a lambda takes every operator that follows"
+rules = ["R-3.10-T1-1", "G-lambda"]
+
+[expect]
+tests = "pass"

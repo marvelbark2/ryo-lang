@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the options of a handler stand between its name in parentheses and its body"
+rules = ["G-on_decl", "G-options"]
+needs = ["database"]

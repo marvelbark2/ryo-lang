@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the digit after the dot.
+kind = "reject"
+title = "a number has a digit before its point"
+rules = ["G-literal", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in a block inside parentheses the suffix must be on the line again"
+rules = ["R-3.9-8", "R-2.9-P4"]
+
+[expect]
+tests = "pass"

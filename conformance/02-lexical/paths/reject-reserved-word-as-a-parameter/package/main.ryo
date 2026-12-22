@@ -1,0 +1,1 @@
+get "/parts/{match}" with { public: true } { 1 }

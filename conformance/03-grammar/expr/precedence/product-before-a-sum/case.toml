@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a product binds tighter than the plus after it"
+rules = ["R-3.10-T1-8", "R-3.10-T1-9", "G-additive", "G-term"]
+
+[expect]
+tests = "pass"

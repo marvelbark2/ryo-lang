@@ -1,0 +1,24 @@
+let greatest = 9223372036854775807
+
+let least = -9223372036854775807 - 1
+
+fn marks() -> map<int, str> {
+  [
+    0: "zero", greatest: "greatest", 4294967296: "33 bits", -1: "minus one",
+    9007199254740993: "odd", 1: "one", least: "least", 9007199254740992: "even",
+    -4294967296: "minus 33 bits", least + 1: "after the least",
+  ]
+}
+
+test "the order of the keys" {
+  expect_eq(marks().keys(), [
+    least, least + 1, -4294967296, -1, 0, 1, 4294967296,
+    9007199254740992, 9007199254740993, greatest,
+  ])
+}
+
+test "lookups at the ends" {
+  expect_eq(marks()[least], "least")
+  expect_eq(marks()[greatest], "greatest")
+  expect_eq(marks()[9007199254740993], "odd")
+}

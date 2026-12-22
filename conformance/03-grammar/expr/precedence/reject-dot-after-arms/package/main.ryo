@@ -1,0 +1,8 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+fn safe(n: int) -> int {
+  small(n) catch { NotFound => 1 }.abs()
+}

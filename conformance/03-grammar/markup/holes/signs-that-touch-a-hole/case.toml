@@ -1,0 +1,6 @@
+kind = "accept"
+title = "number signs, dollar signs, brackets and quotes beside a hole are text"
+rules = ["G-child", "G-hole", "R-2.10-T1-4", "R-2.10-T1-8"]
+
+[expect]
+tests = "pass"

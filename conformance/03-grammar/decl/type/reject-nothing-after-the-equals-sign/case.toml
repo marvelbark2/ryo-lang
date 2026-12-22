@@ -1,0 +1,7 @@
+# The mistake is at 2:1: the end of the file.
+kind = "reject"
+title = "after the equals sign stands a type"
+rules = ["G-type_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

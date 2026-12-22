@@ -1,0 +1,3 @@
+fn sum_up(r: { size: int }) -> int { r.size }
+
+fn three() -> int { sum_up { size: 3 } }

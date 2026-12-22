@@ -1,0 +1,8 @@
+# The mistake is at 3:9: the capitalised name.
+kind = "reject"
+title = "the columns of an index begin with a small letter"
+rules = ["G-index_decl", "R-2.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

@@ -1,0 +1,5 @@
+test "a line of an order" {
+  let n = 4
+  let name = "Ann"
+  expect_eq(render(<p>#{n}: ${n + 1} ({n}%), "{name}"/{name}.</p>), '<p>#4: $5 (4%), "Ann"/Ann.</p>')
+}

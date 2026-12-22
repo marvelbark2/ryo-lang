@@ -1,0 +1,6 @@
+test "none, one, two and a comma too many" {
+  let none: () -> int = () => 7
+  let one: (int) -> int = (a) => a + 1
+  let two: (int, int) -> int = (a, b,) => a * b
+  expect_eq([none(), one(2), two(3, 4)], [7, 3, 12])
+}

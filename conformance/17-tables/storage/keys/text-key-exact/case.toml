@@ -1,0 +1,7 @@
+kind = "accept"
+title = "text keys that look alike belong to different rows"
+rules = ["R-17.8-T1-11", "R-17.4-3", "R-6.3-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

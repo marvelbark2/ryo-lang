@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a logical operator or a double question mark at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-1", "G-or_expr", "G-and_expr", "G-coalesce"]
+
+[expect]
+tests = "pass"

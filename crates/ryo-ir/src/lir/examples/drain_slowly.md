@@ -2,11 +2,11 @@ An updating call in a loop that waits: the function to look at for what a frame
 holds while a task is suspended.
 
 - `left.remove_at(0)` gives back the updated list and the item. The list goes
-  in moved. If the call fails, the moved count is gone, and the arm of the
-  `catch` still reads `left`: so, and only so, `left` is retained for the call
-  and released when the call has ended well. Without the arm the list would go
-  in alone, with one count, and be changed in place.
-- `h0` keeps `r3` for that arm, as its line in the site table says.
+  in moved. If the call fails, the moved count is gone, and what follows the
+  loop still reads `left`: so, and only so, `left` is retained for the call
+  and released when the call has ended well. If the arm led to no such read,
+  the list would go in alone, with one count, and be changed in place.
+- `h0` keeps `r3` for that read, as its line in the site table says.
 - `sleep` is a native that waits. Six registers are read after it: the two
   parameters of the loop, the list, the total, two words, the nullable `last`,
   two words, and the item, which is still to be released.
@@ -14,7 +14,8 @@ holds while a task is suspended.
   *failed at site 3*; no handler covers the site and no `catch` would take it,
   so `r3` and `r9` are released and the call fails to its caller. The run below
   shows it.
-- `true` is no condition, so the loop has no test, and nothing follows it.
+- `true` is no condition, so the loop has no test: only the `break` of the arm
+  leaves it, and `b3` is the arm and what follows the loop in one.
 
 # Source
 
@@ -25,12 +26,13 @@ fn drain_slowly(items: [str], price: decimal, pause: duration) -> str {
   var last: int? = null
   while true {
     let item = left.remove_at(0) catch {
-      Fault => return "{total} for {last ?? 0}, {left.len()} left"
+      Fault => { break }
     }
     total += price
     last = item.len()
     sleep(pause)
   }
+  "{total} for {last ?? 0}, {left.len()} left"
 }
 ```
 
@@ -113,9 +115,9 @@ f0 drain_slowly
   s1  call_native       6:16  fails to h0; full r3
   s2  dec_add           9:5   fails to caller; full r3 r9
   s3  call_native_wait  11:5  fails to caller; full r3 r9; read later r1 r2 r3 r4 r5 r9
-  s4  from_nullable     7:37  fails to caller; full r3
-  s5  text_build        7:23  fails to caller; full r3
-  s6  rethrow           7:23  fails to caller; full r3
+  s4  from_nullable     13:17 fails to caller; full r3
+  s5  text_build        13:3  fails to caller; full r3
+  s6  rethrow           6:16  fails to caller; full r3
 ```
 
 # One run

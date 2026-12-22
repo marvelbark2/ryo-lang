@@ -1,0 +1,3 @@
+enum Outcome<Good, Bad> { good(value: Good), bad(reason: Bad) }
+
+fn settled(o: Outcome<int, str>) -> bool { match o { .good => true, .bad => false } }

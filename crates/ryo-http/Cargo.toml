@@ -35,12 +35,23 @@ rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 rustix = { workspace = true, features = ["net"] }
 subtle = { workspace = true }
+# Compression (T-HT-04): gzip, Brotli and Zstandard. The workspace gives
+# flate2 the backend `zlib-rs`, which codes gzip in about half the time of
+# flate2's default one and is Rust as well.
+flate2 = { workspace = true }
+brotli = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 criterion = { workspace = true }
 rcgen = { workspace = true }
 tempfile = { workspace = true }
+# WebSocket (T-HT-06): a clock that tests can pause, a client that shares no
+# code with the crate, and the files of the Autobahn test suite.
+tokio = { workspace = true, features = ["test-util"] }
+tokio-tungstenite = { workspace = true }
+serde_json = { workspace = true }
 
 [[bench]]
 name = "protocols"
@@ -52,4 +63,24 @@ harness = false
 
 [[bench]]
 name = "tls_handshake"
+harness = false
+
+[[bench]]
+name = "body_collect"
+harness = false
+
+[[bench]]
+name = "body_writes"
+harness = false
+
+[[bench]]
+name = "compress_responses"
+harness = false
+
+[[bench]]
+name = "ws_idle"
+harness = false
+
+[[bench]]
+name = "ws_echo"
 harness = false

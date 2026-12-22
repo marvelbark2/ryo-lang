@@ -1,0 +1,7 @@
+# The mistake is at 2:13: the second let.
+kind = "reject"
+title = "two statements on one line need a separator"
+rules = ["R-2.9-4", "G-block", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

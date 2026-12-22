@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the plus sign.
+kind = "reject"
+title = "no plus sign stands before a bound"
+rules = ["G-bound", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

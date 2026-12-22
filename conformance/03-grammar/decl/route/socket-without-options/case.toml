@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a socket route may leave its options out"
+rules = ["G-route_decl", "G-verb", "R-3.3-4"]

@@ -1,0 +1,9 @@
+table Blob { data: bytes }
+
+test "zeros and ones in turn" {
+  let long = from_hex("00ff".repeat(1_000_000)) + from_hex("7f")
+  let made = Blob.insert({ data: long })
+  let back = Blob.get(made.id).data
+  expect_eq(back.len(), 2_000_001)
+  expect(back == long, "the bytes differ")
+}

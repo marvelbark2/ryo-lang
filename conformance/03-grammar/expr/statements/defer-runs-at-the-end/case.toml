@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a defer takes an expression and runs it at the end"
+rules = ["G-defer_stmt"]
+
+[expect]
+tests = "pass"

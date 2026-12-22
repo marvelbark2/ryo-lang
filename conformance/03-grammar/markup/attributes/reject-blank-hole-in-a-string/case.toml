@@ -1,0 +1,7 @@
+# The mistake is at 1:41: the hole.
+kind = "reject"
+title = "in the string of an attribute a hole of blanks is an empty hole"
+rules = ["R-2.10-3", "R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

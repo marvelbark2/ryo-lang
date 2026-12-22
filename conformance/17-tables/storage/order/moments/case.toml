@@ -1,0 +1,7 @@
+kind = "accept"
+title = "instants and days are ordered by time, across the starts of both counts"
+rules = ["R-17.8-T1-7", "R-17.8-T1-8", "R-18.2-2", "R-6.3-T1-6"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

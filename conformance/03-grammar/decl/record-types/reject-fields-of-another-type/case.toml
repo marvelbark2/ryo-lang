@@ -1,0 +1,7 @@
+# The mistake is at 2:16: the dots.
+kind = "reject"
+title = "a record type does not take the fields of another type"
+rules = ["G-record_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,5 @@
+fn check(ready: bool) -> int {
+  require
+    ready else Conflict()
+  1
+}

@@ -1,0 +1,4 @@
+test "the answer is turned" {
+  let xs = [4, 5]
+  expect_eq([!xs.contains(4), !xs.any { it > 9 }], [false, true])
+}

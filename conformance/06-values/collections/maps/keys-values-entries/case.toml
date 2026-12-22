@@ -1,0 +1,8 @@
+# The three lists have one order, that of the keys, so equal places belong
+# together.
+kind = "accept"
+title = "the keys, values and entries of a map line up"
+rules = ["R-26.2-T2-2", "R-5.3-2"]
+
+[expect]
+tests = "pass"

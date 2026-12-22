@@ -1,0 +1,7 @@
+# The mistake is at 1:24: the closing brace.
+kind = "reject"
+title = "empty parentheses alone are no type"
+rules = ["G-type_atom", "G-fn_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

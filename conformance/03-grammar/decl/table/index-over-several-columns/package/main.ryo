@@ -1,0 +1,10 @@
+table Plant {
+  bed: int
+  row: int
+  planted: date
+  index(bed, row, planted)
+  index(
+    planted,
+    bed
+  )
+}

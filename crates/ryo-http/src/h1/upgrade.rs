@@ -2,9 +2,11 @@
 //! two-way stream of chunks ([`UpgradedIo`]), for T-HT-06's WebSocket frames.
 //!
 //! Bytes the client sent after its handshake, already in the read buffer,
-//! are the stream's first bytes. Outgoing chunks queue up to `send_buffer`
-//! bytes (one chunk may pass it, as the trait allows) and are written with
-//! vectored writes, without a copy.
+//! are the stream's first bytes. A chunk read is a view of the read buffer,
+//! which is used again once the chunk is dropped: 4 KiB, or 64 KiB while so
+//! much arrives (`Wire::poll_read_upgraded`). Outgoing chunks queue up to
+//! `send_buffer` bytes (one chunk may pass it, as the trait allows) and are
+//! written with vectored writes, without a copy.
 
 use std::collections::VecDeque;
 use std::io;
@@ -14,7 +16,7 @@ use std::task::{Context, Poll, ready};
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use super::io::{Party, Shared, with_wire};
+use super::io::{Party, Shared, Wire, with_wire};
 use super::write::Out;
 use crate::api::UpgradedIo;
 use crate::limits::BODY_READ;
@@ -32,6 +34,7 @@ pub(crate) struct Stream<IO> {
 
 impl<IO> Stream<IO> {
     pub(crate) fn new(wire: Shared<IO>, limit: usize) -> Stream<IO> {
+        with_wire(&wire, Wire::upgrade);
         Stream {
             wire,
             queue: VecDeque::new(),

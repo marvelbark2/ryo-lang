@@ -1,0 +1,20 @@
+table Gauge { value: float }
+
+fn kept(value: float) -> float {
+  let made = Gauge.insert({ value: value })
+  Gauge.get(made.id).value
+}
+
+test "the greatest" {
+  expect_eq(kept(1.7976931348623157e308f), 1.7976931348623157e308f)
+  expect_eq(kept(-1.7976931348623157e308f), -1.7976931348623157e308f)
+}
+
+test "the smallest above zero" {
+  expect_eq(kept(5e-324f), 5e-324f)
+  expect(kept(5e-324f) > 0f)
+}
+
+test "the smallest with all its digits" {
+  expect_eq(kept(2.2250738585072014e-308f), 2.2250738585072014e-308f)
+}

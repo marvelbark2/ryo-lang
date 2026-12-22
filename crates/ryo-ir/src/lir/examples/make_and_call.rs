@@ -11,7 +11,7 @@ use crate::lir::wire::List;
 
 /// The source.
 pub const SOURCE: &str = "\
-fn twice(f: fn(int) -> int, x: int) -> int {
+fn twice(f: (int) -> int, x: int) -> int {
   f(f(x))
 }
 
@@ -37,7 +37,7 @@ pub fn example() -> Example {
     let int = TypeId::INT;
     let maybe = TyRef::nullable(TypeId::DECIMAL);
     let function = kit.image.add_type(
-        "fn(int) -> int",
+        "(int) -> int",
         Kind::Function {
             params: [int.into()].into(),
             result: Ret::Value(int.into()),

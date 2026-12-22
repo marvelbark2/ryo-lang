@@ -1,0 +1,8 @@
+test "two names over two lines" {
+  let low = 1
+  let high = 9
+  let r = { low,
+    high
+  }
+  expect_eq(r, { low: 1, high: 9 })
+}

@@ -1,0 +1,8 @@
+# The mistake is at 3:19: the name in the angle brackets.
+kind = "reject"
+title = "the name of a declared type begins with a capital"
+rules = ["G-type_name", "R-2.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

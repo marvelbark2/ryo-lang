@@ -1,0 +1,7 @@
+kind = "accept"
+title = "null in a unique column stands beside any number of nulls"
+rules = ["R-17.2-T2-2", "R-17.8-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

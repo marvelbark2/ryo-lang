@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the first end tag.
+kind = "reject"
+title = "the element begun last ends first"
+rules = ["G-element", "R-3.7-2"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

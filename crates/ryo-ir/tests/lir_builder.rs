@@ -12,7 +12,7 @@ use ryo_ir::lir::operand::CheckMode;
 use ryo_ir::lir::reg::{Hold, RegDecl, RegType, Use};
 use ryo_ir::lir::rules::Broken;
 use ryo_ir::lir::table::TypeRule;
-use ryo_ir::lir::ty::{Kind, TyRef};
+use ryo_ir::lir::ty::{Kind, Ret, TyRef};
 use ryo_ir::lir::wire::List;
 
 const INT: TypeId = TypeId::INT;
@@ -59,6 +59,9 @@ fn env() -> ImageBuilder {
     assert_eq!(b.add_type("map<str, str>", map), MAP);
     b.add_constant(Constant::new(STR, ConstValue::Str("no".into())));
     b.add_constant(Constant::new(INT, ConstValue::Int(1)));
+    let elem = TyRef::of(INT);
+    let ints = b.add_type("[int]", Kind::List { elem });
+    b.add_constant(Constant::new(ints, ConstValue::List([].into())));
     b
 }
 
@@ -123,23 +126,46 @@ fn release(f: &mut FuncBuilder, value: Reg) {
 
 #[test]
 fn a_signature_has_limits() {
-    let env = env();
-    let with = |params: usize, results: usize| {
-        let int = TyRef::of(INT);
-        let sig = Signature::direct(vec![Param::borrowed(int); params], vec![int; results]);
+    let mut env = env();
+    let int = TyRef::of(INT);
+    let function = Kind::Function {
+        params: [].into(),
+        result: Ret::Value(int),
+    };
+    let function = env.add_type("fn(): int", function);
+    let object = Kind::Closure {
+        function,
+        captures: [].into(),
+    };
+    let object = env.add_type("fn(): int at 1:1", object);
+    let with_first = |first: TypeId, params: usize, results: usize| {
+        let mut all = vec![Param::borrowed(int); params];
+        all[0] = Param::borrowed(TyRef::of(first));
+        let sig = Signature::direct(all, vec![int; results]);
         let pos = Pos::new(SourceId(0), 0, 0);
         let mut f = FuncBuilder::new(&env, "f", FuncKind::Function, pos, sig);
-        let values: Vec<Reg> = (0..results as u32).map(Reg).collect();
+        let values: Vec<Reg> = (1..=results as u32).map(Reg).collect();
         f.push(Inst::Return {
             values: List::of(&values),
         });
         f.finish(&env)
     };
-    // 255 parameters and the function object.
+    // 255 parameters, and before them the function object, which is no
+    // parameter of the language.
     assert_eq!(MAX_PARAMS, 256);
-    assert!(with(256, 2).is_ok());
-    assert_eq!(refusal(with(257, 0)), (None, K::TooManyParams));
-    assert_eq!(refusal(with(3, 3)), (None, K::TooManyResults));
+    assert!(with_first(INT, 255, 2).is_ok());
+    assert_eq!(refusal(with_first(INT, 256, 0)), (None, K::TooManyParams));
+    // A function value is not the object of the function's own body.
+    assert_eq!(
+        refusal(with_first(function, 256, 0)),
+        (None, K::TooManyParams)
+    );
+    assert!(with_first(object, 256, 2).is_ok());
+    assert_eq!(
+        refusal(with_first(object, 257, 0)),
+        (None, K::TooManyParams)
+    );
+    assert_eq!(refusal(with_first(INT, 4, 3)), (None, K::TooManyResults));
 }
 
 #[test]
@@ -482,6 +508,45 @@ fn all_edges_into_a_block_agree() {
     });
 }
 
+/// The place in a list goes up as the item is written, so one register for
+/// both would have two values.
+#[test]
+fn a_register_is_not_updated_and_written_at_once() {
+    let looping = |one: bool| {
+        move |f: &mut FuncBuilder| {
+            let (at, other) = (f.plain(INT), f.plain(INT));
+            let ints = f.lasting(TypeId(15));
+            let (head, body, done) = (f.block(), f.block(), f.block());
+            f.push(Inst::Const {
+                dst: ints,
+                value: ConstId(2),
+            });
+            f.push(Inst::Const {
+                dst: at,
+                value: ONE,
+            });
+            f.push(Inst::Jump { to: head });
+            f.start(head);
+            f.push(Inst::ListNext {
+                item: if one { at } else { other },
+                list: ints,
+                at,
+                body,
+                done,
+            });
+            f.start(body);
+            f.push(Inst::SignalCheck {
+                mode: CheckMode::Deliver,
+            });
+            f.push(Inst::Jump { to: head });
+            f.start(done);
+            f.push(END);
+        }
+    };
+    taken(looping(false));
+    assert_eq!(refused(looping(true)), (at(1, 0), K::Twice(R5)));
+}
+
 // ---- borrows ----
 
 #[test]
@@ -500,6 +565,7 @@ fn an_owner_stays_as_it_is_while_it_is_borrowed_from() {
                 dst: item,
                 list: words,
                 index: N,
+                proved: false,
             });
             change(f, words);
             f.push(Inst::Len {
@@ -529,6 +595,49 @@ fn an_owner_stays_as_it_is_while_it_is_borrowed_from() {
         });
     });
     assert_eq!(refused(changes), (at(0, 3), borrowed));
+}
+
+/// The same, however many registers borrow from the owner, and whichever of
+/// them is read later.
+#[test]
+fn an_owner_of_many_stays_as_it_is_too() {
+    let many = |borrowers: usize, read_later: Option<usize>| {
+        move |f: &mut FuncBuilder| {
+            let words = f.owned(LIST);
+            let items: Vec<Reg> = (0..borrowers).map(|_| f.borrowed(STR, words)).collect();
+            let n = f.plain(INT);
+            f.push(Inst::Retain {
+                dst: words,
+                src: WORDS,
+            });
+            for &dst in &items {
+                f.push(Inst::ListGet {
+                    dst,
+                    list: words,
+                    index: N,
+                    proved: false,
+                });
+            }
+            release(f, words);
+            if let Some(i) = read_later {
+                f.push(Inst::Len {
+                    dst: n,
+                    value: items[i],
+                });
+            }
+            f.push(END);
+        }
+    };
+    for borrowers in [1, 64, 65, 200] {
+        taken(many(borrowers, None));
+        for i in [0, borrowers / 2, borrowers - 1] {
+            let by = Reg(R6.0 + i as u32);
+            assert_eq!(
+                refused(many(borrowers, Some(i))),
+                (at(0, 1 + borrowers as u32), K::Borrowed { owner: R5, by })
+            );
+        }
+    }
 }
 
 #[test]
@@ -628,6 +737,325 @@ fn a_handler_finds_what_it_reads() {
         reg: R5,
     };
     assert_eq!(refused(write(false)), (at(0, 3), empty));
+}
+
+/// Writes a function in which a handler reads what is borrowed from `words`
+/// and never `words` itself, and ends by failing. `before` stands between
+/// the borrowing and the site.
+fn reads_an_item(before: impl Fn(&mut FuncBuilder, Reg)) -> impl Fn(&mut FuncBuilder) {
+    move |f| {
+        let words = f.owned(LIST);
+        let item = f.borrowed(STR, words);
+        let failure = f.owned(RegType::Failure);
+        let n = f.plain(INT);
+        let entry = f.block();
+        let h = f.handler(CATCH, entry, failure, None);
+        f.push(Inst::Retain {
+            dst: words,
+            src: WORDS,
+        });
+        f.push(Inst::ListGet {
+            dst: item,
+            list: words,
+            index: N,
+            proved: false,
+        });
+        before(f, words);
+        f.protect(Some(h));
+        f.push(MAY_FAIL);
+        f.protect(None);
+        f.push(FAILS);
+        f.start(entry);
+        f.push(Inst::Len {
+            dst: n,
+            value: item,
+        });
+        f.push(FAILS);
+    }
+}
+
+#[test]
+fn a_handler_keeps_the_owner_of_what_it_reads() {
+    let f = taken(reads_an_item(|_, _| {}));
+    assert_eq!(f.owned().to_vec(1), [R5]);
+    assert_eq!(f.kept().to_vec(0), [R5]);
+    // The item is read after the wait. Its owner is released by the
+    // unwinding: that is what the owned map is for.
+    let f = build(true, reads_an_item(|_, _| {})).unwrap();
+    assert!(f.live().is_empty());
+    // An owner cannot be given away before: the handler reads the item later.
+    let borrowed = K::Borrowed { owner: R5, by: R6 };
+    assert_eq!(refused(reads_an_item(release)), (at(0, 2), borrowed));
+}
+
+/// A handler that fills a register of something borrowed needs the owner,
+/// whether or not its code names it otherwise.
+#[test]
+fn a_handler_keeps_the_owner_of_what_it_fills() {
+    let f = taken(|f| {
+        let words = f.owned(LIST);
+        let part = f.borrowed(STR, words);
+        let failure = f.owned(RegType::Failure);
+        let entry = f.block();
+        let h = f.handler(CATCH, entry, failure, None);
+        f.push(Inst::Retain {
+            dst: words,
+            src: WORDS,
+        });
+        f.protect(Some(h));
+        f.push(MAY_FAIL);
+        f.protect(None);
+        f.push(FAILS);
+        f.start(entry);
+        f.push(Inst::Const {
+            dst: part,
+            value: TEXT,
+        });
+        f.push(FAILS);
+    });
+    assert_eq!(f.kept().to_vec(0), [R5]);
+}
+
+/// What a site writes is empty when it fails.
+#[test]
+fn a_site_does_not_write_what_its_handler_reads() {
+    let write = |same: bool| {
+        move |f: &mut FuncBuilder| {
+            let (n, m) = (f.plain(INT), f.plain(INT));
+            let failure = f.owned(RegType::Failure);
+            let entry = f.block();
+            let h = f.handler(CATCH, entry, failure, None);
+            f.push(Inst::Copy { dst: n, src: N });
+            f.protect(Some(h));
+            f.push(Inst::IntAdd {
+                dst: if same { n } else { m },
+                a: N,
+                b: N,
+            });
+            f.protect(None);
+            f.push(END);
+            f.start(entry);
+            release(f, failure);
+            f.push(Inst::Copy { dst: m, src: n });
+            f.push(END);
+        }
+    };
+    taken(write(false));
+    let handler = HandlerId(0);
+    let empty = K::EmptyInHandler { handler, reg: R5 };
+    assert_eq!(refused(write(true)), (at(0, 1), empty));
+}
+
+/// What a handler does not take goes to the next one outwards that does, and
+/// all that this one reads is full at the site.
+#[test]
+fn a_site_has_what_the_outer_handler_reads() {
+    const ERRORS: HandlerKind = HandlerKind::Catch { faults: false };
+    let write = |full: bool| {
+        move |f: &mut FuncBuilder| {
+            let (n, m) = (f.plain(INT), f.plain(INT));
+            let failure = f.owned(RegType::Failure);
+            let entries = [f.block(), f.block(), f.block()];
+            let mut h = None;
+            for (entry, kind) in entries.into_iter().zip([CATCH, ERRORS, ERRORS]) {
+                h = Some(f.handler(kind, entry, failure, h));
+            }
+            f.push(Inst::Copy { dst: n, src: N });
+            // It ends by a fault, or goes on.
+            f.protect(h);
+            f.push(Inst::IntAdd {
+                dst: if full { m } else { n },
+                a: N,
+                b: N,
+            });
+            f.protect(None);
+            f.push(END);
+            for entry in entries {
+                f.start(entry);
+                release(f, failure);
+                if entry == entries[0] {
+                    f.push(Inst::Copy { dst: m, src: n });
+                }
+                f.push(END);
+            }
+        }
+    };
+    taken(write(true));
+    let handler = HandlerId(0);
+    let empty = K::EmptyInHandler { handler, reg: R5 };
+    assert_eq!(refused(write(false)), (at(0, 1), empty));
+}
+
+/// The failure of a handler goes to a register that may hold an earlier one,
+/// which the unwinding gives back: what was borrowed from that is gone.
+#[test]
+fn a_handler_does_not_read_from_an_earlier_failure() {
+    const ERRORS: HandlerKind = HandlerKind::Catch { faults: false };
+    let write = |inside: bool| {
+        move |f: &mut FuncBuilder| {
+            let failure = f.owned(RegType::Failure);
+            let error = f.borrowed(TypeId::ERROR, failure);
+            let name = f.owned(STR);
+            let (first, second) = (f.block(), f.block());
+            let one = f.handler(ERRORS, first, failure, None);
+            let two = f.handler(ERRORS, second, failure, None);
+            let read = |f: &mut FuncBuilder| {
+                f.push(Inst::FailureError {
+                    dst: error,
+                    failure: Use::read(failure),
+                });
+            };
+            f.protect(Some(one));
+            f.push(Inst::CallValue {
+                results: List::EMPTY,
+                callee: Reg(0),
+                args: List::EMPTY,
+            });
+            f.protect(None);
+            f.push(END);
+            f.start(first);
+            read(f);
+            f.protect(Some(two));
+            f.push(Inst::CallValue {
+                results: List::EMPTY,
+                callee: Reg(0),
+                args: List::EMPTY,
+            });
+            f.protect(None);
+            release(f, failure);
+            f.push(END);
+            f.start(second);
+            if inside {
+                read(f);
+            }
+            f.push(Inst::ErrorName { dst: name, error });
+            release(f, name);
+            release(f, failure);
+            f.push(END);
+        }
+    };
+    let mut env = env();
+    let function = Kind::Function {
+        params: [].into(),
+        result: Ret::Void,
+    };
+    let function = env.add_type("fn()", function);
+    let build = |inside: bool| {
+        let sig = Signature::suspending([Param::borrowed(TyRef::of(function))], []);
+        let pos = Pos::new(SourceId(0), 0, 0);
+        let mut f = FuncBuilder::new(&env, "f", FuncKind::Function, pos, sig);
+        write(inside)(&mut f);
+        f.finish(&env)
+    };
+    // It reads the error that it caught itself.
+    build(true).unwrap_or_else(|e| panic!("{e}"));
+    let empty = K::EmptyInHandler {
+        handler: HandlerId(1),
+        reg: Reg(2),
+    };
+    assert_eq!(refusal(build(false)), (at(2, 0), empty));
+}
+
+/// The unwinding releases an owner that the handler fills anew. What was
+/// borrowed from the earlier value is gone then, and nothing reads it, also
+/// not after a jump.
+#[test]
+fn a_handler_does_not_read_from_an_owner_that_it_fills_anew() {
+    // `s` is lent to `part`, and what is read of it goes to `n` or `OTHER`.
+    type Read = fn(&mut FuncBuilder, Reg, Reg, Reg);
+    const OTHER: Reg = Reg(7);
+    let write = |fills: bool, jumps: bool, read: Read| {
+        move |f: &mut FuncBuilder| {
+            let s = f.owned(STR);
+            let part = f.borrowed(STR, s);
+            assert_eq!(f.borrowed(STR, s), OTHER);
+            let n = f.plain(INT);
+            let failure = f.owned(RegType::Failure);
+            let (entry, after) = (f.block(), f.block());
+            let h = f.handler(CATCH, entry, failure, None);
+            retain(f, s);
+            f.push(Inst::Copy { dst: part, src: s });
+            f.protect(Some(h));
+            f.push(MAY_FAIL);
+            f.protect(None);
+            release(f, s);
+            f.push(END);
+            f.start(entry);
+            release(f, failure);
+            if jumps {
+                f.push(Inst::Jump { to: after });
+                f.start(after);
+            }
+            if fills {
+                retain(f, s);
+            }
+            read(f, s, part, n);
+            release(f, s);
+            f.push(END);
+        }
+    };
+    let reads: [Read; 5] = [
+        |f, _, part, _| {
+            f.push(Inst::Copy {
+                dst: part,
+                src: part,
+            })
+        },
+        |f, _, part, _| {
+            f.push(Inst::Copy {
+                dst: OTHER,
+                src: part,
+            })
+        },
+        |f, _, part, n| {
+            f.push(Inst::Len {
+                dst: n,
+                value: part,
+            })
+        },
+        |f, _, part, n| {
+            f.push(Inst::Copy {
+                dst: OTHER,
+                src: part,
+            });
+            f.push(Inst::Len {
+                dst: n,
+                value: OTHER,
+            });
+        },
+        // It borrows anew too late.
+        |f, s, part, n| {
+            f.push(Inst::Len {
+                dst: n,
+                value: part,
+            });
+            f.push(Inst::Copy { dst: part, src: s });
+        },
+    ];
+    let borrowed = K::Borrowed { owner: R5, by: R6 };
+    for read in reads {
+        assert_eq!(
+            refused(write(true, false, read)),
+            (at(1, 1), borrowed.clone())
+        );
+        assert_eq!(
+            refused(write(true, true, read)),
+            (at(2, 0), borrowed.clone())
+        );
+        // A handler that leaves the owner as it is keeps it, and may read.
+        assert_eq!(taken(write(false, false, read)).kept().to_vec(0), [R5]);
+    }
+    // What is borrowed from the new value can be read, and nothing is kept.
+    let anew: Read = |f, s, part, n| {
+        f.push(Inst::Copy { dst: part, src: s });
+        f.push(Inst::Len {
+            dst: n,
+            value: part,
+        });
+    };
+    for jumps in [false, true] {
+        assert!(taken(write(true, jumps, anew)).kept().to_vec(0).is_empty());
+    }
 }
 
 #[test]
@@ -782,6 +1210,46 @@ fn a_handler_keeps_what_the_other_ways_bring() {
     assert!(matches!(kind, K::EdgesDisagree { reg: R5, .. }), "{kind}");
 }
 
+/// Where the handlers can be made to agree, and something else is wrong, the
+/// refusal says that and not where they did not agree before. It says where
+/// they do not agree if the register is wrong either way.
+#[test]
+fn a_refusal_names_what_is_wrong() {
+    let write = |wrong: bool, end: Inst<'static>| {
+        move |f: &mut FuncBuilder| {
+            let (s, t) = (f.owned(STR), f.owned(STR));
+            let failure = f.owned(RegType::Failure);
+            let (entry, after, other) = (f.block(), f.block(), f.block());
+            let h = f.handler(CATCH, entry, failure, None);
+            retain(f, s);
+            f.protect(Some(h));
+            f.push(MAY_FAIL);
+            f.protect(None);
+            f.push(Inst::Branch {
+                cond: YES,
+                then: after,
+                otherwise: other,
+            });
+            f.start(entry);
+            release(f, failure);
+            f.push(Inst::Jump { to: after });
+            f.start(after);
+            f.push(end);
+            f.start(other);
+            retain(f, t);
+            if wrong {
+                retain(f, t);
+            }
+            f.push(FAILS);
+        }
+    };
+    assert_eq!(taken(write(false, FAILS)).kept().to_vec(0), [R5]);
+    assert_eq!(refused(write(true, FAILS)), (at(3, 1), K::Full(R6)));
+    let (place, kind) = refused(write(false, END));
+    assert_eq!(place, at(0, 2));
+    assert!(matches!(kind, K::EdgesDisagree { reg: R5, .. }), "{kind}");
+}
+
 // ---- cycles ----
 
 #[test]
@@ -870,4 +1338,30 @@ fn what_is_not_reached_is_left_out() {
     assert!(f.sites().is_empty());
     let first = f.code(BlockId(0)).next().map(|i| i.inst);
     assert_eq!(first, Some(Inst::Jump { to: BlockId(1) }));
+}
+
+/// The blocks after one that is left out have other numbers, wherever an
+/// instruction names them.
+#[test]
+fn the_blocks_of_a_switch_get_their_new_numbers() {
+    let f = taken(|f| {
+        let (dead, one, two, other) = (f.block(), f.block(), f.block(), f.block());
+        f.push(Inst::Switch {
+            value: N,
+            targets: List::of(&[two, one]),
+            otherwise: other,
+        });
+        for b in [dead, one, two, other] {
+            f.start(b);
+            f.push(END);
+        }
+    });
+    assert_eq!(f.blocks(), 4);
+    let first = f.code(BlockId(0)).next().map(|i| i.inst);
+    let expected = Inst::Switch {
+        value: N,
+        targets: List::of(&[BlockId(2), BlockId(1)]),
+        otherwise: BlockId(3),
+    };
+    assert_eq!(first, Some(expected));
 }

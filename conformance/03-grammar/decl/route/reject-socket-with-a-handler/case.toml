@@ -1,0 +1,7 @@
+# The mistake is at 3:34: the arrow.
+kind = "reject"
+title = "a socket route has a body and no handler"
+rules = ["G-route_decl", "R-3.3-4"]
+
+[expect]
+rejected_by = ["R-3.3-4"]

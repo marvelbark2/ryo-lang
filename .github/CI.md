@@ -62,9 +62,9 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
   authority; it was replaced by a self-signed pair made for the sample alone,
   which gets a narrow allowlist entry (that path and the `private-key` rule
   only). The old key stays in the history and is treated as exposed.
-- **postgres** runs the database tests of `ryo-pg` (T-PG-01, the SP-2
-  spike's live tests). It fails when no test connected to its database: that
-  is the point of the job.
+- **postgres** runs the database tests of `ryo-pg`: the SP-2 spike's live
+  tests (T-PG-01), and those of the connections and the codecs (T-PG-02). It
+  fails when no test connected to its database: that is the point of the job.
 - **deny** and **audit** report RustSec advisories against both lock files.
   Licences, bans (path dependencies of the unpublished workspace crates are
   allowed) and sources are clean. The advisories are resolved by updating the

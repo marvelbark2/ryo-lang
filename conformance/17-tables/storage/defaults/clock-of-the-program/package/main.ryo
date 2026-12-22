@@ -1,0 +1,3 @@
+table Visit { label: str, seen: time = now() }
+
+pub fn store(label: str) -> void { Visit.insert({ label: label }) }

@@ -1,0 +1,4 @@
+test "a literal with an index after it" {
+  expect_eq(["a": 1, "b": 2]["b"], 2)
+  expect_eq(["a": 1]["z"] ?? 0, 0)
+}

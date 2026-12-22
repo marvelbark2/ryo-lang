@@ -1,0 +1,16 @@
+type Walk { sizes: [int], left: [[int]] }
+
+fn padded() -> Walk {
+  var grid: [[int]] = [[1], [2, 3], []]
+  var sizes: [int] = []
+  for row in grid {
+    grid[1].push(0)
+    grid[2].push(row.len())
+    sizes.push(row.len())
+  }
+  Walk(sizes: sizes, left: grid)
+}
+
+test "the sizes the rows had" {
+  expect_eq(padded(), Walk(sizes: [1, 2, 0], left: [[1], [2, 3, 0, 0, 0], [1, 2, 0]]))
+}

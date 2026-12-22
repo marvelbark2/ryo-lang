@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a name empty braces are a trailing block that does nothing"
+rules = ["R-3.9-1d", "R-3.9-1f", "G-trailing_block"]
+
+[expect]
+tests = "pass"

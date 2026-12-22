@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a reserved word with a colon after it is the label of a record"
+rules = ["R-3.9-1f", "R-2.5-1", "G-rec_entry"]
+
+[expect]
+tests = "pass"

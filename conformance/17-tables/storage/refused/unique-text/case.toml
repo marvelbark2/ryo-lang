@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a unique text column refuses the same characters and nothing that only looks alike"
+rules = ["R-17.6-2", "R-17.2-T2-2", "R-6.3-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

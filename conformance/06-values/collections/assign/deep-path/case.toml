@@ -1,0 +1,8 @@
+# Four levels, with a record between the lists; everything beside the path
+# stays.
+kind = "accept"
+title = "an assignment through lists and records reaches one element"
+rules = ["R-7.4-2", "R-6.2-1"]
+
+[expect]
+tests = "pass"

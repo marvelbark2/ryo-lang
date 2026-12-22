@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a line end inside the hole of a string is white space"
+rules = ["R-2.9-1", "R-2.7-2", "R-3.9-1h"]
+
+[expect]
+tests = "pass"

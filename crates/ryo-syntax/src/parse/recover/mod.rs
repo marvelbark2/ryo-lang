@@ -58,8 +58,6 @@
 //! for must not be read again as something else: where a construct can begin
 //! with a name, ask [`stood_in`] before looking at the token that is there.
 
-pub mod unlanded;
-
 use ryo_base::{Code, codes};
 
 use super::{Bracket, Event, OpenMarker, ParseConfig, Parser, View, is_rejected_name};

@@ -1,0 +1,13 @@
+# One more than the greatest int is no int. The range is outside the list
+# all the same, and that is the fault.
+kind = "accept"
+title = "a range that ends at the greatest or the least int is an index fault"
+rules = ["R-7.6-4", "R-9.3-T1-3"]
+
+[expect.tests]
+"two dots to the greatest" = { fault = "index" }
+"to the greatest, left out" = { fault = "index" }
+"both ends the greatest" = { fault = "index" }
+"from the least" = { fault = "index" }
+"to the least" = { fault = "index" }
+"from the least to the greatest" = { fault = "index" }

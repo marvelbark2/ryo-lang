@@ -1,0 +1,8 @@
+type Settings { locale: str, limit: int }
+
+get "/app" with { public: true } {
+  let settings = Settings(locale: "en", limit: 20)
+  <div id="app">
+    <Json id="settings" value={settings} />
+  </div>
+}

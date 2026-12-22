@@ -1,0 +1,8 @@
+# A thousand entries added upward and in a scattered order; then one value
+# and one key differ.
+kind = "accept"
+title = "two large maps with the same entries are equal however they were built"
+rules = ["R-6.3-T1-11", "R-5.3-2"]
+
+[expect]
+tests = "pass"

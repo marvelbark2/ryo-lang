@@ -1,0 +1,4 @@
+type Kite {
+  span: int,
+  tail: str,
+}

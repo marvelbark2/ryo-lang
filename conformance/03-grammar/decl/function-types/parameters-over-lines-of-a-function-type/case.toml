@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parameters of a function type may stand on several lines"
+rules = ["G-fn_type", "R-2.9-1"]

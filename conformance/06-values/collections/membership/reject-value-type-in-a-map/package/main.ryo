@@ -1,0 +1,1 @@
+fn sold(n: int, stock: map<str, int>) -> bool { n in stock }

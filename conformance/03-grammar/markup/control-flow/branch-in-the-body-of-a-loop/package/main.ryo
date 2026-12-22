@@ -1,0 +1,12 @@
+type Bill { name: str, paid: bool }
+
+fn Bills(bills: [Bill]) -> html {
+  <ul>{for b in bills {
+    if b.paid { <li>{b.name}</li> } else { <li class="due">{b.name}</li> }
+  }}</ul>
+}
+
+test "one of each" {
+  let bills = [Bill(name: "Rent", paid: true), Bill(name: "Clay", paid: false)]
+  expect_eq(render(<Bills bills={bills} />), '<ul><li>Rent</li><li class="due">Clay</li></ul>')
+}

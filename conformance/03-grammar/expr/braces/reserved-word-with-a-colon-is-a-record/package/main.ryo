@@ -1,0 +1,5 @@
+test "labels that are reserved words" {
+  let r = { if: 1, match: 2 }
+  let s = { in: 3 }
+  expect_eq([r.if, r.match, s.in], [1, 2, 3])
+}

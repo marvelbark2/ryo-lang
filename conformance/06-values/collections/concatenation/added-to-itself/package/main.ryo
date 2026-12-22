@@ -1,0 +1,16 @@
+fn doubled(times: int) -> [int] {
+  var xs = [1, 2]
+  for i in 0..<times { xs += xs }
+  xs
+}
+
+test "once" {
+  expect_eq(doubled(1), [1, 2, 1, 2])
+}
+
+test "eight times" {
+  let xs = doubled(8)
+  expect_eq(xs.len(), 512)
+  expect_eq(xs[510], 1)
+  expect_eq(xs[511], 2)
+}

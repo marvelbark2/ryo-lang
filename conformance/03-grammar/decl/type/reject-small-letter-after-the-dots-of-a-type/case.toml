@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the name after the dots.
+kind = "reject"
+title = "after three dots stands the name of a type"
+rules = ["G-spread", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

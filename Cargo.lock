@@ -3,12 +3,6 @@
 version = 4
 
 [[package]]
-name = "adler2"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -923,7 +917,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
  "zlib-rs",
 ]
 
@@ -1479,16 +1472,6 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
-
-[[package]]
-name = "miniz_oxide"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
-dependencies = [
- "adler2",
- "simd-adler32",
-]
 
 [[package]]
 name = "mio"
@@ -2105,6 +2088,7 @@ dependencies = [
 name = "ryo-codec"
 version = "0.2.0-dev"
 dependencies = [
+ "ryo-plan",
  "ryo-rt",
 ]
 
@@ -2128,6 +2112,7 @@ version = "0.2.0-dev"
 dependencies = [
  "ryo-codec",
  "ryo-pg",
+ "ryo-plan",
  "ryo-rt",
 ]
 
@@ -2196,6 +2181,7 @@ dependencies = [
  "ryo-base",
  "ryo-codec",
  "ryo-ir",
+ "ryo-plan",
  "ryo-rt",
  "ryo-sema",
  "ryo-sig",
@@ -2211,8 +2197,10 @@ name = "ryo-http"
 version = "0.2.0-dev"
 dependencies = [
  "base64 0.22.1",
+ "brotli",
  "bytes",
  "criterion",
+ "flate2",
  "futures-util",
  "h2",
  "http",
@@ -2221,12 +2209,15 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
+ "serde_json",
  "sha1",
  "smallvec",
  "subtle",
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
+ "zstd",
 ]
 
 [[package]]
@@ -2236,8 +2227,10 @@ dependencies = [
  "criterion",
  "proptest",
  "ryo-base",
+ "ryo-plan",
  "ryo-sema",
  "ryo-sql",
+ "ryo-syntax",
  "sha2 0.10.9",
 ]
 
@@ -2279,10 +2272,29 @@ dependencies = [
 name = "ryo-pg"
 version = "0.2.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
+ "criterion",
+ "hmac 0.12.1",
+ "num-bigint",
  "postgres-protocol",
+ "proptest",
+ "rcgen",
+ "rustix",
+ "rustls",
+ "sha2 0.10.9",
+ "smallvec",
+ "tempfile",
  "tokio",
  "tokio-postgres",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "ryo-plan"
+version = "0.2.0-dev"
+dependencies = [
+ "ryo-base",
 ]
 
 [[package]]
@@ -2310,9 +2322,13 @@ dependencies = [
 name = "ryo-sema"
 version = "0.2.0-dev"
 dependencies = [
+ "criterion",
+ "rustc-hash",
  "ryo-base",
+ "ryo-plan",
  "ryo-sig",
  "ryo-syntax",
+ "smallvec",
 ]
 
 [[package]]
@@ -2357,6 +2373,7 @@ dependencies = [
  "proptest",
  "ryo-base",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -2374,6 +2391,7 @@ dependencies = [
  "ryo-codec",
  "ryo-data",
  "ryo-http",
+ "ryo-plan",
  "ryo-rt",
 ]
 
@@ -2509,12 +2527,6 @@ dependencies = [
  "errno",
  "libc",
 ]
-
-[[package]]
-name = "simd-adler32"
-version = "0.3.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "similar"

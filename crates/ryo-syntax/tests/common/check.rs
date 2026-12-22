@@ -1,19 +1,10 @@
 //! Checks of the grammar by one of its functions, a text, and the tree or
 //! the rules that §3 gives the text.
-//!
-//! A test is written once, with the final tree. While a part of the grammar
-//! has not landed, a function of it leaves its production as one `ERROR` node
-//! with a report of its own ([`UNLANDED`]). [`compare`] then checks that the
-//! production has the expected extent, compares everything around it, and
-//! says how many productions it did not look into; [`rules`] and [`errors`]
-//! leave such reports out. When every part has landed there is nothing left
-//! to excuse, and the same tests compare whole trees.
 
 use super::{build, shape_of};
-use ryo_base::{Diagnostic, FileId, SourceDb};
+use ryo_base::{FileId, SourceDb};
 use ryo_syntax::SyntaxKind as K;
 use ryo_syntax::lex::Lexer;
-use ryo_syntax::parse::recover::unlanded::UNLANDED;
 use ryo_syntax::parse::{Parse, Parser, decl, recover};
 use ryo_syntax::token::LexContext;
 use ryo_syntax::tree::{SyntaxElement, SyntaxNode};
@@ -59,17 +50,13 @@ pub fn parse_file(text: &str) -> Parse {
     decl::parse(text, file(text))
 }
 
-fn is_unlanded(d: &Diagnostic) -> bool {
-    d.message().starts_with(UNLANDED)
-}
-
 /// The errors of the text in order, each as its rule and the text it covers.
 pub fn errors(parse: &Parse) -> Vec<(&'static str, String)> {
     let text = parse.syntax().full_text().to_owned();
     let mut out: Vec<_> = parse
         .diagnostics
         .iter()
-        .filter(|d| d.is_error() && !is_unlanded(d))
+        .filter(|d| d.is_error())
         .map(|d| {
             let range = d.span().range;
             (range.start(), d.rule(), text[range.to_usize()].to_owned())
@@ -137,21 +124,13 @@ pub fn assert_depth(table: &[Nest]) {
 }
 
 /// Compares a parse without errors with the tree of `shape` (see
-/// [`super::build`]). Returns how many productions were not looked into, or
-/// what differs.
-fn compare(parse: &Parse, shape: &str) -> Result<usize, String> {
+/// [`super::build`]), and says what differs.
+fn compare(parse: &Parse, shape: &str) -> Result<(), String> {
     let found = parse.syntax();
     let text = found.full_text().to_owned();
     if let Some((rule, at)) = errors(parse).first() {
         return Err(format!("{rule} at {at:?} in {}", shape_of(&found)));
     }
-    let excused: Vec<u32> = parse
-        .diagnostics
-        .iter()
-        .filter(|d| is_unlanded(d))
-        .map(|d| d.span().start())
-        .collect();
-    let mut not_seen = 0;
     let mut pairs = vec![(SyntaxNode::new_root(build(&text, shape)), found)];
     while let Some((expected, found)) = pairs.pop() {
         let mut left = expected.children_with_tokens();
@@ -160,9 +139,7 @@ fn compare(parse: &Parse, shape: &str) -> Result<usize, String> {
             match (left.next(), right.next()) {
                 (None, None) => break,
                 (Some(e), Some(f)) if e.text_range() == f.text_range() => {
-                    if f.kind() == K::ERROR && excused.contains(&f.text_range().start()) {
-                        not_seen += 1;
-                    } else if e.kind() != f.kind() {
+                    if e.kind() != f.kind() {
                         return Err(format!("{:?} where {:?} belongs", f.kind(), e.kind()));
                     } else if let (SyntaxElement::Node(e), SyntaxElement::Node(f)) = (e, f) {
                         pairs.push((e, f));
@@ -180,18 +157,11 @@ fn compare(parse: &Parse, shape: &str) -> Result<usize, String> {
             }
         }
     }
-    if not_seen != excused.len() {
-        return Err(format!(
-            "{} parts have not landed, and {not_seen} are where the tree has one",
-            excused.len()
-        ));
-    }
-    Ok(not_seen)
+    Ok(())
 }
 
 /// Asserts the trees of texts, each with the function that parses it and the
-/// shape (see [`super::build`]) of what that function builds. Prints how many
-/// were compared whole.
+/// shape (see [`super::build`]) of what that function builds.
 pub fn assert_trees(table: &[(Rule, &str, &str)]) {
     assert_all(
         table
@@ -201,7 +171,7 @@ pub fn assert_trees(table: &[(Rule, &str, &str)]) {
 }
 
 /// Asserts the trees of files, each with the shape of what its `PROGRAM`
-/// holds before the `EOF`. Prints how many were compared whole.
+/// holds before the `EOF`.
 pub fn assert_files(table: &[(&str, &str)]) {
     assert_all(
         table
@@ -211,16 +181,11 @@ pub fn assert_files(table: &[(&str, &str)]) {
 }
 
 fn assert_all<'a>(cases: impl Iterator<Item = (&'a str, Parse, &'a str)>) {
-    let (mut all, mut whole) = (0, 0);
     let mut wrong = String::new();
     for (text, parse, shape) in cases {
-        all += 1;
-        match compare(&parse, &format!("PROGRAM[{shape} EOF]")) {
-            Ok(0) => whole += 1,
-            Ok(_) => {}
-            Err(e) => wrong.push_str(&format!("{text}\n    {e}\n")),
+        if let Err(e) = compare(&parse, &format!("PROGRAM[{shape} EOF]")) {
+            wrong.push_str(&format!("{text}\n    {e}\n"));
         }
     }
-    println!("{whole} of {all} trees compared whole");
     assert!(wrong.is_empty(), "{wrong}");
 }

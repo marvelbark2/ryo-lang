@@ -1,0 +1,13 @@
+fn small(n: int) -> int {
+  if n > 9 { throw NotFound("small") }
+  n
+}
+
+test "an operator, a handler and a lambda on the right" {
+  var n = 1
+  n = small(50) catch _ => 2 + 2
+  n *= 1 + 2
+  var f: (int) -> int = x => x
+  f = x => x + n
+  expect_eq(n, 12)
+}

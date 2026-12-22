@@ -1,0 +1,6 @@
+kind = "accept"
+title = "double question marks in a row yield the first value that is there"
+rules = ["R-3.10-T1-3", "G-coalesce"]
+
+[expect]
+tests = "pass"

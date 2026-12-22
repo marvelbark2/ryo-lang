@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the star.
+kind = "reject"
+title = "a use names what it brings in"
+rules = ["G-use_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

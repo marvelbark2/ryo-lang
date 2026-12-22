@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a comma may stand on a line of its own between two arguments"
+rules = ["R-2.9-1", "G-call_args"]
+
+[expect]
+tests = "pass"

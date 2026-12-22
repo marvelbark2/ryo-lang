@@ -1,0 +1,3 @@
+let days = 3
+
+for day in 1..days { log.info("day {day}") }

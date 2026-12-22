@@ -1,0 +1,13 @@
+test "sums over lines" {
+  let a = 2 +
+    3 *
+    4 -
+    5
+  let b = 20 /
+    8
+  let c = 17 %
+    5
+  expect_eq(a, 9)
+  expect_eq(b, 2.5)
+  expect_eq(c, 2)
+}

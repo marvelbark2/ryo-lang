@@ -1,0 +1,1 @@
+get "/status" with { "public": true } { "up" }

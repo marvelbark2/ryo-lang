@@ -1,0 +1,6 @@
+fn mix(a: bool, b: bool, c: bool) -> bool { (a || b) && c }
+
+test "the same operands in another order" {
+  expect_eq([(2 + 3) * 4, 10 - (4 - 3), 2 * (3 + 4) % 5], [20, 9, 4])
+  expect_eq(mix(true, false, false), false)
+}

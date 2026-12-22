@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the upper bound of a refinement may be left out"
+rules = ["G-range_spec"]

@@ -1,0 +1,8 @@
+# In SQL a comparison with null is neither true nor false.
+kind = "accept"
+title = "a condition can ask for null, and null equals null"
+rules = ["R-18.4-T1-8", "R-18.4-T1-4", "R-6.3-T1-13"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

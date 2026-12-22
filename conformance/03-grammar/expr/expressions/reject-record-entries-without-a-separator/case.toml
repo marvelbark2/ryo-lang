@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the second label.
+kind = "reject"
+title = "entries of a record on one line need commas"
+rules = ["G-record_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

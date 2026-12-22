@@ -1,0 +1,7 @@
+# The mistake is at 2:9: the brace.
+kind = "reject"
+title = "a while needs a condition"
+rules = ["G-while_stmt", "R-3.9-3", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record of a declared type is built with parentheses"
+rules = ["R-3.9-1e", "G-call_args"]
+
+[expect]
+tests = "pass"

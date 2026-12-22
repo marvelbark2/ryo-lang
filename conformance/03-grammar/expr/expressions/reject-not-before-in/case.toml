@@ -1,0 +1,7 @@
+# The mistake is at 1:43: the word.
+kind = "reject"
+title = "there is no operator for the opposite of in"
+rules = ["G-compare", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

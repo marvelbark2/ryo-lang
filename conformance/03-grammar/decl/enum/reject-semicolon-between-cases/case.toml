@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the semicolon.
+kind = "reject"
+title = "a semicolon does not separate cases"
+rules = ["G-enum_decl", "G-isep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

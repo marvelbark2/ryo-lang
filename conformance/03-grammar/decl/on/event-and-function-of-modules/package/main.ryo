@@ -1,0 +1,2 @@
+on harbour.Docked => harbour.books.enter
+on harbour.Docked (d) with { name: "bell" } { log.info("ring for {d.ship}") }

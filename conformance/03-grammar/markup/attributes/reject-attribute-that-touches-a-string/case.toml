@@ -1,0 +1,8 @@
+# The mistake is at 1:35: the second attribute.
+kind = "reject"
+title = "a closing quote does not part two attributes"
+rules = ["R-2.10-2"]
+issues = ["SFI-248"]
+
+[expect]
+rejected_by = ["R-2.10-2"]

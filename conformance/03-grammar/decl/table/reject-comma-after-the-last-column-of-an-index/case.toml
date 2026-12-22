@@ -1,0 +1,8 @@
+# The mistake is at 4:18: the closing parenthesis.
+kind = "reject"
+title = "no comma stands after the last column of an index"
+rules = ["G-index_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

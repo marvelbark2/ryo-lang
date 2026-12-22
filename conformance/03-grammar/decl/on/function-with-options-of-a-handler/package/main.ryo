@@ -1,0 +1,5 @@
+type Docked { ship: str, pier: int }
+
+fn write_down(d: Docked) { log.info("{d.ship} lies at {d.pier}") }
+
+on Docked with { name: "harbour log" } => write_down

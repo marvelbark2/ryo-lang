@@ -1,0 +1,11 @@
+table Lot { number: int key, size: int, amount: decimal, wait: duration }
+
+test "three columns" {
+  Lot.insert({ number: 1, size: 10, amount: 0.1, wait: 1h })
+  Lot.insert({ number: 2, size: -9, amount: -0.2, wait: -90m })
+  Lot.insert({ number: 3, size: 9, amount: 0.09, wait: 59m })
+  Lot.insert({ number: 4, size: -10, amount: -0.1, wait: -1h })
+  expect_eq(Lot.order_by(r => r.size).all().map(r => r.number), [4, 2, 3, 1])
+  expect_eq(Lot.order_by(r => r.amount).all().map(r => r.number), [2, 4, 3, 1])
+  expect_eq(Lot.order_by(r => r.wait).all().map(r => r.number), [2, 4, 3, 1])
+}

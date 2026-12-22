@@ -1,0 +1,18 @@
+fn sum() -> int {
+
+
+  let a = 1
+
+  // between the two
+
+
+  let b = 2
+
+  a + b
+
+
+}
+
+test "the gaps change nothing" {
+  expect_eq(sum(), 3)
+}

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a client may hold no function"
+rules = ["G-client_decl"]

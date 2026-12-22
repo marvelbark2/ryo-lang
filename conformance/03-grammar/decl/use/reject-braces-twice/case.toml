@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the second pair of braces.
+kind = "reject"
+title = "a use has its braces once"
+rules = ["G-use_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

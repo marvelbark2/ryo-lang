@@ -1,0 +1,9 @@
+type Desk { width: int, drawers: int }
+type Room { name: str, desk: Desk, floor: int }
+type Change = Room.{ name?, desk.{ width } }
+
+fn width(c: Change) -> int { c.desk.width }
+
+test "a record without the optional field" {
+  expect_eq(width({ desk: { width: 80 } }), 80)
+}

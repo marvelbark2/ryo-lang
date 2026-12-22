@@ -1,0 +1,18 @@
+table Doc { body: json }
+
+fn kept(body: json) -> json {
+  let made = Doc.insert({ body: body })
+  Doc.get(made.id).body
+}
+
+test "at the top" {
+  for text in ['null', 'true', 'false', '0', '-1', '"a"', '""', '[]', '{}'] {
+    expect_eq(kept(parse_json(text)).text(), text)
+  }
+}
+
+test "inside each other" {
+  let body = parse_json('{"a":[1,null,{"b":[true,"x",[]]}],"c":{"d":{}}}')
+  expect_eq(kept(body), body)
+  expect_eq(kept(body).text(), body.text())
+}

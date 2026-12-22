@@ -1,0 +1,8 @@
+# The mistake is at 3:13: the colon.
+kind = "reject"
+title = "the name in the parentheses of a handler states no type"
+rules = ["G-on_decl", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

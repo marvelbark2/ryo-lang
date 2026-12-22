@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a require may test a pattern"
+rules = ["G-require_stmt", "G-compare"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+fn Count(n: int) -> html { <p>{match n { 1 => <b>one</b> _ => <i>many</i> }}</p> }

@@ -1,0 +1,8 @@
+# The mistake is at 1:26: the empty hole (its place by §2.7(1); a parser may report the brace that
+# closes it).
+kind = "reject"
+title = "a hole needs an expression"
+rules = ["R-3.9-1h", "R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a product of the database with more places than its column is refused and not rounded"
+rules = ["R-18.9-5", "R-18.9-2", "R-5.5-T1-2", "R-9.3-T1-4"]
+issues = ["SFI-191"]
+needs = ["database"]
+
+[expect.tests]
+"two places" = "pass"
+"three places" = { fault = "refinement" }

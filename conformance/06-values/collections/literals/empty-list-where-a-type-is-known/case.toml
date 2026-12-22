@@ -1,0 +1,7 @@
+# Nothing in [] says what it is a list of; the place it stands in does.
+kind = "accept"
+title = "an empty list literal needs no type of its own where one is expected"
+rules = ["R-5.3-3", "R-5.10-1"]
+
+[expect]
+tests = "pass"

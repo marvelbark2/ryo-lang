@@ -1,0 +1,8 @@
+table Slip { number: int key, note: str? = "none" }
+
+test "given and left out" {
+  Slip.insert({ number: 1, note: null })
+  Slip.insert({ number: 2 })
+  expect(Slip.get(Slip.id(1)).note == null)
+  expect_eq(Slip.get(Slip.id(2)).note, "none")
+}

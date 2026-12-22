@@ -1,0 +1,6 @@
+test "the stand-in is on the next line" {
+  let none: [int] = []
+  let n = none.first()
+    ?? 7
+  expect_eq(n, 7)
+}

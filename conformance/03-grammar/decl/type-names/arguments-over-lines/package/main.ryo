@@ -1,0 +1,7 @@
+type Pair<A, B> { left: A, right: B }
+
+fn halls() -> Pair<str,
+  map<str,
+    int>> {
+  { left: "north", right: ["seats": 40] }
+}

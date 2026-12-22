@@ -1,0 +1,10 @@
+type Guest { name: str, tags: [str] }
+
+fn Seat(guest: Guest?) -> html { <td>{guest?.name ?? "free"}</td> }
+
+test "a member, an index with a call and a default" {
+  let ann = Guest(name: "Ann", tags: ["vegan", "late"])
+  expect_eq(render(<Seat guest={ann} />), "<td>Ann</td>")
+  expect_eq(render(<Seat guest={null} />), "<td>free</td>")
+  expect_eq(render(<i>{ann.tags[1].upper()}</i>), "<i>LATE</i>")
+}

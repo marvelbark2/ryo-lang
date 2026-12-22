@@ -38,8 +38,11 @@
 //!    for an HTTP/1.0 client), `date` when the handler gave none, and
 //!    `connection: close` when the connection will not persist. Every name
 //!    and value is checked for control characters as it is written. A body
-//!    of at most 4 KiB leaves in the same write as its head; larger bodies
-//!    are written from their own buffers with vectored writes.
+//!    that is all there, in one buffer or in slices, leaves with its head:
+//!    one of at most 4 KiB is copied behind it, and a longer one is written
+//!    from its own buffers, each vectored write taking up to 1024 slices. A
+//!    socket with room for the whole response gets it in one system call.
+//!    The head of a file or a stream goes first, by itself.
 //! 4. **`HEAD`**, served or refused, gets its head with the length the body
 //!    would have had, and no body.
 //! 5. **`None`** closes the connection without writing.
@@ -68,14 +71,19 @@
 //!    side (a TCP half-close): the exchange is closed and, if the handler
 //!    had not yet answered, nothing is written (§11.5(4)). A request sent
 //!    whole before a half-close is therefore answered only if its response
-//!    is ready before the end of the stream is read. For a refusal the
-//!    watch runs before `refuse` is first polled and reads through what the
-//!    client sent, 64 KiB per poll, so a refused request whose half-close
-//!    has already arrived is answered only if more than that precedes the
-//!    end and `refuse` answers before the watch reaches it. RFC 9112 does
-//!    not forbid a half-close, and reading it as a departure is a choice on
-//!    a point the specification leaves open (reported as an SF candidate);
-//!    the alternative would watch for a failed write instead.
+//!    is ready before the end of the stream is read. What happens to a
+//!    response already being written depends on its body: one that is all
+//!    there goes out to its last byte, because the client may still be
+//!    reading and nothing more has to be made for it; a stream or a file is
+//!    cut after the piece under way, which releases its producer. For a
+//!    refusal the watch runs before `refuse` is first polled and reads
+//!    through what the client sent, 64 KiB per poll, so a refused request
+//!    whose half-close has already arrived is answered only if more than
+//!    that precedes the end and `refuse` answers before the watch reaches
+//!    it. RFC 9112 does not forbid a half-close, and reading it as a
+//!    departure is a choice on a point the specification leaves open
+//!    (reported as an SF candidate); the alternative would watch for a
+//!    failed write instead.
 //!    Shutdown is passed to the exchange in progress, whose response then
 //!    closes the connection; an idle connection closes at once. Whenever
 //!    an idle connection is closed its write side is shut first, which over
@@ -93,8 +101,9 @@
 //!    - *Without one* ([`serve`]) nobody waits for the connection past the
 //!      grace period, so whatever still runs then is abandoned.
 //! 7. **Delivery** is reported through [`SendNotice`] once the last byte is
-//!    handed to the socket, or on failure; a stream that fails part way
-//!    closes the connection without the last chunk.
+//!    handed to the socket, or on failure, with the bytes of the body that
+//!    the socket took until then; a stream that fails part way closes the
+//!    connection without the last chunk.
 //! 8. **Upgrades.** A WebSocket opening handshake (RFC 6455 §4.2.1) is
 //!    offered only on a `GET` in HTTP/1.1. An acceptance that answers the
 //!    exchange's own offer is written as `101` with `Sec-WebSocket-Accept`,
@@ -109,10 +118,18 @@
 //! of the connection, the idle timer, and the index of field offsets of the
 //! last request (released past 32 fields). The handler's future is boxed
 //! per exchange so that it does not size the connection's own future; that
-//! and the response head's buffer are the driver's allocations per request.
+//! and the response head's buffer are the driver's allocations per request,
+//! and for a body of more than about 60 slices the list given to each write.
 //! A body still arriving allocates its reader and, on its first wait, a
 //! timer. The bench and the test `idle_memory` measure what an idle
 //! keep-alive connection holds.
+//!
+//! An upgraded connection lets the head of its request go, and what was read
+//! with it. It holds no read buffer until the first message, and after that
+//! one of 4 KiB, which small messages use again and again. While more than
+//! that arrives at once it reads 64 KiB at a time; the large buffer goes when
+//! the socket has nothing more and all of it was taken. The bench `ws_idle`
+//! and the test `ws_idle_memory` measure what an idle WebSocket holds.
 //!
 //! # Design notes, and the alternatives rejected
 //!

@@ -1,0 +1,5 @@
+type Docked { ship: str, pier: int }
+
+on Docked (d) with { name: "harbour log", retries: 2 } {
+  log.info("{d.ship} lies at {d.pier}")
+}

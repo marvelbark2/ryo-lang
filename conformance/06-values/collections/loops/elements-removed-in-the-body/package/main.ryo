@@ -1,0 +1,16 @@
+type Walk { seen: [int], taken: [int], left: [int] }
+
+fn drained() -> Walk {
+  var xs = [1, 2, 3, 4, 5]
+  var seen: [int] = []
+  var taken: [int] = []
+  for x in xs {
+    seen.push(x)
+    taken.push(xs.remove_at(0))
+  }
+  Walk(seen: seen, taken: taken, left: xs)
+}
+
+test "all are visited and all are gone" {
+  expect_eq(drained(), Walk(seen: [1, 2, 3, 4, 5], taken: [1, 2, 3, 4, 5], left: []))
+}

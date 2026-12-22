@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the second equals sign.
+kind = "reject"
+title = "a field has one default"
+rules = ["G-field", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

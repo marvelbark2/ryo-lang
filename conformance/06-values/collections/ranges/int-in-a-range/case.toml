@@ -1,0 +1,8 @@
+# The lower end always belongs to the range, the upper one only with two
+# dots.
+kind = "accept"
+title = "an int lies in a range between its ends"
+rules = ["R-6.10-T1-18", "R-6.10-P1"]
+
+[expect]
+tests = "pass"

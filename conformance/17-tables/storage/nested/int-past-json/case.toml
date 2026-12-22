@@ -1,0 +1,11 @@
+# A column of type int takes these numbers; the case numbers/int-each-byte
+# stores larger ones.
+kind = "accept"
+title = "an int inside a list has the range of JSON and is refused beyond it"
+rules = ["R-17.8-T1-12", "R-24.3-T1-2", "R-9.3-T1-6"]
+needs = ["database"]
+
+[expect.tests]
+"the ends of the range" = "pass"
+"one more" = { fault = "encoding" }
+"one less" = { fault = "encoding" }

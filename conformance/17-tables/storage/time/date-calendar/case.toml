@@ -1,0 +1,7 @@
+kind = "accept"
+title = "days where calendars differ or leap come back as the same days"
+rules = ["R-17.8-T1-8", "R-6.8-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

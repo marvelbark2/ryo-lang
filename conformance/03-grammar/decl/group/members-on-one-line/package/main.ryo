@@ -1,0 +1,1 @@
+group "/kitchen" with { public: true } { get "/soup" { 1 }; get "/bread" { 2 }; }

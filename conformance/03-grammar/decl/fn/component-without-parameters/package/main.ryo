@@ -1,0 +1,1 @@
+fn Divider() -> html { <hr class="thin"> }

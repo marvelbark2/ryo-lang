@@ -1,0 +1,6 @@
+test "star and plus" {
+  let a = 2
+  let b = 3
+  let c = 4
+  expect_eq(a * b + c, 10)
+}

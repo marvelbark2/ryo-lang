@@ -1,0 +1,1 @@
+fn ends(xs: [int]) -> bool { match xs { [...rest, 1] => true, _ => false } }

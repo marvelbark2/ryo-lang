@@ -1,0 +1,26 @@
+table Crate { label: str }
+
+table Sample {
+  label: str
+  note: str?
+  size: int = 0
+  words: [str]
+  more: [str]?
+  extra: json
+  other: json?
+  crate: Crate
+  former: Crate?
+}
+
+fn takes_null(column: str) -> bool? {
+  sql"
+    select not a.attnotnull
+    from pg_attribute a
+    where a.attrelid = 'sample'::regclass and a.attname::text = {column}
+  ".scalar(bool)
+}
+
+test "ten columns" {
+  for column in ["id", "label", "size", "words", "extra", "crate_id"] { expect_eq(takes_null(column), false) }
+  for column in ["note", "more", "other", "former_id"] { expect_eq(takes_null(column), true) }
+}

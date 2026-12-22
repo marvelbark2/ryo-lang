@@ -1,0 +1,8 @@
+# The type of the list comes from all its elements, not from the first: null
+# can be pushed onto it afterwards.
+kind = "accept"
+title = "one nullable element makes a literal a list of nullable elements"
+rules = ["R-5.3-1", "R-5.11-T2-3"]
+
+[expect]
+tests = "pass"

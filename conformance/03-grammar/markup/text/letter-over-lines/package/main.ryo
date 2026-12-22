@@ -1,0 +1,16 @@
+fn Letter(name: str, code: str) -> html {
+  <p>
+    Dear {name},
+    your parcel
+
+    {code} has left
+      our house.
+  </p>
+}
+
+test "one space for each line end inside a run" {
+  expect_eq(
+    render(<Letter name="Ann" code="K7" />),
+    "<p>Dear Ann, your parcelK7 has left our house.</p>"
+  )
+}

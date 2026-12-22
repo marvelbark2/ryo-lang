@@ -1,0 +1,10 @@
+table Visit { label: str, seen: time = now() }
+
+test "a clock that stands still" {
+  let moment = time.parse("2026-03-01T09:00:00.123457Z")
+  freeze_time(moment)
+  let made = Visit.insert({ label: "a" })
+  expect_eq(made.seen, moment)
+  expect_eq(Visit.get(made.id).seen, moment)
+  expect_eq(Visit.where(v => v.seen == moment).count(), 1)
+}

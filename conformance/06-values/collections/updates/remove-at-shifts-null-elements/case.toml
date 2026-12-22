@@ -1,0 +1,7 @@
+# Each element behind the gap moves up, null or not.
+kind = "accept"
+title = "removing from a list of nullable elements moves the nulls behind it"
+rules = ["R-6.2-3", "R-26.2-P3", "R-5.2-1"]
+
+[expect]
+tests = "pass"

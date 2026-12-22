@@ -1,0 +1,1 @@
+fn Orders(count: int) -> html { <div><h1>Orders</h2><p>{count} open</p></div> }

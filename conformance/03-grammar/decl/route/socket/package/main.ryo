@@ -1,0 +1,5 @@
+enum Call { chirp, silence }
+
+ws "/calls" (conn: Socket<Call, str>) with { public: true } {
+  conn.each { call => conn.send("heard {call}") }
+}

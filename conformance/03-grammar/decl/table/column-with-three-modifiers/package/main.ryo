@@ -1,0 +1,5 @@
+table Bed { number: int }
+table Sensor {
+  bed: Bed unique cascade as "bed_ref"
+  code: str as "serial" unique
+}

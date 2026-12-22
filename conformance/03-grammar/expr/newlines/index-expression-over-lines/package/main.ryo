@@ -1,0 +1,8 @@
+test "an index over three lines" {
+  let xs = [10, 20, 30]
+  let last = xs[
+    1
+    + 1
+  ]
+  expect_eq(last, 30)
+}

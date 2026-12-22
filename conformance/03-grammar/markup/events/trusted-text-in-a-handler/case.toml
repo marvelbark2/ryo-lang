@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a handler may be computed in a hole"
+rules = ["G-hole", "G-attribute"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces around statements are a block, whose last value counts"
+rules = ["R-3.9-1f", "G-block"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the words of headers are names in statements"
+rules = ["R-2.5-2", "G-binding", "G-primary"]
+
+[expect]
+tests = "pass"

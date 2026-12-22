@@ -1,0 +1,7 @@
+# The mistake is at 1:33: the arrow.
+kind = "reject"
+title = "a route states no result type"
+rules = ["G-route_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

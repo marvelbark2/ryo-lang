@@ -1,0 +1,5 @@
+test "locals named like types" {
+  let date = 1
+  let map = { time: 2, id: 3 }
+  expect_eq([date, map.time, map.id], [1, 2, 3])
+}

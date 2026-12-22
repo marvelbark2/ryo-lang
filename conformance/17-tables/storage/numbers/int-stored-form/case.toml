@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs find an int as the number itself"
+rules = ["R-17.8-T1-2", "R-17.8-1", "R-17.8-P1"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "counter", rows = [{ value = "9223372036854775807" }, { value = "-9223372036854775808" }, { value = "0" }] }

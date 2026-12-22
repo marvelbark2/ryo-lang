@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the handler of an event is a string like any other value"
+rules = ["G-attribute", "R-2.10-3"]
+
+[expect]
+tests = "pass"

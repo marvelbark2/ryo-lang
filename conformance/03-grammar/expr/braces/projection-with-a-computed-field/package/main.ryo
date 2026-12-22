@@ -1,0 +1,7 @@
+type Room { name: str, floor: int, beds: int }
+
+test "a sum as a field" {
+  let r = Room(name: "blue", floor: 2, beds: 3)
+  let p = r.{ name, total: it.floor + it.beds }
+  expect_eq(p.total, 5)
+}

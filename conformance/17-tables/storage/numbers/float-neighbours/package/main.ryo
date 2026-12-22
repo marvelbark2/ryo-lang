@@ -1,0 +1,12 @@
+table Gauge { value: float }
+
+fn kept(value: float) -> float {
+  let made = Gauge.insert({ value: value })
+  Gauge.get(made.id).value
+}
+
+test "a tenth and two tenths" {
+  expect_eq(str(kept(0.1f + 0.2f)), "0.30000000000000004")
+  expect_eq(str(kept(0.3f)), "0.3")
+  expect(kept(0.1f + 0.2f) != kept(0.3f))
+}

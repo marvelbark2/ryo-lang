@@ -1,0 +1,6 @@
+kind = "accept"
+title = "hr and embed are void as well"
+rules = ["R-2.10-P8"]
+
+[expect]
+tests = "pass"

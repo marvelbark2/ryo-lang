@@ -1,0 +1,8 @@
+# The mistake is at 3:9: the name.
+kind = "reject"
+title = "without a colon the word index begins a declaration, which needs parentheses"
+rules = ["R-3.9-9", "G-program"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["G-program"]

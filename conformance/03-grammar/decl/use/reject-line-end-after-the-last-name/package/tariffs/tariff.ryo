@@ -1,0 +1,3 @@
+pub let base_fare = 3
+pub type Tariff { zone: int, price: int }
+pub fn fare(zone: int) -> int { base_fare + zone }

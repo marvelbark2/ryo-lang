@@ -1,0 +1,6 @@
+table Slot {
+  index: int unique
+  unique: int
+  index(index, unique)
+  unique(unique, index)
+}

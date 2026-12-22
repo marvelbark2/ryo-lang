@@ -1,0 +1,3 @@
+kind = "accept"
+title = "separators may stand before, between and after the functions of a client"
+rules = ["G-client_decl", "G-seps"]

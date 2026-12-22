@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the fields of a record type may be optional or have a default"
+rules = ["G-record_type", "G-field"]

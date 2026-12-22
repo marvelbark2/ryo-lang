@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double bar at the start of a line joins it to the line above"
+rules = ["R-2.9-3", "G-or_expr"]
+
+[expect]
+tests = "pass"

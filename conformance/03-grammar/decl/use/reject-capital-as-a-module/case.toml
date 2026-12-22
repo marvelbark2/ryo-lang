@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the capitalised name.
+kind = "reject"
+title = "the name of a module begins with a small letter"
+rules = ["G-use_decl", "G-module_path", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

@@ -1,0 +1,2 @@
+fn both(one: (int) -> int, two: (int, str) -> bool) -> bool { two(one(1), "a") }
+fn all(three: (int, str, [bool]) -> int) -> int { three(1, "a", [true]) }

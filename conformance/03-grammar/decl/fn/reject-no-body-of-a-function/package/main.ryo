@@ -1,0 +1,3 @@
+fn year_length() -> int
+
+let days = 365

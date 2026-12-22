@@ -1,0 +1,1 @@
+fn area(width, height: int) -> int { 1 }

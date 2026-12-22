@@ -1,0 +1,7 @@
+# The mistake is at 2:12: the closing parenthesis.
+kind = "reject"
+title = "empty parentheses with no arrow after them are no value"
+rules = ["R-3.9-4", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

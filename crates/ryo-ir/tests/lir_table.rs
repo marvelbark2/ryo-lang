@@ -7,7 +7,8 @@ use std::mem::discriminant;
 
 use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
 use ryo_ir::lir::abi::{
-    CallTypes, FaultKind, NativeDecl, NativeParam, PlanSig, ResultShape, TypeArg, ValueOf,
+    CallTypes, FaultKind, NativeDecl, NativeParam, ParamForm, PlanSig, ResultShape, SlotType,
+    TypeArg, ValueOf,
 };
 use ryo_ir::lir::builder::{BuildError, BuildErrorKind, FuncBuilder};
 use ryo_ir::lir::func::{FuncKind, Function, HandlerKind, Param, Pos, Signature};
@@ -19,8 +20,8 @@ use ryo_ir::lir::inst::{INSTRUCTIONS, Inst, Op, Role};
 use ryo_ir::lir::operand::{Branch, CheckMode, FieldInit, Operand, Pair, Step, TextPart};
 use ryo_ir::lir::reg::{Hold, RegDecl, RegType, Use};
 use ryo_ir::lir::rules::{Broken, Env};
-use ryo_ir::lir::table::{Access, Group, TypeRule, Waits};
-use ryo_ir::lir::ty::{FieldDecl, Kind, Ret, TyRef};
+use ryo_ir::lir::table::{Access, Group, OpInfo, TypeRule, Waits};
+use ryo_ir::lir::ty::{FieldDecl, Kind, OpaqueClass, Ret, TyRef};
 use ryo_ir::lir::wire::{Bytes, List};
 
 // ---- an image that has one of everything ----
@@ -40,13 +41,15 @@ macro_rules! ids {
 }
 
 ids!(TypeId, 13; STRS, _INTS, ERRORS, FNS, COUNTS, GROUPS, COLOR, SHAPE, CIRCLE, NAMED, PAIR, BAD);
-ids!(TypeId, 25; FN, FN0, ENV, ENV0, PAIRS, WORDS);
+ids!(TypeId, 25; FN, FN0, ENV, ENV0, PAIRS, WORDS, PATH, PASSWORD, REGEX);
+ids!(TypeId, 34; OTHER, ROUND, FN_SHAPE, ENV_SHAPE);
 ids!(ConstId, 0; K_INT, K_STR, _K_FN0);
 ids!(LetId, 0; LET);
 ids!(ContextId, 0; REQ, CTX, CTX_WAITS);
 ids!(NativeId, 0; N_LEN, N_PUSH, N_POP, N_SLEEP);
+ids!(NativeId, 4; N_MAKE, N_FIND, N_SWAP, N_RUN, N_JOB, N_SET);
 ids!(PlanId, 0; PLAN, PLAN_WAITS);
-ids!(FuncId, 0; F, F_WAITS, F_ENV, F_ENV0, F_LET, F_CTX, F_CTX_WAITS);
+ids!(FuncId, 0; F, F_WAITS, F_ENV, F_ENV0, F_LET, F_CTX, F_CTX_WAITS, F_CIRCLE, F_NARROW);
 
 /// An image with every type, function and other thing that the cases name.
 fn world() -> ImageBuilder {
@@ -58,6 +61,12 @@ fn world() -> ImageBuilder {
     let map = |value: TypeId| Kind::Map {
         key: TyRef::of(STR),
         value: TyRef::of(value),
+    };
+    let opaque = |encodable, constant_time| Kind::Opaque {
+        class: OpaqueClass::Data {
+            encodable,
+            constant_time,
+        },
     };
     let types = [
         ("[str]", list(STR)),
@@ -155,6 +164,42 @@ fn world() -> ImageBuilder {
                 item: TyRef::of(STR),
             },
         ),
+        ("Path", opaque(true, false)),
+        ("Password", opaque(false, true)),
+        (
+            "Regex",
+            Kind::Opaque {
+                class: OpaqueClass::Function,
+            },
+        ),
+        (
+            "Other",
+            Kind::Enum {
+                cases: [ROUND].into(),
+            },
+        ),
+        (
+            "round",
+            Kind::Case {
+                parent: OTHER,
+                index: 0,
+                fields: [FieldDecl::new("r", INT)].into(),
+            },
+        ),
+        (
+            "fn(Shape): int",
+            Kind::Function {
+                params: [TyRef::of(SHAPE)].into(),
+                result: Ret::Value(TyRef::of(INT)),
+            },
+        ),
+        (
+            "fn(Shape): int at 11:3",
+            Kind::Closure {
+                function: FN_SHAPE,
+                captures: [].into(),
+            },
+        ),
     ];
     for (i, (name, kind)) in types.into_iter().enumerate() {
         assert_eq!(b.add_type(name, kind), TypeId(13 + i as u32));
@@ -172,6 +217,9 @@ fn world() -> ImageBuilder {
         Signature::direct([], one(STR)),
         Signature::direct([], one(PAIR)),
         Signature::suspending([], one(PAIR)),
+        Signature::direct([borrowed(CIRCLE)], one(INT)),
+        // It takes less than a function of type `FN_SHAPE` is given.
+        Signature::direct([borrowed(ENV_SHAPE), borrowed(CIRCLE)], one(INT)),
     ];
     for s in signatures {
         b.declare(s);
@@ -207,6 +255,27 @@ fn world() -> ImageBuilder {
     ));
     let sleep = [ordinary(TypeId::DURATION)];
     b.add_native(native("std_turns_sleep", &sleep, ResultShape::Void, true));
+    let open = |nullable| SlotType::Open { nullable };
+    let of = NativeParam::of_form;
+    let more: [(&str, &[NativeParam], ResultShape); 6] = [
+        ("make", &[], ResultShape::Value(open(false))),
+        ("find", &[], ResultShape::Value(open(true))),
+        (
+            "swap",
+            &[NativeParam::RECEIVER],
+            ResultShape::ReceiverAnd(ValueOf::OPEN),
+        ),
+        ("run", &[of(ParamForm::Block)], ResultShape::Void),
+        (
+            "job",
+            &[of(ParamForm::Job), of(ParamForm::JobArgs)],
+            ResultShape::Void,
+        ),
+        ("set", &[of(ParamForm::Contexts)], ResultShape::Void),
+    ];
+    for (symbol, params, result) in more {
+        b.add_native(native(symbol, params, result, false));
+    }
     b.add_pattern("[a-z]+");
     for waits in [false, true] {
         let sig = PlanSig {
@@ -216,7 +285,7 @@ fn world() -> ImageBuilder {
         };
         b.add_plan(sig, 3, b"bytes of a plan");
     }
-    for f in 0..7 {
+    for f in 0..9 {
         let f = FuncId(f);
         let body = body(&b, f).unwrap();
         b.define(f, body);
@@ -314,6 +383,10 @@ registers! {
     R_FN0 = Given, value(FN0);
     R_PAIRS = Given, value(PAIRS);
     R_WORDS = Given, value(WORDS);
+    R_BYTES = Given, value(TypeId::BYTES);
+    R_PATH = Given, value(PATH);
+    R_PASSWORD = Given, value(PASSWORD);
+    R_REGEX = Given, value(REGEX);
     O_STR = Moved, value(STR);
     O_STR2 = Moved, value(STR);
     O_MAYBE_STR = Moved, maybe(STR);
@@ -340,6 +413,9 @@ registers! {
     T_STR = To(OWNED), value(STR);
     T_MAYBE_STR = To(OWNED), maybe(STR);
     T_STRS = To(OWNED), value(STRS);
+    T_MAYBE_STRS = To(OWNED), maybe(STRS);
+    T_BYTES = To(OWNED), value(TypeId::BYTES);
+    T_ENV_SHAPE = To(OWNED), value(ENV_SHAPE);
     T_COUNTS = To(OWNED), value(COUNTS);
     T_PAIR = To(OWNED), value(PAIR);
     T_MAYBE_PAIR = To(OWNED), maybe(PAIR);
@@ -487,6 +563,15 @@ fn holding(env: &ImageBuilder, case: &Inst<'_>, suspending: bool) -> Result<Func
 }
 
 // ---- the cases ----
+
+const AT: Step = Step::Index {
+    at: R_INT,
+    proved: false,
+};
+const PROVED: Step = Step::Index {
+    at: R_INT,
+    proved: true,
+};
 
 /// At least one use of each instruction.
 fn cases() -> Vec<Inst<'static>> {
@@ -831,7 +916,7 @@ fn cases() -> Vec<Inst<'static>> {
         },
         Store {
             root: O_PAIR,
-            path: List::of(&[Step::Field(FieldId(3)), Step::Index(R_INT)]),
+            path: List::of(&[Step::Field(FieldId(3)), AT]),
             value: O_STR,
         },
         Store {
@@ -844,19 +929,70 @@ fn cases() -> Vec<Inst<'static>> {
             path: List::of(&[Step::Case(CIRCLE), Step::Field(FieldId(0))]),
             value: R_INT,
         },
+        Store {
+            root: O_STRS,
+            path: List::of(&[PROVED]),
+            value: O_STR,
+        },
         SetAbsent {
             root: O_PAIR,
             path: List::of(&[Step::Field(FieldId(2))]),
         },
-        ListGet {
-            dst: P_STR,
-            list: O_STRS,
-            index: R_INT,
+        Exchange {
+            dst: T_STRS,
+            root: O_PAIR,
+            path: List::of(&[Step::Field(FieldId(3))]),
+            value: O_STRS,
+        },
+        // A field that may be absent gives what reading it gives.
+        Exchange {
+            dst: T_MAYBE_STR,
+            root: O_PAIR,
+            path: List::of(&[Step::Field(FieldId(2))]),
+            value: O_STR,
+        },
+        Exchange {
+            dst: T_STR,
+            root: O_PAIR,
+            path: List::of(&[Step::Field(FieldId(3)), AT]),
+            value: O_STR,
+        },
+        Exchange {
+            dst: T_INT,
+            root: O_SHAPE,
+            path: List::of(&[Step::Case(CIRCLE), Step::Field(FieldId(0))]),
+            value: R_INT,
         },
         ListGet {
             dst: L_STR,
             list: R_STRS,
             index: R_INT,
+            proved: true,
+        },
+        BytesGet {
+            dst: T_INT,
+            bytes: R_BYTES,
+            index: R_INT,
+            proved: false,
+        },
+        BytesSlice {
+            dst: T_BYTES,
+            bytes: R_BYTES,
+            from: a,
+            to: b,
+            inclusive: false,
+        },
+        ListGet {
+            dst: P_STR,
+            list: O_STRS,
+            index: R_INT,
+            proved: false,
+        },
+        ListGet {
+            dst: L_STR,
+            list: R_STRS,
+            index: R_INT,
+            proved: false,
         },
         ListSlice {
             dst: T_STRS,
@@ -995,6 +1131,50 @@ fn cases() -> Vec<Inst<'static>> {
             native: N_SLEEP,
             types: CallTypes::NONE,
             args: List::of(const { &[Use::read(R_SPAN)] }),
+        },
+        // What the declaration leaves open, the call says.
+        CallNative {
+            results: List::of(&[T_STRS]),
+            native: N_MAKE,
+            types: CallTypes::result(STRS),
+            args: List::EMPTY,
+        },
+        CallNative {
+            results: List::of(&[T_MAYBE_STRS]),
+            native: N_FIND,
+            types: CallTypes::result(STRS),
+            args: List::EMPTY,
+        },
+        CallNative {
+            results: List::of(&[T_STRS, T_STR]),
+            native: N_SWAP,
+            types: CallTypes::updating(STRS, STR_ARG[0]),
+            args: List::of(const { &[Use::take(O_STRS)] }),
+        },
+        CallNative {
+            results: List::EMPTY,
+            native: N_RUN,
+            types: CallTypes::NONE,
+            args: List::of(const { &[Use::read(R_FN)] }),
+        },
+        CallNative {
+            results: List::EMPTY,
+            native: N_JOB,
+            types: CallTypes::NONE,
+            args: List::of(const { &[Use::read(R_STR), Use::read(R_PAIR)] }),
+        },
+        CallNative {
+            results: List::EMPTY,
+            native: N_SET,
+            types: CallTypes::NONE,
+            args: List::of(const { &[Use::read(R_PAIR)] }),
+        },
+        TextBuild {
+            dst: T_STR,
+            parts: List::of(&[TextPart::Value {
+                reg: R_PATH,
+                places: None,
+            }]),
         },
         CallValue {
             results: List::of(&[T_STR]),
@@ -1177,7 +1357,8 @@ fn the_numbers_and_names_stay() {
         call call_wait call_native call_native_wait call_value parallel \
         context_get context_get_wait run_plan run_plan_wait \
         throw fault rethrow no_failure failure_kind failure_error fault_name fault_message \
-        join_failures savepoint release_savepoint rollback jump branch switch return";
+        join_failures savepoint release_savepoint rollback jump branch switch return \
+        bytes_get bytes_slice exchange";
     assert_eq!(ryo_ir::image::VERSION, 1);
     let names: Vec<&str> = INSTRUCTIONS.iter().map(|i| i.name).collect();
     assert_eq!(names, NAMES.split_whitespace().collect::<Vec<_>>());
@@ -1188,6 +1369,30 @@ fn the_numbers_and_names_stay() {
     }
     assert!(Op::from_number(INSTRUCTIONS.len() as u8).is_err());
     assert_eq!(Op::from_name("nop"), None);
+}
+
+/// What the notes of the instructions say of an update that fails is said of
+/// these, one by one. Another one here needs its own word there.
+#[test]
+fn the_updates_that_can_fail_are_known() {
+    let fails = |i: &OpInfo| i.raises.error || i.raises.fault || i.raises.signal;
+    let updates = |i: &OpInfo| i.operands.iter().any(|o| o.access == Access::Update);
+    let known: Vec<_> = INSTRUCTIONS
+        .iter()
+        .filter(|i| updates(i) && fails(i))
+        .map(|i| (i.name, i.faults))
+        .collect();
+    let (index, overflow) = (FaultKind::Index, FaultKind::Overflow);
+    assert_eq!(
+        known,
+        [
+            ("store", &[index, overflow, FaultKind::Internal][..]),
+            ("set_absent", &[index, FaultKind::Internal]),
+            ("list_append", &[overflow]),
+            ("reader_next", &[]),
+            ("exchange", &[index, FaultKind::Internal]),
+        ]
+    );
 }
 
 #[test]
@@ -1292,7 +1497,182 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
         args,
     };
     const PUSHING: CallTypes<'static> = CallTypes::updating(STRS, Ret::Void).with_args(STR_ARG);
+    let native = |native, results, types, args, operand| {
+        let call = CallNative {
+            results,
+            native,
+            types,
+            args,
+        };
+        (call, operand, Type)
+    };
+    let text = |reg| {
+        let parts = match reg {
+            R_PASSWORD => {
+                const {
+                    &[TextPart::Value {
+                        reg: R_PASSWORD,
+                        places: None,
+                    }]
+                }
+            }
+            _ => {
+                const {
+                    &[TextPart::Value {
+                        reg: R_REGEX,
+                        places: None,
+                    }]
+                }
+            }
+        };
+        let parts = List::of(parts);
+        (TextBuild { dst: T_STR, parts }, "parts", Type)
+    };
     vec![
+        // ---- what a native leaves open is a reference ----
+        native(
+            N_MAKE,
+            List::of(&[T_INT]),
+            CallTypes::result(INT),
+            List::EMPTY,
+            "types",
+        ),
+        native(
+            N_MAKE,
+            List::of(&[T_BOOL]),
+            CallTypes::result(TypeId::BOOL),
+            List::EMPTY,
+            "types",
+        ),
+        native(
+            N_MAKE,
+            List::of(&[T_DEC]),
+            CallTypes::result(TypeId::DECIMAL),
+            List::EMPTY,
+            "types",
+        ),
+        native(
+            N_FIND,
+            List::of(&[T_MAYBE_INT]),
+            CallTypes::result(INT),
+            List::EMPTY,
+            "types",
+        ),
+        native(
+            N_FIND,
+            List::of(&[T_STRS]),
+            CallTypes::result(STRS),
+            List::EMPTY,
+            "results",
+        ),
+        native(
+            N_SWAP,
+            List::of(&[T_STRS, T_INT]),
+            CallTypes::updating(STRS, Ret::Value(TyRef::of(INT))),
+            List::of(const { &[Use::take(O_STRS)] }),
+            "types",
+        ),
+        native(
+            N_SWAP,
+            List::of(&[T_STRS, T_MAYBE_STR]),
+            CallTypes::updating(STRS, Ret::Value(TyRef::nullable(STR))),
+            List::of(const { &[Use::take(O_STRS)] }),
+            "types",
+        ),
+        // And a parameter of a special form is what the form says.
+        native(
+            N_RUN,
+            List::EMPTY,
+            CallTypes::NONE,
+            List::of(const { &[Use::read(R_STRS)] }),
+            "args",
+        ),
+        native(
+            N_JOB,
+            List::EMPTY,
+            CallTypes::NONE,
+            List::of(const { &[Use::read(R_STRS), Use::read(R_PAIR)] }),
+            "args",
+        ),
+        native(
+            N_JOB,
+            List::EMPTY,
+            CallTypes::NONE,
+            List::of(const { &[Use::read(R_STR), Use::read(R_STRS)] }),
+            "args",
+        ),
+        native(
+            N_SET,
+            List::EMPTY,
+            CallTypes::NONE,
+            List::of(const { &[Use::read(R_STRS)] }),
+            "args",
+        ),
+        // ---- opaque types without a text ----
+        text(R_PASSWORD),
+        text(R_REGEX),
+        // ---- the wider type where the narrower is asked for ----
+        (
+            Call {
+                results: List::of(&[T_INT]),
+                func: F_CIRCLE,
+                args: List::of(const { &[Use::read(R_SHAPE)] }),
+            },
+            "args",
+            Type,
+        ),
+        (
+            NewClosure {
+                dst: T_ENV_SHAPE,
+                func: F_NARROW,
+                ty: ENV_SHAPE,
+                captures: List::EMPTY,
+            },
+            "func",
+            Type,
+        ),
+        // ---- places ----
+        (
+            // A case of another enum.
+            Store {
+                root: O_SHAPE,
+                path: List::of(&[Step::Case(ROUND), Step::Field(F0)]),
+                value: R_INT,
+            },
+            "path",
+            Type,
+        ),
+        (
+            Exchange {
+                dst: T_STRS,
+                root: O_GROUPS,
+                path: List::of(&[Step::Key(R_STR)]),
+                value: O_STRS,
+            },
+            "path",
+            Type,
+        ),
+        (
+            // It may have been absent.
+            Exchange {
+                dst: T_STR,
+                root: O_PAIR,
+                path: List::of(&[Step::Field(FieldId(2))]),
+                value: O_STR,
+            },
+            "dst",
+            Type,
+        ),
+        (
+            BytesGet {
+                dst: T_INT,
+                bytes: R_STR,
+                index: R_INT,
+                proved: false,
+            },
+            "bytes",
+            Type,
+        ),
         // ---- things that are not there ----
         (
             Const {
@@ -1365,7 +1745,7 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
         (
             CallNative {
                 results: List::EMPTY,
-                native: NativeId(9),
+                native: NativeId(99),
                 types: CallTypes::NONE,
                 args: List::EMPTY,
             },
@@ -1664,6 +2044,7 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
                 dst: T_INT,
                 list: R_STRS,
                 index: R_INT,
+                proved: false,
             },
             "dst",
             Type,
@@ -1858,7 +2239,7 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
         (
             Store {
                 root: O_PAIR,
-                path: List::of(&[Step::Index(R_INT)]),
+                path: List::of(&[AT]),
                 value: O_STR,
             },
             "path",
@@ -1868,7 +2249,7 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
             // Through the value of a map there is no way on.
             Store {
                 root: O_GROUPS,
-                path: List::of(&[Step::Key(R_STR), Step::Index(R_INT)]),
+                path: List::of(&[Step::Key(R_STR), AT]),
                 value: O_STR,
             },
             "path",
@@ -2268,6 +2649,7 @@ fn near_misses() -> Vec<(Inst<'static>, &'static str, Says)> {
                 dst: L_STR,
                 list: O_STRS,
                 index: R_INT,
+                proved: false,
             },
             "dst",
             This(Broken::Owner {

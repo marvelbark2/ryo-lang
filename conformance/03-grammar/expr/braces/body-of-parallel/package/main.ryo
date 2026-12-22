@@ -1,0 +1,9 @@
+fn twice(n: int) -> int { n * 2 }
+
+test "two branches" {
+  parallel {
+    let a = twice(3)
+    let b = twice(4)
+  }
+  expect_eq([a, b], [6, 8])
+}

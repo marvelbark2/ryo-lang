@@ -1,0 +1,7 @@
+fn long(xs: [int]) -> bool { xs is [_, _, ...] }
+fn any_list(xs: [int]) -> bool { xs is [...] }
+
+test "at least two and any number" {
+  expect_eq([long([1]), long([1, 2]), long([1, 2, 3])], [false, true, true])
+  expect_eq([any_list([]), any_list([1])], [true, true])
+}

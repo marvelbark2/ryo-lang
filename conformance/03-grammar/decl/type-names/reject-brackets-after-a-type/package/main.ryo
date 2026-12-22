@@ -1,0 +1,1 @@
+fn seats(rows: int[]) -> int { 1 }

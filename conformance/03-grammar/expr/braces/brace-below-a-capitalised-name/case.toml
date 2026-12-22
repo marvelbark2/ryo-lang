@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a brace on the line below a capitalised name begins a block of its own"
+rules = ["R-3.9-P1", "R-3.9-1e", "R-2.9-4", "G-block"]
+
+[expect]
+tests = "pass"

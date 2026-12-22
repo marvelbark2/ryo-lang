@@ -1,0 +1,10 @@
+table Switch { lit: bool, locked: bool }
+
+test "each beside the other" {
+  let a = Switch.insert({ lit: true, locked: false })
+  let b = Switch.insert({ lit: false, locked: true })
+  let first = Switch.get(a.id)
+  let second = Switch.get(b.id)
+  expect(first.lit && !first.locked)
+  expect(second.locked && !second.lit)
+}

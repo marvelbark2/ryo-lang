@@ -1,0 +1,7 @@
+fn Steps(steps: [str]) -> html {
+  <ol>{for i, step in steps { <li value={i + 1}>{step}</li> }}</ol>
+}
+
+test "numbers from one" {
+  expect_eq(render(Steps(["Mix", "Bake"])), '<ol><li value="1">Mix</li><li value="2">Bake</li></ol>')
+}

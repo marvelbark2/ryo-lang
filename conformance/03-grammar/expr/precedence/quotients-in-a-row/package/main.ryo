@@ -1,0 +1,5 @@
+test "each pair of the three" {
+  expect_eq(100 / 10 / 2, 5)
+  expect_eq(100 / 10 * 2, 20)
+  expect_eq([17 % 5 * 3, 7 * 5 % 3, 17 % 7 % 2], [6, 2, 1])
+}

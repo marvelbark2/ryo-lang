@@ -1,0 +1,6 @@
+fn Menu() -> html {
+  <ul>
+    <li>Tea
+    <li>Coffee</li>
+  </ul>
+}

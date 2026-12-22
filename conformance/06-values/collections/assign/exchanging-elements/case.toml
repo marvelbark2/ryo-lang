@@ -1,0 +1,8 @@
+# A sort written by hand reads and writes elements of one list in turn, a
+# hundred of them.
+kind = "accept"
+title = "a list sorted by exchanging its elements is the list that sorted gives"
+rules = ["R-7.4-2", "R-7.6-4", "R-7.7-3", "R-26.2-T1-10"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+table Slip { number: int unique, token: str = random.token(16) }
+
+test "three rows" {
+  expect_eq(Slip.insert_many([{ number: 1 }, { number: 2 }, { number: 3 }]), 3)
+  let slips = Slip.all()
+  expect_eq(slips.map(s => s.token).unique().len(), 3)
+  expect_eq(slips.map(s => s.id).unique().len(), 3)
+}

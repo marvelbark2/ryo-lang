@@ -1,0 +1,17 @@
+fn Line(even: bool, text: str) -> html {
+  <tr
+    class={[
+      "line",
+      if even { "even" } else { "odd" },
+    ]}
+    title={
+      text
+        .trim()
+        .upper()
+    }
+  ><td>{text}</td></tr>
+}
+
+test "both values" {
+  expect_eq(render(<Line even text="tea" />), '<tr class="line even" title="TEA"><td>tea</td></tr>')
+}

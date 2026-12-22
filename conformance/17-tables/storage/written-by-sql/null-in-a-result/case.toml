@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a null in a result is null where the field allows it and unreadable where it does not"
+rules = ["R-20.3-P2", "R-9.3-T1-7"]
+needs = ["database"]
+
+[expect.tests]
+"a nullable field" = "pass"
+"a field without null" = { fault = "stored_data" }

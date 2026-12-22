@@ -1,0 +1,9 @@
+test "a chain with a gap in it" {
+  let s = "ab"  // the start
+
+    // now in capitals
+    .upper()
+
+    .repeat(2)
+  expect_eq(s, "ABAB")
+}

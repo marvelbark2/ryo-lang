@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pattern may be the name of an error, also with its module and its fields"
+rules = ["G-alt", "G-pat_fields"]
+
+[expect]
+tests = "pass"

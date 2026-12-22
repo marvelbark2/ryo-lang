@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an if without else is an expression whose value may be null"
+rules = ["G-if_expr"]
+
+[expect]
+tests = "pass"

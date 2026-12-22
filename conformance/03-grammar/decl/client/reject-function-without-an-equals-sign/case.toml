@@ -1,0 +1,7 @@
+# The mistake is at 2:19: the verb.
+kind = "reject"
+title = "an equals sign stands before the verb"
+rules = ["G-client_fn", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

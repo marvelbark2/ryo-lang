@@ -1,0 +1,2 @@
+enum Side { left, right }
+fn side() -> Side { .in }

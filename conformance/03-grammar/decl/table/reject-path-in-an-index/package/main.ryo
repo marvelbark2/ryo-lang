@@ -1,0 +1,5 @@
+table Bed { number: int }
+table Plant {
+  bed: Bed
+  index(bed.number)
+}

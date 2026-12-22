@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a statement may follow on the line below an end tag, a slash, a void tag and a fragment"
+rules = ["G-markup", "R-2.9-4"]
+
+[expect]
+tests = "pass"

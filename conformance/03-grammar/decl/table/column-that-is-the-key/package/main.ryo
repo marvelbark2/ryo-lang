@@ -1,0 +1,1 @@
+table Seed { code: str(3..12) key, name: str }

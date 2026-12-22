@@ -1,0 +1,8 @@
+# The elements of the left list come first; an empty list on either side
+# adds nothing.
+kind = "accept"
+title = "adding two lists gives the elements of the first and then of the second"
+rules = ["R-6.10-T1-6"]
+
+[expect]
+tests = "pass"

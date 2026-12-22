@@ -1,0 +1,5 @@
+fn below(n: int, limit: int) -> bool { n <limit }
+
+test "no element begins there" {
+  expect_eq([below(1, 2), below(2, 1)], [true, false])
+}

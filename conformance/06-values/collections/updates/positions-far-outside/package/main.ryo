@@ -1,0 +1,30 @@
+let greatest = 9223372036854775807
+
+let least = -9223372036854775807 - 1
+
+fn inserted(i: int) -> [int] {
+  var xs = [1, 2]
+  xs.insert(i, 0)
+  xs
+}
+
+fn removed(i: int) -> int {
+  var xs = [1, 2]
+  xs.remove_at(i)
+}
+
+test "insert at the greatest" {
+  expect_eq(inserted(greatest).len(), 3)
+}
+
+test "insert at the least" {
+  expect_eq(inserted(least).len(), 3)
+}
+
+test "remove at the greatest" {
+  expect_eq(removed(greatest), 0)
+}
+
+test "remove at the least" {
+  expect_eq(removed(least), 0)
+}

@@ -1,0 +1,10 @@
+enum Level { low, medium, high, extreme }
+
+table Alarm { level: Level unique }
+
+test "sorted and compared" {
+  for level in [Level.high, Level.extreme, Level.low, Level.medium] { Alarm.insert({ level: level }) }
+  expect_eq(Alarm.order_by(a => a.level).all().map(a => a.level), [Level.low, Level.medium, Level.high, Level.extreme])
+  expect_eq(Alarm.order_by(a => a.level, .desc).all().map(a => a.level), [Level.extreme, Level.high, Level.medium, Level.low])
+  expect_eq(Alarm.where(a => a.level > Level.medium).count(), 2)
+}

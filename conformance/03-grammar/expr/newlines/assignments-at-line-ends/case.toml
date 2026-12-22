@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an assignment operator at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-2", "G-assign_op"]
+
+[expect]
+tests = "pass"

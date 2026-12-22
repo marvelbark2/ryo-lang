@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double bar after a pattern is the operator and separates no patterns"
+rules = ["R-3.10-T1-4", "R-3.10-T1-6", "G-compare"]
+
+[expect]
+tests = "pass"

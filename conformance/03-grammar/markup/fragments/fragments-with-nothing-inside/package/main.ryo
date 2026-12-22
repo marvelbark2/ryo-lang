@@ -1,0 +1,5 @@
+test "an empty fragment leaves no trace" {
+  let none = <></>
+  expect_eq(render(none), "")
+  expect_eq(render(<p>a<></>b<><br><>c</></></p>), "<p>ab<br>c</p>")
+}

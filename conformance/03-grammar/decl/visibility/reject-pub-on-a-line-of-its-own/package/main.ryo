@@ -1,0 +1,2 @@
+pub
+fn third() -> int { 3 }

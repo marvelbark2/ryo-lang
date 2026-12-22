@@ -138,7 +138,7 @@ impl Within for Step {
     fn within(&self, l: &Limits) -> Result<(), BadFunction> {
         match self {
             Step::Field(f) => f.within(l),
-            Step::Index(r) | Step::Key(r) => r.within(l),
+            Step::Index { at: r, .. } | Step::Key(r) => r.within(l),
             Step::Case(t) => t.within(l),
         }
     }

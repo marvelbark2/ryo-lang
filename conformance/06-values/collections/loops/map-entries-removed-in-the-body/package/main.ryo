@@ -1,0 +1,29 @@
+type Walk { seen: [str], left: map<int, str> }
+
+fn next_removed() -> Walk {
+  var m = [1: "a", 2: "b", 3: "c", 4: "d"]
+  var seen: [str] = []
+  for k, name in m {
+    m = m.without(k + 1)
+    seen.push(name)
+  }
+  Walk(seen: seen, left: m)
+}
+
+fn all_removed() -> Walk {
+  var m = [1: "a", 2: "b", 3: "c"]
+  var seen: [str] = []
+  for k, name in m {
+    m.clear()
+    seen.push(name)
+  }
+  Walk(seen: seen, left: m)
+}
+
+test "the next entry" {
+  expect_eq(next_removed(), Walk(seen: ["a", "b", "c", "d"], left: [1: "a"]))
+}
+
+test "all entries" {
+  expect_eq(all_removed(), Walk(seen: ["a", "b", "c"], left: [:]))
+}

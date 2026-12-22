@@ -1,0 +1,8 @@
+# The mistake is at 1:26: the capitalised name.
+kind = "reject"
+title = "a column begins with a small letter"
+rules = ["G-column", "G-label", "R-2.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

@@ -1,0 +1,23 @@
+fn closed(a: int, b: int) -> [int] { [1, 2, 3][a..b] }
+
+fn half_open(a: int, b: int) -> [int] { [1, 2, 3][a..<b] }
+
+test "as far as the list goes" {
+  expect_eq(closed(1, 2), half_open(1, 3))
+}
+
+test "two dots up to the length" {
+  expect_eq(closed(1, 3).len(), 2)
+}
+
+test "one more than the length left out" {
+  expect_eq(half_open(1, 4).len(), 2)
+}
+
+test "empty behind the length" {
+  expect_eq(half_open(4, 4).len(), 0)
+}
+
+test "empty behind the length with two dots" {
+  expect_eq(closed(4, 3).len(), 0)
+}

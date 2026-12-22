@@ -1,0 +1,7 @@
+# The mistake is at 2:14: the line end after the exclamation mark.
+kind = "reject"
+title = "an exclamation mark does not join its line with the next"
+rules = ["R-2.9-2", "R-2.9-4", "G-unary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

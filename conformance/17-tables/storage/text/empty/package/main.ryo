@@ -1,0 +1,9 @@
+table Label { body: str, note: str? }
+
+test "empty in both columns" {
+  let made = Label.insert({ body: "", note: "" })
+  let label = Label.get(made.id)
+  expect_eq(label.body, "")
+  expect(label.note != null)
+  expect_eq(label.note, "")
+}

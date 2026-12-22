@@ -1,0 +1,7 @@
+# The mistake is at 2:8: the line end after the word.
+kind = "reject"
+title = "the word while does not join its line with the next"
+rules = ["R-2.9-2", "R-2.9-4", "G-while_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

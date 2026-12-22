@@ -1,0 +1,8 @@
+table Label { body: str }
+
+test "the third of four" {
+  Label.insert({ body: "before" })
+  let stored = Label.insert_many([{ body: "a" }, { body: "b" }, { body: "\u{0}" }, { body: "d" }]) catch { Invalid => -1 }
+  expect_eq(stored, -1)
+  expect_eq(Label.all().map(l => l.body), ["before"])
+}

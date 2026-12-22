@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the second case.
+kind = "reject"
+title = "two cases on one line need a comma"
+rules = ["G-enum_decl", "G-isep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

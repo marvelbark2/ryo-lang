@@ -1,0 +1,6 @@
+test "a map of lists and a list of maps" {
+  let a: map<str, [int]> = ["x": [1, 2], "y": []]
+  let b = [[1: "one"], [2: "two"]]
+  expect_eq(a["x"], [1, 2])
+  expect_eq(b[1][2], "two")
+}

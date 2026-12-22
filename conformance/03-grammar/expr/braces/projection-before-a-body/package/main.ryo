@@ -1,0 +1,7 @@
+type Room { name: str, floor: int, beds: int }
+
+fn named(r: Room) -> Room.{ name, beds } { r.{ name, beds } }
+
+test "a result type with a projection" {
+  expect_eq(named(Room(name: "blue", floor: 2, beds: 3)).beds, 3)
+}

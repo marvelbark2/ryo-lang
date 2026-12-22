@@ -1,0 +1,8 @@
+table Gauge { value: float }
+
+pub fn store() -> void {
+  Gauge.insert({ value: 0.1f + 0.2f })
+  Gauge.insert({ value: 1e300f })
+  Gauge.insert({ value: 0f / 0f })
+  Gauge.insert({ value: -1f / 0f })
+}

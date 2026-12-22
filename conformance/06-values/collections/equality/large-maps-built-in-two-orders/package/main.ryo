@@ -1,0 +1,29 @@
+fn upward() -> map<int, str> {
+  var m: map<int, str> = [:]
+  for i in 0..<1009 { m[i] = "{i}" }
+  m
+}
+
+fn scattered() -> map<int, str> {
+  var m: map<int, str> = [:]
+  for i in 0..<1009 {
+    let k = i * 611 % 1009
+    m[k] = "{k}"
+  }
+  m
+}
+
+test "the same entries" {
+  expect(upward() == scattered())
+  expect_eq(upward(), scattered())
+}
+
+test "one value differs" {
+  expect(upward() != scattered().with(1008, "x"))
+  expect(upward() != scattered().with(0, "x"))
+}
+
+test "one key differs" {
+  expect(upward() != scattered().without(500))
+  expect(upward() != scattered().without(500).with(2000, "500"))
+}

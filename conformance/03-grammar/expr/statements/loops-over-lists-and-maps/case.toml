@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a loop has one name or two"
+rules = ["G-for_stmt"]
+
+[expect]
+tests = "pass"

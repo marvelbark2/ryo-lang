@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a column of nineteen places after the point is refused"
+rules = ["R-5.5-T1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.5-T1-2"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:5: the second number.
+kind = "reject"
+title = "a line end inside parentheses separates nothing"
+rules = ["R-2.9-1", "G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,3 @@
+fn Note(children: html) -> html { <aside>{children}</aside> }
+
+fn Closed() -> html { <Note>Back at noon</note> }

@@ -1,0 +1,69 @@
+# The database keeps a numeric in groups of four digits, counted from the
+# point, and leaves out groups of zeros at both ends.
+kind = "vectors"
+title = "no digit of a decimal moves when its neighbours are zeros"
+rules = ["R-17.8-T1-3", "R-6.5-1"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "every place in use"
+input = { text = "12345678901234567890.123456789012345678" }
+returns = { json = '"12345678901234567890.123456789012345678"' }
+
+[[vector]]
+name = "every place in use, below zero"
+input = { text = "-98765432109876543210.987654321098765432" }
+returns = { json = '"-98765432109876543210.987654321098765432"' }
+
+[[vector]]
+name = "four nines"
+input = { text = "9999" }
+returns = { json = '"9999"' }
+
+[[vector]]
+name = "one and four zeros"
+input = { text = "10000" }
+returns = { json = '"10000"' }
+
+[[vector]]
+name = "one and eight zeros"
+input = { text = "100000000" }
+returns = { json = '"100000000"' }
+
+[[vector]]
+name = "the largest power of ten"
+input = { text = "100000000000000000000" }
+returns = { json = '"100000000000000000000"' }
+
+[[vector]]
+name = "the fourth place"
+input = { text = "0.0001" }
+returns = { json = '"0.0001"' }
+
+[[vector]]
+name = "the fifth place"
+input = { text = "0.00001" }
+returns = { json = '"0.00001"' }
+
+[[vector]]
+name = "the twelfth place"
+input = { text = "0.000000000001" }
+returns = { json = '"0.000000000001"' }
+
+[[vector]]
+name = "zeros between digits"
+input = { text = "10000.0000100000001" }
+returns = { json = '"10000.0000100000001"' }
+
+[[vector]]
+name = "zeros around the point"
+input = { text = "50000.00005" }
+returns = { json = '"50000.00005"' }
+
+[[vector]]
+name = "below zero, zeros around the point"
+input = { text = "-10000.0001" }
+returns = { json = '"-10000.0001"' }

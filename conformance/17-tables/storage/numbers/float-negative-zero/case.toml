@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a stored negative zero keeps its sign"
+rules = ["R-17.8-T1-4", "R-6.6-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

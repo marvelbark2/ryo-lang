@@ -1,0 +1,13 @@
+fn Shop(title: str, children: html) -> html { <main><h1>{title}</h1>{children}</main> }
+fn Shelf(children: html) -> html { <ul>{children}</ul> }
+fn Jar(label: str) -> html { <li>{label}</li> }
+
+get "/jars" with { public: true } {
+  <Shop title="Jars">
+    <Shelf>
+      <Jar label="Plum" />
+      <Jar label="Fig"/>
+    </Shelf>
+    <p>Lids are sold apart.</p>
+  </Shop>
+}

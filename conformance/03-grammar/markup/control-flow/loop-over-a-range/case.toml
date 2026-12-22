@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the braces after the last number of a range are the body of the loop"
+rules = ["G-hole", "G-for_stmt", "R-3.9-3"]
+
+[expect]
+tests = "pass"

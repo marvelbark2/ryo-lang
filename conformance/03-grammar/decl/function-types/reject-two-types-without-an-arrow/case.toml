@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the closing parenthesis of the function.
+kind = "reject"
+title = "several types in parentheses need an arrow after them"
+rules = ["G-fn_type", "G-type_atom", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

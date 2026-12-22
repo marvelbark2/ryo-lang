@@ -1,0 +1,5 @@
+test "the sign and its number on two lines" {
+  let n = -
+    5
+  expect_eq(n + 6, 1)
+}

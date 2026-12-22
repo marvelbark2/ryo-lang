@@ -20,14 +20,16 @@
 //! | [`rules`] | the check of one instruction |
 //! | [`builder`] | the check of a function, and its maps |
 //! | [`sets`], [`wire`], [`id`] | how maps, integers and indices are packed |
-//! | [`examples`] | ten functions, written out for both back ends |
+//! | [`examples`] | ten functions, each with what both back ends make of it |
 //!
 //! Whoever is new here reads [`examples`] first, then [`func`] and [`reg`].
 //!
 //! # What whoever executes LIR promises
 //!
 //! 1. Blocks run as written: the operands of an instruction are read, then
-//!    it acts, then it writes. An instruction that fails writes nothing.
+//!    it acts, then it writes. An instruction that fails writes nothing, and
+//!    one that updates a register and fails leaves its object as it was
+//!    ([`inst`]).
 //! 2. A call ends in one of three ways ([`abi::Status`]). Nobody returns *would
 //!    wait* to a caller that used the direct form.
 //! 3. When a function waits, its frame holds what the maps of its site name,
@@ -39,7 +41,7 @@
 //! 5. Every `signal_check` is executed and counts one step. At each
 //!    suspension both back ends have the same number of steps.
 //! 6. The runtime alone delivers a signal to a task that waits. Code does
-//!    not ask for one after a call: a suspending call that did not wait was no
+//!    not ask for one after a call: one that could wait and did not was no
 //!    suspension point (§11.4(2), §11.5(2)).
 //!
 //! What a function may do is stated by its [`Signature`](func::Signature):
@@ -70,7 +72,9 @@
 //!   each `defer`, with those variables of the loops that its expression
 //!   reads. Where such a variable goes out of scope, its value is stored into
 //!   the entries that were made with it (§9.6(3)). The list is run from its
-//!   end. [`examples::close_in_order`] has all of these.
+//!   end. If a deferred expression fails while the body exits normally, the
+//!   exit goes on with that failure, and what is still registered runs
+//!   (§9.6(1), §9.6(5)). [`examples::close_in_order`] has all of these.
 //! - **A `catch` inside a transaction** whose operand can do something that
 //!   a rollback takes back (a statement, an event, a job) stands between
 //!   `savepoint` and `release_savepoint`, and its handler begins with
@@ -80,6 +84,29 @@
 //!   out. It is retained first if, and only if, something can read the old one
 //!   after the call has failed or the new one was refused by the refinement
 //!   of the variable ([`examples::drain_slowly`]).
+//! - **An updating call on a field or an element** (`cart.lines.push(x)`)
+//!   does the same with the place in the role of the variable. `exchange`
+//!   takes the value out and leaves an empty one of its type, a constant;
+//!   the call is given the value, with the only count; and `store` puts the
+//!   new one back. So nothing is copied, however often the call is made. But
+//!   if the call fails, the place is left with the empty value. Where
+//!   something can read the place after a failure of the call or of the
+//!   refinement, the value is read with `field_get` or `list_get` and
+//!   retained instead, and only `store` changes the place. The builder cannot
+//!   tell a wrong choice from a right one: it knows no difference between an
+//!   empty list that was meant and one that was left behind.
+//! - **An assignment through a path** is one `store`. An entry of a map can
+//!   only be the end of a path: what `m[k]` gives may be null (§7.6(5)), so
+//!   nothing goes on from there.
+//! - **Text with holes** is one `text_build`, which takes a `Path`, a `Url`
+//!   and every other opaque type with a text form too. A literal of the type
+//!   `Path` or `Url` that has holes (§13.5(2), §13.5(4)) is no text that is
+//!   then read: how a value is encoded depends on the place of its hole. It
+//!   is a call of a native of whoever owns these types, given a constant list
+//!   of the pieces between the holes and a list of the texts of the values.
+//!   Without holes it is a constant.
+//! - **`b[i]` and `b[a..b]`** of a list and of `bytes` are instructions
+//!   (§7.6(4), §7.6(6)). A `str` has no index.
 //! - **A function used as a value** gets a function of its own whose first
 //!   parameter is the function object ([`examples::make_and_call`]).
 //! - **A default** of a parameter or a field is code at the call or the
@@ -92,11 +119,9 @@
 //! The specification leaves these open, or can be read in two ways. The code
 //! goes by the reading given here until it says more.
 //!
-//! - *Interim:* if a signal arrives in deferred code that runs because of an
-//!   error or a fault, the signal goes on and the other is logged
+//! - *Interim:* if deferred code runs because something failed, and a signal
+//!   arrives in it, the signal goes on and the failure is logged
 //!   (`join_failures`, §9.6(5)).
-//! - *Interim:* if a deferred expression fails while the body exits normally,
-//!   the registrations that are left still run.
 //! - *Interim:* the rollback of a savepoint comes before the arms are tested,
 //!   though none of them may match.
 //! - *Interim:* where a savepoint instruction itself fails, the `catch` that
@@ -106,10 +131,10 @@
 //! - *Interim:* a trace has the place at which the failure began, and each
 //!   call that was given up on its way.
 //! - *Interim:* a direct function cannot yield. A yield that comes due in one
-//!   stays owed until the next check of a suspending function
-//!   ([`budget`]).
-//! - *Interim:* of two entries with equal keys in a map literal the later one
-//!   stays.
+//!   stays owed, and the first check after it in a function that can wait
+//!   pays it ([`budget`]).
+//! - *Interim:* if two keys of a map literal are equal, the entry written
+//!   later stays.
 //!
 //! # Changing the instruction set
 //!
@@ -150,9 +175,11 @@ pub mod func;
 pub mod id;
 pub mod inst;
 pub(crate) mod limits;
+mod open;
 pub mod operand;
 pub mod reg;
 pub mod rules;
+mod same;
 pub mod sets;
 pub mod table;
 pub mod ty;

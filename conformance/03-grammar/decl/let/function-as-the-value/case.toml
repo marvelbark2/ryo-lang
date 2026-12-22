@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a let may hold a lambda when its type says so"
+rules = ["G-let_decl", "G-fn_type"]

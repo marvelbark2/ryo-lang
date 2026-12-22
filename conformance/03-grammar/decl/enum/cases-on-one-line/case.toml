@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a comma separates the cases of an enum"
+rules = ["G-enum_decl", "G-case"]

@@ -1,0 +1,6 @@
+fn add(a: int, b: int) -> int { a + b }
+
+fn last_line() -> int {
+  let f = add
+  (1, 2)
+}

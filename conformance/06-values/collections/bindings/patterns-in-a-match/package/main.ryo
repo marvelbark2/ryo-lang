@@ -1,0 +1,17 @@
+fn told(xs: [int]) -> str {
+  match xs {
+    [] => "none"
+    [x] => "one, {x}"
+    [0, ...rest] => "zero and {rest.len()}"
+    [x, y] => "two, {x} and {y}"
+    other => "{other[0]} and {other.len() - 1}"
+  }
+}
+
+test "each arm" {
+  expect_eq(told([]), "none")
+  expect_eq(told([0]), "one, 0")
+  expect_eq(told([0, 5]), "zero and 1")
+  expect_eq(told([5, 0]), "two, 5 and 0")
+  expect_eq(told([5, 0, 0, 0]), "5 and 3")
+}

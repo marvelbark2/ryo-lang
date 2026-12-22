@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pattern may give the elements of a list"
+rules = ["G-list_pats", "G-rest"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the line end after the result type.
+kind = "reject"
+title = "a body does not start on the line below its header"
+rules = ["R-2.9-2", "R-2.9-4", "R-3.9-1a", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,12 @@
+table Word { text: str key }
+
+fn before(limit: str) -> [str] { Word.where(w => w.text < limit).all().map(w => w.text) }
+
+test "capitals, small letters and accents" {
+  for text in ["b", "a", "\u{e9}", "B", "Z", "ab"] { Word.insert({ text: text }) }
+  expect_eq(before("a"), ["B", "Z"])
+  expect_eq(before("b"), ["B", "Z", "a", "ab"])
+  expect_eq(before("\u{e9}"), ["B", "Z", "a", "ab", "b"])
+  expect_eq(Word.min(w => w.text), "B")
+  expect_eq(Word.max(w => w.text), "\u{e9}")
+}

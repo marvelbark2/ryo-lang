@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a name and a colon give the scale of a decimal"
+rules = ["G-refine_arg"]

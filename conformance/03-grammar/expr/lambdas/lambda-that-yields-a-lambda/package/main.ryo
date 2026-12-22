@@ -1,0 +1,4 @@
+test "two arrows" {
+  let add = (a: int) => (b: int) => a - b
+  expect_eq(add(9)(2), 7)
+}

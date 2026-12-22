@@ -1,0 +1,2 @@
+type Size { width: int }
+type Window { ...size, panes: int }

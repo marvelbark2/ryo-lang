@@ -1,0 +1,7 @@
+# The mistake is at 3:6: the line end after the first pattern.
+kind = "reject"
+title = "a bar at the start of a line does not go on with the pattern before"
+rules = ["R-2.9-3", "R-2.9-4", "G-pattern", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

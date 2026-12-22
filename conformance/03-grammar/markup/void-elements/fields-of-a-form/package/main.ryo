@@ -1,0 +1,14 @@
+fn Search(term: str) -> html {
+  <form action="https://example.com/find">
+    <input type="search" name="q" value={term}>
+    <br>
+    <input type="submit" value="Find" />
+  </form>
+}
+
+test "three children without content" {
+  expect_eq(
+    render(<Search term="tea" />),
+    '<form action="https://example.com/find"><input type="search" name="q" value="tea"><br><input type="submit" value="Find"></form>'
+  )
+}

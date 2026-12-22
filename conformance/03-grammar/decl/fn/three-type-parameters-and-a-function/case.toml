@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parameters may use every type parameter"
+rules = ["G-type_params", "G-params"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a range operator, in or is at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-1", "G-range", "G-compare"]
+
+[expect]
+tests = "pass"

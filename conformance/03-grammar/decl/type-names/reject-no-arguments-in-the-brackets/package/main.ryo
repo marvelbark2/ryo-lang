@@ -1,0 +1,1 @@
+fn floors(plan: map<>) -> int { 1 }

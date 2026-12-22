@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the line end after pub.
+kind = "reject"
+title = "the word pub stands on the line of its declaration"
+rules = ["G-item", "R-2.9-4", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

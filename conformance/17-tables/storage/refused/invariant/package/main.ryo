@@ -1,0 +1,19 @@
+table Booking {
+  first: date
+  last: date?
+
+  require last == null || last >= first else "the last day comes before the first"
+}
+
+test "in order, and without an end" {
+  Booking.insert({ first: make_date(2024, 2, 28), last: make_date(2024, 2, 29) })
+  Booking.insert({ first: make_date(2024, 2, 28) })
+  expect_eq(Booking.count(), 2)
+}
+
+test "out of order" {
+  let e = expect_throws(Invalid) {
+    Booking.insert({ first: make_date(2024, 3, 1), last: make_date(2024, 2, 29) })
+  }
+  expect_eq(e.errors.map(x => "{x.code}: {x.message}"), ["require: the last day comes before the first"])
+}

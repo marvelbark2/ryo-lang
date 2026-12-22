@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component and a module brought in by name are used in tags"
+rules = ["G-tag_name"]
+
+[expect]
+tests = "pass"

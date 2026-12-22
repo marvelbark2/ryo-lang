@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a comma, a dot, a question mark and dot, or a bar at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-3", "G-suffix", "G-pattern", "G-binding"]
+
+[expect]
+tests = "pass"

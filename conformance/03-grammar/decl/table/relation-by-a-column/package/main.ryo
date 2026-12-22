@@ -1,0 +1,6 @@
+table Gardener {
+  name: str
+  planted: [Plant] via planter
+  watered: [Plant] via waterer
+}
+table Plant { planter: Gardener, waterer: Gardener? }

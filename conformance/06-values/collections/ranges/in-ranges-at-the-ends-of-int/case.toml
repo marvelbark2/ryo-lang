@@ -1,0 +1,8 @@
+# Whether an int lies in a range is asked without computing one more than
+# its end.
+kind = "accept"
+title = "the greatest and the least int lie in the ranges that reach them"
+rules = ["R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

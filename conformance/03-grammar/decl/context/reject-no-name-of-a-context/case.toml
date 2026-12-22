@@ -1,0 +1,7 @@
+# The mistake is at 1:8: the colon.
+kind = "reject"
+title = "a context needs a name"
+rules = ["G-context_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

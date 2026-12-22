@@ -1,0 +1,4 @@
+fn below() -> bool {
+  let b = < 5
+  b
+}

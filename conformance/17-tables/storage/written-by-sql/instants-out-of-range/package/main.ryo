@@ -1,0 +1,23 @@
+table Stop { number: int key, reached: time }
+
+fn read_back() -> time { Stop.get(Stop.id(1)).reached }
+
+test "the last instant" {
+  sql"insert into stop (number, reached) values (1, '9999-12-31 23:59:59.999999+00')".run()
+  expect_eq("{read_back()}", "9999-12-31T23:59:59.999999Z")
+}
+
+test "a microsecond later" {
+  sql"insert into stop (number, reached) values (1, '10000-01-01 00:00:00+00')".run()
+  expect("{read_back()}" == "", "not reached: the value cannot be read")
+}
+
+test "a microsecond before the first" {
+  sql"insert into stop (number, reached) values (1, '0001-12-31 23:59:59.999999+00 BC')".run()
+  expect("{read_back()}" == "", "not reached: the value cannot be read")
+}
+
+test "infinity" {
+  sql"insert into stop (number, reached) values (1, 'infinity')".run()
+  expect("{read_back()}" == "", "not reached: the value cannot be read")
+}

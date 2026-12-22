@@ -1,0 +1,16 @@
+fn stock() -> map<str, int> { ["b": 2, "d": 4] }
+
+test "with" {
+  let m = stock()
+  expect_eq(m.with("c", 3), ["b": 2, "c": 3, "d": 4])
+  expect_eq(m.with("b", 9), ["b": 9, "d": 4])
+  expect_eq(m, stock())
+}
+
+test "without" {
+  let m = stock()
+  expect_eq(m.without("b"), ["d": 4])
+  expect_eq(m.without("x"), stock())
+  expect_eq(m.without("b").without("d").len(), 0)
+  expect_eq(m, stock())
+}

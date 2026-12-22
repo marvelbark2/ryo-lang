@@ -1,0 +1,12 @@
+fn sign(n: int) -> str {
+  match n {
+    0 => throw Conflict()
+    _ => if n > 0 { "plus" } else { throw NotFound("sign") }
+  }
+}
+
+test "in an arm and in a branch" {
+  expect_eq(sign(3), "plus")
+  expect_throws(Conflict) { sign(0) }
+  expect_throws(NotFound) { sign(-1) }
+}

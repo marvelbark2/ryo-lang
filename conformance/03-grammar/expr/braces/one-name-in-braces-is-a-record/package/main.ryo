@@ -1,0 +1,5 @@
+test "the name is the label too" {
+  let size = 4
+  let r = { size }
+  expect_eq(r.size, 4)
+}

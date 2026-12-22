@@ -1,0 +1,1 @@
+fn Tags(tags: [str]) -> html { <ul>{for t in tags}</ul> }

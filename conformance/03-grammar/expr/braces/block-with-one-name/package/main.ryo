@@ -1,0 +1,7 @@
+fn plus_one(f: () -> int) -> int { f() + 1 }
+
+test "the braces hold a value" {
+  let n = 4
+  let m = plus_one { n }
+  expect_eq(m, 5)
+}

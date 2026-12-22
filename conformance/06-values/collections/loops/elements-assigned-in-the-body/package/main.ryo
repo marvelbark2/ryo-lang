@@ -1,0 +1,29 @@
+type Walk { seen: [int], left: [int] }
+
+fn zeroed() -> Walk {
+  var xs = [1, 2, 3, 4]
+  var seen: [int] = []
+  for i, x in xs {
+    if i + 1 < xs.len() { xs[i + 1] = 0 }
+    seen.push(x)
+  }
+  Walk(seen: seen, left: xs)
+}
+
+fn doubled() -> Walk {
+  var xs = [1, 2, 3, 4]
+  var seen: [int] = []
+  for i, x in xs {
+    xs[i] = x * 2
+    seen.push(x)
+  }
+  Walk(seen: seen, left: xs)
+}
+
+test "the element ahead" {
+  expect_eq(zeroed(), Walk(seen: [1, 2, 3, 4], left: [1, 0, 0, 0]))
+}
+
+test "the element itself" {
+  expect_eq(doubled(), Walk(seen: [1, 2, 3, 4], left: [2, 4, 6, 8]))
+}

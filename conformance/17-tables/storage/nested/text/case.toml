@@ -1,0 +1,7 @@
+kind = "accept"
+title = "texts inside a list keep every kind of character"
+rules = ["R-17.8-T1-12", "R-24.3-P1", "R-6.7-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 3:42: the end tag.
+kind = "reject"
+title = "a void element has no end tag among the children of a component either"
+rules = ["G-element", "R-2.10-P8"]
+
+[expect]
+rejected_by = ["R-2.10-P8"]

@@ -1,0 +1,32 @@
+kind = "vectors"
+title = "the least and the greatest decimal come back from their column"
+rules = ["R-17.8-T1-3", "R-6.5-1"]
+needs = ["database"]
+
+[vectors]
+subject = "kept"
+
+[[vector]]
+name = "the greatest"
+input = { text = "170141183460469231731.687303715884105727" }
+returns = { json = '"170141183460469231731.687303715884105727"' }
+
+[[vector]]
+name = "the least"
+input = { text = "-170141183460469231731.687303715884105728" }
+returns = { json = '"-170141183460469231731.687303715884105728"' }
+
+[[vector]]
+name = "the smallest above zero"
+input = { text = "0.000000000000000001" }
+returns = { json = '"0.000000000000000001"' }
+
+[[vector]]
+name = "the greatest below zero"
+input = { text = "-0.000000000000000001" }
+returns = { json = '"-0.000000000000000001"' }
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+returns = { json = '"0"' }

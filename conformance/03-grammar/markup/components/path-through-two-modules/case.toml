@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a tag names a component through one module or several, and the end tag repeats the path"
+rules = ["G-tag_name", "R-2.10-1", "R-3.7-2"]

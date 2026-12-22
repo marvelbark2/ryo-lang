@@ -1,0 +1,4 @@
+fn check(n: int) -> int {
+  require n > 0, "too small"
+  n
+}

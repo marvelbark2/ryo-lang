@@ -1,0 +1,8 @@
+# The mistake is at 2:3: the word pub.
+kind = "reject"
+title = "the functions of a client have no visibility of their own"
+rules = ["G-client_fn", "G-program"]
+issues = ["SFI-241"]
+
+[expect]
+rejected_by = ["G-program"]

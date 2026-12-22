@@ -1,0 +1,5 @@
+table Song { title: str, seconds: int }
+
+patch "/songs/{song}" (song: Song, change: Song.{ title?, seconds? }) with { public: true } {
+  song.update(change).{ title, seconds }
+}

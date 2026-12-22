@@ -1,0 +1,11 @@
+pub fn literal() -> map<int, str> {
+  [10: "c", 9: "b", -1: "a"]
+}
+
+pub fn assigned() -> map<int, str> {
+  var m = [9: "x"]
+  m[10] = "c"
+  m[-1] = "a"
+  m[9] = "b"
+  m
+}

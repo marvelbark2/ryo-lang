@@ -1,0 +1,7 @@
+table Bag { words: [str] }
+
+test "control characters, quotes and other planes" {
+  let words = ["\u{1}\u{1f}\u{7f}\u{85}", "\"\\/", "\u{8}\u{c}\n\r\t", "\u{2028}\u{feff}", "\u{ffff}\u{10ffff}", "😀", "e\u{301}"]
+  let made = Bag.insert({ words: words })
+  expect_eq(Bag.get(made.id).words, words)
+}

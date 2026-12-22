@@ -1,0 +1,7 @@
+# The mistake is at 5:3: the end tag of the list, met while the first item is open.
+kind = "reject"
+title = "an item of a list needs its end tag, also before the next item"
+rules = ["G-element", "R-3.7-2"]
+
+[expect]
+rejected_by = ["R-3.7-2"]

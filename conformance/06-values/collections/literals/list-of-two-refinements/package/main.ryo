@@ -1,0 +1,13 @@
+type Small = int(0..9)
+
+type Large = int(10..99)
+
+fn grown(a: Small, b: Large) -> [int] {
+  var xs = [a, b]
+  xs.push(1000)
+  xs
+}
+
+test "a number outside both ranges is taken" {
+  expect_eq(grown(3, 40), [3, 40, 1000])
+}

@@ -1,0 +1,19 @@
+table Gauge { number: int key, size: int, amount: decimal, cents: decimal(scale: 2), share: float }
+
+test "one row of each sign" {
+  sql"
+    insert into gauge (number, size, amount, cents, share) values
+      (1, 9007199254740993, 10000.0001, 19.9, 0.1),
+      (2, -1, -0.000000000000000001, -100, '-Infinity')
+  ".run()
+  let first = Gauge.get(Gauge.id(1))
+  expect_eq(first.size, 9007199254740993)
+  expect_eq(first.amount, 10000.0001)
+  expect_eq("{first.cents}", "19.90")
+  expect_eq(first.share, 0.1f)
+  let second = Gauge.get(Gauge.id(2))
+  expect_eq(second.size, -1)
+  expect_eq(second.amount, -0.000000000000000001)
+  expect_eq("{second.cents}", "-100.00")
+  expect_eq(str(second.share), "-Infinity")
+}

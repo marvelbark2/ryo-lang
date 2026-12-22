@@ -1,0 +1,5 @@
+test "the fields in and match" {
+  let r = { in: 1, match: 2 }
+  let { in: inside, match: found } = r
+  expect_eq([inside, found], [1, 2])
+}

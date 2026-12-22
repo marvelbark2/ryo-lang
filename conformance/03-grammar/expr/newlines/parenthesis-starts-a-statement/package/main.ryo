@@ -1,0 +1,9 @@
+fn twice(n: int) -> int { n * 2 }
+fn last_line() -> int {
+  let f = twice
+  (3)
+}
+
+test "the last line is a number and no call" {
+  expect_eq(last_line(), 3)
+}

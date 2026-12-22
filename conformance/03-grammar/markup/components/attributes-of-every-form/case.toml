@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component takes strings, raw strings, holes and bare names"
+rules = ["G-attribute", "R-2.10-3"]
+
+[expect]
+tests = "pass"

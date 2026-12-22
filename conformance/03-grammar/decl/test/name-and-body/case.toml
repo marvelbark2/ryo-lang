@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a test has a string as its name and a body"
+rules = ["G-test_decl"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:26: the closing parenthesis.
+kind = "reject"
+title = "each parameter of a route states its type"
+rules = ["G-route_param", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

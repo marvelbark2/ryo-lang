@@ -1,0 +1,2 @@
+type Tag { label: str }
+fn label_of(t: Tag?) -> str? { t? .label }

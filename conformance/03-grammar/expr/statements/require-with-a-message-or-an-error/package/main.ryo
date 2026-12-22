@@ -1,0 +1,11 @@
+fn share(n: int, parts: int) -> int {
+  require parts != 0 else "no parts"
+  require n >= 0 && n < 100 else NotFound("share")
+  n.div(parts)
+}
+
+test "two requirements" {
+  expect_eq(share(9, 3), 3)
+  expect_throws(Invalid) { share(9, 0) }
+  expect_throws(NotFound) { share(200, 3) }
+}

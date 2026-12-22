@@ -1,0 +1,5 @@
+type Arrival { ring: int, place: str }
+
+let arrivals = broadcast(Arrival)
+
+get "/arrivals" with { public: true } { arrivals.subscribe() }

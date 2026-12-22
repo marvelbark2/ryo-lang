@@ -1,0 +1,14 @@
+table Shelf { code: str key, label: str }
+
+let odd = "a\u{0}b"
+
+test "a condition on a column" {
+  Shelf.insert({ code: "a", label: "a" })
+  expect_eq(Shelf.where(s => s.label == odd).count(), 0)
+  expect_eq(Shelf.where(s => s.label != odd).count(), 1)
+}
+
+test "a key" {
+  Shelf.insert({ code: "a", label: "a" })
+  expect(Shelf.find(Shelf.id(odd)) == null)
+}

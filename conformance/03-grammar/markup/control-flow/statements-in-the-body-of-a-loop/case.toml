@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in the body of a loop line ends part the statements, and the element comes last"
+rules = ["G-hole", "G-for_stmt", "R-2.9-1"]
+
+[expect]
+tests = "pass"

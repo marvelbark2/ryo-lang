@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a projection of a type may list fields named by any reserved word"
+rules = ["G-tproj", "G-label", "G-word", "R-2.5-1"]

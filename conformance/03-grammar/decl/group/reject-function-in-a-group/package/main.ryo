@@ -1,0 +1,4 @@
+group "/kitchen" with { public: true } {
+  fn soup() -> int { 1 }
+  get "/bread" { 2 }
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a row that breaks an invariant of its table is an error with the invariant's message"
+rules = ["R-17.2-5", "R-24.6-T1-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

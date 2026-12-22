@@ -1,0 +1,11 @@
+fn stop(n: int) {
+  if n == 0 { return }
+  if n == 1 { return; }
+  throw Conflict()
+}
+
+test "two early ends" {
+  stop(0)
+  stop(1)
+  expect_throws(Conflict) { stop(2) }
+}

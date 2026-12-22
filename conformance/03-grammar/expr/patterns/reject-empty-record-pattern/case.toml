@@ -1,0 +1,7 @@
+# The mistake is at 3:41: the closing brace.
+kind = "reject"
+title = "a pattern in braces needs a field"
+rules = ["G-alt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,11 @@
+fn maybe(n: int) -> int? {
+  if n > 9 { throw NotFound("maybe") }
+  if n % 2 == 0 { n } else { null }
+}
+
+test "the left side yields null and does not throw" {
+  let n = maybe(3) catch _ => maybe(5) ?? 9
+  let m = maybe(50) catch _ => maybe(5) ?? 9
+  expect_eq(n, null)
+  expect_eq(m, 9)
+}

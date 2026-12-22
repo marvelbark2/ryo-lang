@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element may begin on the line after an equals sign or an arrow"
+rules = ["R-2.9-2", "R-2.9-T1-2", "R-2.9-T1-3", "G-markup"]
+
+[expect]
+tests = "pass"

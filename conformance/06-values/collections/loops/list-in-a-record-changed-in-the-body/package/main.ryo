@@ -1,0 +1,14 @@
+type Order { lines: [str], total: int }
+
+fn repeated() -> Order {
+  var order = Order(lines: ["tea", "milk"], total: 0)
+  for line in order.lines {
+    order.lines.push(line)
+    order.total += 1
+  }
+  order
+}
+
+test "two lines are visited" {
+  expect_eq(repeated(), Order(lines: ["tea", "milk", "tea", "milk"], total: 2))
+}

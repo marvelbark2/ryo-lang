@@ -1,0 +1,6 @@
+kind = "accept"
+title = "line ends around and inside an index expression are white space"
+rules = ["R-2.9-1", "G-suffix"]
+
+[expect]
+tests = "pass"

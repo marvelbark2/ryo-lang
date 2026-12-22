@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pattern may be a range of numbers"
+rules = ["G-pat_range"]
+
+[expect]
+tests = "pass"

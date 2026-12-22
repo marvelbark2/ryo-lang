@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a defer may take a block"
+rules = ["G-defer_stmt", "G-block"]
+
+[expect]
+tests = "pass"

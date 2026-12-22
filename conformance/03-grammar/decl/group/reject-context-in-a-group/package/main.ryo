@@ -1,0 +1,4 @@
+group "/kitchen" with { public: true } {
+  context cook: str { "Ada" }
+  get "/bread" { 2 }
+}

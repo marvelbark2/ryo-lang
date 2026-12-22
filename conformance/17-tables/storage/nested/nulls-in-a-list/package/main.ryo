@@ -1,0 +1,12 @@
+table Bag { words: [str?], counts: map<str, int?> }
+
+test "first, last and alone" {
+  let words: [str?] = [null, "a", null, "", null]
+  let made = Bag.insert({ words: words, counts: ["a": null, "b": 0] })
+  let bag = Bag.get(made.id)
+  expect_eq(bag.words, words)
+  expect_eq(bag.words.len(), 5)
+  expect_eq(bag.counts.len(), 2)
+  expect(bag.counts.has("a"))
+  expect_eq(Bag.get(Bag.insert({ words: [null], counts: [:] }).id).words, [null])
+}

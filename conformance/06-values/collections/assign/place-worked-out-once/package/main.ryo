@@ -1,0 +1,12 @@
+type Tally { counts: [int], left: [int] }
+
+fn added(numbers: [int]) -> Tally {
+  var next = numbers
+  var counts = [10, 20, 30]
+  counts[next.remove_at(0)] += 5
+  Tally(counts: counts, left: next)
+}
+
+test "one number is taken" {
+  expect_eq(added([1, 2, 0]), Tally(counts: [10, 25, 30], left: [2, 0]))
+}

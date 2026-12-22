@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the word.
+kind = "reject"
+title = "the word and is no operator"
+rules = ["G-and_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

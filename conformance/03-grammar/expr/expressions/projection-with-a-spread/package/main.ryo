@@ -1,0 +1,7 @@
+type Head { name: str, size: int }
+type Item { name: str, size: int, note: str }
+
+test "the fields of another type and one more" {
+  let i = Item(name: "a", size: 2, note: "x")
+  expect_eq(i.{ ...Head, long: it.note.repeat(2) }, { name: "a", size: 2, long: "xx" })
+}

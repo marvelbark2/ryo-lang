@@ -1,0 +1,6 @@
+kind = "accept"
+title = "each pair of square brackets is judged by its own first expression"
+rules = ["R-3.9-5", "G-map_lit", "G-list_lit"]
+
+[expect]
+tests = "pass"

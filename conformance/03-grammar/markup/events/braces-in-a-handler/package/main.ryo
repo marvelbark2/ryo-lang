@@ -1,0 +1,4 @@
+test "a handler with a block" {
+  let box = <input type="checkbox" onchange="if (this.checked) \{ save() \}">
+  expect_eq(render(box), '<input type="checkbox" onchange="if (this.checked) { save() }">')
+}

@@ -1,0 +1,7 @@
+# The body adds keys before and behind the current one.
+kind = "accept"
+title = "entries added inside the loop over a map are not visited"
+rules = ["R-7.7-2", "R-7.4-3", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

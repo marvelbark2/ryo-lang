@@ -1,0 +1,10 @@
+type Check { ready: bool }
+fn passes(c: Check) -> bool { c.ready }
+
+test "a record, a block and a list in heads" {
+  let a = if passes({ ready: true }) { 1 } else { 2 }
+  let b = if [1, 2].any(x => { x > 5 }) { 1 } else { 2 }
+  var sum = 0
+  for r in [{ n: 4 }, { n: 5 }] { sum += r.n }
+  expect_eq([a, b, sum], [1, 2, 9])
+}

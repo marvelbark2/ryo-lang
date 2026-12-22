@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the braces of a branch around one name are a block and no record"
+rules = ["R-3.9-1a", "R-3.9-1f", "G-if_expr"]
+
+[expect]
+tests = "pass"

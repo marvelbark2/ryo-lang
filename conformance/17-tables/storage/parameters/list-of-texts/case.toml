@@ -1,0 +1,9 @@
+# The text form of an array in the database uses commas, braces, quotes and
+# the word NULL.
+kind = "accept"
+title = "texts that look like parts of a list stay elements of the list"
+rules = ["R-18.4-T1-7", "R-6.10-T1-18", "R-17.8-T1-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

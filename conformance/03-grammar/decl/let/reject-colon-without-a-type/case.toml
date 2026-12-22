@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the equals sign.
+kind = "reject"
+title = "after the colon of a let stands a type"
+rules = ["G-let_decl", "G-type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

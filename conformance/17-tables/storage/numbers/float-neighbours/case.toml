@@ -1,0 +1,8 @@
+# The two differ in the seventeenth digit.
+kind = "accept"
+title = "two neighbouring floats stay two numbers"
+rules = ["R-17.8-T1-4", "R-6.3-T1-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

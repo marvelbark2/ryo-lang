@@ -1,0 +1,18 @@
+test "separators at line ends" {
+  let { low,
+    high } = { low: 2, high: 7 }
+  let shout = "a".
+    upper()
+  let word: str? = "four"
+  let size = word?.
+    len()
+  let kind = match high {
+    1 |
+    7 => "odd"
+    _ => "other"
+  }
+  expect_eq(low, 2)
+  expect_eq(shout, "A")
+  expect_eq(size, 4)
+  expect_eq(kind, "odd")
+}

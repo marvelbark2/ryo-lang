@@ -1,0 +1,3 @@
+test "the end tag still ends its element" {
+  expect_eq(render(<div><p>one</ p>two</ div>), "<div><p>one</p>two</div>")
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a reserved word directly after the bracket is the name of an element"
+rules = ["R-2.10-1", "G-HTML_NAME", "G-tag_name"]
+
+[expect]
+tests = "pass"

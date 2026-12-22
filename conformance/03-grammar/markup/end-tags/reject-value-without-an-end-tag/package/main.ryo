@@ -1,0 +1,2 @@
+let title = "Bread"
+let steps = <ol><li>Mix</li><li>Bake</li>

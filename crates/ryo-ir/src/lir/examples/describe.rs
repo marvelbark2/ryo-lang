@@ -23,10 +23,10 @@ enum Shape {
 fn describe(shape: Shape) -> str {
   match shape {
     .dot => "a dot"
-    .circle(r) if r > 100 => "a large circle"
-    .circle(r) => "a circle of {r}"
-    .owned(.circle(r), by) => "a circle of {r} for {by?.nick ?? "nobody"}"
-    .owned(_, by) => "something of {by?.name ?? "somebody"}"
+    .circle(radius: r) if r > 100 => "a large circle"
+    .circle(radius: r) => "a circle of {r}"
+    .owned(shape: .circle(radius: r), by) => "a circle of {r} for {by?.nick ?? "nobody"}"
+    .owned(by) => "something of {by?.name ?? "somebody"}"
   }
 }
 "#;
@@ -152,7 +152,7 @@ pub fn example() -> Example {
     constant(&mut f, texts[0]);
 
     f.start(is_circle);
-    f.at(kit.at("^.circle(r) if"));
+    f.at(kit.at("^.circle(radius: r) if"));
     f.push(Inst::AsType {
         dst: as_circle,
         value: Use::read(shape),
@@ -179,7 +179,7 @@ pub fn example() -> Example {
     build(&mut f, &[TextPart::Const(texts[2]), money(r)]);
 
     f.start(is_owned);
-    f.at(kit.at("^.owned(.circle"));
+    f.at(kit.at("^.owned(shape: .circle"));
     f.push(Inst::AsType {
         dst: as_owned,
         value: Use::read(shape),
@@ -203,7 +203,7 @@ pub fn example() -> Example {
     f.branch(cond, circle_of, rest);
 
     f.start(circle_of);
-    f.at(kit.at(".owned(^.circle"));
+    f.at(kit.at(".owned(shape: ^.circle"));
     f.push(Inst::AsType {
         dst: as_circle,
         value: Use::read(inner),
@@ -365,7 +365,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "text_build",
-                at: (12, 18),
+                at: (12, 26),
                 handler: None,
                 writes: &[4],
                 owned: &[],
@@ -381,7 +381,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "as_type",
-                at: (13, 11),
+                at: (13, 18),
                 handler: None,
                 writes: &[5],
                 owned: &[],
@@ -389,7 +389,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "from_nullable",
-                at: (13, 52),
+                at: (13, 67),
                 handler: None,
                 writes: &[11],
                 owned: &[],
@@ -397,7 +397,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "from_nullable",
-                at: (13, 52),
+                at: (13, 67),
                 handler: None,
                 writes: &[3],
                 owned: &[],
@@ -405,7 +405,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "text_build",
-                at: (13, 30),
+                at: (13, 45),
                 handler: None,
                 writes: &[4],
                 owned: &[],
@@ -413,7 +413,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "from_nullable",
-                at: (14, 36),
+                at: (14, 33),
                 handler: None,
                 writes: &[11],
                 owned: &[],
@@ -421,7 +421,7 @@ const TABLES: &[FuncTable] = &[
             },
             SiteTable {
                 op: "text_build",
-                at: (14, 21),
+                at: (14, 18),
                 handler: None,
                 writes: &[4],
                 owned: &[],

@@ -1,0 +1,7 @@
+test "the lower end is a difference" {
+  let n = 4
+  expect_eq([n in 9 - 6..5, n in 9 - 4..9], [true, false])
+  let xs = [10, 20, 30, 40]
+  let i = 1
+  expect_eq(xs[i + 1..<4], [30, 40])
+}

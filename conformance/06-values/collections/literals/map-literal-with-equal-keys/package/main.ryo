@@ -1,0 +1,10 @@
+fn pair(a: str, b: str) -> map<str, int> { [a: 1, b: 2] }
+
+test "different keys" {
+  expect_eq(pair("x", "y").len(), 2)
+}
+
+test "equal keys" {
+  expect_eq(pair("x", "x").len(), 1)
+  expect_eq(pair("x", "x")["x"], 2)
+}

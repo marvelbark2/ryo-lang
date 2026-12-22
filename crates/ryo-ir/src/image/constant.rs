@@ -13,6 +13,8 @@
 //! - **Constants as functions** that build them: a constant would have to be
 //!   run and kept, which is what a top-level `let` is for.
 
+use std::collections::HashSet;
+
 use crate::lir::func::Signature;
 use crate::lir::id::{ConstId, FuncId};
 use crate::lir::rules::is_body;
@@ -60,7 +62,10 @@ pub enum ConstValue {
     Bytes(Box<[u8]>),
     /// A list.
     List(Box<[ConstId]>),
-    /// A map: keys and values, each key once, in any order.
+    /// A map: keys and values in any order, and no constant twice as a key.
+    /// Two constants can still be equal keys, as two records that write
+    /// their fields in different orders. Only equality of values tells, which
+    /// this crate has not, so whoever loads the image answers for them.
     Map(Box<[(ConstId, ConstId)]>),
     /// A record, a case or an error: its fields in the order of its type.
     /// `None` is an absent one.
@@ -133,7 +138,11 @@ impl Constant {
                 items.iter().try_for_each(|k| part(*k, *elem))
             }
             (ConstValue::Map(entries), Kind::Map { key, value }) => {
+                let mut keys = HashSet::with_capacity(entries.len());
                 entries.iter().try_for_each(|(k, v)| {
+                    if !keys.insert(*k) {
+                        return Err("a map with one key twice");
+                    }
                     part(*k, *key)?;
                     part(*v, *value)
                 })

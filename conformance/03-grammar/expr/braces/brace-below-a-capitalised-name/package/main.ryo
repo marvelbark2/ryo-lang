@@ -1,0 +1,11 @@
+fn last_line(e: Error) -> int {
+  let missing = e is NotFound
+  {
+    let base = 4
+    base + 1
+  }
+}
+
+test "the last lines are a block" {
+  expect_eq(last_line(Conflict()), 5)
+}

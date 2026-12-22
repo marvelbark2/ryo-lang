@@ -1,0 +1,13 @@
+let shop = "Fig & Co"
+
+get "/hours" with { public: true } {
+  let days = ["Mon", "Tue"]
+  <ul>{for d in days { <li>{d}</li> }}</ul>
+}
+
+get "/contact" with { public: true } { <p>Call {shop}</p> }
+
+fn opening() -> str { "at six" }
+
+let rule = <hr>
+let hours = 12

@@ -1,0 +1,26 @@
+fn closed(a: int, b: int) -> [int] {
+  var seen: [int] = []
+  for i in a..b { seen.push(i) }
+  seen
+}
+
+fn half_open(a: int, b: int) -> [int] {
+  var seen: [int] = []
+  for i in a..<b { seen.push(i) }
+  seen
+}
+
+test "with the upper end" {
+  expect_eq(closed(2, 5), [2, 3, 4, 5])
+  expect_eq(closed(4, 4), [4])
+}
+
+test "without the upper end" {
+  expect_eq(half_open(2, 5), [2, 3, 4])
+  expect_eq(half_open(4, 5), [4])
+}
+
+test "through zero" {
+  expect_eq(closed(-2, 2), [-2, -1, 0, 1, 2])
+  expect_eq(half_open(-2, 0), [-2, -1])
+}

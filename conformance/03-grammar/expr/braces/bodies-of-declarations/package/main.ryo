@@ -1,0 +1,18 @@
+type Moved { place: str }
+
+context shift: str { "day" }
+
+job sweep(place: str) { log.info("sweeping {place}") }
+
+on Moved (e) { log.info("moved to {e.place}") }
+
+client weather with { base: "https://weather.example" } {
+  fn latest(place: str) -> str = get "/latest/{place}"
+}
+
+group "/places" with { public: true } {
+  get "/now" { <p>{shift}</p> }
+  group {
+    get "/{place}" (place: str) { <p>{place}</p> }
+  }
+}

@@ -1,0 +1,8 @@
+# The mistake is at 1:21: the bracket.
+kind = "reject"
+title = "the bracket of a tag is followed by a letter also where a module has another name"
+rules = ["G-tag_name", "R-2.10-P1"]
+issues = ["SFI-236"]
+
+[expect]
+rejected_by = ["R-2.10-P1"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the comma.
+kind = "reject"
+title = "a route has one verb"
+rules = ["G-route_decl", "G-verb", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

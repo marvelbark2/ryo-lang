@@ -1,0 +1,9 @@
+fn word(n: int) -> str { match n { -1 => "minus", 0 => "zero", 1kb => "kilo", _ => "other" } }
+fn price(d: decimal) -> str { match d { 1.5 => "low", -2 => "back", _ => "other" } }
+fn wait(d: duration) -> str { match d { 60s => "minute", 1h => "hour", _ => "other" } }
+
+test "four kinds of number" {
+  expect_eq([word(-1), word(0), word(1024), word(5)], ["minus", "zero", "kilo", "other"])
+  expect_eq([price(1.50), price(-2.0), price(9)], ["low", "back", "other"])
+  expect_eq([wait(1m), wait(60m), wait(1s)], ["minute", "hour", "other"])
+}

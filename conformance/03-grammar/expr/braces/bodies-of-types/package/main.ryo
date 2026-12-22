@@ -1,0 +1,8 @@
+type Crate { size: int, label: str = "plain" }
+enum Side { left, right }
+
+test "a type and an enum with a body" {
+  let c = Crate(size: 2)
+  expect_eq(c.label, "plain")
+  expect_eq(Side.cases().len(), 2)
+}

@@ -1,0 +1,8 @@
+# Taking out the first element each time would make a loop over places skip
+# every other one.
+kind = "accept"
+title = "removing elements inside the loop skips none"
+rules = ["R-7.7-2", "R-6.2-3"]
+
+[expect]
+tests = "pass"

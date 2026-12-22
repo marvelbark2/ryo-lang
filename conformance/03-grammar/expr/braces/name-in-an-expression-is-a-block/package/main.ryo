@@ -1,0 +1,13 @@
+type Point { x: int, y: int }
+
+fn twice(n: int) -> int { n * 2 }
+
+test "four blocks of one expression" {
+  let n = 4
+  let p = Point(x: 7, y: 8)
+  let a = { n + 1 }
+  let b = { p.x }
+  let c = { twice(n) }
+  let d = { (n) }
+  expect_eq([a, b, c, d], [5, 7, 8, 4])
+}

@@ -1,0 +1,8 @@
+# U+0000 is a character like any other: it makes a text longer, and it comes
+# before every other.
+kind = "accept"
+title = "texts that differ only in U+0000 at their end are different keys"
+rules = ["R-5.3-2", "R-6.3-T1-4", "R-7.6-5"]
+
+[expect]
+tests = "pass"

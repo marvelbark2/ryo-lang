@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a throw takes its operand with all suffixes"
+rules = ["R-3.10-T1-10", "R-3.10-T1-11", "G-unary"]
+
+[expect]
+tests = "pass"

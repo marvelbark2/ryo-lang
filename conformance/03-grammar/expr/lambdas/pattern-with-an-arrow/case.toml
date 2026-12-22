@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a name with an arrow after it in an arm is a pattern and no parameter"
+rules = ["R-3.9-4", "G-arm"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a require that reads a context may stand without an else"
+rules = ["G-require_stmt"]
+
+[expect]
+tests = "pass"

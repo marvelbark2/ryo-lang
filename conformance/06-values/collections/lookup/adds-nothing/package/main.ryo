@@ -1,0 +1,13 @@
+fn read_often() -> map<int, str> {
+  var m = [1: "one"]
+  var missing = 0
+  for i in 1..50 {
+    if m[i] == null { missing += 1 }
+  }
+  m[missing] = "missing"
+  m
+}
+
+test "only the entry assigned is added" {
+  expect_eq(read_often(), [1: "one", 49: "missing"])
+}

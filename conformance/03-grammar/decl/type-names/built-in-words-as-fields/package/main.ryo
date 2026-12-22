@@ -1,0 +1,5 @@
+type Visit { date: date, time: time, id: str, map: map<str, str>, secret: bool }
+
+fn seen(time: time, date: date, query: str) -> Visit {
+  Visit(date: date, time: time, id: query, map: [:], secret: false)
+}

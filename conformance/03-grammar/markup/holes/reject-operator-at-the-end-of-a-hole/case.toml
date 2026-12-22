@@ -1,0 +1,7 @@
+# The mistake is at 1:45: the closing brace, where the second factor is missing.
+kind = "reject"
+title = "the brace that ends a hole is no operand"
+rules = ["G-hole", "G-term", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

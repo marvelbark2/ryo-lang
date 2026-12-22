@@ -1,0 +1,1 @@
+fn corner(of: { x: int y: int }) -> int { of.y }

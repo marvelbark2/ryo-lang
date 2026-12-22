@@ -1,0 +1,7 @@
+# The mistake is at 3:12: the name where the block has to begin.
+kind = "reject"
+title = "the word parallel is followed by a block"
+rules = ["R-3.9-1a", "G-parallel_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

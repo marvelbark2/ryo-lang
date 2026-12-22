@@ -1,0 +1,5 @@
+fn steps(limit: int) -> int {
+  var n = 0
+  for i in limit { n += 1 }
+  n
+}

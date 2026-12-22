@@ -1,0 +1,12 @@
+fn stop(n: int) {
+  if n == 0 {
+    return
+    throw Conflict()
+  }
+  throw NotFound("later")
+}
+
+test "the return ends the function without a failure" {
+  stop(0)
+  expect_throws(NotFound) { stop(1) }
+}

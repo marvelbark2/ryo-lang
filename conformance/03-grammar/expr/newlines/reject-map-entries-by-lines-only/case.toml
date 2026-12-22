@@ -1,0 +1,7 @@
+# The mistake is at 4:5: the second key.
+kind = "reject"
+title = "a line end does not take the place of the comma between the entries of a map"
+rules = ["R-2.9-1", "G-map_lit", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

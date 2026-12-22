@@ -15,8 +15,8 @@ use crate::lir::rules::Env;
 use crate::lir::ty::{Codecs, Direction, Format, Kind, TyRef, TypeEntry, TypeTable};
 
 /// Collects the parts of an image. Ids are given in the order in which
-/// things are added, and nothing depends on the order of a hash table: the
-/// same calls make the same bytes.
+/// things are added, and no hash table is ever walked: the same calls make
+/// the same bytes.
 ///
 /// Types may name later types, and functions later functions: reserve the
 /// type or declare the function, and define it when its parts are known.
@@ -50,8 +50,6 @@ use crate::lir::ty::{Codecs, Direction, Format, Kind, TyRef, TypeEntry, TypeTabl
 #[derive(Clone, Debug)]
 pub struct ImageBuilder {
     parts: Parts,
-    /// The types that are reserved and not defined.
-    undefined: Vec<TypeId>,
     signatures: Vec<Signature>,
     functions: Vec<Option<Function>>,
     consts: HashMap<Constant, ConstId>,
@@ -66,7 +64,6 @@ impl ImageBuilder {
                 types: TypeTable::new(),
                 ..Parts::default()
             },
-            undefined: Vec::new(),
             signatures: Vec::new(),
             functions: Vec::new(),
             consts: HashMap::new(),
@@ -81,7 +78,6 @@ impl ImageBuilder {
         }
         ImageBuilder {
             parts,
-            undefined: Vec::new(),
             signatures: functions.iter().map(|f| f.signature().clone()).collect(),
             functions: functions.into_iter().map(Some).collect(),
             consts,
@@ -103,32 +99,25 @@ impl ImageBuilder {
         })
     }
 
-    /// Takes an id for a type that is defined later.
+    /// Takes an id for a type that is defined later. Until then a function
+    /// that needs to know the type is refused, as one is that names no type;
+    /// and one that compares values of a type that names it, itself or
+    /// through others. Every other function can be built.
     pub fn reserve_type(&mut self) -> TypeId {
-        // What it is until then is seen by nobody: `finish` refuses it.
-        let t = self.add_type("", Kind::AnyError);
-        self.undefined.push(t);
-        t
+        self.parts.types.reserve()
     }
 
     /// Says what a reserved type is. A type that is defined keeps its
     /// definition.
     pub fn define_type(&mut self, t: TypeId, name: impl Into<Box<str>>, kind: Kind) {
-        let Some(i) = self.undefined.iter().position(|u| *u == t) else {
-            debug_assert!(false, "{t} is not reserved");
-            return;
-        };
-        self.undefined.swap_remove(i);
-        if let Some(e) = self.parts.types.entry_mut(t) {
-            (e.name, e.kind) = (name.into(), kind);
-        }
+        let was_reserved = self.parts.types.define(t, name, kind);
+        debug_assert!(was_reserved, "{t} is not reserved");
     }
 
     /// Gives a type, a built-in one too, a codec plan.
     pub fn set_codec(&mut self, t: TypeId, format: Format, direction: Direction, plan: PlanId) {
-        if let Some(e) = self.parts.types.entry_mut(t) {
-            e.codecs.set(format, direction, plan);
-        }
+        let is_there = self.parts.types.set_codec(t, format, direction, plan);
+        debug_assert!(is_there, "there is no type {t}");
     }
 
     /// Adds a constant, or finds the equal one that is there.
@@ -233,7 +222,7 @@ impl ImageBuilder {
             entry: entry as u32,
             kind: ImageErrorKind::Structure(what),
         };
-        if let Some(t) = self.undefined.iter().min() {
+        if let Some(t) = self.parts.types.undefined() {
             return Err(bad(Section::Types, t.index(), "a type without definition"));
         }
         let mut functions = Vec::with_capacity(self.functions.len());

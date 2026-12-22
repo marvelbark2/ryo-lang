@@ -1,0 +1,7 @@
+# The mistake is at 2:1: the end of the file.
+kind = "reject"
+title = "after the arrow of an error stands its status"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

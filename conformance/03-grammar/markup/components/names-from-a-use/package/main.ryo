@@ -1,0 +1,7 @@
+use parts.{ Alert }
+use parts.icons
+
+test "one name alone and one behind its module" {
+  let shown = <Alert><icons.Bell size="20" /> Kiln is hot</Alert>
+  expect_eq(render(shown), '<p role="alert"><svg width="20"></svg> Kiln is hot</p>')
+}

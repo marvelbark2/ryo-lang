@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an if and a match with all their braces fit into the hole of an attribute"
+rules = ["G-hole", "R-2.2-P2"]
+
+[expect]
+tests = "pass"

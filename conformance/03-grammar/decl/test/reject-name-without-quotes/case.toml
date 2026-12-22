@@ -1,0 +1,7 @@
+# The mistake is at 1:6: the name.
+kind = "reject"
+title = "the name of a test is a string"
+rules = ["G-test_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

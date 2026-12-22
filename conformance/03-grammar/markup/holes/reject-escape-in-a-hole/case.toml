@@ -1,0 +1,7 @@
+# The mistake is at 1:42: the escape.
+kind = "reject"
+title = "a string in a hole knows only the escapes of strings"
+rules = ["R-2.2-P2", "R-2.7-1"]
+
+[expect]
+rejected_by = ["R-2.7-1"]

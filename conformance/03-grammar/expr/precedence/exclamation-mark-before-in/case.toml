@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an exclamation mark binds tighter than the in after it"
+rules = ["R-3.10-T1-10", "R-3.10-T1-6", "G-unary"]
+
+[expect]
+tests = "pass"

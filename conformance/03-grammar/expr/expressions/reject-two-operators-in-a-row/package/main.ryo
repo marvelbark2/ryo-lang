@@ -1,0 +1,1 @@
+fn six(a: int, b: int) -> int { a * / b }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function may have a type parameter"
+rules = ["G-fn_decl", "G-type_params"]

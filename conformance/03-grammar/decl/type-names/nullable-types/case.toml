@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a question mark may follow any type"
+rules = ["G-type", "G-list_type"]

@@ -1,0 +1,4 @@
+test "an end tag in two pieces" {
+  let code = <script>write("<b>x</b></scr" + "ipt>")</script>
+  expect_eq(render(code), '<script>write("<b>x</b></scr" + "ipt>")</script>')
+}

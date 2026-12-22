@@ -1,0 +1,10 @@
+fn schedule() -> Cron { cron"0 7 * * 1" }
+fn command(name: str) -> Sh { sh"ls {name}" }
+
+test "strings, a pattern and words" {
+  let gap: int? = null
+  expect_eq("a" + 'b', "ab")
+  expect_eq("a7".matches(re"[a-z][0-9]"), true)
+  expect_eq(true == false, false)
+  expect_eq(gap, null)
+}

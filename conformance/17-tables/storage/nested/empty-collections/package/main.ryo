@@ -1,0 +1,18 @@
+table Bag { words: [str], more: [str]?, counts: map<str, int>, others: map<str, int>? }
+
+test "empty in each column" {
+  let made = Bag.insert({ words: [], more: [], counts: [:], others: [:] })
+  let bag = Bag.get(made.id)
+  expect(bag.words.is_empty())
+  expect(bag.more != null)
+  expect(bag.counts.is_empty())
+  expect(bag.others != null)
+  expect_eq(Bag.where(b => b.more == null || b.others == null).count(), 0)
+}
+
+test "null in the nullable ones" {
+  let made = Bag.insert({ words: [], counts: [:] })
+  let bag = Bag.get(made.id)
+  expect(bag.more == null)
+  expect(bag.others == null)
+}

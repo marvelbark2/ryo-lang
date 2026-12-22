@@ -1,0 +1,8 @@
+fn Visitors(day: str) -> html { <p>Visitors on {day}</p> }
+
+get "/figures" with { public: true } {
+  <main>
+    <h1>Figures</h1>
+    <Deferred of={Visitors} day="Monday" fallback={<p>No figures.</p>} />
+  </main>
+}

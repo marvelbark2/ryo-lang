@@ -1,0 +1,10 @@
+kind = "accept"
+title = "JSON that is not of the column's type cannot be read"
+rules = ["R-24.5-1", "R-24.1-T1-6", "R-9.3-T1-7", "R-17.8-T1-12"]
+needs = ["database"]
+
+[expect.tests]
+"a case that the program knows" = "pass"
+"a case that it does not know" = { fault = "stored_data" }
+"an object for a list" = { fault = "stored_data" }
+"a number for a text" = { fault = "stored_data" }

@@ -1,0 +1,10 @@
+# Both the program and the check of the database have to count this way.
+kind = "accept"
+title = "the length of a text column counts characters and not bytes"
+rules = ["R-5.5-T1-3", "R-17.2-6", "R-6.7-1"]
+needs = ["database"]
+
+[expect.tests]
+"three characters of twelve bytes" = "pass"
+"one character of four bytes" = { fault = "refinement" }
+"four characters" = { fault = "refinement" }

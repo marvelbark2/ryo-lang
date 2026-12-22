@@ -1,5 +1,5 @@
 kind = "vectors"
-title = "the fourteen void elements, written with and without a slash"
+title = "the thirteen void elements, written with and without a slash"
 rules = ["R-2.10-P8"]
 
 [[vector]]

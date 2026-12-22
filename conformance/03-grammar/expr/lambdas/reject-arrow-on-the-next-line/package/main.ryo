@@ -1,0 +1,7 @@
+let base = 5
+
+fn last_line() -> int {
+  let n = (base)
+    => 1
+  n
+}

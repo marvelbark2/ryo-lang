@@ -1,0 +1,6 @@
+kind = "accept"
+title = "braces inside the hole of a string are read as in any expression"
+rules = ["R-3.9-1", "R-3.9-1h", "R-3.9-1d", "R-3.9-1f"]
+
+[expect]
+tests = "pass"

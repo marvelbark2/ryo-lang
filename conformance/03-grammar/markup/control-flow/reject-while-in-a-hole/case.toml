@@ -1,0 +1,7 @@
+# The mistake is at 1:35: the word.
+kind = "reject"
+title = "of the loops only the for stands in a hole"
+rules = ["G-hole", "G-while_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

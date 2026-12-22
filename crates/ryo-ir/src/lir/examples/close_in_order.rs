@@ -103,6 +103,7 @@ fn run_list(f: &mut FuncBuilder, kit: &Kit, r: Regs, n: Names, head: BlockId, do
         dst: r.entry,
         list: r.entries,
         index: r.left,
+        proved: false,
     });
     f.push(Inst::AsType {
         dst: r.as_close,
@@ -174,7 +175,11 @@ fn end_scope(
     });
     f.push(Inst::Store {
         root: r.entries,
-        path: List::of(&[Step::Index(at), Step::Case(n.case), Step::Field(LABEL)]),
+        path: List::of(&[
+            Step::Index { at, proved: false },
+            Step::Case(n.case),
+            Step::Field(LABEL),
+        ]),
         value: copy,
     });
     f.push(Inst::RangeNext {
@@ -209,7 +214,7 @@ pub fn example() -> Example {
         Kind::Error {
             status: 409,
             fields: [FieldDecl::new("door", str)].into(),
-            default_message: "Stuck".into(),
+            default_message: "stuck".into(),
         },
     );
     // What lowering adds: one case for each `defer` in the loops.

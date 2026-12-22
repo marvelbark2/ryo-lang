@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the start tag, to which no end tag belongs.
+kind = "reject"
+title = "a script needs its end tag like any element"
+rules = ["G-element", "R-3.7-1"]
+
+[expect]
+rejected_by = ["R-3.7-1"]

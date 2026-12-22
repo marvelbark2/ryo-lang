@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the brace after a pattern without braces begins the body"
+rules = ["R-3.9-3", "G-alt", "G-if_expr"]
+
+[expect]
+tests = "pass"

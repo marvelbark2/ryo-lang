@@ -1,0 +1,6 @@
+table Plant {
+  name: str
+  pots: int = 1
+  added: time = now()
+  notes: [str] = []
+}

@@ -1,0 +1,1 @@
+fn Tea() -> html { <p>Tea <!-- two cups</p> }

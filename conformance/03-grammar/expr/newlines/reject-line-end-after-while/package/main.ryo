@@ -1,0 +1,4 @@
+fn walk(ready: bool) {
+  while
+    ready { break }
+}

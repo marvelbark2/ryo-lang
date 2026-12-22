@@ -1,0 +1,8 @@
+# The second list begins at every place from 0 to 70, so its nulls land at
+# each possible distance from the start.
+kind = "accept"
+title = "null elements keep their places when two lists are added"
+rules = ["R-6.10-T1-6", "R-5.2-1"]
+
+[expect]
+tests = "pass"

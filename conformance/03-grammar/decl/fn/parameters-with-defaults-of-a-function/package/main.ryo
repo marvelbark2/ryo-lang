@@ -1,0 +1,3 @@
+fn invoice_line(text: str, count: int = 1, unit: str = "piece", tags: [str] = []) -> str {
+  "{count} {unit} {text} {tags.len()}"
+}

@@ -1,0 +1,6 @@
+use tariffs.{
+  base_fare,
+  Tariff,
+}
+
+fn flat() -> Tariff { Tariff(zone: 0, price: base_fare) }

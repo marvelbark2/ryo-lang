@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the word context.
+kind = "reject"
+title = "a group holds no context"
+rules = ["G-group_member", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

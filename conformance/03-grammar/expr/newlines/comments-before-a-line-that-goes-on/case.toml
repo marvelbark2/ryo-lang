@@ -1,0 +1,6 @@
+kind = "accept"
+title = "comments and blank lines before a line that goes on do not separate it"
+rules = ["R-2.9-3", "R-2.9-P1"]
+
+[expect]
+tests = "pass"

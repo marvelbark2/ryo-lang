@@ -1,0 +1,7 @@
+# No element of the list could equal it.
+kind = "reject"
+title = "in with a text and a list of ints is a compile error"
+rules = ["R-6.10-T1-18", "R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

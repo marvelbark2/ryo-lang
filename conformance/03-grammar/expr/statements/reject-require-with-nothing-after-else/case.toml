@@ -1,0 +1,7 @@
+# The mistake is at 2:22: the closing brace.
+kind = "reject"
+title = "the else of a require needs an error or a message"
+rules = ["G-require_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

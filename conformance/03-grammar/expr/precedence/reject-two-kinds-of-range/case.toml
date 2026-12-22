@@ -1,0 +1,7 @@
+# The mistake is at 2:18: the second range operator.
+kind = "reject"
+title = "the two range operators do not follow each other either"
+rules = ["R-3.10-T1-7", "G-range"]
+
+[expect]
+rejected_by = ["R-3.10-T1-7"]

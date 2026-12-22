@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function type may stand in a list and in a field"
+rules = ["G-fn_type", "G-list_type", "G-field"]

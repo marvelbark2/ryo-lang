@@ -1,0 +1,10 @@
+fn Dot(children: html) -> html { <i>{children}</i> }
+
+test "four values and a sum" {
+  let a = <Dot>x</Dot>
+  let b = <Dot />
+  let c = <img alt="">
+  let d = <>y</>
+  let n = 1 + 1
+  expect_eq(render(<>{a}{b}{c}{d}{n}</>), '<i>x</i><i></i><img alt="">y2')
+}

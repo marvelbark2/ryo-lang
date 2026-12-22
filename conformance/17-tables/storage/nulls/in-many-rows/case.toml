@@ -1,0 +1,7 @@
+kind = "accept"
+title = "one insert of many rows keeps each null in its own row"
+rules = ["R-17.5-T1-4", "R-17.8-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

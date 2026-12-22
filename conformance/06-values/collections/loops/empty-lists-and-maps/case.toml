@@ -1,0 +1,7 @@
+# There is no item, so the body never runs.
+kind = "accept"
+title = "a loop over an empty list or map never runs its body"
+rules = ["R-7.7-1", "R-7.7-T1-1", "R-7.7-T1-2"]
+
+[expect]
+tests = "pass"

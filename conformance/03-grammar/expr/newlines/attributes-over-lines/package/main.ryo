@@ -1,0 +1,7 @@
+test "a start tag over four lines" {
+  let link = <p
+    id="top"
+    title="up"
+  >go</p>
+  expect_eq(render(link), "<p id=\"top\" title=\"up\">go</p>")
+}

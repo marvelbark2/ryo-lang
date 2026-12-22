@@ -1,0 +1,4 @@
+kind = "accept"
+title = "after in stand the rows a parameter is looked up in"
+rules = ["G-route_param"]
+needs = ["database"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the bar.
+kind = "reject"
+title = "a bar does not stand before the first pattern"
+rules = ["G-pattern", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

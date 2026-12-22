@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the handler of an event may be a function named after an arrow"
+rules = ["G-on_decl", "G-qual_lower"]
+needs = ["database"]

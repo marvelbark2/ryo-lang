@@ -1,0 +1,7 @@
+# The mistake is at 1:1: the word var.
+kind = "reject"
+title = "a variable cannot be declared outside a body"
+rules = ["R-3.2-P1", "G-declaration", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

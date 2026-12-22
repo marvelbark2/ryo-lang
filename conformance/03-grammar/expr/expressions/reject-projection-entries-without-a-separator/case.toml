@@ -1,0 +1,7 @@
+# The mistake is at 3:33: the second entry.
+kind = "reject"
+title = "entries of a projection on one line need commas"
+rules = ["G-projection", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

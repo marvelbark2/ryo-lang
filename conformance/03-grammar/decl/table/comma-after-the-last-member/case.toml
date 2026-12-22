@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comma may stand after the last member of a table"
+rules = ["G-table_decl", "G-isep"]
+needs = ["database"]

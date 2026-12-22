@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an if may have any number of further conditions"
+rules = ["G-if_expr"]
+
+[expect]
+tests = "pass"

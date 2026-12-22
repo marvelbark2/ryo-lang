@@ -129,30 +129,88 @@ impl std::fmt::Debug for Source {
     }
 }
 
-/// Tells the exchange that its upgraded stream has ended.
-#[derive(Debug, Default)]
-pub(crate) struct Gone {
-    gone: Cell<bool>,
-    waker: RefCell<Option<Waker>>,
+/// The sending half of an accepted stream, shared by the [`Stream`] that
+/// writes to it and the exchange, which asks it whether the client has reset
+/// the stream.
+///
+/// The h2 crate wakes one task for a sending half, for a reset as for room
+/// in the client's window: the last that asked. That is always the
+/// exchange's, so that a reset is seen whatever the handler is at; a writer
+/// that waits for room leaves its waker here, and the exchange passes the
+/// wake-up on.
+struct Link {
+    /// `None` once the stream is gone.
+    send: RefCell<Option<SendStream<Bytes>>>,
+    /// The exchange's waker, while it watches.
+    exchange: RefCell<Option<Waker>>,
+    writer: RefCell<Option<Waker>>,
 }
 
-impl Gone {
-    /// `Ready` once the stream is gone.
-    pub(crate) fn poll(&self, cx: &Context<'_>) -> Poll<()> {
-        if self.gone.get() {
-            return Poll::Ready(());
+impl Link {
+    /// Asks for room for `want` bytes: how many may be sent now, or `None`
+    /// when the stream takes no more.
+    fn poll_room(&self, cx: &Context<'_>, want: usize) -> Poll<Option<Result<usize, h2::Error>>> {
+        let watched = self.exchange.borrow().clone();
+        let room = {
+            let mut send = self.send.borrow_mut();
+            let Some(send) = send.as_mut() else {
+                return Poll::Ready(None);
+            };
+            send.reserve_capacity(want);
+            let waker = watched.as_ref().unwrap_or(cx.waker());
+            send.poll_capacity(&mut Context::from_waker(waker))
+        };
+        if room.is_pending() && watched.is_some() {
+            drop(self.writer.replace(Some(cx.waker().clone())));
         }
-        let old = self.waker.borrow_mut().replace(cx.waker().clone());
-        drop(old);
-        Poll::Pending
+        room
     }
 
-    fn set(&self) {
-        self.gone.set(true);
-        let waker = self.waker.borrow_mut().take();
+    fn send_data(&self, data: Bytes, end: bool) -> Result<(), h2::Error> {
+        match self.send.borrow_mut().as_mut() {
+            Some(send) => send.send_data(data, end),
+            None => Err(Reason::CANCEL.into()),
+        }
+    }
+
+    /// Wakes whoever left its waker in `slot`.
+    fn wake(slot: &RefCell<Option<Waker>>) {
+        let waker = slot.borrow_mut().take();
         if let Some(w) = waker {
             w.wake();
         }
+    }
+}
+
+/// The exchange's side of an accepted stream: sees the client's reset of it
+/// at once, though nothing is read or written, and the stream's end.
+pub(crate) struct Watch {
+    link: Rc<Link>,
+}
+
+impl Watch {
+    /// Closes `events` when the client has reset the stream, or the
+    /// connection has failed; `Ready` once the stream is gone.
+    pub(crate) fn poll(&mut self, cx: &mut Context<'_>, events: &StreamHandle) -> Poll<()> {
+        let lost = match self.link.send.borrow_mut().as_mut() {
+            Some(send) => send.poll_reset(cx).is_ready(),
+            None => return Poll::Ready(()),
+        };
+        drop(self.link.exchange.replace(Some(cx.waker().clone())));
+        if lost {
+            events.close();
+        }
+        // It may have been for the writer that this was woken.
+        Link::wake(&self.link.writer);
+        Poll::Pending
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // Nobody passes a wake-up on any more: the writer asks for itself.
+        drop(self.link.exchange.take());
+        Link::wake(&self.link.writer);
     }
 }
 
@@ -160,33 +218,38 @@ impl Gone {
 /// in and out, with flow control, as [`UpgradedIo`].
 pub(crate) struct Stream {
     recv: RecvStream,
-    send: SendStream<Bytes>,
+    link: Rc<Link>,
     queue: VecDeque<Bytes>,
     queued: usize,
     limit: usize,
     shut: bool,
     events: StreamHandle,
-    gone: Rc<Gone>,
 }
 
 impl Stream {
+    /// The stream, and what its exchange watches it with until it is gone.
     pub(crate) fn new(
         recv: RecvStream,
         send: SendStream<Bytes>,
         limit: usize,
         events: StreamHandle,
-        gone: Rc<Gone>,
-    ) -> Stream {
-        Stream {
+    ) -> (Stream, Watch) {
+        let link = Rc::new(Link {
+            send: RefCell::new(Some(send)),
+            exchange: RefCell::default(),
+            writer: RefCell::default(),
+        });
+        let watch = Watch { link: link.clone() };
+        let stream = Stream {
             recv,
-            send,
+            link,
             queue: VecDeque::new(),
             queued: 0,
             limit,
             shut: false,
             events,
-            gone,
-        }
+        };
+        (stream, watch)
     }
 
     fn failed(&self, e: h2::Error) -> io::Error {
@@ -205,8 +268,7 @@ impl Stream {
             let Some(front) = self.queue.front_mut() else {
                 return Poll::Ready(Ok(()));
             };
-            self.send.reserve_capacity(front.len());
-            match ready!(self.send.poll_capacity(cx)) {
+            match ready!(self.link.poll_room(cx, front.len())) {
                 Some(Ok(0)) => continue,
                 Some(Ok(n)) => {
                     let part = front.split_to(n.min(front.len()));
@@ -214,7 +276,7 @@ impl Stream {
                         self.queue.pop_front();
                     }
                     self.queued -= part.len();
-                    if let Err(e) = self.send.send_data(part, false) {
+                    if let Err(e) = self.link.send_data(part, false) {
                         return Poll::Ready(Err(self.failed(e)));
                     }
                 }
@@ -266,7 +328,7 @@ impl UpgradedIo for Stream {
         if !self.shut {
             ready!(self.poll_drain(cx, true))?;
             self.shut = true;
-            if let Err(e) = self.send.send_data(Bytes::new(), true) {
+            if let Err(e) = self.link.send_data(Bytes::new(), true) {
                 return Poll::Ready(Err(self.failed(e)));
             }
         }
@@ -276,11 +338,15 @@ impl UpgradedIo for Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        if !self.shut {
+        let send = self.link.send.take();
+        if let Some(mut send) = send
+            && !self.shut
+        {
             // Dropped without being closed: the stream ends abruptly.
-            self.send.send_reset(Reason::CANCEL);
+            send.send_reset(Reason::CANCEL);
         }
-        self.gone.set();
+        drop(self.link.writer.take());
+        Link::wake(&self.link.exchange);
     }
 }
 

@@ -1,0 +1,3 @@
+test "a comment before an element" {
+  expect_eq(render(<><!-- the {badge} of <new> things --><i>new</i></>), "<i>new</i>")
+}

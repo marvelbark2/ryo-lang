@@ -1,0 +1,7 @@
+kind = "accept"
+title = "rows whose sort values are equal follow each other by their text key"
+rules = ["R-18.2-1", "R-17.8-T1-11", "R-6.3-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

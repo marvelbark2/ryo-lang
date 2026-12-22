@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the colon, where the bracket has to close.
+kind = "reject"
+title = "after a name on the same line square brackets hold one index and no map entry"
+rules = ["R-3.9-8", "R-3.9-5", "G-suffix", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,5 @@
+type Span {
+  require first >= 0 else "days count from zero",
+  first: int, require last >= first else "a span does not run backwards"
+  last: int
+}

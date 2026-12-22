@@ -1,0 +1,4 @@
+group "/kitchen" with { public: true } {
+  let loaves = 2
+  get "/bread" { 2 }
+}

@@ -1,0 +1,3 @@
+group "/bells" with { public: true } {
+  pub get "/count" { 3 }
+}

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function of a client may use each verb of a request"
+rules = ["G-client_fn", "G-http_verb"]

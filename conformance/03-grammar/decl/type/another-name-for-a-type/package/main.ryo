@@ -1,0 +1,2 @@
+type Metres = decimal
+type Route = [str]

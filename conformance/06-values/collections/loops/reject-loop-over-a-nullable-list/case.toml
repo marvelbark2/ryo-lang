@@ -1,0 +1,7 @@
+# A list that may be null has to be tested first; null is not read as empty.
+kind = "reject"
+title = "a loop over a nullable list is a compile error"
+rules = ["R-7.7-1"]
+
+[expect]
+rejected_by = ["R-7.7-1"]

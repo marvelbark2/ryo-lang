@@ -1,0 +1,23 @@
+fn Menu(dishes: [str], open: bool) -> html {
+  <section
+    class="menu"
+  >
+    {for d in dishes {
+      let name = d.upper()
+      <h3>{name}</h3>
+    }}
+    {if open {
+      <p>Come in</p>
+    }
+    else {
+      <p>Closed</p>
+    }}
+  </section>
+}
+
+test "two dishes" {
+  expect_eq(
+    render(<Menu dishes={["soup", "pie"]} open />),
+    '<section class="menu"><h3>SOUP</h3><h3>PIE</h3><p>Come in</p></section>'
+  )
+}

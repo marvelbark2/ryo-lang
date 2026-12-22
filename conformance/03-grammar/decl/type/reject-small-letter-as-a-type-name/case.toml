@@ -1,0 +1,7 @@
+# The mistake is at 1:6: the name.
+kind = "reject"
+title = "the name of a type begins with a capital"
+rules = ["G-type_decl", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

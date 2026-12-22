@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a double ampersand binds tighter than a double bar before it"
+rules = ["R-3.10-T1-4", "R-3.10-T1-5", "G-or_expr"]
+
+[expect]
+tests = "pass"

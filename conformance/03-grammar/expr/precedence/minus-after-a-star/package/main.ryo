@@ -1,0 +1,4 @@
+test "the least integer again" {
+  let half = 4611686018427387904
+  expect_eq(1 * -half * 2, -9223372036854775807 - 1)
+}

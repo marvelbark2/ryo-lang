@@ -1,0 +1,5 @@
+fn renamed(name: str) -> [int] {
+  var xs = [1, 2]
+  xs[0] = name
+  xs
+}

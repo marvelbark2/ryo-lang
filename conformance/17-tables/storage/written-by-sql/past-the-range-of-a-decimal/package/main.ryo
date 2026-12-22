@@ -1,0 +1,18 @@
+table Gauge { number: int key, amount: decimal }
+
+fn read_back() -> decimal { Gauge.get(Gauge.id(1)).amount }
+
+test "the greatest decimal" {
+  sql"insert into gauge (number, amount) values (1, 170141183460469231731.687303715884105727)".run()
+  expect_eq(read_back(), 170141183460469231731.687303715884105727)
+}
+
+test "one unit more" {
+  sql"insert into gauge (number, amount) values (1, 170141183460469231731.687303715884105728)".run()
+  expect(read_back() == 0, "not reached: the value cannot be read")
+}
+
+test "every digit a nine" {
+  sql"insert into gauge (number, amount) values (1, -999999999999999999999.999999999999999999)".run()
+  expect(read_back() == 0, "not reached: the value cannot be read")
+}

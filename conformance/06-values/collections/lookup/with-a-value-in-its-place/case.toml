@@ -1,0 +1,8 @@
+# The result is nullable, so ?? gives what stands for a missing entry, and
+# ?. asks the value something.
+kind = "accept"
+title = "a missing entry is given a value with ??"
+rules = ["R-7.6-5", "R-5.12-1", "R-6.10-T1-20"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+fn Tags(tags: [str], linked: bool) -> html {
+  <p>{if linked { for t in tags { <a>{t}</a> } } else { for t in tags { <b>{t}</b> } }}</p>
+}
+
+test "the same words twice" {
+  expect_eq(render(Tags(["oak", "ash"], true)), "<p><a>oak</a><a>ash</a></p>")
+  expect_eq(render(Tags(["oak", "ash"], false)), "<p><b>oak</b><b>ash</b></p>")
+}

@@ -1,0 +1,5 @@
+fn bold(word: str) -> html { <b>{word}</b> }
+
+test "equal and not equal" {
+  expect(<b>go</b> == bold("go") && <b/> != bold("go"))
+}

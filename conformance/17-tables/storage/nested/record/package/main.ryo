@@ -1,0 +1,36 @@
+enum Colour { red, green }
+
+type Size { width: int, height: decimal }
+
+type Details {
+  name: str
+  size: Size
+  seen: time
+  day: date
+  wait: duration
+  share: float
+  raw: bytes
+  ready: bool
+  colour: Colour
+}
+
+table Part { details: Details }
+
+test "nine types" {
+  let details = Details(
+    name: "a \"b\"",
+    size: Size(width: -3, height: 0.000000000000000001),
+    seen: time.parse("2026-03-01T09:00:00.000001Z"),
+    day: make_date(2024, 2, 29),
+    wait: -90m,
+    share: 0.1f,
+    raw: from_hex("00ff"),
+    ready: true,
+    colour: .green
+  )
+  let made = Part.insert({ details: details })
+  let back = Part.get(made.id).details
+  expect_eq(back, details)
+  expect_eq(back.size.height, 0.000000000000000001)
+  expect_eq(back.raw.hex(), "00ff")
+}

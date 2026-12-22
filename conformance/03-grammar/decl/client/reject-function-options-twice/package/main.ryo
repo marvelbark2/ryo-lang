@@ -1,0 +1,3 @@
+client maps with { base: "https://maps.example" } {
+  fn all() -> int = get "/all" with { retries: 1 } with { timeout: 1s }
+}

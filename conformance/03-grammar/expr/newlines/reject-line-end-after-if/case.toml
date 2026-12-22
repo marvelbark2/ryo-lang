@@ -1,0 +1,7 @@
+# The mistake is at 2:5: the line end after the word.
+kind = "reject"
+title = "the word if does not join its line with the next"
+rules = ["R-2.9-2", "R-2.9-4", "G-if_expr", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

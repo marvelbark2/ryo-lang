@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the capitalised label.
+kind = "reject"
+title = "the labels of the record after with begin with a small letter"
+rules = ["R-3.9-1b", "R-2.4-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

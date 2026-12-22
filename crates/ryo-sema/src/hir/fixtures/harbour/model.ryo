@@ -1,0 +1,35 @@
+pub enum Mode { tidal, dry }
+
+pub type Tags = map<str, str>(..20)
+
+pub table Berth {
+  name: str unique
+  depth: decimal
+  mode: Mode = .tidal
+  tags: map<str, str> = [:]
+  visits: [Visit]
+}
+
+pub table Visit {
+  berth: Berth
+  ship: str(1..60)
+  eta: time
+  stay: duration(1h..30d) = 12h
+  nights: int = 1
+  left: time?
+  papers: bytes(..1_048_576)?
+}
+
+pub type Tide { at: time, height: float(-2.0f..20.0f) }
+
+pub error Storm -> 503
+
+pub error Full(berth: str, there: int = 1) -> 409
+
+type Slot { id: str, wide: float }
+
+client tides with { timeout: 3s, base: "https://tides.test/v2", auth: bearer(env("TIDES_KEY")) } {
+  fn release(port: str, slot: str) = delete "/ports/{port}/slots/{slot}"
+  fn at(port: str, day: date) -> [Tide] = get "/ports/{port}/tides" with { timeout: 1s, retries: 1 }
+  fn reserve(port: str, tide: Tide) -> Slot = post "/ports/{port}/slots" with { idempotent: true }
+}

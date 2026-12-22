@@ -1,0 +1,6 @@
+context keeper: str { req.header("x-keeper") ?? throw Unauthorized() }
+
+ws "/feeding/{ring}" (ring: int, conn: Socket<str, str>) {
+  conn.send("{keeper} feeds {ring}")
+  conn.wait()
+}

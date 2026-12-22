@@ -1,0 +1,1 @@
+enum Parcel { letter, box(width: int, height: int), tube(length: int) }

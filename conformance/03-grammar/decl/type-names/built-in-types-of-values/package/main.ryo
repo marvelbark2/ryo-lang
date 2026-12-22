@@ -1,0 +1,17 @@
+table Keeper { name: str }
+
+type Shift {
+  open: bool
+  visitors: int
+  income: decimal
+  rate: float
+  note: str
+  stamp: bytes
+  began: time
+  day: date
+  pause: duration
+  keeper: id<Keeper>
+  extra: json
+  banner: html
+  pass: secret
+}

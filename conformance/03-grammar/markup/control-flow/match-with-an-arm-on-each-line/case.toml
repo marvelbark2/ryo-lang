@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an arm that ends with an element is followed by an arm that begins with a dot"
+rules = ["G-hole", "G-match_expr", "R-2.9-3"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,5 @@
+context badge: str { req.header("x-badge") ?? throw Unauthorized() }
+
+fn locker() -> str { "the locker of {badge}" }
+
+get "/locker" => locker

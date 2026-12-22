@@ -1,0 +1,19 @@
+type Sheet { name: str, rows: [[int]] }
+
+type Book { sheets: [Sheet] }
+
+fn blank() -> Book {
+  Book(sheets: [Sheet(name: "a", rows: [[1, 2], [3, 4]]), Sheet(name: "b", rows: [[5, 6], [7, 8]])])
+}
+
+fn edited() -> Book {
+  var book = blank()
+  book.sheets[1].rows[0][1] = 60
+  book
+}
+
+test "one cell" {
+  expect_eq(edited().sheets[1].rows, [[5, 60], [7, 8]])
+  expect_eq(edited().sheets[0], blank().sheets[0])
+  expect_eq(edited().sheets[1].name, "b")
+}

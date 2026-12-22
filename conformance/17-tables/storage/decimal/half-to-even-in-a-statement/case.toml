@@ -1,0 +1,9 @@
+# A numeric column of the database rounds halves away from zero when it is
+# left to it.
+kind = "accept"
+title = "a product of the database is rounded at the eighteenth place as in the program"
+rules = ["R-18.9-2", "R-18.4-T1-6", "R-6.5-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

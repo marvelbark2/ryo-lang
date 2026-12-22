@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the second equals sign.
+kind = "reject"
+title = "a let has one value"
+rules = ["G-let_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

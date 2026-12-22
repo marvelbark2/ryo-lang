@@ -1,0 +1,9 @@
+# Only the check in the database can see this value.
+kind = "accept"
+title = "a result past the end of its column's range is a fault, also when the database worked it out"
+rules = ["R-18.9-5", "R-18.9-2", "R-17.2-6", "R-9.3-T1-4"]
+needs = ["database"]
+
+[expect.tests]
+"up to the end" = "pass"
+"past the end" = { fault = "refinement" }

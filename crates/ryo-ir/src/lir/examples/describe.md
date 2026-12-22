@@ -30,10 +30,10 @@ enum Shape {
 fn describe(shape: Shape) -> str {
   match shape {
     .dot => "a dot"
-    .circle(r) if r > 100 => "a large circle"
-    .circle(r) => "a circle of {r}"
-    .owned(.circle(r), by) => "a circle of {r} for {by?.nick ?? "nobody"}"
-    .owned(_, by) => "something of {by?.name ?? "somebody"}"
+    .circle(radius: r) if r > 100 => "a large circle"
+    .circle(radius: r) => "a circle of {r}"
+    .owned(shape: .circle(radius: r), by) => "a circle of {r} for {by?.nick ?? "nobody"}"
+    .owned(by) => "something of {by?.name ?? "somebody"}"
   }
 }
 ```
@@ -129,14 +129,14 @@ f0 describe: 18 words
 ```text
 f0 describe
   s0  as_type           12:5  fails to caller; full nothing
-  s1  text_build        13:19 fails to caller; full nothing
+  s1  text_build        13:27 fails to caller; full nothing
   s2  as_type           14:5  fails to caller; full nothing
-  s3  as_type           14:12 fails to caller; full nothing
-  s4  from_nullable     14:53 fails to caller; full nothing
-  s5  from_nullable     14:53 fails to caller; full nothing
-  s6  text_build        14:31 fails to caller; full nothing
-  s7  from_nullable     15:37 fails to caller; full nothing
-  s8  text_build        15:22 fails to caller; full nothing
+  s3  as_type           14:19 fails to caller; full nothing
+  s4  from_nullable     14:68 fails to caller; full nothing
+  s5  from_nullable     14:68 fails to caller; full nothing
+  s6  text_build        14:46 fails to caller; full nothing
+  s7  from_nullable     15:34 fails to caller; full nothing
+  s8  text_build        15:19 fails to caller; full nothing
 ```
 
 # One run

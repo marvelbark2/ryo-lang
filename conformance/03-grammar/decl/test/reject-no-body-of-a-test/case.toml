@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the line end after the name.
+kind = "reject"
+title = "a test needs a body"
+rules = ["G-test_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

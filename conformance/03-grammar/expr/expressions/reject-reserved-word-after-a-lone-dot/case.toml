@@ -1,0 +1,7 @@
+# The mistake is at 2:22: the reserved word.
+kind = "reject"
+title = "a dot at the start of an operand is not followed by a reserved word"
+rules = ["G-primary", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

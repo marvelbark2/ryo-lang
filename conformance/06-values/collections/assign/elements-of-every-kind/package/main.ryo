@@ -1,0 +1,43 @@
+type Item { name: str, price: decimal }
+
+fn bools(i: int) -> [bool] {
+  var xs = [false, false, false]
+  xs[i] = true
+  xs
+}
+
+fn decimals(i: int) -> [decimal] {
+  var xs = [1.5, 2.5, 3.5]
+  xs[i] = -170000000000000000000.25
+  xs
+}
+
+fn texts(i: int) -> [str] {
+  var xs = ["a", "b", "c"]
+  xs[i] = "a text that is longer than the others"
+  xs
+}
+
+fn items(i: int) -> [Item] {
+  var xs = [Item(name: "a", price: 1.0), Item(name: "b", price: 2.0), Item(name: "c", price: 3.0)]
+  xs[i] = Item(name: "z", price: 9.0)
+  xs
+}
+
+test "bools" {
+  expect_eq(bools(0), [true, false, false])
+  expect_eq(bools(1), [false, true, false])
+  expect_eq(bools(2), [false, false, true])
+}
+
+test "decimals" {
+  expect_eq(decimals(1), [1.5, -170000000000000000000.25, 3.5])
+}
+
+test "texts" {
+  expect_eq(texts(1), ["a", "a text that is longer than the others", "c"])
+}
+
+test "records" {
+  expect_eq(items(2), [Item(name: "a", price: 1.0), Item(name: "b", price: 2.0), Item(name: "z", price: 9.0)])
+}

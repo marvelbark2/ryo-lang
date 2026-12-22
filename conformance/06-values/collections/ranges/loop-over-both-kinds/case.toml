@@ -1,0 +1,7 @@
+# Two dots take in the upper end; with a < behind them it is left out.
+kind = "accept"
+title = "a loop over a range runs from its lower end up"
+rules = ["R-7.7-T1-3", "R-6.10-P1"]
+
+[expect]
+tests = "pass"

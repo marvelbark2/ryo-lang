@@ -1,0 +1,1 @@
+private post "/bells" with { public: true } { log.info("rung") }

@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the comma.
+kind = "reject"
+title = "the square brackets of a type hold one type"
+rules = ["G-list_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

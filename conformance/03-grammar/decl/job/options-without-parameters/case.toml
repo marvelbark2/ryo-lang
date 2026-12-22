@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the options of a job stand after its parentheses"
+rules = ["G-job_decl", "G-options"]
+needs = ["database"]

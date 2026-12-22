@@ -1,0 +1,22 @@
+fn kind(n: int, limit: int?) -> str {
+  match n {
+    k if (limit ?? 5) < k => "over"
+    0 | 1 if limit is null => "low"
+    _ => "other"
+  }
+}
+fn door(n: int, open: bool?) -> str {
+  match n {
+    1 if open ?? true => "open"
+    1 => "shut"
+    _ => "none"
+  }
+}
+
+test "a guard with a double question mark in parentheses and one with a pattern" {
+  expect_eq([kind(6, null), kind(1, null), kind(1, 1), kind(3, 2)], ["over", "low", "other", "over"])
+}
+
+test "a guard that is a double question mark" {
+  expect_eq([door(1, null), door(1, true), door(1, false), door(2, null)], ["open", "open", "shut", "none"])
+}

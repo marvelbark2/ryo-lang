@@ -1,0 +1,7 @@
+# A hundred values of one variable are kept while it goes on changing.
+kind = "accept"
+title = "each map kept while a variable grows stays as it was"
+rules = ["R-6.2-1", "R-7.4-3"]
+
+[expect]
+tests = "pass"

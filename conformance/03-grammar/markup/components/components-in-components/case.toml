@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a page of components, each on its line"
+rules = ["G-element", "G-tag_name", "G-child"]

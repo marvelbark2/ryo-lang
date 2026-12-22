@@ -14,7 +14,7 @@ pub const SOURCE: &str = "\
 error Unnamed -> 400
 
 fn load(name: str) -> str {
-  require name != \"\" else Unnamed
+  require name != \"\" else Unnamed()
   \"<{name}>\"
 }
 
@@ -36,11 +36,11 @@ pub fn example() -> Example {
         Kind::Error {
             status: 400,
             fields: [].into(),
-            default_message: "Unnamed".into(),
+            default_message: "unnamed".into(),
         },
     );
     let function = kit.image.add_type(
-        "fn() -> str",
+        "() -> str",
         Kind::Function {
             params: [].into(),
             result: Ret::Value(str),

@@ -1,0 +1,10 @@
+fn Prices(prices: map<str, int>) -> html {
+  <dl>{for name, price in prices { <><dt>{name}</dt><dd>{price}</dd></> }}</dl>
+}
+
+test "no element around the pairs" {
+  expect_eq(
+    render(Prices(["cake": 5, "tea": 3])),
+    "<dl><dt>cake</dt><dd>5</dd><dt>tea</dt><dd>3</dd></dl>"
+  )
+}

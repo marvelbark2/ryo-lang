@@ -11,7 +11,8 @@
 //! new set of n registers instead.
 //!
 //! Such a full record is written when the records and registers since the
-//! last one reach the size of the set (and 32 at least). Two bounds follow:
+//! last one reach the size of the set (and 32 at least), and nowhere else: a
+//! table from a file that has them elsewhere is refused. Two bounds follow:
 //! the whole table takes no more than a constant times what changed, and
 //! reading one set reads no more than a constant times its size. That
 //! holds for every function, also for one with a hundred thousand registers
@@ -65,31 +66,69 @@ impl core::fmt::Debug for RegSets {
     }
 }
 
-/// Applies one record to `set`, which is in ascending order.
-fn apply(b: &mut Bytes<'_>, set: &mut Vec<Reg>, named: &mut Vec<Reg>) -> Result<(), Malformed> {
-    let head = b.uint()?;
-    let n = usize::try_from(head >> 1).map_err(|_| Malformed::TooLarge)?;
-    if n > b.left() {
-        return Err(Malformed::Count { count: head >> 1 });
+/// What a record says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Record<'r> {
+    /// A new set, of these registers.
+    Full(&'r [Reg]),
+    /// The set before, changed in these registers: each leaves it if it was
+    /// in it and joins it if not. There may be none.
+    Changed(&'r [Reg]),
+}
+
+/// A walk over the records of a table ([`RegSets::walk`]).
+pub(crate) struct Records<'a> {
+    b: Bytes<'a>,
+    left: usize,
+    named: Vec<Reg>,
+}
+
+impl Records<'_> {
+    /// The record of the next set, its registers in ascending order. It
+    /// cannot fail for a table that passed [`RegSets::check`].
+    pub(crate) fn next(&mut self) -> Result<Option<Record<'_>>, Malformed> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        let head = self.b.uint()?;
+        let count = head >> 1;
+        // A register takes a byte at least, so a count that the bytes left
+        // cannot hold reserves nothing.
+        if count > self.b.left() as u64 {
+            return Err(Malformed::Count { count });
+        }
+        self.named.clear();
+        let mut at = 0u64;
+        for i in 0..count {
+            at = at
+                .checked_add(self.b.uint()?)
+                .and_then(|x| x.checked_add(u64::from(i > 0)))
+                .ok_or(Malformed::TooLarge)?;
+            let r = u32::try_from(at).map_err(|_| Malformed::TooLarge)?;
+            self.named.push(Reg(r));
+        }
+        Ok(Some(if head & 1 == 1 {
+            Record::Full(&self.named)
+        } else {
+            Record::Changed(&self.named)
+        }))
     }
-    if head & 1 == 1 {
-        set.clear();
-    }
-    named.clear();
-    let mut at = 0u64;
-    for i in 0..n {
-        at = at
-            .checked_add(b.uint()?)
-            .and_then(|x| x.checked_add(u64::from(i > 0)))
-            .ok_or(Malformed::TooLarge)?;
-        named.push(Reg(u32::try_from(at).map_err(|_| Malformed::TooLarge)?));
-    }
-    if set.is_empty() {
-        set.extend_from_slice(named);
-        return Ok(());
-    }
+}
+
+/// Changes `set`, which is in ascending order, as a record says. `old` is
+/// room for the work.
+fn apply(record: Record<'_>, set: &mut Vec<Reg>, old: &mut Vec<Reg>) {
+    let named = match record {
+        Record::Full(named) => {
+            set.clear();
+            set.extend_from_slice(named);
+            return;
+        }
+        Record::Changed(named) => named,
+    };
     if named.len() <= 4 {
-        for &r in &*named {
+        for &r in named {
             match set.binary_search(&r) {
                 Ok(i) => {
                     set.remove(i);
@@ -97,10 +136,11 @@ fn apply(b: &mut Bytes<'_>, set: &mut Vec<Reg>, named: &mut Vec<Reg>) -> Result<
                 Err(i) => set.insert(i, r),
             }
         }
-        return Ok(());
+        return;
     }
     // Two ascending lists: what is in one of them only.
-    let old = std::mem::take(set);
+    std::mem::swap(set, old);
+    set.clear();
     let (mut a, mut b) = (old.iter().peekable(), named.iter().peekable());
     while let (Some(&&x), Some(&&y)) = (a.peek(), b.peek()) {
         match x.cmp(&y) {
@@ -120,7 +160,96 @@ fn apply(b: &mut Bytes<'_>, set: &mut Vec<Reg>, named: &mut Vec<Reg>) -> Result<
     }
     set.extend(a);
     set.extend(b);
-    Ok(())
+}
+
+/// Which registers are in the set that a walk has reached. A change costs
+/// what it names, a new set too.
+pub(crate) struct Members {
+    /// For each register, the last full set or change that put it in.
+    since: Vec<u32>,
+    /// The number of the full set reached. A register is in the set if its
+    /// number is this one.
+    now: u32,
+    len: usize,
+}
+
+impl Members {
+    /// For registers below `registers`.
+    pub(crate) fn new(registers: usize) -> Members {
+        Members {
+            since: vec![0; registers],
+            now: 1,
+            len: 0,
+        }
+    }
+
+    /// Goes to the empty set.
+    pub(crate) fn clear(&mut self) {
+        self.now = self.now.checked_add(1).unwrap_or_else(|| {
+            self.since.fill(0);
+            1
+        });
+        self.len = 0;
+    }
+
+    /// Goes to the set of a record, and says in how many registers it
+    /// differs from the one before.
+    pub(crate) fn go(&mut self, record: Record<'_>) -> usize {
+        match record {
+            Record::Changed(named) => {
+                for r in named {
+                    let since = &mut self.since[r.index()];
+                    if *since == self.now {
+                        *since = 0;
+                        self.len -= 1;
+                    } else {
+                        *since = self.now;
+                        self.len += 1;
+                    }
+                }
+                named.len()
+            }
+            Record::Full(named) => {
+                let (before, then) = (self.len, self.now);
+                self.clear();
+                let mut stay = 0;
+                for r in named {
+                    let since = &mut self.since[r.index()];
+                    stay += usize::from(*since == then);
+                    *since = self.now;
+                }
+                self.len = named.len();
+                before + named.len() - 2 * stay
+            }
+        }
+    }
+}
+
+/// Where the full records stand. The writer and the check of a table that
+/// was read ask it alike, so a sequence of sets has one packed form.
+#[derive(Default)]
+struct FullRecords {
+    /// The number of the set and the place of its record.
+    at: Vec<(u32, u32)>,
+    /// The records and registers since the last one.
+    since: usize,
+}
+
+/// The least number of records and registers between two full records.
+const FULL_AFTER: usize = 32;
+
+impl FullRecords {
+    /// Whether the record of the next set is a full one, where the set has
+    /// `len` registers and differs in `changed` from the one before.
+    fn next(&mut self, set: u32, place: usize, changed: usize, len: usize) -> bool {
+        self.since += 1 + changed;
+        let full = set == 0 || self.since >= len.max(FULL_AFTER);
+        if full {
+            self.since = 0;
+            self.at.push((set, place as u32));
+        }
+        full
+    }
 }
 
 impl RegSets {
@@ -148,12 +277,25 @@ impl RegSets {
         let Some(&(first, at)) = k.checked_sub(1).and_then(|k| self.full.get(k)) else {
             return;
         };
-        let mut b = Bytes::new(self.bytes.get(at as usize..).unwrap_or(&[]));
-        let mut named = Vec::new();
-        for _ in first as usize..=i {
-            if apply(&mut b, out, &mut named).is_err() {
-                return;
-            }
+        let mut records = Records {
+            b: Bytes::new(self.bytes.get(at as usize..).unwrap_or(&[])),
+            left: i + 1 - first as usize,
+            named: Vec::new(),
+        };
+        let mut old = Vec::new();
+        while let Ok(Some(record)) = records.next() {
+            apply(record, out, &mut old);
+        }
+    }
+
+    /// Walks the records from the first set to the last, in time linear in
+    /// the table: for whoever needs every set in turn, where [`RegSets::get`]
+    /// would read many records more than once.
+    pub(crate) fn walk(&self) -> Records<'_> {
+        Records {
+            b: Bytes::new(&self.bytes),
+            left: self.len(),
+            named: Vec::new(),
         }
     }
 
@@ -176,66 +318,73 @@ impl RegSets {
         out.extend_from_slice(&self.bytes);
     }
 
-    /// Reads `len` sets, every register of which passes `allowed`.
-    pub(crate) fn read(
-        b: &mut Bytes<'_>,
-        len: usize,
-        mut allowed: impl FnMut(Reg) -> bool,
-    ) -> Result<RegSets, Malformed> {
+    /// Reads the bytes of `len` sets. They are not looked into before
+    /// [`RegSets::check`], without which the table is not to be used.
+    pub(crate) fn read(b: &mut Bytes<'_>, len: usize) -> Result<RegSets, Malformed> {
         let n = b.count()?;
-        let bytes = b.take(n)?;
-        let mut r = Bytes::new(bytes);
-        let mut full = Vec::new();
-        for i in 0..len {
-            let at = r.at();
-            let head = r.uint()?;
-            if head & 1 == 1 {
-                full.push((i as u32, at as u32));
-            } else if i == 0 {
-                return Err(Malformed::BadCase {
-                    what: "first set of registers",
-                    found: head,
-                });
-            }
-            let mut reg = 0u64;
-            let mut first = true;
-            for _ in 0..head >> 1 {
-                reg = reg
-                    .checked_add(r.uint()?)
-                    .and_then(|x| x.checked_add(u64::from(!first)))
-                    .ok_or(Malformed::TooLarge)?;
-                first = false;
-                let reg = u32::try_from(reg).map_err(|_| Malformed::TooLarge)?;
-                if !allowed(Reg(reg)) {
-                    return Err(Malformed::BadCase {
-                        what: "register of a map",
-                        found: u64::from(reg),
-                    });
-                }
-            }
-        }
-        if !r.is_end() {
-            return Err(Malformed::ListLength);
-        }
         Ok(RegSets {
-            bytes: bytes.into(),
-            len: len as u32,
-            full: full.into(),
+            bytes: b.take(n)?.into(),
+            len: u32::try_from(len).map_err(|_| Malformed::TooLarge)?,
+            full: Box::default(),
         })
     }
-}
 
-/// The least number of records and registers between two full records.
-const FULL_AFTER: usize = 32;
+    /// Checks that the table is as [`RegSetsWriter`] packs its sets and that
+    /// every register passes `allowed`, and notes where the full records
+    /// are. So equal sets have equal bytes, and the bound on reading one set
+    /// holds for a table from a file too. Takes time linear in the table.
+    /// `members` is for the registers of the function, and `allowed` says no
+    /// to any other.
+    pub(crate) fn check(
+        &mut self,
+        members: &mut Members,
+        mut allowed: impl FnMut(Reg) -> bool,
+    ) -> Result<(), Malformed> {
+        // A place in the table has 32 bits.
+        if u32::try_from(self.bytes.len()).is_err() {
+            return Err(Malformed::TooLarge);
+        }
+        members.clear();
+        let mut full = FullRecords::default();
+        let mut records = self.walk();
+        for set in 0..self.len {
+            let place = records.b.at();
+            let Some(record) = records.next()? else {
+                break;
+            };
+            let (is_full, named) = match record {
+                Record::Full(named) => (true, named),
+                Record::Changed(named) => (false, named),
+            };
+            if let Some(r) = named.iter().find(|r| !allowed(**r)) {
+                return Err(Malformed::BadCase {
+                    what: "register of a map",
+                    found: u64::from(r.0),
+                });
+            }
+            let changed = members.go(record);
+            if full.next(set, place, changed, members.len) != is_full {
+                return Err(Malformed::BadCase {
+                    what: "record of a map",
+                    found: u64::from(is_full),
+                });
+            }
+        }
+        if !records.b.is_end() {
+            return Err(Malformed::ListLength);
+        }
+        self.full = full.at.into();
+        Ok(())
+    }
+}
 
 /// Packs sets one after another.
 pub(crate) struct RegSetsWriter {
     bytes: Vec<u8>,
     len: u32,
-    full: Vec<(u32, u32)>,
+    full: FullRecords,
     last: RegSet,
     last_len: usize,
-    since_full: usize,
     named: Vec<Reg>,
 }
 
@@ -244,10 +393,9 @@ impl RegSetsWriter {
         RegSetsWriter {
             bytes: Vec::new(),
             len: 0,
-            full: Vec::new(),
+            full: FullRecords::default(),
             last: empty.clone(),
             last_len: 0,
-            since_full: 0,
             named: Vec::new(),
         }
     }
@@ -259,11 +407,9 @@ impl RegSetsWriter {
             named.push(r);
             *len = if joins { *len + 1 } else { *len - 1 };
         });
-        self.since_full += 1 + self.named.len();
-        let full = self.len == 0 || self.since_full >= self.last_len.max(FULL_AFTER);
+        let (place, changed) = (self.bytes.len(), self.named.len());
+        let full = self.full.next(self.len, place, changed, self.last_len);
         if full {
-            self.full.push((self.len, self.bytes.len() as u32));
-            self.since_full = 0;
             self.named.clear();
             let named = &mut self.named;
             set.for_each(&mut |r| named.push(r));
@@ -285,7 +431,7 @@ impl RegSetsWriter {
         RegSets {
             bytes: self.bytes.into(),
             len: self.len,
-            full: self.full.into(),
+            full: self.full.at.into(),
         }
     }
 }
@@ -320,14 +466,6 @@ impl Part {
             (Part::Node(a), Part::Node(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
-    }
-
-    fn equal(&self, other: &Part) -> bool {
-        self.same(other)
-            || match (self, other) {
-                (Part::Node(a), Part::Node(b)) => a.iter().zip(b.iter()).all(|(a, b)| a.equal(b)),
-                _ => false,
-            }
     }
 
     fn set(&mut self, height: u32, r: u32, on: bool) {
@@ -404,6 +542,22 @@ impl Part {
                 };
                 p.first_missing(o, height - 1, base + ((i as u32) << shift(height)))
             }),
+        }
+    }
+
+    /// The first register that both parts have.
+    fn first_common(&self, other: &Part, height: u32, base: u32) -> Option<Reg> {
+        match (self, other) {
+            (Part::Bits(a), Part::Bits(b)) => {
+                let both = a & b;
+                (both != 0).then(|| Reg(base + both.trailing_zeros()))
+            }
+            (Part::Node(a), Part::Node(b)) => {
+                a.iter().zip(b.iter()).enumerate().find_map(|(i, (a, b))| {
+                    a.first_common(b, height - 1, base + ((i as u32) << shift(height)))
+                })
+            }
+            _ => None,
         }
     }
 
@@ -518,21 +672,23 @@ impl RegSet {
         self.root.first_missing(&other.root, self.height, 0)
     }
 
+    /// The first register that both sets have.
+    pub(crate) fn first_common(&self, other: &RegSet) -> Option<Reg> {
+        self.root.first_common(&other.root, self.height, 0)
+    }
+
     /// Calls `f` with each register that is in one of the two sets, and
     /// whether it is in `to`, in ascending order.
     pub(crate) fn difference(&self, to: &RegSet, f: &mut dyn FnMut(Reg, bool)) {
         self.root.difference(&to.root, self.height, 0, f);
     }
 
-    /// The first register that is in one of the sets and not in the other.
+    /// The first register that is in one of the sets and not in the other,
+    /// and whether it is in `to`. It looks at no part after that register.
     pub(crate) fn first_difference(&self, to: &RegSet) -> Option<(Reg, bool)> {
-        let mut first = None;
-        if !self.root.equal(&to.root) {
-            self.difference(to, &mut |r, joins| {
-                first.get_or_insert((r, joins));
-            });
-        }
-        first
+        let leaves = self.first_missing(to).map(|r| (r, false));
+        let joins = to.first_missing(self).map(|r| (r, true));
+        [leaves, joins].into_iter().flatten().min()
     }
 }
 
@@ -574,6 +730,7 @@ mod tests {
             prop_assert_eq!(x.first_difference(&y).map(|(r, j)| (r.0, j)), want.first().copied());
             prop_assert_eq!(changes, want);
             prop_assert_eq!(x.first_missing(&y).map(|r| r.0), a.difference(&b).next().copied());
+            prop_assert_eq!(x.first_common(&y).map(|r| r.0), a.intersection(&b).next().copied());
             for r in &a {
                 prop_assert!(x.has(Reg(*r)));
                 prop_assert_eq!(y.has(Reg(*r)), b.contains(r));
@@ -605,14 +762,84 @@ mod tests {
             let mut bytes = Vec::new();
             packed.put(&mut bytes);
             let mut b = Bytes::new(&bytes);
-            let back = RegSets::read(&mut b, all.len(), |r| r.0 < 300).unwrap();
+            let mut back = RegSets::read(&mut b, all.len()).unwrap();
             prop_assert!(b.is_end());
+            let mut members = Members::new(300);
+            prop_assert_eq!(back.check(&mut members, |r| r.0 < 300), Ok(()));
+            prop_assert_eq!(&back.full, &packed.full);
             prop_assert_eq!(&back, &packed);
             for (i, s) in all.iter().enumerate() {
                 let want: Vec<Reg> = s.iter().map(|r| Reg(*r)).collect();
                 prop_assert_eq!(back.to_vec(i), want);
             }
             prop_assert!(back.to_vec(all.len()).is_empty());
+            // The walk gives the same sets, one after another.
+            let (mut records, mut now, mut old) = (back.walk(), Vec::new(), Vec::new());
+            let mut before = BTreeSet::new();
+            members.clear();
+            for (i, s) in all.iter().enumerate() {
+                let record = records.next().unwrap().unwrap();
+                apply(record, &mut now, &mut old);
+                let changed = members.go(record);
+                prop_assert_eq!(&now, &back.to_vec(i));
+                prop_assert_eq!(members.len, s.len());
+                prop_assert_eq!(changed, s.symmetric_difference(&before).count());
+                let there = |r: &u32| members.since[*r as usize] == members.now;
+                prop_assert!(s.iter().all(there));
+                before.clone_from(s);
+            }
+            prop_assert_eq!(records.next(), Ok(None));
+            // To read one set is to read a constant times its size.
+            for (i, s) in all.iter().enumerate().step_by(5) {
+                let k = back.full.partition_point(|&(n, _)| n as usize <= i) - 1;
+                let (first, at) = back.full[k];
+                let mut records = Records {
+                    b: Bytes::new(&back.bytes[at as usize..]),
+                    left: i + 1 - first as usize,
+                    named: Vec::new(),
+                };
+                let mut read = 0;
+                while let Some(Record::Full(n) | Record::Changed(n)) = records.next().unwrap() {
+                    read += 1 + n.len();
+                }
+                prop_assert!(read <= 1 + 3 * s.len().max(FULL_AFTER), "{read} for {}", s.len());
+            }
+        }
+
+        /// What passes the check is what the writer makes of the same sets.
+        #[test]
+        fn a_sequence_of_sets_has_one_form(
+            records in prop::collection::vec(
+                (any::<bool>(), prop::collection::btree_set(0u32..80, 0..12)),
+                1..40,
+            ),
+            as_writer in any::<bool>(),
+        ) {
+            let (mut bytes, mut now) = (Vec::new(), BTreeSet::new());
+            let (mut sets, mut full) = (Vec::new(), FullRecords::default());
+            for (i, (mut whole, named)) in records.into_iter().enumerate() {
+                let next: BTreeSet<u32> = now.symmetric_difference(&named).copied().collect();
+                let place = full.next(i as u32, 0, named.len(), next.len());
+                if as_writer {
+                    whole = place;
+                }
+                let record = if whole { &next } else { &named };
+                put_uint(&mut bytes, (record.len() as u64) << 1 | u64::from(whole));
+                let mut after = 0;
+                for r in record {
+                    put_uint(&mut bytes, u64::from(r - after));
+                    after = r + 1;
+                }
+                sets.push(next.clone());
+                now = next;
+            }
+            let mut w = RegSetsWriter::new(&RegSet::new(80));
+            sets.iter().for_each(|s| w.push(&set(80, s)));
+            let packed = w.finish();
+            let mut table = RegSets { bytes: bytes.into(), len: sets.len() as u32, full: Box::default() };
+            let taken = table.check(&mut Members::new(80), |_| true).is_ok();
+            prop_assert_eq!(taken, table == packed);
+            prop_assert!(taken || !as_writer);
         }
     }
 
@@ -631,15 +858,65 @@ mod tests {
         assert_eq!(packed.to_vec(n as usize - 1).len(), n as usize - 1);
     }
 
+    fn check(bytes: &[u8], len: u32, registers: u32) -> Result<(), Malformed> {
+        let mut table = RegSets {
+            bytes: bytes.into(),
+            len,
+            full: Box::default(),
+        };
+        let mut members = Members::new(registers as usize);
+        table.check(&mut members, |r| r.0 < registers)
+    }
+
     #[test]
     fn a_register_that_is_not_allowed_is_refused() {
         // One full set of the registers 0 and 5.
-        let bytes = [3, 5, 0, 4];
-        assert!(RegSets::read(&mut Bytes::new(&bytes), 1, |r| r.0 < 6).is_ok());
-        assert!(RegSets::read(&mut Bytes::new(&bytes), 1, |r| r.0 < 5).is_err());
-        // The first set cannot be a change.
-        assert!(RegSets::read(&mut Bytes::new(&[1, 0]), 1, |_| true).is_err());
+        let bytes = [2 << 1 | 1, 0, 4];
+        assert_eq!(check(&bytes, 1, 6), Ok(()));
+        let refused = Malformed::BadCase {
+            what: "register of a map",
+            found: 5,
+        };
+        assert_eq!(check(&bytes, 1, 5), Err(refused));
         // More bytes than sets.
-        assert!(RegSets::read(&mut Bytes::new(&bytes), 0, |_| true).is_err());
+        assert_eq!(check(&bytes, 0, 6), Err(Malformed::ListLength));
+        // More registers than bytes.
+        let much = Malformed::Count { count: 3 };
+        assert_eq!(check(&[3 << 1 | 1, 0, 4], 1, 6), Err(much));
+    }
+
+    #[test]
+    fn a_full_record_stands_where_the_writer_puts_one() {
+        let refused = |found| {
+            Err(Malformed::BadCase {
+                what: "record of a map",
+                found,
+            })
+        };
+        // The first set cannot be a change.
+        assert_eq!(check(&[0], 1, 1), refused(0));
+        assert_eq!(check(&[1], 1, 1), Ok(()));
+        // Changes without registers: the record after 31 of them is full.
+        let mut bytes = vec![1];
+        bytes.extend([0; 31]);
+        assert_eq!(check(&bytes, 32, 1), Ok(()));
+        bytes.push(1);
+        assert_eq!(check(&bytes, 33, 1), Ok(()));
+        bytes[32] = 0;
+        assert_eq!(check(&bytes, 33, 1), refused(0));
+        // And none stands before.
+        assert_eq!(check(&[1, 1], 2, 1), refused(1));
+    }
+
+    #[test]
+    fn a_new_count_of_sets_begins_when_the_numbers_run_out() {
+        let mut m = Members::new(2);
+        m.now = u32::MAX - 1;
+        assert_eq!(m.go(Record::Full(&[Reg(0)])), 1);
+        assert_eq!(m.now, u32::MAX);
+        m.clear();
+        assert_eq!((m.now, m.len), (1, 0));
+        assert_eq!(m.go(Record::Changed(&[Reg(0), Reg(1)])), 2);
+        assert_eq!(m.go(Record::Full(&[Reg(1)])), 1);
     }
 }

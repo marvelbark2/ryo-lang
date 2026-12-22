@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a context has a name, a type and a body"
+rules = ["G-context_decl"]

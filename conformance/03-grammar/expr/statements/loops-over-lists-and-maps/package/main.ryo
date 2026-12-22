@@ -1,0 +1,7 @@
+test "elements, indexes and keys" {
+  var out: [str] = []
+  for w in ["a", "b"] { out.push(w) }
+  for i, w in ["a", "b"] { out.push("{i}{w}") }
+  for k, n in ["y": 2, "x": 1] { out.push("{k}{n}") }
+  expect_eq(out, ["a", "b", "0a", "1b", "x1", "y2"])
+}

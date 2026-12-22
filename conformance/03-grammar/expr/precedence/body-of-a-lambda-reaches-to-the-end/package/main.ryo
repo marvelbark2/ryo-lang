@@ -1,0 +1,7 @@
+test "three functions with long bodies" {
+  let none: int? = null
+  let f: (int) -> bool = n => n + 1 > 3 && n < 9 || n == 0
+  let g: (int) -> int = n => none ?? n * 2
+  expect_eq([f(3), f(1), f(0)], [true, false, true])
+  expect_eq(g(4), 8)
+}

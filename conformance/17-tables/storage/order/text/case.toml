@@ -1,0 +1,9 @@
+# A language would put a beside A and pass over the space. The last four tell
+# the order of characters from that of units of sixteen bits.
+kind = "accept"
+title = "texts are ordered by their characters' numbers, whatever the language of the server"
+rules = ["R-17.8-T1-5", "R-18.2-2", "R-6.7-2", "R-6.3-T1-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

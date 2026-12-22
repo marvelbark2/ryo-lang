@@ -1,0 +1,7 @@
+# The mistake is at 4:10: the equals sign.
+kind = "reject"
+title = "an assignment is no argument"
+rules = ["R-3.9-7", "G-arg", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,1 @@
+fn once(change: int -> int) -> int { change(1) }

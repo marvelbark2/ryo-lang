@@ -4,14 +4,15 @@
 #[path = "image_small.rs"]
 mod small;
 
-use ryo_ir::image::{Image, ImageErrorKind};
+use ryo_ir::image::{ConstValue, Image, ImageErrorKind};
 use ryo_ir::lir::abi::FailureClass;
 use ryo_ir::lir::frame::FrameLayout;
 use ryo_ir::lir::func::Function;
-use ryo_ir::lir::id::{BlockId, SiteId};
+use ryo_ir::lir::id::{BlockId, ConstId, SiteId};
 use ryo_ir::lir::operand::{Operand, Step, TextPart};
+use ryo_ir::lir::reg::{Hold, RegType};
 use ryo_ir::lir::rules::Scope;
-use ryo_ir::lir::ty::TypeTable;
+use ryo_ir::lir::ty::{Kind, TypeTable};
 
 /// Looks at everything that a reader of an image can ask for.
 fn walk(image: &Image) {
@@ -26,15 +27,45 @@ fn walk(image: &Image) {
         for (_, _, p) in e.codecs.iter() {
             assert!(image.plan_bytes(p).is_some());
         }
+        // A built-in type has its id, and an enum and its cases each other.
+        assert!(e.kind.builtin().is_none_or(|own| own == t));
+        match &e.kind {
+            Kind::Enum { cases } => cases.iter().enumerate().for_each(|(i, c)| {
+                let Some(Kind::Case { parent, index, .. }) = types.kind(*c) else {
+                    panic!("{c} is no case");
+                };
+                assert_eq!((*parent, *index as usize), (t, i));
+            }),
+            Kind::Case { parent, index, .. } => {
+                let Some(Kind::Enum { cases }) = types.kind(*parent) else {
+                    panic!("{parent} is no enum");
+                };
+                assert_eq!(cases.get(*index as usize), Some(&t));
+            }
+            _ => {}
+        }
     }
     for f in image.functions() {
         walk_function(image, f);
     }
     for l in image.lets() {
-        assert_eq!(image.function(l.init).unwrap().signature().results.len(), 1);
+        let sig = image.function(l.init).unwrap().signature();
+        assert!(sig.params.is_empty() && sig.results.len() == 1);
+        assert!(types.accepts_use(l.ty, sig.results[0]));
     }
-    for k in image.constants() {
+    for (i, k) in image.constants().iter().enumerate() {
         assert!(types.kind(k.ty.ty).is_some());
+        // Whoever loads them has made the parts before.
+        let known = |k: &ConstId| assert!(k.index() < i);
+        match &k.value {
+            ConstValue::List(items) => items.iter().for_each(known),
+            ConstValue::Map(entries) => {
+                entries.iter().flat_map(|(k, v)| [k, v]).for_each(known);
+            }
+            ConstValue::Object(values) => values.iter().flatten().for_each(known),
+            ConstValue::Function(f) => assert!(image.function(*f).is_some()),
+            _ => {}
+        }
     }
 }
 
@@ -56,7 +87,7 @@ fn is_there(image: &Image, o: Operand<'_>) -> bool {
         }),
         Operand::Path(ps) => ps.iter().all(|p| match p {
             Step::Case(t) => ty(t),
-            Step::Field(_) | Step::Index(_) | Step::Key(_) => true,
+            Step::Field(_) | Step::Index { .. } | Step::Key(_) => true,
         }),
         Operand::Types(c) => {
             let results = c.type_args.iter().chain(c.value);
@@ -81,6 +112,23 @@ fn walk_function(image: &Image, f: &Function) {
             assert!(l.reg(r).unwrap() <= l.words());
         }
     }
+    // The first registers are the parameters, and an owner is there.
+    let params = &f.signature().params;
+    assert!(params.len() <= f.regs().len());
+    for (p, r) in params.iter().zip(f.regs()) {
+        assert_eq!(r.ty, RegType::Value(p.ty));
+    }
+    for r in f.regs() {
+        if let Hold::Borrowed(Some(o)) = r.hold {
+            assert!(f.reg(o).is_some());
+        }
+    }
+    for (i, h) in f.handlers().iter().enumerate() {
+        assert!(h.outer.is_none_or(|o| o.index() < i));
+    }
+    for (i, c) in f.inlined().iter().enumerate() {
+        assert!(c.call.inlined.is_none_or(|o| o.index() < i));
+    }
     let mut sites = 0;
     for b in 0..f.blocks() {
         let mut last = None;
@@ -104,12 +152,16 @@ fn walk_function(image: &Image, f: &Function) {
     }
     assert_eq!(sites as usize, f.sites().len());
     let known = |rs: Vec<_>| assert!(rs.into_iter().all(|r| f.reg(r).is_some()));
+    let owned = |rs: Vec<_>| {
+        let owned = |r| f.reg(r).is_some_and(|r| r.hold == Hold::Owned);
+        assert!(rs.into_iter().all(owned));
+    };
     for (i, s) in f.sites().iter().enumerate() {
         assert!(image.file(s.pos.file).is_some());
         if let Some(call) = s.pos.inlined {
             assert!(image.function(f.inlined()[call.index()].func).is_some());
         }
-        known(f.owned().to_vec(i));
+        owned(f.owned().to_vec(i));
         if let Some(w) = s.wait {
             known(f.live().to_vec(w as usize));
         }
@@ -122,7 +174,7 @@ fn walk_function(image: &Image, f: &Function) {
             assert!(h.is_none_or(|h| h.index() < f.handlers().len()));
         }
     }
-    (0..f.handlers().len()).for_each(|h| known(f.kept().to_vec(h)));
+    (0..f.handlers().len()).for_each(|h| owned(f.kept().to_vec(h)));
 }
 
 /// Reads a damaged file. What is taken for an image has one form, so it is
@@ -177,8 +229,10 @@ fn a_file_that_ends_too_soon_is_refused() {
     }
 }
 
-/// Every byte with every other value. The work is split by the value, so
-/// that the parts are alike.
+/// Every byte with every other value. Without optimisation, where that takes
+/// about a minute, it is every byte with each of its bits turned, and one in
+/// four of the other values, not the same ones for bytes next to each other.
+/// The work is split by the value, so that the parts are alike.
 #[test]
 fn a_file_with_a_wrong_byte_is_refused_or_is_an_image() {
     let bytes = small::small().to_bytes();
@@ -186,6 +240,10 @@ fn a_file_with_a_wrong_byte_is_refused_or_is_an_image() {
         let mut taken = 0;
         let mut file = bytes.clone();
         for at in 0..bytes.len() {
+            let left_out = !change.is_power_of_two() && (at + usize::from(change)) % 4 != 0;
+            if cfg!(debug_assertions) && left_out {
+                continue;
+            }
             file[at] ^= change;
             let what = || format!("byte {at} changed by {change:#04x}");
             // As it is, the hash tells; or what stands before the hash.

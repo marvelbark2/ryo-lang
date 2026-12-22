@@ -1,0 +1,9 @@
+fn joined(words: [str]) -> str {
+  var line = ""
+  for w in words { line += w + "." }
+  line
+}
+
+test "each element once" {
+  expect_eq(joined(["c", "a", "c", "b"]), "c.a.c.b.")
+}

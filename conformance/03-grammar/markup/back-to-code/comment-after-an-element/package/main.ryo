@@ -1,0 +1,5 @@
+test "one line with both" {
+  let a = <p>http://a.example // b</p> // the end </p> is above
+  let b = <br/> // nor "here
+  expect_eq(render(<>{a}{b}</>), "<p>http://a.example // b</p><br>")
+}

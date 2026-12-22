@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the third equals sign.
+kind = "reject"
+title = "there is no comparison of three equals signs"
+rules = ["G-compare_op", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

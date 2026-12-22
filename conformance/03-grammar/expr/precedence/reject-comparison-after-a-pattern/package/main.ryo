@@ -1,0 +1,1 @@
+fn missing(n: int?, inside: bool) -> bool { n is null == inside }

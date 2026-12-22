@@ -1,0 +1,7 @@
+# The mistake is at 4:1: the end of the file.
+kind = "reject"
+title = "after the arrow stands the name of a handler"
+rules = ["G-route_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,18 @@
+fn note(n: int) {
+  if n > 2 { throw Conflict() }
+}
+
+fn walk(step: int) -> int {
+  var n = 1
+  defer {
+    note(n)
+    note(n + 1)
+  }
+  n += step
+  n
+}
+
+test "two statements at the end" {
+  expect_eq(walk(0), 1)
+  expect_throws(Conflict) { walk(1) }
+}

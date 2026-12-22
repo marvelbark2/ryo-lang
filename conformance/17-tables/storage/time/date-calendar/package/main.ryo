@@ -1,0 +1,18 @@
+table Leaf { day: date }
+
+fn kept(text: str) -> str {
+  let made = Leaf.insert({ day: date.parse(text) })
+  "{Leaf.get(made.id).day}"
+}
+
+test "leap days" {
+  for text in ["2000-02-29", "2024-02-29", "0004-02-29", "1900-02-28", "1900-03-01"] { expect_eq(kept(text), text) }
+}
+
+test "days that another calendar left out" {
+  for text in ["1582-10-04", "1582-10-05", "1582-10-14", "1582-10-15"] { expect_eq(kept(text), text) }
+}
+
+test "around the first days of two counts" {
+  for text in ["1969-12-31", "1970-01-01", "1999-12-31", "2000-01-01"] { expect_eq(kept(text), text) }
+}

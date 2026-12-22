@@ -1,0 +1,4 @@
+fn walk() -> int {
+  defer let n = 2
+  1
+}

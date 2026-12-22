@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a literal of four characters is refused for a column of three"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

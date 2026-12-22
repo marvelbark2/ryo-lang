@@ -1,0 +1,7 @@
+# The mistake is at 1:32: the parenthesis.
+kind = "reject"
+title = "a record type takes no refinement"
+rules = ["G-record_type", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,8 @@
+# After the last item there is no next int to step to. The loop ends there,
+# without an overflow and without starting again.
+kind = "accept"
+title = "a loop whose range ends at the greatest int ends after it"
+rules = ["R-7.7-T1-3"]
+
+[expect]
+tests = "pass"

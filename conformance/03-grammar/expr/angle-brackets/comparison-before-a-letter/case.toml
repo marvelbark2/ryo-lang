@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an angle bracket that touches a name after an operand is a comparison"
+rules = ["R-3.9-6", "G-compare"]
+
+[expect]
+tests = "pass"

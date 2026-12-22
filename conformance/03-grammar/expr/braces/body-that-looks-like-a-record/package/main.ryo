@@ -1,0 +1,7 @@
+fn same(n: int) -> int { n }
+fn nothing() {}
+
+test "a name in the braces of a function is its value" {
+  nothing()
+  expect_eq(same(4), 4)
+}

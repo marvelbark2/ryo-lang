@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a socket route may send the messages of a topic on"
+rules = ["G-route_decl", "R-3.3-4"]

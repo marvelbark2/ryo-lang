@@ -1,0 +1,8 @@
+table Slot {
+  index: int
+  unique: bool = false
+  policy: str = "none"
+  key: str
+  cascade: bool = true
+  via: str
+}

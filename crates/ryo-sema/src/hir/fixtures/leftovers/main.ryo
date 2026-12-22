@@ -1,0 +1,84 @@
+// What does not fit a sensible program: errors, and types at the edge.
+
+use nowhere.things
+use log.{ lost }
+
+type Chain<T> { item: T, next: Chain<T>? }
+
+type Tree = { name: str, below: [Tree] }
+
+enum Maybe<T> { some(value: T), none }
+
+type Edges {
+  small: int(..0)
+  big: decimal(1.5..)
+  soon: duration(..<5m)
+  word: str(2..<9)
+  few: [int](1..)
+  price: decimal(scale: 3)
+  gone: Missing
+  when: secret?
+  odd: map<decimal, bool>
+}
+
+table Thing {
+  name: str
+  inside: Thing?
+  holds: [Thing]
+}
+
+table Word { text: str key }
+
+fn keep(text: str) -> Word { Word.insert({ text }) }
+
+fn hold(name: str) -> Thing { Thing.insert({ name }) }
+
+fn front() -> str { "here" }
+
+get "/" with { public: true } => front
+
+get "/lost" with { public: true } => lost
+
+let broken = missing(1)
+
+fn guess(a: Missing, b: Chain<int>) -> int {
+  let c = a.size + unknown(b.item)
+  var d = b
+  d.nothing = 2
+  nope = 3
+  match a {
+    ?? => 1
+    _ => 2
+  }
+}
+
+fn same<T>(x: T) { x }
+
+fn twice() -> bool {
+  let one = same(1)
+  let word = same("a")
+  let all = Thing
+  let clean = [" a "].map(trim)
+  size_of(all) == one && clean.len() == word.len()
+}
+
+fn shape(word: str, loud: bool) -> str {
+  let change = if loud { trim } else { front_of }
+  change(word)
+}
+
+fn front_of(word: str) -> str { word }
+
+fn size_of<T>(q: query<T>) -> int { q.count() }
+
+fn unwrap(x: Maybe<Tree>, y: Tree) -> str? {
+  let { name: known } = y
+  match x {
+    .some(value) => value.name
+    .none => if known == "" { null } else { known }
+  }
+}
+
+fn as_long(xs: [int(1..9)](1..5)) -> [int](1..5) { xs }
+
+fn shorter(xs: [int(1..9)](1..5)) -> [int](1..3) { xs }

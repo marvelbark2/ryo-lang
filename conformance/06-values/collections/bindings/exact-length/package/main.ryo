@@ -1,0 +1,20 @@
+fn joined(words: [str]) -> str {
+  let [a, b] = words
+  "{b}{a}"
+}
+
+test "two elements" {
+  expect_eq(joined(["x", "y"]), "yx")
+}
+
+test "one element" {
+  expect_eq(joined(["x"]), "x")
+}
+
+test "three elements" {
+  expect_eq(joined(["x", "y", "z"]), "yx")
+}
+
+test "no elements" {
+  expect_eq(joined([]), "")
+}

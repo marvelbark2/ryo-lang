@@ -1,0 +1,10 @@
+test "from the third element on" {
+  var places: [int] = []
+  var elements: [str] = []
+  for i, w in ["a", "b", "c", "d"][2..3] {
+    places.push(i)
+    elements.push(w)
+  }
+  expect_eq(places, [0, 1])
+  expect_eq(elements, ["c", "d"])
+}

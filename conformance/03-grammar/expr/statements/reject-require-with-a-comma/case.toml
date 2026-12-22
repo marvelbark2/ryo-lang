@@ -1,0 +1,7 @@
+# The mistake is at 2:16: the comma.
+kind = "reject"
+title = "the message of a require stands after else and not after a comma"
+rules = ["G-require_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

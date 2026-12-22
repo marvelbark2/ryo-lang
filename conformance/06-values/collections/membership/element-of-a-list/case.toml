@@ -1,0 +1,7 @@
+# The test is for one equal element, wherever it stands.
+kind = "accept"
+title = "in finds an element at any place of a list and nothing in an empty one"
+rules = ["R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

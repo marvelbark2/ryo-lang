@@ -1,0 +1,10 @@
+table Stop { reached: time }
+
+type Day { day: date }
+
+test "just before and just after midnight" {
+  Stop.insert({ reached: time.parse("2026-02-28T23:59:59.999999Z") })
+  Stop.insert({ reached: time.parse("2026-03-01T00:00:00Z") })
+  let days = sql"select reached::date as day from stop order by reached".all(Day)
+  expect_eq(days.map(d => d.day), [make_date(2026, 2, 28), make_date(2026, 3, 1)])
+}

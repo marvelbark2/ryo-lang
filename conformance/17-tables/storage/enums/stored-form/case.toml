@@ -1,0 +1,11 @@
+kind = "script"
+title = "other programs find a plain enum as the name of its case"
+rules = ["R-17.8-5", "R-17.8-T1-5"]
+needs = ["database"]
+
+[[step]]
+call = "store"
+returns_nothing = true
+
+[[step]]
+expect_table = { table = "flight", rows = [{ phase = "waiting", former = { null = true } }, { phase = "gate_closed", former = "boarding" }] }

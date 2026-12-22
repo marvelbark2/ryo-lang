@@ -1,0 +1,2 @@
+type Prices =
+  map<str, decimal>

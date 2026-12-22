@@ -1,0 +1,8 @@
+fn Link(children: html) -> html { <u>{children}</u> }
+fn Input(label: str, children: html) -> html { <label>{label}{children}</label> }
+fn Br(children: html) -> html { <><hr>{children}</> }
+
+test "the capital makes the difference" {
+  let shown = <Input label="Name"><input name="n"><Link>help</Link><Br>end</Br></Input>
+  expect_eq(render(shown), '<label>Name<input name="n"><u>help</u><hr>end</label>')
+}

@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the string.
+kind = "reject"
+title = "no address stands after the name of a client"
+rules = ["G-client_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

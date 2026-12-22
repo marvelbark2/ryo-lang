@@ -23,6 +23,10 @@
 //! what outlives the frame: a borrowed parameter, which the caller keeps, a
 //! frozen constant, or a top-level `let`.
 //!
+//! An update that fails is none: it leaves the owner's object as it was
+//! ([`super::inst`]). So an owner may be updated while only the way of that
+//! failure still reads what was borrowed from it.
+//!
 //! ## Alternatives rejected
 //!
 //! - **An owner found by data flow**, a set of them at a join: the verifier,

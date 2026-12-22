@@ -1,0 +1,1 @@
+get "/birds/{ring}" (ring) with { public: true } { 1 }

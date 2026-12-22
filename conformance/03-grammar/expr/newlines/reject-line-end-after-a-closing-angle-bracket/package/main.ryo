@@ -1,0 +1,5 @@
+fn counts() -> int {
+  let m: map<str, int>
+    = ["a": 1]
+  m.len()
+}

@@ -1,0 +1,2 @@
+type Shape { name: str }
+table Plant = Shape

@@ -1,0 +1,13 @@
+test "three hundred steps" {
+  var xs: [int] = []
+  for i in 0..<300 { xs.push(i) }
+  var steps = 0
+  for x in xs {
+    expect_eq(x, steps)
+    xs.push(-x)
+    steps += 1
+  }
+  expect_eq(steps, 300)
+  expect_eq(xs.len(), 600)
+  expect_eq(xs[599], -299)
+}

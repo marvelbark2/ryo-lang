@@ -1,0 +1,6 @@
+type Point { x: int, y: int }
+
+fn across(p: Point) -> int {
+  let q = p. { x }
+  q.x
+}

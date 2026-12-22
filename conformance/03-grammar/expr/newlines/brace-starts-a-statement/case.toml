@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a brace at the start of a line joins nothing, and the block stands alone"
+rules = ["R-2.9-4", "R-3.9-8", "R-3.9-1d"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a column may have a default after its type"
+rules = ["G-column"]
+needs = ["database"]

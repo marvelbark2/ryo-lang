@@ -1,0 +1,6 @@
+test "a sum over two lines" {
+  let a = 4
+  let line = "sum {a
+    + 2}."
+  expect_eq(line, "sum 6.")
+}

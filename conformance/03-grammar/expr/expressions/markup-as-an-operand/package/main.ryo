@@ -1,0 +1,5 @@
+fn pair(a: html, b: html) -> html { <>{a}{b}</> }
+
+test "elements as arguments" {
+  expect_eq(render(pair(<b>1</b>, <br/>)), "<b>1</b><br>")
+}

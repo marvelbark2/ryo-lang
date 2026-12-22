@@ -1,0 +1,8 @@
+# As a key an int is written as text, so its size does not matter to JSON.
+kind = "accept"
+title = "a map with ints as its keys comes back in the order of the numbers"
+rules = ["R-17.8-T1-12", "R-24.3-T1-11", "R-5.3-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

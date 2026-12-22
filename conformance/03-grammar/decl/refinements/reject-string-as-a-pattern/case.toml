@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the string.
+kind = "reject"
+title = "the pattern of a refinement is a regular expression"
+rules = ["G-refine_arg", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

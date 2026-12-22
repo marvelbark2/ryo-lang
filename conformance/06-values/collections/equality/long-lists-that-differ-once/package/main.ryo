@@ -1,0 +1,20 @@
+fn counted(n: int) -> [int] {
+  var xs: [int] = []
+  for i in 0..<n { xs.push(i) }
+  xs
+}
+
+fn changed(i: int) -> [int] {
+  var xs = counted(1000)
+  xs[i] = -1
+  xs
+}
+
+test "one element" {
+  for i in [0, 1, 499, 998, 999] { expect(changed(i) != counted(1000)) }
+}
+
+test "the length" {
+  expect(counted(999) != counted(1000))
+  expect(counted(1000) == counted(1000))
+}

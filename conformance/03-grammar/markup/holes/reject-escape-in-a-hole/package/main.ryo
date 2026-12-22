@@ -1,0 +1,1 @@
+fn Offer(rate: int) -> html { <b>{"{rate}\% off"}</b> }

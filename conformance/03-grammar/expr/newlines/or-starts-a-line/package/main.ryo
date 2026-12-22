@@ -1,0 +1,8 @@
+fn outside(n: int) -> bool {
+  n < 1
+    || n > 5
+}
+
+test "two conditions on two lines" {
+  expect_eq([outside(0), outside(3), outside(9)], [true, false, true])
+}

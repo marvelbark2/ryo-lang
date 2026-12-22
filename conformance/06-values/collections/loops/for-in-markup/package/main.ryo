@@ -1,0 +1,18 @@
+fn stock() -> map<str, int> {
+  var m = ["tea": 3]
+  m["ant"] = 1
+  m["bee"] = 2
+  m
+}
+
+pub fn from_a_map() -> html {
+  <ul>{for name, n in stock() { <li>{name}={n}</li> }}</ul>
+}
+
+pub fn from_a_list() -> html {
+  <ol>{for i, name in ["tea", "ant"] { <li>{i}={name}</li> }}</ol>
+}
+
+pub fn from_nothing() -> html {
+  <ol>{for name in stock().keys().skip(3) { <li>{name}</li> }}</ol>
+}

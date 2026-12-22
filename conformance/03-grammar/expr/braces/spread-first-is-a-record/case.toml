@@ -1,0 +1,6 @@
+kind = "accept"
+title = "three dots after the brace begin a record"
+rules = ["R-3.9-1f", "G-rec_entry"]
+
+[expect]
+tests = "pass"

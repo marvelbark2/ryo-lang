@@ -1,0 +1,6 @@
+test "from three to five" {
+  let n = 4
+  var seen: [int] = []
+  for i in n - 1..n + 1 { seen.push(i) }
+  expect_eq(seen, [3, 4, 5])
+}

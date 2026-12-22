@@ -1,0 +1,14 @@
+fn between(x: int, a: int, b: int) -> bool { x in a..b }
+
+fn below(x: int, a: int, b: int) -> bool { x in a..<b }
+
+test "an end left out that is the lower one" {
+  expect(!below(3, 3, 3))
+}
+
+test "ends the wrong way round" {
+  expect(!between(5, 5, 1))
+  expect(!between(3, 5, 1))
+  expect(!between(1, 5, 1))
+  expect(!below(3, 5, 1))
+}

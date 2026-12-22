@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the bar.
+kind = "reject"
+title = "a bar does not separate cases"
+rules = ["G-enum_decl", "G-isep", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

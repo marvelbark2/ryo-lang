@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the entries of a projection end with a comma or a line"
+rules = ["G-projection", "G-proj_entry"]
+
+[expect]
+tests = "pass"

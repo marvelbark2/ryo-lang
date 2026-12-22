@@ -1,0 +1,7 @@
+fn size(n: int) -> str {
+  if n < 1 { "none" } else if n < 3 { "few" } else if n < 6 { "some" } else { "many" }
+}
+
+test "four branches" {
+  expect_eq([size(0), size(2), size(5), size(9)], ["none", "few", "some", "many"])
+}

@@ -1,0 +1,21 @@
+fn cut_down() -> map<int, int> {
+  var m: map<int, int> = [:]
+  for i in 0..<200 { m[i] = i }
+  for i in 3..<200 { m = m.without(i) }
+  m
+}
+
+fn cleared() -> map<int, int> {
+  var m = cut_down()
+  m.clear()
+  m
+}
+
+test "three entries" {
+  expect(cut_down() == [0: 0, 1: 1, 2: 2])
+}
+
+test "none" {
+  let none: map<int, int> = [:]
+  expect(cleared() == none)
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "ids inside a list and as the keys of a map still name their rows"
+rules = ["R-17.8-T1-12", "R-17.2-1", "R-24.3-T1-7", "R-24.3-T1-11"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "instants, days and durations inside a list keep the ends of their ranges"
+rules = ["R-17.8-T1-12", "R-24.3-T1-7", "R-6.8-1", "R-6.8-2", "R-6.8-3"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

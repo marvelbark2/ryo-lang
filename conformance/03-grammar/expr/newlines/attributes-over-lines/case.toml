@@ -1,0 +1,6 @@
+kind = "accept"
+title = "line ends inside a start tag separate attributes"
+rules = ["R-2.9-1", "R-2.10-2", "G-markup"]
+
+[expect]
+tests = "pass"

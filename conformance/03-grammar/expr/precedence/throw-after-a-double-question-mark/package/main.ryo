@@ -1,0 +1,6 @@
+fn sure(n: int?) -> int { n ?? throw NotFound("number") }
+
+test "a value or an error" {
+  expect_eq(sure(4), 4)
+  expect_throws(NotFound) { sure(null) }
+}

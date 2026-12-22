@@ -24,6 +24,13 @@ keep the ids (and so the seeds) they have in the whole suite. A part named
 with `--only`, or a `--root` inside `conformance/` (read as a part), must
 exist: a misspelt part is an error (status 1), not a run of no case.
 
+The parser alone is run over the cases of `02-lexical` and `03-grammar`, and
+its rules are compared with theirs, by
+
+```text
+cargo test -p ryo-syntax --test conformance
+```
+
 Executing the cases needs the driver adapter (T-TL-01), which uses the
 driver-side mode selection of T-TL-03. Suites run through this command, the
 `ryo-conform` crate's own, rather than through `ryo test`: the `ryo` command

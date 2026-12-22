@@ -1,0 +1,6 @@
+table Aviary { name: str, birds: [Bird] }
+table Bird { aviary: Aviary cascade, name: str }
+
+get "/aviaries/{aviary}/birds/{bird}" (aviary: Aviary, bird: Bird in aviary.birds) with { public: true } {
+  bird.{ name }
+}

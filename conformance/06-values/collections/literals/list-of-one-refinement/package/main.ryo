@@ -1,0 +1,15 @@
+type Small = int(0..9)
+
+fn grown(a: Small, b: Small, n: int) -> [int] {
+  var xs = [a, b]
+  xs.push(n)
+  xs
+}
+
+test "a number inside the range" {
+  expect_eq(grown(3, 4, 9), [3, 4, 9])
+}
+
+test "a number outside the range" {
+  expect(grown(3, 4, 10).is_empty(), "not reached: the push faults")
+}

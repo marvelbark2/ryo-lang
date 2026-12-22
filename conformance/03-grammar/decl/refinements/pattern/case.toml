@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a regular expression may refine a string"
+rules = ["G-refine_arg"]

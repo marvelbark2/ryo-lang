@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a bar separates patterns of which one has to match"
+rules = ["G-pattern"]
+
+[expect]
+tests = "pass"

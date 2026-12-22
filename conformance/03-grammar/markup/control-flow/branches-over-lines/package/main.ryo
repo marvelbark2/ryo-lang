@@ -1,0 +1,19 @@
+fn Stock(left: int) -> html {
+  <p>
+    {if left == 0 {
+      <b>Sold out</b>
+    }
+    else if left < 5 {
+      <i>Only {left} left</i>
+    }
+    else {
+      <span>In stock</span>
+    }}
+  </p>
+}
+
+test "three branches" {
+  expect_eq(render(<Stock left={0} />), "<p><b>Sold out</b></p>")
+  expect_eq(render(<Stock left={3} />), "<p><i>Only 3 left</i></p>")
+  expect_eq(render(<Stock left={9} />), "<p><span>In stock</span></p>")
+}

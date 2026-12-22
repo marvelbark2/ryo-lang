@@ -1,0 +1,7 @@
+# The mistake is at 2:15: the word ws.
+kind = "reject"
+title = "a function of a client opens no socket"
+rules = ["G-client_fn", "G-http_verb", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

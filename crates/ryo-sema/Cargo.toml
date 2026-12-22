@@ -14,3 +14,15 @@ workspace = true
 ryo-base = { workspace = true }
 ryo-syntax = { workspace = true }
 ryo-sig = { workspace = true }
+ryo-plan = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+# Whether interning a type again and comparing two costs the same in a small
+# table and in a large one.
+[[bench]]
+name = "types"
+harness = false

@@ -1,0 +1,15 @@
+table Label { body: str }
+
+fn kept(body: str) -> str {
+  let made = Label.insert({ body: body })
+  Label.get(made.id).body
+}
+
+test "from U+0001 to U+001F" {
+  let low = "\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{9}\u{a}\u{b}\u{c}\u{d}\u{e}\u{f}"
+  let high = "\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f}"
+  expect_eq(kept(low + high), low + high)
+  expect_eq(kept(low + high).len(), 31)
+}
+
+test "from U+007F to U+0081" { expect_eq(kept("\u{7f}\u{80}\u{81}"), "\u{7f}\u{80}\u{81}") }

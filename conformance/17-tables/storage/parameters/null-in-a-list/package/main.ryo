@@ -1,0 +1,12 @@
+table Slip { number: int key, note: str? }
+
+fn among(notes: [str?]) -> [int] { Slip.where(s => s.note in notes).all().map(s => s.number) }
+
+test "with null and without" {
+  Slip.insert({ number: 1, note: "a" })
+  Slip.insert({ number: 2 })
+  Slip.insert({ number: 3, note: "" })
+  expect_eq(among([null, "a"]), [1, 2])
+  expect_eq(among(["a", ""]), [1, 3])
+  expect_eq(among([null]), [2])
+}

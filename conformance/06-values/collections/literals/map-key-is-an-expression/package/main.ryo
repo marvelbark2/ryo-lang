@@ -1,0 +1,11 @@
+fn priced(name: str, price: int) -> map<str, int> {
+  [name: price, "big " + name: price * 2]
+}
+
+test "the value of the name is the key" {
+  let m = priced("tea", 3)
+  expect_eq(m["tea"], 3)
+  expect_eq(m["big tea"], 6)
+  expect_eq(m["name"], null)
+  expect_eq(m.len(), 2)
+}

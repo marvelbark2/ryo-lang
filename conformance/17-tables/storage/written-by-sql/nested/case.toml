@@ -1,0 +1,7 @@
+kind = "accept"
+title = "JSON that another program wrote is read by the names of its members"
+rules = ["R-17.8-P1", "R-17.8-T1-12", "R-24.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,52 @@
+enum Phase { waiting, left }
+
+enum Route { letter, parcel(weight: decimal) }
+
+type Size { width: int }
+
+table Crate { label: str }
+
+table Slip {
+  number: int key
+  flag: bool?
+  size: int?
+  amount: decimal?
+  price: decimal(scale: 2)?
+  share: float?
+  label: str?
+  token: secret?
+  data: bytes?
+  seen: time?
+  day: date?
+  wait: duration?
+  phase: Phase?
+  route: Route?
+  extra: json?
+  area: Size?
+  words: [str]?
+  counts: map<str, int>?
+  crate: Crate?
+}
+
+test "all of them at once" {
+  Slip.insert({ number: 1 })
+  let slip = Slip.get(Slip.id(1))
+  expect(slip.flag == null, "bool")
+  expect(slip.size == null, "int")
+  expect(slip.amount == null, "decimal")
+  expect(slip.price == null, "decimal with a scale")
+  expect(slip.share == null, "float")
+  expect(slip.label == null, "str")
+  expect(slip.token == null, "secret")
+  expect(slip.data == null, "bytes")
+  expect(slip.seen == null, "time")
+  expect(slip.day == null, "date")
+  expect(slip.wait == null, "duration")
+  expect(slip.phase == null, "plain enum")
+  expect(slip.route == null, "enum with payloads")
+  expect(slip.extra == null, "json")
+  expect(slip.area == null, "record")
+  expect(slip.words == null, "list")
+  expect(slip.counts == null, "map")
+  expect(slip.crate == null, "relation")
+}

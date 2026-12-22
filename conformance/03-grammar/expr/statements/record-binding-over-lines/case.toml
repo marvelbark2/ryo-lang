@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a binding in braces may stand on several lines with a comma after each name"
+rules = ["G-binding", "R-2.9-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,11 @@
+table Slip { number: int key, note: str?, words: [str]? }
+
+test "there and back" {
+  let first = Slip.insert({ number: 1, note: "a", words: ["a"] })
+  let second = first.update({ note: null, words: null })
+  expect(second.note == null && second.words == null)
+  expect(Slip.get(Slip.id(1)) == second)
+  let third = second.update({ note: "", words: [] })
+  expect(third.note != null && third.words != null)
+  expect(Slip.get(Slip.id(1)) == third)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a dot and after a question mark with a dot every reserved word is a field"
+rules = ["G-member", "R-2.5-1"]
+
+[expect]
+tests = "pass"

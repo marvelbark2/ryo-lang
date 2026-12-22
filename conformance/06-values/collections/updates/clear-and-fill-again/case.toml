@@ -1,0 +1,8 @@
+# What was in the list or the map before must not come back, neither under
+# its old index nor under its old key.
+kind = "accept"
+title = "a list and a map that were cleared can be filled again"
+rules = ["R-6.2-3", "R-26.2-P3"]
+
+[expect]
+tests = "pass"

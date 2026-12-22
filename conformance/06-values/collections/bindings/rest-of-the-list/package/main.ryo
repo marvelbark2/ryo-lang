@@ -1,0 +1,16 @@
+fn after_two(xs: [int]) -> [int] {
+  let [a, b, ...others] = xs
+  others + [a + b]
+}
+
+test "three left" {
+  expect_eq(after_two([1, 2, 3, 4, 5]), [3, 4, 5, 3])
+}
+
+test "none left" {
+  expect_eq(after_two([1, 2]), [3])
+}
+
+test "one element for two names" {
+  expect_eq(after_two([1]).len(), 1)
+}

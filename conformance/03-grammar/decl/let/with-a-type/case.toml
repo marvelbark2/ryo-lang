@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a let may state its type"
+rules = ["G-let_decl"]

@@ -1,0 +1,1 @@
+table Card { title: str, body: html }

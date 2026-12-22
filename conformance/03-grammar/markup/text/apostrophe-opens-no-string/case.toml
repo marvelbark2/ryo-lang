@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a quote in text has no partner in the code after the element"
+rules = ["R-2.10-T1-8", "R-2.10-P3"]
+
+[expect]
+tests = "pass"

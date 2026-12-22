@@ -27,6 +27,12 @@ pub(super) const INITIAL_BUFFER: usize = 8 * 1024;
 /// with no buffer allocated (an idle connection holds no read buffer).
 const IDLE_READ: usize = 1024;
 
+/// The read buffer an upgraded connection keeps while nothing arrives, and
+/// what it reads at once until that is too little. Most messages fit, so
+/// that a small one costs no buffer of its own, and an idle connection does
+/// not hold what a large one needed.
+const UPGRADED_BUFFER: usize = 4 * 1024;
+
 /// Who is reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Party {
@@ -66,6 +72,12 @@ pub(super) struct Wire<IO> {
     /// head's limits, `head_bytes` and `headers`).
     pub(super) trailer_bytes: usize,
     pub(super) trailer_fields: u32,
+    /// Whether the connection is upgraded: from then on its reads are sized
+    /// by what arrives ([`Wire::poll_read_upgraded`]).
+    upgraded: bool,
+    /// Whether an upgraded connection reads as much as it is asked to, and
+    /// `rbuf` may be larger than [`UPGRADED_BUFFER`].
+    large: bool,
     wakers: [Option<Waker>; 2],
     /// Whether each party waits for the buffer to be consumed (it holds as
     /// much as that party reads ahead).
@@ -97,6 +109,8 @@ impl<IO> Wire<IO> {
             interim: Interim::Off,
             trailer_bytes: 0,
             trailer_fields: 0,
+            upgraded: false,
+            large: false,
             wakers: [None, None],
             blocked: [false, false],
             to_wake: SmallVec::new(),
@@ -177,6 +191,25 @@ impl<IO> Wire<IO> {
             self.rbuf = BytesMut::new();
         }
     }
+
+    /// The connection is upgraded: what is read from now on is its stream's.
+    pub(super) fn upgrade(&mut self) {
+        self.upgraded = true;
+        // What the client sent after its handshake lies in the buffer of the
+        // head, however large that is.
+        self.large = true;
+        self.shrink();
+    }
+
+    /// Lets the read buffer of an upgraded connection go when it is empty
+    /// and large. (Its capacity does not tell: a buffer whose room is all
+    /// used up still holds its memory.)
+    fn shrink(&mut self) {
+        if self.large && self.rbuf.is_empty() {
+            self.rbuf = BytesMut::new();
+            self.large = false;
+        }
+    }
 }
 
 impl<IO: AsyncRead + Unpin> Wire<IO> {
@@ -202,8 +235,10 @@ impl<IO: AsyncRead + Unpin> Wire<IO> {
             self.blocked[party as usize] = true;
             return Poll::Pending;
         }
-        let r = if self.rbuf.capacity() == 0 {
-            self.poll_read_idle(cx)
+        let r = if self.upgraded {
+            self.poll_read_upgraded(cx, want.max(1))
+        } else if self.rbuf.capacity() == 0 {
+            self.poll_read_idle(cx, INITIAL_BUFFER)
         } else {
             poll_read_buf(&mut self.io, cx, &mut self.rbuf, want.max(1))
         };
@@ -225,15 +260,46 @@ impl<IO: AsyncRead + Unpin> Wire<IO> {
         }
     }
 
+    /// A read of an upgraded connection. It finds room for
+    /// [`UPGRADED_BUFFER`] bytes, and for the `want` it was asked for after
+    /// a read that filled its room; once nothing more is there and all of it
+    /// was taken, the large buffer goes.
+    fn poll_read_upgraded(&mut self, cx: &mut Context<'_>, want: usize) -> Poll<io::Result<usize>> {
+        let want = if self.large {
+            want
+        } else {
+            want.min(UPGRADED_BUFFER)
+        };
+        let (r, room) = if self.rbuf.capacity() == 0 && !self.large {
+            (self.poll_read_idle(cx, UPGRADED_BUFFER), IDLE_READ)
+        } else {
+            if self.rbuf.is_empty() {
+                // The same memory again, if the last chunk was let go of.
+                self.rbuf.reserve(want);
+            } else if self.rbuf.capacity() - self.rbuf.len() < want.min(1024) {
+                self.rbuf.reserve(want);
+                self.large = true;
+            }
+            let room = want.min(self.rbuf.capacity() - self.rbuf.len());
+            (poll_read_buf(&mut self.io, cx, &mut self.rbuf, want), room)
+        };
+        match &r {
+            Poll::Ready(Ok(n)) if *n == room => self.large = true,
+            Poll::Pending => self.shrink(),
+            _ => {}
+        }
+        r
+    }
+
     /// The first read of a request on a connection that holds no buffer:
-    /// into the stack, then into a buffer allocated now.
-    fn poll_read_idle(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<usize>> {
+    /// into the stack, then into a buffer of `capacity` allocated now.
+    fn poll_read_idle(&mut self, cx: &mut Context<'_>, capacity: usize) -> Poll<io::Result<usize>> {
         let mut stack = [0u8; IDLE_READ];
         let mut read = ReadBuf::new(&mut stack);
         ready!(Pin::new(&mut self.io).poll_read(cx, &mut read))?;
         let n = read.filled().len();
         if n > 0 {
-            self.rbuf = BytesMut::with_capacity(INITIAL_BUFFER);
+            self.rbuf = BytesMut::with_capacity(capacity);
             self.rbuf.extend_from_slice(read.filled());
         }
         Poll::Ready(Ok(n))

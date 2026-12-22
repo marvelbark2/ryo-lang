@@ -1,0 +1,8 @@
+fn last_line() -> html {
+  let word = "go"
+  <b>{word}</b>
+}
+
+test "the last line is an element and no comparison" {
+  expect_eq(render(last_line()), "<b>go</b>")
+}

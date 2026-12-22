@@ -1,0 +1,4 @@
+test "one parameter without parentheses" {
+  let f: (int) -> int = n => n * 2 + 1
+  expect_eq(f(4), 9)
+}

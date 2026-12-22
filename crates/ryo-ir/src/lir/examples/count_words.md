@@ -23,7 +23,7 @@ through a path, and a variable with a refined type.
 type Tally { words: map<str, int>, total: int }
 
 fn count_words(weights: map<str, int>, rounds: int) -> Tally {
-  var tally: Tally = { words: {}, total: 0 }
+  var tally: Tally = { words: [:], total: 0 }
   var total: int(0..50) = 0
   for round in 1..rounds {
     for word, weight in weights {

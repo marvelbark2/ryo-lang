@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an assignment takes a handler, a sum or a lambda on its right"
+rules = ["R-3.9-7", "G-assign_stmt"]
+
+[expect]
+tests = "pass"

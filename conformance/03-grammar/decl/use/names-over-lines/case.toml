@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the names of a use may stand on lines of their own when each has its comma"
+rules = ["G-use_decl", "R-2.9-2"]

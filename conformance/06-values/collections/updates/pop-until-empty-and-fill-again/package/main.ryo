@@ -1,0 +1,24 @@
+type Walk { popped: [int], more: int?, left: [int] }
+
+fn emptied(n: int) -> Walk {
+  var xs: [int] = []
+  for i in 0..<n { xs.push(i) }
+  var popped: [int] = []
+  while !xs.is_empty() { popped.push(xs.pop() ?? -1) }
+  let more = xs.pop()
+  xs.push(5)
+  xs.push(6)
+  Walk(popped: popped, more: more, left: xs)
+}
+
+test "three elements" {
+  expect_eq(emptied(3), Walk(popped: [2, 1, 0], more: null, left: [5, 6]))
+}
+
+test "a hundred elements" {
+  let walk = emptied(100)
+  expect_eq(walk.popped.len(), 100)
+  expect_eq(walk.popped[0], 99)
+  expect_eq(walk.popped[99], 0)
+  expect_eq(walk.left, [5, 6])
+}

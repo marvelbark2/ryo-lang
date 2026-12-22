@@ -1,0 +1,4 @@
+test "a field of a record as the condition" {
+  let n = if ({ ready: false }).ready { 1 } else { 2 }
+  expect_eq(n, 2)
+}

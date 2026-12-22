@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the number.
+kind = "reject"
+title = "a number is no type"
+rules = ["G-type_atom", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

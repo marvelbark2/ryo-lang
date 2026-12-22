@@ -1,0 +1,8 @@
+# The default stands for a missing key only: a value that is null is a
+# value.
+kind = "accept"
+title = "get gives its default for a key that is not there and null for one that holds null"
+rules = ["R-26.2-T2-3", "R-5.2-2"]
+
+[expect]
+tests = "pass"

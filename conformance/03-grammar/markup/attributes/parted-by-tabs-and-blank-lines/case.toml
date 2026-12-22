@@ -1,0 +1,6 @@
+kind = "accept"
+title = "tabs, line ends and a blank line part the attributes of a component and of a void element"
+rules = ["R-2.10-2", "G-attribute", "R-2.1-4", "R-2.9-1"]
+
+[expect]
+tests = "pass"

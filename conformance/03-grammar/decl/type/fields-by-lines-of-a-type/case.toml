@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a line end separates the fields of a type"
+rules = ["G-type_decl", "G-record_body", "G-isep"]

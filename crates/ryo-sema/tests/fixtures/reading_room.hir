@@ -1,0 +1,3889 @@
+package reading_room edition 1
+module `` model.ryo pages.ryo visitors.ryo
+module `catalogue` prices.ryo
+module `desk` lending.ryo
+entry [bytes]secret (text: str) -> secret native
+entry [coll]filter <T>(xs: [[coll]filter.T], f: ([coll]filter.T) -> bool) -> [[coll]filter.T] native
+entry [coll]first <T>(xs: [[coll]first.T]) -> [coll]first.T? native
+entry [coll]is_empty <T>(xs: [[coll]is_empty.T]) -> bool native
+entry [coll]sorted_by <T, K: ordered>(xs: [[coll]sorted_by.T], f: ([coll]sorted_by.T) -> [coll]sorted_by.K, dir: Sort = default) -> [[coll]sorted_by.T] native
+entry [context]with_context <T>(context: ...context, body: () -> [context]with_context.T) -> [context]with_context.T native
+entry [events]emit <T: encodable>(e: [events]emit.T) -> inferred void native
+entry [forms]Field <T>(form: Form<[forms]Field.T>, name: str, label: str, type: str = default, attributes: [{ name: str, value: str? }] = default) -> html native
+entry [forms]Form.empty <T: record>(t: type argument 0) -> Form<[forms]Form.empty.T> native
+entry [held]after_commit (body: () -> void) -> inferred void native
+entry [held]after_response (body: () -> void) -> inferred void native
+entry [identity]Password.hash (s: secret) -> Password native
+entry [identity]current <U>(sessions: Sessions<[identity]current.U>) -> [identity]current.U? native
+entry [identity]login <U>(sessions: Sessions<[identity]login.U>, user: [identity]login.U) -> inferred void native
+entry [identity]logout <U>(sessions: Sessions<[identity]logout.U>) -> inferred void native
+entry [identity]verify (p: Password, s: secret) -> bool native
+entry [jobs_app]enqueue (j: job, job: ...job) -> inferred void native
+entry [jobs_app]enqueue_in (j: job, delay: duration, job: ...job) -> inferred void native
+entry [json]to_json <T: encodable>(x: [json]to_json.T) -> json native
+entry [markup_json]Json <T: encodable>(id: str, value: [markup_json]Json.T) -> html native
+entry [num]min <T: number>(a: [num]min.T, b: [num]min.T) -> [num]min.T native
+entry [once]once (key: str, ttl: duration = default, body: () -> void) -> bool native
+entry [sudo]sudo <T>(body: () -> [sudo]sudo.T) -> [sudo]sudo.T native
+entry [test]expect (cond: bool, message: str = default) -> inferred void native
+entry [test]expect_eq <T: data>(actual: [test]expect_eq.T, expected: [test]expect_eq.T) -> inferred void native
+entry [test]expect_throws <E: error>(e: type argument 0, body: () -> void) -> [test]expect_throws.E native
+entry [test]freeze_time (t: time) -> inferred void native
+entry [test_response]status (r: TestResponse) -> int native
+entry [text]contains (s: str, t: str) -> bool native
+entry [text]lower (s: str) -> str native
+entry [text]trim (s: str) -> str native
+entry [time]add_days (d: date, n: int) -> date native
+entry [time]at (d: date, hour: int = default, minute: int = default, second: int = default, zone: str = default) -> time native
+entry [time]days_until (a: date, b: date) -> int native
+entry [time]make_date (year: int, month: int, day: int) -> date native
+entry [time]now () -> time native
+entry [time]seconds (x: duration) -> decimal native
+entry [time]today (zone: str = default) -> date native
+entry [turns_app]atom <T: data>(initial: [turns_app]atom.T) -> Atom<[turns_app]atom.T> native
+entry [turns_app]update <T>(a: Atom<[turns_app]update.T>, f: ([turns_app]update.T) -> [turns_app]update.T) -> [turns_app]update.T native
+entry [web_limits]rate (n: int, per: duration, key: (() -> str)? = default) -> Rate native
+entry [web_request]method (r: Request) -> str native
+entry [web_request]path (r: Request) -> str native
+entry [web_response]created <T>(value: [web_response]created.T, location: Path? = default) -> Response native
+entry [web_response]invalid (message: str, field: str = default) -> Invalid native
+entry [web_response]no_content () -> Response native
+entry [web_response]redirect (to: Path, status: int = default) -> Response native
+entry [web_response]text (body: str, status: int = default) -> Response native
+entry [web_response]with_header (r: Response, name: str, value: str) -> Response native
+entry std.auth.sessions <U: table>(u: type argument 0, ttl: duration = default, single: bool = default, cookie: str = default) -> Sessions<std.auth.sessions.U> native
+entry std.cache.public (max_age: duration, stale: duration = default) -> CachePolicy native
+entry std.cookies.set (name: str, value: str, max_age: duration? = default, path: str = default, http_only: bool = default, secure: bool = default, same_site: SameSite = default) -> inferred void native
+entry std.jobs.run_all () -> inferred void native
+entry std.jobs.waiting (job: job) -> int native
+entry std.log.info <T: encodable>(message: str, data: std.log.info.T? = default) -> inferred void native
+entry std.mail.queue (to: str, subject: str, body: one of html, str, cc: [str] = default, bcc: [str] = default, reply_to: str? = default) -> inferred void prelude std.mail.queue
+entry std.request.get <U: table>(path: Path, headers: map<str, str> = default, as: std.request.get.U? = default) -> TestResponse native
+def Error Opaque
+opaque Data encodable { status: int, name: str, message: str }
+part Field(None) status written int
+part Field(None) name written str
+part Field(None) message written str
+def Fault Opaque
+opaque Handle { name: str, message: str }
+part Field(None) name written str
+part Field(None) message written str
+def FieldError Type
+record { field: str, code: str, message: str }
+part Field(None) field written str
+part Field(None) code written str
+part Field(None) message written str
+def BadRequest Error
+error 400 { message: str = BadRequest.message }
+part Field(None) message written str
+part Status
+def Unauthorized Error
+error 401 { login: Path? = Unauthorized.login }
+part Field(None) login written Path?
+part Status
+def Forbidden Error
+error 403 { message: str = Forbidden.message }
+part Field(None) message written str
+part Status
+def NotFound Error
+error 404 { what: str = NotFound.what }
+part Field(None) what written str
+part Status
+def Conflict Error
+error 409 { field: str? = Conflict.field, message: str = Conflict.message }
+part Field(None) field written str?
+part Field(None) message written str
+part Status
+def UnsupportedMediaType Error
+error 415 { media: str = UnsupportedMediaType.media }
+part Field(None) media written str
+part Status
+def Invalid Error
+error 422 { errors: [FieldError] }
+part Field(None) errors written [FieldError]
+part Status
+def Upstream Error
+error 502 { service: str, upstream_status: int? = Upstream.upstream_status, message: str = Upstream.message }
+part Field(None) service written str
+part Field(None) upstream_status written int?
+part Field(None) message written str
+part Status
+def Unavailable Error
+error 503 { retry_after: duration? = Unavailable.retry_after }
+part Field(None) retry_after written duration?
+part Status
+def Overflow Error
+error 503 { what: str = Overflow.what }
+part Field(None) what written str
+part Status
+def Timeout Error
+error 504 { what: str = Timeout.what }
+part Field(None) what written str
+part Status
+def SameSite Enum
+case strict {}
+case lax {}
+case none {}
+part Case strict
+part Case lax
+part Case none
+def Page Type<T>
+record { items: [Page.T], next: str? }
+part TypeParam T
+part Field(None) items written [Page.T]
+part Field(None) next written str?
+def Sort Enum
+case asc {}
+case desc {}
+part Case asc
+part Case desc
+def Isolation Enum
+case serializable {}
+case repeatable_read {}
+case read_committed {}
+part Case serializable
+part Case repeatable_read
+part Case read_committed
+def Engine Enum
+case postgres {}
+part Case postgres
+def ShResult Type
+record { status: int, out: bytes, err: bytes }
+part Field(None) status written int
+part Field(None) out written bytes
+part Field(None) err written bytes
+def Path Opaque
+opaque Data encodable
+def Auth Opaque
+opaque Handle
+def Url Opaque
+opaque Data encodable
+def Cron Opaque
+opaque Handle
+def Form Opaque<T>
+opaque Data encodable
+part TypeParam T
+def Password Opaque
+opaque Data
+def Sessions Opaque<U>
+opaque Handle
+part TypeParam U
+def Rate Opaque
+opaque Handle
+def Request Opaque
+opaque Handle
+def Cors Opaque
+opaque Handle
+def Response Opaque
+opaque Handle
+def CachePolicy Opaque
+opaque Handle
+def LinkToken Opaque
+opaque Handle
+def Sh Opaque
+opaque Handle
+def Socket Opaque<In, Out>
+opaque Handle
+part TypeParam In
+part TypeParam Out
+def Sql Opaque
+opaque Handle
+def Database Opaque
+opaque Handle
+def Topic Opaque<T, K>
+opaque Handle
+part TypeParam T
+part TypeParam K
+def Broadcast Opaque<T>
+opaque Handle
+part TypeParam T
+def Upload Opaque
+opaque Handle
+def std.mail.Letter Type
+record { to: [str], copies: [str], hidden: [str], answers: str?, subject: str, body: json }
+part Field(None) to written [str]
+part Field(None) copies written [str]
+part Field(None) hidden written [str]
+part Field(None) answers written str?
+part Field(None) subject written str
+part Field(None) body written json
+def std.mail.queue Function<B: encodable>(to: str, subject: str, body: std.mail.queue.B, cc: [str] = std.mail.queue.param3, bcc: [str] = std.mail.queue.param4, reply_to: str? = std.mail.queue.param5) -> not inferred
+def TestResponse Opaque
+opaque Handle
+def Sink Opaque<T>
+opaque Handle
+part TypeParam T
+def Regex Opaque
+opaque Handle
+def Atom Opaque<T>
+opaque Handle
+part TypeParam T
+def reading_room.Shelf Public Enum
+case fiction {}
+case science {}
+case travel {}
+case local {}
+part Case fiction
+part Case science
+part Case travel
+part Case local
+def reading_room.Place Public Enum
+case shelved { shelf: reading_room.Shelf, number: int(1..) }
+case lent { until: date }
+case lost {}
+part Case shelved
+part Field(Some(0)) shelf written reading_room.Shelf
+part Field(Some(0)) number written int(1..)
+part Case lent
+part Field(Some(1)) until written date
+part Case lost
+def reading_room.Isbn Public Type
+alias str(re"[0-9]+", 13..13)
+part Alias written str(re"[0-9]+", 13..13)
+def reading_room.Address Public Type
+record { street: str(1..), town: str = reading_room.Address.town, note?: str(..200) }
+part Field(None) street written str(1..)
+part Field(None) town written str
+part Field(None) note written str(..200)
+def reading_room.Range Public Type<T>
+record { from: reading_room.Range.T, until: reading_room.Range.T, open: bool = reading_room.Range.open }
+part TypeParam T
+part Field(None) from written reading_room.Range.T
+part Field(None) until written reading_room.Range.T
+part Field(None) open written bool
+def reading_room.CardBlocked Public Error
+error 403 { card: str, since: date? }
+part Field(None) card written str
+part Field(None) since written date?
+part Status
+def reading_room.Reader Public Table
+table key card as "readers"
+column card: str(4..12)
+column name: str(1..80)
+column email: str unique as "mail"
+column password: Password
+column address: reading_room.Address?
+column joined: time = reading_room.Reader.joined
+column staff: bool = reading_room.Reader.staff
+relation loans to many reading_room.Loan via reader
+relation subjects to many reading_room.Subject via reading_room.Interest.reader and subject
+part StoredName readers
+part Column card written str(4..12)
+part Column name written str(1..80)
+part Column email written str
+part StoredName mail
+part Column password written Password
+part Column address written reading_room.Address?
+part Column joined written time
+part Column staff written bool
+part ToMany loans written [reading_room.Loan]
+part ToMany subjects written [reading_room.Subject]
+part Via Interest
+def reading_room.Book Public Table
+table key generated
+column isbn: reading_room.Isbn unique
+column title: str(1..200)
+column place: reading_room.Place = reading_room.Book.place
+column pages: int?
+column price: decimal(0.0.., scale: 2) = reading_room.Book.price
+relation copies to many reading_room.Copy via book
+index title
+part Column isbn written reading_room.Isbn
+part Column title written str(1..200)
+part Column place written reading_room.Place
+part Column pages written int?
+part Column price written decimal(0.0.., scale: 2)
+part ToMany copies written [reading_room.Copy]
+part Via book
+part Index
+part KeyColumn title
+def reading_room.Copy Public Table
+table key generated
+column book: id<reading_room.Book> to one reading_room.Book cascade
+column number: int
+relation loans to many reading_room.Loan via copy
+unique book, number
+part Column book written reading_room.Book
+part Column number written int
+part ToMany loans written [reading_room.Loan]
+part Unique
+part KeyColumn book
+part KeyColumn number
+def reading_room.Loan Public Table
+table key generated
+column copy: id<reading_room.Copy> to one reading_room.Copy
+column reader: id<reading_room.Reader> to one reading_room.Reader = reading_room.Loan.reader
+column due: date
+column returned: time?
+column renewals: int(0..3) = reading_room.Loan.renewals
+index reader, due
+policy Read reading_room.Loan.read
+policy Write reading_room.Loan.write
+policy Create reading_room.Loan.create
+invariant reading_room.Loan.require "It has come back"
+part Column copy written reading_room.Copy
+part Column reader written reading_room.Reader
+part Column due written date
+part Column returned written time?
+part Column renewals written int(0..3)
+part Index
+part KeyColumn reader
+part KeyColumn due
+part Invariant
+part Policy(Read)
+part Policy(Write)
+part Policy(Create)
+def reading_room.Fine Public Table
+table key generated
+column loan: id<reading_room.Loan> to one reading_room.Loan cascade
+column amount: decimal(0.0.., scale: 2)
+column paid: bool = reading_room.Fine.paid
+part Column loan written reading_room.Loan
+part Column amount written decimal(0.0.., scale: 2)
+part Column paid written bool
+def reading_room.Remark Public Table
+table key generated
+column loan: id<reading_room.Loan>? to one reading_room.Loan
+column words: str(1..500)
+part Column loan written reading_room.Loan?
+part Column words written str(1..500)
+def reading_room.Subject Public Table
+table key generated
+column name: str unique
+column above: id<reading_room.Subject>? to one reading_room.Subject
+relation below to many reading_room.Subject via above
+relation readers to many reading_room.Reader via reading_room.Interest.subject and reader
+part Column name written str
+part Column above written reading_room.Subject?
+part ToMany below written [reading_room.Subject]
+part ToMany readers written [reading_room.Reader]
+part Via Interest
+def reading_room.Interest Public Table
+table key generated
+column reader: id<reading_room.Reader> to one reading_room.Reader cascade
+column subject: id<reading_room.Subject> to one reading_room.Subject cascade
+unique reader, subject
+part Column reader written reading_room.Reader
+part Column subject written reading_room.Subject
+part Unique
+part KeyColumn reader
+part KeyColumn subject
+def reading_room.BookLine Public Type
+alias { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+part Alias written { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+def reading_room.LoanLine Public Type
+alias { id: id<reading_room.Loan>, due: date, renewals: int(0..3) = reading_room.Loan.renewals, copy: { number: int, book: { title: str(1..200) } } }
+part Alias written { id: id<reading_room.Loan>, due: date, renewals: int(0..3) = reading_room.Loan.renewals, copy: { number: int, book: { title: str(1..200) } } }
+def reading_room.LoanMade Public Type
+record { loan: id<reading_room.Loan>, reader: id<reading_room.Reader>, days: int(1..60) = reading_room.LoanMade.days }
+invariant reading_room.LoanMade.require "Nothing is lent for thirteen days"
+part Field(None) loan written id<reading_room.Loan>
+part Field(None) reader written id<reading_room.Reader>
+part Field(None) days written int(1..60)
+part Invariant
+def reading_room.Frame Module Component(title: str, wide: bool = reading_room.Frame.param1, children: html) -> html
+def reading_room.Line Module Component(book: reading_room.BookLine) -> html
+def reading_room.Waiting Module Component(card: id<reading_room.Reader>) -> html
+def reading_room.Facts Module Component(book: reading_room.BookLine) -> html
+def reading_room.Drawn Module Component(book: reading_room.BookLine) -> html
+def reading_room.as_facts Module Function(book: reading_room.BookLine) -> json
+def reading_room.as_drawn Module Function(book: reading_room.BookLine) -> json
+def reading_room.Oops Module Component(e: Error) -> html
+def reading_room.timed Module Function(asked: Request, rest: () -> Response) -> Response
+def reading_room.get /shelves Module Route Get "/shelves" (shelf: reading_room.Shelf? from QueryKey, words: str = reading_room.get /shelves.param1 from QueryKey, size: int(1..50) = reading_room.get /shelves.param2 from QueryKey) with reading_room.get /shelves.public, reading_room.get /shelves.use
+def reading_room.on_shelf Module Function(place: reading_room.Place, shelf: reading_room.Shelf) -> bool
+def reading_room.get /books/{book} Module Route Get "/books/{book}" (book: reading_room.Book from PathRow) with reading_room.get /books/{book}.public, reading_room.get /books/{book}.cache
+def reading_room.get /books/{book}/forms Module Route Get "/books/{book}/forms" (book: reading_room.Book from PathRow) with reading_room.get /books/{book}/forms.public
+def reading_room.group /me Module Group "/me" with reading_room.group /me.error_page [reading_room.group /me.require, reading_room.group /me.get /loans, reading_room.group /me.post /loans/{loan}/renew, reading_room.group /me.patch /address]
+def reading_room.group /me.get /loans Module Route Get "/loans" (from: date = reading_room.group /me.get /loans.param0 from QueryKey, until: date = reading_room.group /me.get /loans.param1 from QueryKey)
+def reading_room.group /me.post /loans/{loan}/renew Module Route Post "/loans/{loan}/renew" (loan: reading_room.Loan in reading_room.group /me.post /loans/{loan}/renew.in0 from PathRow) with reading_room.group /me.post /loans/{loan}/renew.timeout, reading_room.group /me.post /loans/{loan}/renew.isolation
+def reading_room.group /me.patch /address Module Route Patch "/address" (change: reading_room.Address from RecordBody)
+def reading_room.get /door Module Route Get "/door" () with reading_room.get /door.public
+def reading_room.Knock Module Type
+record { card: str(4..12), words: secret }
+part Field(None) card written str(4..12)
+part Field(None) words written secret
+def reading_room.misses Module Let : Atom<{ count: int, door: str }> order 0
+def reading_room.post /door Module Route Post "/door" (knock: reading_room.Knock from RecordBody) with reading_room.post /door.public, reading_room.post /door.transaction, reading_room.post /door.rate_limit
+def reading_room.visits Module Let : Sessions<reading_room.Reader> order 1
+def reading_room.reader Public Context: reading_room.Reader
+def reading_room.me Public Context: reading_room.Reader?
+def reading_room.group /card Module Group "/card" [reading_room.group /card.require, reading_room.group /card.delete /visit, reading_room.group /card.post /words, reading_room.group /card.get /words]
+def reading_room.group /card.delete /visit Module Route Delete "/visit" ()
+def reading_room.group /card.post /words Module Route Post "/words" (change: reading_room.Change from RecordBody) with reading_room.group /card.post /words.invalid
+def reading_room.group /card.get /words Module Route Get "/words" ()
+def reading_room.Change Module Type
+record { old: secret, new: secret }
+part Field(None) old written secret
+part Field(None) new written secret
+def reading_room.NewWords Module Component(form: Form<reading_room.Change>) -> html
+def reading_room.catalogue.price_of Public Function(span: reading_room.Range<int>) -> decimal
+def reading_room.catalogue.widest Public Function<T>(ranges: [reading_room.Range<reading_room.catalogue.widest.T>], size: (reading_room.Range<reading_room.catalogue.widest.T>) -> int) -> reading_room.Range<reading_room.catalogue.widest.T>?
+def reading_room.catalogue.names Public Function(rows: [{ name: str(1..80), address: reading_room.Address? }]) -> map<str, [str]>
+def reading_room.desk.use mail Module Use library std.mail [std.mail.queue]
+def reading_room.desk.use catalogue Module Use reading_room `catalogue` [reading_room.catalogue.price_of, reading_room.catalogue.widest]
+def reading_room.desk.longest File Let : int order 2
+def reading_room.desk.NewLoan Module Type
+record { copy: id<reading_room.Copy>, card: str, days: int(1..60) = reading_room.desk.NewLoan.days }
+part Field(None) copy written id<reading_room.Copy>
+part Field(None) card written str
+part Field(None) days written int(1..60)
+def reading_room.desk.NewBook Module Type
+alias { isbn: reading_room.Isbn, title: str(1..200), pages?: int?, price: decimal(0.0.., scale: 2) = reading_room.Book.price }
+part Alias written { isbn: reading_room.Isbn, title: str(1..200), pages?: int?, price: decimal(0.0.., scale: 2) = reading_room.Book.price }
+def reading_room.desk.group /desk Module Group "/desk" [reading_room.desk.group /desk.require, reading_room.desk.group /desk.post /loans, reading_room.desk.group /desk.get /loans/{loan}, reading_room.desk.group /desk.post /loans/{loan}/fines, reading_room.desk.group /desk.put /books/{book.isbn}, reading_room.desk.group /desk.post /remarks, reading_room.desk.group /desk.get /remarks, reading_room.desk.group /desk.delete /books/{book}, reading_room.desk.group /desk.get /money]
+def reading_room.desk.group /desk.post /loans Module Route Post "/loans" (wanted: reading_room.desk.NewLoan from RecordBody)
+def reading_room.desk.group /desk.get /loans/{loan} Module Route Get "/loans/{loan}" (loan: reading_room.Loan from PathRow)
+def reading_room.desk.group /desk.post /loans/{loan}/fines Module Route Post "/loans/{loan}/fines" (loan: reading_room.Loan from PathRow, days: int(1..) from QueryKey)
+def reading_room.desk.group /desk.put /books/{book.isbn} Module Route Put "/books/{book.isbn}" (book: reading_room.Book from PathRow by isbn, value: reading_room.desk.NewBook from RecordBody)
+def reading_room.desk.group /desk.post /remarks Module Route Post "/remarks" (remark: { words: str(1..500), loan: id<reading_room.Loan>? } from RecordBody)
+def reading_room.desk.group /desk.get /remarks Module Route Get "/remarks" (due: date from QueryKey)
+def reading_room.desk.group /desk.delete /books/{book} Module Route Delete "/books/{book}" (book: reading_room.Book from PathRow)
+def reading_room.desk.group /desk.get /money Module Route Get "/money" ()
+def reading_room.desk.lend Module Function(copy: reading_room.Copy, to: reading_room.Reader, days: int = reading_room.desk.lend.param2) -> reading_room.Loan
+def reading_room.desk.charge Module Function(loan: reading_room.Loan, amount: decimal(0.0.., scale: 2)) -> reading_room.Fine
+def reading_room.desk.due_of Module Function(fine: reading_room.Fine) -> date
+def reading_room.desk.tell Module Function(address: str, words: str) -> inferred void
+def reading_room.desk.remind Module Job(loan: id<reading_room.Loan>, urgent: bool = reading_room.desk.remind.param1) -> inferred void with reading_room.desk.remind.retries, reading_room.desk.remind.backoff, reading_room.desk.remind.unique, reading_room.desk.remind.queue
+def reading_room.desk.sweep Module Job() -> inferred void with reading_room.desk.sweep.every, reading_room.desk.sweep.concurrency
+def reading_room.desk.on LoanMade Module On reading_room.LoanMade (made)
+def reading_room.desk.noted Module Function(made: reading_room.LoanMade) -> inferred void
+def reading_room.desk.on LoanMade~2 Module On reading_room.LoanMade with reading_room.desk.on LoanMade~2.name => reading_room.desk.noted
+def reading_room.desk.test a copy is lent to one reader Module Test "a copy is lent to one reader"
+
+body Function std.mail.queue<html> (to#0: str, subject#1: str, body#2: html, cc#3: [str], bcc#4: [str], reply_to#5: str?): void
+slot errors:
+slot effects: emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local to#0: str parameter 0
+local subject#1: str parameter 1
+local body#2: html parameter 2
+local cc#3: [str] parameter 3
+local bcc#4: [str] parameter 4
+local reply_to#5: str? parameter 5
+use [events]emit Called
+use std.mail.Letter Called
+use [json]to_json Called
+0 Block 0 value : void
+1 Call Plain library [events]emit<std.mail.Letter> (0) : void
+2 Call Plain record std.mail.Letter (0 labelled, 1 labelled, 2 labelled, 3 labelled, 4 labelled, 5 labelled) : std.mail.Letter
+3 List 1 : [str]
+4 Local to#0 : str
+3 Local cc#3 : [str]
+3 Local bcc#4 : [str]
+3 Local reply_to#5 : str?
+3 Local subject#1 : str
+3 Call Plain library [json]to_json<html> (0) : json
+4 Local body#2 : html
+
+body Function std.mail.queue<str> (to#0: str, subject#1: str, body#2: str, cc#3: [str], bcc#4: [str], reply_to#5: str?): void
+slot errors:
+slot effects: emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local to#0: str parameter 0
+local subject#1: str parameter 1
+local body#2: str parameter 2
+local cc#3: [str] parameter 3
+local bcc#4: [str] parameter 4
+local reply_to#5: str? parameter 5
+use [events]emit Called
+use std.mail.Letter Called
+use [json]to_json Called
+0 Block 0 value : void
+1 Call Plain library [events]emit<std.mail.Letter> (0) : void
+2 Call Plain record std.mail.Letter (0 labelled, 1 labelled, 2 labelled, 3 labelled, 4 labelled, 5 labelled) : std.mail.Letter
+3 List 1 : [str]
+4 Local to#0 : str
+3 Local cc#3 : [str]
+3 Local bcc#4 : [str]
+3 Local reply_to#5 : str?
+3 Local subject#1 : str
+3 Call Plain library [json]to_json<str> (0) : json
+4 Local body#2 : str
+
+body Function reading_room.Frame (title#0: str, wide#1: bool, children#2: html): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local title#0: str parameter 0
+local wide#1: bool parameter 1
+local children#2: html parameter 2
+0 Block 0 value : html
+1 Element html [lang=] [markup, markup] : html
+2 Literal Str `"en"` = "en" : str
+2 Element head [] [markup, markup, markup] : html
+3 Element link [rel=, href=] [] : html
+4 Literal Str `"stylesheet"` = "stylesheet" : str
+4 Link asset `room.css` : Path
+5 Literal Str `"/assets/room.css"` = "/assets/room.css" : Path
+3 Element style [] [raw `main { margin: 2rem }` = "main { margin: 2rem }"] : html
+3 Element title [] [hole] : html
+4 Local title#0 : str
+2 Element body [class=] [comment `<!-- every page has this frame -->` = "<!-- every page has this frame -->", markup, markup] : html
+3 If else : str
+4 Local wide#1 : bool
+4 Block 0 value : str
+5 Literal Str `"wide"` = "wide" : str
+4 Block 0 value : str
+5 Literal Str `"slim"` = "slim" : str
+3 Element main [] [hole] : html
+4 Local children#2 : html
+3 Element footer [] [`Open until six` = "Open until six"] : html
+
+body Function reading_room.Line (book#0: reading_room.BookLine): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local book#0: reading_room.BookLine parameter 0
+local shelf#1: reading_room.Shelf pattern
+local n#2: int(1..) pattern
+local until#3: date pattern
+0 Block 0 value : html
+1 Element li [id=, hidden=] [markup, hole] : html
+2 Template Str [`b-` = "b-", hole] : str
+3 Field id : id<reading_room.Book>
+4 Local book#0 : reading_room.BookLine
+2 Is : bool
+3 Field place : reading_room.Place
+4 Local book#0 : reading_room.BookLine
+3 Pattern Case 2 [] : reading_room.Place
+2 Element a [href=] [hole] : html
+3 Link route reading_room.get /books/{book} : Path
+4 Template Str [`/books/` = "/books/", hole] : Path
+5 Field id : id<reading_room.Book>
+6 Local book#0 : reading_room.BookLine
+3 Field title : str(1..200)
+4 Local book#0 : reading_room.BookLine
+2 Match [pattern if => value, pattern => value, pattern => value, pattern => value] : html?
+3 Field place : reading_room.Place
+4 Local book#0 : reading_room.BookLine
+3 Pattern Case 0 [shelf, number] : reading_room.Place
+4 Pattern Bind shelf#1 : reading_room.Shelf
+4 Pattern Bind n#2 : int(1..)
+3 Binary Gt : bool
+4 Convert 6 unrefine : int
+5 Local n#2 : int(1..)
+4 Literal Int `1` = 1 : int
+3 Convert 3 nullable : html?
+4 Element b [] [hole, `, ` = ", ", hole] : html
+5 Local shelf#1 : reading_room.Shelf
+5 Local n#2 : int(1..)
+3 Pattern Case 0 [] : reading_room.Place
+3 Convert 3 nullable : html?
+4 Element b [] [`Ask at the desk` = "Ask at the desk"] : html
+3 Pattern Case 1 [until] : reading_room.Place
+4 Pattern Bind until#3 : date
+3 Convert 3 nullable : html?
+4 Element i [] [`Back on ` = "Back on ", hole] : html
+5 Local until#3 : date
+3 Pattern Case 2 [] : reading_room.Place
+3 Convert 3 nullable : html?
+4 Literal Null `null` = null : <null>
+
+body Function reading_room.Waiting (card#0: id<reading_room.Reader>): html
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local card#0: id<reading_room.Reader> parameter 0
+local mine#1: int let
+use [sudo]sudo Called
+use reading_room.Loan Read in lambda 0
+0 Block 1 value : html
+1 Let
+2 Pattern Bind mine#1 : int
+2 Call Plain library [sudo]sudo<int> (0) : int
+3 Lambda : () -> int
+4 Lambda 0 (): int captures card#0; errors:; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : int
+6 Operation value .count () : int
+7 Operation table reading_room.Loan .where (reader, returned) : query<reading_room.Loan>
+8 Local card#0 : id<reading_room.Reader>
+8 Convert 3 nullable : time?
+9 Literal Null `null` = null : <null>
+1 Element p [] [hole, ` on loan` = " on loan"] : html
+2 Local mine#1 : int
+
+body Function reading_room.Facts (book#0: reading_room.BookLine): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local book#0: reading_room.BookLine parameter 0
+use [markup_json]Json Called
+0 Block 0 value : html
+1 Call Tag library [markup_json]Json<reading_room.BookLine> (0 labelled, 1 labelled) : html
+2 Template Str [`facts-` = "facts-", hole] : str
+3 Field id : id<reading_room.Book>
+4 Local book#0 : reading_room.BookLine
+2 Local book#0 : reading_room.BookLine
+
+body Function reading_room.Drawn (book#0: reading_room.BookLine): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.BookLine parameter 0
+use [markup_json]Json Called
+use reading_room.Line Called
+0 Block 0 value : html
+1 Call Tag library [markup_json]Json<{ line: html }> (0 labelled, 1 labelled) : html
+2 Template Str [`line-` = "line-", hole] : str
+3 Field id : id<reading_room.Book>
+4 Local book#0 : reading_room.BookLine
+2 Record [line] : { line: html }
+3 Call Tag function reading_room.Line (0 labelled) : html
+4 Local book#0 : reading_room.BookLine
+
+body Function reading_room.as_facts (book#0: reading_room.BookLine): json
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local book#0: reading_room.BookLine parameter 0
+use [json]to_json Called
+0 Block 0 value : json
+1 Call Dot library [json]to_json<reading_room.BookLine> (0) : json
+2 Local book#0 : reading_room.BookLine
+
+body Function reading_room.as_drawn (book#0: reading_room.BookLine): json
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.BookLine parameter 0
+use [json]to_json Called
+use reading_room.Line Called
+0 Block 0 value : json
+1 Call Plain library [json]to_json<html> (0) : json
+2 Call Tag function reading_room.Line (0 labelled) : html
+3 Local book#0 : reading_room.BookLine
+
+body Function reading_room.Oops (e#0: Error): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local e#0: Error parameter 0
+use reading_room.Frame Called
+0 Block 0 value : html
+1 Call Tag function reading_room.Frame (0 labelled, 2 labelled) defaults [1] : html
+2 Literal Str `"Something is wrong"` = "Something is wrong" : str
+2 Fragment [markup] : html
+3 Element p [] [hole] : html
+4 Field message : str
+5 Local e#0 : Error
+
+body Function reading_room.timed (asked#0: Request, rest#1: () -> Response): Response
+slot errors:
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local asked#0: Request parameter 0
+local rest#1: () -> Response parameter 1
+local start#2: time let
+local answer#3: Response let
+use [time]now Called
+use std.log.info Called
+use [web_request]method Called
+use [web_request]path Called
+use [web_response]with_header Called
+use [time]seconds Called
+use [time]now Called
+0 Block 3 value : Response
+1 Let
+2 Pattern Bind start#2 : time
+2 Call Plain library [time]now () : time
+1 Let
+2 Pattern Bind answer#3 : Response
+2 Call Plain value () : Response
+3 Local rest#1 : () -> Response
+1 Expr
+2 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+3 Template Str [hole, ` ` = " ", hole] : str
+4 Call Bare library [web_request]method (0) : str
+5 Local asked#0 : Request
+4 Call Bare library [web_request]path (0) : str
+5 Local asked#0 : Request
+1 Call Dot library [web_response]with_header (0, 1, 2) : Response
+2 Local answer#3 : Response
+2 Literal Str `"x-took"` = "x-took" : str
+2 Call Plain convert (0) : str
+3 Call Dot library [time]seconds (0) : decimal
+4 Binary Sub : duration
+5 Call Plain library [time]now () : time
+5 Local start#2 : time
+
+body Route reading_room.get /shelves (shelf#0: reading_room.Shelf?, words#1: str, size#2: int(1..50)): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.me
+slot tables_read: reading_room.Book, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local shelf#0: reading_room.Shelf? parameter 0
+local words#1: str parameter 1
+local size#2: int(1..50) parameter 2
+local most#3: int let
+local b#4: reading_room.Book lambda parameter 0
+local b#5: reading_room.Book lambda parameter 0
+local it#6: reading_room.Book it Subject
+local found#7: [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }] let
+local it#8: { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place } it Param
+local shown#9: [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }] let
+local book#10: { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place } for
+use reading_room.Book Read
+use [text]contains Called in lambda 0
+use [text]lower Called in lambda 0
+use [text]lower Called in lambda 0
+use [coll]filter Called
+use reading_room.on_shelf Called in lambda 2
+use reading_room.Frame Called
+use reading_room.Line Called
+use [coll]is_empty Called
+use reading_room.me Read
+use reading_room.Waiting Passed
+use reading_room.me Read
+0 Block 3 value : Response
+1 Let written int
+2 Pattern Bind most#3 : int
+2 Convert 6 unrefine : int
+3 Local size#2 : int(1..50)
+1 Let
+2 Pattern Bind found#7 : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+2 Operation value .all () : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+3 Project it#6: reading_room.Book [...reading_room.BookLine] : query<{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }>
+4 Operation value .limit (at 0) : query<reading_room.Book>
+5 Operation value .order_by (at 0) : query<reading_room.Book>
+6 Operation table reading_room.Book .where (at 0) : query<reading_room.Book>
+7 Lambda : (reading_room.Book) -> bool
+8 Lambda 0 (b#4: reading_room.Book): bool captures words#1; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+9 Logic Or : bool
+10 Binary Eq : bool
+11 Local words#1 : str
+11 Literal Str `""` = "" : str
+10 Call Dot library [text]contains (0, 1) : bool
+11 Call Dot library [text]lower (0) : str
+12 Convert 6 unrefine : str
+13 Field title : str(1..200)
+14 Local b#4 : reading_room.Book
+11 Call Dot library [text]lower (0) : str
+12 Local words#1 : str
+6 Lambda : (reading_room.Book) -> str(1..200)
+7 Lambda 1 (b#5: reading_room.Book): str(1..200); errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+8 Field title : str(1..200)
+9 Local b#5 : reading_room.Book
+5 Local most#3 : int
+1 Let
+2 Pattern Bind shown#9 : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+2 Call Dot library [coll]filter<{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }> (0, 1) : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+3 Local found#7 : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+3 Lambda : ({ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }) -> bool
+4 Lambda 2 (it#8: { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }): bool captures shelf#0; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Block 0 value : bool
+6 Logic Or : bool
+7 Binary Eq : bool
+8 Local shelf#0 : reading_room.Shelf?
+8 Literal Null `null` = null : <null>
+7 Call Plain function reading_room.on_shelf (0, 1) : bool
+8 Field place : reading_room.Place
+9 Local it#8 : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+8 Narrow : reading_room.Shelf
+9 Local shelf#0 : reading_room.Shelf?
+1 ResultConversion Html effects none can_wait true : Response
+2 Call Tag function reading_room.Frame (0 labelled, 1 labelled, 2 labelled) : html
+3 Literal Str `"Shelves"` = "Shelves" : str
+3 Literal True `true` = true : bool
+3 Fragment [markup, hole, hole] : html
+4 Element ul [] [hole] : html
+5 For book#10: { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place } over list yields : [html]
+6 Local shown#9 : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+6 Block 0 value : html
+7 Call Tag function reading_room.Line (0 labelled) : html
+8 Local book#10 : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+4 If : html?
+5 Call Dot library [coll]is_empty<{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }> (0) : bool
+6 Local shown#9 : [{ id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }]
+5 Block 0 value : html?
+6 Convert 3 nullable : html?
+7 Element p [] [`No book like that.` = "No book like that."] : html
+4 If : html?
+5 Binary Ne : bool
+6 Name context reading_room.me : reading_room.Reader?
+6 Literal Null `null` = null : <null>
+5 Block 0 value : html?
+6 Convert 3 nullable : html?
+7 Operation markup .Deferred (of, card, fallback) : html
+8 Name function reading_room.Waiting : (id<reading_room.Reader>) -> html
+8 Field id : id<reading_room.Reader>
+9 Narrow : reading_room.Reader
+10 Name context reading_room.me : reading_room.Reader?
+8 Element hr [] [] : html
+
+body Function reading_room.on_shelf (place#0: reading_room.Place, shelf#1: reading_room.Shelf): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local place#0: reading_room.Place parameter 0
+local shelf#1: reading_room.Shelf parameter 1
+local s#2: reading_room.Shelf pattern
+0 Block 0 value : bool
+1 Logic And : bool
+2 Is : bool
+3 Local place#0 : reading_room.Place
+3 Pattern Case 0 [shelf] : reading_room.Place
+4 Pattern Bind s#2 : reading_room.Shelf
+2 Binary Eq : bool
+3 Local s#2 : reading_room.Shelf
+3 Local shelf#1 : reading_room.Shelf
+
+body Route reading_room.get /books/{book} (book#0: reading_room.Book): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Book, reading_room.Copy, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.Book parameter 0
+local it#1: reading_room.Book it Subject
+local it#2: reading_room.Copy it Subject
+local shown#3: { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] } let
+local copy#4: { number: int, out: bool } for
+local it#5: reading_room.Book it Subject
+local it#6: reading_room.Book it Subject
+use [sudo]sudo Called
+use reading_room.Frame Called
+use reading_room.Facts Called
+use reading_room.Drawn Called
+0 Block 1 value : Response
+1 Let
+2 Pattern Bind shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+2 Call Plain library [sudo]sudo<{ title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }> (0) : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+3 Lambda : () -> { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+4 Lambda 0 (): { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] } captures book#0; errors:; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Copy, reading_room.Loan; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+6 Project it#1: reading_room.Book [title, pages, copies] : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+7 Local book#0 : reading_room.Book
+7 Field title : str(1..200)
+8 Local it#1 : reading_room.Book
+7 Field pages : int?
+8 Local it#1 : reading_room.Book
+7 Project it#2: reading_room.Copy [number, out] : query<{ number: int, out: bool }>
+8 Relation copies : query<reading_room.Copy>
+9 Local it#1 : reading_room.Book
+8 Field number : int
+9 Local it#2 : reading_room.Copy
+8 Operation value .exists () : bool
+9 Operation value .where (returned) : query<reading_room.Loan>
+10 Relation loans : query<reading_room.Loan>
+11 Local it#2 : reading_room.Copy
+10 Convert 3 nullable : time?
+11 Literal Null `null` = null : <null>
+1 ResultConversion Html effects none can_wait true : Response
+2 Call Tag function reading_room.Frame (0 labelled, 2 labelled) defaults [1] : html
+3 Convert 6 unrefine : str
+4 Field title : str(1..200)
+5 Local shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+3 Fragment [markup, markup, markup, markup, markup] : html
+4 Fragment [markup, hole] : html
+5 Element h1 [] [hole] : html
+6 Field title : str(1..200)
+7 Local shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+5 If : html?
+6 Binary Ne : bool
+7 Field pages : int?
+8 Local shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+7 Literal Null `null` = null : <null>
+6 Block 0 value : html?
+7 Convert 3 nullable : html?
+8 Element small [] [hole, ` pages` = " pages"] : html
+9 Narrow : int
+10 Field pages : int?
+11 Local shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+4 Element ol [] [hole] : html
+5 For copy#4: { number: int, out: bool } over list yields : [html]
+6 Field copies : [{ number: int, out: bool }]
+7 Local shown#3 : { title: str(1..200), pages: int?, copies: [{ number: int, out: bool }] }
+6 Block 0 value : html
+7 Element li [] [hole, `: ` = ": ", hole] : html
+8 Field number : int
+9 Local copy#4 : { number: int, out: bool }
+8 If else : str
+9 Field out : bool
+10 Local copy#4 : { number: int, out: bool }
+9 Block 0 value : str
+10 Literal Str `"out"` = "out" : str
+9 Block 0 value : str
+10 Literal Str `"in"` = "in" : str
+4 Call Tag function reading_room.Facts (0 labelled) : html
+5 Project it#5: reading_room.Book [...reading_room.BookLine] : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+6 Local book#0 : reading_room.Book
+4 Call Tag function reading_room.Drawn (0 labelled) : html
+5 Project it#6: reading_room.Book [...reading_room.BookLine] : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+6 Local book#0 : reading_room.Book
+4 Element script [] [raw `document.title += " *"` = "document.title += \" *\""] : html
+
+body Route reading_room.get /books/{book}/forms (book#0: reading_room.Book): Response
+slot errors: NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Book
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.Book parameter 0
+local it#1: reading_room.Book it Subject
+local line#2: { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place } let
+use reading_room.as_facts Called
+use reading_room.as_drawn Called
+0 Block 1 value : Response
+1 Let
+2 Pattern Bind line#2 : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+2 Project it#1: reading_room.Book [...reading_room.BookLine] : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+3 Local book#0 : reading_room.Book
+1 ResultConversion Data effects none can_wait false : Response
+2 List 2 : [json]
+3 Call Plain function reading_room.as_facts (0) : json
+4 Local line#2 : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+3 Call Plain function reading_room.as_drawn (0) : json
+4 Local line#2 : { id: id<reading_room.Book>, title: str(1..200), place: reading_room.Place = reading_room.Book.place }
+
+body Route reading_room.group /me.get /loans (from#0: date, until#1: date): Response
+slot errors: Unauthorized, NotFound, Invalid
+slot effects: db.read, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read: reading_room.Book, reading_room.Copy, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local from#0: date parameter 0
+local until#1: date parameter 1
+local l#2: reading_room.Loan lambda parameter 0
+local mine#3: query<reading_room.Loan> let
+local l#4: reading_room.Loan lambda parameter 0
+local it#5: reading_room.Loan it Subject
+local it#6: reading_room.Copy it Subject
+local it#7: reading_room.Book it Subject
+local lines#8: [{ id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }] let
+local i#9: int for
+local line#10: { id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } } for
+use reading_room.Loan Read
+use reading_room.reader Read in lambda 0
+use Sort Read
+use reading_room.Frame Called
+0 Block 2 value : Response
+1 Let
+2 Pattern Bind mine#3 : query<reading_room.Loan>
+2 Operation table reading_room.Loan .where (at 0) : query<reading_room.Loan>
+3 Lambda : (reading_room.Loan) -> bool
+4 Lambda 0 (l#2: reading_room.Loan): bool captures from#0, until#1; errors: Unauthorized; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts: reading_room.reader, reading_room.me; tables_read:; tables_written:; runs_sql: false; can_wait: true
+5 Logic And : bool
+6 Logic And : bool
+7 Binary Eq : bool
+8 Field reader : id<reading_room.Reader>
+9 Local l#2 : reading_room.Loan
+8 Convert 5 row to id : id<reading_room.Reader>
+9 Name context reading_room.reader : reading_room.Reader
+7 Binary Le : bool
+8 Local from#0 : date
+8 Field due : date
+9 Local l#2 : reading_room.Loan
+6 Binary Le : bool
+7 Field due : date
+8 Local l#2 : reading_room.Loan
+7 Local until#1 : date
+1 Let written [reading_room.LoanLine]
+2 Pattern Bind lines#8 : [{ id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }]
+2 Operation value .all () : [{ id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }]
+3 Project it#5: reading_room.Loan [id, due, renewals, copy] : query<{ id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }>
+4 Operation value .order_by (at 0, at 1) : query<reading_room.Loan>
+5 Local mine#3 : query<reading_room.Loan>
+5 Lambda : (reading_room.Loan) -> date
+6 Lambda 1 (l#4: reading_room.Loan): date; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+7 Field due : date
+8 Local l#4 : reading_room.Loan
+5 Name case 1 : Sort
+4 Field id : id<reading_room.Loan>
+5 Local it#5 : reading_room.Loan
+4 Field due : date
+5 Local it#5 : reading_room.Loan
+4 Field renewals : int(0..3)
+5 Local it#5 : reading_room.Loan
+4 Project it#6: reading_room.Copy [number, book] : { number: int, book: { title: str(1..200) } }
+5 Relation copy : reading_room.Copy
+6 Local it#5 : reading_room.Loan
+5 Field number : int
+6 Local it#6 : reading_room.Copy
+5 Project it#7: reading_room.Book [title] : { title: str(1..200) }
+6 Relation book : reading_room.Book
+7 Local it#6 : reading_room.Copy
+6 Field title : str(1..200)
+7 Local it#7 : reading_room.Book
+1 ResultConversion Html effects none can_wait true : Response
+2 Call Tag function reading_room.Frame (0 labelled, 2 labelled) defaults [1] : html
+3 Literal Str `"Loans"` = "Loans" : str
+3 Fragment [markup] : html
+4 Element table [] [hole] : html
+5 For i#9: int, line#10: { id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } } over list yields : [html]
+6 Local lines#8 : [{ id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }]
+6 Block 0 value : html
+7 Element tr [data-row=] [markup, markup] : html
+8 Local i#9 : int
+8 Element td [] [hole] : html
+9 Field title : str(1..200)
+10 Field book : { title: str(1..200) }
+11 Field copy : { number: int, book: { title: str(1..200) } }
+12 Local line#10 : { id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }
+8 Element td [] [hole] : html
+9 Field due : date
+10 Local line#10 : { id: id<reading_room.Loan>, due: date, renewals: int(0..3), copy: { number: int, book: { title: str(1..200) } } }
+
+body Route reading_room.group /me.post /loans/{loan}/renew (loan#0: reading_room.Loan): Response
+slot errors: Unauthorized, Forbidden, NotFound, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read: reading_room.Loan
+slot tables_written: reading_room.Loan
+slot runs_sql: false
+slot can_wait: true
+local loan#0: reading_room.Loan parameter 0
+local it#1: reading_room.Loan it StoredRow
+use [web_response]invalid Called
+use [time]add_days Called
+use [web_response]redirect Called
+0 Block 2 value : Response
+1 Expr
+2 If : void
+3 Binary Ge : bool
+4 Convert 6 unrefine : int
+5 Field renewals : int(0..3)
+6 Local loan#0 : reading_room.Loan
+4 Literal Int `3` = 3 : int
+3 Block 0 value : <never>
+4 Throw : <never>
+5 Call Plain library [web_response]invalid (0) defaults [1] : Invalid
+6 Literal Str `"Bring it back first"` = "Bring it back first" : str
+1 Expr
+2 Operation value .update (at 0) over it#1: reading_room.Loan : reading_room.Loan
+3 Local loan#0 : reading_room.Loan
+3 Record [renewals, due] : { renewals: int(0..3), due: date }
+4 Convert 7 refine checked : int(0..3)
+5 Binary Add : int
+6 Convert 6 unrefine : int
+7 Field renewals : int(0..3)
+8 Local it#1 : reading_room.Loan
+6 Literal Int `1` = 1 : int
+4 Call Dot library [time]add_days (0, 1) : date
+5 Field due : date
+6 Local loan#0 : reading_room.Loan
+5 Literal Int `14` = 14 : int
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]redirect (0) defaults [1] : Response
+3 Link route reading_room.group /me.get /loans : Path
+4 Literal Str `"/me/loans"` = "/me/loans" : Path
+
+body Route reading_room.group /me.patch /address (change#0: reading_room.Address): Response
+slot errors: BadRequest, Unauthorized, NotFound, Conflict, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written: reading_room.Reader
+slot runs_sql: false
+slot can_wait: true
+local change#0: reading_room.Address parameter 0
+local it#1: reading_room.Reader it StoredRow
+use reading_room.reader Read
+use [text]trim Called
+use [web_response]no_content Called
+0 Block 1 value : Response
+1 Expr
+2 Operation value .update (at 0) over it#1: reading_room.Reader : reading_room.Reader
+3 Name context reading_room.reader : reading_room.Reader
+3 Record [address] : { address: reading_room.Address? }
+4 Convert 3 nullable : reading_room.Address?
+5 Record [..., town] : reading_room.Address
+6 Local change#0 : reading_room.Address
+6 Call Dot library [text]trim (0) : str
+7 Field town : str
+8 Local change#0 : reading_room.Address
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]no_content () : Response
+
+body Route reading_room.get /door (): Response
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [web_response]text Called
+0 Block 0 value : Response
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]text (0) defaults [1] : Response
+3 Literal Str `"Hold your card to the box beside the door."` = "Hold your card to the box beside the door." : str
+
+body Let reading_room.misses (): Atom<{ count: int, door: str }>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [turns_app]atom Called
+0 Call Plain library [turns_app]atom<{ count: int, door: str }> (0) : Atom<{ count: int, door: str }>
+1 Record [count, door] : { count: int, door: str }
+2 Literal Int `0` = 0 : int
+2 Literal Str `"front"` = "front" : str
+
+body Route reading_room.post /door (knock#0: reading_room.Knock): Response
+slot errors: BadRequest, Unauthorized, NotFound, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write, state.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Reader
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local knock#0: reading_room.Knock parameter 0
+local holder#1: reading_room.Reader? let
+local opens#2: bool let
+local m#3: { count: int, door: str } lambda parameter 0
+use [sudo]sudo Called
+use reading_room.Reader Read in lambda 0
+use reading_room.Reader Read in lambda 0
+use NotFound Called
+use [identity]verify Called
+use [turns_app]update Called
+use reading_room.misses Read
+use Unauthorized Called
+use [identity]login Called
+use reading_room.visits Read
+use std.cookies.set Called
+use SameSite Read
+0 Block 7 value : Response
+1 Let
+2 Pattern Bind holder#1 : reading_room.Reader?
+2 Call Plain library [sudo]sudo<reading_room.Reader?> (0) : reading_room.Reader?
+3 Lambda : () -> reading_room.Reader?
+4 Lambda 0 (): reading_room.Reader? captures knock#0; errors:; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Reader; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : reading_room.Reader?
+6 Operation table reading_room.Reader .find (at 0) : reading_room.Reader?
+7 Operation table reading_room.Reader .id (at 0) : id<reading_room.Reader>
+8 Field card : str(4..12)
+9 Local knock#0 : reading_room.Knock
+1 Require else error
+2 Binary Ne : bool
+3 Local holder#1 : reading_room.Reader?
+3 Literal Null `null` = null : <null>
+2 Call Plain error NotFound (0) : NotFound
+3 Literal Str `"card"` = "card" : str
+1 Let
+2 Pattern Bind opens#2 : bool
+2 Call Dot library [identity]verify (0, 1) : bool
+3 Field password : Password
+4 Narrow : reading_room.Reader
+5 Local holder#1 : reading_room.Reader?
+3 Field words : secret
+4 Local knock#0 : reading_room.Knock
+1 Expr
+2 Call Dot library [turns_app]update<{ count: int, door: str }> (0, 1) : { count: int, door: str }
+3 Name let reading_room.misses : Atom<{ count: int, door: str }>
+3 Lambda : ({ count: int, door: str }) -> { count: int, door: str }
+4 Lambda 1 (m#3: { count: int, door: str }): { count: int, door: str } captures opens#2; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Record [..., count] : { count: int, door: str }
+6 Local m#3 : { count: int, door: str }
+6 If else : int
+7 Local opens#2 : bool
+7 Block 0 value : int
+8 Literal Int `0` = 0 : int
+7 Block 0 value : int
+8 Binary Add : int
+9 Field count : int
+10 Local m#3 : { count: int, door: str }
+9 Literal Int `1` = 1 : int
+1 Require else error
+2 Local opens#2 : bool
+2 Call Plain error Unauthorized () defaults [0] : Unauthorized
+1 Expr
+2 Call Dot library [identity]login<reading_room.Reader> (0, 1) : void
+3 Name let reading_room.visits : Sessions<reading_room.Reader>
+3 Narrow : reading_room.Reader
+4 Local holder#1 : reading_room.Reader?
+1 Expr
+2 Call Plain library std.cookies.set (0, 1, 6 labelled) defaults [2, 3, 4, 5] : void
+3 Literal Str `"lamp"` = "lamp" : str
+3 Literal Str `"on"` = "on" : str
+3 Name case 0 : SameSite
+1 ResultConversion Data effects none can_wait false : Response
+2 Record [name, staff] : { name: str(1..80), staff: bool }
+3 Field name : str(1..80)
+4 Narrow : reading_room.Reader
+5 Local holder#1 : reading_room.Reader?
+3 Field staff : bool
+4 Narrow : reading_room.Reader
+5 Local holder#1 : reading_room.Reader?
+
+body Let reading_room.visits (): Sessions<reading_room.Reader>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use std.auth.sessions Called
+use reading_room.Reader Read
+0 Call Plain library std.auth.sessions<reading_room.Reader> (0 = type reading_room.Reader, 1 labelled) defaults [2, 3] : Sessions<reading_room.Reader>
+1 Literal Duration `30d` = 2592000000000us : duration
+
+body Context reading_room.reader (): reading_room.Reader
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.me Read
+use Unauthorized Called
+0 Block 0 value : reading_room.Reader
+1 Logic Coalesce : reading_room.Reader
+2 Name context reading_room.me : reading_room.Reader?
+2 Throw : <never>
+3 Call Plain error Unauthorized (0 labelled) : Unauthorized
+4 Convert 3 nullable : Path?
+5 Link route reading_room.get /door : Path
+6 Literal Str `"/door"` = "/door" : Path
+
+body Context reading_room.me (): reading_room.Reader?
+slot errors:
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use [identity]current Called
+use reading_room.visits Read
+0 Block 0 value : reading_room.Reader?
+1 Call Dot library [identity]current<reading_room.Reader> (0) : reading_room.Reader?
+2 Name let reading_room.visits : Sessions<reading_room.Reader>
+
+body Route reading_room.group /card.delete /visit (): Response
+slot errors:
+slot effects: db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use [identity]logout Called
+use reading_room.visits Read
+0 Block 0 value : Response
+1 ResultConversion Void effects none can_wait false : Response
+2 Call Dot library [identity]logout<reading_room.Reader> (0) : void
+3 Name let reading_room.visits : Sessions<reading_room.Reader>
+
+body Route reading_room.group /card.post /words (change#0: reading_room.Change): Response
+slot errors: BadRequest, Unauthorized, NotFound, Conflict, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: emit
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written: reading_room.Reader
+slot runs_sql: false
+slot can_wait: true
+local change#0: reading_room.Change parameter 0
+local to#1: str let
+local it#2: reading_room.Reader it StoredRow
+use [identity]verify Called
+use reading_room.reader Read
+use [web_response]invalid Called
+use reading_room.reader Read
+use reading_room.reader Read
+use [identity]Password.hash Called
+use [held]after_response Called
+use std.mail.queue Called in lambda 0
+use [web_response]redirect Called
+0 Block 4 value : Response
+1 Require else error
+2 Call Dot library [identity]verify (0, 1) : bool
+3 Field password : Password
+4 Name context reading_room.reader : reading_room.Reader
+3 Field old : secret
+4 Local change#0 : reading_room.Change
+2 Call Plain library [web_response]invalid (0, 1) : Invalid
+3 Literal Str `"These are not the words"` = "These are not the words" : str
+3 Literal Str `"old"` = "old" : str
+1 Let
+2 Pattern Bind to#1 : str
+2 Field email : str
+3 Name context reading_room.reader : reading_room.Reader
+1 Expr
+2 Operation value .update (at 0) over it#2: reading_room.Reader : reading_room.Reader
+3 Name context reading_room.reader : reading_room.Reader
+3 Record [password] : { password: Password }
+4 Call Plain library [identity]Password.hash (0) : Password
+5 Field new : secret
+6 Local change#0 : reading_room.Change
+1 Expr
+2 Call Plain library [held]after_response (0) : void
+3 Lambda : () -> void
+4 Lambda 0 (): void captures to#1; errors:; effects: emit; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : void
+6 Call Plain library std.mail.queue choice 2 = str (0, 1, 2) defaults [3, 4, 5] : void
+7 Local to#1 : str
+7 Literal Str `"Your card"` = "Your card" : str
+7 Literal Str `"Its words have changed."` = "Its words have changed." : str
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]redirect (0) defaults [1] : Response
+3 Link route reading_room.group /me.get /loans : Path
+4 Literal Str `"/me/loans"` = "/me/loans" : Path
+
+body Route reading_room.group /card.get /words (): Response
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.NewWords Called
+use [forms]Form.empty Called
+use reading_room.Change Read
+0 Block 0 value : Response
+1 ResultConversion Html effects none can_wait true : Response
+2 Call Plain function reading_room.NewWords (0) : html
+3 Call Plain library [forms]Form.empty<reading_room.Change> (0 = type reading_room.Change) : Form<reading_room.Change>
+
+body Function reading_room.NewWords (form#0: Form<reading_room.Change>): html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local form#0: Form<reading_room.Change> parameter 0
+local hint#1: str let
+use reading_room.Frame Called
+use [forms]Field Called
+use [forms]Field Called
+0 Block 1 value : html
+1 Let
+2 Pattern Bind hint#1 : str
+2 Literal Str `"four or more"` = "four or more" : str
+1 Call Tag function reading_room.Frame (0 labelled, 2 labelled) defaults [1] : html
+2 Literal Str `"Your card"` = "Your card" : str
+2 Fragment [markup, markup] : html
+3 Element h2 [] [`Choose other words` = "Choose other words"] : html
+3 Element form [id=, action=, method=] [markup, markup, markup] : html
+4 Literal Str `"words"` = "words" : str
+4 Link route reading_room.group /card.post /words : Path
+5 Literal Str `"/card/words"` = "/card/words" : Path
+4 Literal Str `"post"` = "post" : str
+4 Call Tag library [forms]Field<reading_room.Change> (1 labelled, 2 labelled, 0 labelled, 3 labelled, 4 labelled) : html
+5 Literal Str `"new"` = "new" : str
+5 Literal Str `"New words"` = "New words" : str
+5 Local form#0 : Form<reading_room.Change>
+5 Literal Str `"password"` = "password" : str
+5 List 1 : [{ name: str, value: str? }]
+6 Record [name, value] : { name: str, value: str? }
+7 Literal Str `"placeholder"` = "placeholder" : str
+7 Convert 3 nullable : str?
+8 Local hint#1 : str
+4 Call Tag library [forms]Field<reading_room.Change> (1 labelled, 2 labelled, 0 labelled, 3 labelled) defaults [4] : html
+5 Literal Str `"old"` = "old" : str
+5 Literal Str `"The words so far"` = "The words so far" : str
+5 Local form#0 : Form<reading_room.Change>
+5 Literal Str `"password"` = "password" : str
+4 Element p [] [`They count from your next visit. ` = "They count from your next visit. ", markup] : html
+5 Element button [autofocus, disabled=] [`Change them` = "Change them"] : html
+6 Literal False `false` = false : bool
+
+body Function reading_room.catalogue.price_of (span#0: reading_room.Range<int>): decimal
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local span#0: reading_room.Range<int> parameter 0
+local total#1: decimal var
+local n#2: int for
+0 Block 2 value : decimal
+1 Var total#1: decimal written decimal
+2 Literal Int `0` = 0.0 : decimal
+1 Expr
+2 For n#2: int over range .. : void
+3 Field from : int
+4 Local span#0 : reading_room.Range<int>
+3 Field until : int
+4 Local span#0 : reading_room.Range<int>
+3 Block 1 no value : void
+4 Assign Add [total#1: decimal]
+5 Convert 4 int to decimal : decimal
+6 Local n#2 : int
+1 If else : decimal
+2 Field open : bool
+3 Local span#0 : reading_room.Range<int>
+2 Block 0 value : decimal
+3 Binary Mul : decimal
+4 Local total#1 : decimal
+4 Literal Decimal `1.5` = 1.5 : decimal
+2 Block 0 value : decimal
+3 Local total#1 : decimal
+
+body Function reading_room.catalogue.widest<date> (ranges#0: [reading_room.Range<date>], size#1: (reading_room.Range<date>) -> int): reading_room.Range<date>?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local ranges#0: [reading_room.Range<date>] parameter 0
+local size#1: (reading_room.Range<date>) -> int parameter 1
+local sorted#2: [reading_room.Range<date>] let
+use [coll]sorted_by Called
+use Sort Read
+use [coll]first Called
+0 Block 1 value : reading_room.Range<date>?
+1 Let
+2 Pattern Bind sorted#2 : [reading_room.Range<date>]
+2 Call Dot library [coll]sorted_by<reading_room.Range<date>, int> (0, 1, 2) : [reading_room.Range<date>]
+3 Local ranges#0 : [reading_room.Range<date>]
+3 Local size#1 : (reading_room.Range<date>) -> int
+3 Name case 1 : Sort
+1 Call Dot library [coll]first<reading_room.Range<date>> (0) : reading_room.Range<date>?
+2 Local sorted#2 : [reading_room.Range<date>]
+
+body Function reading_room.catalogue.widest<int> (ranges#0: [reading_room.Range<int>], size#1: (reading_room.Range<int>) -> int): reading_room.Range<int>?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local ranges#0: [reading_room.Range<int>] parameter 0
+local size#1: (reading_room.Range<int>) -> int parameter 1
+local sorted#2: [reading_room.Range<int>] let
+use [coll]sorted_by Called
+use Sort Read
+use [coll]first Called
+0 Block 1 value : reading_room.Range<int>?
+1 Let
+2 Pattern Bind sorted#2 : [reading_room.Range<int>]
+2 Call Dot library [coll]sorted_by<reading_room.Range<int>, int> (0, 1, 2) : [reading_room.Range<int>]
+3 Local ranges#0 : [reading_room.Range<int>]
+3 Local size#1 : (reading_room.Range<int>) -> int
+3 Name case 1 : Sort
+1 Call Dot library [coll]first<reading_room.Range<int>> (0) : reading_room.Range<int>?
+2 Local sorted#2 : [reading_room.Range<int>]
+
+body Function reading_room.catalogue.names (rows#0: [{ name: str(1..80), address: reading_room.Address? }]): map<str, [str]>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local rows#0: [{ name: str(1..80), address: reading_room.Address? }] parameter 0
+local found#1: map<str, [str]> var
+local row#2: { name: str(1..80), address: reading_room.Address? } for
+local _#3: reading_room.Address receiver
+0 Block 2 value : map<str, [str]>
+1 Var found#1: map<str, [str]> written map<str, [str]>
+2 Map 0 : map<str, [str]>
+1 Expr
+2 For row#2: { name: str(1..80), address: reading_room.Address? } over list : void
+3 Local rows#0 : [{ name: str(1..80), address: reading_room.Address? }]
+3 Block 1 no value : void
+4 Assign [found#1: map<str, [str]> [_]: [str]]
+5 Convert 6 unrefine : str
+6 Field name : str(1..80)
+7 Local row#2 : { name: str(1..80), address: reading_room.Address? }
+5 List 1 : [str]
+6 Logic Coalesce : str
+7 Convert 6 unrefine : str?
+8 Safe _#3: reading_room.Address : str(1..)?
+9 Field address : reading_room.Address?
+10 Local row#2 : { name: str(1..80), address: reading_room.Address? }
+9 Field street : str(1..)
+10 Local _#3 : reading_room.Address
+7 Literal Str `"nowhere"` = "nowhere" : str
+1 Local found#1 : map<str, [str]>
+
+body Let reading_room.desk.longest (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `60` = 60 : int
+
+body Route reading_room.desk.group /desk.post /loans (wanted#0: reading_room.desk.NewLoan): Response
+slot errors: BadRequest, Unauthorized, Forbidden, NotFound, UnsupportedMediaType, Invalid, reading_room.CardBlocked
+slot effects: db.read, db.write, emit, time
+slot after_commit: emit
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Reader, reading_room.Copy, reading_room.Loan
+slot tables_written: reading_room.Loan
+slot runs_sql: false
+slot can_wait: true
+local wanted#0: reading_room.desk.NewLoan parameter 0
+local copy#1: reading_room.Copy let
+local who#2: reading_room.Reader let
+local loan#3: reading_room.Loan let
+local it#4: reading_room.Loan it Subject
+use reading_room.Copy Read
+use reading_room.Reader Read
+use reading_room.Reader Read
+use reading_room.desk.lend Called
+use [web_response]created Called
+0 Block 3 value : Response
+1 Let
+2 Pattern Bind copy#1 : reading_room.Copy
+2 Operation table reading_room.Copy .get (at 0) : reading_room.Copy
+3 Field copy : id<reading_room.Copy>
+4 Local wanted#0 : reading_room.desk.NewLoan
+1 Let
+2 Pattern Bind who#2 : reading_room.Reader
+2 Operation table reading_room.Reader .get (at 0) : reading_room.Reader
+3 Operation table reading_room.Reader .id (at 0) : id<reading_room.Reader>
+4 Convert 7 refine checked : str(4..12)
+5 Field card : str
+6 Local wanted#0 : reading_room.desk.NewLoan
+1 Let
+2 Pattern Bind loan#3 : reading_room.Loan
+2 Call Plain function reading_room.desk.lend (0, 1, 2 labelled) : reading_room.Loan
+3 Local copy#1 : reading_room.Copy
+3 Local who#2 : reading_room.Reader
+3 Convert 6 unrefine : int
+4 Field days : int(1..60)
+5 Local wanted#0 : reading_room.desk.NewLoan
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]created<{ id: id<reading_room.Loan>, due: date }> (0, 1 labelled) : Response
+3 ResultConversion Data effects none can_wait false : Response
+4 Project it#4: reading_room.Loan [id, due] : { id: id<reading_room.Loan>, due: date }
+5 Local loan#3 : reading_room.Loan
+5 Field id : id<reading_room.Loan>
+6 Local it#4 : reading_room.Loan
+5 Field due : date
+6 Local it#4 : reading_room.Loan
+3 Convert 3 nullable : Path?
+4 Link route reading_room.desk.group /desk.get /loans/{loan} : Path
+5 Template Str [`/desk/loans/` = "/desk/loans/", hole] : Path
+6 Field id : id<reading_room.Loan>
+7 Local loan#3 : reading_room.Loan
+
+body Route reading_room.desk.group /desk.get /loans/{loan} (loan#0: reading_room.Loan): Response
+slot errors: Unauthorized, NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Reader, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local loan#0: reading_room.Loan parameter 0
+local it#1: reading_room.Loan it Subject
+local it#2: reading_room.Reader it Subject
+use [web_response]redirect Called
+0 Block 0 value : Response
+1 If else : Response
+2 Binary Ne : bool
+3 Field returned : time?
+4 Local loan#0 : reading_room.Loan
+3 Literal Null `null` = null : <null>
+2 Block 0 value : Response
+3 ResultConversion Response effects none can_wait false : Response
+4 Call Plain library [web_response]redirect (0) defaults [1] : Response
+5 Link route reading_room.desk.group /desk.get /money : Path
+6 Literal Str `"/desk/money"` = "/desk/money" : Path
+2 Block 0 value : Response
+3 ResultConversion Data effects none can_wait false : Response
+4 Project it#1: reading_room.Loan [id, due, reader] : { id: id<reading_room.Loan>, due: date, reader: { name: str(1..80), email: str } }
+5 Local loan#0 : reading_room.Loan
+5 Field id : id<reading_room.Loan>
+6 Local it#1 : reading_room.Loan
+5 Field due : date
+6 Local it#1 : reading_room.Loan
+5 Project it#2: reading_room.Reader [name, email] : { name: str(1..80), email: str }
+6 Relation reader : reading_room.Reader
+7 Local it#1 : reading_room.Loan
+6 Field name : str(1..80)
+7 Local it#2 : reading_room.Reader
+6 Field email : str
+7 Local it#2 : reading_room.Reader
+
+body Route reading_room.desk.group /desk.post /loans/{loan}/fines (loan#0: reading_room.Loan, days#1: int(1..)): Response
+slot errors: Unauthorized, Forbidden, NotFound, Invalid
+slot effects: db.read, db.write, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written: reading_room.Fine
+slot runs_sql: false
+slot can_wait: true
+local loan#0: reading_room.Loan parameter 0
+local days#1: int(1..) parameter 1
+local made#2: reading_room.Fine let
+use reading_room.desk.charge Called
+use reading_room.desk.due_of Called
+0 Block 1 value : Response
+1 Let
+2 Pattern Bind made#2 : reading_room.Fine
+2 Call Plain function reading_room.desk.charge (0, 1) : reading_room.Fine
+3 Local loan#0 : reading_room.Loan
+3 Convert 7 refine checked : decimal(0.0.., scale: 2)
+4 Binary Mul : decimal
+5 Convert 4 int to decimal : decimal
+6 Convert 6 unrefine : int
+7 Local days#1 : int(1..)
+5 Literal Decimal `0.25` = 0.25 : decimal
+1 ResultConversion Data effects none can_wait false : Response
+2 Record [fine, due] : { fine: id<reading_room.Fine>, due: date }
+3 Field id : id<reading_room.Fine>
+4 Local made#2 : reading_room.Fine
+3 Call Plain function reading_room.desk.due_of (0) : date
+4 Local made#2 : reading_room.Fine
+
+body Route reading_room.desk.group /desk.put /books/{book.isbn} (book#0: reading_room.Book, value#1: reading_room.desk.NewBook): Response
+slot errors: BadRequest, NotFound, Conflict, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Book
+slot tables_written: reading_room.Book
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.Book parameter 0
+local value#1: reading_room.desk.NewBook parameter 1
+local b#2: reading_room.Book lambda parameter 0
+local stored#3: reading_room.Book let
+use reading_room.Book Read
+use [text]trim Called
+use Conflict Called
+0 Block 2 value : Response
+1 Let
+2 Pattern Bind stored#3 : reading_room.Book
+2 Operation table reading_room.Book .upsert (at 0, key) : reading_room.Book
+3 Record [..., title] : { isbn: reading_room.Isbn, title: str(1..200), pages?: int?, price: decimal(0.0.., scale: 2) = reading_room.Book.price }
+4 Local value#1 : reading_room.desk.NewBook
+4 Convert 7 refine checked : str(1..200)
+5 Call Dot library [text]trim (0) : str
+6 Convert 6 unrefine : str
+7 Field title : str(1..200)
+8 Local value#1 : reading_room.desk.NewBook
+3 Lambda : (reading_room.Book) -> reading_room.Isbn
+4 Lambda 0 (b#2: reading_room.Book): reading_room.Isbn; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Field isbn : reading_room.Isbn
+6 Local b#2 : reading_room.Book
+1 Require else error
+2 Binary Eq : bool
+3 Local stored#3 : reading_room.Book
+3 Local book#0 : reading_room.Book
+2 Call Plain error Conflict (0) defaults [1] : Conflict
+3 Convert 3 nullable : str?
+4 Literal Str `"isbn"` = "isbn" : str
+1 ResultConversion Void without operand effects none can_wait false : Response
+
+body Route reading_room.desk.group /desk.post /remarks (remark#0: { words: str(1..500), loan: id<reading_room.Loan>? }): Response
+slot errors: BadRequest, Unauthorized, NotFound, UnsupportedMediaType, Invalid
+slot effects: db.read, db.write, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written: reading_room.Remark
+slot runs_sql: false
+slot can_wait: true
+local remark#0: { words: str(1..500), loan: id<reading_room.Loan>? } parameter 0
+local it#1: reading_room.Remark it Subject
+use [web_response]created Called
+use reading_room.Remark Read
+0 Block 0 value : Response
+1 ResultConversion Response effects none can_wait false : Response
+2 Call Plain library [web_response]created<{ id: id<reading_room.Remark> }> (0) defaults [1] : Response
+3 ResultConversion Data effects none can_wait false : Response
+4 Project it#1: reading_room.Remark [id] : { id: id<reading_room.Remark> }
+5 Operation table reading_room.Remark .insert (at 0) : reading_room.Remark
+6 Local remark#0 : { words: str(1..500), loan: id<reading_room.Loan>? }
+5 Field id : id<reading_room.Remark>
+6 Local it#1 : reading_room.Remark
+
+body Route reading_room.desk.group /desk.get /remarks (due#0: date): Response
+slot errors: Unauthorized, NotFound, Invalid
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Reader, reading_room.Loan, reading_room.Remark
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local due#0: date parameter 0
+local r#1: reading_room.Remark lambda parameter 0
+local it#2: reading_room.Remark it Subject
+use reading_room.Remark Read
+0 Block 0 value : Response
+1 ResultConversion Query effects db.read can_wait true : Response
+2 Project it#2: reading_room.Remark [words, back, card] : query<{ words: str(1..500), back: time?, card: str(4..12)? }>
+3 Operation table reading_room.Remark .where (at 0) : query<reading_room.Remark>
+4 Lambda : (reading_room.Remark) -> bool
+5 Lambda 0 (r#1: reading_room.Remark): bool captures due#0; errors: Unauthorized; effects: db.read; after_commit: none; after_response: none; policy_contexts: reading_room.reader, reading_room.me; contexts:; tables_read: reading_room.Loan; tables_written:; runs_sql: false; can_wait: false
+6 Binary Eq : bool
+7 Field due : date?
+8 Relation loan : reading_room.Loan?
+9 Local r#1 : reading_room.Remark
+7 Convert 3 nullable : date?
+8 Local due#0 : date
+3 Field words : str(1..500)
+4 Local it#2 : reading_room.Remark
+3 Field returned : time?
+4 Relation loan : reading_room.Loan?
+5 Local it#2 : reading_room.Remark
+3 Field card : str(4..12)?
+4 Relation reader : reading_room.Reader?
+5 Relation loan : reading_room.Loan?
+6 Local it#2 : reading_room.Remark
+
+body Route reading_room.desk.group /desk.delete /books/{book} (book#0: reading_room.Book): Response
+slot errors: NotFound, Conflict, Invalid
+slot effects: db.read, db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Book, reading_room.Copy
+slot tables_written: reading_room.Book, reading_room.Copy
+slot runs_sql: false
+slot can_wait: true
+local book#0: reading_room.Book parameter 0
+local title#1: str(1..200) let
+local n#2: int let
+local it#3: reading_room.Book it Subject
+use Conflict Called
+0 Block 2 value : Response
+1 Let
+2 Pattern Record [title, copies] : { title: str(1..200), copies: int }
+3 Pattern Bind title#1 : str(1..200)
+3 Pattern Bind n#2 : int
+2 Project it#3: reading_room.Book [title, copies] : { title: str(1..200), copies: int }
+3 Local book#0 : reading_room.Book
+3 Field title : str(1..200)
+4 Local it#3 : reading_room.Book
+3 Operation value .count () : int
+4 Relation copies : query<reading_room.Copy>
+5 Local it#3 : reading_room.Book
+1 Require else error
+2 Binary Eq : bool
+3 Local n#2 : int
+3 Literal Int `0` = 0 : int
+2 Call Plain error Conflict (0, 1) : Conflict
+3 Convert 3 nullable : str?
+4 Literal Str `"copies"` = "copies" : str
+3 Template Str [`There are copies of ` = "There are copies of ", hole] : str
+4 Local title#1 : str(1..200)
+1 ResultConversion Void effects none can_wait false : Response
+2 Operation value .delete () : void
+3 Local book#0 : reading_room.Book
+
+body Route reading_room.desk.group /desk.get /money (): Response
+slot errors: Invalid
+slot effects: db.read, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Book, reading_room.Copy
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local day#0: date let
+local b#1: reading_room.Book lambda parameter 0
+local b#2: reading_room.Book lambda parameter 0
+local b#3: reading_room.Book lambda parameter 0
+local c#4: reading_room.Copy lambda parameter 0
+local r#5: reading_room.Range<int> lambda parameter 0
+local _#6: reading_room.Range<int> receiver
+local r#7: reading_room.Range<date> lambda parameter 0
+local totals#8: { dearest: decimal(0.0.., scale: 2)?, mean: decimal?, worth: decimal, extra: decimal, spread: int?, span: reading_room.Range<date>? } let
+use [time]today Called
+use reading_room.Book Read
+use reading_room.Book Read
+use reading_room.Copy Read
+use reading_room.catalogue.price_of Called
+use reading_room.Range Called
+use reading_room.catalogue.widest Called
+use reading_room.Range Called
+use reading_room.catalogue.widest Called
+use reading_room.Range Called
+use [time]days_until Called in lambda 5
+0 Block 2 value : Response
+1 Let
+2 Pattern Bind day#0 : date
+2 Call Plain library [time]today () defaults [0] : date
+1 Let
+2 Pattern Bind totals#8 : { dearest: decimal(0.0.., scale: 2)?, mean: decimal?, worth: decimal, extra: decimal, spread: int?, span: reading_room.Range<date>? }
+2 Record [dearest, mean, worth, extra, spread, span] : { dearest: decimal(0.0.., scale: 2)?, mean: decimal?, worth: decimal, extra: decimal, spread: int?, span: reading_room.Range<date>? }
+3 Operation table reading_room.Book .max (at 0) : decimal(0.0.., scale: 2)?
+4 Lambda : (reading_room.Book) -> decimal(0.0.., scale: 2)
+5 Lambda 0 (b#1: reading_room.Book): decimal(0.0.., scale: 2); errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Field price : decimal(0.0.., scale: 2)
+7 Local b#1 : reading_room.Book
+3 Operation value .avg (at 0) : decimal?
+4 Operation table reading_room.Book .where (at 0) : query<reading_room.Book>
+5 Lambda : (reading_room.Book) -> bool
+6 Lambda 1 (b#2: reading_room.Book): bool; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+7 Binary Gt : bool
+8 Convert 6 unrefine : decimal
+9 Field price : decimal(0.0.., scale: 2)
+10 Local b#2 : reading_room.Book
+8 Literal Int `0` = 0.0 : decimal
+4 Lambda : (reading_room.Book) -> decimal(0.0.., scale: 2)
+5 Lambda 2 (b#3: reading_room.Book): decimal(0.0.., scale: 2); errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Field price : decimal(0.0.., scale: 2)
+7 Local b#3 : reading_room.Book
+3 Operation table reading_room.Copy .sum (at 0) : decimal
+4 Lambda : (reading_room.Copy) -> decimal(0.0.., scale: 2)
+5 Lambda 3 (c#4: reading_room.Copy): decimal(0.0.., scale: 2); errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Book; tables_written:; runs_sql: false; can_wait: false
+6 Field price : decimal(0.0.., scale: 2)
+7 Relation book : reading_room.Book
+8 Local c#4 : reading_room.Copy
+3 Call Plain function reading_room.catalogue.price_of (0) : decimal
+4 Call Plain record reading_room.Range<int> (0 labelled, 1 labelled) defaults [2] : reading_room.Range<int>
+5 Literal Int `1` = 1 : int
+5 Literal Int `2` = 2 : int
+3 Safe _#6: reading_room.Range<int> : int?
+4 Call Plain function reading_room.catalogue.widest<int> (0, 1) : reading_room.Range<int>?
+5 List 1 : [reading_room.Range<int>]
+6 Call Plain record reading_room.Range<int> (0 labelled, 1 labelled) defaults [2] : reading_room.Range<int>
+7 Literal Int `1` = 1 : int
+7 Literal Int `9` = 9 : int
+5 Lambda : (reading_room.Range<int>) -> int
+6 Lambda 4 (r#5: reading_room.Range<int>): int; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+7 Binary Sub : int
+8 Field until : int
+9 Local r#5 : reading_room.Range<int>
+8 Field from : int
+9 Local r#5 : reading_room.Range<int>
+4 Field until : int
+5 Local _#6 : reading_room.Range<int>
+3 Call Plain function reading_room.catalogue.widest<date> (0, 1) : reading_room.Range<date>?
+4 List 1 : [reading_room.Range<date>]
+5 Call Plain record reading_room.Range<date> (0 labelled, 1 labelled) defaults [2] : reading_room.Range<date>
+6 Local day#0 : date
+6 Local day#0 : date
+4 Lambda : (reading_room.Range<date>) -> int
+5 Lambda 5 (r#7: reading_room.Range<date>): int; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+6 Call Dot library [time]days_until (0, 1) : int
+7 Field from : date
+8 Local r#7 : reading_room.Range<date>
+7 Field until : date
+8 Local r#7 : reading_room.Range<date>
+1 ResultConversion Data effects none can_wait false : Response
+2 Local totals#8 : { dearest: decimal(0.0.., scale: 2)?, mean: decimal?, worth: decimal, extra: decimal, spread: int?, span: reading_room.Range<date>? }
+
+body Function reading_room.desk.lend (copy#0: reading_room.Copy, to#1: reading_room.Reader, days#2: int): reading_room.Loan
+slot errors: Unauthorized, Forbidden, Invalid, reading_room.CardBlocked
+slot effects: db.read, db.write, emit, time
+slot after_commit: emit
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written: reading_room.Loan
+slot runs_sql: false
+slot can_wait: true
+local copy#0: reading_room.Copy parameter 0
+local to#1: reading_room.Reader parameter 1
+local days#2: int parameter 2
+local out#3: reading_room.Loan? let
+local until#4: date let
+local due#5: date let
+local loan#6: reading_room.Loan let
+use reading_room.Loan Read
+use reading_room.CardBlocked Called
+use [time]add_days Called
+use [time]today Called
+use [num]min Called
+use reading_room.desk.longest Read
+use reading_room.Loan Read
+use [events]emit Called
+use reading_room.LoanMade Called
+use [held]after_commit Called
+use reading_room.desk.tell Called in lambda 0
+0 Block 6 value : reading_room.Loan
+1 Let
+2 Pattern Bind out#3 : reading_room.Loan?
+2 Operation value .first () : reading_room.Loan?
+3 Operation table reading_room.Loan .where (copy, returned) : query<reading_room.Loan>
+4 Convert 5 row to id : id<reading_room.Copy>
+5 Local copy#0 : reading_room.Copy
+4 Convert 3 nullable : time?
+5 Literal Null `null` = null : <null>
+1 Expr
+2 If : void
+3 Binary Ne : bool
+4 Local out#3 : reading_room.Loan?
+4 Literal Null `null` = null : <null>
+3 Block 1 value : <never>
+4 Let
+5 Pattern Bind until#4 : date
+5 Field due : date
+6 Narrow : reading_room.Loan
+7 Local out#3 : reading_room.Loan?
+4 Throw : <never>
+5 Call Plain error reading_room.CardBlocked (0 labelled, 1 labelled) : reading_room.CardBlocked
+6 Convert 6 unrefine : str
+7 Field card : str(4..12)
+8 Local to#1 : reading_room.Reader
+6 Convert 3 nullable : date?
+7 Local until#4 : date
+1 Let
+2 Pattern Bind due#5 : date
+2 Call Dot library [time]add_days (0, 1) : date
+3 Call Plain library [time]today () defaults [0] : date
+3 Call Plain library [num]min<int> (0, 1) : int
+4 Local days#2 : int
+4 Name let reading_room.desk.longest : int
+1 Let
+2 Pattern Bind loan#6 : reading_room.Loan
+2 Operation table reading_room.Loan .insert (at 0) : reading_room.Loan
+3 Record [copy, reader, due] : { copy: id<reading_room.Copy>, reader: id<reading_room.Reader>, due: date }
+4 Convert 5 row to id : id<reading_room.Copy>
+5 Local copy#0 : reading_room.Copy
+4 Convert 5 row to id : id<reading_room.Reader>
+5 Local to#1 : reading_room.Reader
+4 Local due#5 : date
+1 Expr
+2 Call Plain library [events]emit<reading_room.LoanMade> (0) : void
+3 Call Plain record reading_room.LoanMade (0 labelled, 1 labelled, 2 labelled) : reading_room.LoanMade
+4 Convert 5 row to id : id<reading_room.Loan>
+5 Local loan#6 : reading_room.Loan
+4 Convert 5 row to id : id<reading_room.Reader>
+5 Local to#1 : reading_room.Reader
+4 Convert 7 refine checked : int(1..60)
+5 Local days#2 : int
+1 Expr
+2 Call Plain library [held]after_commit (0) : void
+3 Lambda : () -> void
+4 Lambda 0 (): void captures to#1, due#5; errors:; effects: emit; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : void
+6 Call Plain function reading_room.desk.tell (0, 1) : void
+7 Field email : str
+8 Local to#1 : reading_room.Reader
+7 Template Str [`Due on ` = "Due on ", hole] : str
+8 Local due#5 : date
+1 Local loan#6 : reading_room.Loan
+
+body Function reading_room.desk.charge (loan#0: reading_room.Loan, amount#1: decimal(0.0.., scale: 2)): reading_room.Fine
+slot errors: Invalid
+slot effects: db.write, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written: reading_room.Fine
+slot runs_sql: false
+slot can_wait: true
+local loan#0: reading_room.Loan parameter 0
+local amount#1: decimal(0.0.., scale: 2) parameter 1
+use reading_room.Fine Read
+0 Block 0 value : reading_room.Fine
+1 Operation table reading_room.Fine .insert (at 0) : reading_room.Fine
+2 Record [loan, amount] : { loan: id<reading_room.Loan>, amount: decimal(0.0.., scale: 2) }
+3 Convert 5 row to id : id<reading_room.Loan>
+4 Local loan#0 : reading_room.Loan
+3 Local amount#1 : decimal(0.0.., scale: 2)
+
+body Function reading_room.desk.due_of (fine#0: reading_room.Fine): date
+slot errors: Unauthorized, Forbidden
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local fine#0: reading_room.Fine parameter 0
+local it#1: reading_room.Fine it Subject
+0 Block 0 value : date
+1 Field due : date
+2 Project it#1: reading_room.Fine [due] : { due: date }
+3 Local fine#0 : reading_room.Fine
+3 Field due : date
+4 Relation loan : reading_room.Loan
+5 Local it#1 : reading_room.Fine
+
+body Function reading_room.desk.tell (address#0: str, words#1: str): void
+slot errors:
+slot effects: emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local address#0: str parameter 0
+local words#1: str parameter 1
+use std.mail.queue Called
+0 Block 0 value : void
+1 Call Plain library std.mail.queue choice 2 = str (0, 1, 2) defaults [3, 4, 5] : void
+2 Local address#0 : str
+2 Literal Str `"The reading room"` = "The reading room" : str
+2 Local words#1 : str
+
+body Job reading_room.desk.remind (loan#0: id<reading_room.Loan>, urgent#1: bool): void
+slot errors:
+slot effects: db.read, emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Reader, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local loan#0: id<reading_room.Loan> parameter 0
+local urgent#1: bool parameter 1
+local row#2: reading_room.Loan? let
+local it#3: reading_room.Loan it Subject
+local it#4: reading_room.Reader it Subject
+local to#5: { reader: { name: str(1..80), email: str } } let
+local subject#6: str let
+use [sudo]sudo Called
+use reading_room.Loan Read in lambda 0
+use [sudo]sudo Called
+use std.mail.queue Called
+0 Block 4 value : void
+1 Let
+2 Pattern Bind row#2 : reading_room.Loan?
+2 Call Plain library [sudo]sudo<reading_room.Loan?> (0) : reading_room.Loan?
+3 Lambda : () -> reading_room.Loan?
+4 Lambda 0 (): reading_room.Loan? captures loan#0; errors:; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : reading_room.Loan?
+6 Operation table reading_room.Loan .find (at 0) : reading_room.Loan?
+7 Local loan#0 : id<reading_room.Loan>
+1 Expr
+2 If : void
+3 Binary Eq : bool
+4 Local row#2 : reading_room.Loan?
+4 Literal Null `null` = null : <null>
+3 Block 1 no value : <never>
+4 Return
+1 Let
+2 Pattern Bind to#5 : { reader: { name: str(1..80), email: str } }
+2 Call Plain library [sudo]sudo<{ reader: { name: str(1..80), email: str } }> (0) : { reader: { name: str(1..80), email: str } }
+3 Lambda : () -> { reader: { name: str(1..80), email: str } }
+4 Lambda 1 (): { reader: { name: str(1..80), email: str } } captures row#2; errors:; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Reader; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : { reader: { name: str(1..80), email: str } }
+6 Project it#3: reading_room.Loan [reader] : { reader: { name: str(1..80), email: str } }
+7 Narrow : reading_room.Loan
+8 Local row#2 : reading_room.Loan?
+7 Project it#4: reading_room.Reader [name, email] : { name: str(1..80), email: str }
+8 Relation reader : reading_room.Reader
+9 Local it#3 : reading_room.Loan
+8 Field name : str(1..80)
+9 Local it#4 : reading_room.Reader
+8 Field email : str
+9 Local it#4 : reading_room.Reader
+1 Let
+2 Pattern Bind subject#6 : str
+2 If else : str
+3 Local urgent#1 : bool
+3 Block 0 value : str
+4 Literal Str `"Now, please"` = "Now, please" : str
+3 Block 0 value : str
+4 Literal Str `"Soon"` = "Soon" : str
+1 Call Plain library std.mail.queue choice 2 = html (0, 1, 2) defaults [3, 4, 5] : void
+2 Field email : str
+3 Field reader : { name: str(1..80), email: str }
+4 Local to#5 : { reader: { name: str(1..80), email: str } }
+2 Local subject#6 : str
+2 Element p [] [`Dear ` = "Dear ", hole, `, it is due on ` = ", it is due on ", hole, `.` = "."] : html
+3 Field name : str(1..80)
+4 Field reader : { name: str(1..80), email: str }
+5 Local to#5 : { reader: { name: str(1..80), email: str } }
+3 Field due : date
+4 Narrow : reading_room.Loan
+5 Local row#2 : reading_room.Loan?
+
+body Job reading_room.desk.sweep (): void
+slot errors: Invalid
+slot effects: db.read, emit, time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local loan#0: reading_room.Loan for
+local l#1: reading_room.Loan lambda parameter 0
+local batch#2: [reading_room.Loan] for
+local l#3: reading_room.Loan lambda parameter 0
+local first#4: reading_room.Loan? let
+use [sudo]sudo Called
+use reading_room.Loan Read in lambda 2
+use [time]today Called in lambda 0
+use [jobs_app]enqueue Called in lambda 2
+use reading_room.desk.remind JobArgument in lambda 2
+use reading_room.Loan Read in lambda 2
+use [coll]first Called in lambda 2
+use [jobs_app]enqueue_in Called in lambda 2
+use reading_room.desk.remind JobArgument in lambda 2
+0 Block 0 value : void
+1 Call Plain library [sudo]sudo<void> (0) : void
+2 Lambda : () -> void
+3 Lambda 2 (): void; errors: Invalid; effects: db.read, emit, time; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written:; runs_sql: false; can_wait: true
+4 Block 1 value : void
+5 Expr
+6 For loan#0: reading_room.Loan over query : void
+7 Operation table reading_room.Loan .where (at 0) : query<reading_room.Loan>
+8 Lambda : (reading_room.Loan) -> bool
+9 Lambda 0 (l#1: reading_room.Loan): bool; errors: Invalid; effects: time; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+10 Logic And : bool
+11 Binary Eq : bool
+12 Field returned : time?
+13 Local l#1 : reading_room.Loan
+12 Literal Null `null` = null : <null>
+11 Binary Lt : bool
+12 Field due : date
+13 Local l#1 : reading_room.Loan
+12 Call Plain library [time]today () defaults [0] : date
+7 Block 0 value : void
+8 Call Dot library [jobs_app]enqueue job reading_room.desk.remind (0 = job reading_room.desk.remind, job 0, job 1 labelled) : void
+9 Field id : id<reading_room.Loan>
+10 Local loan#0 : reading_room.Loan
+9 Literal True `true` = true : bool
+5 For batch#2: [reading_room.Loan] over stream : void
+6 Operation value .batches (at 0) : stream<[reading_room.Loan]>
+7 Operation table reading_room.Loan .where (at 0) : query<reading_room.Loan>
+8 Lambda : (reading_room.Loan) -> bool
+9 Lambda 1 (l#3: reading_room.Loan): bool; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+10 Binary Ne : bool
+11 Field returned : time?
+12 Local l#3 : reading_room.Loan
+11 Literal Null `null` = null : <null>
+7 Literal Int `100` = 100 : int
+6 Block 2 value : void
+7 Let
+8 Pattern Bind first#4 : reading_room.Loan?
+8 Call Dot library [coll]first<reading_room.Loan> (0) : reading_room.Loan?
+9 Local batch#2 : [reading_room.Loan]
+7 Expr
+8 If : void
+9 Binary Eq : bool
+10 Local first#4 : reading_room.Loan?
+10 Literal Null `null` = null : <null>
+9 Block 1 no value : <never>
+10 Continue
+7 Call Dot library [jobs_app]enqueue_in job reading_room.desk.remind defaults [1] (0 = job reading_room.desk.remind, 1, job 0) : void
+8 Literal Duration `1h` = 3600000000us : duration
+8 Field id : id<reading_room.Loan>
+9 Narrow : reading_room.Loan
+10 Local first#4 : reading_room.Loan?
+
+body Handler reading_room.desk.on LoanMade (made#0: reading_room.LoanMade): void
+slot errors: Unauthorized, NotFound
+slot effects: db.read, emit
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts:
+slot tables_read: reading_room.Reader, reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local made#0: reading_room.LoanMade parameter 0
+local who#1: reading_room.Reader let
+use [sudo]sudo Called
+use reading_room.Reader Read in lambda 0
+use [context]with_context Called
+use reading_room.me Read
+use reading_room.Loan Read in lambda 1
+use reading_room.desk.remind Called in lambda 1
+0 Block 1 value : void
+1 Let
+2 Pattern Bind who#1 : reading_room.Reader
+2 Call Plain library [sudo]sudo<reading_room.Reader> (0) : reading_room.Reader
+3 Lambda : () -> reading_room.Reader
+4 Lambda 0 (): reading_room.Reader captures made#0; errors: NotFound; effects: db.read; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Reader; tables_written:; runs_sql: false; can_wait: true
+5 Block 0 value : reading_room.Reader
+6 Operation table reading_room.Reader .get (at 0) : reading_room.Reader
+7 Field reader : id<reading_room.Reader>
+8 Local made#0 : reading_room.LoanMade
+1 Call Plain library [context]with_context<void> (context reading_room.me labelled, 1) : void
+2 Convert 3 nullable : reading_room.Reader?
+3 Local who#1 : reading_room.Reader
+2 Lambda : () -> void
+3 Lambda 1 (): void captures made#0; errors: Unauthorized; effects: db.read, emit; after_commit: none; after_response: none; policy_contexts: reading_room.reader, reading_room.me; contexts:; tables_read: reading_room.Reader, reading_room.Loan; tables_written:; runs_sql: false; can_wait: true
+4 Block 0 value : void
+5 If : void
+6 Binary Gt : bool
+7 Operation value .count () : int
+8 Operation table reading_room.Loan .where (returned) : query<reading_room.Loan>
+9 Convert 3 nullable : time?
+10 Literal Null `null` = null : <null>
+7 Literal Int `1` = 1 : int
+6 Block 0 value : void
+7 Call Plain job reading_room.desk.remind (0, 1 labelled) : void
+8 Field loan : id<reading_room.Loan>
+9 Local made#0 : reading_room.LoanMade
+8 Literal True `true` = true : bool
+
+body Function reading_room.desk.noted (made#0: reading_room.LoanMade): void
+slot errors:
+slot effects: db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local made#0: reading_room.LoanMade parameter 0
+local ran#1: bool let
+use [once]once Called
+use std.log.info Called in lambda 0
+use std.log.info Called
+0 Block 1 value : void
+1 Let
+2 Pattern Bind ran#1 : bool
+2 Call Plain library [once]once (0, 1, 2) : bool
+3 Template Str [`loan-` = "loan-", hole] : str
+4 Field loan : id<reading_room.Loan>
+5 Local made#0 : reading_room.LoanMade
+3 Literal Duration `7d` = 604800000000us : duration
+3 Lambda : () -> void
+4 Lambda 0 (): void captures made#0; errors:; effects: none; after_commit: none; after_response: none; policy_contexts:; contexts:; tables_read:; tables_written:; runs_sql: false; can_wait: false
+5 Block 0 value : void
+6 Call Plain library std.log.info<{ days: int(1..60) }> (0, 1) : void
+7 Literal Str `"lent"` = "lent" : str
+7 Convert 3 nullable : { days: int(1..60) }?
+8 Record [days] : { days: int(1..60) }
+9 Field days : int(1..60)
+10 Local made#0 : reading_room.LoanMade
+1 If : void
+2 Unary Not : bool
+3 Local ran#1 : bool
+2 Block 0 value : void
+3 Call Plain library std.log.info<<placeholder>> (0) defaults [1] : void
+4 Literal Str `"counted before"` = "counted before" : str
+
+body Handler reading_room.desk.on LoanMade~2 (made#0: reading_room.LoanMade): void
+slot errors:
+slot effects: db.write
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local made#0: reading_room.LoanMade parameter 0
+use reading_room.desk.noted Called
+0 Call Plain function reading_room.desk.noted (0) : void
+1 Local made#0 : reading_room.LoanMade
+
+body Test reading_room.desk.test a copy is lent to one reader (): void
+slot errors: Conflict, Invalid, reading_room.CardBlocked, any
+slot effects: db.read, db.write, emit, time
+slot after_commit: emit
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read: reading_room.Loan
+slot tables_written: reading_room.Reader, reading_room.Book, reading_room.Copy, reading_room.Loan
+slot runs_sql: false
+slot can_wait: true
+local tides#0: reading_room.Book let
+local copy#1: reading_room.Copy let
+local words#2: Password let
+local mia#3: reading_room.Reader let
+local loan#4: reading_room.Loan let
+local refused#5: reading_room.CardBlocked let
+local page#6: TestResponse let
+use [test]freeze_time Called
+use [time]at Called
+use [time]make_date Called
+use reading_room.Book Read
+use reading_room.Place Called
+use reading_room.Shelf Read
+use reading_room.Copy Read
+use [identity]Password.hash Called
+use [bytes]secret Called
+use reading_room.Reader Read
+use [context]with_context Called
+use reading_room.me Read
+use reading_room.desk.lend Called in lambda 0
+use [test]expect_eq Called
+use [context]with_context Called
+use reading_room.me Read
+use [test]expect_throws Called in lambda 2
+use reading_room.CardBlocked Read in lambda 2
+use reading_room.desk.lend Called in lambda 1
+use [test]expect Called
+use std.jobs.run_all Called
+use [test]expect_eq Called
+use std.jobs.waiting Called
+use reading_room.desk.remind JobArgument
+use std.request.get Called
+use [test]expect_eq Called
+use [test_response]status Called
+0 Block 12 value : void
+1 Expr
+2 Call Plain library [test]freeze_time (0) : void
+3 Call Dot library [time]at (0, 1 labelled) defaults [2, 3, 4] : time
+4 Call Plain library [time]make_date (0, 1, 2) : date
+5 Literal Int `2026` = 2026 : int
+5 Literal Int `3` = 3 : int
+5 Literal Int `1` = 1 : int
+4 Literal Int `9` = 9 : int
+1 Let
+2 Pattern Bind tides#0 : reading_room.Book
+2 Operation table reading_room.Book .insert (at 0) : reading_room.Book
+3 Record [title, isbn, place] : { title: str(1..200), isbn: reading_room.Isbn, place: reading_room.Place }
+4 Convert 7 refine proved : str(1..200)
+5 Literal Str `"Tides"` = "Tides" : str
+4 Convert 7 refine proved : reading_room.Isbn
+5 Literal Str `"9780000000002"` = "9780000000002" : str
+4 Call Plain case 0 (0 labelled, 1 labelled) : reading_room.Place
+5 Name case 1 : reading_room.Shelf
+5 Convert 7 refine proved : int(1..)
+6 Literal Int `4` = 4 : int
+1 Let
+2 Pattern Bind copy#1 : reading_room.Copy
+2 Operation table reading_room.Copy .insert (at 0) : reading_room.Copy
+3 Record [book, number] : { book: id<reading_room.Book>, number: int }
+4 Convert 5 row to id : id<reading_room.Book>
+5 Local tides#0 : reading_room.Book
+4 Literal Int `1` = 1 : int
+1 Let
+2 Pattern Bind words#2 : Password
+2 Call Plain library [identity]Password.hash (0) : Password
+3 Call Plain library [bytes]secret (0) : secret
+4 Literal Str `"four words are enough"` = "four words are enough" : str
+1 Let
+2 Pattern Bind mia#3 : reading_room.Reader
+2 Operation table reading_room.Reader .insert (at 0) : reading_room.Reader
+3 Record [card, name, password, email] : { card: str(4..12), name: str(1..80), password: Password, email: str }
+4 Convert 7 refine proved : str(4..12)
+5 Literal Str `"0042"` = "0042" : str
+4 Convert 7 refine proved : str(1..80)
+5 Literal Str `"Mia"` = "Mia" : str
+4 Local words#2 : Password
+4 Literal Str `"mia@room.test"` = "mia@room.test" : str
+1 Let
+2 Pattern Bind loan#4 : reading_room.Loan
+2 Call Plain library [context]with_context<reading_room.Loan> (context reading_room.me labelled, 1) : reading_room.Loan
+3 Convert 3 nullable : reading_room.Reader?
+4 Local mia#3 : reading_room.Reader
+3 Lambda : () -> reading_room.Loan
+4 Lambda 0 (): reading_room.Loan captures copy#1, mia#3; errors: Invalid, reading_room.CardBlocked; effects: db.read, db.write, emit, time; after_commit: emit; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written: reading_room.Loan; runs_sql: false; can_wait: true
+5 Block 0 value : reading_room.Loan
+6 Call Plain function reading_room.desk.lend (0, 1) defaults [2] : reading_room.Loan
+7 Local copy#1 : reading_room.Copy
+7 Local mia#3 : reading_room.Reader
+1 Expr
+2 Call Plain library [test]expect_eq<int> (0, 1) : void
+3 Convert 6 unrefine : int
+4 Field renewals : int(0..3)
+5 Local loan#4 : reading_room.Loan
+3 Literal Int `0` = 0 : int
+1 Let
+2 Pattern Bind refused#5 : reading_room.CardBlocked
+2 Call Plain library [context]with_context<reading_room.CardBlocked> (context reading_room.me labelled, 1) : reading_room.CardBlocked
+3 Convert 3 nullable : reading_room.Reader?
+4 Local mia#3 : reading_room.Reader
+3 Lambda : () -> reading_room.CardBlocked
+4 Lambda 2 (): reading_room.CardBlocked captures copy#1, mia#3; errors: Invalid, reading_room.CardBlocked; effects: db.read, db.write, emit, time; after_commit: emit; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written: reading_room.Loan; runs_sql: false; can_wait: true
+5 Block 0 value : reading_room.CardBlocked
+6 Call Plain library [test]expect_throws<reading_room.CardBlocked> (0 = type reading_room.CardBlocked, 1) : reading_room.CardBlocked
+7 Lambda : () -> void
+8 Lambda 1 (): void captures copy#1, mia#3; errors: Invalid, reading_room.CardBlocked; effects: db.read, db.write, emit, time; after_commit: emit; after_response: none; policy_contexts:; contexts:; tables_read: reading_room.Loan; tables_written: reading_room.Loan; runs_sql: false; can_wait: true
+9 Convert 10 discard : void
+10 Call Plain function reading_room.desk.lend (0, 1, 2 labelled) : reading_room.Loan
+11 Local copy#1 : reading_room.Copy
+11 Local mia#3 : reading_room.Reader
+11 Literal Int `3` = 3 : int
+1 Expr
+2 Call Plain library [test]expect (0) defaults [1] : void
+3 Binary Eq : bool
+4 Field card : str
+5 Local refused#5 : reading_room.CardBlocked
+4 Literal Str `"0042"` = "0042" : str
+1 Expr
+2 Call Plain library std.jobs.run_all () : void
+1 Expr
+2 Call Plain library [test]expect_eq<int> (0, 1) : void
+3 Call Plain library std.jobs.waiting job reading_room.desk.remind (0 = job reading_room.desk.remind) : int
+3 Literal Int `0` = 0 : int
+1 Let
+2 Pattern Bind page#6 : TestResponse
+2 Call Plain library std.request.get<<placeholder>> (0) defaults [1, 2] : TestResponse
+3 Link route reading_room.get /books/{book} : Path
+4 Template Str [`/books/` = "/books/", hole] : Path
+5 Field id : id<reading_room.Book>
+6 Local tides#0 : reading_room.Book
+1 Call Plain library [test]expect_eq<int> (0, 1) : void
+2 Call Bare library [test_response]status (0) : int
+3 Local page#6 : TestResponse
+2 Literal Int `200` = 200 : int
+
+body Default BadRequest.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unauthorized.login (): Path?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : Path?
+1 Literal Null `null` = null : <null>
+
+body Default Forbidden.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default NotFound.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Conflict.field (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default Conflict.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default UnsupportedMediaType.media (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Upstream.upstream_status (): int?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : int?
+1 Literal Null `null` = null : <null>
+
+body Default Upstream.message (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Unavailable.retry_after (): duration?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : duration?
+1 Literal Null `null` = null : <null>
+
+body Default Overflow.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default Timeout.what (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default std.mail.queue.param3 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param4 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue.param5 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default reading_room.Address.town (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"Rive"` = "Rive" : str
+
+body Default reading_room.Range.open (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default reading_room.Reader.joined (): time
+slot errors:
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [time]now Called
+0 Call Plain library [time]now () : time
+
+body Default reading_room.Reader.staff (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default reading_room.Book.place (): reading_room.Place
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use reading_room.Place Read
+0 Name case 2 : reading_room.Place
+
+body Default reading_room.Book.price (): decimal(0.0.., scale: 2)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : decimal(0.0.., scale: 2)
+1 Literal Int `0` = 0.0 : decimal
+
+body Default reading_room.Loan.reader (): id<reading_room.Reader>
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.reader Read
+0 Convert 5 row to id : id<reading_room.Reader>
+1 Name context reading_room.reader : reading_room.Reader
+
+body Default reading_room.Loan.renewals (): int(0..3)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : int(0..3)
+1 Literal Int `0` = 0 : int
+
+body Invariant reading_room.Loan.require (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Logic Or : bool
+1 Binary Eq : bool
+2 Convert 6 unrefine : int
+3 OwnField renewals : int(0..3)
+2 Literal Int `0` = 0 : int
+1 Binary Eq : bool
+2 OwnField returned : time?
+2 Literal Null `null` = null : <null>
+
+body Policy reading_room.Loan.read (it#0: reading_room.Loan): bool
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local it#0: reading_room.Loan it PolicyRow
+use reading_room.reader Read
+use reading_room.reader Read
+0 Logic Or : bool
+1 Binary Eq : bool
+2 Field reader : id<reading_room.Reader>
+3 Local it#0 : reading_room.Loan
+2 Convert 5 row to id : id<reading_room.Reader>
+3 Name context reading_room.reader : reading_room.Reader
+1 Field staff : bool
+2 Name context reading_room.reader : reading_room.Reader
+
+body Policy reading_room.Loan.write (it#0: reading_room.Loan): bool
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local it#0: reading_room.Loan it PolicyRow
+use reading_room.reader Read
+use reading_room.reader Read
+0 Logic Or : bool
+1 Binary Eq : bool
+2 Field reader : id<reading_room.Reader>
+3 Local it#0 : reading_room.Loan
+2 Convert 5 row to id : id<reading_room.Reader>
+3 Name context reading_room.reader : reading_room.Reader
+1 Field staff : bool
+2 Name context reading_room.reader : reading_room.Reader
+
+body Policy reading_room.Loan.create (it#0: reading_room.Loan): bool
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+local it#0: reading_room.Loan it PolicyRow
+use reading_room.reader Read
+use reading_room.reader Read
+0 Logic Or : bool
+1 Binary Eq : bool
+2 Field reader : id<reading_room.Reader>
+3 Local it#0 : reading_room.Loan
+2 Convert 5 row to id : id<reading_room.Reader>
+3 Name context reading_room.reader : reading_room.Reader
+1 Field staff : bool
+2 Name context reading_room.reader : reading_room.Reader
+
+body Default reading_room.Fine.paid (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default reading_room.LoanMade.days (): int(1..60)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : int(1..60)
+1 Literal Int `14` = 14 : int
+
+body Invariant reading_room.LoanMade.require (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Binary Ne : bool
+1 Convert 6 unrefine : int
+2 OwnField days : int(1..60)
+1 Literal Int `13` = 13 : int
+
+body Default reading_room.Frame.param1 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default reading_room.get /shelves.param1 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default reading_room.get /shelves.param2 (): int(1..50)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : int(1..50)
+1 Literal Int `20` = 20 : int
+
+body Option reading_room.get /shelves.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option reading_room.get /shelves.use (): [(Request, () -> Response) -> Response]
+slot errors:
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use reading_room.timed Passed
+0 List 1 : [(Request, () -> Response) -> Response]
+1 Name function reading_room.timed : (Request, () -> Response) -> Response
+
+body Option reading_room.get /books/{book}.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option reading_room.get /books/{book}.cache (): CachePolicy
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use std.cache.public Called
+0 Call Plain library std.cache.public (0) defaults [1] : CachePolicy
+1 Literal Duration `5m` = 300000000us : duration
+
+body Option reading_room.get /books/{book}/forms.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option reading_room.group /me.error_page (): (Error) -> html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use reading_room.Oops Passed
+0 Name function reading_room.Oops : (Error) -> html
+
+body Guard reading_room.group /me.require (): void
+slot errors: Forbidden
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.me Read
+0 Block 1 no value : void
+1 Require bare
+2 Binary Ne : bool
+3 Name context reading_room.me : reading_room.Reader?
+3 Literal Null `null` = null : <null>
+
+body Default reading_room.group /me.get /loans.param0 (): date
+slot errors: Invalid
+slot effects: time
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [time]today Called
+0 Call Plain library [time]today () defaults [0] : date
+
+body Default reading_room.group /me.get /loans.param1 (from#0: date): date
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+local from#0: date earlier parameter 0
+use [time]add_days Called
+0 Call Dot library [time]add_days (0, 1) : date
+1 Local from#0 : date
+1 Literal Int `30` = 30 : int
+
+body Scope reading_room.group /me.post /loans/{loan}/renew.in0 (): query<reading_room.Loan>
+slot errors: Unauthorized
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts: reading_room.reader, reading_room.me
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read: reading_room.Loan
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.reader Read
+0 Relation loans : query<reading_room.Loan>
+1 Name context reading_room.reader : reading_room.Reader
+
+body Option reading_room.group /me.post /loans/{loan}/renew.timeout (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `5s` = 5000000us : duration
+
+body Option reading_room.group /me.post /loans/{loan}/renew.isolation (): Isolation
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use Isolation Read
+0 Name case 0 : Isolation
+
+body Option reading_room.get /door.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option reading_room.post /door.public (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Option reading_room.post /door.transaction (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Option reading_room.post /door.rate_limit (): Rate
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use [web_limits]rate Called
+0 Call Plain library [web_limits]rate (0, 1) defaults [2] : Rate
+1 Literal Int `10` = 10 : int
+1 Literal Duration `1m` = 60000000us : duration
+
+body Guard reading_room.group /card.require (): void
+slot errors: Forbidden
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.me Read
+0 Block 1 no value : void
+1 Require bare
+2 Binary Ne : bool
+3 Name context reading_room.me : reading_room.Reader?
+3 Literal Null `null` = null : <null>
+
+body Option reading_room.group /card.post /words.invalid (): (Form<reading_room.Change>) -> html
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use reading_room.NewWords Passed
+0 Name function reading_room.NewWords : (Form<reading_room.Change>) -> html
+
+body Default reading_room.desk.NewLoan.days (): int(1..60)
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 7 refine proved : int(1..60)
+1 Literal Int `14` = 14 : int
+
+body Guard reading_room.desk.group /desk.require (): void
+slot errors: Unauthorized, Forbidden
+slot effects: db.read
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts: reading_room.reader, reading_room.me
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: true
+use reading_room.reader Read
+0 Block 1 no value : void
+1 Require bare
+2 Field staff : bool
+3 Name context reading_room.reader : reading_room.Reader
+
+body Default reading_room.desk.lend.param2 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `14` = 14 : int
+
+body Default reading_room.desk.remind.param1 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Option reading_room.desk.remind.retries (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `3` = 3 : int
+
+body Option reading_room.desk.remind.backoff (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `1m` = 60000000us : duration
+
+body Option reading_room.desk.remind.unique (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `1h` = 3600000000us : duration
+
+body Option reading_room.desk.remind.queue (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"mail"` = "mail" : str
+
+body Option reading_room.desk.sweep.every (): Cron
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Cron `cron"0 6 * * *"` = "0 6 * * *" : Cron
+
+body Option reading_room.desk.sweep.concurrency (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `1` = 1 : int
+
+body Option reading_room.desk.on LoanMade~2.name (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"count"` = "count" : str
+
+body Default [coll]sorted_by parameter 2 (): Sort
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use Sort Read
+0 Name case 0 : Sort
+
+body Default [forms]Field parameter 3 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"text"` = "text" : str
+
+body Default [forms]Field parameter 4 (): [{ name: str, value: str? }]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [{ name: str, value: str? }]
+
+body Default [once]once parameter 1 (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `30d` = 2592000000000us : duration
+
+body Default [test]expect parameter 1 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default [time]at parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 2 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 3 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `0` = 0 : int
+
+body Default [time]at parameter 4 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"UTC"` = "UTC" : str
+
+body Default [time]today parameter 0 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"UTC"` = "UTC" : str
+
+body Default [web_limits]rate parameter 2 (): (() -> str)?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : (() -> str)?
+1 Literal Null `null` = null : <null>
+
+body Default [web_response]created parameter 1 (): Path?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : Path?
+1 Literal Null `null` = null : <null>
+
+body Default [web_response]invalid parameter 1 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `""` = "" : str
+
+body Default [web_response]redirect parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `303` = 303 : int
+
+body Default [web_response]text parameter 1 (): int
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Int `200` = 200 : int
+
+body Default std.auth.sessions parameter 1 (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `14d` = 1209600000000us : duration
+
+body Default std.auth.sessions parameter 2 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal False `false` = false : bool
+
+body Default std.auth.sessions parameter 3 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"session"` = "session" : str
+
+body Default std.cache.public parameter 1 (): duration
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Duration `0s` = 0us : duration
+
+body Default std.cookies.set parameter 2 (): duration?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : duration?
+1 Literal Null `null` = null : <null>
+
+body Default std.cookies.set parameter 3 (): str
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal Str `"/"` = "/" : str
+
+body Default std.cookies.set parameter 4 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Default std.cookies.set parameter 5 (): bool
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Literal True `true` = true : bool
+
+body Default std.cookies.set parameter 6 (): SameSite
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+use SameSite Read
+0 Name case 1 : SameSite
+
+body Default std.log.info parameter 1 (): std.log.info.T?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.log.info.T?
+1 Literal Null `null` = null : <null>
+
+body Default std.mail.queue parameter 3 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue parameter 4 (): [str]
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 List 0 : [str]
+
+body Default std.mail.queue parameter 5 (): str?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : str?
+1 Literal Null `null` = null : <null>
+
+body Default std.request.get parameter 1 (): map<str, str>
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Map 0 : map<str, str>
+
+body Default std.request.get parameter 2 (): std.request.get.U?
+slot errors:
+slot effects: none
+slot after_commit: none
+slot after_response: none
+slot policy_contexts:
+slot contexts:
+slot tables_read:
+slot tables_written:
+slot runs_sql: false
+slot can_wait: false
+0 Convert 3 nullable : std.request.get.U?
+1 Literal Null `null` = null : <null>

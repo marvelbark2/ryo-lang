@@ -1,0 +1,4 @@
+test "two spellings of one element" {
+  expect_eq(render(<div id="map" />), '<div id="map"></div>')
+  expect(<td/> == <td></td>)
+}

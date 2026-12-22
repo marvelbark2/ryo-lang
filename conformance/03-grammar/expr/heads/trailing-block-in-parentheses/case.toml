@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in parentheses the head of a for may hold a trailing block"
+rules = ["R-3.9-3", "R-3.6-P1", "G-head_expr", "G-for_stmt"]
+
+[expect]
+tests = "pass"

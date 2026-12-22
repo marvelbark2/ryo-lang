@@ -59,8 +59,14 @@ pub enum Step {
     /// To a field of a record, a case or an error. One that can be null or
     /// absent, and is, ends the store with the fault `internal`.
     Field(FieldId),
-    /// To the element of a list at the place that an `int` register says.
-    Index(Reg),
+    /// To the element of a list.
+    Index {
+        /// The place, an `int` from 0.
+        at: Reg,
+        /// Whether a pass has proved that the place is there (the notes of
+        /// [`super::inst`]).
+        proved: bool,
+    },
     /// To what a map has for the key in a register. Only the last step.
     Key(Reg),
     /// From an enum to this case of it, which the value has; the fault
@@ -77,7 +83,7 @@ pub struct Branch {
     pub result: Option<Reg>,
 }
 
-/// Whether a check at the start of an iteration delivers a signal.
+/// Whether a check delivers a signal, or holds it back.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CheckMode {
     /// It does: a `for` or a `while` of the program (§11.5(2)).
@@ -286,26 +292,30 @@ impl<'a> Wire<'a> for Pair {
     }
 }
 
-/// The case is the two lowest bits.
+/// The case is the two lowest bits. For an element, the bit above them says
+/// whether its place is proved.
 impl<'a> Wire<'a> for Step {
     fn put(&self, out: &mut Vec<u8>) {
         let (n, case) = match *self {
-            Step::Field(f) => (f.0, 0),
-            Step::Index(r) => (r.0, 1),
-            Step::Key(r) => (r.0, 2),
-            Step::Case(t) => (t.0, 3),
+            Step::Field(f) => (u64::from(f.0), 0),
+            Step::Index { at, proved } => (u64::from(at.0) << 1 | u64::from(proved), 1),
+            Step::Key(r) => (u64::from(r.0), 2),
+            Step::Case(t) => (u64::from(t.0), 3),
         };
-        put_uint(out, u64::from(n) << 2 | case);
+        put_uint(out, n << 2 | case);
     }
 
     fn get(b: &mut Bytes<'a>) -> Result<Step, Malformed> {
         let v = b.uint()?;
-        let n = id(v >> 2)?;
+        let n = v >> 2;
         Ok(match v & 3 {
-            0 => Step::Field(FieldId(n)),
-            1 => Step::Index(Reg(n)),
-            2 => Step::Key(Reg(n)),
-            _ => Step::Case(TypeId(n)),
+            0 => Step::Field(FieldId(id(n)?)),
+            1 => Step::Index {
+                at: Reg(id(n >> 1)?),
+                proved: n & 1 == 1,
+            },
+            2 => Step::Key(Reg(id(n)?)),
+            _ => Step::Case(TypeId(id(n)?)),
         })
     }
 }
@@ -377,7 +387,8 @@ impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Step::Field(x) => write!(f, "{x}"),
-            Step::Index(r) => write!(f, "[{r}]"),
+            Step::Index { at, proved: false } => write!(f, "[{at}]"),
+            Step::Index { at, proved: true } => write!(f, "[proved {at}]"),
             Step::Key(r) => write!(f, "[key {r}]"),
             Step::Case(t) => write!(f, " as {t}"),
         }
@@ -529,7 +540,14 @@ mod tests {
             });
             for s in [
                 Step::Field(FieldId(n)),
-                Step::Index(Reg(n)),
+                Step::Index {
+                    at: Reg(n),
+                    proved: false,
+                },
+                Step::Index {
+                    at: Reg(n),
+                    proved: true,
+                },
                 Step::Key(Reg(n)),
                 Step::Case(TypeId(n)),
             ] {

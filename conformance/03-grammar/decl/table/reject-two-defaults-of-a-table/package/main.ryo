@@ -1,0 +1,1 @@
+table Plant { pots: int = 1 = 2 }

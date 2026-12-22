@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a list comes back with its order, its repeated elements and its length"
+rules = ["R-17.8-T1-12", "R-24.3-T1-10", "R-6.3-T1-10"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

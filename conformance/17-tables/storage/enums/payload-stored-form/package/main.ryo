@@ -1,0 +1,13 @@
+enum Route {
+  letter
+  parcel(weight: decimal, note: str?)
+  pallet(count: int = 1, marks: [str])
+}
+
+table Dispatch { route: Route }
+
+pub fn store() -> void {
+  Dispatch.insert({ route: .letter })
+  Dispatch.insert({ route: .parcel(weight: 2.50, note: null) })
+  Dispatch.insert({ route: .pallet(marks: ["a"]) })
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:15: the name where the block has to begin.
+kind = "reject"
+title = "a loop needs a block"
+rules = ["G-for_stmt", "R-3.9-1a", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

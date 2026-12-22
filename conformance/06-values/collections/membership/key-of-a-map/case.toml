@@ -1,0 +1,8 @@
+# For a map the question is about its keys. Here every value is a text as
+# well, so a wrong answer would show.
+kind = "accept"
+title = "in asks for a key of a map, not for a value"
+rules = ["R-6.10-T1-18"]
+
+[expect]
+tests = "pass"

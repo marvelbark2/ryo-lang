@@ -41,7 +41,7 @@ pub enum Malformed {
     },
     /// The elements of a list do not fill the bytes stated for them.
     ListLength,
-    /// Text that is not UTF-8.
+    /// The bytes of a text are no UTF-8.
     NotUtf8,
 }
 
@@ -54,7 +54,7 @@ impl fmt::Display for Malformed {
             Malformed::BadCase { what, found } => write!(f, "{found} stands for no {what}"),
             Malformed::Count { count } => write!(f, "a count of {count} passes the bytes left"),
             Malformed::ListLength => f.write_str("a list does not fill its bytes"),
-            Malformed::NotUtf8 => f.write_str("text that is not UTF-8"),
+            Malformed::NotUtf8 => f.write_str("the bytes of a text are no UTF-8"),
         }
     }
 }

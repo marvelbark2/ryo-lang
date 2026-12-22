@@ -1,0 +1,7 @@
+# The mistake is at 2:27: the second argument.
+kind = "reject"
+title = "arguments need commas between them"
+rules = ["G-call_args", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

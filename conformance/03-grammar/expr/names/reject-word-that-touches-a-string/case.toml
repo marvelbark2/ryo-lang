@@ -1,0 +1,8 @@
+# The mistake is at 1:20: the word that touches the string (its place by §2.7; a parser may report
+# the string after it).
+kind = "reject"
+title = "the word return may not touch the string that follows it"
+rules = ["R-2.7-P4", "G-return_stmt"]
+
+[expect]
+rejected_by = ["R-2.7-P4"]

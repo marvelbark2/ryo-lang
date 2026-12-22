@@ -1,0 +1,1 @@
+fn joined<A, B, C>(left: A, right: B, by: (A, B) -> C) -> C { by(left, right) }

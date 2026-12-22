@@ -1,0 +1,1 @@
+fn pick(rows: [[int]]) -> int { rows[0, 1] }

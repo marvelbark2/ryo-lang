@@ -1,0 +1,7 @@
+# The mistake is at 2:40: the reserved word.
+kind = "reject"
+title = "a case in a pattern is not named by a reserved word"
+rules = ["G-alt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

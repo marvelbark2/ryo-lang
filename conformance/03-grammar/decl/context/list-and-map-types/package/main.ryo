@@ -1,0 +1,2 @@
+context tongues: [str] { req.headers("accept-language") }
+context ranks: map<str, int> { ["cook": 1, "chef": 2] }

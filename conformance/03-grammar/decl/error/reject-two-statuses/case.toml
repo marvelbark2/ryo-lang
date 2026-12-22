@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the second arrow.
+kind = "reject"
+title = "an error has one status"
+rules = ["G-error_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:6: the string.
+kind = "reject"
+title = "the name of a test has no holes"
+rules = ["G-test_decl", "R-3.3-5"]
+
+[expect]
+rejected_by = ["R-3.3-5"]

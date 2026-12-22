@@ -1,0 +1,6 @@
+kind = "accept"
+title = "one name in the braces after a call is what the block yields"
+rules = ["R-3.9-1d", "R-3.9-1f", "G-trailing_block"]
+
+[expect]
+tests = "pass"

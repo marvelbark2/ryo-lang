@@ -1,0 +1,7 @@
+# A function cannot take a range, not even one that takes a list.
+kind = "reject"
+title = "a range given for a list of ints is a compile error"
+rules = ["R-6.10-P1"]
+
+[expect]
+rejected_by = ["R-6.10-P1"]

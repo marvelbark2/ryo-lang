@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after an arithmetic operator at its end a line is continued below"
+rules = ["R-2.9-2", "R-2.9-T1-1", "G-additive", "G-term"]
+
+[expect]
+tests = "pass"

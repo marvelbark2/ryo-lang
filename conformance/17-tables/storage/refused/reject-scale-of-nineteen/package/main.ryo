@@ -1,0 +1,1 @@
+table Price { amount: decimal(scale: 19) }

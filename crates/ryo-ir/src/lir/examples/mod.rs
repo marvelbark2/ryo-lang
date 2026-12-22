@@ -37,7 +37,7 @@
 //! `r5 @8 int` is register 5, at word 8 of its frame. After the type stands
 //! how it is held: nothing for a plain one, `owned`, `borrows r3` for one
 //! that borrows from the owned register 3, and `lasting` for one that
-//! borrows from what outlives the frame. `take r5` in an instruction is an
+//! borrows from what outlives the frame. `move r5` in an instruction is an
 //! operand that is moved. A site shows its position from 1, as an editor
 //! does; the handler to which it fails, or `caller`; the owned registers
 //! that are full during it; and if it can wait, those that are read after
@@ -77,8 +77,9 @@
 //! - A note names the block, the registers and the sites that a line comes
 //!   from. A site that is only in a note emits nothing.
 //!
-//! No front end has read the sources yet. They say what the code is meant to
-//! be.
+//! The parser takes the sources (`tests/lir_sources.rs`). No checker has seen
+//! them yet, and no lowering has made this code from them: it says what the
+//! code is meant to be.
 
 use core::fmt::Write as _;
 
@@ -400,9 +401,22 @@ fn hold_name(d: RegDecl) -> String {
     }
 }
 
-/// The value of a constant, short.
+/// The value of a constant, short. A part that has parts itself is shown by
+/// its id, so that the text is not longer than what the constant names.
 fn constant_text(image: &Image, k: ConstId) -> String {
-    let part = |k: &ConstId| constant_text(image, *k);
+    let part = |k: &ConstId| {
+        let has_parts = image.constant(*k).is_some_and(|c| match &c.value {
+            ConstValue::List(items) => !items.is_empty(),
+            ConstValue::Map(entries) => !entries.is_empty(),
+            ConstValue::Object(values) => !values.is_empty(),
+            _ => false,
+        });
+        if has_parts {
+            k.to_string()
+        } else {
+            constant_text(image, *k)
+        }
+    };
     let Some(c) = image.constant(k) else {
         return "?".into();
     };
@@ -642,5 +656,31 @@ impl Example {
         if f.sites().is_empty() {
             let _ = writeln!(out, "  none");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lir::ty::Kind;
+
+    /// The text of a constant is short, also where constants are nested as
+    /// deep as a file can nest them, or each names the one before twice.
+    #[test]
+    fn a_nested_constant_is_shown_by_its_parts() {
+        let mut b = ImageBuilder::new([0; 32]);
+        let list = |of| Kind::List {
+            elem: TyRef::of(of),
+        };
+        let mut ty = b.add_type("[int]", list(TypeId::INT));
+        let one = b.add_constant(Constant::new(TypeId::INT, ConstValue::Int(1)));
+        let mut k = b.add_constant(Constant::new(ty, ConstValue::List([one, one].into())));
+        for _ in 0..100_000 {
+            ty = b.add_type("list", list(ty));
+            k = b.add_constant(Constant::new(ty, ConstValue::List([k, k].into())));
+        }
+        let image = b.finish().unwrap();
+        assert_eq!(constant_text(&image, ConstId(1)), "[1, 1]");
+        assert_eq!(constant_text(&image, k), "[k100000, k100000]");
     }
 }

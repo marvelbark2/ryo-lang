@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the line end after the path.
+kind = "reject"
+title = "a group needs its braces"
+rules = ["G-group_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

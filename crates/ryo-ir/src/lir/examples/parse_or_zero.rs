@@ -32,18 +32,23 @@ fn parse_or_zero(text: str) -> int {
 pub fn example() -> Example {
     let mut kit = Kit::new("parse_or_zero", SOURCE);
     let int = TypeId::INT;
-    let mut error = |name: &str, status, field| {
+    let mut error = |name: &str, status, message: &str, field| {
         kit.image.add_type(
             name,
             Kind::Error {
                 status,
                 fields: [field].into(),
-                default_message: name.into(),
+                default_message: message.into(),
             },
         )
     };
-    let unreadable = error("Unreadable", 400, FieldDecl::new("text", TypeId::STR));
-    let too_many = error("TooMany", 422, FieldDecl::new("limit", int));
+    let unreadable = error(
+        "Unreadable",
+        400,
+        "unreadable",
+        FieldDecl::new("text", TypeId::STR),
+    );
+    let too_many = error("TooMany", 422, "too many", FieldDecl::new("limit", int));
     let sig = Signature::direct([Param::borrowed(TypeId::STR)], [TyRef::of(int)]);
     let share = kit.image.declare(sig.clone());
     let id = kit.image.declare(sig.clone());

@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the comma after the rest.
+kind = "reject"
+title = "nothing follows the rest of a list pattern"
+rules = ["G-list_pats", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

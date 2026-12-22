@@ -1,0 +1,16 @@
+type Walk { seen: [int], left: map<str, int> }
+
+fn passed_on() -> Walk {
+  var m = ["a": 1, "b": 2, "c": 3]
+  var seen: [int] = []
+  for k, n in m {
+    for other in ["a", "b", "c"] { m[other] = 0 }
+    m[k] = n * 10
+    seen.push(n)
+  }
+  Walk(seen: seen, left: m)
+}
+
+test "the old values are visited" {
+  expect_eq(passed_on(), Walk(seen: [1, 2, 3], left: ["a": 0, "b": 0, "c": 30]))
+}

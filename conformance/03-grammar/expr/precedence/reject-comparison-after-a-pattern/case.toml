@@ -1,0 +1,7 @@
+# The mistake is at 1:55: the second comparison.
+kind = "reject"
+title = "a pattern test is no operand of a comparison without parentheses"
+rules = ["R-3.10-T1-6", "G-compare"]
+
+[expect]
+rejected_by = ["R-3.10-T1-6"]

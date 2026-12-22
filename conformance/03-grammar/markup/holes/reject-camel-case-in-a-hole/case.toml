@@ -1,0 +1,7 @@
+# The mistake is at 3:35: the name.
+kind = "reject"
+title = "a name in a hole follows the rules for names"
+rules = ["R-2.2-P2", "R-2.4-2"]
+
+[expect]
+rejected_by = ["R-2.4-2"]

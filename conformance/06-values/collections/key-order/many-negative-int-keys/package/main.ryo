@@ -1,0 +1,11 @@
+test "from -504 to 504" {
+  var m: map<int, int> = [:]
+  for i in 0..<1009 { m[i * 611 % 1009 - 504] = i }
+  var next = -504
+  for k, i in m {
+    expect_eq(k, next)
+    expect_eq(i * 611 % 1009, k + 504)
+    next += 1
+  }
+  expect_eq(next, 505)
+}

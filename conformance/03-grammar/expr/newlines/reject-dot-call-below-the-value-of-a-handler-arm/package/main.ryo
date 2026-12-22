@@ -1,0 +1,11 @@
+fn load(n: int) -> str {
+  if n > 9 { throw NotFound("page") }
+  "page"
+}
+fn word(n: int) -> str {
+  load(n) catch {
+    NotFound => "none"
+      .upper()
+    _ => "broken"
+  }
+}

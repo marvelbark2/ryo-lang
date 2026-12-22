@@ -1,0 +1,9 @@
+# The program counts from 1970, the database from 2000. A slip between the
+# two that goes both ways shows in the case on the stored form.
+kind = "accept"
+title = "instants a microsecond before and after 1970 and 2000 keep their place"
+rules = ["R-17.8-T1-7", "R-6.8-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

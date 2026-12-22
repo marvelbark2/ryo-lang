@@ -1,0 +1,9 @@
+# Two hundred records with only four different keys: the serial numbers show
+# whether equal ones were exchanged, in either direction.
+kind = "accept"
+title = "records with equal keys keep their order in a long list"
+rules = ["R-6.2-3", "R-26.2-P3", "R-26.2-T1-10"]
+issues = ["SFI-61"]
+
+[expect]
+tests = "pass"

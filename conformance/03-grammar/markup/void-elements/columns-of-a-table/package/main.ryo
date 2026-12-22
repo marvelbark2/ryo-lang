@@ -1,0 +1,4 @@
+test "two columns side by side" {
+  let shown = <table><colgroup><col span="2"><col class="sum"/></colgroup></table>
+  expect_eq(render(shown), '<table><colgroup><col span="2"><col class="sum"></colgroup></table>')
+}

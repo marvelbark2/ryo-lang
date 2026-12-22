@@ -1,0 +1,8 @@
+# The body changes what the upper end was read from; the number of steps was
+# fixed when the loop began.
+kind = "accept"
+title = "the ends of a loop's range are evaluated once"
+rules = ["R-7.7-1", "R-7.7-2", "R-7.1-5"]
+
+[expect]
+tests = "pass"

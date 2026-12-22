@@ -1,0 +1,3 @@
+get "/studio" with { public: true } {
+  <article><h1>The studio</h1><p>Two wheels, one kiln and a cat.</p></article>
+}

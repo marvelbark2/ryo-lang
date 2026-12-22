@@ -1,0 +1,4 @@
+test "a block as a value" {
+  let n = { let a = 2; a * 3 }
+  expect_eq(n, 6)
+}

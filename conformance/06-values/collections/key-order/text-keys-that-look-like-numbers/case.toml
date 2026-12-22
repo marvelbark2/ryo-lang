@@ -1,0 +1,8 @@
+# Texts of digits are texts, and are not put in the order of the numbers
+# they show.
+kind = "accept"
+title = "text keys made of digits are ordered as text"
+rules = ["R-5.3-2", "R-6.3-T1-4"]
+
+[expect]
+tests = "pass"

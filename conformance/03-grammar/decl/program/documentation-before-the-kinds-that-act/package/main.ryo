@@ -1,0 +1,24 @@
+/// The beans in stock.
+use stock.{ Bean }
+
+/// One roast.
+/// It is sold for a week.
+pub table Batch { bean: str, roasted: date }
+
+/// Says what is in the drum.
+private job report(origin: str) { log.info("roasting {origin}") }
+
+/// A drum is full.
+type Full { grams: int }
+
+/// Notes a full drum.
+on Full (e) { log.info("{e.grams} g") }
+
+/// The mill next door.
+client mill with { base: "https://mill.example" } {
+  /// Grinds a bean.
+  fn grind(input: Bean) = post "/grind"
+}
+
+/// Repeats what it hears.
+ws "/echo" (conn: Socket<str, str>) with { public: true } { conn.each { word => conn.send(word) } }

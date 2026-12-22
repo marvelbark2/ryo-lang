@@ -71,3 +71,9 @@ harness = false
 [[bench]]
 name = "abi9_update"
 harness = false
+
+# T-RT-07: looking a 16-byte string key up in a map (bound: 40 ns), pushing
+# to a list (bound: 10 ns), building maps, iteration and sub-lists.
+[[bench]]
+name = "coll_ops"
+harness = false

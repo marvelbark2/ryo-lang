@@ -1,0 +1,6 @@
+kind = "accept"
+title = "parentheses with no arrow after them hold an expression"
+rules = ["R-3.9-4", "G-primary"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a script goes on past the end tags of other names"
+rules = ["R-2.10-P7"]
+
+[expect]
+tests = "pass"

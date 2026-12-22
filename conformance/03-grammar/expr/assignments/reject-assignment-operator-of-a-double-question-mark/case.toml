@@ -1,0 +1,7 @@
+# The mistake is at 3:7: the equals sign.
+kind = "reject"
+title = "there is no assignment operator that begins with a double question mark"
+rules = ["R-3.9-7", "G-assign_op", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

@@ -1,0 +1,7 @@
+# The three ways to cut a list in two give the same parts at every place.
+kind = "accept"
+title = "take and skip give the sub-lists before and from a place"
+rules = ["R-7.6-4", "R-26.2-T1-12"]
+
+[expect]
+tests = "pass"

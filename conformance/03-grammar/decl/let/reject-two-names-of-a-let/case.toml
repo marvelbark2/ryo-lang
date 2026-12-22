@@ -1,0 +1,7 @@
+# The mistake is at 1:11: the comma.
+kind = "reject"
+title = "a let of a file binds one name"
+rules = ["G-let_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

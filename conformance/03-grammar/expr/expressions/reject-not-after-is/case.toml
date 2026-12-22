@@ -1,0 +1,7 @@
+# The mistake is at 2:15: the word null, after a pattern that is a name.
+kind = "reject"
+title = "there is no operator for the opposite of is"
+rules = ["G-compare", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

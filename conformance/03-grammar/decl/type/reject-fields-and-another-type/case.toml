@@ -1,0 +1,7 @@
+# The mistake is at 1:32: the equals sign.
+kind = "reject"
+title = "a type has fields or is another name, not both"
+rules = ["G-type_decl", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

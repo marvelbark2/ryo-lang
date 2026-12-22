@@ -1,0 +1,16 @@
+table Counter { value: int }
+
+let greatest = 9223372036854775807
+
+fn kept(value: int) -> int {
+  let made = Counter.insert({ value: value })
+  Counter.get(made.id).value
+}
+
+test "the greatest" { expect_eq(kept(greatest), greatest) }
+
+test "the least" { expect_eq(kept(-greatest - 1), -greatest - 1) }
+
+test "around zero" {
+  for n in [-1, 0, 1] { expect_eq(kept(n), n) }
+}

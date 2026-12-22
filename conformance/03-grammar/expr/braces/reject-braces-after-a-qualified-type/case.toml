@@ -1,0 +1,7 @@
+# The mistake is at 2:24: the brace.
+kind = "reject"
+title = "a type's name with its module before it is not followed by braces"
+rules = ["R-3.9-1e"]
+
+[expect]
+rejected_by = ["R-3.9-1e"]

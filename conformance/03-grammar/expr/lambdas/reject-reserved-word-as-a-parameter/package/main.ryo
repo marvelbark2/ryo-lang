@@ -1,0 +1,4 @@
+fn six() -> int {
+  let f: (int, int) -> int = (match, right) => right
+  f(1, 6)
+}

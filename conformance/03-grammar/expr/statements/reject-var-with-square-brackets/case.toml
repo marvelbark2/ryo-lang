@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the square bracket.
+kind = "reject"
+title = "a variable is one name and no pattern in square brackets"
+rules = ["G-var_stmt", "G-program"]
+
+[expect]
+rejected_by = ["G-program"]

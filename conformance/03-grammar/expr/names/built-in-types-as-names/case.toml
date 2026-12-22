@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the names of built-in types are names in expressions"
+rules = ["R-3.9-6", "G-primary"]
+
+[expect]
+tests = "pass"

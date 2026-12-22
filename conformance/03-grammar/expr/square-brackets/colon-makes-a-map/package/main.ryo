@@ -1,0 +1,6 @@
+test "keys that are expressions" {
+  let n = 2
+  let m = [n + 1: "three", n * 2: "four",]
+  expect_eq(m[3], "three")
+  expect_eq(m.len(), 2)
+}

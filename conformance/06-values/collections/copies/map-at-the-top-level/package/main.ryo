@@ -1,0 +1,14 @@
+let prices = ["tea": 3, "milk": 2]
+
+fn raised(by: int) -> map<str, int> {
+  var own = prices
+  for name, price in prices { own[name] = price + by }
+  own["sugar"] = by
+  own
+}
+
+test "the copies differ and the original stays" {
+  expect_eq(raised(1), ["milk": 3, "sugar": 1, "tea": 4])
+  expect_eq(raised(5), ["milk": 7, "sugar": 5, "tea": 8])
+  expect_eq(prices, ["milk": 2, "tea": 3])
+}
