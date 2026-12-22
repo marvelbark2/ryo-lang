@@ -226,7 +226,7 @@ function_name = lower_name | upper_name | upper_name "." lower_name ;
   runs to the end of the line. It is the function's type parameters,
   parameter list and result type as a function declaration (§3.3) writes them
   after the name, with types in the syntax of §3.4, for example
-  `(x: float, places: int = 0) -> decimal`, extended only by the
+  `(x: decimal, places: int = 0) -> decimal`, extended only by the
   library-only forms of section 5.1.
 - The result is always written: `-> void` where the function yields nothing
   (`MissingResult`).
@@ -551,8 +551,8 @@ implementation_line = "    native " lower_name | "    prelude" | "    builtin" ;
   opaque type, a type of the runtime, that the binding table maps the symbol
   to. No two entries of the library share a symbol.
 - `prelude`, for a function only: its body is written in Ryo, in the
-  prelude's source. Such entries stand only in `coll.sig`, `num.sig` and
-  `mail.sig` (D-53).
+  prelude's source. Such entries may stand only in `coll.sig`, `num.sig` and
+  `mail.sig` (D-53). The first two hold none now: `coll.sig` says why.
 - `builtin`, for an opaque type only: the compiler defines the type
   (section 6).
 - Nothing follows `prelude` or `builtin`.
