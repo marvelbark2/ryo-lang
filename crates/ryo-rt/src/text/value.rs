@@ -9,7 +9,7 @@
 //! Every function allocates the objects it returns in the call's region.
 //! When one fails, what it made is given back.
 
-use crate::abi::{Fault, FaultKind, NativeCx, NewObj, Owned, WriteError};
+use crate::abi::{Fault, FaultKind, NativeCx, NewObj, Owned, StrBuilder, WriteError};
 use crate::desc::{DescId, DescTable, Kind, TypeDesc};
 use crate::layout::Scalar;
 
@@ -27,7 +27,10 @@ pub(crate) fn refused(e: WriteError) -> Fault {
 /// A new `str`.
 pub fn new_str<'r>(cx: &mut NativeCx<'_, 'r>, s: &str) -> Result<Owned<'r>, Fault> {
     let desc = &cx.descs()[DescId::STR];
-    NewObj::byte_string(cx, desc, s.as_bytes()).map_err(refused)
+    // Not `NewObj::byte_string`, which would check that a `&str` is UTF-8.
+    let mut out = StrBuilder::new(cx, desc, s.len()).map_err(refused)?;
+    out.push_str(cx, s).map_err(refused)?;
+    Ok(out.finish(cx))
 }
 
 /// The `str` for a result that may be the whole of the text it was made

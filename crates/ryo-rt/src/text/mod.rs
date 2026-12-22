@@ -7,6 +7,8 @@
 //! - [`Pattern`], a compiled `re"…"`, with the four functions of §26.4 that
 //!   take one: [`Pattern::matches`], [`Pattern::find`],
 //!   [`Pattern::find_all`] and [`Pattern::replace_all`].
+//! - [`literal`], the value of a `re"…"` in a running program, which names
+//!   a compiled pattern of the image.
 //! - [`re2`], the check of a pattern's syntax. It stands alone, so that the
 //!   compiler can use it.
 //! - [`TextBuilder`], the one buffer a string with holes is built in
@@ -35,11 +37,12 @@
 //! except [`lower`] and [`upper`] of a text that grows,
 //! [`Pattern::replace_all`] and [`TextBuilder`], which grow a buffer. A
 //! search allocates for the groups of a pattern that has any, and for a
-//! sweep (below). [`value`] then copies the bytes into the counted object:
-//! the contract has no way to write a `str` in place.
+//! sweep (below). [`value`] then copies the bytes, once, into a counted
+//! object of that size.
 //!
 //! A [`Pattern`] keeps the scratch memory of its searches for as long as it
-//! lives, once for each thread that searched while others did: up to a few
+//! lives, once for each thread that searched while others did, and a clone
+//! of it, which each worker has, keeps its own: up to a few
 //! MiB, and a few hundred bytes more for each unit of the pattern's weight
 //! ([`re2::Syntax::weight`]), whatever the text and however many groups the
 //! pattern has (`tests/text_memory.rs`).
@@ -107,6 +110,15 @@
 //!
 //! ## Alternatives rejected
 //!
+//! - **A second form for short strings**, held in the slot or in a smaller
+//!   object: making a string of up to 64 bytes takes about 30 ns as it is,
+//!   and every reader of a string would first have to ask which form it has.
+//! - **A second form that shares the bytes of a large string**: it saves
+//!   less than a microsecond for a part of 16 KiB and some 40 for one of
+//!   1 MiB, and a small part would keep the whole alive. The
+//!   descriptor's hooks allow it ([`crate::layout::BYTES_FLAG`]) should a
+//!   program need it. It would have to keep its bytes in one piece, because
+//!   [`crate::cmp`] and the codecs read a string as one slice.
 //! - **Positions in bytes or UTF-16 units**: not what §6.7(1) says, and a
 //!   position could then fall inside a character.
 //! - **An index of character positions kept beside each string**: the
@@ -128,6 +140,7 @@
 #![warn(missing_docs)]
 
 mod build;
+pub mod literal;
 mod ops;
 mod pattern;
 pub mod re2;

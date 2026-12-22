@@ -33,9 +33,9 @@
 //! # Alternatives rejected
 //!
 //! - **A `bytes` that shares the buffer of another**, as the 0.1 `RyoBytes`
-//!   did for ranges: the counted object holds its bytes inline (T-RT-01).
-//!   A second form waits for the contract that lets an object release a
-//!   buffer it refers to.
+//!   did for ranges: a small range would keep a large buffer alive, and
+//!   every reader would ask which form it has. See the design note of
+//!   [`crate::text`].
 //! - **Negative indexes from the end and clamped ranges**, as in 0.1:
 //!   §7.6(4) makes both a fault.
 //! - **A lenient base 64 reader** (either alphabet, optional padding, line

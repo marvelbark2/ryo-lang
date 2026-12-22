@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::sync::Arc;
 
 use regex::{CaptureLocations, Regex, RegexBuilder};
 use smallvec::SmallVec;
@@ -47,14 +48,21 @@ fn crate_keeps_groups(syntax: &Syntax) -> bool {
 const SHALLOW: u32 = 16;
 const LEVEL_STACK: usize = 64 << 10;
 
-/// A pattern `re"…"`, compiled once and shared by every worker.
+/// A pattern `re"…"`, compiled once for all workers.
 ///
-/// Searches need no lock and change nothing a caller can see. The engine
-/// keeps scratch memory in a pool inside, so a search allocates only until
-/// the pool is warm; a search that wants groups takes memory for them as
-/// well, and so does a sweep.
+/// Searches change nothing a caller can see. The engine keeps scratch memory
+/// in a pool inside, so a search allocates only until the pool is warm; a
+/// search that wants groups takes memory for them as well, and so does a
+/// sweep.
+///
+/// Threads that search one `Pattern` share its pool: each search writes to
+/// it, and all but the first thread to search take a lock for that. A clone
+/// shares what was compiled and has a pool of its own, so each worker is
+/// given a clone ([`super::literal::Patterns`]). Making one takes less
+/// than a microsecond, whatever the pattern.
+#[derive(Clone)]
 pub struct Pattern {
-    text: Box<str>,
+    text: Arc<str>,
     groups: usize,
     /// Finds the pattern within a text.
     within: Regex,
@@ -63,7 +71,7 @@ pub struct Pattern {
     /// Matches a whole text. It never has the groups.
     whole: Regex,
     /// For texts with many matches, and for groups `within` does not have.
-    program: Program,
+    program: Arc<Program>,
 }
 
 impl Pattern {
@@ -121,7 +129,7 @@ impl Pattern {
             },
             grouped,
             whole: compile(&format!(r"\A(?:{bare})\z"))?,
-            program: Program::new(syntax),
+            program: Arc::new(Program::new(syntax)),
         })
     }
 
@@ -318,7 +326,7 @@ impl<'p, 't> Walk<'p, 't> {
         {
             // One more than what is left, so that no search is free.
             let reads = self.text.len() - at + 1;
-            let program = &self.pattern.program;
+            let program = &*self.pattern.program;
             let slots = 2 * (self.pattern.groups + 1);
             if reads > self.budget {
                 self.slots.resize(slots, None);

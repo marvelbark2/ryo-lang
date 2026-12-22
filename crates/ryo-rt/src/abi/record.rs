@@ -49,6 +49,14 @@
 //!   [`OpaqueType::class`] also says whether data is compared in constant
 //!   time, which is the runtime's own knowledge: the comparison leaves it
 //!   out.
+//! - **Which handles are plain values.** For the manifest a handle is what a
+//!   program can neither compare nor encode nor store. If its values name
+//!   no resource and never change, as those of a pattern
+//!   ([`crate::text::literal`]), its class here is
+//!   [`OpaqueClass::Function`], because one of [`OpaqueClass::Handle`] can
+//!   be neither copied to another region nor frozen. The comparison
+//!   therefore takes a `Function` where the manifest says handle, and a
+//!   `Handle` nowhere else.
 //!
 //! # Alternatives rejected
 //!

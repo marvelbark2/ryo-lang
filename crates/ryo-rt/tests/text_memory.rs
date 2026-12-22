@@ -9,6 +9,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use ryo_rt::text::Pattern;
+use ryo_rt::text::literal::Patterns;
 use ryo_rt::text::re2;
 
 /// `System`, with what each thread takes and gives back noted.
@@ -82,6 +83,20 @@ fn bounded(pattern: &str, text: &str) {
     let (replaced, held) = peak(|| p.replace_all(text, "$1").is_ok());
     assert!(replaced);
     within("replace_all with a group", held);
+}
+
+/// Two workers write to nothing in common when they search with one pattern:
+/// what the first set aside for its searches is not there for the second.
+#[test]
+fn each_worker_has_scratch_memory_of_its_own_6_7_4() {
+    let image = [Pattern::new(r"\pL+@\pL+").unwrap()];
+    let [one, other] = [(); 2].map(|()| Patterns::new(&image));
+    let search = |p: &Patterns| peak(|| assert!(p.get(0).unwrap().matches("a@b"))).1;
+    for worker in [&one, &other] {
+        assert!(search(worker) > 0);
+        assert_eq!(search(worker), 0, "it is kept for the next search");
+        assert_eq!(search(&worker.clone()), 0, "and for every turn");
+    }
 }
 
 #[test]
