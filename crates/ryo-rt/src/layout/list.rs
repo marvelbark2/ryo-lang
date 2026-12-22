@@ -71,8 +71,9 @@ pub const LIST_ELEMS_OFFSET: usize = HEADER_SIZE + 8;
 /// | 24 | capacity × element size | elements at their storage width (ch. 4.5): a scalar as stored, a reference as a pointer (null for `null`) |
 /// | then, 8-aligned | ⌈capacity ÷ 64⌉ × 8 | for nullable scalars only: the validity bitmap, bit `i % 64` of word `i / 64` set when element `i` is present |
 ///
-/// Elements at and beyond the length are zero and their bits clear. The
-/// bitmap's offset depends on the capacity ([`ListLayout::bit_of`]), so a
+/// Elements at and beyond the length are zero and their bits clear. A null
+/// element below the length has zero bytes too, so two equal lists have equal
+/// element bytes. The bitmap's offset depends on the capacity ([`ListLayout::bit_of`]), so a
 /// list moved to a larger capacity (T-RT-07) copies its bitmap words to
 /// their new place, not with its elements.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

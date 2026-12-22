@@ -48,6 +48,9 @@ pub enum WriteError {
     /// A reference result put without a static result type
     /// ([`super::NativeCx::result_type`]).
     UnknownType,
+    /// One value put for a call that yields an updated receiver and a
+    /// value ([`super::Results::put_updated`] puts both).
+    ReceiverAndValue,
     /// Arguments that do not match the function's parameters in number.
     Arity {
         /// The number of parameters.
@@ -73,6 +76,9 @@ impl fmt::Display for WriteError {
             WriteError::NoValue => "the call yields no value",
             WriteError::WrongType => "an object of a type the slot does not accept",
             WriteError::UnknownType => "a reference result without a static result type",
+            WriteError::ReceiverAndValue => {
+                "one value for a result of an updated receiver and a value"
+            }
             WriteError::Arity { .. } => "a call with the wrong number of arguments",
         };
         f.write_str(s)

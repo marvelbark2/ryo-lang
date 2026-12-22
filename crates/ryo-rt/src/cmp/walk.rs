@@ -18,7 +18,7 @@ use core::ptr;
 use smallvec::SmallVec;
 use subtle::ConstantTimeEq;
 
-use super::{Bodies, CmpError, MapCursor, hash_scalar, mem, scalar_cmp};
+use super::{Bodies, CmpError, EqStep, MapCursor, hash_scalar, mem, scalar_cmp};
 use crate::abi::{Item, Val};
 use crate::desc::{Body, Compare, Kind, TypeDesc};
 use crate::layout::{ListLayout, Repr, Storage};
@@ -72,6 +72,12 @@ enum Frame<'v> {
         at_a: MapCursor,
         at_b: MapCursor,
         left: usize,
+    },
+    /// Two bodies that their owner compares, from the cursor `at` on.
+    Owned {
+        a: Val<'v>,
+        b: Val<'v>,
+        at: MapCursor,
     },
 }
 
@@ -144,6 +150,17 @@ impl<'v> Frame<'v> {
                     next_entry(bodies, *b, at_b)?,
                 ))
             }
+            Frame::Owned { a, b, at } => match bodies.eq_step(*a, *b, at)? {
+                EqStep::Equal => Ok(Step::Done(Ordering::Equal)),
+                EqStep::Differ => Ok(Step::Done(verdict(false))),
+                // Where the walk would stop tells where the contents differ.
+                EqStep::Nested(..) if a.desc().compare() == Compare::ConstantTime => {
+                    Err(CmpError::Malformed {
+                        desc: a.desc().id(),
+                    })
+                }
+                EqStep::Nested(x, y) => Ok(Step::Pair(x, y)),
+            },
         }
     }
 }
@@ -340,9 +357,9 @@ impl<'v, B: Bodies + ?Sized> Walk<'v, B> {
                     };
                     Ok(verdict(bool::from(p.as_bytes().ct_eq(q.as_bytes()))))
                 }
-                _ => self.owned(x, y, da),
+                _ => self.owned(x, y),
             },
-            Compare::Json | Compare::Html | Compare::Opaque => self.owned(x, y, da),
+            Compare::Json | Compare::Html | Compare::Opaque => self.owned(x, y),
             Compare::List => self.lists(x, y, da, db),
             Compare::Map => self.maps(x, y),
             Compare::Fields => self.fields(x, y, da, db),
@@ -358,11 +375,15 @@ impl<'v, B: Bodies + ?Sized> Walk<'v, B> {
         }
     }
 
-    fn owned(&self, x: Val<'v>, y: Val<'v>, d: &TypeDesc) -> Result<Ordering, CmpError> {
-        match self.bodies.eq_owned(x, y) {
-            Some(equal) => Ok(verdict(equal)),
-            None => Err(CmpError::NoBody { desc: d.id() }),
-        }
+    /// The owner is asked from the loop of [`walk`], never from here: an
+    /// owned value nested in another then takes a frame, not native stack.
+    fn owned(&mut self, x: Val<'v>, y: Val<'v>) -> Result<Ordering, CmpError> {
+        self.stack.push(Frame::Owned {
+            a: x,
+            b: y,
+            at: MapCursor::START,
+        });
+        Ok(Ordering::Equal)
     }
 
     fn lists(
@@ -576,6 +597,8 @@ enum HashFrame<'v> {
         at: MapCursor,
         left: usize,
     },
+    /// A body that its owner hashes, from the cursor `at` on.
+    Owned { v: Val<'v>, at: MapCursor },
 }
 
 /// The next thing a hash frame asks for.
@@ -589,7 +612,11 @@ enum HashStep<'v> {
 }
 
 impl<'v> HashFrame<'v> {
-    fn next<B: Bodies + ?Sized>(&mut self, bodies: &'v B) -> Result<HashStep<'v>, CmpError> {
+    fn next<B: Bodies + ?Sized>(
+        &mut self,
+        bodies: &'v B,
+        h: &mut dyn Hasher,
+    ) -> Result<HashStep<'v>, CmpError> {
         Ok(match self {
             HashFrame::Elems { v, layout, i, n } => {
                 if *i == *n {
@@ -617,6 +644,10 @@ impl<'v> HashFrame<'v> {
                 *left -= 1;
                 HashStep::Entry(next_entry(bodies, *v, at)?)
             }
+            HashFrame::Owned { v, at } => match bodies.hash_step(*v, at, h)? {
+                super::HashStep::Done => HashStep::Done,
+                super::HashStep::Nested(x) => HashStep::Part(x),
+            },
         })
     }
 }
@@ -640,7 +671,7 @@ pub(super) fn hash<'v, B: Bodies + ?Sized, H: Hasher>(
     };
     w.item(a)?;
     while let Some(top) = w.stack.last_mut() {
-        match top.next(w.bodies)? {
+        match top.next(w.bodies, &mut *w.h)? {
             HashStep::Part(x) => w.item(x)?,
             // What the key leaves to hash waits beneath what the value
             // does: the same order for equal maps, which is all it takes.
@@ -688,9 +719,15 @@ impl<'v, B: Bodies + ?Sized, H: Hasher> HashWalk<'v, '_, B, H> {
                     self.h.write_u64(SECRET_HASH);
                     Ok(())
                 }
-                _ => self.owned(v, d),
+                // Its owner may give it hooks, but not a hash that tells
+                // something of its contents.
+                _ if d.hooks().is_some() => {
+                    self.h.write_u64(SECRET_HASH);
+                    Ok(())
+                }
+                _ => self.owned(v),
             },
-            Compare::Json | Compare::Html | Compare::Opaque => self.owned(v, d),
+            Compare::Json | Compare::Html | Compare::Opaque => self.owned(v),
             Compare::List => self.list(v, d),
             Compare::Map => {
                 let n = v.aux() as usize;
@@ -715,13 +752,13 @@ impl<'v, B: Bodies + ?Sized, H: Hasher> HashWalk<'v, '_, B, H> {
         }
     }
 
-    fn owned(&mut self, v: Val<'v>, d: &TypeDesc) -> Result<(), CmpError> {
-        let h: &mut dyn Hasher = &mut *self.h;
-        if self.bodies.hash_owned(v, h) {
-            Ok(())
-        } else {
-            Err(CmpError::NoBody { desc: d.id() })
-        }
+    /// As [`Walk::owned`].
+    fn owned(&mut self, v: Val<'v>) -> Result<(), CmpError> {
+        self.stack.push(HashFrame::Owned {
+            v,
+            at: MapCursor::START,
+        });
+        Ok(())
     }
 
     fn list(&mut self, v: Val<'v>, d: &'v TypeDesc) -> Result<(), CmpError> {

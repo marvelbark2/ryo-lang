@@ -47,6 +47,9 @@ impl<'r> TestBodies<'r> {
     /// literal would. A `float` key is stored as [`stored_key`] gives it
     /// (§6.3(6)). Each key and value is checked against `K` and `V` as a
     /// field would be ([`crate::desc::DescTable::accepts`]).
+    ///
+    /// [`WriteError::WrongBody`] for a map type with hooks: they would read
+    /// a body that this object does not have.
     pub fn map(
         &mut self,
         cx: &mut NativeCx<'_, 'r>,
@@ -56,6 +59,9 @@ impl<'r> TestBodies<'r> {
         let Kind::Map { key, value } = desc.kind() else {
             return Err(WriteError::WrongBody);
         };
+        if desc.hooks().is_some() {
+            return Err(WriteError::WrongBody);
+        }
         let (key, value) = (*key, *value);
         let mut kept: Vec<(Value<'r>, Value<'r>)> = Vec::with_capacity(entries.len());
         for (k, v) in entries {
@@ -121,7 +127,9 @@ impl<'r> TestBodies<'r> {
 /// - a map, which [`TestBodies::map`] makes;
 /// - a handle (`Socket`, an atom, any stream), whose body this crate defines
 ///   and its release reads: [`crate::handle::new_object`] makes those, in a
-///   region.
+///   region;
+/// - a type with hooks ([`TypeDesc::hooks`]), which would read a body that
+///   this object does not have: its owner makes its objects.
 pub fn owner_object<'r>(
     cx: &mut NativeCx<'_, 'r>,
     desc: &'r TypeDesc,
@@ -129,6 +137,7 @@ pub fn owner_object<'r>(
     if !matches!(desc.body(), Body::Owner)
         || matches!(desc.kind(), Kind::Map { .. })
         || handle::is_handle_desc(desc)
+        || desc.hooks().is_some()
     {
         return Err(WriteError::WrongBody);
     }

@@ -611,11 +611,14 @@ impl Region {
     /// object's body when its last count is given back ([`crate::rc`]): a
     /// record's or a handle's fixed size, a byte string's
     /// [`crate::layout::bytes_size`] of its length, a list's
-    /// [`crate::layout::ListLayout::size`] of the capacity at offset 16.
+    /// [`crate::layout::ListLayout::size`] of the capacity at offset 16, a
+    /// body of slots and bytes the size its two lengths give, and a raw body
+    /// what its size hook answers ([`crate::desc::OwnerHooks`]).
     /// Code that makes a count of the block ([`crate::abi::Owned::from_raw`]
     /// is `unsafe`) therefore allocates exactly the size its body implies,
     /// and writes a list's capacity before its first count is given;
-    /// [`crate::abi::NewObj`] does both.
+    /// [`crate::abi::NewObj`] does both, and so do [`crate::abi::NewBody`]
+    /// and [`crate::abi::StrBuilder`] for their bodies.
     ///
     /// # Panics
     ///

@@ -1,5 +1,6 @@
 //! The native calling convention.
 
+use core::any::{Any, TypeId};
 use core::cell::Cell;
 use core::fmt;
 use core::future::Future;
@@ -9,6 +10,11 @@ use core::ptr::NonNull;
 use std::borrow::Cow;
 use std::panic::{self, AssertUnwindSafe};
 
+use super::effects::HeldEffects;
+use super::sig::{
+    CallTypes, MAX_PARAMS, MAX_RESULT_WORDS, NativeSig, Param, Pass, ResolvedSig, ResultShape,
+    ValueOf, resolve_result,
+};
 use super::val::{Item, Owned, Val};
 use super::write::WriteError;
 use crate::desc::{DescId, DescTable, Kind, Ret, TypeDesc};
@@ -78,6 +84,32 @@ use crate::layout::{
 /// failed or waiting, or a fault): it keeps what it takes and gives back
 /// the rest before it returns ([`run_native`] does, D-36), so the caller
 /// never releases a moved argument after the call.
+///
+/// # Updating calls
+///
+/// A native that changes its receiver (`xs.push(x)`, `xs.pop()`, Annex B.1)
+/// takes it as a moved first parameter and returns the changed object: its
+/// result shape is [`ResultShape::Receiver`] or
+/// [`ResultShape::ReceiverAnd`], put with [`Results::put_updated`] and read
+/// with [`take_updated`]. A receiver whose count was the only one is changed
+/// in place; a shared one is copied first ([`crate::rc::make_unique`]).
+///
+/// **When the caller keeps a count of its own.** By the rule above a call
+/// that fails has used up the receiver it was given. A program can catch
+/// the failure, a fault included (§9.4(3)), and read the variable again. A
+/// value never changes (§6.2(1)), so it must then find the one from before
+/// the call. The same holds when the call succeeds and the place's
+/// refinement then refuses the new value (§5.5). So a caller for which the
+/// variable can still be read after either of these retains the object
+/// before the call and moves the second count. The object then has two
+/// holders, the native works on a copy of it, and the caller's count still
+/// leads to the old value. Where nothing can read the variable afterwards,
+/// the caller moves its only count and the change happens in place.
+///
+/// **Waiting.** A call whose result is [`ResultShape::Receiver`] may wait,
+/// as `sort_by` does when its function waits. One whose result is
+/// [`ResultShape::ReceiverAnd`] may not, and ends with the fault `internal`
+/// if its body tries.
 pub type NativeEntry = for<'c, 'r> unsafe extern "C" fn(
     cx: *mut NativeCx<'c, 'r>,
     args: *const Word,
@@ -137,125 +169,6 @@ impl Status {
     #[inline]
     pub const fn raw(self) -> RawStatus {
         RawStatus(self as u32)
-    }
-}
-
-/// How a reference argument is passed.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Pass {
-    /// Borrowed for the call: the callee retains what it keeps
-    /// ([`Args::own`]). The default.
-    Borrow,
-    /// Moved: the callee receives one count ([`Args::take`]). Meant for the
-    /// receiver of an updating method (Annex B.1), so that a value held
-    /// once can be changed in place without a count increment. The count
-    /// is one the caller owns, and no borrowed argument lives through it
-    /// alone ([`NativeEntry`], "Moved arguments").
-    Move,
-}
-
-/// One parameter of a native function, made by [`Param::new`] or
-/// [`Param::moved`]. It is `#[non_exhaustive]` so that a later field (a
-/// parameter of a generic native whose words depend on a type argument,
-/// T-VM-03) is an addition, not a breaking change.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[non_exhaustive]
-pub struct Param {
-    /// Its slot.
-    pub slot: Slot,
-    /// How a reference is passed (ignored for scalars).
-    pub pass: Pass,
-}
-
-impl Param {
-    /// A parameter passed by [`Pass::Borrow`].
-    #[inline]
-    pub const fn new(slot: Slot) -> Param {
-        Param {
-            slot,
-            pass: Pass::Borrow,
-        }
-    }
-
-    /// A parameter passed by [`Pass::Move`].
-    #[inline]
-    pub const fn moved(slot: Slot) -> Param {
-        Param {
-            slot,
-            pass: Pass::Move,
-        }
-    }
-}
-
-/// What a call yields, as words.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum ResultShape {
-    /// `void`: no words.
-    Void,
-    /// `never`: no words, and the call never finishes with
-    /// [`Status::Done`].
-    Never,
-    /// A value of this slot.
-    Value(Slot),
-}
-
-impl ResultShape {
-    /// The number of result words.
-    #[inline]
-    pub const fn words(self) -> u32 {
-        match self {
-            ResultShape::Void | ResultShape::Never => 0,
-            ResultShape::Value(s) => s.words(),
-        }
-    }
-}
-
-/// The most words one result occupies (a nullable two-word scalar).
-pub const MAX_RESULT_WORDS: usize = 3;
-
-/// The most parameters a native function has. It bounds native signatures
-/// only: a function value may have the 255 parameters of §1.4, and natives
-/// call one through [`NativeCx::call_fn`], which has no such limit.
-pub const MAX_PARAMS: usize = 64;
-
-const _: () = assert!((MAX_PARAMS - 1) * MAX_RESULT_WORDS <= u8::MAX as usize);
-
-/// The signature of a native function, as words: what the binding table
-/// (T-VM-03) checks a bound function against. Made by [`NativeSig::new`];
-/// `#[non_exhaustive]` for the same reason as [`Param`].
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[non_exhaustive]
-pub struct NativeSig<'s> {
-    /// The parameters, in order; at most [`MAX_PARAMS`].
-    pub params: &'s [Param],
-    /// The result.
-    pub result: ResultShape,
-}
-
-impl<'s> NativeSig<'s> {
-    /// A signature.
-    #[inline]
-    pub const fn new(params: &'s [Param], result: ResultShape) -> NativeSig<'s> {
-        NativeSig { params, result }
-    }
-
-    /// The number of argument words.
-    pub fn arg_words(&self) -> usize {
-        self.params.iter().map(|p| p.slot.words() as usize).sum()
-    }
-
-    /// The number of result words.
-    #[inline]
-    pub fn result_words(&self) -> usize {
-        self.result.words() as usize
-    }
-
-    /// The word offset of parameter `i`.
-    pub fn arg_offset(&self, i: usize) -> usize {
-        self.params[..i]
-            .iter()
-            .map(|p| p.slot.words() as usize)
-            .sum()
     }
 }
 
@@ -355,7 +268,7 @@ impl Fault {
         }
     }
 
-    fn internal(message: impl Into<Cow<'static, str>>) -> Fault {
+    pub(crate) fn internal(message: impl Into<Cow<'static, str>>) -> Fault {
         Fault::new(FaultKind::Internal, message)
     }
 }
@@ -599,14 +512,57 @@ pub unsafe trait Host<'r> {
         out: &mut [Word],
         channel: &mut Channel<'r>,
     ) -> Status;
+
+    /// The effects that the turn holds back until its transaction ends
+    /// ([`super::HeldEffects`]). A host that runs turns answers one value
+    /// for the whole of a turn, and a new one when the turn runs again.
+    ///
+    /// As provided there are none, and recording an effect or taking a mark
+    /// is the fault `internal`.
+    fn held_effects(&mut self) -> Option<&mut (dyn HeldEffects<'r> + 'r)> {
+        None
+    }
+
+    /// Puts `effects` in place of the turn's and gives back those it had.
+    /// They stay until they are replaced in turn: a host does not learn that
+    /// the future of the one who asked was dropped
+    /// ([`NativeCx::replace_held_effects`] says who puts the old ones back).
+    ///
+    /// As provided it refuses, and gives `effects` back as the error. A host
+    /// that carries none refuses too.
+    #[allow(clippy::type_complexity)]
+    fn replace_held_effects(
+        &mut self,
+        effects: Box<dyn HeldEffects<'r> + 'r>,
+    ) -> Result<Box<dyn HeldEffects<'r> + 'r>, Box<dyn HeldEffects<'r> + 'r>> {
+        Err(effects)
+    }
+
+    /// What else the turn carries that this crate cannot name (its
+    /// connection, its request): the value of the Rust type `ty`, if there
+    /// is one. [`NativeCx::service`] asks by the type itself.
+    ///
+    /// As provided there is none.
+    fn service(&self, ty: TypeId) -> Option<&dyn Any> {
+        let _ = ty;
+        None
+    }
 }
 
 /// The context of one native call: the turn's [`Host`], the call's
-/// [`Channel`], and the static type of the call's result.
+/// [`Channel`], and the call's static types (its type arguments and the
+/// type of its result).
+///
+/// A call made with types of its own ([`NativeCx::invoke_with`],
+/// [`NativeCx::complete_with`], [`NativeCx::call_native_with`]) runs in a
+/// second context over the same host, which borrows the type arguments and
+/// ends with the call: the types of the call around it are out of the
+/// callee's sight, and they need no putting back, on return or on
+/// unwinding.
 pub struct NativeCx<'c, 'r> {
-    host: &'c mut dyn Host<'r>,
-    channel: Channel<'r>,
-    result_type: Option<DescId>,
+    pub(super) host: &'c mut dyn Host<'r>,
+    pub(super) channel: Channel<'r>,
+    pub(super) types: CallTypes<'c>,
 }
 
 impl<'c, 'r> NativeCx<'c, 'r> {
@@ -615,7 +571,17 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         NativeCx {
             host,
             channel: Channel::new(),
-            result_type: None,
+            types: CallTypes::NONE,
+        }
+    }
+
+    /// A context over the same host for a call within this one: an empty
+    /// channel, and the types of that call.
+    pub(super) fn inner<'x>(&'x mut self, types: CallTypes<'x>) -> NativeCx<'x, 'r> {
+        NativeCx {
+            host: &mut *self.host,
+            channel: Channel::new(),
+            types,
         }
     }
 
@@ -626,17 +592,60 @@ impl<'c, 'r> NativeCx<'c, 'r> {
 
     /// The static type of the running call's result, with generic
     /// parameters resolved, as the caller gave it to [`NativeCx::invoke`]
-    /// or [`NativeCx::complete`]. A native reads it to allocate a result of
-    /// a generic type; [`Results::put`] checks a reference result against
-    /// it.
+    /// or [`NativeCx::complete`], or as a type argument gives it. For an
+    /// updating call it is the type of the receiver. A native reads it to
+    /// allocate a result of a generic type; [`Results::put`] checks a
+    /// reference result against it.
     pub fn result_type(&self) -> Option<&'r TypeDesc> {
-        self.result_type.map(|id| &self.descs()[id])
+        self.types.result.map(|id| &self.descs()[id])
     }
 
-    /// Runs `f` with the result type `ty`, then puts back the one before,
-    /// however `f` ends: a guard restores it on unwinding too, so a panic
+    /// The static type of the value an updating call yields beside its
+    /// receiver, or `None` in any other call.
+    pub fn value_type(&self) -> Option<Ret> {
+        self.types.value
+    }
+
+    /// The type arguments of the running call, in the order the function
+    /// declares its type parameters. A call made without them (by
+    /// [`NativeCx::invoke`], [`NativeCx::complete`],
+    /// [`NativeCx::call_native`]) sees none, never those of the call around
+    /// it.
+    ///
+    /// The slice does not outlive the call. A future that needs one of them
+    /// takes it along ([`Ret`] is `Copy`). A [`Finish`] run
+    /// with [`NativeCx::complete_with`] or [`NativeCx::resume`] sees them
+    /// again.
+    pub fn type_args(&self) -> &'c [Ret] {
+        self.types.type_args
+    }
+
+    /// Runs `f` with the types `types`, then puts back the ones before,
+    /// however `f` ends: a guard restores them on unwinding too, so a panic
     /// that crosses [`NativeCx::invoke`] or [`NativeCx::complete`] (a short
     /// `out` in `complete`) leaves the context as it was.
+    fn with_types<T>(&mut self, types: CallTypes<'c>, f: impl FnOnce(&mut Self) -> T) -> T {
+        /// Restores `saved` when dropped, on return or on unwinding.
+        struct Restore<'g, 'c, 'r> {
+            cx: &'g mut NativeCx<'c, 'r>,
+            saved: CallTypes<'c>,
+        }
+
+        impl Drop for Restore<'_, '_, '_> {
+            fn drop(&mut self) {
+                self.cx.types = self.saved;
+            }
+        }
+
+        let saved = core::mem::replace(&mut self.types, types);
+        let guard = Restore { cx: self, saved };
+        f(&mut *guard.cx)
+    }
+
+    /// [`NativeCx::with_types`] for a context without type arguments: a
+    /// call that states its result's type only, the path of almost every
+    /// one, moves no more than that type.
+    #[inline]
     fn with_result_type<T>(&mut self, ty: Option<DescId>, f: impl FnOnce(&mut Self) -> T) -> T {
         /// Restores `saved` when dropped, on return or on unwinding.
         struct Restore<'g, 'c, 'r> {
@@ -646,24 +655,43 @@ impl<'c, 'r> NativeCx<'c, 'r> {
 
         impl Drop for Restore<'_, '_, '_> {
             fn drop(&mut self) {
-                self.cx.result_type = self.saved;
+                self.cx.types.result = self.saved;
             }
         }
 
-        if let Some(id) = ty {
-            assert!(self.descs().get(id).is_some(), "no descriptor {id}");
-        }
-        let saved = core::mem::replace(&mut self.result_type, ty);
+        let saved = core::mem::replace(&mut self.types.result, ty);
         let guard = Restore { cx: self, saved };
         f(&mut *guard.cx)
     }
 
-    fn results<'o>(&self, out: &'o mut [Word], shape: ResultShape) -> Results<'o, 'r> {
-        let results = Results::new(out, shape);
-        match self.result_type {
-            Some(id) => results.expecting(self.descs(), id),
-            None => results,
+    /// The types of a call by a form that states only its result's type.
+    fn result_only(&self, ty: Option<DescId>) -> CallTypes<'static> {
+        if let Some(id) = ty {
+            assert!(self.descs().get(id).is_some(), "no descriptor {id}");
         }
+        CallTypes {
+            result: ty,
+            ..CallTypes::NONE
+        }
+    }
+
+    /// The results of the running call in `out`, which has the words of
+    /// `shape`, checked against its static types. `TYPED` is false for a
+    /// call that is known to have no value type.
+    #[inline(always)]
+    fn results<'o, const TYPED: bool>(
+        &self,
+        out: &'o mut [Word],
+        shape: ResultShape,
+    ) -> Results<'o, 'r> {
+        let mut results = Results::blank(out, shape);
+        if let Some(id) = self.types.result {
+            results.expected = Some((self.descs(), id));
+        }
+        if TYPED && let Some(Ret::Value(t)) = self.types.value {
+            results.value_type = Some(t.desc);
+        }
+        results
     }
 
     /// Allocates an object through [`Host::alloc`].
@@ -783,7 +811,7 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         // `CallArg`, so it is a live object of this region or a longer-lived
         // one; `out` has the result's words.
         let status = unsafe { self.host.call(fv, words, out, &mut channel) };
-        Ok(call.called(channel.outcome(status), out))
+        Ok(call.called(channel.outcome(status), out, CallTypes::NONE))
     }
 
     /// Calls the native function `N` directly, with typed arguments: the
@@ -803,6 +831,9 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// parameter keeps its count. `result_type` is as for [`NativeCx::invoke`]. A failure or
     /// future is returned as by [`NativeCx::call_fn`].
     ///
+    /// The function sees no type arguments: a generic one is called with
+    /// [`NativeCx::call_native_with`].
+    ///
     /// An error is returned, and nothing is called, if the arguments do not
     /// fit the parameters, or a [`Moved`] is empty or passed twice
     /// ([`WriteError::AlreadySet`]).
@@ -817,18 +848,159 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         args: &[CallArg<'_, 'r>],
         result_type: Option<DescId>,
     ) -> Result<Called<'r>, WriteError> {
-        if let Some(id) = result_type {
-            assert!(self.descs().get(id).is_some(), "no descriptor {id}");
+        let types = self.result_only(result_type);
+        self.call_native_with::<N>(args, types)
+    }
+
+    /// [`NativeCx::call_native`] with the call's types: the way to call a
+    /// generic native, or one that updates its receiver alone, without
+    /// `unsafe`. An argument of a parameter whose type is a type argument is
+    /// checked against the slot that argument gives; for one that is `void`
+    /// or `never`, whose parameter takes no word, pass `null`.
+    ///
+    /// A signature that does not resolve against the type arguments, or
+    /// types that disagree with it, end the call with the fault `internal`
+    /// ([`Called::Failed`]) before any count is taken: a [`Moved`] still
+    /// holds its count. The updated receiver of a call that yields nothing
+    /// is the call's [`Value::Obj`]. A native that yields an updated
+    /// receiver and a value is refused in the same way, since a [`Value`] is
+    /// one value: [`NativeCx::call_updating`] calls it.
+    ///
+    /// If the call waits, its [`PendingCall`] keeps the type arguments and
+    /// the resolved shape of the result, and [`NativeCx::resume`] puts them
+    /// back.
+    pub fn call_native_with<N: Native>(
+        &mut self,
+        args: &[CallArg<'_, 'r>],
+        types: CallTypes<'_>,
+    ) -> Result<Called<'r>, WriteError> {
+        let sig = match self.resolved::<N>(types) {
+            Ok(sig) => sig,
+            Err(fault) => return Ok(Called::Failed(Failure::Fault(fault))),
+        };
+        if let ResultShape::ReceiverAnd(_) = sig.shape {
+            return Ok(Called::Failed(Failure::Fault(Fault::internal(format!(
+                "`{}` yields an updated receiver and a value, which this call cannot return",
+                core::any::type_name::<N>()
+            )))));
         }
-        let sig = &N::SIG;
-        if sig.params.len() != args.len() {
+        let mut out = [Word::ZERO; MAX_RESULT_WORDS];
+        let out = &mut out[..sig.result_words];
+        let outcome = self.run_with_args::<N>(&sig, args, types, out)?;
+        let call = CallInfo {
+            descs: self.descs(),
+            callee: core::any::type_name::<N>(),
+            shape: sig.shape,
+            ty: sig.types.result,
+        };
+        Ok(call.called(outcome, out, sig.types))
+    }
+
+    /// Calls the native function `N`, which updates its receiver, with
+    /// typed arguments: [`NativeCx::call_native_with`] for a call whose
+    /// result is an updated receiver, with or without a value. `types`
+    /// states the types of both ([`CallTypes::updating`]).
+    ///
+    /// Done, the caller owns one count of the receiver and one of a
+    /// reference value. A call that fails has used up the count of a
+    /// receiver passed with [`CallArg::moved`]
+    /// ([`NativeEntry`], "Updating calls").
+    pub fn call_updating<N: Native>(
+        &mut self,
+        args: &[CallArg<'_, 'r>],
+        types: CallTypes<'_>,
+    ) -> Result<CalledUpdating<'r>, WriteError> {
+        let fail = |f| Ok(CalledUpdating::Failed(Failure::Fault(f)));
+        let sig = match self.resolved::<N>(types) {
+            Ok(sig) => sig,
+            Err(fault) => return fail(fault),
+        };
+        if !N::SIG.result.has_receiver() {
+            return fail(Fault::internal(format!(
+                "`{}` updates no receiver",
+                core::any::type_name::<N>()
+            )));
+        }
+        let mut out = [Word::ZERO; MAX_RESULT_WORDS];
+        let out = &mut out[..sig.result_words];
+        let outcome = self.run_with_args::<N>(&sig, args, types, out)?;
+        let callee = core::any::type_name::<N>();
+        Ok(match outcome {
+            Outcome::Done => {
+                // SAFETY: the call is done, and `out` holds the words of its
+                // result of shape `sig.shape`, which `Results` wrote (every
+                // entry made by `entry` runs through `run_native`). They are
+                // read here once.
+                match unsafe { take_updated(self.descs(), callee, sig.shape, sig.types, out) } {
+                    Ok(u) => CalledUpdating::Done(u),
+                    Err(fault) => return fail(fault),
+                }
+            }
+            Outcome::Failed(f) => CalledUpdating::Failed(f),
+            Outcome::Waiting(future) => {
+                let call = CallInfo {
+                    descs: self.descs(),
+                    callee,
+                    shape: sig.shape,
+                    ty: sig.types.result,
+                };
+                CalledUpdating::Waiting(call.pending(future, sig.types))
+            }
+        })
+    }
+
+    /// `N`'s signature for a call with `types`: plain parameters, result
+    /// words and shape, and the types the call goes by.
+    fn resolved<'t, N: Native>(&self, types: CallTypes<'t>) -> Result<CallSig<'static, 't>, Fault> {
+        if types == CallTypes::NONE
+            && let Some((arg_words, result_words)) = N::SIG.plain_counts()
+        {
+            return Ok(CallSig {
+                resolved: None,
+                params: N::SIG.params,
+                arg_words,
+                result_words,
+                shape: N::SIG.result,
+                types,
+            });
+        }
+        let resolved = N::SIG
+            .resolve(types.type_args, self.descs())
+            .map_err(|e| Fault::internal(format!("{}: {e}", core::any::type_name::<N>())))?;
+        let types = resolved.types(types, self.descs())?;
+        Ok(CallSig {
+            params: N::SIG.params,
+            arg_words: resolved.sig().arg_words(),
+            result_words: resolved.sig().result_words(),
+            shape: resolved.result(),
+            resolved: Some(resolved),
+            types,
+        })
+    }
+
+    /// Checks `args` against `sig`, writes their words and runs `N`. An
+    /// error means nothing was called and no count was taken.
+    fn run_with_args<N: Native>(
+        &mut self,
+        sig: &CallSig<'static, '_>,
+        args: &[CallArg<'_, 'r>],
+        types: CallTypes<'_>,
+        out: &mut [Word],
+    ) -> Result<Outcome<'r>, WriteError> {
+        let params = sig.params();
+        if params.len() != args.len() {
             return Err(WriteError::Arity {
-                expected: sig.params.len(),
+                expected: params.len(),
                 given: args.len(),
             });
         }
-        for (p, a) in sig.params.iter().zip(args) {
-            check_arg(a.item()?, p.slot)?;
+        for (p, a) in params.iter().zip(args) {
+            let item = a.item()?;
+            if p.has_value() {
+                check_arg(item, p.slot)?;
+            } else if !matches!(item, Item::Null) {
+                return Err(WriteError::NoValue);
+            }
         }
         // A moved argument's count is given away once: the same `Moved`
         // twice in one call is refused, before anything is taken.
@@ -843,10 +1015,10 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         }
         let mut inline = [Word::ZERO; INLINE_WORDS];
         let mut heap = Vec::new();
-        let words = arg_buffer(&mut inline, &mut heap, sig.arg_words());
+        let words = arg_buffer(&mut inline, &mut heap, sig.arg_words);
         let mut at = 0;
-        for (p, a) in sig.params.iter().zip(args) {
-            let n = p.slot.words() as usize;
+        for (p, a) in params.iter().zip(args) {
+            let n = p.words() as usize;
             let w = &mut words[at..at + n];
             at += n;
             match (a.item()?, a.moved) {
@@ -862,48 +1034,31 @@ impl<'c, 'r> NativeCx<'c, 'r> {
                 (item, _) => write_arg(w, item, p.slot),
             }
         }
-        let call = CallInfo {
-            descs: self.descs(),
-            callee: core::any::type_name::<N>(),
-            shape: sig.result,
-            ty: result_type,
-        };
-        let mut out = [Word::ZERO; MAX_RESULT_WORDS];
-        let out = &mut out[..sig.result_words()];
-        /// Puts the caller's channel back when dropped, on return or on
-        /// unwinding, so a panic that crosses the call leaves the context as
-        /// it was.
-        struct RestoreChannel<'g, 'c, 'r> {
-            cx: &'g mut NativeCx<'c, 'r>,
-            saved: Channel<'r>,
-        }
-
-        impl Drop for RestoreChannel<'_, '_, '_> {
-            fn drop(&mut self) {
-                self.cx.channel = core::mem::take(&mut self.saved);
-            }
-        }
-
-        let saved = core::mem::take(&mut self.channel);
-        let guard = RestoreChannel { cx: self, saved };
         // SAFETY: `entry::<N>()` runs `N::run` through `run_native`, so it
         // follows the convention of `NativeEntry`. The words were built from
-        // `N::SIG`: each scalar is a valid value of its slot's kind, a
-        // `null` stands only in a nullable slot, each reference is a live
-        // object of this region or a longer-lived one (it came from a
-        // `CallArg`, whose holder keeps it live for the call), and each
-        // moved parameter is a count retained above for the callee alone.
-        let outcome = unsafe { guard.cx.invoke(entry::<N>(), words, out, result_type) };
-        drop(guard);
-        Ok(call.called(outcome, out))
+        // `N::SIG` as the call's type arguments resolve it, which is how
+        // `run_native` reads them: each scalar is a valid value of its
+        // slot's kind, a `null` stands only in a nullable slot, each
+        // reference is a live object of this region or a longer-lived one
+        // (it came from a `CallArg`, whose holder keeps it live for the
+        // call), and each moved parameter is a count retained above for the
+        // callee alone.
+        Ok(unsafe { self.invoke_with(entry::<N>(), words, out, types) })
     }
 
-    /// Finishes a call of [`NativeCx::call_fn`] or [`NativeCx::call_native`]
-    /// that waited, with what its future yielded. A call resumed with a
-    /// context of another table than the one it was made with is the
-    /// fault `internal`.
+    /// Finishes a call of [`NativeCx::call_fn`], [`NativeCx::call_native`]
+    /// or one of its forms that waited, with what its future yielded. The
+    /// call's type arguments, which it kept, are those a [`Finish`] sees
+    /// here. The updated receiver of a call of
+    /// [`NativeCx::call_updating`] that waited is the call's
+    /// [`Value::Obj`]. A call resumed with a context of another table than
+    /// the one it was made with is the fault `internal`.
     pub fn resume(&mut self, resumed: Resumed<'r>) -> Called<'r> {
-        let Resumed { completion, call } = resumed;
+        let Resumed {
+            completion,
+            call,
+            types,
+        } = resumed;
         if !core::ptr::eq(call.descs, self.descs()) {
             return Called::Failed(Failure::Fault(Fault::internal(format!(
                 "a call of `{}` resumed with the context of another image",
@@ -912,10 +1067,13 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         }
         let mut out = [Word::ZERO; MAX_RESULT_WORDS];
         let out = &mut out[..call.shape.words() as usize];
-        let saved = core::mem::take(&mut self.channel);
-        let outcome = self.complete(completion, call.shape, call.ty, out);
-        self.channel = saved;
-        call.called(outcome, out)
+        let stated = CallTypes {
+            type_args: &types.type_args,
+            result: call.ty,
+            value: types.value,
+        };
+        let outcome = self.complete_with(completion, call.shape, stated, out);
+        call.called(outcome, out, stated)
     }
 
     /// Records a failure and returns [`Status::Failed`].
@@ -979,13 +1137,68 @@ impl<'c, 'r> NativeCx<'c, 'r> {
             self.channel.is_empty(),
             "a channel left full by an earlier call"
         );
-        let raw = self.with_result_type(result_type, |cx| {
-            // SAFETY: `cx` is a valid, exclusive context for the call; the
-            // pointers and lengths come from two live slices that do not
-            // overlap (`out` is borrowed mutably); the entry checks the
-            // counts, and the caller vouches for the words.
-            unsafe { entry(cx, args.as_ptr(), args.len(), out.as_mut_ptr(), out.len()) }
-        });
+        let types = self.result_only(result_type);
+        if !self.types.is_result_only() {
+            // Within a generic or an updating call: its types stay out of
+            // the callee's sight.
+            // SAFETY: the caller's obligation.
+            return unsafe { self.invoke_with(entry, args, out, types) };
+        }
+        self.with_result_type(result_type, |cx| {
+            // SAFETY: the caller's obligation.
+            unsafe { cx.run_entry(entry, args, out) }
+        })
+    }
+
+    /// [`NativeCx::invoke`] with the call's types: the type arguments of a
+    /// generic native, and the types of an updating call. The interpreter
+    /// and the native tier make every call of such an entry with it.
+    ///
+    /// The entry resolves its signature against the type arguments and
+    /// checks the counts of the resolved slots ([`run_native`]). A type
+    /// argument that `types` lacks and the signature needs is the fault
+    /// `internal`: no word is read, the body does not run, and the counts
+    /// of moved arguments stay until their region ends. Types that disagree
+    /// ([`CallTypes`]) are the fault `internal` too, with the moved counts
+    /// given back.
+    ///
+    /// Done, the result words hold what the resolved shape says; the caller
+    /// of an updating call takes them apart with [`take_updated`]. This
+    /// form asserts nothing about `types`.
+    ///
+    /// # Safety
+    ///
+    /// As [`NativeCx::invoke`], where the parameters of `entry` are those
+    /// of its signature resolved against `types`.
+    pub unsafe fn invoke_with(
+        &mut self,
+        entry: NativeEntry,
+        args: &[Word],
+        out: &mut [Word],
+        types: CallTypes<'_>,
+    ) -> Outcome<'r> {
+        let mut cx = self.inner(types);
+        // SAFETY: the caller's obligation.
+        unsafe { cx.run_entry(entry, args, out) }
+    }
+
+    /// Runs `entry` in this context and receives its outcome.
+    ///
+    /// # Safety
+    ///
+    /// As [`NativeCx::invoke`].
+    #[inline]
+    unsafe fn run_entry(
+        &mut self,
+        entry: NativeEntry,
+        args: &[Word],
+        out: &mut [Word],
+    ) -> Outcome<'r> {
+        // SAFETY: `self` is a valid, exclusive context for the call; the
+        // pointers and lengths come from two live slices that do not
+        // overlap (`out` is borrowed mutably); the entry checks the counts,
+        // and the caller vouches for the words.
+        let raw = unsafe { entry(self, args.as_ptr(), args.len(), out.as_mut_ptr(), out.len()) };
         match raw.status() {
             Some(status) => self.channel.outcome(status),
             None => {
@@ -1007,6 +1220,10 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// outcome is done: one put before that failed or would wait is given
     /// back, as [`run_native`] does.
     ///
+    /// A `shape` that names a type argument, or a receiver and a value, is
+    /// the fault `internal`: the first needs [`NativeCx::complete_with`],
+    /// and a call of the second never waits.
+    ///
     /// # Panics
     ///
     /// If `out` is shorter than the result's words, or `result_type` is
@@ -1018,23 +1235,99 @@ impl<'c, 'r> NativeCx<'c, 'r> {
         result_type: Option<DescId>,
         out: &mut [Word],
     ) -> Outcome<'r> {
+        let types = self.result_only(result_type);
+        self.complete_with(completion, shape, types, out)
+    }
+
+    /// [`NativeCx::complete`] with the call's types, which the caller kept
+    /// while the call waited: `shape` may name a type argument, and a
+    /// [`Completion::Finish`] sees the type arguments in its context again.
+    ///
+    /// # Panics
+    ///
+    /// If `out` is shorter than the result's words.
+    pub fn complete_with(
+        &mut self,
+        completion: Completion<'r>,
+        shape: ResultShape,
+        types: CallTypes<'_>,
+        out: &mut [Word],
+    ) -> Outcome<'r> {
+        self.inner(types).apply(completion, shape, out)
+    }
+
+    /// Applies `completion` in this context, whose types are the call's.
+    fn apply(
+        &mut self,
+        completion: Completion<'r>,
+        shape: ResultShape,
+        out: &mut [Word],
+    ) -> Outcome<'r> {
+        let descs = self.descs();
+        let updating = shape.has_receiver();
+        let checked = if let ResultShape::ReceiverAnd(_) = shape {
+            Err(Fault::internal(WAITED))
+        } else {
+            resolve_result(shape, self.types.type_args, descs)
+                .map_err(|e| Fault::internal(format!("a call that waited: {e}")))
+                .and_then(|(shape, value)| {
+                    let types = self.types.agree(shape, value, updating, descs)?;
+                    Ok((shape, types))
+                })
+        };
+        let (shape, types) = match checked {
+            Ok(c) => c,
+            Err(fault) => {
+                // What the future yielded is given back; a release can
+                // resume the panic of a resource's `close`.
+                let status = guarded(self, |cx| {
+                    drop(completion);
+                    cx.fail(Failure::Fault(fault))
+                });
+                return self.channel.outcome(status);
+            }
+        };
+        self.types = types;
         let n = shape.words() as usize;
-        let status = self.with_result_type(result_type, |cx| {
-            let mut results = cx.results(&mut out[..n], shape);
-            let status = match completion {
-                Completion::Ready(v) => match results.put_value(v) {
-                    Ok(()) => Status::Done,
-                    Err(e) => cx.fault(
-                        FaultKind::Internal,
-                        format!("a native function's result does not fit: {e}"),
-                    ),
-                },
-                Completion::Failed(f) => cx.fail(f),
-                Completion::Finish(finish) => guarded(cx, |cx| finish(cx, &mut results)),
-            };
-            settle(cx, status, &mut results)
-        });
+        let mut results = self.results::<true>(&mut out[..n], shape);
+        let status = match completion {
+            Completion::Ready(v) => match results.put_value(v) {
+                Ok(()) => Status::Done,
+                Err(e) => self.fault(
+                    FaultKind::Internal,
+                    format!("a native function's result does not fit: {e}"),
+                ),
+            },
+            Completion::Failed(f) => self.fail(f),
+            Completion::Finish(finish) => guarded(self, |cx| finish(cx, &mut results)),
+        };
+        let status = settle(self, status, &mut results);
         self.channel.outcome(status)
+    }
+}
+
+/// The fault of a call that would wait although it yields an updated
+/// receiver and a value.
+const WAITED: &str = "a call that yields an updated receiver and a value would wait";
+
+/// The signature of a call of a [`Native`], resolved, with the types the
+/// call goes by.
+struct CallSig<'s, 't> {
+    /// `None` where the signature's own parameters are plain.
+    resolved: Option<ResolvedSig<'s>>,
+    params: &'s [Param],
+    arg_words: usize,
+    result_words: usize,
+    shape: ResultShape,
+    types: CallTypes<'t>,
+}
+
+impl CallSig<'_, '_> {
+    fn params(&self) -> &[Param] {
+        match &self.resolved {
+            Some(r) => r.params(),
+            None => self.params,
+        }
     }
 }
 
@@ -1111,12 +1404,29 @@ struct CallInfo<'r> {
 }
 
 impl<'r> CallInfo<'r> {
-    /// The caller's view of an outcome whose result words are `out`.
-    fn called(self, outcome: Outcome<'r>, out: &[Word]) -> Called<'r> {
+    /// The caller's view of an outcome whose result words are `out`, of a
+    /// call with the types `types`.
+    fn called(self, outcome: Outcome<'r>, out: &[Word], types: CallTypes<'_>) -> Called<'r> {
         match outcome {
-            Outcome::Done => decode(self.descs, self.callee, self.shape, self.ty, out),
+            Outcome::Done => match decode(self.descs, self.callee, self.shape, self.ty, out) {
+                Ok(v) => Called::Done(v),
+                Err(fault) => Called::Failed(Failure::Fault(fault)),
+            },
             Outcome::Failed(f) => Called::Failed(f),
-            Outcome::Waiting(future) => Called::Waiting(PendingCall { future, call: self }),
+            Outcome::Waiting(future) => Called::Waiting(self.pending(future, types)),
+        }
+    }
+
+    /// The call, waiting on `future`: it keeps a copy of its types, which
+    /// allocates only for a call with type arguments.
+    fn pending(self, future: NativeFuture<'r>, types: CallTypes<'_>) -> PendingCall<'r> {
+        PendingCall {
+            future,
+            call: self,
+            types: KeptTypes {
+                type_args: types.type_args.into(),
+                value: types.value,
+            },
         }
     }
 }
@@ -1129,6 +1439,14 @@ impl fmt::Debug for CallInfo<'_> {
             .field("ty", &self.ty)
             .finish_non_exhaustive()
     }
+}
+
+/// The types of a call that waits, beside the result type in its
+/// [`CallInfo`].
+#[derive(Debug)]
+struct KeptTypes {
+    type_args: Box<[Ret]>,
+    value: Option<Ret>,
 }
 
 /// For a closure descriptor of `descs`: the number of argument words of
@@ -1156,77 +1474,149 @@ pub(crate) fn function_type(
 }
 
 /// Reads the result words of a finished call of `callee`, whose result is
-/// `shape` of static type `ty` in `descs`.
+/// `shape` of static type `ty` in `descs`. An updated receiver without a
+/// value is the value read; one with a value is not for this function
+/// ([`take_updated`]).
 fn decode<'r>(
     descs: &'r DescTable,
     callee: &str,
     shape: ResultShape,
     ty: Option<DescId>,
     out: &[Word],
-) -> Called<'r> {
-    let value = match shape {
-        ResultShape::Void => Value::Void,
-        ResultShape::Never => {
-            return Called::Failed(Failure::Fault(Fault::internal(
-                "a function that never returns finished",
-            )));
-        }
-        ResultShape::Value(slot) => {
-            let null = slot.nullable
-                && if slot.has_presence() {
-                    out[out.len() - 1] == Word::ZERO
-                } else {
-                    out[0].as_ptr().is_null()
-                };
-            match slot.repr {
-                _ if null => Value::Null,
-                Repr::Ref => {
-                    // SAFETY: the words come from one of two writers, and
-                    // both leave a non-null reference result as a live
-                    // object of the region or a longer-lived one, with one
-                    // count: `Host::call`, by the contract of `Host`
-                    // (`call_fn`); or `Results`, which writes a reference
-                    // only from an `Owned<'r>` (`call_native` through
-                    // `run_native`, and `complete` on `resume`).
-                    match unsafe { Owned::from_word(out[0]) } {
-                        Some(o) if ty.is_none_or(|t| descs.accepts(t, o.val().desc())) => {
-                            Value::Obj(o)
-                        }
-                        Some(o) => {
-                            return Called::Failed(Failure::Fault(Fault::internal(format!(
-                                "a call of `{}` returned a `{}`, which its result type does \
-                                 not accept",
-                                callee,
-                                o.val().desc().name()
-                            ))));
-                        }
-                        None => {
-                            return Called::Failed(Failure::Fault(Fault::internal(
-                                "a function returned null for a type that is not nullable",
-                            )));
-                        }
-                    }
-                }
-                Repr::Scalar(kind) => match Scalar::read_words(kind, out) {
-                    Some(s) => Value::Scalar(s),
-                    None => {
-                        return Called::Failed(Failure::Fault(Fault::internal(format!(
-                            "a call of `{}` returned a malformed result",
-                            callee
-                        ))));
-                    }
-                },
+) -> Result<Value<'r>, Fault> {
+    match shape {
+        ResultShape::Void => Ok(Value::Void),
+        ResultShape::Never => Err(Fault::internal("a function that never returns finished")),
+        ResultShape::Value(slot) => decode_value(descs, callee, slot, ty, out),
+        ResultShape::Receiver => decode_value(descs, callee, Slot::REF, ty, out),
+        ResultShape::Arg(_) | ResultShape::ReceiverAnd(_) => Err(Fault::internal(format!(
+            "the result of `{callee}` is not one plain value"
+        ))),
+    }
+}
+
+/// Reads one value of `slot`, of static type `ty`, from the result words
+/// `out` of a finished call of `callee`.
+fn decode_value<'r>(
+    descs: &'r DescTable,
+    callee: &str,
+    slot: Slot,
+    ty: Option<DescId>,
+    out: &[Word],
+) -> Result<Value<'r>, Fault> {
+    let null = slot.nullable
+        && if slot.has_presence() {
+            out[out.len() - 1] == Word::ZERO
+        } else {
+            out[0].as_ptr().is_null()
+        };
+    match slot.repr {
+        _ if null => Ok(Value::Null),
+        Repr::Ref => {
+            // SAFETY: the words come from one of two writers, and both
+            // leave a non-null reference result as a live object of the
+            // region or a longer-lived one, with one count: `Host::call`,
+            // by the contract of `Host` (`call_fn`); or `Results`, which
+            // writes a reference only from an `Owned<'r>` (`call_native`
+            // through `run_native`, and `complete` on `resume`). A caller
+            // of `take_updated` vouches for the same.
+            match unsafe { Owned::from_word(out[0]) } {
+                Some(o) if ty.is_none_or(|t| descs.accepts(t, o.val().desc())) => Ok(Value::Obj(o)),
+                Some(o) => Err(Fault::internal(format!(
+                    "a call of `{}` returned a `{}`, which its result type does not accept",
+                    callee,
+                    o.val().desc().name()
+                ))),
+                None => Err(Fault::internal(
+                    "a function returned null for a type that is not nullable",
+                )),
             }
         }
+        Repr::Scalar(kind) => match Scalar::read_words(kind, out) {
+            Some(s) => Ok(Value::Scalar(s)),
+            None => Err(Fault::internal(format!(
+                "a call of `{callee}` returned a malformed result"
+            ))),
+        },
+    }
+}
+
+/// What an updating call yields: the receiver with its change, and the
+/// call's value ([`Value::Void`] where it yields none). The caller owns one
+/// count of the receiver, and one of a reference value.
+#[derive(Debug)]
+pub struct Updated<'r> {
+    /// The updated receiver, which the caller stores back in the place the
+    /// call was made on.
+    pub receiver: Owned<'r>,
+    /// The call's value.
+    pub value: Value<'r>,
+}
+
+/// Takes the result of a finished updating call apart: the caller's half of
+/// [`Results::put_updated`], and the only code that knows how the two lie
+/// in the result words. `shape` is the call's resolved result
+/// ([`ResolvedSig::result`]), `types` what the call was made with, and
+/// `callee` its name for a message.
+///
+/// The counts in the words move to the [`Updated`]. A receiver or a value
+/// that its type does not accept, words of another number, or a shape
+/// without a receiver, are the fault `internal`; every count that was read
+/// is then given back.
+///
+/// # Safety
+///
+/// `out` holds the result words of a call that ended with
+/// [`Status::Done`], whose resolved result is `shape`: each non-null
+/// reference is a live object of the region or a longer-lived one, with one
+/// count that belongs to the caller. The words are not read again.
+pub unsafe fn take_updated<'r>(
+    descs: &'r DescTable,
+    callee: &str,
+    shape: ResultShape,
+    types: CallTypes<'_>,
+    out: &[Word],
+) -> Result<Updated<'r>, Fault> {
+    let slot = match shape {
+        ResultShape::Receiver => None,
+        ResultShape::ReceiverAnd(ValueOf::Slot(s)) => Some(s),
+        _ => {
+            return Err(Fault::internal(format!(
+                "the result of `{callee}` has no updated receiver"
+            )));
+        }
     };
-    Called::Done(value)
+    if out.len() != shape.words() as usize {
+        return Err(Fault::internal(format!(
+            "the result of `{callee}` was read with the wrong number of words"
+        )));
+    }
+    let receiver = decode_value(descs, callee, Slot::REF, types.result, &out[..1]);
+    let value = match slot {
+        None => Ok(Value::Void),
+        Some(s) => {
+            let ty = match types.value {
+                Some(Ret::Value(t)) => Some(t.desc),
+                _ => None,
+            };
+            decode_value(descs, callee, s, ty, &out[1..])
+        }
+    };
+    // Both words were read, so an error of one gives back the count of the
+    // other as it goes.
+    match (receiver?, value?) {
+        (Value::Obj(receiver), value) => Ok(Updated { receiver, value }),
+        _ => Err(Fault::internal(format!(
+            "the updated receiver of `{callee}` is not an object"
+        ))),
+    }
 }
 
 impl fmt::Debug for NativeCx<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NativeCx")
             .field("channel", &self.channel)
-            .field("result_type", &self.result_type)
+            .field("types", &self.types)
             .finish_non_exhaustive()
     }
 }
@@ -1259,6 +1649,18 @@ impl<'x, 'r> CallArg<'x, 'r> {
             item: Item::Scalar(s),
             moved: None,
             _region: PhantomData,
+        }
+    }
+
+    /// A value whatever its type: a scalar, an object borrowed from its
+    /// count, or `null`, which stands for [`Value::Void`] too, since a
+    /// parameter whose type is `void` takes no word. This is how a generic
+    /// native gives a `T` it holds to a function value.
+    pub fn value(v: &'x Value<'r>) -> CallArg<'x, 'r> {
+        match v {
+            Value::Void | Value::Null => CallArg::null(),
+            Value::Scalar(s) => CallArg::scalar(*s),
+            Value::Obj(o) => CallArg::owned(o),
         }
     }
 
@@ -1364,19 +1766,39 @@ pub enum Called<'r> {
     Waiting(PendingCall<'r>),
 }
 
-/// A call of [`NativeCx::call_fn`] or [`NativeCx::call_native`] that would
-/// wait.
+/// How a call of [`NativeCx::call_updating`] ended.
+#[derive(Debug)]
+pub enum CalledUpdating<'r> {
+    /// It finished with this receiver and value.
+    Done(Updated<'r>),
+    /// It failed.
+    Failed(Failure<'r>),
+    /// It would wait: only a call that yields nothing beside its receiver
+    /// can. [`NativeCx::resume`] gives the receiver as the call's
+    /// [`Value::Obj`].
+    Waiting(PendingCall<'r>),
+}
+
+/// A call of [`NativeCx::call_fn`], [`NativeCx::call_native`] or one of its
+/// forms that would wait.
 pub struct PendingCall<'r> {
     future: NativeFuture<'r>,
     call: CallInfo<'r>,
+    types: KeptTypes,
 }
 
 impl<'r> PendingCall<'r> {
     /// Awaits the callee; [`NativeCx::resume`] then finishes the call.
+    ///
+    /// A panic of the callee's future goes on to whoever polls this one, as
+    /// it does from any [`NativeFuture`]: the loop that runs the turn's
+    /// tasks guards each poll and makes it the fault `internal` of the task.
+    /// Every count that the future held is given back on the way.
     pub async fn wait(self) -> Resumed<'r> {
         Resumed {
             completion: self.future.await,
             call: self.call,
+            types: self.types,
         }
     }
 }
@@ -1394,6 +1816,7 @@ impl fmt::Debug for PendingCall<'_> {
 pub struct Resumed<'r> {
     completion: Completion<'r>,
     call: CallInfo<'r>,
+    types: KeptTypes,
 }
 
 /// The argument words of a native call, read by parameter.
@@ -1422,9 +1845,9 @@ fn arg_offsets(params: &[Param]) -> [u8; MAX_PARAMS] {
     let mut offsets = [0u8; MAX_PARAMS];
     let mut at = 0u32;
     for (o, p) in offsets.iter_mut().zip(params) {
-        // At most (MAX_PARAMS - 1) * MAX_RESULT_WORDS, asserted to fit.
+        // At most (MAX_PARAMS - 1) * MAX_VALUE_WORDS, asserted to fit.
         *o = at as u8;
-        at += p.slot.words();
+        at += p.words();
     }
     offsets
 }
@@ -1452,8 +1875,10 @@ impl<'a, 'r> Args<'a, 'r> {
     ///
     /// # Panics
     ///
-    /// If `words` does not have [`NativeSig::arg_words`] words, or `sig`
-    /// has more than [`MAX_PARAMS`] parameters: a panic, not a fault. Called
+    /// If `words` does not have [`NativeSig::arg_words`] words, if `sig`
+    /// has more than [`MAX_PARAMS`] parameters, or if a parameter names a
+    /// type argument (the signature of a [`ResolvedSig`] has none): a
+    /// panic, not a fault. Called
     /// inside the body [`run_native`] runs, that panic becomes the fault
     /// `internal`, as any panic there does.
     pub unsafe fn new(words: &'a [Word], sig: &'a NativeSig<'a>) -> Args<'a, 'r> {
@@ -1476,6 +1901,16 @@ impl<'a, 'r> Args<'a, 'r> {
     #[inline]
     fn param(&self, i: usize) -> (Param, usize) {
         (self.sig.params[i], usize::from(self.offsets[i]))
+    }
+
+    /// Parameter `i`, which must hold a value, and its word offset.
+    fn valued(&self, i: usize) -> (Param, usize) {
+        let (p, at) = self.param(i);
+        assert!(
+            p.has_value(),
+            "argument {i} has no value: its type argument is void or never"
+        );
+        (p, at)
     }
 
     /// Whether the slot `slot` at word `at` holds `null`.
@@ -1520,21 +1955,61 @@ impl<'a, 'r> Args<'a, 'r> {
         self.sig.params.is_empty()
     }
 
-    /// The slot of parameter `i`.
+    /// Whether parameter `i` holds a value: `false` only where its type is
+    /// a type argument that the call binds to `void` or `never`. Such a
+    /// parameter takes no word, and every method below that reads it, but
+    /// [`Args::words`] and [`Args::value`], panics.
+    pub fn has_value(&self, i: usize) -> bool {
+        self.sig.params[i].has_value()
+    }
+
+    /// The slot of parameter `i`, which for one of a type argument is the
+    /// slot of the type the call binds it to.
+    ///
+    /// # Panics
+    ///
+    /// If it holds no value ([`Args::has_value`]).
     pub fn slot(&self, i: usize) -> Slot {
-        self.sig.params[i].slot
+        self.valued(i).0.slot
     }
 
     /// The words of parameter `i`.
     pub fn words(&self, i: usize) -> &'a [Word] {
         let (p, at) = self.param(i);
-        &self.words[at..at + p.slot.words() as usize]
+        &self.words[at..at + p.words() as usize]
     }
 
     /// Whether parameter `i` is `null`.
     pub fn is_null(&self, i: usize) -> bool {
-        let (p, at) = self.param(i);
+        let (p, at) = self.valued(i);
         self.null_at(p.slot, at)
+    }
+
+    /// Parameter `i` as a value to keep, whatever its type: a borrowed
+    /// reference is retained ([`Args::own`]), a moved one is taken
+    /// ([`Args::take`]), and a parameter that holds none is
+    /// [`Value::Void`]. This is how a generic native passes a `T` on, to
+    /// [`Results::put_value`] or into its future.
+    ///
+    /// # Panics
+    ///
+    /// If parameter `i` is a moved reference that was taken already.
+    pub fn value(&self, i: usize) -> Value<'r> {
+        let (p, _) = self.param(i);
+        if !p.has_value() {
+            return Value::Void;
+        }
+        let obj = if p.moves_ref() {
+            self.take(i)
+        } else if p.slot.storage().is_ref() {
+            self.own(i)
+        } else {
+            return match self.scalar(i) {
+                Some(s) => Value::Scalar(s),
+                None => Value::Null,
+            };
+        };
+        obj.map_or(Value::Null, Value::Obj)
     }
 
     /// Parameter `i` as an item.
@@ -1544,7 +2019,7 @@ impl<'a, 'r> Args<'a, 'r> {
     /// If parameter `i` is a moved reference: its count is the callee's,
     /// reached only through [`Args::take`].
     pub fn item(&self, i: usize) -> Item<'a> {
-        let (p, at) = self.param(i);
+        let (p, at) = self.valued(i);
         assert!(
             !(p.pass == Pass::Move && p.slot.storage().is_ref()),
             "argument {i} is moved: take it"
@@ -1558,7 +2033,7 @@ impl<'a, 'r> Args<'a, 'r> {
     ///
     /// If parameter `i` is a reference.
     pub fn scalar(&self, i: usize) -> Option<Scalar> {
-        let (p, at) = self.param(i);
+        let (p, at) = self.valued(i);
         assert!(!p.slot.storage().is_ref(), "argument {i} is a reference");
         self.read(i, p.slot, at).as_scalar()
     }
@@ -1597,10 +2072,7 @@ impl<'a, 'r> Args<'a, 'r> {
     /// If parameter `i` is not a moved reference, or was taken already.
     pub fn take(&self, i: usize) -> Option<Owned<'r>> {
         let (p, at) = self.param(i);
-        assert!(
-            p.pass == Pass::Move && p.slot.storage().is_ref(),
-            "argument {i} is not a moved reference"
-        );
+        assert!(p.moves_ref(), "argument {i} is not a moved reference");
         let bit = 1u64 << i;
         assert_eq!(self.taken.get() & bit, 0, "argument {i} is taken already");
         self.taken.set(self.taken.get() | bit);
@@ -1726,12 +2198,12 @@ unsafe fn release_moved(words: &[Word], params: &[Param], taken: u64) {
     let mut at = 0usize;
     for (i, p) in params.iter().enumerate() {
         let was_taken = i < MAX_PARAMS && taken & (1 << i) != 0;
-        if p.pass == Pass::Move && p.slot.storage().is_ref() && !was_taken {
+        if p.moves_ref() && !was_taken {
             // SAFETY: as stated: a moved reference word not handed out is
             // null or a count given up here.
             drop(unsafe { Owned::from_word(words[at]) });
         }
-        at += p.slot.words() as usize;
+        at += p.words() as usize;
     }
 }
 
@@ -1749,6 +2221,8 @@ pub struct Results<'a, 'r> {
     shape: ResultShape,
     written: bool,
     expected: Option<(&'r DescTable, DescId)>,
+    /// The static type of the value beside an updated receiver.
+    value_type: Option<DescId>,
 }
 
 impl<'a, 'r> Results<'a, 'r> {
@@ -1757,7 +2231,8 @@ impl<'a, 'r> Results<'a, 'r> {
     ///
     /// # Panics
     ///
-    /// If `words` does not have [`ResultShape::words`] words: a panic, not
+    /// If `words` does not have [`ResultShape::words`] words, or the shape
+    /// names a type argument: a panic, not
     /// a fault. [`run_native`] compares `nout` with its signature before it
     /// makes its `Results`, so the panic cannot happen there; called inside
     /// the body it runs, it becomes the fault `internal`.
@@ -1767,12 +2242,19 @@ impl<'a, 'r> Results<'a, 'r> {
             shape.words() as usize,
             "result words do not match the shape"
         );
+        Results::blank(words, shape)
+    }
+
+    /// Nothing written yet into `words`, whose number is that of `shape`.
+    #[inline(always)]
+    fn blank(words: &'a mut [Word], shape: ResultShape) -> Results<'a, 'r> {
         words.fill(Word::ZERO);
         Results {
             words,
             shape,
             written: false,
             expected: None,
+            value_type: None,
         }
     }
 
@@ -1794,14 +2276,20 @@ impl<'a, 'r> Results<'a, 'r> {
         match self.shape {
             ResultShape::Void => true,
             ResultShape::Never => false,
-            ResultShape::Value(_) => self.written,
+            _ => self.written,
         }
     }
 
+    /// The slot of a result that is one value; an updated receiver alone is
+    /// one.
     fn value_slot(&self) -> Result<Slot, WriteError> {
         match self.shape {
             ResultShape::Value(s) => Ok(s),
-            _ => Err(WriteError::NoValue),
+            ResultShape::Receiver => Ok(Slot::REF),
+            ResultShape::ReceiverAnd(_) => Err(WriteError::ReceiverAndValue),
+            ResultShape::Void | ResultShape::Never | ResultShape::Arg(_) => {
+                Err(WriteError::NoValue)
+            }
         }
     }
 
@@ -1873,24 +2361,70 @@ impl<'a, 'r> Results<'a, 'r> {
         }
     }
 
+    /// Puts the result of an updating call: the updated receiver, whose
+    /// count goes to the caller, and the call's value, which is
+    /// [`Value::Void`] where it yields none. This is the one function that
+    /// writes the two; the caller takes them apart with [`take_updated`].
+    ///
+    /// The receiver must be an object that its static type accepts
+    /// ([`NativeCx::result_type`]), and the value one of the result's slot,
+    /// a reference accepted by [`NativeCx::value_type`]. On an error both
+    /// are dropped, and nothing is written.
+    pub fn put_updated(&mut self, receiver: Owned<'r>, value: Value<'r>) -> Result<(), WriteError> {
+        let slot = match (self.shape, &value) {
+            (ResultShape::Receiver, Value::Void) => return self.put(receiver),
+            (ResultShape::Receiver, _) => return Err(WriteError::NoValue),
+            (ResultShape::ReceiverAnd(ValueOf::Slot(s)), _) => s,
+            _ => return Err(WriteError::WrongKind),
+        };
+        let (descs, ty) = self.expected.ok_or(WriteError::UnknownType)?;
+        if !descs.accepts(ty, receiver.val().desc()) {
+            return Err(WriteError::WrongType);
+        }
+        match (&value, slot.repr) {
+            (Value::Null, _) if slot.nullable => {}
+            (Value::Null, _) => return Err(WriteError::NotNullable),
+            (Value::Scalar(s), Repr::Scalar(kind)) if s.is_of(kind) => {}
+            (Value::Obj(o), Repr::Ref) => {
+                let ty = self.value_type.ok_or(WriteError::UnknownType)?;
+                if !descs.accepts(ty, o.val().desc()) {
+                    return Err(WriteError::WrongType);
+                }
+            }
+            _ => return Err(WriteError::WrongKind),
+        }
+        self.put_once()?;
+        self.words[0] = receiver.into_word();
+        match value {
+            Value::Void | Value::Null => {}
+            Value::Scalar(s) => write_arg(&mut self.words[1..], Item::Scalar(s), slot),
+            Value::Obj(o) => self.words[1] = o.into_word(),
+        }
+        Ok(())
+    }
+
     /// Takes back a result already put: the words are zeroed, and the count
-    /// of a reference result is returned.
-    fn take_back(&mut self) -> Option<Owned<'r>> {
+    /// of a reference result is returned, for an updating call both counts.
+    fn take_back(&mut self) -> [Option<Owned<'r>>; 2] {
         if !self.written {
-            return None;
+            return [None, None];
         }
         self.written = false;
-        let is_ref = self.value_slot().is_ok_and(|s| s.storage().is_ref());
-        let first = self.words.first().copied().unwrap_or(Word::ZERO);
+        let (first, second) = match self.shape {
+            ResultShape::Value(s) => (s.storage().is_ref(), false),
+            ResultShape::Receiver => (true, false),
+            ResultShape::ReceiverAnd(ValueOf::Slot(s)) => (true, s.storage().is_ref()),
+            _ => (false, false),
+        };
+        let word = |i: usize, is_ref: bool| if is_ref { self.words[i] } else { Word::ZERO };
+        let (first, second) = (word(0, first), word(1, second));
         self.words.fill(Word::ZERO);
-        if !is_ref {
-            return None;
-        }
-        // SAFETY: `written` was set, so for a reference slot the first word
-        // is null (`put_null`) or a count of an object of 'r that `put` was
-        // given. Only this `Results` writes the words it borrows, and
-        // `written` is cleared above, so the count is taken once.
-        unsafe { Owned::from_word(first) }
+        // SAFETY: `written` was set, so the word of a reference slot is null
+        // (`put_null`, a null value) or a count of an object of 'r that
+        // `put` or `put_updated` was given; any other word was replaced by
+        // null above. Only this `Results` writes the words it borrows, and
+        // `written` is cleared above, so each count is taken once.
+        unsafe { [Owned::from_word(first), Owned::from_word(second)] }
     }
 
     /// Puts an `int` result.
@@ -1917,15 +2451,28 @@ fn guarded<'c, 'r>(
     match panic::catch_unwind(AssertUnwindSafe(|| f(&mut *cx))) {
         Ok(status) => status,
         Err(payload) => {
-            let message = payload
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "a native function panicked".to_owned());
+            let fault = panic_fault(&*payload);
             cx.channel.clear();
-            cx.fault(FaultKind::Internal, message)
+            cx.channel.fail(Failure::Fault(fault))
         }
     }
+}
+
+/// The fault `internal` for a panic with `payload`.
+#[cold]
+fn panic_fault(payload: &(dyn Any + Send)) -> Fault {
+    Fault::internal(
+        payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "a native function panicked".to_owned()),
+    )
+}
+
+/// What `f` yields, or the fault `internal` if it panics.
+pub(super) fn caught<T>(f: impl FnOnce() -> T) -> Result<T, Fault> {
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_fault(&*payload))
 }
 
 /// Checks a callee's status against its results and channel: finishing
@@ -2087,7 +2634,17 @@ unsafe extern "C" fn trampoline<'c, 'r, N: Native>(
 /// becomes the fault `internal` too. The moved arguments `body` did not
 /// take are given back when it returns or unwinds (D-36). A result `body`
 /// put is the caller's only if the call is done; otherwise it is given back
-/// and the result words are zeroed (D-38).
+/// and the result words are zeroed (D-38), for an updating call the
+/// receiver and the value both.
+///
+/// A signature that names a type argument is resolved against the context's
+/// [`NativeCx::type_args`] before any count is compared
+/// ([`NativeSig::resolve`]), and everything above goes by the resolved
+/// slots. One that does not resolve is the fault `internal`: no word is
+/// read, `body` does not run, and the moved counts stay until their region
+/// ends. Types that disagree with the signature ([`CallTypes`]) are the
+/// fault `internal` as well, and so is waiting in a call that yields an
+/// updated receiver and a value; what the future held is given back.
 ///
 /// ```
 /// use ryo_rt::abi::{run_native, NativeCx, NativeSig, Param, RawStatus, ResultShape, Status};
@@ -2145,28 +2702,168 @@ where
     // SAFETY: the caller guarantees `cx` is valid and exclusive for the
     // call.
     let cx = unsafe { &mut *cx };
-    if nargs != sig.arg_words() || nout != sig.result_words() || sig.params.len() > MAX_PARAMS {
-        if nargs == sig.arg_words() && nargs > 0 {
+    // The path of almost every call, and for a constant signature the only
+    // one compiled: no type argument, no receiver to give back.
+    if let Some(counts) = sig.plain_counts() {
+        if cx.types.value.is_some() {
+            // SAFETY: the caller's obligation, and `counts` are the words of
+            // the plain signature `sig`.
+            return unsafe { refuse_updating(cx, (args, nargs), sig, counts.0) }.raw();
+        }
+        // SAFETY: the caller's obligation: `args` and `out` as stated, and
+        // `counts` are the words of the plain signature `sig`.
+        return unsafe { run_plain::<false, F>(cx, (args, nargs), (out, nout), sig, counts, body) }
+            .raw();
+    }
+    // SAFETY: as above.
+    unsafe { run_typed(cx, (args, nargs), (out, nout), sig, body) }.raw()
+}
+
+/// Ends a call that states the types of an updating call for a native of the
+/// plain signature `sig`, which updates nothing.
+///
+/// # Safety
+///
+/// As [`run_native`], and `words` are the argument words of `sig`.
+#[cold]
+#[inline(never)]
+unsafe fn refuse_updating(
+    cx: &mut NativeCx<'_, '_>,
+    (args, nargs): (*const Word, usize),
+    sig: &NativeSig<'_>,
+    words: usize,
+) -> Status {
+    if nargs == words {
+        // SAFETY: the caller guarantees `args` points to `nargs` words,
+        // which are the arguments of `sig`.
+        unsafe { give_back_moved(args, nargs, sig.params) };
+    }
+    cx.fault(
+        FaultKind::Internal,
+        "a call that updates no receiver was given the types of one",
+    )
+}
+
+/// [`run_native`] for a signature that names a type argument or updates its
+/// receiver: resolves it and checks the call's types, then runs it as a
+/// plain one with the types filled in.
+///
+/// # Safety
+///
+/// As [`run_native`].
+#[inline(never)]
+unsafe fn run_typed<'c, 'r, F>(
+    cx: &mut NativeCx<'c, 'r>,
+    (args, nargs): (*const Word, usize),
+    (out, nout): (*mut Word, usize),
+    sig: &NativeSig<'_>,
+    body: F,
+) -> Status
+where
+    F: FnOnce(&mut NativeCx<'c, 'r>, &Args<'_, 'r>, &mut Results<'_, 'r>) -> Status,
+{
+    let descs = cx.descs();
+    let resolved = match sig.resolve(cx.types.type_args, descs) {
+        Ok(r) => r,
+        // Without its type arguments nothing says where a word lies: none
+        // is read, and the moved counts stay until their region ends.
+        Err(e) => {
+            return cx.fail(Failure::Fault(Fault::internal(format!(
+                "a native call: {e}"
+            ))));
+        }
+    };
+    let plain = resolved.sig();
+    let counts = (plain.arg_words(), plain.result_words());
+    let types = match resolved.types(cx.types, descs) {
+        Ok(types) => types,
+        Err(fault) => {
+            if counts.0 == nargs {
+                // SAFETY: the caller guarantees `args` points to `nargs`
+                // words, which are the arguments of the resolved signature.
+                unsafe { give_back_moved(args, nargs, plain.params) };
+            }
+            return cx.fail(Failure::Fault(fault));
+        }
+    };
+    cx.with_types(types, |cx| {
+        // SAFETY: the caller's obligation, with the resolved signature,
+        // whose words `counts` are.
+        let status =
+            unsafe { run_plain::<true, F>(cx, (args, nargs), (out, nout), &plain, counts, body) };
+        if status == Status::Waiting && !resolved.may_wait() {
+            // Dropping the future gives back what it holds; a release can
+            // resume the panic of a resource's `close`.
+            return guarded(cx, |cx| {
+                drop(cx.channel.take_pending());
+                cx.fault(FaultKind::Internal, WAITED)
+            });
+        }
+        status
+    })
+}
+
+/// Gives back the moved counts among argument words that no body will read.
+/// A release can resume the panic of a resource's `close`; it must not
+/// unwind out of the entry.
+///
+/// # Safety
+///
+/// `args` points to `nargs` words, valid values of `params`, whose moved
+/// references are counts given to the callee, none taken.
+#[cold]
+#[inline(never)]
+unsafe fn give_back_moved(args: *const Word, nargs: usize, params: &[Param]) {
+    if nargs == 0 {
+        return;
+    }
+    // SAFETY: the caller guarantees `args` points to `nargs` words.
+    let words = unsafe { core::slice::from_raw_parts(args, nargs) };
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the words are the arguments of `params`, each moved
+        // reference word a count given to the callee, none taken.
+        unsafe { release_moved(words, params, 0) }
+    }));
+}
+
+/// [`run_native`] for a signature of plain slots, whose argument and result
+/// words `counts` are.
+///
+/// # Safety
+///
+/// As [`run_native`], and `counts` are the word counts of `sig`, no
+/// parameter of which names a type argument.
+// `TYPED` tells its two callers apart, and is here for the machine code as
+// much as for `cx.results`: with one instance for both, the guarded closure
+// below has two callers and is not inlined, the constant signature of a
+// native is no constant in it, and every call walks its parameters (twice
+// the time, `benches/convention.rs`).
+#[inline(always)]
+unsafe fn run_plain<'c, 'r, const TYPED: bool, F>(
+    cx: &mut NativeCx<'c, 'r>,
+    (args, nargs): (*const Word, usize),
+    (out, nout): (*mut Word, usize),
+    sig: &NativeSig<'_>,
+    counts: (usize, usize),
+    body: F,
+) -> Status
+where
+    F: FnOnce(&mut NativeCx<'c, 'r>, &Args<'_, 'r>, &mut Results<'_, 'r>) -> Status,
+{
+    if (nargs, nout) != counts || sig.params.len() > MAX_PARAMS {
+        if nargs == counts.0 {
             // The argument words match the signature, so by this function's
             // contract they are valid values of its parameters: the moved
             // counts, which the body will never take, are given back (D-36).
             // With any other number of words nothing can be read, and they
-            // stay until their region ends. A release can resume the panic
-            // of a resource's `close`; it must not unwind out of the entry.
-            // SAFETY: the caller guarantees `args` points to `nargs` words.
-            let words = unsafe { core::slice::from_raw_parts(args, nargs) };
-            let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-                // SAFETY: the words are the arguments of `sig`, each moved
-                // reference word a count given to the callee, none taken.
-                unsafe { release_moved(words, sig.params, 0) }
-            }));
+            // stay until their region ends.
+            // SAFETY: as just stated.
+            unsafe { give_back_moved(args, nargs, sig.params) };
         }
-        return cx
-            .fault(
-                FaultKind::Internal,
-                "a native function was called with the wrong number of words",
-            )
-            .raw();
+        return cx.fault(
+            FaultKind::Internal,
+            "a native function was called with the wrong number of words",
+        );
     }
     let args: &[Word] = if nargs == 0 {
         &[]
@@ -2182,7 +2879,7 @@ where
         unsafe { core::slice::from_raw_parts_mut(out, nout) }
     };
     let words = args;
-    let mut results = cx.results(out, sig.result);
+    let mut results = cx.results::<TYPED>(out, sig.result);
     let status = guarded(cx, |cx| {
         // Made inside the guarded call, so the `Drop` that gives back the
         // moved arguments the body did not take (D-36) runs inside the
@@ -2198,7 +2895,7 @@ where
         };
         body(cx, &args, &mut results)
     });
-    settle(cx, status, &mut results).raw()
+    settle(cx, status, &mut results)
 }
 
 #[cfg(test)]

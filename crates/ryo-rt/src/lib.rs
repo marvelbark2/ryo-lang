@@ -95,8 +95,11 @@
 //!   would turn every share of a nested value into a copy.
 //! - **Atomic counts**: a task never leaves its worker (ch. 4.5); values
 //!   shared by all workers are frozen and never counted.
-//! - **Descriptors as code (function pointers)**: not serialisable and not
-//!   deterministic. Descriptors are data that generic routines interpret.
+//! - **Layouts as code (function pointers)**: not serialisable and not
+//!   deterministic. A descriptor is data that generic routines interpret. The
+//!   one exception is a body that only its owning module knows: its hooks
+//!   ([`desc::OwnerHooks`]) are attached when the table is built, and are no
+//!   part of an image or of a descriptor's equality.
 //! - **A 64-bit count**: a 32-bit count leaves room in the 16-byte header
 //!   for presence bits or a length, which keeps a record of eight one-word
 //!   fields at 80 bytes. A count that would pass `u32::MAX - 1` saturates

@@ -65,3 +65,9 @@ harness = false
 [[bench]]
 name = "text"
 harness = false
+
+# T-RT-09: an updating call, from the call to the receiver and the value in
+# the caller's hands.
+[[bench]]
+name = "abi9_update"
+harness = false

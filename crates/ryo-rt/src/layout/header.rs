@@ -50,10 +50,11 @@ pub const COUNT_FROZEN: u32 = u32::MAX;
 /// |---|---|
 /// | Fields: record, row, error, enum case | Presence bits 0 to 31 of the body ([`super::BodyLayout`]) |
 /// | Fields: closure | The index of the closure's function in the image's function table (T-IR-01) |
-/// | Bytes: `str`, `bytes`, `secret` | Bits 0 to 30: the length in bytes. Bit 31: reserved for the text module (T-RT-05), `0` until it defines it |
+/// | Bytes: `str`, `bytes`, `secret` | Bits 0 to 30: the length in bytes, while an unfinished [`crate::abi::StrBuilder`] holds the block its capacity. Bit 31 ([`super::BYTES_FLAG`]): a second form, whose block and references the hooks of its descriptor give |
 /// | List | The number of elements |
 /// | Owner: map | The number of entries |
-/// | Owner: anything else | Defined by the owning module; `0` until it defines it |
+/// | Owner: slots and bytes ([`crate::abi::NewBody`]) | `0`; the lengths are in the body |
+/// | Owner: another raw body | Defined by the owning module |
 ///
 /// The count lives in a `Cell`: it changes through shared references, and
 /// the header is therefore `!Sync`. Counting itself (retain, release,

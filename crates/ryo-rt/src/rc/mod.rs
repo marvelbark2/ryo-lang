@@ -17,10 +17,16 @@
 //!   its region's free list ([`crate::region`]), and a handle object's
 //!   resource is closed ([`crate::handle`]). The block's size is computed
 //!   from the object's descriptor (a record's layout, a string's length, a
-//!   list's capacity). An object whose body only its owning module knows
-//!   (a map, `json`, `html`, a query, an opaque data type) keeps its memory
-//!   and its references until its region ends: releasing such a body is its
-//!   module's.
+//!   list's capacity).
+//! - **Bodies of other modules.** An object whose body only its owning
+//!   module knows (a map, `json`, `html`, a query, an opaque type, a string
+//!   of the form that [`crate::layout::BYTES_FLAG`] marks) is walked by the
+//!   form that module gave its descriptor ([`crate::desc::OwnerHooks`]):
+//!   where its references lie and how large its block is. Release, both
+//!   copies and the check of [`copy_out`] are then the same walks as for a
+//!   record. Without hooks such an object keeps its memory and its
+//!   references until its region ends, and copying it is
+//!   [`CopyError::Owner`].
 //! - **`make_unique`.** Every updating method (Annex B.1) and every
 //!   assignment to a path (§7.4(2)) starts with [`make_unique`]: when the
 //!   receiver's count is one, the value is changed in place; otherwise it
@@ -76,12 +82,7 @@
 //!
 //! The map methods of Annex B.1 (`m.remove(k)`, `m.clear()`) and the entry
 //! that `m[k] = e` adds (§7.4(3)) are T-RT-07's: a map's body is its
-//! module's. So is releasing, copying and checking any body that only its
-//! owning module knows (a map, `json`, `html`, opaque data): until that
-//! module provides it, such an object keeps its memory until its region
-//! ends, and copying or freezing a value that holds one fails with
-//! [`CopyError::Owner`], even when the object already lives in the target
-//! region.
+//! module's, and so are the hooks by which it is released and copied here.
 //!
 //! The rules of §7.4 above these primitives are not checked here: the root
 //! of a place (§7.4(1)) and the ban on assigning a field of a row (§7.4(6))
@@ -114,6 +115,7 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub(crate) mod copy;
+pub(crate) mod owner;
 pub(crate) mod release;
 mod unique;
 
@@ -149,9 +151,11 @@ pub fn is_unique(v: &Owned<'_>) -> bool {
 /// here.
 ///
 /// An error is returned, and `v` given back, if the object is shared and
-/// this module cannot copy it: a handle, or a body that only its owning
-/// module knows (that module uses [`Unique::try_from_owned`] and makes its
-/// own copy), or a descriptor of another table than `cx`'s.
+/// this module cannot copy it: a handle, a body that only its owning module
+/// knows and gave no hooks for, or a descriptor of another table than
+/// `cx`'s. A module that copies its own bodies better than byte by byte (a
+/// map that drops its empty places) uses [`Unique::try_from_owned`] and
+/// makes the copy itself.
 pub fn make_unique<'r>(cx: &mut NativeCx<'_, 'r>, v: Owned<'r>) -> Result<Unique<'r>, CopyError> {
     match Unique::try_from_owned(v) {
         Ok(u) => Ok(u),
@@ -198,8 +202,8 @@ pub enum CopyError {
     /// It holds a handle of this type, which cannot be copied, stored or
     /// sent (§6.1(2)).
     Handle(Box<str>),
-    /// It holds an object of this type whose body only its owning module
-    /// can copy.
+    /// It holds an object of this type, whose body only its owning module
+    /// knows and whose descriptor has no hooks.
     Owner(Box<str>),
     /// It holds an object whose descriptor belongs to another table than
     /// the target's.

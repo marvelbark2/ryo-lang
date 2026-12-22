@@ -5,9 +5,10 @@ use core::hash::Hash;
 use core::mem::Discriminant;
 use std::collections::HashMap;
 
+use super::hooks::Attached;
 use super::{
     BUILTIN_COUNT, Body, CodecPlanId, Codecs, Compare, DescId, DescTable, Direction, FieldDecl,
-    Format, IdKey, Kind, OpaqueClass, Release, Ret, Thing, TyRef, TypeDesc,
+    Format, IdKey, Kind, OpaqueClass, OwnerHooks, Release, Ret, Thing, TyRef, TypeDesc,
 };
 use crate::layout::{
     BodyLayout, FieldSpec, LayoutError, ListLayout, MAX_ENUM_CASES, Repr, ScalarKind, Slot,
@@ -114,6 +115,44 @@ pub enum DescError {
         /// The slot's direction.
         direction: Direction,
     },
+    /// Hooks on a descriptor that takes none, or not these
+    /// ([`DescBuilder::set_hooks`]).
+    HooksNotAllowed {
+        /// The descriptor.
+        id: DescId,
+        /// Why.
+        why: HooksRefused,
+    },
+}
+
+/// Why a descriptor does not take the hooks it was given.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HooksRefused {
+    /// This crate defines the body of its objects: a record, a list, a
+    /// closure; or it has none: a scalar, a function type, an enum.
+    NotOwned,
+    /// It is a handle, whose objects belong to [`crate::handle`].
+    Handle,
+    /// A body of slots and bytes ([`OwnerHooks::slots`]) for a map, whose
+    /// header counts its entries, or for a byte string.
+    Form,
+    /// A hook that nothing asks for on this type: a map's entries on
+    /// another type; an equality on a map or a byte string, which are
+    /// compared by their entries and their bytes; an equality or an encoded
+    /// form on a type that is not data (§6.1); an encoded form on a byte
+    /// string.
+    Unused,
+}
+
+impl fmt::Display for HooksRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            HooksRefused::NotOwned => "its body is not its owner's",
+            HooksRefused::Handle => "it is a handle",
+            HooksRefused::Form => "its body cannot be of slots and bytes",
+            HooksRefused::Unused => "one of them would never be asked",
+        })
+    }
 }
 
 impl fmt::Display for DescError {
@@ -175,6 +214,9 @@ impl fmt::Display for DescError {
                 f,
                 "descriptor {id}: its type allows no {direction:?} plan for {format:?} (§6.1)"
             ),
+            DescError::HooksNotAllowed { id, why } => {
+                write!(f, "descriptor {id} does not take the hooks given: {why}")
+            }
         }
     }
 }
@@ -186,6 +228,7 @@ struct Entry {
     name: Box<str>,
     kind: Option<Kind>,
     codecs: Codecs,
+    hooks: Option<&'static OwnerHooks>,
 }
 
 /// Collects descriptors and builds a [`DescTable`].
@@ -217,6 +260,33 @@ struct Entry {
 #[derive(Clone, Debug)]
 pub struct DescBuilder {
     entries: Vec<Entry>,
+}
+
+/// Whether a type of `kind` takes the hooks `h`.
+fn check_hooks(kind: &Kind, repr: Repr, thing: Thing, h: &OwnerHooks) -> Result<(), HooksRefused> {
+    if matches!(repr, Repr::Scalar(_)) {
+        return Err(HooksRefused::NotOwned);
+    }
+    if thing == Thing::Handle {
+        return Err(HooksRefused::Handle);
+    }
+    let data = thing == Thing::Data;
+    let (map, bytes) = match kind {
+        Kind::Map { .. } => (true, false),
+        Kind::Str | Kind::Bytes | Kind::Secret => (false, true),
+        Kind::Json | Kind::Html | Kind::Query { .. } | Kind::Opaque { .. } => (false, false),
+        _ => return Err(HooksRefused::NotOwned),
+    };
+    if h.has_slots() && (map || bytes) {
+        return Err(HooksRefused::Form);
+    }
+    let unused = (h.entries.is_some() && !map)
+        || (h.equality.is_some() && (map || bytes || !data))
+        || (h.write.is_some() && (bytes || !data));
+    if unused {
+        return Err(HooksRefused::Unused);
+    }
+    Ok(())
 }
 
 impl Default for DescBuilder {
@@ -272,6 +342,7 @@ impl DescBuilder {
             name: name.into(),
             kind: None,
             codecs: Codecs::default(),
+            hooks: None,
         });
         id
     }
@@ -313,6 +384,40 @@ impl DescBuilder {
         Ok(())
     }
 
+    /// Adds the placeholder type, named `name`: what the compiler binds a
+    /// type parameter to where a call leaves out every argument that would
+    /// say what it is. It is an opaque data type that no value has, so it
+    /// may be encoded, is not compared in constant time and takes no hooks.
+    /// As a type argument it passes like any other, and since the call has
+    /// no value of it, a native sees `null` at each parameter of that type,
+    /// which is its nullable form there.
+    pub fn add_placeholder(&mut self, name: impl Into<Box<str>>) -> DescId {
+        self.add(
+            name,
+            Kind::Opaque {
+                class: OpaqueClass::Data {
+                    encodable: true,
+                    constant_time: false,
+                },
+            },
+        )
+    }
+
+    /// Gives descriptor `id`, a built-in one included, the hooks of the
+    /// module that owns its objects' bodies, in place of any given before.
+    /// [`DescBuilder::build`] checks that the type takes them: an owner body
+    /// that is no handle, or a byte string, for which they say how an object
+    /// with [`crate::layout::BYTES_FLAG`] set is released and copied. They
+    /// are code and no part of the table's data: a table read from an image
+    /// is given them again.
+    pub fn set_hooks(&mut self, id: DescId, hooks: &'static OwnerHooks) -> Result<(), DescError> {
+        self.entries
+            .get_mut(id.index())
+            .ok_or(DescError::Unknown { id })?
+            .hooks = Some(hooks);
+        Ok(())
+    }
+
     /// Checks every descriptor, derives layouts and rules, and builds the
     /// table. The first error found, in id order, is returned.
     pub fn build(self) -> Result<DescTable, DescError> {
@@ -320,11 +425,13 @@ impl DescBuilder {
         let mut names = Vec::with_capacity(n);
         let mut kinds = Vec::with_capacity(n);
         let mut codecs = Vec::with_capacity(n);
+        let mut hooks = Vec::with_capacity(n);
         for (i, e) in self.entries.into_iter().enumerate() {
             let id = DescId(i as u32);
             kinds.push(e.kind.ok_or(DescError::Undefined { id })?);
             names.push(e.name);
             codecs.push(e.codecs);
+            hooks.push(e.hooks);
         }
 
         // References and local rules.
@@ -402,6 +509,11 @@ impl DescBuilder {
                     });
                 }
             }
+            if let Some(h) = hooks[i]
+                && let Err(why) = check_hooks(kind, reprs[i], things[i], h)
+            {
+                return Err(DescError::HooksNotAllowed { id, why });
+            }
         }
 
         let slot_of = |t: &TyRef| Slot::new(reprs[t.desc.index()], t.nullable);
@@ -463,6 +575,7 @@ impl DescBuilder {
                 codecs,
                 message_field,
                 class: classes[i],
+                hooks: Attached(hooks[i]),
             });
         }
         Ok(DescTable {

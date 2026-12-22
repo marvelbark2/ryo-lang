@@ -151,9 +151,14 @@ impl<'d> FrozenHeap<'d> {
     /// (values are shared, not trees). `v` itself is unchanged.
     ///
     /// An error is returned if `v` holds a handle (§6.1: a handle cannot be
-    /// stored), an object whose body only its owning module knows how to
-    /// copy, or a descriptor of another table. Objects already copied when
-    /// the error is found stay in the heap, unreachable.
+    /// stored), an object whose body its owning module defines and whose
+    /// descriptor has no hooks ([`crate::desc::OwnerHooks`]), or a descriptor
+    /// of another table. Objects already copied when the error is found stay
+    /// in the heap, unreachable.
+    ///
+    /// # Panics
+    ///
+    /// If a hook of a raw body does.
     pub fn freeze(&self, v: Val<'_>) -> Result<Shared<'_>, CopyError> {
         let mut inner = self.lock();
         let mut target = FrozenTarget {

@@ -185,8 +185,23 @@
 //!   difference would cost a search among the fields before it could answer
 //!   "unequal", and a body with many of them a time quadratic in its size.
 //!   Reading the two words as `float`s first needs no field.
-//! - **Function pointers per descriptor**: descriptors are data that
-//!   generic routines interpret (the crate's design note).
+//! - **Function pointers for every type's equality**: a record, a list or a
+//!   scalar is read by its layout, and descriptors stay data that generic
+//!   routines interpret (the crate's design note). The one exception is a
+//!   body that its owning module defines, for which there is no layout to
+//!   interpret: its descriptor carries that module's functions
+//!   ([`crate::desc::OwnerHooks`]).
+//! - **No [`Bodies`] parameter, the hooks read directly**: the walks would
+//!   be tied to one source of bodies. The parameter costs nothing for
+//!   [`crate::desc::OwnerBodies`], which has no fields, and it lets a test
+//!   give a map without a map's module. It stays.
+//! - **A hook that compares or hashes nested values itself**, by calling
+//!   back into this module: each level of nesting would take native stack,
+//!   and an `html` can hold a value that holds an `html`. A hook hands
+//!   nested values back one step at a time ([`EqStep`], [`HashStep`]), and
+//!   the walk keeps them in a frame like any others.
+//! - **A hook that returns a list of nested pairs**: an allocation for each
+//!   comparison, and every pair collected although the first may decide.
 //! - **Comparing whole bodies with one `memcmp` as the answer**: wrong for
 //!   floats (NaN, `-0`) and for references, which compare by content. Equal
 //!   bytes are only a shortcut to "equal", for bodies without references.
@@ -296,8 +311,9 @@ impl From<CmpError> for Fault {
     }
 }
 
-/// How far a walk over the entries of one map has come: what a reader of
-/// map bodies keeps between two calls of [`Bodies::next_entry`].
+/// How far a walk over one body has come: what a reader of map bodies keeps
+/// between two calls of [`Bodies::next_entry`], and any reader between two
+/// of [`Bodies::eq_step`] or [`Bodies::hash_step`].
 ///
 /// The two words are the reader's to use: a rank for entries kept in a
 /// sorted array, the path to a leaf for a tree. So a map need not find its
@@ -315,13 +331,42 @@ impl MapCursor {
     pub const START: MapCursor = MapCursor { state: [0; 2] };
 }
 
+/// One step of the equality of two bodies ([`Bodies::eq_step`]).
+#[derive(Clone, Copy, Debug)]
+pub enum EqStep<'v> {
+    /// Nothing is left to compare: the two are equal if every nested pair
+    /// given before was.
+    Equal,
+    /// The two are not equal.
+    Differ,
+    /// Compare these two values, which lie inside the bodies, then ask for
+    /// the next step. They are values of one data type, or `null`.
+    Nested(Item<'v>, Item<'v>),
+}
+
+/// One step of the hash of a body ([`Bodies::hash_step`]).
+#[derive(Clone, Copy, Debug)]
+pub enum HashStep<'v> {
+    /// The whole value has been fed.
+    Done,
+    /// Feed this value, which lies inside the body, then ask for the next
+    /// step.
+    Nested(Item<'v>),
+}
+
 /// Reads the bodies that their owning modules define
 /// ([`crate::desc::Body::Owner`]), for the routines of this module.
+/// [`crate::desc::OwnerBodies`] reads them by the hooks of their
+/// descriptors.
 ///
 /// Maps are compared and hashed here, from their entries; `json`, `html`
 /// and the opaque standard data types are compared and hashed by their
 /// owners. A method that does not handle a value answers `None` (or
 /// `false`), which the routines report as [`CmpError::NoBody`].
+///
+/// The routines ask [`Bodies::eq_step`] and [`Bodies::hash_step`], in
+/// which an owner can hand nested values back and answer an error of its
+/// own. A reader without either need write only the first three methods.
 pub trait Bodies {
     /// The entry of the map `map` at `at`, its key and its value, moving
     /// `at` to the entry after it. From [`MapCursor::START`] on, the calls
@@ -343,6 +388,65 @@ pub trait Bodies {
     /// Feeds a hash of `a` that agrees with [`Bodies::eq_owned`] into `h`.
     /// `false` if this reader does not handle its type.
     fn hash_owned(&self, a: Val<'_>, h: &mut dyn Hasher) -> bool;
+
+    /// The next step of the equality of `a` and `b`, as
+    /// [`Bodies::eq_owned`], for bodies that hold values of other types (an
+    /// `html` holds arguments of any data type, §14.8). The calls for one
+    /// pair start with [`MapCursor::START`] and pass the same `at`, whose
+    /// two words are the reader's to use and to check. They end with an
+    /// answer or an error, or when a nested pair differs. A nested value is
+    /// never compared here: it is handed back ([`EqStep::Nested`]), so a
+    /// deep value takes no native stack.
+    ///
+    /// The routines ask about two values whose descriptors say one type
+    /// class. A class is a number of one table, so for values of two tables
+    /// this says nothing: a reader that reads `b` by what it knows of `a`
+    /// compares their descriptors first, as [`crate::desc::OwnerBodies`]
+    /// does.
+    ///
+    /// For a type compared in constant time a nested pair is
+    /// [`CmpError::Malformed`]: where the walk stops would tell where the
+    /// contents differ.
+    ///
+    /// As provided it asks [`Bodies::eq_owned`].
+    fn eq_step<'v>(
+        &'v self,
+        a: Val<'v>,
+        b: Val<'v>,
+        at: &mut MapCursor,
+    ) -> Result<EqStep<'v>, CmpError> {
+        let _ = at;
+        match self.eq_owned(a, b) {
+            Some(true) => Ok(EqStep::Equal),
+            Some(false) => Ok(EqStep::Differ),
+            None => Err(CmpError::NoBody {
+                desc: a.desc().id(),
+            }),
+        }
+    }
+
+    /// The next step of the hash of `a`, as [`Bodies::hash_owned`]: feeds
+    /// into `h` what of `a` comes before the next nested value, and hands
+    /// that value back. The calls for one value start with
+    /// [`MapCursor::START`] and pass the same `at`. Equal values must feed
+    /// equal writes and hand back equal values in one order (§6.3(4)).
+    ///
+    /// As provided it asks [`Bodies::hash_owned`].
+    fn hash_step<'v>(
+        &'v self,
+        a: Val<'v>,
+        at: &mut MapCursor,
+        h: &mut dyn Hasher,
+    ) -> Result<HashStep<'v>, CmpError> {
+        let _ = at;
+        if self.hash_owned(a, h) {
+            Ok(HashStep::Done)
+        } else {
+            Err(CmpError::NoBody {
+                desc: a.desc().id(),
+            })
+        }
+    }
 }
 
 /// A [`Bodies`] that reads none: comparing a map, `json`, `html` or opaque

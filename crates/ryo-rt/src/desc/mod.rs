@@ -52,15 +52,28 @@
 //! never appear in a header ([`Body::Abstract`]). Release, equality and
 //! hashing go by the header's descriptor; codecs go by the static type the
 //! compiler gives them at the boundary.
+//!
+//! # Hooks
+//!
+//! A type whose objects have a body of their owner's making
+//! ([`Body::Owner`]) also carries that owner's functions ([`OwnerHooks`]),
+//! set when the table is built. They are the only code on a descriptor: no
+//! part of an image's data, and left out when two descriptors are compared.
+//! [`OwnerBodies`] is the reader that gives them to [`crate::cmp`].
 
 #![warn(missing_docs)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod build;
+mod hooks;
 
 use core::fmt;
 
-pub use build::{DescBuilder, DescError};
+pub use build::{DescBuilder, DescError, HooksRefused};
+pub(crate) use hooks::BodyForm;
+pub use hooks::{
+    EntryHook, EqualHook, HashHook, NextRefHook, OwnerBodies, OwnerHooks, SizeHook, WriteHook,
+};
 
 use crate::layout::{BodyLayout, ListLayout, Repr, ScalarKind, Slot, Storage};
 
@@ -427,14 +440,19 @@ pub enum Release {
     /// `Error`, ids): the object names a more specific descriptor.
     Abstract,
     /// No references inside: `str`, `bytes`, `secret`, a list of scalars.
+    /// A byte string whose `aux` has [`crate::layout::BYTES_FLAG`] set is
+    /// the exception that its descriptor cannot tell: it is released by the
+    /// descriptor's hooks.
     Leaf,
     /// The references at these byte offsets (records, rows, errors, cases,
     /// closures).
     Fields(Box<[u32]>),
     /// A list of references: each of its `aux` elements.
     Elements,
-    /// The owning module releases it: maps, `json`, `html`, queries,
-    /// streams, opaque types (handles through T-RT-02's handle table).
+    /// By the hooks of its owning module ([`TypeDesc::hooks`]): maps,
+    /// `json`, `html`, queries, opaque types (handles, streams among them,
+    /// through T-RT-02's handle table). Without hooks its memory and its
+    /// references stay until its region ends.
     Owner,
 }
 
@@ -578,6 +596,8 @@ pub struct TypeDesc {
     pub(crate) message_field: Option<usize>,
     /// The type class: equal exactly for descriptors of one type.
     pub(crate) class: u32,
+    /// The functions of the module that owns its objects' bodies.
+    pub(crate) hooks: hooks::Attached,
 }
 
 impl TypeDesc {
@@ -708,6 +728,14 @@ impl TypeDesc {
     #[inline]
     pub fn codecs(&self) -> &Codecs {
         &self.codecs
+    }
+
+    /// The hooks of the module that owns the bodies of its objects, if it
+    /// was given any ([`DescBuilder::set_hooks`]). They are no part of the
+    /// descriptor's equality.
+    #[inline]
+    pub fn hooks(&self) -> Option<&'static OwnerHooks> {
+        self.hooks.0
     }
 
     /// For an error type: its common fields.
