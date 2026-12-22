@@ -1,6 +1,6 @@
 //! Hand-built trees for one item of each of the fourteen kinds of
 //! declaration (§3.2, §3.3), read back through the typed accessors and
-//! printed back byte for byte (task T-FE-01). There is no parser yet: each
+//! printed back byte for byte (task T-FE-01). No parser runs here: each
 //! tree is built from its text and its shape (see `tests/common`).
 
 #![forbid(unsafe_code)]

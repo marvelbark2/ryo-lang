@@ -3,9 +3,7 @@
 //! ones.
 //!
 //! Each text is read by the function of the grammar that its test is about,
-//! not as a file. The tables give the final trees. While the types or the
-//! markup have not landed, the comparison leaves their nodes out and says so
-//! (`common::check`).
+//! not as a file. The tables give whole trees (`common::check`).
 
 #![forbid(unsafe_code)]
 

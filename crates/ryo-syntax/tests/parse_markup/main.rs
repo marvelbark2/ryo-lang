@@ -10,9 +10,8 @@
 //! | `speed` | linear time on 1 MiB for each loop |
 //! | `coverage` | every production and rule of §3.7 is named by a test |
 //!
-//! What stands in a hole is another task's. Its trees are written here as
-//! they are in the end; `common::check` says how they are compared until
-//! then.
+//! What stands in a hole is read by the grammar of expressions, and its tree
+//! is compared with the rest.
 
 #![forbid(unsafe_code)]
 

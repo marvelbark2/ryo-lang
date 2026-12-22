@@ -71,9 +71,10 @@
 //! What a word, a `(` or a `{` begins is decided by its tokens before it is
 //! read, never by reading it one way and then again another way. The probes
 //! look at two or three tokens, except those for the parameters of a lambda
-//! or a trailing block, which look to the end of the parameters. A name at
-//! the start of an expression, the most frequent case, needs none: it is
-//! consumed, and a `=>` after it is then the lambda's.
+//! or a trailing block, which look to the end of the parameters (and so once
+//! more for each lambda whose parameters hold another: `opens_parameters`).
+//! A name at the start of an expression, the most frequent case, needs none:
+//! it is consumed, and a `=>` after it is then the lambda's.
 //!
 //! Rejected: reading the content of a `(` as an expression and turning it
 //! into parameters at the `=>`. The tree is built from events, which cannot
@@ -327,8 +328,11 @@ fn lambda_head<S: TokenSource>(p: &mut Parser<S>) -> bool {
 
 /// Whether the `(` here begins the parameters of a lambda. Where its first
 /// tokens fit, this looks to its `)`; if no `=>` follows, no other expression
-/// fits them but a name in parentheses, so nothing is looked at once more
-/// for each bracket around it.
+/// fits them but a name in parentheses, so brackets are not looked at once
+/// more for each pair around them. Lambdas are, where the type of a parameter
+/// holds an expression that holds the next one: its tokens are looked at once
+/// for each such lambda around them, of which the limit on nesting allows
+/// some hundred.
 fn opens_parameters<S: TokenSource>(p: &mut Parser<S>) -> bool {
     const AFTER_NAME: TokenSet = TokenSet::new(&[K::COMMA, K::COLON, K::R_PAREN]);
     p.set_context(LexContext::Code);
