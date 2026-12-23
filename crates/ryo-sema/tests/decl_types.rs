@@ -53,7 +53,7 @@ fn collections_and_handles() {
 }
 
 #[test]
-fn nullable_types_do_not_nest() {
+fn a_second_question_mark_adds_nothing() {
     gives("int?", "int?");
     gives("(int?)?", "int?");
     gives("((int?)?)?", "int?");
