@@ -1267,6 +1267,5 @@ async fn the_work_can_be_dropped_at_every_poll() {
     // It got as far as to a loss and beyond.
     assert!(furthest > 4, "{furthest}");
     over.store(true, Ordering::SeqCst);
-    drop(TcpStream::connect(("127.0.0.1", server.port)).unwrap());
-    server.finish();
+    server.finish_at_next();
 }

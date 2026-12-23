@@ -94,6 +94,14 @@ impl Server {
         )
     }
 
+    /// Ends a script that stops at its next connection. A client that has been
+    /// dropped may still wait to be accepted: the script then stops at that
+    /// one, and this connection is refused.
+    pub fn finish_at_next(self) {
+        drop(TcpStream::connect(("127.0.0.1", self.port)));
+        self.finish();
+    }
+
     /// Waits for the script to end, and fails if it failed.
     pub fn finish(self) {
         if let Err(panic) = self.thread.join() {

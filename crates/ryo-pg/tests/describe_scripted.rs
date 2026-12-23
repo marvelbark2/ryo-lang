@@ -799,6 +799,5 @@ async fn a_description_can_be_dropped_at_every_poll() {
     }
     assert!(described > 0 && checked > 0, "{described}, {checked}");
     over.store(true, Ordering::SeqCst);
-    drop(TcpStream::connect(("127.0.0.1", server.port)).unwrap());
-    server.finish();
+    server.finish_at_next();
 }
