@@ -329,7 +329,7 @@ job_miri() {
   fi
   run rustup run "$tc" cargo miri --version
   run rustup run "$tc" cargo miri setup
-  if cargo_test_reported "miri (ryo-rt)" rustup run "$tc" cargo miri test -p ryo-rt --locked; then
+  if cargo_test_reported "miri (ryo-rt)" rustup run "$tc" cargo miri test -p ryo-rt --locked --no-fail-fast; then
     status=0
   else
     status=$?

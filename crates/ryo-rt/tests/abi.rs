@@ -273,13 +273,14 @@ unsafe extern "C" fn boom(
 }
 
 /// What a panic carries. Its `Drop` panics as well, and so does what that
-/// throws.
-struct Bomb(u8);
+/// throws, without an end. The runtime gives up on such a one, which is no
+/// leak here, as it has no size.
+struct Bomb;
 
 impl Drop for Bomb {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            panic::panic_any(Bomb(self.0 + 1))
+            panic::panic_any(Bomb)
         }
     }
 }
@@ -293,13 +294,13 @@ impl Native for Breaks {
 
     fn run<'r>(cx: &mut NativeCx<'_, 'r>, a: &Args<'_, 'r>, _: &mut Results<'_, 'r>) -> Status {
         if a.int(0) == 1 {
-            let held = Bomb(0);
+            let held = Bomb;
             let _ = cx.wait(Box::pin(async move {
                 let _held = held;
                 Completion::Ready(Value::Null)
             }));
         }
-        panic::panic_any(Bomb(0))
+        panic::panic_any(Bomb)
     }
 }
 
@@ -375,12 +376,10 @@ fn a_failure_that_breaks_does_not_take_the_place_of_the_panic() {
         error.set(0, handle).unwrap();
         let error = error.finish().unwrap();
         let dropped = Rc::new(Cell::new(0));
-        let held = BreaksOpen(dropped.clone());
+        let held = waits.then(|| BreaksOpen(dropped.clone()));
         let native = Completion::Finish(Box::new(move |cx, _| {
             let _ = cx.fail(Failure::Error(error));
-            if !waits {
-                std::mem::forget(held);
-            } else {
+            if let Some(held) = held {
                 let _ = cx.wait(Box::pin(async move {
                     let _held = held;
                     Completion::Ready(Value::Null)
