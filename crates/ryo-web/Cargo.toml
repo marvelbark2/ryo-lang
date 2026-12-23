@@ -16,3 +16,11 @@ ryo-codec = { workspace = true }
 ryo-http = { workspace = true }
 ryo-data = { workspace = true }
 ryo-plan = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+
+[[bench]]
+name = "router"
+harness = false
