@@ -152,6 +152,24 @@ pub trait Database {
         deadline: Deadline,
     ) -> impl Future<Output = Result<StatementResult, Failure>>;
 
+    /// [`Database::run_shared`], together with the time from the call until a
+    /// connection first took the statement; if none did, until the call
+    /// ended. With this the caller can tell a database that is slow from one whose
+    /// connections are all in use.
+    ///
+    /// An implementation that does not measure it says zero, as this one
+    /// does.
+    fn run_shared_timed(
+        &self,
+        statement: &SingleStatement,
+        deadline: Deadline,
+    ) -> impl Future<Output = (Result<StatementResult, Failure>, Duration)> {
+        async move {
+            let result = self.run_shared(statement, deadline).await;
+            (result, Duration::ZERO)
+        }
+    }
+
     /// Describes a statement without running it: the server parses it and
     /// reports the parameter types it resolved (unspecified types are
     /// inferred) and the result columns (§20.3). The statement has no
@@ -233,4 +251,20 @@ pub trait Lease {
     /// The transaction status after the last flight; [`TxStatus::Idle`]
     /// before the first.
     fn status(&self) -> TxStatus;
+
+    /// The holder's word that the session is as it was: every statement it
+    /// has sent was written by the runtime itself, and none of those changes
+    /// a setting, takes an advisory lock, makes a temporary table, listens or
+    /// prepares. It holds until the next [`Lease::send`], so it is given
+    /// last, before the lease is dropped.
+    ///
+    /// Without it an implementation discards the session when the lease is
+    /// returned. That is always safe, and costs a round trip, and another
+    /// one's worth for each statement that then has to be prepared again.
+    /// Given wrongly, it hands one turn's session state to another. An open
+    /// transaction is rolled back in either case.
+    ///
+    /// An implementation that has no use for it does nothing, as this one
+    /// does.
+    fn keep_session(&mut self) {}
 }
