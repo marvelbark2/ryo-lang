@@ -6,14 +6,15 @@ mod task_support;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use ryo_rt::abi::SignalKind::{self, Cancel, Deadline, Retry};
 use ryo_rt::abi::{Completion, Failure, FaultKind, Value};
 use ryo_rt::layout::Duration as Micros;
-use ryo_rt::signal::Signals;
-use ryo_rt::task::testing::Point;
-use ryo_rt::task::{Task, TurnEnd, TurnKind};
+use ryo_rt::signal::{CheckMode, Moment, Monotonic, Signals};
+use ryo_rt::task::testing::{Point, TestTime};
+use ryo_rt::task::{Checked, Ending, Runtime, Task, TurnEnd, TurnKind};
 use ryo_rt::time::TestClock;
 use task_support::*;
 
@@ -268,6 +269,27 @@ fn a_wait_around_one_that_has_ended_delivers_nothing() {
     assert_eq!(sim.elapsed(), ms(20));
 }
 
+/// It is due from the start, and no wait begins.
+#[test]
+fn a_turn_without_any_time_stops_at_its_first_wait() {
+    let s = Script::new();
+    let begins = waits(|_| async { unreachable!("nothing begins") });
+    let f = s.add([Say("one"), Parallel(vec![s.add([Say("branch")])])]);
+    let g = s.add([Say("two"), begins]);
+    let h = s.add([Say("three"), Return(3)]);
+    for (f, end) in [
+        (f, ended(Deadline)),
+        (g, ended(Deadline)),
+        (h, TurnEnd::Value(3)),
+    ] {
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(0));
+        assert_eq!(s.run(&sim, turn, f), end);
+        assert_eq!(sim.elapsed(), ms(0));
+    }
+    assert_eq!(s.said(), ["one", "two", "three"]);
+}
+
 // ── The deadline ───────────────────────────────────────────────────────────
 
 #[test]
@@ -307,7 +329,8 @@ fn a_slow_check_reads_the_clock() {
     });
     let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(20));
     assert_eq!(s.run(&sim, turn, f), ended(Deadline));
-    assert_eq!(sim.counts("1").1, 4);
+    // The fourth has not waited.
+    assert_eq!(sim.counts("1"), (3, 4));
 }
 
 /// §11.5(6).
@@ -392,6 +415,134 @@ fn another_thread_cancels_a_turn_that_waits_or_loops() {
     }
 }
 
+/// A signal that comes up while a wait is polled ends that wait, though nobody
+/// wakes it.
+#[test]
+fn a_signal_raised_in_the_poll_of_a_wait_ends_it() {
+    for of_the_body in [false, true] {
+        let s = Script::new();
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Request);
+        let turn = turn.run([], async |task: Task<'_>, []| {
+            let (signals, nap) = (task.signals(), task.sleep(ms(50)));
+            let waits = async move {
+                signals.raise(Cancel);
+                nap.await;
+            };
+            if of_the_body {
+                assert_eq!(task.until_signal(waits).await, Err(Cancel));
+                return Err::<(), _>(Failure::Signal(Cancel));
+            }
+            let waits = async move {
+                waits.await;
+                Completion::Ready(Value::Void)
+            };
+            match task.wait(Box::pin(waits)).await {
+                Completion::Failed(failure) => Err(failure),
+                _ => panic!("the signal is due"),
+            }
+        });
+        assert_eq!(sim.block_on(turn), ended(Cancel));
+        assert_eq!(sim.elapsed(), ms(0));
+    }
+}
+
+/// Time that passes between two looks of the worker counts: with a deadline
+/// that is over by then, a wait does not begin.
+#[test]
+fn a_wait_does_not_begin_after_the_deadline() {
+    let s = Script::new();
+    let base = Arc::new(TestTime::new());
+    let clock = Arc::new(TestClock::with_base(base));
+    let (script, slow) = (s.clone(), clock.clone());
+    let f = s.add([
+        does(move |_| slow.advance(Micros(10_000)).unwrap()),
+        native(move |cx| {
+            let script = script.clone();
+            cx.wait(Box::pin(async move {
+                script.say("begins".to_owned());
+                Completion::Ready(Value::Void)
+            }))
+        }),
+    ]);
+    let runtime = Runtime::builder(s.descs().clone(), s.clone()).clock(clock);
+    let turn = runtime.build().turn(TurnKind::Request).timeout(ms(5));
+    let script = s.clone();
+    let mut turn = Box::pin(turn.run([], async move |task: Task<'_>, []| {
+        script.call_in(&task, f).await
+    }));
+    let mut cx = Context::from_waker(Waker::noop());
+    let end = turn.as_mut().poll(&mut cx);
+    assert_eq!(end, Poll::Ready(ended(Deadline)));
+    assert_eq!(s.said(), Vec::<String>::new());
+}
+
+/// Where a loop cannot wait, its slow check gives it a whole budget as well.
+#[test]
+fn a_check_that_cannot_wait_fills_the_word() {
+    let s = Script::new();
+    let sim = s.sim_builder().runtime(|r| r.budget(100)).build();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let turn = turn.run([], async |task: Task<'_>, []| {
+        let budget = &task.words().budget;
+        let mut slow_ones = Vec::new();
+        for i in 1..=350 {
+            let (next, slow) = budget.get().step(false);
+            budget.set(next);
+            if slow {
+                slow_ones.push(i);
+                let checked = task.slow_check(false, CheckMode::Deliver);
+                assert!(matches!(checked, Checked::GoOn));
+            }
+        }
+        Ok(slow_ones)
+    });
+    let TurnEnd::Value(slow_ones) = sim.block_on(turn) else {
+        panic!("it goes on");
+    };
+    assert_eq!(slow_ones, [100, 200, 300]);
+}
+
+/// The checks of a turn inside look at the turn around it as well.
+#[test]
+fn a_loop_of_a_turn_inside_sees_a_cancellation_of_the_turn_around_it() {
+    let s = Script::new();
+    let message = s.add([Loop(100_000)]);
+    let f = s.add([s.turn_inside(message, |t| t), Pause, Say("not reached")]);
+    let sim = s.sim_builder().runtime(|r| r.budget(100)).build();
+    let turn = sim.runtime().turn(TurnKind::SocketOpening);
+    let canceller = turn.signals().canceller();
+    sim.at("1/0", Point::AtCheck(3), move |_| canceller.cancel());
+    assert_eq!(s.run(&sim, turn, f), ended(Cancel));
+    // The first two checks have yielded.
+    assert_eq!(sim.counts("1/0"), (2, 3));
+    assert_eq!(s.said(), ["the turn inside: Failed(Signal(Cancel))"]);
+}
+
+#[test]
+fn another_thread_cancels_a_continuation_turn_alone() {
+    let s = Script::new();
+    let sleeps = s.add([Say("begins"), Sleep(1_000), Say("not reached")]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let script = s.clone();
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let turn = task
+            .continuation()
+            .call(script.value(&task, sleeps), vec![]);
+        let canceller = turn.signals().canceller();
+        task.sleep(ms(5)).await;
+        std::thread::spawn(move || canceller.cancel())
+            .join()
+            .unwrap();
+        assert_eq!(turn.ended().await, Ending::Signal(Cancel));
+        assert_eq!(task.signals().pending(), None);
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+    assert_eq!((s.said(), sim.elapsed()), (vec!["begins".into()], ms(5)));
+}
+
 #[test]
 fn a_turn_that_was_cancelled_before_it_began_stops_at_its_first_wait() {
     let s = Script::new();
@@ -437,8 +588,70 @@ fn a_future_tells_when_a_signal_is_due() {
     sim.run();
     assert_eq!(told.take(), Some(Deadline));
     let mut held = Box::pin(held.take().unwrap());
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut cx = Context::from_waker(Waker::noop());
     assert!(held.as_mut().poll(&mut cx).is_pending());
+}
+
+/// So does one that waits when a statement fails with a signal.
+#[test]
+fn a_future_tells_of_a_signal_that_the_task_fails_with() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let told = turn.signals().until_due();
+    let (script, time) = (s.clone(), sim.time().clone());
+    sim.spawn(async move {
+        let kind = told.await;
+        script.say(format!("{kind:?} after {:?}", Monotonic::moment(&*time)));
+    });
+    let f = s.add([defer(Sleep(5)), Sleep(10), FailWith(Retry)]);
+    assert_eq!(s.run(&sim, turn, f), ended(Retry));
+    let at = Moment::START.after(ms(10));
+    assert_eq!(s.said(), [format!("Retry after {at:?}")]);
+}
+
+/// One that is asked for while the task unwinds waits for that to be over,
+/// and does not miss what comes then.
+#[test]
+fn a_future_asked_for_during_an_unwinding_tells_of_the_next_signal() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let signals = task.signals();
+        signals.begin_unwinding(Retry);
+        let mut told = Box::pin(signals.until_due());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(told.as_mut().poll(&mut cx).is_pending());
+        signals.raise(Cancel);
+        assert!(told.as_mut().poll(&mut cx).is_pending(), "it is held back");
+        assert!(signals.retry_handled());
+        // Delivered before anybody has polled the future again.
+        assert_eq!(task.until_signal(task.sleep(ms(1))).await, Err(Cancel));
+        assert_eq!(told.as_mut().poll(&mut cx), Poll::Ready(Cancel));
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+}
+
+/// One that was asked for before tells of a `Retry` that has come and has been
+/// handled since.
+#[test]
+fn a_future_tells_of_a_signal_that_was_handled_before_it_was_polled() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let turn = turn.run([], async |task: Task<'_>, []| {
+        let signals = task.signals();
+        let told = signals.until_due();
+        signals.raise(Retry);
+        assert_eq!(task.until_signal(task.sleep(ms(1))).await, Err(Retry));
+        assert!(signals.retry_handled());
+        assert_eq!(told.await, Retry);
+        assert_eq!(signals.pending(), None);
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
 }
 
 /// The body of a turn waits for futures of its own.

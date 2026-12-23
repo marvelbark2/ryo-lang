@@ -4,10 +4,13 @@ use core::cell::{Cell, RefCell};
 use core::fmt;
 use core::future::Future;
 use core::pin::Pin;
-use core::task::{Context, Poll, Waker};
+use core::task::{Context, Poll};
 use std::rc::Rc;
 
+use smallvec::SmallVec;
+
 use super::Task;
+use super::ready::Waiting;
 use crate::abi::{Failure, Fault, Value};
 use crate::signal::node::Node;
 
@@ -26,7 +29,7 @@ enum Slot<'r> {
     Computing {
         stamp: u64,
         by: Rc<Node>,
-        waiting: Vec<Waker>,
+        waiting: Waiting,
     },
     Held {
         stamp: u64,
@@ -95,25 +98,22 @@ impl<'r> Table<'r> {
             self.slots.borrow().get(number as usize),
             Some(Slot::Computing { stamp: s, .. }) if *s == stamp
         );
-        if computing && let Slot::Computing { waiting, .. } = self.set(number, slot) {
-            for waker in waiting {
+        if computing && let Slot::Computing { mut waiting, .. } = self.set(number, slot) {
+            for waker in waiting.take() {
                 waker.wake();
             }
         }
         computing
     }
 
-    /// Forgets the outcome of the computation `stamp`.
-    pub(crate) fn forget(&self, number: u32, stamp: u64) {
+    /// Forgets the outcome of the computation `stamp`, and gives it back:
+    /// dropping it can close a handle.
+    pub(crate) fn forget(&self, number: u32, stamp: u64) -> impl Sized + use<'r> {
         let held = matches!(
             self.slots.borrow().get(number as usize),
             Some(Slot::Held { stamp: s, .. }) if *s == stamp
         );
-        if held {
-            // Dropped outside the borrow: giving a value back can close a
-            // handle.
-            drop(self.set(number, Slot::Nothing));
-        }
+        held.then(|| self.set(number, Slot::Nothing))
     }
 }
 
@@ -184,21 +184,33 @@ pub struct ContextReady<'r> {
     table: Rc<Table<'r>>,
     number: u32,
     stamp: u64,
+    /// Its place among those who wait for the computation.
+    place: Option<u64>,
 }
 
 impl Future for ContextReady<'_> {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let mut slots = self.table.slots.borrow_mut();
-        match slots.get_mut(self.number as usize) {
-            Some(Slot::Computing { stamp, waiting, .. }) if *stamp == self.stamp => {
-                if !waiting.iter().any(|w| w.will_wake(cx.waker())) {
-                    waiting.push(cx.waker().clone());
-                }
+        let this = self.get_mut();
+        let mut slots = this.table.slots.borrow_mut();
+        match slots.get_mut(this.number as usize) {
+            Some(Slot::Computing { stamp, waiting, .. }) if *stamp == this.stamp => {
+                waiting.enter(&mut this.place, cx.waker());
                 Poll::Pending
             }
             _ => Poll::Ready(()),
+        }
+    }
+}
+
+impl Drop for ContextReady<'_> {
+    fn drop(&mut self) {
+        let mut slots = self.table.slots.borrow_mut();
+        if let Some(Slot::Computing { stamp, waiting, .. }) = slots.get_mut(self.number as usize)
+            && *stamp == self.stamp
+        {
+            waiting.leave(self.place);
         }
     }
 }
@@ -209,16 +221,66 @@ impl fmt::Debug for ContextReady<'_> {
     }
 }
 
+/// The tables of a task: the one that it began with or got when it went over
+/// to another turn, and over it those of the scopes that have not ended.
+pub(crate) struct Tables<'r> {
+    under: Rc<Table<'r>>,
+    scopes: SmallVec<[(u64, Rc<Table<'r>>); 1]>,
+    next: u64,
+}
+
+impl<'r> Tables<'r> {
+    pub(crate) fn new(under: Rc<Table<'r>>) -> Tables<'r> {
+        Tables {
+            under,
+            scopes: SmallVec::new(),
+            next: 0,
+        }
+    }
+
+    /// The one that the task reads.
+    pub(crate) fn now(&self) -> Rc<Table<'r>> {
+        let last = self.scopes.last();
+        last.map_or(&self.under, |(_, table)| table).clone()
+    }
+
+    /// Puts an empty one in place of all, and gives them back. A scope that
+    /// began before ends without a trace: what it stood over is not held any
+    /// more.
+    pub(crate) fn start_anew(&mut self) -> Tables<'r> {
+        let anew = Tables {
+            next: self.next,
+            ..Tables::new(Rc::default())
+        };
+        std::mem::replace(self, anew)
+    }
+
+    fn begin(&mut self, table: Table<'r>) -> u64 {
+        let id = self.next;
+        self.next += 1;
+        self.scopes.push((id, Rc::new(table)));
+        id
+    }
+
+    fn end(&mut self, id: u64) -> Option<Rc<Table<'r>>> {
+        let at = self.scopes.iter().rposition(|&(s, _)| s == id)?;
+        Some(self.scopes.remove(at).1)
+    }
+}
+
 /// While it lives, its task reads another table ([`Task::with_contexts`]).
-/// Dropping it puts back the one before.
+/// Dropping it ends that: the task reads the one before again, or, if it has
+/// gone over to another turn meanwhile, goes on with what that one holds.
 pub struct ContextScope<'r> {
     task: Task<'r>,
-    before: Rc<Table<'r>>,
+    id: u64,
 }
 
 impl Drop for ContextScope<'_> {
     fn drop(&mut self) {
-        self.task.0.contexts.replace(self.before.clone());
+        let table = self.task.0.contexts.borrow_mut().end(self.id);
+        // Outside the borrow: giving a value back can close a handle.
+        self.task.0.drive.drop_logged(table);
     }
 }
 
@@ -233,7 +295,7 @@ impl<'r> Task<'r> {
     /// A task that reads a context which it is computing itself, or whose
     /// parent is, gets the fault `internal`: it would wait for itself.
     pub fn read_context(&self, number: u32) -> ReadContext<'r> {
-        let table = self.0.contexts.borrow().clone();
+        let table = self.0.contexts.borrow().now();
         let slots = table.slots.borrow();
         match slots.get(number as usize) {
             Some(Slot::Held { outcome, .. }) => ReadContext::Here(match outcome {
@@ -253,6 +315,7 @@ impl<'r> Task<'r> {
                     table,
                     number,
                     stamp,
+                    place: None,
                 })
             }
             Some(Slot::Nothing) | None => {
@@ -264,7 +327,7 @@ impl<'r> Task<'r> {
                     Slot::Computing {
                         stamp,
                         by: self.0.node.clone(),
-                        waiting: Vec::new(),
+                        waiting: Waiting::default(),
                     },
                 );
                 ReadContext::Compute(Computing {
@@ -279,11 +342,10 @@ impl<'r> Task<'r> {
 
     /// Gives the task a fresh table that holds `values` until the scope is
     /// dropped, as `with_context` does. Children started meanwhile read it
-    /// too. The scope that began last ends first.
+    /// too. Of several scopes the one that began last counts.
     pub fn with_contexts(&self, values: Vec<(u32, Value<'r>)>) -> ContextScope<'r> {
-        let fresh = Rc::new(Table::of(values));
         ContextScope {
-            before: self.0.contexts.replace(fresh),
+            id: self.0.contexts.borrow_mut().begin(Table::of(values)),
             task: self.clone(),
         }
     }

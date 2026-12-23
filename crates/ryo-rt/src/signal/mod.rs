@@ -19,13 +19,17 @@
 //! 3. **Delivered**, at a wait or at a check of a loop (§11.5(2)). From then
 //!    on the task unwinds, and holds back all others until it ends or until
 //!    a native that runs the transaction again says so
-//!    ([`Signals::retry_handled`]).
+//!    ([`Signals::retry_handled`]). It can say so of a `Retry` of its own
+//!    task; one that was raised for the turn is due again at once.
 //!
 //! A task that fails with an error or a fault is still open to signals.
 //!
 //! Deferred code may use `parallel` under a signal. Its branches are out of
 //! reach of the turn's signals, can be cancelled by a sibling's failure, and
-//! have to end within the time that their parent has left (*interim*).
+//! have to end within the time that their parent has left (*interim*). The
+//! branches of a `parallel` that a task starts while it commits are a part of
+//! that commit, and so is a turn that it runs inside: what the commit holds
+//! back they get when it is over, if they still run then (§11.5(5)).
 //!
 //! # The limit
 //!
@@ -168,12 +172,13 @@ impl Signals {
     /// does that at its next wait or check, which may be before this is
     /// polled. It is for code that has to stop something by itself, beside a
     /// wait. What a task holds back while it unwinds is not due, so one that is
-    /// asked for then does not end.
+    /// asked for then does not end before that unwinding has: when a `Retry`
+    /// is handled.
     pub fn until_due(&self) -> UntilDue {
         UntilDue {
-            unwound: self.node.unwinding().is_some(),
+            before: self.node.unwindings(),
             node: self.node.clone(),
-            key: None,
+            place: None,
         }
     }
 
@@ -224,9 +229,10 @@ impl fmt::Debug for Signals {
 #[must_use = "a future does nothing unless it is polled"]
 pub struct UntilDue {
     node: Rc<Node>,
-    /// The task was unwinding already.
-    unwound: bool,
-    key: Option<u64>,
+    /// The unwindings that the task had begun when this was made.
+    before: u32,
+    /// Its place among those who watch the task.
+    place: Option<u64>,
 }
 
 impl Future for UntilDue {
@@ -234,11 +240,11 @@ impl Future for UntilDue {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<SignalKind> {
         let this = self.get_mut();
-        let delivered = this.node.unwinding().filter(|_| !this.unwound);
+        let delivered = this.node.unwound_since(this.before);
         match delivered.or_else(|| this.node.due()) {
             Some(kind) => Poll::Ready(kind),
             None => {
-                this.node.watch(&mut this.key, cx.waker());
+                this.node.watch(&mut this.place, cx.waker());
                 Poll::Pending
             }
         }
@@ -247,9 +253,7 @@ impl Future for UntilDue {
 
 impl Drop for UntilDue {
     fn drop(&mut self) {
-        if let Some(key) = self.key {
-            self.node.unwatch(key);
-        }
+        self.node.unwatch(self.place);
     }
 }
 

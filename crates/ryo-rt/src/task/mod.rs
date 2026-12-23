@@ -20,10 +20,12 @@
 //! Its tasks are in one table with one queue of those that are ready, first
 //! come, first served. A poll runs a round: each task that is ready when it
 //! begins, once. It goes on with the next round until none is ready, a task
-//! has yielded, or a few have run; then the worker goes round its other turns.
-//! So a yield is behind all that is ready on the worker, and a `parallel`
-//! whose branches wait for nothing needs no other poll. One timer serves the
-//! deadlines and limits of all the tasks.
+//! has yielded, or a few rounds or some steps have run; then the worker goes
+//! round its other turns, and the rest of the round comes after. So a yield is
+//! behind all that is ready on the worker, a turn with thousands of branches
+//! that are ready holds up nobody for longer than one that has a few, and a
+//! `parallel` whose branches wait for nothing needs no other poll. One timer
+//! serves the deadlines and limits of all the tasks.
 //!
 //! A turn inside another ([`Task::inner_turn`]) has a region of its own, which
 //! ends before that of the turn around it, and is polled by the native that
@@ -147,7 +149,7 @@ use crate::desc::DescTable;
 use crate::region::Region;
 use crate::signal::node::Node;
 use crate::signal::{Signals, TaskWords};
-use contexts::Table;
+use contexts::{Table, Tables};
 use drive::Drive;
 use effects::{Boxed, EffectsCell};
 use host::Services;
@@ -163,9 +165,9 @@ pub(crate) struct Inner<'r> {
     pub(crate) drive: Rc<Drive<'r>>,
     pub(crate) turn: Rc<TurnData>,
     pub(crate) effects: EffectsCell<'r>,
-    pub(crate) contexts: RefCell<Rc<Table<'r>>>,
+    pub(crate) contexts: RefCell<Tables<'r>>,
     /// What a mark takes back, while there is one.
-    trail: RefCell<Vec<Trace<'r>>>,
+    trail: RefCell<Trail<'r>>,
     /// The marks of this task that are alive; one more if its parent had any.
     recording: Cell<u32>,
     /// The turns that it has started, for their names in a test.
@@ -177,6 +179,33 @@ pub(crate) struct TurnData {
     kind: Cell<TurnKind>,
     recorder: Rc<dyn Recorder>,
     services: Rc<Services>,
+}
+
+/// What a task has done, in order, and how much that is in all.
+#[derive(Default)]
+pub(crate) struct Trail<'r> {
+    done: Vec<(u64, Trace<'r>)>,
+    next: u64,
+}
+
+impl<'r> Trail<'r> {
+    fn add(&mut self, trace: Trace<'r>) {
+        self.done.push((self.next, trace));
+        self.next += 1;
+    }
+
+    /// Adds what a child has done.
+    fn extend(&mut self, child: Trail<'r>) {
+        for (_, trace) in child.done {
+            self.add(trace);
+        }
+    }
+
+    /// Takes what was done since there was `at` in all.
+    fn since(&mut self, at: u64) -> Vec<(u64, Trace<'r>)> {
+        let first = self.done.partition_point(|&(n, _)| n < at);
+        self.done.split_off(first)
+    }
 }
 
 /// Something that a task has done, which a mark takes back.
@@ -194,7 +223,7 @@ impl<'r> Task<'r> {
         drive: Rc<Drive<'r>>,
         turn: Rc<TurnData>,
         effects: EffectsCell<'r>,
-        contexts: Rc<Table<'r>>,
+        contexts: Tables<'r>,
     ) -> Task<'r> {
         Task(Rc::new(Inner {
             node,
@@ -246,10 +275,7 @@ impl<'r> Task<'r> {
 
     /// Logs a failure that nothing is told of otherwise.
     pub fn log(&self, failure: &Failure<'_>) {
-        self.0
-            .turn
-            .recorder
-            .failure_logged(&LoggedFailure::of(failure));
+        log(&*self.0.turn.recorder, failure);
     }
 
     /// Puts `effects` in place of the task's and gives back those it had: how
@@ -334,14 +360,14 @@ impl<'r> Task<'r> {
     pub fn mark(&self) -> TaskMark<'r> {
         self.0.recording.set(self.0.recording.get() + 1);
         TaskMark {
-            at: self.0.trail.borrow().len(),
+            at: self.0.trail.borrow().next,
             task: self.clone(),
         }
     }
 
     fn trace(&self, trace: impl FnOnce() -> Trace<'r>) {
         if self.0.recording.get() > 0 {
-            self.0.trail.borrow_mut().push(trace());
+            self.0.trail.borrow_mut().add(trace());
         }
     }
 
@@ -375,7 +401,8 @@ impl fmt::Debug for Task<'_> {
 #[must_use = "a mark does nothing unless it is taken back"]
 pub struct TaskMark<'r> {
     task: Task<'r>,
-    at: usize,
+    /// How much the task had done.
+    at: u64,
 }
 
 impl<'r> TaskMark<'r> {
@@ -388,14 +415,13 @@ impl<'r> TaskMark<'r> {
     /// It takes back no effects: those have marks of their own
     /// ([`HeldEffects::roll_back`]).
     pub fn take_back(self) -> impl Future<Output = ()> + use<'r> {
-        let since = self.task.0.trail.borrow_mut().split_off(self.at);
-        drop(self);
+        let since = self.task.0.trail.borrow_mut().since(self.at);
         let mut turns = Vec::new();
-        for trace in since {
+        for (_, trace) in since {
             match trace {
                 Trace::Computed(table, number, stamp) => {
                     if let Some(table) = table.upgrade() {
-                        table.forget(number, stamp);
+                        self.task.0.drive.drop_logged(table.forget(number, stamp));
                     }
                 }
                 Trace::Started(started) => {
@@ -407,6 +433,7 @@ impl<'r> TaskMark<'r> {
                 }
             }
         }
+        drop(self);
         async move {
             for turn in turns {
                 turn.ended().await;
@@ -420,7 +447,7 @@ impl Drop for TaskMark<'_> {
         let left = self.task.0.recording.get() - 1;
         self.task.0.recording.set(left);
         if left == 0 {
-            self.task.0.trail.take();
+            self.task.0.trail.borrow_mut().done.clear();
         }
     }
 }
@@ -449,7 +476,20 @@ pub(crate) fn another<'r>(v: &Value<'r>) -> Value<'r> {
 /// that is not polled again, a call whose results are wiped, or a value that
 /// is being dropped.
 pub(crate) fn caught<T>(f: impl FnOnce() -> T) -> Result<T, Fault> {
-    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_fault(&*payload))
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
+        let fault = panic_fault(&*payload);
+        // What was thrown may panic when it is dropped, and so may what that
+        // throws. Whoever goes on like this is let go in the end.
+        let mut thrown = payload;
+        for _ in 0..4 {
+            match panic::catch_unwind(AssertUnwindSafe(|| drop(thrown))) {
+                Ok(()) => return fault,
+                Err(again) => thrown = again,
+            }
+        }
+        std::mem::forget(thrown);
+        fault
+    })
 }
 
 #[cold]
@@ -461,7 +501,20 @@ fn panic_fault(payload: &(dyn Any + Send)) -> Fault {
     Fault::internal(message.unwrap_or_else(|| "a task panicked".to_owned()))
 }
 
+/// Logs `failure`. A recorder that panics changes nothing for the task.
+fn log(recorder: &dyn Recorder, failure: &Failure<'_>) {
+    // There is nobody else to tell.
+    let _ = caught(|| recorder.failure_logged(&LoggedFailure::of(failure)));
+}
+
 /// Logs a fault that nothing is told of otherwise.
 pub(crate) fn log_fault(recorder: &dyn Recorder, fault: Fault) {
-    recorder.failure_logged(&LoggedFailure::of(&Failure::Fault(fault)));
+    log(recorder, &Failure::Fault(fault));
+}
+
+/// Drops `v`; a panic in it is logged.
+pub(crate) fn drop_logged<T>(recorder: &dyn Recorder, v: T) {
+    if let Err(fault) = caught(|| drop(v)) {
+        log_fault(recorder, fault);
+    }
 }

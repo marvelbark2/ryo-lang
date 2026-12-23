@@ -15,7 +15,7 @@ use ryo_rt::atom::{self, Atoms};
 use ryo_rt::desc::{DescId, DescTable, FieldDecl, Kind, Ret, TyRef};
 use ryo_rt::layout::{Duration, Scalar};
 use ryo_rt::task::testing::{Given, Point, Program, Sim};
-use ryo_rt::task::{Task, TurnEnd, TurnKind};
+use ryo_rt::task::{Task, TurnEnd, TurnKind, parallel};
 use task_support::{ended, faulted, int, ms, nothing_is_left};
 
 /// The types of the tests' image.
@@ -292,8 +292,126 @@ fn an_update_whose_function_fails_stores_nothing() {
     assert_eq!(ended.1, 1);
 }
 
-/// Its function runs again with the value of that moment when somebody has
-/// stored meanwhile, a `set` in the function itself included.
+#[test]
+fn an_update_whose_function_panics_stores_nothing() {
+    for waits in [false, true] {
+        let w = World::new();
+        let ended = updating(&w, move |cx, _, _| {
+            if !waits {
+                panic!("in the function");
+            }
+            let nap = cx.task().unwrap().sleep(ms(10));
+            cx.wait(Box::pin(async move {
+                nap.await;
+                panic!("in the function")
+            }))
+        });
+        assert!(ended.0.contains("in the function"), "{}", ended.0);
+        assert_eq!(ended.1, 1);
+    }
+}
+
+/// The compiler lets no function do so, whose `update` would never end: what
+/// it stores makes the function run again.
+#[test]
+fn a_function_that_stores_in_its_own_atom_is_stopped() {
+    // The function knows the atom, the only one there is, by its number.
+    fn stores<'r>(cx: &mut NativeCx<'_, 'r>, ids: Ids, update: Option<Owned<'r>>) -> Failure<'r> {
+        let atom = atom_object(cx.task().unwrap(), ids, 0);
+        let (atom, seven) = (CallArg::owned(&atom), number(7));
+        let arg = [INT];
+        let types = CallTypes::new(&arg);
+        let called = match &update {
+            Some(f) => cx.call_native_with::<Update>(&[atom, CallArg::owned(f)], types),
+            None => cx.call_native_with::<Set>(&[atom, CallArg::value(&seven)], types),
+        };
+        match called.unwrap() {
+            Called::Failed(failure) => failure,
+            other => panic!("{other:?}"),
+        }
+    }
+    for (updates, waits) in [(false, false), (false, true), (true, false), (true, true)] {
+        let w = World::new();
+        let (ids, runs) = (w.ids, Rc::new(Cell::new(0)));
+        let count = runs.clone();
+        let ended = updating(&w, move |cx, given, _| {
+            count.set(count.get() + 1);
+            let update = updates.then(|| given.function.clone());
+            if !waits {
+                let failure = stores(cx, ids, update);
+                return cx.fail(failure);
+            }
+            let nap = cx.task().unwrap().sleep(ms(10));
+            cx.wait(Box::pin(async move {
+                nap.await;
+                Completion::Finish(Box::new(move |cx, _| {
+                    let failure = stores(cx, ids, update);
+                    cx.fail(failure)
+                }))
+            }))
+        });
+        assert!(ended.0.contains("Internal"), "{}", ended.0);
+        assert_eq!((ended.1, runs.get()), (1, 1), "nothing is stored");
+        // The atom is free again.
+        w.run(async |task, ids| {
+            let atom = Value::Obj(atom_object(&task, ids, 0));
+            set(&task, &atom, number(3), INT).await;
+            assert_eq!(int(&get(&task, &atom, INT).await), 3);
+        });
+    }
+}
+
+/// A branch that the function starts is a part of it.
+#[test]
+fn a_branch_of_a_function_that_stores_in_its_atom_is_stopped() {
+    let w = World::new();
+    let ids = w.ids;
+    let stores = w.program.function(move |cx, _, _| {
+        let atom = atom_object(cx.task().unwrap(), ids, 0);
+        let (atom, seven) = (CallArg::owned(&atom), number(7));
+        let arg = [INT];
+        let args = [atom, CallArg::value(&seven)];
+        let called = cx.call_native_with::<Set>(&args, CallTypes::new(&arg));
+        let Called::Failed(failure) = called.unwrap() else {
+            panic!("it has stored");
+        };
+        cx.fail(failure)
+    });
+    // The program holds its functions.
+    let program = Rc::downgrade(&w.program);
+    let ended = updating(&w, move |cx, _, out| {
+        let branch = program.upgrade().unwrap().value(cx, ids.block, stores);
+        parallel(cx, out, vec![branch], |_, _, _| panic!("it has failed"))
+    });
+    assert!(ended.0.contains("same atom"), "{}", ended.0);
+    assert_eq!(ended.1, 1);
+}
+
+/// Another service has atoms of its own, whatever their numbers.
+#[test]
+fn a_function_stores_in_an_atom_of_another_service() {
+    let w = World::new();
+    let ids = w.ids;
+    let others = Atoms::new(w.program.descs().clone());
+    let ended = updating(&w, move |cx, given, _| {
+        let turn = cx.task().unwrap().inner_turn(TurnKind::Test);
+        let turn = turn.service(others.clone());
+        let turn = turn.run([], async move |task: Task<'_>, []| {
+            let atom = make(&task, ids, number(1), INT).await;
+            set(&task, &atom, number(5), INT).await;
+            Ok(int(&get(&task, &atom, INT).await))
+        });
+        let n = given.int(0);
+        cx.wait(Box::pin(async move {
+            assert_eq!(turn.await, TurnEnd::Value(5));
+            Completion::Ready(number(n + 1))
+        }))
+    });
+    assert_eq!(ended, ("gives 2".into(), 2));
+}
+
+/// Its function runs again with the value of that moment when somebody else
+/// has stored meanwhile.
 #[test]
 fn an_update_calls_its_function_again_when_another_has_stored() {
     let w = World::new();

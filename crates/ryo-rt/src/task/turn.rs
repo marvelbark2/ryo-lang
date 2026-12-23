@@ -5,16 +5,17 @@ use core::cell::{Cell, RefCell};
 use core::fmt;
 use core::future::{Future, poll_fn};
 use core::pin::Pin;
-use core::task::{Context, Poll, Waker};
+use core::task::{Context, Poll};
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::contexts::Table;
+use super::contexts::Tables;
 use super::drive::{Drive, Driven, Role};
-use super::effects::{Boxed, EffectsCell};
+use super::effects::{Boxed, EffectsCell, in_use};
 use super::host::Services;
+use super::ready::Waiting;
 use super::runtime::Runtime;
-use super::{Ending, Recorder, Task, TurnData};
+use super::{Ending, Recorder, Task, TurnData, drop_logged};
 use crate::abi::{Failure, Fault, Owned, PlainEffects, SignalKind, Value};
 use crate::region::Region;
 use crate::signal::node::{Link, Node, TurnState};
@@ -177,9 +178,9 @@ impl TurnBuilder {
         T: 'a,
         F: for<'r> AsyncFnOnce(Task<'r>, [Owned<'r>; N]) -> Result<T, Failure<'r>> + 'a,
     {
-        let state = &self.node.turn;
         if let Some(timeout) = self.timeout {
-            state.set_deadline(Some(state.source.moment().after(timeout)));
+            let now = self.node.turn.source.moment();
+            self.node.set_deadline(Some(now.after(timeout)));
         }
         Turn {
             signals: self.signals(),
@@ -255,6 +256,19 @@ impl Drop for Hosted {
     }
 }
 
+/// The region of a turn. When that is over, however it ends, the handles that
+/// are left in it are closed; one that panics then is logged.
+struct Ground {
+    region: Option<Region>,
+    recorder: Rc<dyn Recorder>,
+}
+
+impl Drop for Ground {
+    fn drop(&mut self) {
+        drop_logged(&*self.recorder, self.region.take());
+    }
+}
+
 /// Drops the tasks before the region that they use, whatever ends the
 /// future.
 struct Cleared<'a, 'r>(&'a Drive<'r>);
@@ -272,11 +286,15 @@ where
     Node::host(&turn.node);
     let _hosted = Hosted(turn.node.clone());
     let descs = turn.runtime.0.descs.clone();
-    let region = Region::new();
+    let mut ground = Ground {
+        region: None,
+        recorder: turn.recorder.clone(),
+    };
+    let region = &*ground.region.insert(Region::new());
     let given: RefCell<Option<T>> = RefCell::new(None);
     let drive = Rc::new(Drive::new(
         turn.runtime,
-        &region,
+        region,
         &descs,
         turn.recorder.clone(),
         turn.node.clone(),
@@ -294,7 +312,7 @@ where
             }),
         }),
         EffectsCell::of_turn(Box::new(PlainEffects::new())),
-        Rc::default(),
+        Tables::new(Rc::default()),
     );
     let (first, given_ref) = (task.clone(), &given);
     let future = Box::pin(async move {
@@ -315,16 +333,18 @@ where
 /// What is known of a continuation turn outside it.
 pub(crate) struct Started {
     node: Rc<Node>,
-    pub(crate) key: Cell<u64>,
+    /// Its number among the continuation turns of the region.
+    pub(crate) number: Cell<u64>,
     ending: Cell<Option<Ending>>,
-    waiting: RefCell<Vec<Waker>>,
+    waiting: RefCell<Waiting>,
 }
 
 impl Started {
     pub(crate) fn has_ended(&self, ending: Ending) {
         if self.ending.get().is_none() {
             self.ending.set(Some(ending));
-            for waker in self.waiting.take() {
+            let waiting = self.waiting.borrow_mut().take();
+            for waker in waiting {
                 waker.wake();
             }
         }
@@ -355,17 +375,39 @@ impl Continuation {
 
     /// Ends when the turn has, and says how.
     pub fn ended(&self) -> impl Future<Output = Ending> + use<> {
-        let started = self.0.clone();
-        poll_fn(move |cx| match started.ending.get() {
+        Ended {
+            started: self.0.clone(),
+            place: None,
+        }
+    }
+}
+
+/// The future of [`Continuation::ended`].
+struct Ended {
+    started: Rc<Started>,
+    /// Its place among those who wait for the turn.
+    place: Option<u64>,
+}
+
+impl Future for Ended {
+    type Output = Ending;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Ending> {
+        let this = self.get_mut();
+        match this.started.ending.get() {
             Some(ending) => Poll::Ready(ending),
             None => {
-                let mut waiting = started.waiting.borrow_mut();
-                if !waiting.iter().any(|w| w.will_wake(cx.waker())) {
-                    waiting.push(cx.waker().clone());
-                }
+                let mut waiting = this.started.waiting.borrow_mut();
+                waiting.enter(&mut this.place, cx.waker());
                 Poll::Pending
             }
-        })
+        }
+    }
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        self.started.waiting.borrow_mut().leave(self.place);
     }
 }
 
@@ -418,10 +460,11 @@ impl<'r> ContinuationBuilder<'r> {
         let link = creator.node.turn.link.clone();
         let state = turn_state(&drive.runtime, link, label);
         let deadline = self.timeout.map(|t| state.source.moment().after(t));
-        state.set_deadline(deadline);
+        let node = Node::of_turn(state, None);
+        node.set_deadline(deadline);
         let started = Rc::new(Started {
-            node: Node::of_turn(state, None),
-            key: Cell::new(0),
+            node,
+            number: Cell::new(0),
             ending: Cell::new(None),
             waiting: RefCell::default(),
         });
@@ -434,7 +477,7 @@ impl<'r> ContinuationBuilder<'r> {
                 services: creator.turn.services.clone(),
             }),
             EffectsCell::of_turn(self.effects),
-            Rc::new(Table::copy(&creator.contexts.borrow())),
+            Tables::new(Rc::new(creator.contexts.borrow().now().copy())),
         );
         let work = body(task.clone());
         let future = Box::pin(async move { work.await.map(|()| Value::Void) });
@@ -455,6 +498,10 @@ impl fmt::Debug for ContinuationBuilder<'_> {
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
     }
+}
+
+fn in_a_branch() -> Fault {
+    Fault::internal("a branch goes over to another turn")
 }
 
 impl<'r> Task<'r> {
@@ -489,10 +536,12 @@ impl<'r> Task<'r> {
     /// own to leave.
     pub fn leave_turn(&self) -> Result<(), Fault> {
         if !self.0.node.is_root() {
-            return Err(Fault::internal("a branch goes over to another turn"));
+            return Err(in_a_branch());
         }
         self.0.node.leave_turn();
-        self.0.contexts.replace(Rc::default());
+        let before = self.0.contexts.borrow_mut().start_anew();
+        // Outside the borrow: giving a value back can close a handle.
+        self.0.drive.drop_logged(before);
         Ok(())
     }
 
@@ -500,20 +549,21 @@ impl<'r> Task<'r> {
     /// closing: of the kind `kind`, with a deadline `timeout` from now, with
     /// `effects`, and with nothing held. Gives back the effects of the turn
     /// before. It leaves that turn as [`Task::leave_turn`] does, and has its
-    /// fault.
+    /// fault; it has that too if a step of this task is under way that has
+    /// asked for the effects. After a fault nothing has changed.
     pub fn go_over(
         &self,
         kind: TurnKind,
         timeout: Option<Duration>,
         effects: Boxed<'r>,
     ) -> Result<Boxed<'r>, Fault> {
-        self.leave_turn()?;
-        let before = self
-            .replace_effects(effects)
-            .map_err(|_| Fault::internal("the effects of the task are in use"))?;
         let node = &self.0.node;
-        node.turn
-            .set_deadline(timeout.map(|t| node.turn.source.moment().after(t)));
+        if !node.is_root() {
+            return Err(in_a_branch());
+        }
+        let before = self.replace_effects(effects).map_err(|_| in_use())?;
+        self.leave_turn()?;
+        node.set_deadline(timeout.map(|t| node.turn.source.moment().after(t)));
         self.0.turn.kind.set(kind);
         Ok(before)
     }

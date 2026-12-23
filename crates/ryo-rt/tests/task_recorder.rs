@@ -179,3 +179,24 @@ fn how_a_failure_ended_a_unit_of_work() {
     let endings = vec![Ending::Error, Ending::Fault, Ending::Signal(Cancel)];
     assert_eq!(sim.block_on(turn), TurnEnd::Value(endings));
 }
+
+/// It is told of failures while the task unwinds, and where something is
+/// dropped.
+#[test]
+fn a_recorder_that_panics_changes_nothing() {
+    struct Breaks;
+    impl Recorder for Breaks {
+        fn failure_logged(&self, _: &LoggedFailure<'_>) {
+            panic!("the log is full")
+        }
+    }
+    let s = Script::new();
+    let fails = s.add([FailB]);
+    let branch = s.add([defer(Say("deferred")), defer(Call(fails)), FailA]);
+    let f = s.add([Parallel(vec![branch, fails]), Say("not reached")]);
+    let sim = s.sim_builder().runtime(|r| r.recorder(Rc::new(Breaks)));
+    let sim = sim.build();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    assert_eq!(s.run(&sim, turn, f), failed("A"));
+    assert_eq!(s.said(), ["deferred"]);
+}

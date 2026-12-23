@@ -4,12 +4,13 @@ mod task_support;
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use ryo_rt::abi::testing::RecordingEffects;
 use ryo_rt::abi::{
-    Completion, Due, Effect, Failure, Fault, FaultKind, HeldEffects, HeldStep, Mark, Message,
-    NativeCx, Owned, PlainEffects, Recorded, Status,
+    CallArg, Called, Completion, Due, Effect, Failure, Fault, FaultKind, HeldEffects, HeldStep,
+    Mark, Message, NativeCx, Owned, PlainEffects, Recorded, Status,
 };
 use ryo_rt::task::testing::every_order;
 use ryo_rt::task::{Task, TurnEnd, TurnKind};
@@ -411,4 +412,134 @@ fn a_native_that_panics_leaves_the_effects_to_its_task() {
         assert_eq!(collected(&s, &s.sim(), f), ["x"]);
         assert_eq!(s.said(), ["false"]);
     }
+}
+
+/// The body catches a panic itself.
+#[test]
+fn a_panic_with_the_effects_in_hand_leaves_them_to_their_task() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let panics = AssertUnwindSafe(|| task.with_effects(|_| panic!("in hand")));
+        assert!(catch_unwind(panics).is_err());
+        assert!(task.with_effects(|_| ()).is_some(), "they are back");
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+}
+
+#[test]
+fn what_was_recorded_below_a_branch_that_is_dropped_is_joined() {
+    let s = Script::new();
+    let ended = s.add([collects("ended")]);
+    let runs = s.add([collects("runs"), Sleep(3_600_000)]);
+    let branch = s.add([
+        collects("branch"),
+        defer(Parallel(vec![ended, runs])),
+        Sleep(1),
+    ]);
+    let fails = s.add([Pause, Pause, FailA]);
+    let f = s.add([Parallel(vec![branch, fails])]);
+    assert_eq!(collected(&s, &s.sim(), f), ["branch", "ended", "runs"]);
+}
+
+/// A native can give a call up in a step that has asked for the effects. What
+/// the call has recorded is joined when that step is over.
+#[test]
+fn what_a_call_has_recorded_that_is_given_up_in_a_step_is_joined() {
+    let s = Script::new();
+    let branch = s.add([collects("branch"), Sleep(1_000)]);
+    let calls = s.add([Parallel(vec![branch])]);
+    let block = s.ids.block;
+    let gives_up = native(move |cx| {
+        let f = closure(cx, block, calls);
+        let Called::Waiting(call) = cx.call_fn(CallArg::owned(&f), &[]).unwrap() else {
+            panic!("it waits");
+        };
+        let nap = cx.task().unwrap().sleep(ms(1));
+        cx.wait(Box::pin(async move {
+            nap.await;
+            Completion::Finish(Box::new(move |cx, _| {
+                let own = Effect::Collected(Box::new("own"));
+                cx.record_effect(own).unwrap();
+                drop(call);
+                Status::Done
+            }))
+        }))
+    });
+    let f = s.add([gives_up, collects("after")]);
+    assert_eq!(collected(&s, &s.sim(), f), ["own", "after", "branch"]);
+}
+
+/// Refuses every effect of its branches with a panic.
+struct Breaks;
+
+impl<'r> HeldEffects<'r> for Breaks {
+    fn mark(&mut self) -> HeldStep<'r, Mark> {
+        HeldStep::Done(Mark::new(0))
+    }
+
+    fn release(&mut self, _: Mark) -> HeldStep<'r, ()> {
+        HeldStep::Done(())
+    }
+
+    fn roll_back(&mut self, _: Mark) -> HeldStep<'r, ()> {
+        HeldStep::Done(())
+    }
+
+    fn record(&mut self, _: Effect<'r>) -> Result<Recorded<'r>, Fault> {
+        panic!("effects that break")
+    }
+
+    fn commit_to_come(&self) -> bool {
+        true
+    }
+
+    fn next_after_commit(&mut self) -> Option<Due<'r>> {
+        None
+    }
+
+    fn next_after_response(&mut self) -> Option<Owned<'r>> {
+        None
+    }
+
+    fn take_collected(&mut self, _: TypeId) -> Vec<Box<dyn Any>> {
+        Vec::new()
+    }
+}
+
+/// The step in which the call is given up panics itself. That stays its
+/// failure, and the panic of the effects is told of in the log.
+#[test]
+fn effects_that_break_while_a_step_unwinds_are_logged() {
+    let s = Script::new();
+    let branch = s.add([collects("branch"), Sleep(1_000)]);
+    let calls = s.add([Parallel(vec![branch])]);
+    let block = s.ids.block;
+    let gives_up = native(move |cx| {
+        let f = closure(cx, block, calls);
+        let Called::Waiting(call) = cx.call_fn(CallArg::owned(&f), &[]).unwrap() else {
+            panic!("it waits");
+        };
+        let nap = cx.task().unwrap().sleep(ms(1));
+        cx.wait(Box::pin(async move {
+            nap.await;
+            Completion::Finish(Box::new(move |cx, _| {
+                assert!(cx.held_effects().is_ok());
+                drop(call);
+                panic!("a bug")
+            }))
+        }))
+    });
+    let f = s.add([gives_up]);
+    let (sim, script) = (s.sim(), s.clone());
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let _plain = task.replace_effects(Box::new(Breaks));
+        script.call_in(&task, f).await
+    });
+    let end = sim.block_on(turn);
+    assert!(faulted(&end).message.contains("a bug"), "{end:?}");
+    assert_eq!(s.said(), ["logged fault internal: effects that break"]);
 }

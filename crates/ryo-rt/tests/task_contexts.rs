@@ -4,10 +4,14 @@
 mod task_support;
 
 use std::cell::Cell;
+use std::pin::pin;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Wake, Waker};
 
 use ryo_rt::abi::SignalKind::{Cancel, Retry};
-use ryo_rt::abi::{Failure, FaultKind, Value};
+use ryo_rt::abi::{Failure, FaultKind, PlainEffects, Value};
 use ryo_rt::layout::Scalar;
 use ryo_rt::task::testing::{Point, every_order};
 use ryo_rt::task::{ReadContext, Task, TurnEnd, TurnKind};
@@ -99,14 +103,21 @@ fn branches_that_read_a_context_at_once_compute_it_once() {
         let a = s.add([Read(1, user), Say("a has it")]);
         let b = s.add([Pause, Read(1, user), Say("b has it")]);
         let c = s.add([Read(1, user), Say("c has it")]);
-        let f = s.add([Parallel(vec![a, b, c]), SayGiven, Read(1, user)]);
+        // Under Miri two have to do: the orders of three take minutes.
+        let branches = if cfg!(miri) {
+            vec![a, b]
+        } else {
+            vec![a, b, c]
+        };
+        let given = format!("{:?}", vec![7; branches.len()]);
+        let f = s.add([Parallel(branches), SayGiven, Read(1, user)]);
         let sim = s.sim_with(orders);
         let turn = sim.runtime().turn(TurnKind::Request);
         assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(7));
         let said = s.said();
         let computed = said.iter().filter(|l| *l == "computes context 1").count();
         assert_eq!(computed, 1, "{said:?}");
-        assert!(said.contains(&"[7, 7, 7]".into()), "{said:?}");
+        assert!(said.contains(&given), "{said:?}");
     });
     assert!(runs > 3);
 }
@@ -323,4 +334,136 @@ fn an_abandoned_turn_gives_back_what_it_held() {
     sim.raise("1", Point::InWait(1), Cancel);
     let turn = sim.runtime().turn(TurnKind::Test);
     assert_eq!(s.run(&sim, turn, f), TurnEnd::Abandoned);
+}
+
+/// A task goes over to another turn while a fresh table stands. The table of
+/// the new turn does not make way for that of the old one when the scope ends.
+#[test]
+fn a_scope_that_ends_in_the_next_turn_leaves_its_table_alone() {
+    let s = Script::new();
+    let user = s.add([Return(7)]);
+    let f = s.add([Read(1, user)]);
+    let script = s.clone();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::SocketOpening);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        script.call_in(&task, f).await?;
+        let scope = task.with_contexts(vec![]);
+        let effects = Box::new(PlainEffects::new());
+        task.go_over(TurnKind::SocketClosing, None, effects)
+            .unwrap();
+        drop(scope);
+        script.call_in(&task, f).await?;
+        script.call_in(&task, f).await
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(7));
+    let lines = ["computes context 1", "computes context 1", "context 1 is 7"];
+    assert_eq!(s.said(), lines);
+}
+
+/// Scopes that end in another order than they began: each takes away the
+/// table that it gave.
+#[test]
+fn a_scope_that_ends_before_the_one_inside_it() {
+    let s = Script::new();
+    let user = s.add([Return(7)]);
+    let f = s.add([Read(1, user)]);
+    let script = s.clone();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let table = |n| task.with_contexts(vec![(1, Value::Scalar(Scalar::Int(n)))]);
+        let (outer, inner) = (table(1), table(2));
+        drop(outer);
+        let seen = script.call_in(&task, f).await?;
+        drop(inner);
+        Ok((seen, script.call_in(&task, f).await?))
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value((2, 7)));
+}
+
+/// The contexts that the children of a branch have computed go with a block
+/// that runs again, also when the branch was dropped before they had ended.
+#[test]
+fn a_retry_forgets_what_was_computed_below_a_branch_that_was_dropped() {
+    let s = Script::new();
+    let user = s.add([Return(1)]);
+    let below = s.add([Read(1, user), Sleep(3_600_000)]);
+    let branch = s.add([defer(Parallel(vec![below])), Sleep(1)]);
+    let again = s.add([Pause, Pause, FailWith(Retry)]);
+    let block = s.add([Parallel(vec![branch, again])]);
+    let f = s.add([s.transaction(block)]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    assert_eq!(s.run(&sim, turn, f), ended(Retry));
+    assert_eq!(s.said(), ["computes context 1"; 5]);
+}
+
+#[test]
+fn marks_are_taken_back_in_any_order() {
+    let s = Script::new();
+    let user = s.add([Return(7)]);
+    let [one, two] = [1, 2].map(|n| s.add([Read(n, user)]));
+    let script = s.clone();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let outer = task.mark();
+        script.call_in(&task, one).await?;
+        let inner = task.mark();
+        script.call_in(&task, two).await?;
+        outer.take_back().await;
+        script.call_in(&task, one).await?;
+        inner.take_back().await;
+        script.call_in(&task, one).await
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(7));
+    let computed = |n: u32| format!("computes context {n}");
+    // What was computed since the inner mark goes with it, whoever has taken
+    // an outer one back before.
+    let lines = [computed(1), computed(2), computed(1), computed(1)];
+    assert_eq!(s.said(), lines);
+}
+
+/// Counts how often it is woken.
+struct Count(AtomicUsize);
+
+impl Wake for Count {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// One that waits for a context, or for the end of a continuation turn, and
+/// gives up leaves nothing behind.
+#[test]
+fn a_wait_that_is_given_up_leaves_no_waker() {
+    const LOOKS: usize = 100;
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    let (woken, waker) = (count.clone(), Waker::from(count.clone()));
+    let s = Script::new();
+    let user = s.add([Sleep(100), Return(1)]);
+    let computes = s.add([Read(1, user)]);
+    let asks = s.add([
+        Sleep(1),
+        does(move |cx| {
+            let task = cx.task().unwrap();
+            let mut cx = Context::from_waker(&waker);
+            let beside = task.continuation().start(|task| async move {
+                task.sleep(ms(100)).await;
+                Ok(())
+            });
+            for _ in 0..LOOKS {
+                let ReadContext::Wait(ready) = task.read_context(1) else {
+                    panic!("it is being computed");
+                };
+                assert!(pin!(ready).poll(&mut cx).is_pending());
+                assert!(pin!(beside.ended()).poll(&mut cx).is_pending());
+            }
+            assert_eq!(Arc::strong_count(&count), 3, "two here, and the waker");
+        }),
+    ]);
+    let f = s.add([Parallel(vec![computes, asks])]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(0));
+    assert_eq!(woken.0.load(Ordering::Relaxed), 0);
 }

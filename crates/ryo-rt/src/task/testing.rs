@@ -319,8 +319,9 @@ struct Watch {
     orders: Orders,
     /// What is done at a point of a task.
     at_points: RefCell<Vec<(String, Point, Action)>>,
-    /// What is done at a moment, in the order asked for.
-    at_times: RefCell<Vec<(Moment, Action, Signals)>>,
+    /// What is done at a moment, in the order asked for. It holds no turn,
+    /// whose probe this is.
+    at_times: RefCell<Vec<(Moment, Action, Weak<Node>)>>,
     /// The waits and the slow checks of each task.
     counts: RefCell<BTreeMap<String, (u32, u32)>>,
     /// Those that have waited.
@@ -516,7 +517,7 @@ impl Sim {
         self.watch
             .at_times
             .borrow_mut()
-            .push((at, action, signals.clone()));
+            .push((at, action, Rc::downgrade(&signals.node)));
     }
 
     /// Whether everything that was asked for at a point of a task has been
@@ -640,8 +641,11 @@ impl Sim {
             .borrow_mut()
             .extract_if(.., |&mut (at, ..)| at <= next)
             .collect();
-        for (_, action, signals) in due {
-            action(&signals);
+        for (_, action, node) in due {
+            // The signal of a turn that is gone reaches nobody.
+            if let Some(node) = node.upgrade() {
+                action(&Signals::of(&node));
+            }
         }
     }
 
@@ -817,6 +821,15 @@ fn suspended<'r>(frame: Frame<'r>, future: NativeFuture<'r>) -> NativeFuture<'r>
                 let status = finish(cx, out);
                 match (status, cx.channel().take_pending()) {
                     (Status::Waiting, Some(future)) => cx.wait(suspended(frame, future)),
+                    (Status::Failed, _) => match cx.channel().take_failure() {
+                        Some(failure) => {
+                            if let Failure::Signal(kind) = failure {
+                                frame.0.signals().begin_unwinding(kind);
+                            }
+                            cx.fail(failure)
+                        }
+                        None => Status::Failed,
+                    },
                     (status, _) => status,
                 }
             })),

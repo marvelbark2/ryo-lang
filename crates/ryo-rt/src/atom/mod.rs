@@ -26,7 +26,9 @@
 //! code runs. `get` copies the value into the region afterwards. `update`
 //! reads, calls its function, and stores if nobody has stored since; else it
 //! calls the function again with the value of that moment (§11.7(2)). The
-//! function may wait. If it fails, nothing is stored.
+//! function may wait. If it fails, nothing is stored. If it stores in the
+//! atom itself, there would be no end to that: the call that does is the fault
+//! `internal`.
 //!
 //! An atom is a handle for the compiler (§6.1), and it refuses to compare, to
 //! encode or to store one. At run time its class is
@@ -41,7 +43,7 @@
 //! - **Values encoded as bytes**: every read would build the value anew
 //!   through its codec, which not every type of data has.
 //! - **The lock held during `update`**: the function may wait, and a second
-//!   `update` in it would never end.
+//!   `update` in it would block the worker instead of failing.
 //! - **Comparing the values to see whether somebody has stored since**: it
 //!   costs a walk through both. A count of the stores says the same.
 //! - **An object that points at its atom**: safe code could not follow it, and
@@ -62,6 +64,7 @@ use crate::desc::{DescTable, OpaqueClass, OwnerHooks, TypeDesc};
 use crate::layout::Scalar;
 use crate::rc::copy_out;
 use crate::region::{FrozenHeap, RegionHost, Shared};
+use crate::signal::node::AtomId;
 use crate::task::Task;
 
 /// The class of the type `Atom`, for its registration record.
@@ -237,6 +240,22 @@ impl Atom {
             return Err(internal("the process has no such atom"));
         }
         Ok(Atom { all, index })
+    }
+
+    /// Which atom this is, among those of all services.
+    fn id(&self) -> AtomId {
+        (Arc::as_ptr(&self.all.0).addr(), self.index)
+    }
+
+    /// Refuses the function of an `update` of this atom, which would change
+    /// what the `update` is about to replace.
+    fn may_be_stored_to(&self, cx: &NativeCx<'_, '_>) -> Result<(), Fault> {
+        match cx.task() {
+            Some(task) if task.0.node.is_updating(self.id()) => Err(internal(
+                "the function of an `update` stores in the same atom",
+            )),
+            _ => Ok(()),
+        }
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Cell) -> T) -> T {

@@ -2,15 +2,17 @@
 
 mod task_support;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::num::NonZeroUsize;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::task::{Context, Waker};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use ryo_rt::abi::{Completion, FaultKind, ResultShape, Results, SignalKind, Status, Value};
+use ryo_rt::signal::{Monotonic, Sleep as MachineSleep};
 use ryo_rt::task::{
     Runtime, Task, TurnEnd, TurnFailure, TurnKind, Workers, parallel, start_workers,
 };
@@ -163,6 +165,17 @@ fn turns_read_the_machines_time() {
                 s.call_in(&task, f).await
             })
         };
+        // One hour becomes 5 ms.
+        let hours = Duration::from_secs(3_600);
+        let mut nap = pin!(MachineSleep::lasting(Arc::new(SystemClock), hours));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(nap.as_mut().poll(&mut cx).is_pending());
+        nap.reset(SystemClock.moment().after(ms(5)));
+        let minute = Duration::from_secs(60);
+        tokio::time::timeout(minute, nap)
+            .await
+            .expect("it is reset");
+
         let begun = std::time::Instant::now();
         let turn = run(runtime.turn(TurnKind::Request), short);
         assert_eq!(turn.await, TurnEnd::Value(5));
@@ -283,22 +296,30 @@ fn a_clock_that_is_advanced_ends_the_time_of_a_turn() {
 #[test]
 #[cfg_attr(miri, ignore = "a tokio runtime")]
 fn turns_that_yield_go_by_turns() {
-    for inside in [false, true] {
+    // With a budget of a hundred steps such a loop yields once.
+    let loops = Loop(100);
+    for (inside, yields) in [
+        (false, Sleep(0)),
+        (true, Sleep(0)),
+        (false, loops.clone()),
+        (true, loops),
+    ] {
         let s = Script::new();
         let steps = Rc::new(Cell::new(0));
         let count = steps.clone();
         let step = does(move |_| count.set(count.get() + 1));
-        let busy = s.add(vec![[step, Sleep(0)]; 50].concat());
+        let busy = s.add(vec![[step, yields.clone()]; 50].concat());
         let busy = match inside {
             false => busy,
             true => s.add([s.turn_inside(busy, |turn| turn)]),
         };
-        let seen = Rc::new(std::cell::RefCell::new(vec![]));
+        let seen = Rc::new(RefCell::new(vec![]));
         let see = seen.clone();
         let look = does(move |_| see.borrow_mut().push(steps.get()));
-        let other = s.add(vec![[look, Sleep(0)]; 20].concat());
+        let other = s.add(vec![[look, yields]; 20].concat());
 
-        let runtime = Runtime::builder(s.descs().clone(), s.clone()).build();
+        let runtime = Runtime::builder(s.descs().clone(), s.clone());
+        let runtime = runtime.budget(100).build();
         let run = |f| {
             let s = s.clone();
             let turn = runtime.turn(TurnKind::Request);
@@ -322,6 +343,157 @@ fn turns_that_yield_go_by_turns() {
         let expected: Vec<i32> = (from..from + 20).collect();
         assert_eq!(*seen.borrow(), expected, "inside: {inside}");
     }
+}
+
+/// The parent goes on in the poll in which its branches have ended.
+#[test]
+fn a_parallel_that_waits_for_nothing_takes_one_poll() {
+    let s = Script::new();
+    let one = s.add([Say("one")]);
+    let two = s.add([Parallel(vec![one, one]), Say("two")]);
+    let f = s.add([Parallel(vec![one, two]), Say("done"), Return(7)]);
+    let runtime = Runtime::builder(s.descs().clone(), s.clone()).build();
+    let turn = runtime.turn(TurnKind::Request);
+    let turn = turn.run([], async |task: Task<'_>, []| s.call_in(&task, f).await);
+    let mut turn = pin!(turn);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert_eq!(turn.as_mut().poll(&mut cx), Poll::Ready(TurnEnd::Value(7)));
+    assert_eq!(s.said(), ["one", "one", "one", "two", "done"]);
+}
+
+/// Polls a turn that runs `f`, without an executor, until it has ended, and
+/// gives what `look` says after each poll.
+fn polled<T>(s: &Rc<Script>, f: u32, mut look: impl FnMut() -> T) -> Vec<T> {
+    let runtime = Runtime::builder(s.descs().clone(), s.clone()).build();
+    let turn = runtime.turn(TurnKind::Request);
+    let turn = turn.run([], async |task: Task<'_>, []| s.call_in(&task, f).await);
+    let mut turn = pin!(turn);
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut seen = Vec::new();
+    while turn.as_mut().poll(&mut cx).is_pending() {
+        seen.push(look());
+    }
+    seen.push(look());
+    seen
+}
+
+/// A task that has yielded comes after all that were ready, also after those
+/// that the poll has not come to.
+#[test]
+fn branches_that_yield_go_by_turns() {
+    let s = Script::new();
+    let branch = |name| s.add(vec![[Say(name), Sleep(0)]; 3].concat());
+    let f = s.add([Parallel(["a", "b", "c"].map(branch).into())]);
+    let polls = polled(&s, f, || ()).len();
+    assert!(polls >= 9, "each yield ends a poll: {polls}");
+    assert_eq!(s.said(), ["a", "b", "c"].repeat(3));
+}
+
+/// What a turn inside a branch does is a part of what its poll does.
+#[test]
+fn the_steps_of_turns_inside_count_for_the_turn_around_them() {
+    const EACH: usize = if cfg!(miri) { 20 } else { 120 };
+    let s = Script::new();
+    let steps = Rc::new(Cell::new(0));
+    let count = steps.clone();
+    let step = s.add([does(move |_| count.set(count.get() + 1))]);
+    let all = s.add([Parallel(vec![step; EACH])]);
+    let inside = s.add([s.turn_inside(all, |turn| turn)]);
+    let f = s.add([Parallel(vec![inside; EACH])]);
+    let mut seen = polled(&s, f, || steps.get());
+    seen.insert(0, 0);
+    assert_eq!(seen.last(), Some(&(EACH * EACH)));
+    let most = seen.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+    // 128 steps, of which the last can be one of a turn that has as many.
+    assert!(most <= 256, "{most} steps in one poll");
+}
+
+/// However many branches of one turn are ready, another turn waits for a few
+/// of their steps, and for one alone if that uses up its budget.
+#[test]
+#[cfg_attr(miri, ignore = "a tokio runtime")]
+fn a_turn_with_many_ready_branches_leaves_the_worker_to_others() {
+    const BRANCHES: usize = 5_000;
+    for (inside, yields, most) in [
+        (false, false, 128),
+        (false, true, 1),
+        (true, false, 128),
+        (true, true, 1),
+    ] {
+        let s = Script::new();
+        let steps = Rc::new(Cell::new(0));
+        let count = steps.clone();
+        let step = does(move |_| count.set(count.get() + 1));
+        let branch = match yields {
+            true => s.add(vec![[step, Sleep(0)]; 3].concat()),
+            false => s.add([step]),
+        };
+        let all = s.add([Parallel(vec![branch; BRANCHES])]);
+        let all = match inside {
+            false => all,
+            true => s.add([s.turn_inside(all, |turn| turn)]),
+        };
+        // It has waited since before the first of them.
+        let seen = Rc::new(RefCell::new(vec![0]));
+        let see = seen.clone();
+        let look = does(move |_| see.borrow_mut().push(steps.get()));
+        let other = s.add(vec![[look, Sleep(0)]; 60].concat());
+
+        let runtime = Runtime::builder(s.descs().clone(), s.clone()).build();
+        let run = |f| {
+            let s = s.clone();
+            let turn = runtime.turn(TurnKind::Request);
+            turn.run([], async move |task: Task<'_>, []| {
+                s.call_in(&task, f).await
+            })
+        };
+        let (all, other) = (run(all), run(other));
+        let tokio = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        tokio::task::LocalSet::new().block_on(&tokio, async {
+            let turns = [all, other].map(tokio::task::spawn_local);
+            for turn in turns {
+                assert_eq!(turn.await.unwrap(), TurnEnd::Value(0));
+            }
+        });
+        let seen = seen.take();
+        let between = seen.windows(2).map(|w| w[1] - w[0]);
+        let between = between.max().unwrap();
+        assert!(between <= most, "{between} steps, inside: {inside}");
+        assert!(*seen.last().unwrap() > 0, "they ran at the same time");
+    }
+}
+
+/// As long as a `sleep` can be, or a deadline: neither overflows, and what
+/// ends sooner does.
+#[test]
+#[cfg_attr(miri, ignore = "a tokio runtime")]
+fn the_longest_sleep_waits_for_a_signal() {
+    let s = Script::new();
+    let longest = waits(|task| task.sleep(Duration::MAX));
+    let f = s.add([Parallel(vec![s.add([longest.clone()]), s.add([longest])])]);
+    let runtime = Runtime::builder(s.descs().clone(), s.clone()).build();
+    let turn = runtime.turn(TurnKind::Request).timeout(Duration::MAX);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        s.call_in(&task, f).await
+    });
+    let canceller = turn.canceller();
+    let tokio = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&tokio, async {
+        let turn = tokio::task::spawn_local(turn);
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!turn.is_finished());
+        canceller.cancel();
+        assert_eq!(turn.await.unwrap(), ended(SignalKind::Cancel));
+    });
+    assert_eq!(runtime.live_tasks(), 0);
 }
 
 // ── The stack ──────────────────────────────────────────────────────────────

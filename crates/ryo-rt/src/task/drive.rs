@@ -4,7 +4,7 @@ use core::cell::{Cell, RefCell};
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -12,11 +12,11 @@ use super::group::Group;
 use super::ready::{Bell, TaskWaker};
 use super::runtime::{Live, Runtime};
 use super::turn::Started;
-use super::{Ending, Recorder, Task, TurnFailure, caught, log_fault};
+use super::{Ending, Recorder, Task, TurnFailure, caught, drop_logged};
 use crate::abi::{Failure, SignalKind, Value};
 use crate::desc::DescTable;
 use crate::region::Region;
-use crate::signal::node::{Link, Node, earlier};
+use crate::signal::node::{Link, Node};
 use crate::signal::{Moment, Sleep};
 
 /// What a task runs.
@@ -60,6 +60,11 @@ const WAKERS: usize = 16;
 /// How many rounds a turn runs before the worker goes round the others. A
 /// `parallel` whose branches wait for nothing is over in the second.
 const ROUNDS: usize = 8;
+
+/// After how many steps of its tasks it does so before that: a round is as
+/// long as there are branches that are ready. Those of a turn inside a task
+/// count as well.
+const STEPS: usize = 128;
 
 fn split(key: u64) -> (usize, u32) {
     ((key & u64::from(u32::MAX)) as usize, (key >> 32) as u32)
@@ -116,18 +121,20 @@ pub(crate) struct Drive<'r> {
     /// The body's.
     root: Rc<Node>,
     slots: RefCell<Slots<'r>>,
-    /// The continuation turns that run, in the order started.
-    turns: RefCell<Vec<(u64, Rc<Node>)>>,
+    /// The continuation turns that run, by number: in the order started.
+    turns: RefCell<BTreeMap<u64, Rc<Node>>>,
+    /// How many have started.
+    started: Cell<u64>,
     /// How the body has ended.
     body: RefCell<Option<Result<(), TurnFailure>>>,
-    /// The tasks of the round that is under way.
+    /// The tasks of the round that is under way, which come before those that
+    /// have become ready since.
     round: RefCell<VecDeque<u64>>,
     /// Set to the alarm, once there is one.
     timer: RefCell<Option<Sleep>>,
     bell: Waker,
-    /// Tasks that are being dropped.
-    grave: RefCell<VecDeque<Entry<'r>>>,
-    burying: Cell<bool>,
+    /// The turn is over, and no task can be added any more.
+    closed: Cell<bool>,
 }
 
 /// How the tasks of a region have ended.
@@ -156,26 +163,39 @@ impl<'r> Drive<'r> {
             root,
             slots: RefCell::default(),
             turns: RefCell::default(),
+            started: Cell::new(0),
             body: RefCell::new(None),
             round: RefCell::default(),
             timer: RefCell::new(None),
-            grave: RefCell::default(),
-            burying: Cell::new(false),
+            closed: Cell::new(false),
         }
     }
 
-    /// Adds a task, which is ready. Gives its key.
+    /// Adds a task, which is ready. Gives its key. Once the turn is over it
+    /// is dropped instead: only the `Drop` of something in the turn can still
+    /// start one then.
     pub(crate) fn spawn(&self, task: Task<'r>, role: Role<'r>, future: TaskFuture<'r>) -> u64 {
         let (key, waker) = {
             let mut slots = self.slots.borrow_mut();
             (slots.reserve(), slots.wakers.pop())
         };
+        if self.closed.get() {
+            self.drop_logged(future);
+            if let Role::Turn(started) = role {
+                started.has_ended(Ending::Abandoned);
+            }
+            return key;
+        }
+        task.0.node.begin(key);
         let ready = waker
             .and_then(|mut w| TaskWaker::reuse(&mut w, key).then_some(w))
             .unwrap_or_else(|| TaskWaker::queued(key, &self.link.queue));
         if let Role::Turn(started) = &role {
-            started.key.set(key);
-            self.turns.borrow_mut().push((key, task.0.node.clone()));
+            let number = self.started.get();
+            self.started.set(number + 1);
+            started.number.set(number);
+            let mut turns = self.turns.borrow_mut();
+            turns.insert(number, task.0.node.clone());
         }
         let entry = Entry {
             future: Some((future, Waker::from(ready.clone()))),
@@ -189,9 +209,10 @@ impl<'r> Drive<'r> {
     }
 
     /// Runs rounds: each is every task that is ready when it begins, once, in
-    /// the order in which they became ready. After a round in which a task has
-    /// yielded, and after [`ROUNDS`] of them, the worker goes round its other
-    /// turns first.
+    /// the order in which they became ready. As soon as a task has yielded, and
+    /// after [`ROUNDS`] of them or [`STEPS`] steps, the worker goes round its
+    /// other turns before this one goes on. So they wait for one task that uses
+    /// up its budget, and not for each of those that are ready.
     pub(crate) fn poll(&self, cx: &mut Context<'_>) -> Poll<Driven> {
         let queue = &self.link.queue;
         let probe = self.runtime.0.probe.clone();
@@ -199,8 +220,7 @@ impl<'r> Drive<'r> {
         let (poked, rang) = queue.begin(cx.waker(), probe.is_none().then_some(&mut round));
         if poked {
             self.root.look_here();
-            let turns = self.turns.borrow().clone();
-            for (_, node) in turns {
+            for node in self.running_turns() {
                 node.look_here();
             }
         }
@@ -213,22 +233,14 @@ impl<'r> Drive<'r> {
         }
         match probe {
             None => {
-                for ran in 1.. {
-                    while let Some(key) = round.pop_front() {
-                        self.step(key);
-                    }
-                    if self.link.take_yielded() {
-                        // The turn around this one yields with it.
-                        if let Some(outer) = self.root.around() {
-                            outer.turn.link.has_yielded();
-                        }
-                        break;
-                    }
-                    if ran == ROUNDS || !queue.next_round(&mut round) {
-                        break;
+                let (steps, others_first) = self.run_rounds(&mut round);
+                // The turn around this one has worked and yields with it.
+                if let Some(outer) = self.root.around() {
+                    outer.turn.link.has_worked(steps);
+                    if others_first {
+                        outer.turn.link.has_yielded();
                     }
                 }
-                self.round.replace(round);
             }
             // One step at a time, so that every order of the steps of all
             // turns can be chosen.
@@ -244,9 +256,6 @@ impl<'r> Drive<'r> {
             queue.end();
             return Poll::Ready(Driven::Ended(end));
         }
-        if self.link.is_stale() {
-            self.link.set_alarm(self.next_alarm());
-        }
         let due = match self.link.alarm() {
             Some(at) => self.set_timer(at, rang),
             None => {
@@ -254,10 +263,35 @@ impl<'r> Drive<'r> {
                 false
             }
         };
-        if queue.end() || due {
+        if queue.end() || due || !round.is_empty() {
             cx.waker().wake_by_ref();
         }
+        self.round.replace(round);
         Poll::Pending
+    }
+
+    fn running_turns(&self) -> Vec<Rc<Node>> {
+        self.turns.borrow().values().cloned().collect()
+    }
+
+    /// Runs `round`, and those after it, until nothing is ready or the others
+    /// on the worker come first. Gives the steps that it took, and says whether
+    /// they do.
+    fn run_rounds(&self, round: &mut VecDeque<u64>) -> (usize, bool) {
+        let mut steps = 0;
+        for _ in 0..ROUNDS {
+            while let Some(key) = round.pop_front() {
+                self.step(key);
+                steps += 1 + self.link.take_worked();
+                if self.link.take_yielded() || steps >= STEPS {
+                    return (steps, true);
+                }
+            }
+            if !self.link.queue.next_round(round) {
+                return (steps, false);
+            }
+        }
+        (steps, true)
     }
 
     /// Sets the timer to `at`, and says whether that has come. One that is set
@@ -280,25 +314,15 @@ impl<'r> Drive<'r> {
         over.is_ready()
     }
 
-    /// The first moment at which a deadline or a limit passes.
-    fn next_alarm(&self) -> Option<Moment> {
-        let slots = self.slots.borrow();
-        let entries = slots.slots.iter().filter_map(|s| s.entry.as_ref());
-        entries.fold(None, |least, e| earlier(least, e.task.0.node.next_alarm()))
-    }
-
     /// Raises the deadlines that have passed at `now`, and drops the tasks
     /// that had to be gone by now. Says whether the turn goes on.
     fn pass(&self, now: Moment) -> bool {
-        let keys = self.slots.borrow().keys();
-        for key in keys {
+        for key in self.link.passed(now) {
             let node = match self.slots.borrow_mut().get(key) {
                 Some(entry) => entry.task.0.node.clone(),
                 None => continue,
             };
-            if node.is_root() {
-                node.look_here();
-            }
+            node.pass(now);
             let Some(kind) = node.overdue(now) else {
                 continue;
             };
@@ -311,39 +335,22 @@ impl<'r> Drive<'r> {
             if Rc::ptr_eq(root, &self.root) {
                 return false;
             }
-            let turn = self
-                .turns
-                .borrow()
-                .iter()
-                .find(|(_, n)| Rc::ptr_eq(n, root))
-                .map(|&(key, _)| key);
-            if let Some(key) = turn {
+            if let Some(key) = root.key() {
                 self.abandon(key);
             }
         }
-        self.link.set_alarm(self.next_alarm());
         true
     }
 
     /// Drops the task `key` past its limit, and says so to whoever waits.
     fn abandon(&self, key: u64) {
-        let Some(entry) = self.take_out(key) else {
+        let Some((role, task)) = self.drop_tree(key) else {
             return;
         };
-        let task = entry.task.clone();
-        match &entry.role {
-            Role::Body => {}
-            Role::Branch(group, index) => {
-                let (group, index) = (group.clone(), *index);
-                self.bury(entry);
-                group.ended(index, &task, None);
-            }
-            Role::Turn(started) => {
-                let started = started.clone();
-                self.bury(entry);
-                started.has_ended(Ending::Abandoned);
-            }
+        if let Role::Branch(group, index) = role {
+            group.ended(index, &task, None);
         }
+        self.drop_logged(task);
     }
 
     /// Polls the task `key` once, if it is still there.
@@ -358,8 +365,14 @@ impl<'r> Drive<'r> {
         let polled = caught(|| future.as_mut().poll(&mut Context::from_waker(&waker)));
         let result = match polled {
             Ok(Poll::Pending) => {
-                if let Some(entry) = self.slots.borrow_mut().get(key) {
-                    entry.future = Some((future, waker));
+                let mut slots = self.slots.borrow_mut();
+                match slots.get(key) {
+                    Some(entry) => entry.future = Some((future, waker)),
+                    None => {
+                        // It was dropped by what it did itself.
+                        drop(slots);
+                        self.drop_logged(future);
+                    }
                 }
                 return;
             }
@@ -370,6 +383,11 @@ impl<'r> Drive<'r> {
         let Some(entry) = self.take_out(key) else {
             return;
         };
+        // None is left, unless the wait of a group was leaked.
+        for child in entry.task.0.node.branches() {
+            let dropped = self.drop_tree(child);
+            self.drop_logged(dropped);
+        }
         drop(waker);
         let Entry {
             role, task, ready, ..
@@ -381,8 +399,11 @@ impl<'r> Drive<'r> {
             }
         }
         match role {
-            Role::Body => self.body_ended(&task, &result),
             Role::Branch(group, index) => group.ended(index, &task, Some(result)),
+            Role::Body => {
+                self.body_ended(&task, &result);
+                self.drop_logged(result);
+            }
             Role::Turn(started) => {
                 if let Err(f) = &result
                     && !matches!(f, Failure::Signal(_))
@@ -393,8 +414,11 @@ impl<'r> Drive<'r> {
                     Ok(_) => Ending::Done,
                     Err(f) => Ending::of(f),
                 });
+                self.drop_logged(result);
             }
         }
+        // With what the task held: contexts, effects.
+        self.drop_logged(task);
     }
 
     fn body_ended(&self, task: &Task<'r>, result: &Result<Value<'r>, Failure<'r>>) {
@@ -405,8 +429,7 @@ impl<'r> Drive<'r> {
             let grace = self.runtime.0.grace;
             let now = self.runtime.0.source.moment();
             let left = node.limit().map_or(grace, |l| l.since(now));
-            let turns = self.turns.borrow().clone();
-            for (_, turn) in turns {
+            for turn in self.running_turns() {
                 turn.raise(SignalKind::Cancel, left);
             }
         }
@@ -420,59 +443,69 @@ impl<'r> Drive<'r> {
     /// Takes the task `key` out of the tables, not yet dropped.
     fn take_out(&self, key: u64) -> Option<Entry<'r>> {
         let entry = self.slots.borrow_mut().remove(key)?;
-        entry.task.0.node.leave_seat();
-        if let Role::Turn(_) = entry.role {
-            self.turns.borrow_mut().retain(|&(k, _)| k != key);
+        entry.task.0.node.end();
+        if let Role::Turn(started) = &entry.role {
+            self.turns.borrow_mut().remove(&started.number.get());
         }
         Some(entry)
     }
 
-    /// Drops the task `key`: its group is gone, or goes on without it.
-    pub(crate) fn drop_task(&self, key: u64) {
-        if let Some(entry) = self.take_out(key) {
-            self.bury(entry);
+    /// Drops the task `key` before its end, and all that it has started with
+    /// `parallel` and that they have: the inner before the outer, and the
+    /// branches of a group in the order written. So whatever a future holds
+    /// around a `parallel` outlives the branches. They are taken out of the
+    /// tables first, and dropping one drops no other: groups nested deeply
+    /// take no stack.
+    pub(crate) fn drop_tree(&self, key: u64) -> Option<(Role<'r>, Task<'r>)> {
+        // Each before those below it, and the last of a group before the
+        // first.
+        let mut found = Vec::new();
+        let mut keys = vec![key];
+        while let Some(key) = keys.pop() {
+            if let Some(entry) = self.take_out(key) {
+                keys.extend(entry.task.0.node.branches());
+                found.push(entry);
+            }
         }
-    }
-
-    /// Drops a task. The futures in it may hold groups whose children are
-    /// dropped with them: those wait here for their turn, so that groups
-    /// nested deeply take no stack.
-    fn bury(&self, entry: Entry<'r>) {
-        self.grave.borrow_mut().push_back(entry);
-        if self.burying.replace(true) {
-            return;
+        let mut last = None;
+        for entry in found.into_iter().rev() {
+            let Entry {
+                future,
+                role,
+                task,
+                _live,
+                ..
+            } = entry;
+            // With its group, which may be the last thing to hold a failure.
+            self.drop_logged(last.take());
+            self.drop_logged(future);
+            match &role {
+                Role::Body => {}
+                Role::Branch(group, _) => group.takes_trail(&task),
+                Role::Turn(started) => started.has_ended(Ending::Abandoned),
+            }
+            last = Some((role, task));
         }
-        loop {
-            let next = self.grave.borrow_mut().pop_front();
-            let Some(entry) = next else { break };
-            self.drop_logged(entry);
-        }
-        self.burying.set(false);
+        last
     }
 
     /// Drops `v`; a panic in it is logged.
-    fn drop_logged<T>(&self, v: T) {
-        if let Err(fault) = caught(|| drop(v)) {
-            log_fault(&*self.recorder, fault);
-        }
+    pub(crate) fn drop_logged<T>(&self, v: T) {
+        drop_logged(&*self.recorder, v);
+    }
+
+    /// Whether the turn is over.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.get()
     }
 
     /// Drops every task: the turn is over, or its future was dropped.
     pub(crate) fn clear(&self) {
+        self.closed.set(true);
         let keys = self.slots.borrow().keys();
         for key in keys {
-            let role = self
-                .slots
-                .borrow_mut()
-                .get(key)
-                .and_then(|e| match &e.role {
-                    Role::Turn(started) => Some(started.clone()),
-                    _ => None,
-                });
-            self.drop_task(key);
-            if let Some(started) = role {
-                started.has_ended(Ending::Abandoned);
-            }
+            let dropped = self.drop_tree(key);
+            self.drop_logged(dropped);
         }
         self.timer.replace(None);
     }

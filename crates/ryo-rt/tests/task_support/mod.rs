@@ -39,6 +39,8 @@ pub struct Ids {
     /// The error types `A` and `B`, each with an `int`.
     pub a: DescId,
     pub b: DescId,
+    /// The error type `C`, which holds a handle.
+    pub c: DescId,
 }
 
 fn types() -> (DescTable, Ids) {
@@ -67,20 +69,22 @@ fn types() -> (DescTable, Ids) {
     };
     let block = closure("block", of_block, vec![]);
     let mapper = closure("mapper", of_mapper, vec![]);
-    let handle = FieldDecl::new("s", TyRef::of(stream));
-    let holder = closure("holder", of_block, vec![handle]);
+    let handle = || vec![FieldDecl::new("s", TyRef::of(stream))];
+    let holder = closure("holder", of_block, handle());
     let ints = b.add("[int]", Kind::List { elem: int });
-    let mut error = |name: &str| {
+    let mut error = |name: &str, fields: Vec<FieldDecl>| {
         b.add(
             name,
             Kind::Error {
                 status: 400,
-                fields: vec![FieldDecl::new("code", int)].into(),
+                fields: fields.into(),
                 default_message: "".into(),
             },
         )
     };
-    let (ea, eb) = (error("A"), error("B"));
+    let code = || vec![FieldDecl::new("code", int)];
+    let (ea, eb) = (error("A", code()), error("B", code()));
+    let ec = error("C", handle());
     let ids = Ids {
         block,
         mapper,
@@ -89,6 +93,7 @@ fn types() -> (DescTable, Ids) {
         ints,
         a: ea,
         b: eb,
+        c: ec,
     };
     (b.build().unwrap(), ids)
 }
@@ -130,6 +135,8 @@ pub enum Step {
     Native(Native),
     Defer(Box<Step>),
     Return(i64),
+    /// Returns the parameter and this.
+    ReturnArg(i64),
 }
 
 pub use Step::*;
@@ -151,6 +158,9 @@ pub fn defer(step: Step) -> Step {
     Defer(Box::new(step))
 }
 
+/// The number of a function at whose call the back end panics.
+pub const BREAKS: u32 = u32::MAX - 1;
+
 /// The code of an image, and what its functions have written down.
 pub struct Script {
     descs: Arc<DescTable>,
@@ -159,15 +169,45 @@ pub struct Script {
     said: Rc<RefCell<Vec<String>>>,
 }
 
+/// What a test holds of something that would hold itself, until the test ends.
+pub struct Held<T: Ends>(Rc<T>);
+
+pub trait Ends {
+    /// Lets go of whatever may hold a count of this.
+    fn end(&self);
+}
+
+impl<T: Ends> std::ops::Deref for Held<T> {
+    type Target = Rc<T>;
+
+    fn deref(&self) -> &Rc<T> {
+        &self.0
+    }
+}
+
+impl<T: Ends> Drop for Held<T> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+impl Ends for Script {
+    /// Its functions mostly hold the script.
+    fn end(&self) {
+        let functions = self.functions.take();
+        drop(functions);
+    }
+}
+
 impl Script {
-    pub fn new() -> Rc<Script> {
+    pub fn new() -> Held<Script> {
         let (descs, ids) = types();
-        Rc::new(Script {
+        Held(Rc::new(Script {
             descs: Arc::new(descs),
             ids,
             functions: RefCell::default(),
             said: Rc::default(),
-        })
+        }))
     }
 
     /// Adds a function, and gives its number.
@@ -571,6 +611,7 @@ impl<'r> Chain<'r> {
             }
             Defer(step) => frame.deferred.push(*step),
             Return(v) => frame.ending = Some(Ok(v)),
+            ReturnArg(more) => frame.ending = Some(Ok(frame.arg + more)),
         }
         Flow::Next
     }
@@ -640,6 +681,10 @@ unsafe impl Backend for Script {
         let ids = self.ids;
         let known = is(ids.block) || is(ids.holder) || is(ids.mapper);
         let number = function.closure_function().unwrap_or(u32::MAX) as usize;
+        if number == BREAKS as usize {
+            out.fill(Word::from_i64(1));
+            panic!("a back end that panics");
+        }
         let steps = self.functions.borrow().get(number).cloned();
         let words = usize::from(is(ids.mapper));
         let (true, Some(steps), true) = (known, steps, args.len() == words && out.len() == 1)
@@ -804,7 +849,8 @@ impl Script {
     }
 
     /// Runs the function `function` as an explicit transaction does its block:
-    /// again, when it unwinds by a `Retry`, at most five times.
+    /// again, when it unwinds by a `Retry` that is its to handle, at most five
+    /// times.
     pub fn transaction(self: &Rc<Script>, function: u32) -> Step {
         let script = self.clone();
         native(move |cx| {
@@ -836,8 +882,9 @@ impl Script {
         let script = self.clone();
         match called {
             Called::Done(_) => Status::Done,
-            Called::Failed(Failure::Signal(SignalKind::Retry)) if run < 5 => {
-                assert!(task.signals().retry_handled());
+            Called::Failed(Failure::Signal(SignalKind::Retry))
+                if run < 5 && task.signals().retry_handled() =>
+            {
                 task.recorder().transaction_again(run);
                 let gone = mark.take_back();
                 cx.wait(Box::pin(async move {

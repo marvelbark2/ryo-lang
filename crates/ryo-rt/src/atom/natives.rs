@@ -10,6 +10,7 @@ use crate::abi::{
     NativeSig, OpaqueType, Owned, Param, ResultShape, Results, Status, TypeArg, Value, WriteError,
 };
 use crate::layout::{Scalar, ScalarKind, Slot};
+use crate::signal::node::Updates;
 use crate::task::Task;
 
 /// The records of the natives, by the symbols that the signatures of the
@@ -104,6 +105,7 @@ impl Native for Set {
         out: &mut Results<'_, 'r>,
     ) -> Status {
         let set = Atom::of(cx, args.val(0).expect("an atom")).and_then(|atom| {
+            atom.may_be_stored_to(cx)?;
             let value = atom.all.keep(&args.value(1))?;
             atom.store(value, None);
             Ok(Value::Void)
@@ -112,7 +114,9 @@ impl Native for Set {
     }
 }
 
-/// `a.update(f)` (§11.7(2)).
+/// `a.update(f)` (§11.7(2)). If `f` stores in the atom itself, by `set` or by
+/// another `update`, which the compiler lets no function do, that call ends
+/// with the fault `internal`: otherwise `f` would be called for ever.
 #[derive(Debug)]
 pub struct Update;
 
@@ -124,14 +128,17 @@ impl Native for Update {
         args: &Args<'_, 'r>,
         out: &mut Results<'_, 'r>,
     ) -> Status {
-        let atom =
-            Atom::of(cx, args.val(0).expect("an atom")).and_then(|atom| Ok((atom, task_of(cx)?)));
+        let atom = Atom::of(cx, args.val(0).expect("an atom")).and_then(|atom| {
+            atom.may_be_stored_to(cx)?;
+            Ok((atom, task_of(cx)?))
+        });
         let (atom, task) = match atom {
             Ok(found) => found,
             Err(fault) => return cx.fail(Failure::Fault(fault)),
         };
         let function = args.own(1).expect("a function value");
         Updating {
+            _under_way: task.0.node.updates(atom.id()),
             atom,
             task,
             function,
@@ -145,6 +152,8 @@ struct Updating<'r> {
     atom: Atom,
     task: Task<'r>,
     function: Owned<'r>,
+    /// Lets the function change the atom in no other way.
+    _under_way: Updates,
 }
 
 impl<'r> Updating<'r> {

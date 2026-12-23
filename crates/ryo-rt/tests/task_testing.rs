@@ -3,16 +3,21 @@
 mod task_support;
 
 use std::cell::Cell;
+use std::future::{Future, poll_fn};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::Poll;
 
 use ryo_rt::abi::SignalKind::{Cancel, Deadline};
 use ryo_rt::abi::{
-    CallArg, Called, Completion, FaultKind, NativeCx, NewObj, Owned, Results, Status, Value,
+    CallArg, Called, Completion, Failure, FaultKind, NativeCx, NewObj, Owned, Results, Status,
+    Value,
 };
 use ryo_rt::desc::{DescId, DescTable, FieldDecl, Kind, Ret, TyRef};
 use ryo_rt::layout::Duration;
+use ryo_rt::signal::{Moment, Sleep as Timer};
 use ryo_rt::task::testing::{Orders, Point, Program, Sim, every_order};
 use ryo_rt::task::{Task, TurnEnd, TurnKind};
 use ryo_rt::time::{Clock, TestClock};
@@ -29,9 +34,14 @@ fn panics(f: impl FnOnce()) -> String {
 
 /// Three branches that write their names twice.
 fn letters(orders: &Orders) -> String {
+    letters_of(&["a", "b", "c"], orders)
+}
+
+fn letters_of(names: &[&'static str], orders: &Orders) -> String {
     let s = Script::new();
-    let branches = ["a", "b", "c"].map(|n| s.add([Say(n), Pause, Say(n)]));
-    let f = s.add([Parallel(branches.into())]);
+    let branches = names.iter().map(|n| s.add([Say(n), Pause, Say(n)]));
+    let branches = branches.collect();
+    let f = s.add([Parallel(branches)]);
     let sim = s.sim_with(orders);
     let turn = sim.runtime().turn(TurnKind::Test);
     assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
@@ -49,16 +59,27 @@ fn first_come_first_served_or_by_a_list() {
     assert_ne!(said, "abcabc");
 }
 
+/// The names of the tests over every order, how many orders there are, and one
+/// of them. Each letter can be anywhere before its second: 6! / 2³, or 4! / 2²
+/// under Miri, where the orders of three take minutes.
+const NAMES: &[&str] = if cfg!(miri) {
+    &["a", "b"]
+} else {
+    &["a", "b", "c"]
+};
+const ORDERS: usize = if cfg!(miri) { 6 } else { 90 };
+const ONE: &str = if cfg!(miri) { "baab" } else { "bcabac" };
+
 #[test]
 fn every_order_is_run_once() {
     let mut seen = std::collections::BTreeSet::new();
     let runs = every_order(10_000, |orders| {
-        assert!(seen.insert((orders.taken(), letters(orders), orders.taken())));
+        let said = letters_of(NAMES, orders);
+        assert!(seen.insert((orders.taken(), said, orders.taken())));
     });
-    // Each letter can be anywhere before its second: 6! / 2³.
     let said: std::collections::BTreeSet<_> = seen.iter().map(|(_, s, _)| s).collect();
-    assert_eq!(said.len(), 90);
-    assert_eq!(runs, 90, "no order twice");
+    assert_eq!(said.len(), ORDERS);
+    assert_eq!(runs, ORDERS, "no order twice");
     assert_eq!(every_order(1, |_| {}), 1);
 }
 
@@ -66,13 +87,14 @@ fn every_order_is_run_once() {
 fn a_bound_that_is_reached_fails_the_test() {
     let ran = Cell::new(0);
     let message = panics(|| {
-        every_order(89, |orders| {
+        every_order(ORDERS - 1, |orders| {
             ran.set(ran.get() + 1);
-            letters(orders);
+            letters_of(NAMES, orders);
         });
     });
-    assert_eq!(message, "there are more than 89 orders");
-    assert_eq!(ran.get(), 89);
+    let bound = ORDERS - 1;
+    assert_eq!(message, format!("there are more than {bound} orders"));
+    assert_eq!(ran.get(), bound);
 }
 
 #[test]
@@ -86,10 +108,10 @@ fn a_list_of_another_run_is_refused() {
 /// The list of the run that fails is what [`Orders`] prints, and repeats it.
 #[test]
 fn a_failing_run_shows_the_list_that_repeats_it() {
-    let fails = |orders: &Orders| assert_ne!(letters(orders), "bcabac");
+    let fails = |orders: &Orders| assert_ne!(letters_of(NAMES, orders), ONE);
     let list = Cell::new(None);
     panics(|| {
-        every_order(90, |orders| {
+        every_order(ORDERS, |orders| {
             let shown = orders.clone();
             if catch_unwind(AssertUnwindSafe(|| fails(orders))).is_err() {
                 list.set(Some(shown.taken()));
@@ -99,7 +121,7 @@ fn a_failing_run_shows_the_list_that_repeats_it() {
     });
     let list = list.take().unwrap();
     let orders = Orders::given(list.clone());
-    assert_eq!(letters(&orders), "bcabac");
+    assert_eq!(letters_of(NAMES, &orders), ONE);
     assert_eq!(
         format!("{orders:?}"),
         format!("Orders::given(vec!{list:?})")
@@ -380,5 +402,131 @@ fn a_program_that_is_wrong_ends_with_a_fault() {
                 task.call(&f, vec![one, Value::Obj(word)]).await.map(|_| ())
             });
         assert_eq!(faulted(&sim.block_on(turn)).kind, FaultKind::Internal);
+    }
+}
+
+/// A function that has waited and then fails with a signal begins the
+/// unwinding, as one does that has not.
+#[test]
+fn a_programs_last_step_that_fails_with_a_signal_unwinds() {
+    let mut b = DescTable::builder();
+    let (params, result) = ([].into(), Ret::Void);
+    let function = b.add("()", Kind::Function { params, result });
+    let captures = [].into();
+    let block = b.add("block", Kind::Closure { function, captures });
+    let program = Rc::new(Program::new(Arc::new(b.build().unwrap())));
+    let fails = program.function(|cx, _, _| {
+        let nap = cx.task().unwrap().sleep(ms(1));
+        cx.wait(Box::pin(async move {
+            nap.await;
+            Completion::Finish(Box::new(|cx, _| cx.fail(Failure::Signal(Cancel))))
+        }))
+    });
+    let seen = Rc::new(Cell::new(None));
+    // The program holds its functions.
+    let (p, to) = (Rc::downgrade(&program), seen.clone());
+    let calls = program.function(move |cx, _, _| {
+        let f = p.upgrade().unwrap().value(cx, block, fails);
+        let called = cx.call_fn(CallArg::owned(&f), &[]).unwrap();
+        let Called::Waiting(call) = called else {
+            panic!("it waits")
+        };
+        let to = to.clone();
+        cx.wait(Box::pin(async move {
+            let resumed = call.wait().await;
+            Completion::Finish(Box::new(move |cx, _| {
+                let Called::Failed(failure) = cx.resume(resumed) else {
+                    panic!("it fails")
+                };
+                to.set(cx.task().unwrap().signals().unwinding());
+                cx.fail(failure)
+            }))
+        }))
+    });
+    let sim = Sim::new(program.clone());
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let p = program.clone();
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let f = task.with_cx(|cx| p.value(cx, block, calls));
+        task.call(&f, vec![]).await.map(|_| ())
+    });
+    assert_eq!(sim.block_on(turn), ended(Cancel));
+    assert_eq!(seen.get(), Some(Cancel));
+}
+
+/// A turn may end before the moment for which a signal was asked.
+#[test]
+fn a_signal_whose_time_never_comes_keeps_nothing() {
+    let s = Script::new();
+    let f = s.add([Return(1)]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    sim.raise_at(&turn.signals(), ms(5), Cancel);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(1));
+    let time = Arc::downgrade(sim.time());
+    drop(sim);
+    assert!(time.upgrade().is_none(), "the executor is gone");
+}
+
+/// Code that panics fails its call, and whoever has called it goes on.
+#[test]
+fn a_function_that_panics_is_a_fault_of_its_call() {
+    let s = Script::new();
+    let ids = s.ids;
+    let program = Rc::new(Program::new(s.descs().clone()));
+    let panics = program.function(|_, _, _| panic!("a function that panics"));
+    let sim = Sim::new(program.clone());
+    let turn = sim.runtime().turn(TurnKind::Test);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let failed = task.with_cx(|cx| {
+            let f = program.value(cx, ids.block, panics);
+            cx.call_fn(CallArg::owned(&f), &[]).unwrap()
+        });
+        let Called::Failed(Failure::Fault(fault)) = failed else {
+            panic!("it panics");
+        };
+        assert_eq!(fault.kind, FaultKind::Internal);
+        Ok(fault.message.to_string())
+    });
+    let message = "a function that panics".to_owned();
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(message));
+}
+
+/// A back end that panics itself takes no more than the call with it.
+#[test]
+fn a_back_end_that_panics_is_a_fault_of_the_call() {
+    let s = Script::new();
+    let ids = s.ids;
+    let calls = does(move |cx| {
+        let f = closure(cx, ids.block, BREAKS);
+        let called = cx.call_fn(CallArg::owned(&f), &[]).unwrap();
+        let Called::Failed(Failure::Fault(fault)) = called else {
+            panic!("it panics");
+        };
+        assert_eq!(fault.kind, FaultKind::Internal);
+        assert_eq!(fault.message, "a back end that panics");
+    });
+    let f = s.add([calls, Say("goes on")]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(0));
+    assert_eq!(s.said(), ["goes on"]);
+}
+
+/// A timer that is set to another moment rings then.
+#[test]
+fn a_timer_can_be_set_to_an_earlier_and_to_a_later_moment() {
+    for (first, then) in [(10, 5), (5, 10)] {
+        let sim = Script::new().sim();
+        let nap = Timer::lasting(sim.time().clone(), ms(first));
+        sim.block_on(async {
+            let mut nap = pin!(nap);
+            poll_fn(|cx| {
+                assert!(nap.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            nap.reset(Moment::START.after(ms(then)));
+            nap.await;
+        });
+        assert_eq!(sim.elapsed(), ms(then));
     }
 }

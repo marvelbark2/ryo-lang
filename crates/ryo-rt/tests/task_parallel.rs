@@ -3,7 +3,7 @@
 
 mod task_support;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -71,29 +71,36 @@ fn branches_run_at_the_same_time_and_the_statement_waits_for_all() {
     assert!(runs >= 20);
 }
 
+/// Under Miri, where the orders of three take minutes, the first two alone; so
+/// in the other test over every order of three.
 #[test]
 fn three_branches_in_every_order() {
+    const PAIRS: &[(&str, &str)] = match cfg!(miri) {
+        true => &[("a1", "a2"), ("b1", "b2")],
+        false => &[("a1", "a2"), ("b1", "b2"), ("c1", "c2")],
+    };
     let (seen, _) = every(
         20_000,
         |s| {
-            let branches = [("a1", "a2"), ("b1", "b2"), ("c1", "c2")];
-            let mut n = 0;
-            let branches = branches.map(|(one, two)| {
-                n += 1;
-                s.add([Say(one), Pause, Say(two), Return(n)])
-            });
-            s.add([Parallel(branches.into()), SayGiven])
+            let branches = (1..)
+                .zip(PAIRS)
+                .map(|(n, &(one, two))| s.add([Say(one), Pause, Say(two), Return(n)]));
+            let branches = branches.collect();
+            s.add([Parallel(branches), SayGiven])
         },
         |end, said| {
             assert_eq!(*end, TurnEnd::Value(0));
-            assert_eq!(said[6], "[1, 2, 3]");
-            for (one, two) in [("a1", "a2"), ("b1", "b2"), ("c1", "c2")] {
+            assert_eq!(
+                said[2 * PAIRS.len()],
+                ["[1, 2]", "[1, 2, 3]"][PAIRS.len() - 2]
+            );
+            for (one, two) in PAIRS {
                 assert!(at(said, one) < at(said, two));
             }
         },
     );
-    // 6! / (2! · 2! · 2!).
-    assert_eq!(seen.len(), 90);
+    // 6! / (2! · 2! · 2!), or 4! / (2! · 2!).
+    assert_eq!(seen.len(), if cfg!(miri) { 6 } else { 90 });
 }
 
 #[test]
@@ -221,7 +228,10 @@ fn three_branches_of_which_one_fails_in_every_order() {
             let bad = s.add([Say("fails"), FailA]);
             let one = s.add([Say("one starts"), defer(Say("one ends")), Pause]);
             let two = s.add([Say("two starts"), defer(Say("two ends")), Pause]);
-            s.add([Parallel(vec![one, bad, two])])
+            s.add([Parallel(match cfg!(miri) {
+                true => vec![one, bad],
+                false => vec![one, bad, two],
+            })])
         },
         |end, said| {
             assert_eq!(*end, failed("A"));
@@ -244,7 +254,7 @@ fn three_branches_of_which_one_fails_in_every_order() {
     );
     assert!(
         seen.iter()
-            .any(|s| s.contains("one starts") && s.contains("two starts"))
+            .any(|s| s.contains("one starts") && (s.contains("two starts") || cfg!(miri)))
     );
 }
 
@@ -519,6 +529,24 @@ fn a_map_gives_the_results_in_the_order_of_the_list() {
         },
     );
     assert!(runs > 1);
+}
+
+/// Whatever the limit is, and whichever of them is over first.
+#[test]
+fn a_map_gives_each_result_in_its_place() {
+    for limit in [1, 2, 3, 4, 100, i64::MAX] {
+        let s = Script::new();
+        // The later in the list, the sooner over.
+        let time = Cell::new(4);
+        let wait = waits(move |task| {
+            time.set(time.get() - 1);
+            task.sleep(ms(time.get()))
+        });
+        let each = s.add([wait, ReturnArg(100)]);
+        let f = s.add([Map(&[7, 5, 9, 6], limit, each), SayGiven]);
+        assert_eq!(s.end_of(f), TurnEnd::Value(0));
+        assert_eq!(s.said(), ["[107, 105, 109, 106]"], "limit {limit}");
+    }
 }
 
 #[test]

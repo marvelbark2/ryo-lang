@@ -5,7 +5,7 @@ use core::any::{Any, TypeId};
 use core::cell::RefCell;
 use std::rc::Rc;
 
-use super::Task;
+use super::{Recorder, Task, caught, log_fault};
 use crate::abi::{
     Due, Effect, EffectPoint, Failure, Fault, HeldEffects, HeldStep, Mark, Owned, Recorded,
 };
@@ -20,8 +20,15 @@ pub(crate) struct EffectsCell<'r> {
     /// The parent, for a branch.
     over: Option<Task<'r>>,
     /// What the branch has recorded, once it has asked for its effects.
-    log: RefCell<Option<Rc<RefCell<Log<'r>>>>>,
+    log: RefCell<Option<LogRef<'r>>>,
+    /// What the branches of a group have recorded that was given up while the
+    /// effects were out, and who is told if it is refused.
+    late: RefCell<Vec<Late<'r>>>,
 }
+
+pub(crate) type LogRef<'r> = Rc<RefCell<Log<'r>>>;
+
+type Late<'r> = (Rc<dyn Recorder>, Vec<LogRef<'r>>);
 
 impl<'r> EffectsCell<'r> {
     /// The cell of a turn's first task.
@@ -30,6 +37,7 @@ impl<'r> EffectsCell<'r> {
             now: RefCell::new(Some(effects)),
             over: None,
             log: RefCell::new(None),
+            late: RefCell::default(),
         }
     }
 
@@ -40,6 +48,7 @@ impl<'r> EffectsCell<'r> {
             now: RefCell::new(None),
             over: Some(over),
             log: RefCell::new(None),
+            late: RefCell::default(),
         }
     }
 
@@ -61,8 +70,29 @@ impl<'r> EffectsCell<'r> {
         }))
     }
 
+    /// Puts the effects back, and joins what has waited for that.
     pub(crate) fn put(&self, effects: Boxed<'r>) {
         *self.now.borrow_mut() = Some(effects);
+        for (recorder, logs) in self.late.take() {
+            self.join_late(logs, &recorder);
+        }
+    }
+
+    fn are_out(&self) -> bool {
+        // Those of a branch are made when it first asks for them.
+        let made = self.over.is_none() || self.log.borrow().is_some();
+        made && self.now.borrow().is_none()
+    }
+
+    /// [`EffectsCell::join`] for a group that was given up: if a step has the
+    /// effects then, it is done when they are back. A refusal is logged, and so
+    /// is a panic, since this may run while another unwinds.
+    pub(crate) fn join_late(&self, logs: Vec<LogRef<'r>>, recorder: &Rc<dyn Recorder>) {
+        if self.are_out() {
+            self.late.borrow_mut().push((recorder.clone(), logs));
+        } else if let Err(fault) = caught(|| self.join(logs)).flatten() {
+            log_fault(&**recorder, fault);
+        }
     }
 
     /// Runs `f` with the effects; `None` if they are out, which they are not
@@ -71,20 +101,21 @@ impl<'r> EffectsCell<'r> {
         &self,
         f: impl FnOnce(&mut (dyn HeldEffects<'r> + 'r)) -> T,
     ) -> Option<T> {
-        let mut effects = self.take()?;
-        let result = f(&mut *effects);
-        self.put(effects);
-        Some(result)
+        let mut lent = Lent {
+            effects: Some(self.take()?),
+            cell: self,
+        };
+        lent.effects.as_mut().map(|effects| f(&mut **effects))
     }
 
     /// What the branch has recorded, to join it when the group ends.
-    pub(crate) fn take_log(&self) -> Option<Rc<RefCell<Log<'r>>>> {
+    pub(crate) fn take_log(&self) -> Option<LogRef<'r>> {
         self.log.borrow().clone()
     }
 
     /// Records what the branches of a group have recorded, in the order of
     /// `logs`. Gives the first refusal, after which it goes on.
-    pub(crate) fn join(&self, logs: Vec<Rc<RefCell<Log<'r>>>>) -> Result<(), Fault> {
+    pub(crate) fn join(&self, logs: Vec<LogRef<'r>>) -> Result<(), Fault> {
         let mut refused = Ok(());
         for log in logs {
             let recorded = std::mem::take(&mut log.borrow_mut().effects);
@@ -107,13 +138,28 @@ impl<'r> EffectsCell<'r> {
     }
 }
 
+/// The effects of a cell while somebody uses them. They go back into it also
+/// if that panics.
+struct Lent<'c, 'r> {
+    cell: &'c EffectsCell<'r>,
+    effects: Option<Boxed<'r>>,
+}
+
+impl Drop for Lent<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(effects) = self.effects.take() {
+            self.cell.put(effects);
+        }
+    }
+}
+
 fn given_back(point: EffectPoint) -> Fault {
     Fault::internal(format!(
         "an effect of a branch ({point:?}) was kept, and no commit is to come"
     ))
 }
 
-fn in_use() -> Fault {
+pub(crate) fn in_use() -> Fault {
     Fault::internal("the effects of the task are in use")
 }
 

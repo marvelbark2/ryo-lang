@@ -8,7 +8,7 @@ use core::task::{Context, Poll};
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::{Recorder, Task, caught, log_fault};
+use super::{Recorder, Task, caught, drop_logged};
 use crate::abi::{Completion, Failure, Fault, HeldFuture, NativeFuture, SignalKind, Value};
 use crate::signal::node::{Link, Node};
 use crate::signal::{Budget, CheckMode, Sleep, Slow};
@@ -106,10 +106,7 @@ impl<'r, F> Wait<'r, F> {
     /// Drops the future, which cancels what it had in flight. A panic of its
     /// `Drop` is logged: the task has a failure already.
     fn give_up(&mut self) {
-        let future = self.future.take();
-        if let Err(fault) = caught(|| drop(future)) {
-            log_fault(&*self.recorder, fault);
-        }
+        drop_logged(&*self.recorder, self.future.take());
     }
 }
 
@@ -180,6 +177,7 @@ where
 /// ([`Task::until_signal`]).
 struct UntilSignal<F> {
     node: Rc<Node>,
+    recorder: Rc<dyn Recorder>,
     place: Option<Place>,
     future: Option<Pin<Box<F>>>,
     begun: bool,
@@ -203,7 +201,7 @@ impl<F: Future> Future for UntilSignal<F> {
         };
         if delivers && let Some(kind) = this.node.due() {
             this.node.deliver(kind);
-            this.future = None;
+            drop_logged(&*this.recorder, this.future.take());
             match this.place.take() {
                 Some(place) => place.end(),
                 None => this.node.refill(),
@@ -214,7 +212,7 @@ impl<F: Future> Future for UntilSignal<F> {
         let future = this.future.as_mut().expect("a wait polled after its end");
         match future.as_mut().poll(cx) {
             Poll::Ready(v) => {
-                this.future = None;
+                drop_logged(&*this.recorder, this.future.take());
                 if let Some(place) = this.place.take() {
                     place.end();
                 }
@@ -333,6 +331,10 @@ impl<'r> Task<'r> {
     /// deferred code. A native whose future awaits a function value therefore
     /// resumes that call first, before any wait of its own.
     ///
+    /// A wait that is not needed is dropped. One that is leaked before it has
+    /// ended keeps its place, and no signal is delivered in its stead before
+    /// another wait of the task has ended.
+    ///
     /// A panic in a poll is the fault `internal` at the same place.
     pub fn wait(&self, future: NativeFuture<'r>) -> NativeFuture<'r> {
         Box::pin(Wait::new(self, future, true))
@@ -355,6 +357,7 @@ impl<'r> Task<'r> {
     ) -> impl Future<Output = Result<F::Output, SignalKind>> + use<'r, F> {
         UntilSignal {
             node: self.0.node.clone(),
+            recorder: self.0.turn.recorder.clone(),
             place: None,
             future: Some(Box::pin(future)),
             begun: false,

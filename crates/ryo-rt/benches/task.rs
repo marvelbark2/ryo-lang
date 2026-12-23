@@ -12,6 +12,9 @@
 //! - `parallel/n`: a `parallel` of `n` branches that end at once, as a native
 //!   calls it: at most 1 µs for each branch, whose throughput is therefore to
 //!   be at least 1 Melem/s.
+//! - `readers/n`: the same of `n` branches that read one context, which the
+//!   first computes while the others wait. What a branch costs does not grow
+//!   with `n`.
 //! - `call`: a call of one of those branches alone, from the turn's body
 //!   through the back end of the tests, which each branch above has in it.
 //! - `step`: one check of a loop, by the budget alone.
@@ -45,7 +48,9 @@ use ryo_rt::rc::copy_out;
 use ryo_rt::region::{Region, RegionHost};
 use ryo_rt::signal::CheckMode;
 use ryo_rt::task::testing::Program;
-use ryo_rt::task::{Checked, Runtime, Task, TurnEnd, TurnKind, parallel, parallel_map};
+use ryo_rt::task::{
+    Checked, ReadContext, Runtime, Task, TurnEnd, TurnKind, parallel, parallel_map,
+};
 
 /// `System`, with what this thread takes and gives back noted.
 struct Counting;
@@ -245,16 +250,53 @@ impl Native for Fan {
     }
 }
 
-/// Times `iters` calls of [`Fan`] with `n` branches that run `ends`. The body
-/// calls the native itself, as a frame of a back end does, so that a call of
-/// a function value counts for each branch and for nothing else.
-fn branches(image: &Image, ends: u32, n: usize, iters: u64) -> Duration {
+/// Reads the context of number 0. The first who does computes it, which takes
+/// until the others have had their turn.
+fn read<'r>(cx: &mut NativeCx<'_, 'r>) -> Status {
+    const ONE: Value<'static> = Value::Scalar(Scalar::Int(1));
+    let task = cx.task().unwrap().clone();
+    match task.read_context(0) {
+        ReadContext::Here(_) => cx.wait(Box::pin(async { Completion::Ready(ONE) })),
+        ReadContext::Compute(computing) => {
+            let nap = task.sleep(Duration::ZERO);
+            cx.wait(Box::pin(async move {
+                nap.await;
+                computing.report(Ok(&ONE));
+                Completion::Ready(ONE)
+            }))
+        }
+        ReadContext::Wait(ready) => cx.wait(Box::pin(async move {
+            ready.await;
+            Completion::Ready(ONE)
+        })),
+    }
+}
+
+/// Starts a continuation turn with a deadline of its own, which ends at once,
+/// and yields.
+fn start<'r>(cx: &mut NativeCx<'_, 'r>) -> Status {
+    let task = cx.task().unwrap().clone();
+    let turn = task.continuation().timeout(Duration::from_secs(60));
+    turn.start(async |_| Ok(()));
+    let nap = task.sleep(Duration::ZERO);
+    cx.wait(Box::pin(async move {
+        nap.await;
+        Completion::Ready(Value::Scalar(Scalar::Int(1)))
+    }))
+}
+
+/// Times `iters` calls of [`Fan`] with `n` branches that run `ends`, each call
+/// with contexts of its own if `anew`. The body calls the native itself, as a
+/// frame of a back end does, so that a call of a function value counts for
+/// each branch and for nothing else.
+fn branches(image: &Image, ends: u32, anew: bool, n: usize, iters: u64) -> Duration {
     let (program, block) = (image.program.clone(), image.block);
     image.run(async move |task| {
         let branch = task.with_cx(|cx| program.value(cx, block, ends));
         let n = CallArg::scalar(Scalar::Int(n as i64));
         let begun = Instant::now();
         for _ in 0..iters {
+            let _scope = anew.then(|| task.with_contexts(Vec::new()));
             let mut called = task.with_cx(|cx| {
                 cx.call_native::<Fan>(&[CallArg::owned(&branch), n], None)
                     .expect("its arguments")
@@ -309,10 +351,23 @@ fn times(c: &mut Criterion) {
     for n in [1usize, 2, 8, 64] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_function(n.to_string(), |b| {
-            b.iter_custom(|iters| branches(&image, ends, n, iters));
+            b.iter_custom(|iters| branches(&image, ends, false, n, iters));
         });
     }
     group.finish();
+    // What each of many costs must not grow with their number.
+    let reads = image.program.function(|cx, _, _| read(cx));
+    let starts = image.program.function(|cx, _, _| start(cx));
+    for (name, each) in [("task/readers", reads), ("task/starters", starts)] {
+        let mut group = c.benchmark_group(name);
+        for n in [1_000usize, 8_000] {
+            group.throughput(Throughput::Elements(n as u64));
+            group.sample_size(10).bench_function(n.to_string(), |b| {
+                b.iter_custom(|iters| branches(&image, each, true, n, iters));
+            });
+        }
+        group.finish();
+    }
     c.bench_function("task/call", |b| {
         b.iter_custom(|iters| calls(&image, ends, iters));
     });

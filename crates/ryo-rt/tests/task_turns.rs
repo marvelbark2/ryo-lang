@@ -8,11 +8,12 @@ use std::rc::Rc;
 
 use ryo_rt::abi::SignalKind::{Cancel, Deadline, Retry};
 use ryo_rt::abi::{
-    Completion, Effect, Failure, Fault, FaultKind, HeldEffects, NewObj, Owned, PlainEffects,
-    Status, Value,
+    Completion, Effect, Failure, Fault, FaultKind, HeldEffects, NativeCx, NewObj, Owned,
+    PlainEffects, Status, Value,
 };
 use ryo_rt::handle::{Resource, new_object};
 use ryo_rt::region::{Region, RegionHost};
+use ryo_rt::signal::TaskWords;
 use ryo_rt::task::testing::Point;
 use ryo_rt::task::{Continuation, Ending, Task, TurnEnd, TurnFailure, TurnKind};
 use task_support::*;
@@ -308,6 +309,67 @@ fn a_branch_does_not_go_over() {
     assert_eq!(s.end_of(f), TurnEnd::Value(0));
 }
 
+/// The effects are not there while a native has them in hand.
+#[test]
+fn a_task_that_cannot_go_over_stays_what_it_was() {
+    let s = Script::new();
+    let user = s.add([Return(7)]);
+    let f = s.add([Read(1, user)]);
+    let script = s.clone();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::SocketOpening).timeout(ms(5));
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        script.call_in(&task, f).await?;
+        task.with_effects(|_| {
+            let effects = Box::new(PlainEffects::new());
+            let next = task.go_over(TurnKind::SocketClosing, None, effects);
+            assert_eq!(next.err().unwrap().kind, FaultKind::Internal);
+        });
+        assert_eq!(task.kind(), TurnKind::SocketOpening);
+        assert_eq!(task.signals().time_left(), Some(ms(5)));
+        script.call_in(&task, f).await
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(7));
+    assert_eq!(s.said(), ["computes context 1", "context 1 is 7"]);
+}
+
+/// A back end keeps their address in a register.
+#[test]
+fn the_words_of_a_task_stay_where_they_are() {
+    assert_eq!(std::mem::offset_of!(TaskWords, budget), 0);
+    assert_eq!(std::mem::offset_of!(TaskWords, depth), 8);
+    fn address(cx: &NativeCx<'_, '_>) -> usize {
+        std::ptr::from_ref(cx.task().unwrap().words()).addr()
+    }
+    let s = Script::new();
+    let of = Rc::new(RefCell::new(Vec::new()));
+    let note = |to: &Rc<RefCell<Vec<usize>>>| {
+        let to = to.clone();
+        does(move |cx| to.borrow_mut().push(address(cx)))
+    };
+    let below = Rc::new(RefCell::new(Vec::new()));
+    let branch = s.add([note(&below), Pause, note(&below)]);
+    let inner = s.add([note(&of), Pause, note(&of)]);
+    let f = s.add([
+        note(&of),
+        Call(inner),
+        Parallel(vec![branch; 40]),
+        note(&of),
+        s.calls_back(inner, ms(0)),
+        Loop(3),
+        note(&of),
+    ]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(0));
+    let own = of.take();
+    assert_eq!(own, vec![own[0]; 7]);
+    // Each branch has words of its own.
+    let mut below = below.take();
+    assert!(!below.contains(&own[0]));
+    below.sort_unstable();
+    below.dedup();
+    assert_eq!(below.len(), 40);
+}
+
 // ── Turns inside a turn ────────────────────────────────────────────────────
 
 /// Each has a region of its own, gone when it has ended.
@@ -574,6 +636,40 @@ fn the_continuations_of_a_body_that_ends_by_a_signal_are_cancelled() {
         assert_eq!(said.contains(&"later".into()), whole, "{said:?}");
         assert!(said.contains(&"later deferred".into()));
     }
+}
+
+/// Each deadline passes at its own time, and that of a turn which has ended
+/// before wakes nobody.
+#[test]
+fn many_turns_have_a_deadline_each() {
+    let s = Script::new();
+    let (sim, script) = (s.sim(), s.clone());
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        let begun = task.signals().source().moment();
+        // The later it starts, the sooner its deadline; every third turn has
+        // ended before that.
+        let turns = (1..=9).rev().map(|n| {
+            let script = script.clone();
+            let turn = task.continuation().timeout(ms(10 * n));
+            turn.start(move |task| async move {
+                let work = ms(if n % 3 == 0 { n } else { 3_600_000 });
+                let ended = task.until_signal(task.sleep(work)).await;
+                let at = task.signals().source().moment().since(begun);
+                script.say(format!("{n}: {ended:?} at {} ms", at.as_millis()));
+                Ok(())
+            })
+        });
+        for turn in turns.collect::<Vec<_>>() {
+            turn.ended().await;
+        }
+        task.sleep(ms(100)).await;
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+    let ended = [3, 6, 9].map(|n| format!("{n}: Ok(()) at {n} ms"));
+    let late = [1, 2, 4, 5, 7, 8].map(|n| format!("{n}: Err(Deadline) at {} ms", 10 * n));
+    assert_eq!(s.said(), [&ended[..], &late[..]].concat());
 }
 
 /// Past its time it is dropped alone, since its creator uses the region.

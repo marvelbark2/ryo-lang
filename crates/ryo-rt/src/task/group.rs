@@ -9,8 +9,9 @@ use core::task::{Context, Poll, Waker};
 use std::rc::Rc;
 use std::time::Duration;
 
+use super::contexts::Tables;
 use super::drive::Role;
-use super::effects::{EffectsCell, Log};
+use super::effects::{EffectsCell, LogRef};
 use super::wait::{Place, no_task};
 use super::{Task, log_fault};
 use crate::abi::{
@@ -108,6 +109,11 @@ fn run<'r>(
     let Some(parent) = cx.task().cloned() else {
         return cx.fail(Failure::Fault(no_task()));
     };
+    if parent.0.node.key().is_none() {
+        // Only the `Drop` of something that it held can still come here.
+        let fault = Fault::internal("a task that has ended starts branches");
+        return cx.fail(Failure::Fault(fault));
+    }
     // The wait is made before the children start and before the back end wraps
     // the future: of the parent's waits it is the innermost.
     let place = Place::new(&parent.0.node);
@@ -198,7 +204,7 @@ struct State<'r> {
     /// The time to unwind of a branch that failed with a signal of its own.
     limit: Option<Moment>,
     /// What the branches have recorded.
-    logs: Vec<(usize, Rc<RefCell<Log<'r>>>)>,
+    logs: Vec<(usize, LogRef<'r>)>,
     waiter: Option<Waker>,
 }
 
@@ -244,7 +250,7 @@ impl<'r> Group<'r> {
             parent.drive.clone(),
             parent.turn.clone(),
             effects,
-            parent.contexts.borrow().clone(),
+            Tables::new(parent.contexts.borrow().now()),
         );
         task.0.recording.set(u32::from(parent.recording.get() > 0));
         task
@@ -258,10 +264,7 @@ impl<'r> Group<'r> {
         task: &Task<'r>,
         result: Option<Result<Value<'r>, Failure<'r>>>,
     ) {
-        if self.parent.0.recording.get() > 0 {
-            let trail = task.0.trail.take();
-            self.parent.0.trail.borrow_mut().extend(trail);
-        }
+        self.takes_trail(task);
         let failure = {
             let mut state = self.state.borrow_mut();
             if let Some(log) = task.0.effects.take_log() {
@@ -287,6 +290,15 @@ impl<'r> Group<'r> {
         };
         if let Some(waiter) = waiter {
             waiter.wake();
+        }
+    }
+
+    /// What the child `task` has done that a mark takes back is the parent's
+    /// from now on.
+    pub(crate) fn takes_trail(&self, task: &Task<'r>) {
+        if self.parent.0.recording.get() > 0 {
+            let trail = task.0.trail.take();
+            self.parent.0.trail.borrow_mut().extend(trail);
         }
     }
 
@@ -335,10 +347,18 @@ impl<'r> Group<'r> {
                 node.raise(SignalKind::Cancel, Duration::MAX);
             }
         }
-        match logged {
-            None | Some(Failure::Signal(_)) => {}
-            Some(failure) => parent.log(&failure),
+        if let Some(failure) = logged {
+            self.logs_other(failure);
         }
+    }
+
+    /// Logs a failure that is not the outcome, and drops it: an error can hold
+    /// the last count of a value whose release panics.
+    fn logs_other(&self, failure: Failure<'r>) {
+        if !matches!(failure, Failure::Signal(_)) {
+            self.parent.log(&failure);
+        }
+        self.parent.0.drive.drop_logged(failure);
     }
 
     /// Whether every branch has ended or will never start.
@@ -354,23 +374,20 @@ impl<'r> Group<'r> {
     /// their place.
     fn finish(&self) -> Result<Vec<Value<'r>>, Failure<'r>> {
         let parent = &self.parent;
-        let (slots, failure, limit, mut logs) = {
+        let (slots, failure, limit) = {
             let mut state = self.state.borrow_mut();
             (
                 std::mem::take(&mut state.slots),
                 state.failure.take(),
                 state.limit.take(),
-                std::mem::take(&mut state.logs),
             )
         };
-        logs.sort_by_key(|&(index, _)| index);
-        let logs = logs.into_iter().map(|(_, log)| log).collect();
-        let refused = parent.0.effects.join(logs).err();
+        let refused = parent.0.effects.join(self.logs()).err();
         let node = &parent.0.node;
         let failure = match (node.due(), failure) {
             (Some(kind), earlier) => {
-                if let Some(f @ (Failure::Error(_) | Failure::Fault(_))) = earlier {
-                    parent.log(&f);
+                if let Some(f) = earlier {
+                    self.logs_other(f);
                 }
                 node.deliver(kind);
                 Some(Failure::Signal(kind))
@@ -386,9 +403,13 @@ impl<'r> Group<'r> {
                 if let Some(fault) = refused {
                     log_fault(&*parent.0.turn.recorder, fault);
                 }
+                self.gives_back(slots);
                 Err(failure)
             }
-            (None, Some(fault)) => Err(Failure::Fault(fault)),
+            (None, Some(fault)) => {
+                self.gives_back(slots);
+                Err(Failure::Fault(fault))
+            }
             (None, None) => slots
                 .into_iter()
                 .map(|s| match s {
@@ -401,22 +422,51 @@ impl<'r> Group<'r> {
         }
     }
 
-    /// Drops the children that run: the parent's wait was dropped.
+    /// What the branches have recorded, in the order written.
+    fn logs(&self) -> Vec<LogRef<'r>> {
+        let mut logs = std::mem::take(&mut self.state.borrow_mut().logs);
+        logs.sort_by_key(|&(index, _)| index);
+        logs.into_iter().map(|(_, log)| log).collect()
+    }
+
+    /// Drops the values that nobody gets. One whose release panics changes
+    /// neither the outcome nor what becomes of the others.
+    fn gives_back(&self, slots: Vec<Slot<'r>>) {
+        for slot in slots {
+            self.parent.0.drive.drop_logged(slot);
+        }
+    }
+
+    /// The parent's wait is over, or was dropped: then the children that run
+    /// are dropped as well, and what they have recorded is joined all the
+    /// same.
     fn give_up(&self) {
-        let running: Vec<u64> = {
+        let (slots, work, failure) = {
             let mut state = self.state.borrow_mut();
             state.stopping = true;
-            state
-                .slots
-                .drain(..)
-                .filter_map(|s| match s {
-                    Slot::Running(key, _) => Some(key),
-                    _ => None,
-                })
-                .collect()
+            let none = Work::Branches(Vec::new());
+            (
+                std::mem::take(&mut state.slots),
+                std::mem::replace(&mut state.work, none),
+                state.failure.take(),
+            )
         };
-        for key in running {
-            self.parent.0.drive.drop_task(key);
+        let drive = &self.parent.0.drive;
+        for (index, slot) in slots.iter().enumerate() {
+            if let Slot::Running(key, task) = slot {
+                let dropped = drive.drop_tree(*key);
+                drive.drop_logged(dropped);
+                if let Some(log) = task.0.effects.take_log() {
+                    self.state.borrow_mut().logs.push((index, log));
+                }
+            }
+        }
+        self.gives_back(slots);
+        drive.drop_logged(work);
+        drive.drop_logged(failure);
+        if !drive.is_closed() {
+            let parent = &self.parent.0;
+            parent.effects.join_late(self.logs(), &parent.turn.recorder);
         }
     }
 }

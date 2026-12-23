@@ -2,7 +2,7 @@
 
 use core::fmt;
 use core::task::Waker;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Wake;
@@ -67,8 +67,8 @@ impl Queue {
     }
 
     /// The driver, whose waker is `waker`, begins a poll. All that is ready
-    /// goes to `round`, if there is one. Says whether it was poked, and
-    /// whether its timer rang.
+    /// goes to `round`, if there is one and nothing is left in it. Says whether
+    /// it was poked, and whether its timer rang.
     pub(crate) fn begin(&self, waker: &Waker, round: Option<&mut VecDeque<u64>>) -> (bool, bool) {
         let mut ready = self.lock();
         ready.polling = true;
@@ -76,7 +76,7 @@ impl Queue {
             Some(d) => d.clone_from(waker),
             none => *none = Some(waker.clone()),
         }
-        if let Some(round) = round {
+        if let Some(round) = round.filter(|round| round.is_empty()) {
             std::mem::swap(round, &mut ready.keys);
         }
         (
@@ -114,6 +114,40 @@ impl Queue {
 impl fmt::Debug for Queue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Queue").field(&self.lock().keys).finish()
+    }
+}
+
+/// Those who wait for one thing, in the order in which they came. A future
+/// that is dropped gives its place back, so that no more are kept than wait.
+#[derive(Default)]
+pub(crate) struct Waiting {
+    /// The place given last. None is given twice, also after all were taken.
+    last: u64,
+    wakers: BTreeMap<u64, Waker>,
+}
+
+impl Waiting {
+    /// Enters `waker` at `place`, which a future gets at the first time.
+    pub(crate) fn enter(&mut self, place: &mut Option<u64>, waker: &Waker) {
+        let place = *place.get_or_insert_with(|| {
+            self.last += 1;
+            self.last
+        });
+        self.wakers
+            .entry(place)
+            .and_modify(|w| w.clone_from(waker))
+            .or_insert_with(|| waker.clone());
+    }
+
+    pub(crate) fn leave(&mut self, place: Option<u64>) {
+        if let Some(place) = place {
+            self.wakers.remove(&place);
+        }
+    }
+
+    /// Takes all, to be woken once nothing is borrowed.
+    pub(crate) fn take(&mut self) -> impl Iterator<Item = Waker> + use<> {
+        std::mem::take(&mut self.wakers).into_values()
     }
 }
 
@@ -174,5 +208,29 @@ impl Wake for TaskWaker {
         if !self.queued.swap(true, Ordering::AcqRel) {
             self.queue.push(self.key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that was woken and waits again takes the place of nobody who has
+    /// come since.
+    #[test]
+    fn a_place_is_given_once() {
+        let mut waiting = Waiting::default();
+        let (mut first, mut second) = (None, None);
+        waiting.enter(&mut first, Waker::noop());
+        waiting.enter(&mut first, Waker::noop());
+        assert_eq!(waiting.take().count(), 1);
+        waiting.enter(&mut second, Waker::noop());
+        waiting.enter(&mut first, Waker::noop());
+        assert_eq!(waiting.take().count(), 2);
+        waiting.enter(&mut first, Waker::noop());
+        waiting.enter(&mut second, Waker::noop());
+        waiting.leave(first);
+        waiting.leave(None);
+        assert_eq!(waiting.take().count(), 1);
     }
 }
