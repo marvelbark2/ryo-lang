@@ -1,0 +1,121 @@
+p11 route api.ryo:27:3
+  get /api/beds/{0}/trees
+     1 read
+     2 match /api/beds/{0}/trees
+     3 admit 1048576b
+     5 guards ctx0, rate let4 of "group /api" by key
+     7 inputs: path 0 rows 0 request 1 ids
+     8 handler f7
+     9 result p9
+    11 release the snapshot
+    12 after commit
+    13 send
+    14 after response
+  input 0 "bed" t23: path p0, row of tb0 by f2, p1
+  input 1 "wanted" t27: query, all of it p10
+  ids of tb5 by f3, p3
+  uses p1
+  uses p2
+  uses p3
+  uses p7
+  timeout 5000000us
+  is safe
+  isolation serializable
+p19 route api.ryo:36:3
+  get /api/prunings
+     1 read
+     2 match /api/prunings
+     3 admit 1048576b
+     5 guards ctx0, rate let4 of "group /api" by key
+     7 inputs: rows 0 request 1 2 3
+     8 handler f8
+     9 result p18, cache let6
+    11 release the snapshot
+    12 after commit
+    13 send
+    14 after response
+  input 0 "bed" t23: query p0, row of tb0 by f2, p1
+  input 1 "since" t7: query p15
+  input 2 "until" t7: query p15, default f9
+  input 3 "after" t4?: query p16
+  uses p1
+  uses p2
+  uses p12
+  uses p13
+  uses p14
+  timeout 5000000us
+  is safe
+  isolation serializable
+p37 route office.ryo:10:3
+  get /office/beds/{0}
+     1 read
+     2 match /office/beds/{0}
+     3 admit 1048576b
+     5 guards require f11, ctx0
+     6 middleware in f6
+     7 inputs: path 0 rows 0
+     8 handler f12
+     9 result p36
+    10 middleware out f6
+    11 release the snapshot
+    12 after commit
+    13 send
+    14 after response
+  input 0 "bed" t23: path p0, row of tb0 by f2, p1
+  uses p1
+  uses p2
+  uses p35
+  uses p25
+  uses p26
+  uses p28
+  uses p31
+  timeout 30000000us
+  error page f5
+  is safe
+  isolation serializable
+p40 route office.ryo:28:3
+  post /office/beds/{0}
+     1 read
+     2 match /office/beds/{0}
+     3 admit 1048576b
+     4 origin
+     5 guards require f11, ctx0
+     6 middleware in f6
+     7 inputs: path 0 rows 0 request 1, invalid f14 with 1 0
+     8 handler f13
+     9 result
+    10 middleware out f6
+    11 commit serializable
+    12 after commit
+    13 send
+    14 after response
+  input 0 "bed" t23: path p0, row of tb0 by f2, p1
+  input 1 "naming" t55: body p38
+  uses p1
+  uses p2
+  uses p39
+  timeout 30000000us
+  error page f5
+  is a transaction
+  isolation serializable
+p57 route shop.ryo:34:1
+  post /orders
+     1 read
+     2 match /orders
+     3 admit 1048576b, rate let7 of "post /orders"
+     4 origin
+     7 inputs: request 0 ids
+     + the answer of before, if there is one
+     8 handler f17
+     9 result p51, p52, p53
+    12 after commit
+    13 send
+    14 after response
+  input 0 "wish" t51: body p54
+  ids of tb5 by f3, p3
+  uses p3
+  uses p55
+  uses p56
+  timeout 30000000us
+  is idempotent
+  isolation serializable

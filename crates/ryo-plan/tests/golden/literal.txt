@@ -1,0 +1,27 @@
+sql0 literal reports.ryo:10:33
+  "and planted >= $1"
+  $1 = date
+  fragment
+sql1 literal reports.ryo:10:70
+  ""
+  fragment
+sql2 literal reports.ryo:11:3
+  "select stage, count(*) as trees, avg(height) as mean from tree where bed_id = $1 {?} group by stage"
+  $1 = uuid
+  all
+  column "stage" text
+  column "trees" bigint
+  column "mean" double precision?
+sql3 literal reports.ryo:7:14
+  "planted > current_date - 365"
+  fragment
+sql4 literal reports.ryo:14:29
+  "select count(*) from tree where {sql3}"
+  scalar
+  column "" bigint
+sql5 literal reports.ryo:17:10
+  "delete from bed where id = any($1)"
+  $1 = uuid[]
+  run
+  is in sudo
+  on "archive"

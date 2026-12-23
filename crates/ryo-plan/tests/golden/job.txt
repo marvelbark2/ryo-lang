@@ -1,0 +1,37 @@
+p74 job orders/work.ryo:7:9
+  name "orders.confirm"
+  runs f19 with p69
+  retries 5
+  backoff 30000000us
+  timeout 60000000us
+  unique 3600000000us
+  concurrency 4
+  queue "mail"
+  is a transaction
+  isolation serializable
+p75 job orders/work.ryo:12:5
+  name "orders.tally"
+  runs f20 with p70
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  is a transaction
+  isolation serializable
+p76 job orders/work.ryo:14:5
+  name "orders.sweep"
+  runs f21 with p70
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  is a transaction
+  isolation serializable
+p77 job orders/work.ryo:18:5
+  name "orders.water"
+  runs f22 with p70
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  isolation serializable
